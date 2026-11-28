@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "admin/revocation.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/media_worklist.hpp"
@@ -405,6 +406,12 @@ namespace admin
 
 		void media_editor_screen::handle_uploaded(const upload_form& form)
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			std::vector<std::string> notes;
 			const auto error = submit_upload(m_ctx, form, received_bytes(*form.file), existing_key::replace, &notes);
 			if(!error.empty())
@@ -541,6 +548,12 @@ namespace admin
 
 		void media_editor_screen::save_asset(const std::string& key)
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			const auto alt_it    = m_alt_fields.find(key);
 			const auto credit_it = m_credit_fields.find(key);
 			if(alt_it == m_alt_fields.end() || credit_it == m_credit_fields.end())
@@ -589,6 +602,12 @@ namespace admin
 
 		void media_editor_screen::delete_asset(const std::string& key)
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			const auto outcome = delete_asset_entry(m_ctx, key);
 			if(!outcome.saved)
 			{
@@ -627,6 +646,12 @@ namespace admin
 		                                    Wt::WFormWidget* album_control, Wt::WFormWidget* year_control,
 		                                    Wt::WFormWidget* ordinal_control)
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			const auto caption_it = m_caption_fields.find({asset_key, original_album});
 			if(caption_it == m_caption_fields.end())
 			{
@@ -684,6 +709,12 @@ namespace admin
 
 		void media_editor_screen::delete_item(const std::string& asset_key, const std::string& album)
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			apply(
 			  [asset_key, album](media::manifest_document& document) -> bool
 			  {

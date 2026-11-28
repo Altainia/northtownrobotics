@@ -259,6 +259,8 @@ TEST_CASE("reopening after a refused upload shows no error and empty fields", "[
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	auto        ctx = fixture.context();
 	bare_picker host;
@@ -296,6 +298,8 @@ TEST_CASE("a successful upload in the picker fires chosen with the new key", "[p
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	auto        ctx = fixture.context();
 	bare_picker host;
@@ -424,6 +428,8 @@ TEST_CASE("Add image on a missing key uploads under that key and the row leaves 
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 	const auto page = fixture.add_page("wants-photos", true);
 	for(const auto& [ordinal, key]: {std::pair{1, "first.photo"}, std::pair{2, "second.photo"}})
@@ -575,6 +581,8 @@ TEST_CASE("the picker's Add tab refuses a key that is already an image", "[picke
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	const auto  before = fixture.manifest.load().on_disk_text;
 	auto        ctx    = fixture.context();
@@ -660,6 +668,8 @@ TEST_CASE("an upload whose SVG lost something tells the caller, before chosen", 
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	auto                     ctx = fixture.context();
 	bare_picker              host;
@@ -721,6 +731,8 @@ TEST_CASE("Add image on a missing key says what an uploaded SVG lost", "[picker]
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 	section_entry section;
 	section.page_id   = fixture.add_page("wants-a-logo", true);

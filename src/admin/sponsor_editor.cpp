@@ -72,11 +72,19 @@ namespace admin
 			// is a stack temporary that dies with the render, while these
 			// handlers fire long afterwards.
 			content_db&           m_content;
+			// For the sign-in re-check Create runs first (revocation.hpp).
+			auth::user_db&        m_users;
+			auth::session_data&   m_session;
+			std::function<void()> m_on_signed_out;
 			Wt::WContainerWidget* m_body{nullptr};
 		};
 
 		sponsor_list_screen::sponsor_list_screen(const render_context& ctx):
-		  admin_shell{screen::sponsors, "Sponsors"}, m_content{ctx.content}
+		  admin_shell{screen::sponsors, "Sponsors"},
+		  m_content{ctx.content},
+		  m_users{ctx.users},
+		  m_session{ctx.session},
+		  m_on_signed_out{ctx.on_signed_out}
 		{
 			attach_status("sponsor-list-summary", /*with_live_region=*/false);
 			m_body    = body()->addNew<Wt::WContainerWidget>();
@@ -85,6 +93,12 @@ namespace admin
 
 		void sponsor_list_screen::create_sponsor()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			int highest_order = 0;
 			for(const auto& sponsor: m_content.load_sponsors_all())
 			{
@@ -336,6 +350,12 @@ namespace admin
 
 		void sponsor_editor_screen::save()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			clear_field_error(m_name);
 
 			const auto current = m_content.find_sponsor_by_id(m_sponsor_id);

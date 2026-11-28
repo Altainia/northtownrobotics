@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "admin/admin_routes.hpp"
+#include "admin/revocation.hpp"
 #include "attendance/attendance_db.hpp"
 #include "attendance/attendance_routes.hpp"
 #include "paths.hpp"
@@ -323,6 +324,12 @@ namespace admin
 
 	void account_manage::change_role(int index)
 	{
+		// The sign-in first, as every admin write: signed out, the tab is
+		// already on /members and nothing below may run.
+		if(refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
 		const auto chosen = role_at(index);
 		switch(m_deps.users.change_role(m_user_id, chosen, m_deps.session.user_id))
 		{
@@ -406,6 +413,12 @@ namespace admin
 
 	void account_manage::save_number(const std::string& typed)
 	{
+		// The sign-in first, as every admin write: signed out, the tab is
+		// already on /members and nothing below may run.
+		if(refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
 		// The grant re-read from the viewer's row, not the session's copy: a
 		// panel left open after an admin removed it must be refused, not
 		// obeyed. This read only picks the sentence; the store asks again
@@ -486,6 +499,12 @@ namespace admin
 
 	void account_manage::toggle_grant(bool granted)
 	{
+		// The sign-in first, as every admin write: signed out, the tab is
+		// already on /members and nothing below may run.
+		if(refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
 		if(m_deps.users.set_attendance_editor(m_deps.session.user_id, m_user_id, granted))
 		{
 			// An admin granting themselves gets it on this screen now, not at
@@ -556,6 +575,12 @@ namespace admin
 
 	void account_manage::mint_link()
 	{
+		// The sign-in first, as every admin write: signed out, the tab is
+		// already on /members and nothing below may run.
+		if(refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
 		const auto minted = m_deps.users.mint_claim_token(m_user_id, m_deps.session.user_id);
 		if(minted.has_value())
 		{
@@ -697,6 +722,12 @@ namespace admin
 
 	void account_manage::perform_delete()
 	{
+		// The sign-in first, as every admin write: signed out, the tab is
+		// already on /members and nothing below may run.
+		if(refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
 		switch(m_deps.users.remove_user(m_user_id, m_deps.session.user_id))
 		{
 		case auth::admin_error::none:
@@ -838,6 +869,12 @@ namespace admin
 
 	void account_create::submit()
 	{
+		// The sign-in first, as every admin write: signed out, the tab is
+		// already on /members and nothing below may run.
+		if(refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
 		clear_field_error(m_username);
 
 		const auto typed  = m_username.control->valueText().toUTF8();

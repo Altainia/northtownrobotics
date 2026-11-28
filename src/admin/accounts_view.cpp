@@ -80,7 +80,8 @@ namespace admin
 			  .site_url   = ctx.site_url,
 			  .attendance = ctx.attendance,
 			  .formats    = ctx.formats,
-			  .zone       = attendance::team_zone().value_or(nullptr),
+			  .zone          = attendance::team_zone().value_or(nullptr),
+			  .on_signed_out = ctx.on_signed_out,
 			};
 		}
 

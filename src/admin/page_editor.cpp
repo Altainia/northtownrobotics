@@ -98,11 +98,19 @@ namespace admin
 			// duration of the render, while these handlers fire long after it
 			// has gone. The databases outlive the application session.
 			content_db&           m_content;
+			// For the sign-in re-check Create runs first (revocation.hpp).
+			auth::user_db&        m_users;
+			auth::session_data&   m_session;
+			std::function<void()> m_on_signed_out;
 			Wt::WContainerWidget* m_body{nullptr};
 		};
 
 		page_list_screen::page_list_screen(const render_context& ctx):
-		  admin_shell{screen::pages, "Pages"}, m_content{ctx.content}
+		  admin_shell{screen::pages, "Pages"},
+		  m_content{ctx.content},
+		  m_users{ctx.users},
+		  m_session{ctx.session},
+		  m_on_signed_out{ctx.on_signed_out}
 		{
 			// Outside m_body on purpose: build() clears m_body, and a message
 			// about what just happened must survive the rebuild that happened
@@ -114,6 +122,12 @@ namespace admin
 
 		void page_list_screen::create_page()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			const auto existing = m_content.load_pages(false);
 
 			std::set<std::string> taken;
@@ -865,6 +879,12 @@ namespace admin
 
 		void page_editor_screen::save()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			clear_field_error(m_slug);
 			clear_field_error(m_title);
 
@@ -1038,6 +1058,12 @@ namespace admin
 
 		void page_editor_screen::add_section()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			const auto existing = m_content.load_sections(m_page_id);
 
 			section_entry created;

@@ -47,6 +47,10 @@ namespace admin
 		display::date_format          formats{};
 		// For "link created <date>": the team's zone, UTC when null.
 		const std::chrono::time_zone* zone{nullptr};
+		// render_context's on_signed_out, for the sign-in re-check every
+		// write here runs first (revocation.hpp). Empty in tests that do not
+		// ask: the re-check still runs, nothing navigates.
+		std::function<void()>         on_signed_out{};
 	};
 
 	// Popup: inside /admin/accounts' one dialog, which carries the heading.

@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "admin/revocation.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/content_export.hpp"
 #include "admin/editor_widgets.hpp"
@@ -993,6 +994,12 @@ namespace admin
 			confirm->clicked().connect(
 			  [this, step, shown, chosen_key, result]
 			  {
+				  // The sign-in first, as every admin write: signed out, the
+				  // tab is already on /members and nothing below may run.
+				  if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+				  {
+					  return;
+				  }
 				  auto outcome = repoint_references(m_ctx, shown, chosen_key, m_ctx.session.user_id);
 				  if(outcome.changed.empty() && !outcome.error.empty())
 				  {
@@ -1397,6 +1404,12 @@ namespace admin
 
 		void dashboard_screen::export_now()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			const auto destination = export_destination();
 			const auto result      = export_content(m_content, destination);
 

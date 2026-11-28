@@ -500,6 +500,37 @@ test.describe('sign out elsewhere', () => {
     }
   });
 
+  test("an in-place press signs the tab out: an admin content editor's Save", async ({ browser }) => {
+    const member = await freshMember(browser, 'sponsor', 'Admin');
+    const a = await newContext(browser);
+    try {
+      const page = await a.newPage();
+      await signIn(page, member);
+      await expect(page.locator('.account-panel')).toBeVisible();
+      await gotoSettled(page, '/admin/sponsors');
+      const href = await page.locator('main a[href*="/admin/sponsors/"]').first().getAttribute('href');
+      expect(href, 'no sponsor to edit').toBeTruthy();
+      const editor = new URL(href!, page.url()).pathname;
+      await gotoSettled(page, editor);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const name = page.locator('#sponsor-name');
+      const before = await name.inputValue();
+      await name.fill(`${before} (renamed by a signed-out tab)`);
+
+      await claimElsewhere(browser, member.username, SECOND_PASSWORD);
+
+      await clickSettled(page, '#save-sponsor');
+      await expectSignedOutNotice(page);
+
+      await signInHere(page, { username: member.username, password: SECOND_PASSWORD });
+      await expect(page).toHaveURL(new RegExp(`${editor}$`));
+      // The Save did nothing.
+      await expect(page.locator('#sponsor-name')).toHaveValue(before);
+    } finally {
+      await a.close();
+    }
+  });
+
   test("signing out in one tab signs out the browser's other tabs at their next navigation", async ({ browser }) => {
     const member = await freshMember(browser, 'tabs');
     const a = await newContext(browser);

@@ -677,6 +677,12 @@ namespace admin
 
 	void image_picker::receive_upload(const std::optional<std::string>& bytes)
 	{
+		// The sign-in first, as every admin write: signed out, the tab is
+		// already on /members and nothing below may run.
+		if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
 		// Add adds: a key already in the image list is refused, never
 		// replaced, because that image may be another robot's or sponsor's.
 		std::vector<std::string> notes;

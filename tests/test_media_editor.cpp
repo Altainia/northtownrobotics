@@ -131,6 +131,8 @@ TEST_CASE("saving an asset's alt text writes the manifest and rescans it", "[med
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-save"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
 
@@ -155,6 +157,8 @@ TEST_CASE("an asset cannot be saved with empty alt text", "[media_editor]")
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-alt-required"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
 
@@ -178,6 +182,8 @@ TEST_CASE("deleting an asset removes it from the manifest and from the store", "
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-delete"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	auto document = with_one_asset();
 	// A gallery entry naming the asset that is about to be deleted, so the
@@ -218,6 +224,8 @@ TEST_CASE("a media item is edited and removed through the same file", "[media_ed
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-items"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	auto document = with_one_asset();
 	media_item_entry item;
@@ -369,6 +377,8 @@ TEST_CASE("deleting an asset announces the gallery count actually on disk, not t
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-delete-count"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 
 	auto document = with_one_asset();
@@ -455,6 +465,8 @@ TEST_CASE("saving an asset that was deleted by someone else is reported honestly
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-save-vanished"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
 
@@ -487,6 +499,8 @@ TEST_CASE("saving a gallery entry that was deleted by someone else is reported h
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-item-vanished"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	auto document = with_one_asset();
 	media_item_entry item;
@@ -526,6 +540,8 @@ TEST_CASE("a manifest broken mid-session gets the same hand-repair guidance as o
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-breaks-midsession"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
 
@@ -567,6 +583,8 @@ TEST_CASE("a save that loses the race against a concurrent edit is not treated a
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-race"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
 
@@ -1064,6 +1082,8 @@ TEST_CASE("a failure clears the confirmation from the press before it", "[media_
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-live-cleared"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	fixture.write_media_file("img/banner.png");
 
@@ -1112,6 +1132,8 @@ TEST_CASE("deleting an asset deletes its file", "[media_editor]")
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-delete-file"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
 
@@ -1138,6 +1160,8 @@ TEST_CASE("a file another entry names is kept", "[media_editor]")
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-delete-shared"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	auto        document = with_one_asset();
 	asset_entry twin     = document.assets[0];
@@ -1836,6 +1860,8 @@ TEST_CASE("Save on one album's row edits only that entry", "[media_editor][galle
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-two-albums-save"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(one_photo_in_two_albums()).ok);
 
@@ -1856,6 +1882,8 @@ TEST_CASE("Delete on one album's row removes only that entry", "[media_editor][g
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-two-albums-delete"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(one_photo_in_two_albums()).ok);
 
@@ -1875,6 +1903,8 @@ TEST_CASE("moving an entry into an album that already holds the key is refused",
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-two-albums-move"};
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(one_photo_in_two_albums()).ok);
 	const auto before = fixture.manifest.load().on_disk_text;

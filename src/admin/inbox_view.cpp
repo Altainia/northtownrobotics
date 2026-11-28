@@ -291,6 +291,12 @@ namespace admin
 
 		void inbox_detail_screen::mark(bool handled)
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			if(!m_store.set_handled(m_entry.id, handled))
 			{
 				report("This message is no longer in the inbox — someone else deleted it.");

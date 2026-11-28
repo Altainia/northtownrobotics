@@ -255,6 +255,8 @@ TEST_CASE("a robot save records the state it replaced, not the state it produced
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	robot_entry    r;
 	r.name = "Robbie";
 	r.slug = "robbie-2014";
@@ -290,6 +292,8 @@ TEST_CASE("a duplicate robot slug is refused and leaves the robot untouched")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	robot_entry    first;
 	first.name = "Robbie";
 	first.slug = "robbie-2014";
@@ -331,6 +335,8 @@ TEST_CASE("a robot slug carrying a separator is refused")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	robot_entry    r;
 	r.name = "Robbie";
 	r.slug = "robbie-2014";
@@ -426,6 +432,8 @@ TEST_CASE("opening and saving a sponsor never rewrites a tier the picker cannot 
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	sponsor_entry  s;
 	s.name = "Typo Inc";
 	s.tier = "Busines";
@@ -468,6 +476,8 @@ TEST_CASE("choosing a tier from the picker writes exactly that tier")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	sponsor_entry  s;
 	s.name = "Typo Inc";
 	s.tier = "Busines";
@@ -503,6 +513,8 @@ TEST_CASE("a sponsor whose tier the site renders gets no sentinel and keeps its 
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	sponsor_entry  s;
 	s.name = "Example Foundation";
 	// Deliberately NOT the first tier. "Business" is index 0, which is also
@@ -626,6 +638,8 @@ TEST_CASE("an event with no end time saves and stays empty")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	event_entry    e;
 	e.title     = "Build session";
 	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 9, 1}, Wt::WTime{18, 0}};
@@ -655,6 +669,8 @@ TEST_CASE("an unparseable or backwards event time is refused")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	event_entry    e;
 	e.title     = "Kickoff";
 	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
@@ -713,6 +729,8 @@ TEST_CASE("an event save records the state it replaced")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	event_entry    e;
 	e.title     = "Kickoff";
 	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
@@ -1074,4 +1092,35 @@ TEST_CASE("a demotion between the render and the press deletes no event")
 	CHECK_FALSE(fx.signed_out);
 	CHECK(fx.revisions.history_for(admin::entity_kind::event, ev.id).empty());
 	CHECK(find_by_id<Wt::WPushButton>(*ed, "delete-event") == nullptr);
+}
+
+TEST_CASE("a sponsor save after the sign-in ended writes nothing and signs the tab out")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     admin = fx.users.create_user("editor", "The Editor", auth::role::admin, 0);
+	REQUIRE(admin.has_value());
+	const auto raw = fx.users.create_session_token(admin->user_id);
+	REQUIRE(fx.users.verify_session_token(raw, fx.session));
+
+	sponsor_entry s;
+	s.name = "Acme Robotics";
+	s.tier = "Business";
+	s.id   = fx.content.add_sponsor(s);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(s.id, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "sponsor-name", "Renamed Robotics");
+
+	// Another device ends this sign-in (a claim, a reset).
+	fx.users.delete_session_token(raw);
+	click(*ed, "save-sponsor");
+
+	CHECK(fx.signed_out);
+	CHECK_FALSE(fx.session.logged_in);
+	CHECK(fx.content.find_sponsor_by_id(s.id)->name == "Acme Robotics");
+	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, s.id).empty());
 }
