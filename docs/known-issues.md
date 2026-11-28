@@ -3781,6 +3781,47 @@ Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it chan
   this arrives" line name) is the ordinary 404. Do not rename the members page; if it must move,
   change `paths::members_path` with it.
 
+## Changing a password, and signing out elsewhere
+
+Spec `docs/superpowers/specs/2026-11-28-change-password-design.md`.
+
+- **"Everywhere else" is per browser, not per device.** Tabs of one browser share one cookie and so
+  one `session_token_record`; a second browser on the same laptop, or a private window, is another
+  row and is signed out by a change. Nothing lists sessions or devices.
+- **This browser's cookie survives a change.** Rotating it would sign out this browser's sibling
+  tabs, which hold the old raw token and cannot read a new HttpOnly cookie. So someone holding a
+  copy of this browser's cookie is indistinguishable from a sibling tab and survives a change. They
+  do not survive a claim or a reset, which end every sign-in.
+- **An idle tab learns at its next click.** There is no server push. A tab signed out elsewhere
+  keeps showing its page until a press (a navigation, a task save, an admin save, opening the bell)
+  re-checks and moves it to `/members` with the notice; after signing in again it returns to the
+  page it was on, but only for the same account. Presses that merely reveal what the page already
+  holds are not re-checked.
+- **A stale tab never removes the cookie.** A tab whose token was deleted does not clear the
+  cookie, because a newer sign-in in the same browser may have replaced it.
+- **Signing out in one tab now signs out that browser's other tabs.** It deletes the shared token
+  row, so each sibling finds out at its next press. Before, a sibling kept working until its own
+  session ended.
+- **Nothing after a "signed out" re-check may touch the app or another widget.** The sign-out is
+  not deferred: Wt renders inside `WApplication::notify`, so `northtown_app::end_sign_in` navigates
+  at once (`navigate_now`: `setInternalPath(path, false)` and emitting the change, so a no-JS post
+  gets a 302). The screen that called it is *retired* (moved to `m_retired`, cleared at the start
+  of the next event by the `notify` override), not destroyed, and the member area is retired the
+  same way. A handler that re-checks (`admin::refresh_actor`, `ui::actor_check`) must return at
+  once on "signed out": writes to its own widgets are absorbed because the screen still exists, but
+  `setTitle`, an app-level `doJavaScript`, `ui::focus_in_place` or `setInternalPath` after it would
+  still reach the response.
+- **Error states of the no-JS change page are not axe-scanned.** Every no-JavaScript page after
+  the first carries Wt's `<meta http-equiv="refresh" content="200">`, which axe flags as critical
+  and which can reload a page that holds typed text. This predates the work and affects every
+  no-JS page; the popup and the page's first render are scanned in both palettes.
+- **`attendance::try_attendance_path`'s redirect leaves a no-JS address bar on the old path.** It
+  is the flaw `navigate_now` fixes for sign-out (the response is the new page under the old URL);
+  the attendance redirect has not been moved to it.
+- **The notice mail carries no link, on purpose** (an anti-phishing rule: a "password changed"
+  mail must not offer a sign-in link). It names "Forgot your password?" on the team website's
+  sign-in page. With `NORTHTOWN_TIMEZONE` unset it gives the time in UTC.
+
 ## Note for the `altinf` project
 
 `altinf/wt_config.template.xml` contains:

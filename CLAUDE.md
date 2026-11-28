@@ -53,6 +53,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   account, `/admin/accounts`, the admin overview's tiles and worklist pages, and the public pages'
   centered column — one approved mockup per goal, and why each is rebuilt in Wt rather than on the
   client
+- `docs/superpowers/specs/2026-11-28-change-password-design.md` — changing your own password, ending
+  every other sign-in, and why a signed-out tab is found out at its next press and the screen
+  retired rather than destroyed
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -143,6 +146,15 @@ the Terminals tab (`/attendance/terminals`). **Public pages** are one centered c
 title in the sections' container, text at a 35rem reading width, a section with body text and its
 own one image side by side from 64rem, coach photos in one 4:5 frame, and "Our robots" a compact
 list of links.
+Changing your own password (spec `2026-11-28-change-password-design.md`) is complete: "Change
+password…" in My account's Signing in card (`src/widgets/change_password_form.{hpp,cpp}`, a popup, or
+`/account/password` without JavaScript) asks for the current password and the new one twice;
+`user_db::change_password` keeps this browser's token, ends every other and any claim token in one
+transaction, and a verified address gets a notice mail with no link in it
+(`mail::compose_password_changed`). A claim or reset signs out every session, the redeeming tab's
+included. A tab whose sign-in ended finds out at its next press (`admin::refresh_actor`,
+`ui::actor_check`; presses that only reveal what the page holds are not re-checked), is sent to
+`/members` with the cause, and returns to its page after signing in as the same account.
 
 ## Project-specific hazards
 
@@ -168,9 +180,10 @@ app:
 
 **Page slugs collide with paths Wt's httpd claims.** `seed_loader.cpp` reserves them and fails
 loudly at seed time. `paths::claimed_prefixes` is the single list; add a line there when mounting a
-resource or adding a static prefix. It currently holds fourteen entries: `asset`, `claim`, `verify`,
-`robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `css`, `js`, `fonts`
-and `wt-resources`. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered
+resource or adding a static prefix. It currently holds fifteen entries: `asset`, `claim`, `verify`,
+`robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `account`, `css`, `js`, `fonts`
+and `wt-resources`. `account` is `/account/password`, the no-JavaScript change-password page,
+dispatched before page lookup and answering a signed-out visitor with the ordinary 404. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered
 by a stateless resource before page lookup. `claim` and `verify` are reserved for the same reason
 `robots` is: `/claim/<token>` and `/verify/<token>` are each dispatched before page lookup. `tasks`
 and `attachment` are reserved the same way `admin` is: each is dispatched before page lookup, and a
@@ -223,6 +236,15 @@ either changes the wrapper silently stops matching and the bug is back (pages st
 `accounts.spec.ts`'s search test, which reloads and opens a copied link, is what notices.
 `theme::safe_return` encodes a returned path's segments the same way for the no-JavaScript theme
 switch.
+
+**A handler that re-checks the actor returns at once on "signed out".** `admin::refresh_actor` and
+`ui::actor_check` (`src/widgets/actor_check.hpp`) answer nullopt when the sign-in has ended or the
+account is gone; by then `northtown_app::end_sign_in` has already navigated (`navigate_now`, so a
+no-JS post gets a 302) and **retired** the screen, moving it to `m_retired`, cleared at the start of
+the next event by the `notify` override, rather than destroying it. Writes to the screen's own
+widgets are absorbed. Nothing app-level may follow the return: `setTitle`, an app `doJavaScript`,
+`ui::focus_in_place` or `setInternalPath` still reach the response. The sign-out is not deferred to
+after the event, because Wt renders inside the base `notify`. See `docs/known-issues.md`.
 
 **Links a person may open in a new tab use `bookmarkUrl(path)`, never `url(path)`.** `url()`
 adds this tab's `?wtd=` session id, which another tab is refused with a 403.
@@ -305,7 +327,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Twenty-two headers (and two stylesheet entries, last) hold rules that used to exist, or would
+Twenty-three headers (and two stylesheet entries, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -355,6 +377,17 @@ the name is a `.visually-hidden` span, the tooltip an `aria-hidden` span that CS
 shows on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on Escape without
 moving focus. A label or count passed in is text and is HTML-encoded there; a `WPushButton` is not a
 container, so `set_plain_text` has nothing to attach to.
+
+**`src/widgets/actor_check.hpp` — the re-check a press runs before it acts.** `ui::actor_check` is a
+`std::function` returning the capabilities the account holds now, or nullopt when its sign-in has
+ended (another tab changed the password, a claim or reset ran, the account was deleted or its token
+expired); `ui::make_actor_check` builds one from the long-lived objects, never a `render_context`.
+The task board, the bell, the attendance sort and My account use it, and the admin editors call
+`admin::refresh_actor` directly, which is what it wraps. The call site is `const auto held =
+m_check(); if(!held) { return; }` first, with nothing app-level after (see the hazard above).
+`admin::cause_of_sign_out` says whether the sign-in ended or the account is gone, and the return
+path is remembered only for the same account. A second inline re-check is the copy that skips the
+cause or the retirement.
 
 **`src/links.hpp` and `src/widgets/external_links.hpp` — links to other sites.**
 `links::is_external(url, site_url)` is the one rule: `http`/`https` (any case) or `//host`, and a
