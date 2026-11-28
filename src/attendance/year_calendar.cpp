@@ -220,10 +220,16 @@ namespace attendance
 			// The tooltips are placed against this frame, outside the box
 			// that scrolls, so they are never clipped by it.
 			auto* const frame  = add_box(holder, "div", "cal-frame");
-			auto* const scroll = ui::add_scroll_region(frame, label, "cal-scroll");
+			// Named by the heading(s) AND the calendar's own sentence (the
+			// group's aria-label, which aria-labelledby reads): the section
+			// the heading names is a region too, and two regions of one name
+			// are one landmark twice (axe: landmark-unique).
+			const auto  group_id = std::string{labelled_by} + "-cal-" + std::to_string(index);
+			auto* const scroll   = ui::add_scroll_region(frame, label + " " + group_id, "cal-scroll");
 			// A group, not an image: its squares are links, and an image's
 			// children are presentational (axe: nested-interactive).
 			auto* const calendar = add_box(scroll, "div", "cal");
+			calendar->setId(group_id);
 			calendar->setAttributeValue("role", "group");
 			calendar->setAttributeValue(
 			  "aria-label",

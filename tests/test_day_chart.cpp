@@ -145,7 +145,10 @@ TEST_CASE("the chart draws a link for each bar, named and tooltipped in words, i
 	const auto tag = html.substr(html.rfind('<', scroll), html.find('>', scroll) - html.rfind('<', scroll));
 	CHECK(tag.find(R"(role="region")") != std::string::npos);
 	CHECK(tag.find(R"(tabindex="0")") != std::string::npos);
-	CHECK(tag.find(R"(aria-labelledby="by-day-chart-heading")") != std::string::npos);
+	// The heading and the chart's own sentence: the section the heading
+	// names is a region of that name already (axe: landmark-unique).
+	CHECK(tag.find(R"(aria-labelledby="by-day-chart-heading by-day-chart-heading-graph")") != std::string::npos);
+	CHECK(html.find(R"(id="by-day-chart-heading-graph")") != std::string::npos);
 }
 
 TEST_CASE("each bar's height is its count against the axis, and each month's name spans its bars", "[day_chart]")

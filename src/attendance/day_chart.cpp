@@ -113,10 +113,16 @@ namespace attendance
 			ui::add_text(axis, std::to_string(chart.axis_max / 3 * third));
 		}
 
-		auto* const scroll = ui::add_scroll_region(frame, labelled_by, "chart-scroll");
+		// Named by the heading AND the chart's own sentence (the group's
+		// aria-label, which aria-labelledby reads): the section the heading
+		// names is a region too, and two regions of one name are one
+		// landmark twice (axe: landmark-unique).
+		const auto  group_id = std::string{labelled_by} + "-graph";
+		auto* const scroll   = ui::add_scroll_region(frame, std::string{labelled_by} + " " + group_id, "chart-scroll");
 		// A group, not an image: its bars are links, and an image's children
 		// are presentational (axe: nested-interactive).
 		auto* const group = add_box(scroll, "div", "chart");
+		group->setId(group_id);
 		group->setAttributeValue("role", "group");
 		group->setAttributeValue("aria-label", Wt::WString::fromUTF8(chart.description));
 		group->setAttributeValue("style", columns);

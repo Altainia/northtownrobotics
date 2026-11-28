@@ -239,7 +239,12 @@ TEST_CASE("the calendar draws a link for each day in the list, and hides every o
 		const auto tag = html.substr(html.rfind('<', scroll), html.find('>', scroll) - html.rfind('<', scroll));
 		CHECK(tag.find(R"(role="region")") != std::string::npos);
 		CHECK(tag.find(R"(tabindex="0")") != std::string::npos);
-		CHECK(tag.find(R"(aria-labelledby="record-calendar-heading")") != std::string::npos);
+		// The heading and the calendar's own sentence: the section the
+		// heading names is a region of that name already (axe:
+		// landmark-unique).
+		CHECK(tag.find(R"(aria-labelledby="record-calendar-heading record-calendar-heading-cal-0")") !=
+		      std::string::npos);
+		CHECK(html.find(R"(id="record-calendar-heading-cal-0")") != std::string::npos);
 	}
 
 	// One group, described in one sentence, instead of 35 unnamed squares.
