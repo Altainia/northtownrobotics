@@ -1012,7 +1012,8 @@ test.describe('the attendance screens', () => {
         page.context().waitForEvent('page'),
         page.locator('#sort-days').click({ modifiers: ['Control'] }),
       ]);
-      await expectTabAt(opened, new RegExp(`^https?://[^/]+${table}/sort/days-desc$`));
+      // The sort links carry the table as their fragment.
+      await expectTabAt(opened, new RegExp(`^https?://[^/]+${table}/sort/days-desc(#students-table)?$`));
       await opened.close();
       // Long enough for a server answer to have come back, had this tab
       // sorted too.
