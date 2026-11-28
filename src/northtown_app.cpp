@@ -234,20 +234,25 @@ void northtown_app::retire_content()
 void northtown_app::end_sign_in()
 {
 	// m_session still holds the account: refresh_actor calls this before it
-	// clears the session. Present means another browser ended this sign-in
-	// (a claim, a reset, a Sign out); absent means the account was removed.
-	const bool        sign_in_ended = m_session.logged_in && m_users->find_user_by_id(m_session.user_id).has_value();
-	const std::string from          = internalPath();
+	// clears the session, so refresh_session can be asked again what it saw.
+	// The sign-in ended means another browser ended it (a claim, a reset, a
+	// Sign out); anything else means the account is gone or unreadable.
+	const bool sign_in_ended =
+	  admin::cause_of_sign_out(*m_users, m_session) == admin::sign_out_cause::sign_in_ended;
+	const std::string from = internalPath();
 	if(sign_in_ended)
 	{
 		// For a navigation this is the path being navigated to: handle_path
-		// runs after the internal path has changed.
+		// runs after the internal path has changed. Whose it was, too: only
+		// the same account signing in again goes back there.
 		m_return_path    = paths::is_return_path(from) ? from : std::string{};
+		m_return_user_id = m_session.user_id;
 		m_sign_in_notice = std::string{signed_out_notice};
 	}
 	else
 	{
 		m_return_path.clear();
+		m_return_user_id = 0;
 		m_sign_in_notice = std::string{account_gone_notice};
 	}
 	forget_session(!sign_in_ended);
@@ -360,6 +365,7 @@ void northtown_app::handle_path(const std::string& path)
 	{
 		m_sign_in_notice.clear();
 		m_return_path.clear();
+		m_return_user_id = 0;
 	}
 	bool signed_out_here = false;
 	admin::refresh_actor(*m_users, m_session, [this, &signed_out_here] {
@@ -686,13 +692,16 @@ render_context northtown_app::make_render_context()
 		                      recompute_formats();
 		                      populate_member_area();
 		                      // Back to the page this tab was on when its last sign-in
-		                      // ended, now, in this response. That retires the members
-		                      // section whose handler is running, which then rebuilds
-		                      // harmlessly off the page.
+		                      // ended, now, in this response, when it is the same
+		                      // account signing in again: someone else signing in on
+		                      // this tab lands on My account, as a plain sign-in does.
+		                      // Navigating retires the members section whose handler
+		                      // is running, which then stops (it is off the page).
 		                      m_sign_in_notice.clear();
-		                      if(!m_return_path.empty())
+		                      const auto target    = std::exchange(m_return_path, std::string{});
+		                      const auto target_id = std::exchange(m_return_user_id, 0);
+		                      if(!target.empty() && target_id == m_session.user_id)
 		                      {
-		                      	const auto target = std::exchange(m_return_path, std::string{});
 		                      	navigate_now(target);
 		                      }
 	                      },

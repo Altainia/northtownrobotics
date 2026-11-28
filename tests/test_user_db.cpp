@@ -21,6 +21,7 @@
 #include "auth/auth_event.hpp"
 #include "auth/user.hpp"
 #include "auth/user_db.hpp"
+#include "admin/revocation.hpp"
 #include "sign_in_fixture.hpp"
 #include "contact/contact_db.hpp"
 #include "display/date_format.hpp"
@@ -2841,4 +2842,55 @@ TEST_CASE("verify_session_token and create_session_token(session) fill token_has
 	REQUIRE(db.verify_session_token(raw, verified));
 	CHECK_FALSE(verified.token_hash.empty());
 	CHECK(verified.token_hash == minted.token_hash);
+}
+
+TEST_CASE("cause_of_sign_out tells an ended sign-in from an account that is gone or unreadable")
+{
+	const temp_db_file file{unique_temp_db_path("ntr-sign-out-cause")};
+	long long          admin_id = 0;
+	long long          ended_id = 0;
+	long long          gone_id  = 0;
+	long long          wizard_id = 0;
+	auth::session_data ended;
+	auth::session_data gone;
+	auth::session_data wizard;
+	{
+		auth::user_db db{file.path().string()};
+		admin_id  = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+		ended_id  = db.create_user("ada", "Ada", auth::role::student, 0)->user_id;
+		gone_id   = db.create_user("bea", "Bea", auth::role::student, 0)->user_id;
+		wizard_id = db.create_user("cal", "Cal", auth::role::student, 0)->user_id;
+		REQUIRE(sign_in_for_test(db, ended_id, ended));
+		REQUIRE(sign_in_for_test(db, gone_id, gone));
+		REQUIRE(sign_in_for_test(db, wizard_id, wizard));
+
+		// Ended elsewhere: a claim link redeemed deletes every token.
+		const auto claim = db.mint_claim_token(ended_id, admin_id);
+		REQUIRE(claim.has_value());
+		REQUIRE(db.redeem_claim(*claim, "a-brand-new-passphrase").error == auth::claim_error::none);
+		// Gone: removed by an admin.
+		REQUIRE(db.remove_user(gone_id, admin_id) == auth::admin_error::none);
+	}
+	// Unreadable: the row is still there, its role does not parse (a hand
+	// edit), and its sign-in is still live.
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path().string()));
+		session.mapClass<user_record>("auth_user");
+		Wt::Dbo::Transaction t{session};
+		auto row = session.find<user_record>().where("id = ?").bind(wizard_id).resultValue();
+		REQUIRE(row);
+		row.modify()->role_name = "wizard";
+		t.commit();
+	}
+
+	auth::user_db db{file.path().string()};
+	CHECK(admin::cause_of_sign_out(db, ended) == admin::sign_out_cause::sign_in_ended);
+	CHECK(admin::cause_of_sign_out(db, gone) == admin::sign_out_cause::account_gone);
+	CHECK(admin::cause_of_sign_out(db, wizard) == admin::sign_out_cause::account_gone);
+
+	// Asked on a copy: the session the callback is handed is left as it was.
+	CHECK(ended.logged_in);
+	CHECK(ended.user_id == ended_id);
+	CHECK_FALSE(ended.token_hash.empty());
 }

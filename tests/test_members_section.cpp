@@ -3447,6 +3447,10 @@ TEST_CASE("a sign-in that moves the tab elsewhere leaves that page's title alone
 	REQUIRE(retired != nullptr);
 	REQUIRE(session.logged_in);
 	CHECK(app.title().toUTF8() == "Task board | Northtown Robotics");
+	// And it stopped there: no account panel built off the page, so nothing
+	// retired read the account or ran anything of its own.
+	CHECK(find_by_style_class(members, "account-panel") == nullptr);
+	CHECK(find_by_id(members, "signin-username") != nullptr);
 }
 
 namespace

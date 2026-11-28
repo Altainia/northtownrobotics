@@ -90,6 +90,27 @@ namespace admin
 	// on the media screen should read the same thing, and "you have been
 	// signed out" is the part that explains why the controls have all just
 	// disappeared.
+	// Why refresh_actor signed `session` out, for its on_signed_out callback,
+	// which runs while `session` still holds the account: asked again of
+	// refresh_session, on a copy, so `session` is untouched and the answer is
+	// the one refresh_session gives rather than a guess from the account row
+	// (an unparseable role leaves the row there and is account_gone). Only
+	// sign_in_ended is the sign-in ending; anything else -- the account gone
+	// or unreadable, or no sign-out at all -- is treated as account_gone,
+	// which keeps nothing: no cookie, no page to return to.
+	enum class sign_out_cause
+	{
+		sign_in_ended,
+		account_gone,
+	};
+
+	inline sign_out_cause cause_of_sign_out(auth::user_db& users, const auth::session_data& session)
+	{
+		auto copy = session;
+		return users.refresh_session(copy) == auth::refresh_result::sign_in_ended ? sign_out_cause::sign_in_ended
+		                                                                          : sign_out_cause::account_gone;
+	}
+
 	inline std::string signed_out_message(const std::string& what_did_not_happen)
 	{
 		return "Nothing was " + what_did_not_happen

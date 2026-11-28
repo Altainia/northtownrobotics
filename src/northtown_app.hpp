@@ -121,6 +121,9 @@ private:
 	// navigation elsewhere. Only ever a path this app was itself showing
 	// (paths::is_return_path), never one taken from a URL or a post.
 	std::string                         m_return_path;
+	// The account m_return_path belongs to: a different account signing in
+	// on this tab is not sent to someone else's page.
+	long long                           m_return_user_id{0};
 	// render_context::sign_in_notice: why this tab is on the sign-in page.
 	// Cleared on the same occasions as m_return_path.
 	std::string                         m_sign_in_notice;

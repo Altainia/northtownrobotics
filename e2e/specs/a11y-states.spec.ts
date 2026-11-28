@@ -357,7 +357,7 @@ function signedOutStudent(what: string, scheme: Scheme): string {
 const A11Y_SIGNED_OUT_SECOND_PASSWORD = 'northtown-a11y-second-secret';
 
 // A student the admin makes for this state, claimed and signed in on this
-// (unscripted) page, which is left on My account.
+// page, which is left on My account.
 async function signedInOnMembers(page: Page, username: string) {
   const claim = await asAdmin(page, async (admin) => {
     await deleteAccountIfPresent(admin, username);

@@ -1,6 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 
 import {
   serverDatabaseFile,
@@ -58,10 +57,14 @@ async function newContext(browser: Browser, javaScriptEnabled = true): Promise<B
   return context;
 }
 
+// Every account freshMember made, deleted once the file is done (afterAll).
+const created: string[] = [];
+
 // A student (who holds use_task_board) created and claimed for this test
 // alone, by a context that is then closed.
 async function freshMember(browser: Browser, name: string) {
   const username = `${PREFIX}${name}-${Date.now().toString(36)}`;
+  created.push(username);
   const admin = await adminPage(browser);
   try {
     const claim = await createAccount(admin.page, username, `Member ${name}`, 'Student');
@@ -99,6 +102,32 @@ async function claimElsewhere(browser: Browser, username: string, password: stri
   }
 }
 
+// node:sqlite, loaded without its "SQLite is an experimental feature"
+// warning: that is a note about this Node release, not about the suite, and
+// it is the only noise the file's output would otherwise carry. Node emits it
+// once, synchronously, as the module first loads.
+type Sqlite = typeof import('node:sqlite');
+let sqlite: Sqlite | undefined;
+function loadSqlite(): Sqlite {
+  if (sqlite === undefined) {
+    const emitWarning = process.emitWarning;
+    process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
+      const text = typeof warning === 'string' ? warning : warning.message;
+      if (text.includes('SQLite is an experimental feature')) {
+        return;
+      }
+      (emitWarning as (...args: unknown[]) => void).call(process, warning, ...rest);
+    }) as typeof process.emitWarning;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      sqlite = require('node:sqlite') as Sqlite;
+    } finally {
+      process.emitWarning = emitWarning;
+    }
+  }
+  return sqlite;
+}
+
 // The newest link of this shape mailed to `recipient`. The suite's SMTP host
 // cannot resolve, so the message stays in the outbox, and the outbox is the
 // only place the raw token exists.
@@ -107,7 +136,7 @@ async function mailedLink(recipient: string, shape: RegExp): Promise<string> {
   await expect
     .poll(
       () => {
-        const db = new DatabaseSync(serverDatabaseFile, { readOnly: true });
+        const db = new (loadSqlite().DatabaseSync)(serverDatabaseFile, { readOnly: true });
         try {
           const rows = db
             .prepare('select body from email_message where recipient = ? order by id desc')
@@ -144,6 +173,20 @@ async function expectSignedOutNotice(page: Page) {
 }
 
 test.describe('sign out elsewhere', () => {
+  test.afterAll(async ({ browser }) => {
+    if (created.length === 0) {
+      return;
+    }
+    const admin = await adminPage(browser);
+    try {
+      for (const username of created) {
+        await deleteAccountIfPresent(admin.page, username);
+      }
+    } finally {
+      await admin.context.close();
+    }
+  });
+
   test('the sign-out admin claims the account and signs in', async ({ page }) => {
     const claim = readFileSync(signOutAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
     expect(claim, 'no claim link in the --create-admin output').toMatch(CLAIM_LINK);
@@ -296,6 +339,32 @@ test.describe('sign out elsewhere', () => {
       await signInHere(page, { username: member.username, password: SECOND_PASSWORD });
       await expect(page).toHaveURL(/\/tasks(\?.*)?$/);
       await expect(page.locator('#tasks-tab-board')).toHaveAttribute('aria-current', 'page');
+    } finally {
+      await a.close();
+    }
+  });
+
+  test("someone else signing in on a signed-out tab is not sent to the previous member's page", async ({ browser }) => {
+    const first = await freshMember(browser, 'first');
+    const second = await freshMember(browser, 'second');
+    const a = await newContext(browser);
+    try {
+      const page = await a.newPage();
+      await signIn(page, first);
+      await expect(page.locator('.account-panel')).toBeVisible();
+      await gotoSettled(page, '/tasks');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+
+      await claimElsewhere(browser, first.username, SECOND_PASSWORD);
+      await clickSettled(page, archiveTab(page));
+      await expectSignedOutNotice(page);
+
+      // A different member at the same keyboard: My account, as a plain
+      // sign-in, not the first member's archive.
+      await signInHere(page, second);
+      await expect(page.locator('.account-panel')).toBeVisible();
+      await expect(page).toHaveURL(/\/members$/);
+      await expect(page.locator('h1')).toHaveText('My account');
     } finally {
       await a.close();
     }

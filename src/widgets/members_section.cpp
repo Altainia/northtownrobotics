@@ -383,10 +383,16 @@ void members_section::build_signin_form()
 		m_sign_in_notice.clear();
 		// on_signed_in may move the tab to the page it was on when its last
 		// sign-in ended (northtown_app's on_signed_in). That retires this
-		// widget rather than destroying it, so the rebuild below is still
-		// safe; update_page_heading leaves the document title alone once
-		// this widget is off the page.
+		// widget rather than destroying it; a retired section stops here, so
+		// nothing off the page reads the account or sets the title. A
+		// section never on the page (a unit test's) rebuilds as before.
+		auto* const app         = Wt::WApplication::instance();
+		const bool  was_on_page = app != nullptr && on_page(*app);
 		m_on_signed_in(m_users.create_session_token(m_session));
+		if(was_on_page && !on_page(*app))
+		{
+			return;
+		}
 		rebuild();
 	};
 
