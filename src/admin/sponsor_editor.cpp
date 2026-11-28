@@ -24,6 +24,7 @@
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace admin
 {
@@ -122,7 +123,7 @@ namespace admin
 			create->setStyleClass("button button-primary");
 			create->clicked().connect([this] { create_sponsor(); });
 
-			auto* const rows = add_table(m_body, "All sponsors", {"Name", "Tier", "Order", "On the site"});
+			auto* const rows = ui::add_scrolling_table(m_body, "All sponsors", {"Name", "Tier", "Order", "On the site"});
 
 			for(const auto& sponsor: m_content.load_sponsors_all())
 			{

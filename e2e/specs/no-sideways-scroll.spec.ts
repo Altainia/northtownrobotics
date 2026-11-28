@@ -1,0 +1,285 @@
+import { test, expect, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+import { overflowAdminClaimLinkFile, overflowAdminCredentials } from '../playwright.config';
+import { claimAccount } from '../claim-flow';
+import { accountId, allowAttendanceEditing, createAccount, deleteAccountIfPresent, setAttendanceNumber } from '../accounts';
+import { clickSettled, gotoSettled, setForm, submitForm } from '../wt-helpers';
+
+// No signed-in screen scrolls the page sideways, on a phone or a laptop.
+//
+// Wide content (the timeline, Team by day's chart, a wide table) scrolls
+// inside a region of its own, never the document. One sweep over every
+// signed-in route the suite knows, at 390 x 844 and 1280 x 800, as an admin
+// (the one role that reaches every one of them), with enough data in place
+// that the wide things are actually wide: a student with a number and two
+// door entries, a terminal, and a task with dates on the timeline.
+//
+// What fails is reported with the elements that reach past the viewport and
+// are not inside a box that clips or scrolls them — the thing to fix, rather
+// than just "this page is 431px wide".
+
+const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
+const STUDENT = 'e2e-overflow-student';
+const STUDENT_NAME = 'E2E Overflow Student';
+const NUMBER = '73091';
+const TERMINAL = 'E2E overflow door';
+const TASK = 'E2E overflow timeline task';
+
+const VIEWPORTS = [
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+];
+
+async function signIn(page: Page) {
+  await gotoSettled(page, '/members');
+  await submitForm(
+    page,
+    [
+      ['#signin-username', overflowAdminCredentials.username],
+      ['#signin-password', overflowAdminCredentials.password],
+    ],
+    '.button-primary',
+  );
+  await expect(page.locator('.account-panel')).toBeVisible();
+}
+
+function utc(at: Date): string {
+  return at.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+function isoDay(at: Date): string {
+  return at.toISOString().slice(0, 10);
+}
+
+// What sticks out: every element whose box reaches past the viewport's right
+// edge and has no ancestor that clips or scrolls it, deepest first.
+async function overflow(page: Page) {
+  return page.evaluate(() => {
+    const doc = document.documentElement;
+    const width = doc.clientWidth;
+    const culprits: string[] = [];
+    if (doc.scrollWidth > width) {
+      // A box that clips or scrolls contains what is laid out inside it —
+      // except an absolutely positioned element, whose box belongs to its
+      // nearest positioned ancestor: an overflow box below that ancestor
+      // does not hold it, which is the trap a .visually-hidden span inside
+      // a scrolling row with no positioned ancestor falls into.
+      const contained = (el: Element): boolean => {
+        let from: Element | null = el.parentElement;
+        const position = getComputedStyle(el).position;
+        if (position === 'fixed') return true;
+        if (position === 'absolute') {
+          while (from && from !== document.body && getComputedStyle(from).position === 'static') {
+            from = from.parentElement;
+          }
+          if (!from || from === document.body) return false;
+          if (getComputedStyle(from).overflowX !== 'visible') return true;
+          return contained(from);
+        }
+        for (let p = from; p && p !== document.body; p = p.parentElement) {
+          if (getComputedStyle(p).overflowX !== 'visible') return true;
+          if (getComputedStyle(p).position === 'absolute') return contained(p);
+        }
+        return false;
+      };
+      const describe = (el: Element) => {
+        const id = el.id ? `#${el.id}` : '';
+        const cls = el.getAttribute('class') ? `.${el.getAttribute('class')!.trim().split(/\s+/).join('.')}` : '';
+        return `${el.tagName.toLowerCase()}${id}${cls}`;
+      };
+      for (const el of Array.from(document.body.querySelectorAll('*'))) {
+        const r = el.getBoundingClientRect();
+        if (r.right > width + 1 && !contained(el)) {
+          culprits.push(`${describe(el)} right=${Math.round(r.right)}`);
+        }
+      }
+      // Text runs past its own box too (a long URL in a paragraph, a label
+      // wider than its button), and a text node is no element.
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const r = range.getBoundingClientRect();
+        if (r.width > 0 && r.right > width + 1 && node.parentElement && !contained(node.parentElement)) {
+          const parent = node.parentElement;
+          if (getComputedStyle(parent).overflowX === 'visible') {
+            culprits.push(`text "${(node.textContent ?? '').trim().slice(0, 40)}" in ${describe(parent)} right=${Math.round(r.right)}`);
+          }
+        }
+      }
+    }
+    return { scrollWidth: doc.scrollWidth, width, culprits: culprits.slice(-8) };
+  });
+}
+
+// Every box that does scroll sideways on this page — the wide thing the page
+// itself must not scroll for — is a region a keyboard can reach and a screen
+// reader can name: role="region", tabindex="0" (axe's
+// scrollable-region-focusable), and aria-labelledby naming an element with
+// text. A row of navigation links (the admin tabs) is reached through its
+// links and is not one; nor is a form field holding a long value.
+async function unlabelledScrollers(page: Page) {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    for (const el of Array.from(document.body.querySelectorAll('*'))) {
+      const ox = getComputedStyle(el).overflowX;
+      if ((ox !== 'auto' && ox !== 'scroll') || el.scrollWidth <= el.clientWidth + 1) continue;
+      if (el.closest('nav') || el.matches('input, textarea, select') || el.closest('dialog:not([open])')) continue;
+      const label = (el.getAttribute('aria-labelledby') ?? '')
+        .split(/\s+/)
+        .map((id) => document.getElementById(id)?.textContent?.trim() ?? '')
+        .join(' ')
+        .trim();
+      if (el.getAttribute('role') !== 'region' || el.getAttribute('tabindex') !== '0' || label === '') {
+        out.push(`${el.tagName.toLowerCase()}.${(el.getAttribute('class') ?? '').trim().replace(/\s+/g, '.')} ` +
+          `role=${el.getAttribute('role')} tabindex=${el.getAttribute('tabindex')} label="${label}"`);
+      }
+    }
+    return out;
+  });
+}
+
+test.describe.serial('no page scrolls sideways', () => {
+  let studentId = '';
+  let taskId = '';
+  let key = '';
+
+  test('fixture: an admin, a student with door entries, a terminal and a dated task', async ({ page }) => {
+    test.setTimeout(90_000);
+    const claim = readFileSync(overflowAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0];
+    expect(claim).toBeTruthy();
+    await claimAccount(page, claim!, overflowAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+    await signIn(page);
+
+    await deleteAccountIfPresent(page, STUDENT);
+    await createAccount(page, STUDENT, STUDENT_NAME, 'Student');
+    // Setting a number is edit_attendance's, a grant even an admin holds only
+    // when given; this admin is this file's alone, so it grants itself.
+    await allowAttendanceEditing(page, overflowAdminCredentials.username);
+    await setAttendanceNumber(page, STUDENT, NUMBER);
+    studentId = (await accountId(page, STUDENT))!;
+
+    await gotoSettled(page, '/attendance/terminals');
+    await submitForm(page, [['#terminal-name', TERMINAL]], '#terminal-register');
+    await expect(page.locator('#terminals-live')).toContainText(`Registered ${TERMINAL}.`);
+    key = ((await page.locator('#terminal-key').textContent()) ?? '').trim();
+    expect(key).not.toBe('');
+
+    const left = new Date(Date.now() - 60 * 60 * 1000);
+    const arrived = new Date(left.getTime() - 3 * 60 * 60 * 1000);
+    const reply = await page.request.post('/attendance/terminal', {
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      data: JSON.stringify({
+        roster_after: 0,
+        entries: [
+          { id: randomUUID(), number: NUMBER, at: utc(arrived) },
+          { id: randomUUID(), number: NUMBER, at: utc(left) },
+        ],
+      }),
+    });
+    expect(reply.status()).toBe(200);
+
+    const now = new Date();
+    await gotoSettled(page, '/tasks/new');
+    await setForm(page, [
+      ['#task-title', TASK],
+      ['#task-start', isoDay(new Date(now.getTime() - 3 * 86_400_000))],
+      ['#task-end', isoDay(new Date(now.getTime() + 20 * 86_400_000))],
+    ]);
+    await clickSettled(page, '#task-create-open');
+    await expect(page).toHaveURL(/\/tasks\/\d+$/);
+    taskId = page.url().match(/\/tasks\/(\d+)$/)![1];
+  });
+
+  const routes = (): string[] => [
+    '/members',
+    '/tasks',
+    '/tasks/mine',
+    '/tasks/unassigned',
+    '/tasks/new',
+    `/tasks/${taskId}`,
+    `/tasks/${taskId}/archive`,
+    '/tasks/timeline',
+    '/tasks/notifications',
+    '/tasks/archive',
+    '/tasks/settings',
+    '/tasks/settings/types/new',
+    '/admin',
+    '/admin/pages',
+    '/admin/pages/frc',
+    '/admin/robots',
+    '/admin/sponsors',
+    '/admin/events',
+    '/admin/media',
+    '/admin/media/people',
+    '/admin/media/tasks',
+    '/admin/accounts',
+    '/admin/accounts/new',
+    `/admin/accounts/${studentId}`,
+    '/admin/history',
+    '/admin/inbox',
+    '/admin/inbox/all',
+    '/admin/worklists/missing',
+    '/admin/worklists/unlisted',
+    '/admin/worklists/unused',
+    '/admin/worklists/needs-input',
+    '/admin/worklists/problems',
+    '/attendance/',
+    '/attendance/by-day',
+    '/attendance/by-day/days',
+    '/attendance/terminals',
+    `/attendance/student/${studentId}`,
+    `/attendance/student/${studentId}/days`,
+    `/attendance/student/${studentId}/day`,
+  ];
+
+  for (const viewport of VIEWPORTS) {
+    test(`every signed-in screen fits ${viewport.width} px across`, async ({ page }) => {
+      test.setTimeout(180_000);
+      expect(studentId, 'the fixture test did not run').not.toBe('');
+      await page.setViewportSize(viewport);
+      await signIn(page);
+      const failures: string[] = [];
+      const check = async (what: string) => {
+        const o = await overflow(page);
+        if (o.scrollWidth > o.width) {
+          failures.push(`${what}: ${o.scrollWidth} > ${o.width}\n    ${o.culprits.join('\n    ')}`);
+        }
+        const unlabelled = await unlabelledScrollers(page);
+        if (unlabelled.length > 0) {
+          failures.push(`${what}: scrolls sideways outside a labelled region\n    ${unlabelled.join('\n    ')}`);
+        }
+      };
+      for (const route of routes()) {
+        await gotoSettled(page, route);
+        await expect(page.locator('h1').first(), `${route} is not a page`).not.toHaveText('Page not found');
+        await check(route);
+        if (route === '/tasks/timeline') {
+          // The widest window there is: thirty day columns.
+          await setForm(page, [['#timeline-window-size', { option: '30 days' }]]);
+          await clickSettled(page, page.getByRole('button', { name: 'Apply', exact: true }));
+          await expect(page.locator('.timeline-table thead th')).toHaveCount(31);
+          await check('/tasks/timeline, 30 days');
+        }
+      }
+      expect(failures, failures.join('\n')).toEqual([]);
+    });
+  }
+
+  test('cleanup: the student and the terminal go', async ({ page }) => {
+    await signIn(page);
+    await deleteAccountIfPresent(page, STUDENT);
+    // A terminal still live is revoked: there is no deleting one.
+    if (key !== '') {
+      await gotoSettled(page, '/attendance/terminals');
+      const revoke = page.getByRole('button', { name: `Revoke ${TERMINAL}`, exact: true });
+      if ((await revoke.count()) > 0) {
+        await clickSettled(page, revoke);
+        await clickSettled(page, page.getByRole('button', { name: `Revoke ${TERMINAL} now`, exact: true }));
+        await expect(page.locator('#terminals-live')).toContainText(`Revoked ${TERMINAL}.`);
+      }
+    }
+  });
+});

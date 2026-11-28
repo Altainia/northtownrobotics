@@ -3672,10 +3672,27 @@ Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it chan
   content, so a span near the end of a long row (the Inbox tab's " unhandled") extends the
   document's own scroll width. At 390px `/admin` scrolled sideways to 729px for that reason, while
   the tab bar itself scrolled correctly; `contain: inline-size` on the bar did not help. **The fix
-  is `position: relative` on the scrolling box** (`.admin-nav ul`, and the Accounts table's scroll
-  region), which makes it the containing block. A new sideways-scrolling row or table holding
-  hidden text needs the same, and the 390px checks measure `document.documentElement.scrollWidth`,
-  never only the box, because the box looked fine.
+  is `position: relative` on the scrolling box** (`.admin-nav ul`, and every `.scroll-region`:
+  `ui::add_scroll_region` / `add_scrolling_table` give it), which makes it the containing block.
+  The calendar's and the chart's boxes cannot be positioned (their tooltips are placed against a
+  frame outside them), so the hidden names inside are pinned to that frame's corner instead
+  (`_attendance_graphs.scss`); neither overflowed in the sweep's data, where every linked day sits
+  near the start of the box, but a visit in July would have. The 390px checks measure
+  `document.documentElement.scrollWidth`, never only the box, because the box looked fine.
+- **Every signed-in screen fits 390 and 1280 px across, and is swept for it.**
+  `e2e/specs/no-sideways-scroll.spec.ts` visits every signed-in route the suite knows (its own
+  admin, a student with door entries, a terminal and a dated task, the timeline at thirty days
+  too) and fails on a page whose document scrolls sideways, naming the elements and text runs that
+  reach past the edge, and on any box that does scroll sideways without being a named, focusable
+  region (the admin tabs, links in a `nav`, are exempt). Wide tables (the admin listing tables,
+  the timeline, the terminals' two, the coach table, the corrections log, History, the inbox)
+  scroll in a region named by their caption rather than reflowing: each has four or more columns
+  and none fits 326px of content width at any padding. A focusable region is a tab stop at 1280px
+  too, where it does not scroll; that is the price of reaching it from the keyboard without
+  JavaScript, and Accounts already paid it. Two things reflowed instead: the dashboard worklist's
+  Review button (its slot could shrink under the button) and the terminals screen's opening
+  paragraph (the endpoint's address may now break anywhere). Routes the sweep does not know are
+  not checked: a new signed-in route goes in its list.
 - **My account's navigation label depends on the members page's slug.**
   `northtown_app::populate_member_area` relabels the main navigation's link whose slug is
   `paths::members_path` without its slash ("members") to "My account" while someone is signed in.

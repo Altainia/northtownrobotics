@@ -119,13 +119,12 @@
   margin-top: v.$space-md;
 }
 
-// The class lands on the <table> element itself — there is no wrapper div
-// to scroll instead. overflow-x on a table's own box scrolls just the
-// table, not the page, which is what a phone-width viewport needs against
-// these wide admin tables.
+// The class lands on the <table> element itself. A table box does not
+// scroll, whatever its overflow says, so a table wider than a phone scrolls
+// in the region ui::add_scrolling_table puts it in (.scroll-region), never
+// the page.
 .admin-table {
   width: 100%;
-  overflow-x: auto;
   border-collapse: collapse;
   margin-bottom: v.$space-lg;
 }
@@ -377,17 +376,6 @@
   display: none;
 }
 
-// The table scrolls sideways inside this box on a phone; the page never
-// does. Focusable (tabindex in the markup), so a keyboard can scroll it.
-// Positioned, so the visually hidden "Actions" header and caption (absolute)
-// are clipped with the table rather than placed against the page, where the
-// last column's hidden header alone made a 390px page scroll sideways.
-.accounts-table-wrap {
-  position: relative;
-  max-width: 100%;
-  overflow-x: auto;
-}
-
 .accounts-table {
   min-width: 40rem;
 }
@@ -621,4 +609,10 @@
 
 .admin-recent .revision-when {
   color: v.role(text-muted);
+}
+
+// The terminals screen's opening paragraph names the endpoint's full address,
+// one unbreakable word wider than a phone: it may break anywhere.
+.terminals-intro {
+  overflow-wrap: anywhere;
 }

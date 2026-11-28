@@ -14,6 +14,7 @@
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace admin
 {
@@ -110,7 +111,7 @@ namespace admin
 			// history_view.cpp's own action column already uses a real
 			// label ("Restore") for the identical reason.
 			auto* const rows =
-			  add_table(m_rows_host, "Contact submissions", {"Received", "From", "Subject", "Status", "Actions"});
+			  ui::add_scrolling_table(m_rows_host, "Contact submissions", {"Received", "From", "Subject", "Status", "Actions"});
 
 			for(const auto& submission: submissions)
 			{

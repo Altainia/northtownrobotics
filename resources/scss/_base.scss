@@ -96,6 +96,20 @@ td {
   border: 0;
 }
 
+// Wide content scrolls sideways in here, never the page
+// (widgets/scroll_region.hpp). Positioned, so it is the containing block of
+// every absolutely positioned thing inside it: a .visually-hidden caption or
+// header cell is clipped with the content instead of being placed against
+// the page at its unscrolled x, which made the page itself scroll sideways.
+// The padding keeps the focus rings of what is inside within the box, which
+// clips them; the box's own ring is drawn outside it.
+.scroll-region {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: v.$space-xs;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

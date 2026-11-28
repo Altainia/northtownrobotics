@@ -27,6 +27,7 @@
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace attendance
 {
@@ -284,7 +285,7 @@ namespace attendance
 				const auto  days_url = [app, path = record_days_path(m_student, range.carried)] {
 					return app->bookmarkUrl(path);
 				}();
-				add_calendar(section, years, range_for,
+				add_calendar(section, "record-calendar-heading", years, range_for,
 				             [&days_url](year_month_day day) { return days_url + "#" + day_anchor(day); });
 				if(!days.empty())
 				{
@@ -533,14 +534,16 @@ namespace attendance
 				}
 				// Five columns are wider than a phone whatever the names, and
 				// a <table>'s own overflow-x does nothing: the table scrolls
-				// inside this box, which a keyboard can reach (it holds
-				// nothing focusable) and a screen reader names.
-				auto* const scroll = add_tag(section, "div", "record-log-scroll");
-				scroll->setAttributeValue("tabindex", "0");
-				scroll->setAttributeValue("role", "region");
-				scroll->setAttributeValue("aria-label", "Corrections to this record, scrolls sideways");
-				auto* const rows = add_table(scroll, "Corrections to " + m_name + "'s record, newest first",
-				                             {"When", "By", "What", "Day", "Reason"});
+				// inside its own region, which a keyboard can reach (it holds
+				// nothing focusable) and its caption names.
+				Wt::WContainerWidget* header = nullptr;
+				auto* const           rows =
+				  ui::add_scrolling_table(section, "Corrections to " + m_name + "'s record, newest first", &header,
+				                          "admin-table", "record-log-scroll");
+				for(const char* label: {"When", "By", "What", "Day", "Reason"})
+				{
+					ui::add_header_cell(header, label);
+				}
 				for(const auto& entry: log)
 				{
 					auto* const tr = add_row(rows);

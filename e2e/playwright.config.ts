@@ -171,6 +171,16 @@ export const accountsAdminClaimLinkFile = path.join(TEST_DIR, 'accounts-admin-cl
 // Saved once it has signed in, so the tests after it spend no more sign-ins.
 export const accountsAdminStateFile = path.join(TEST_DIR, 'accounts-admin-storage-state.json');
 
+// no-sideways-scroll.spec.ts's own: it visits every signed-in screen, the
+// admin-only terminals screen among them, and every other bootstrap admin's
+// single-use link is claimed by another file, in another worker.
+const OVERFLOW_ADMIN_USERNAME = 'e2e-overflow-admin';
+export const overflowAdminCredentials = {
+  username: OVERFLOW_ADMIN_USERNAME,
+  password: 'e2e-overflow-passphrase',
+};
+export const overflowAdminClaimLinkFile = path.join(TEST_DIR, 'overflow-admin-claim.txt');
+
 // Role `coach`, provisioned through the accounts panel by that bootstrap
 // admin. The state sweep signs in as this account for every signed-in state,
 // so the claim-link/QR state is genuinely "a coach mints a link" rather than
@@ -234,6 +244,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ATTENDANCE_ADMIN_USERNAME} > ${TEST_DIR}/attendance-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ATTENDANCE_VIEWS_ADMIN_USERNAME} > ${TEST_DIR}/attendance-views-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ACCOUNTS_ADMIN_USERNAME} > ${TEST_DIR}/accounts-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${OVERFLOW_ADMIN_USERNAME} > ${TEST_DIR}/overflow-admin-claim.txt &&`,
       BINARY,
       `--approot ${TEST_DIR}`,
       // "/wt-resources" has to be in this allow-list: it's where CMake now

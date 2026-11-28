@@ -23,6 +23,7 @@
 #include "widgets/disclosure.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace attendance
 {
@@ -174,12 +175,10 @@ namespace attendance
 				sort_rows();
 
 				// Wider than a phone with a long name, and a <table>'s own
-				// overflow-x does nothing: it scrolls inside this box. Its
-				// sort buttons and name links are focusable, so a keyboard
-				// scrolls it by moving through them.
-				auto* const scroll = body()->addNew<Wt::WContainerWidget>();
-				scroll->setStyleClass("attendance-table-scroll");
-				auto* const table = ui::add_table(scroll, "Attendance by student, " + range.label, &m_header);
+				// overflow-x does nothing: it scrolls inside its own region,
+				// named by its caption.
+				auto* const table = ui::add_scrolling_table(body(), "Attendance by student, " + range.label, &m_header,
+				                                            "admin-table", "attendance-table-scroll");
 				table->parent()->setId(std::string{table_id});
 				m_tbody = table;
 				build_header();
@@ -408,7 +407,7 @@ namespace attendance
 				auto* const app      = Wt::WApplication::instance();
 				const auto  path     = by_day_days_path(range.carried);
 				const auto  days_url = app->bookmarkUrl(path);
-				add_day_chart(section, chart,
+				add_day_chart(section, "by-day-chart-heading", chart,
 				              [&days_url](const chart_bar& bar) { return days_url + "#" + bar.anchor; });
 				ui::add_paragraph(section,
 				                  "Hover over or focus a bar to see its day and count; choose it to open that day in "

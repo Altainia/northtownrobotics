@@ -1882,3 +1882,11 @@ add_executable(test_activity_feed test_activity_feed.cpp
 target_include_directories(test_activity_feed PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_activity_feed PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_activity_feed)
+
+# test_scroll_region — ui::add_scroll_region / add_scrolling_table
+# (src/widgets/scroll_region.hpp): wide content scrolls in a named, focusable
+# region of its own, a table's named by its caption.
+add_executable(test_scroll_region test_scroll_region.cpp)
+target_include_directories(test_scroll_region PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_scroll_region PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_scroll_region)

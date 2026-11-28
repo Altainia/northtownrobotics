@@ -23,6 +23,7 @@
 #include "text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace admin
 {
@@ -142,7 +143,8 @@ namespace admin
 			              "into. It sends what was typed to " + m_site_url + std::string{paths::attendance_terminal_path} +
 			                ", signed with a key it is given here. Register each terminal once, put its key on the "
 			                "terminal, and revoke the key if the terminal is lost, replaced or given away. The "
-			                "terminal's builders follow docs/attendance-terminal-protocol.md.");
+			                "terminal's builders follow docs/attendance-terminal-protocol.md.",
+			              "terminals-intro");
 
 			if(!zone.has_value())
 			{
@@ -209,7 +211,7 @@ namespace admin
 			}
 
 			auto* const rows =
-			  add_table(m_host, "Registered terminals", {"Name", "Registered", "Last heard from", "Key", "Action"});
+			  ui::add_scrolling_table(m_host, "Registered terminals", {"Name", "Registered", "Last heard from", "Key", "Action"});
 			rows->parent()->setId("terminals-table");
 			for(const auto& terminal: terminals)
 			{
@@ -286,7 +288,7 @@ namespace admin
 			}
 
 			auto* const rows =
-			  add_table(m_host, "Refused entries, newest first", {"Received", "Terminal", "Number", "Typed at", "Why"});
+			  ui::add_scrolling_table(m_host, "Refused entries, newest first", {"Received", "Terminal", "Number", "Typed at", "Why"});
 			rows->parent()->setId("refusals-table");
 			for(const auto& entry: refused)
 			{

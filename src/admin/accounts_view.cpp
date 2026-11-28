@@ -25,6 +25,7 @@
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace admin
 {
@@ -289,15 +290,11 @@ namespace admin
 				}
 				ui::set_plain_text(m_matches, "");
 
-				// Scrolls sideways inside itself on a phone, never the page.
-				// Focusable and named, so a keyboard can scroll it too.
-				auto* const wrap = add_tag(m_rows_host, "div", "accounts-table-wrap");
-				wrap->setAttributeValue("role", "region");
-				wrap->setAttributeValue("aria-label", "Accounts table");
-				wrap->setAttributeValue("tabindex", "0");
-
+				// Scrolls sideways inside its own region on a phone, never the
+				// page; focusable and named by the table's caption.
 				Wt::WContainerWidget* header = nullptr;
-				auto* const rows = ui::add_table(wrap, "Accounts", &header, "admin-table accounts-table");
+				auto* const           rows =
+				  ui::add_scrolling_table(m_rows_host, "Accounts", &header, "admin-table accounts-table");
 				ui::add_header_cell(header, "Name");
 				ui::add_header_cell(header, "Role");
 				ui::add_header_cell(header, "Attendance no.");

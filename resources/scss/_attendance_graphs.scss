@@ -17,19 +17,33 @@ $cal-label-row: 18px;
 
 // The box the tooltips are placed against: outside the box that scrolls, so a
 // tooltip is never clipped by it or makes it scroll. Every square is static,
-// so this frame is each tooltip's containing block.
+// so this frame is each tooltip's containing block — and each square's
+// visually hidden name's, which is why those are pinned to its corner below.
 .cal-frame {
   position: relative;
   max-width: 100%;
 }
 
 // A whole school year is wider than a phone: the calendar scrolls sideways
-// inside this box, and the page never does. The padding keeps a focus ring on
-// an edge square inside the box; the deeper bottom keeps the last row (Sunday)
-// clear of a scrollbar drawn over the content, as Firefox's overlay one is.
-.cal-scroll {
-  overflow-x: auto;
+// inside this region (ui::add_scroll_region), and the page never does. The
+// padding keeps a focus ring on an edge square inside the box; the deeper
+// bottom keeps the last row (Sunday) clear of a scrollbar drawn over the
+// content, as Firefox's overlay one is. Static, unlike every other
+// .scroll-region: the tooltips must be placed against the frame outside it.
+.scroll-region.cal-scroll {
+  position: static;
   padding: v.$space-xs v.$space-xs v.$space-md;
+}
+
+// A square's (or a bar's) name is .visually-hidden, absolutely positioned,
+// and its containing block is the frame, not the box that scrolls: left at
+// its static place, a name far along the year sat past the frame's edge,
+// unclipped, and the page scrolled sideways to reach it. Pinned to the
+// frame's corner it is inside the page whatever is scrolled where.
+.cal-frame .visually-hidden,
+.chart-frame .visually-hidden {
+  top: 0;
+  left: 0;
 }
 
 .cal {
@@ -232,8 +246,11 @@ $chart-bar-max: 2.5rem;
 }
 
 // A long range is wider than a phone: the chart scrolls sideways inside this
-// box, and the page never does. The padding keeps a focus ring inside it.
-.chart-scroll {
+// region (ui::add_scroll_region), and the page never does. The padding keeps a
+// focus ring inside it. Static, as the calendar's: the bars' tooltips are
+// placed against .chart-frame.
+.scroll-region.chart-scroll {
+  position: static;
   flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;

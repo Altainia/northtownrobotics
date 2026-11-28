@@ -164,13 +164,21 @@ TEST_CASE("a record leads with three figures and the calendar, its day list and 
 	// names: it scrolls sideways inside its own box, which a keyboard can
 	// reach and a screen reader names, so the page never does. (A <table>'s
 	// own overflow-x does nothing.)
-	const auto scroll_at = corrections.find(R"(class="record-log-scroll")");
+	const auto scroll_at = corrections.find(R"(class="scroll-region record-log-scroll")");
 	REQUIRE(scroll_at != std::string::npos);
 	const auto scroll_tag = corrections.substr(corrections.rfind('<', scroll_at),
 	                                           corrections.find('>', scroll_at) - corrections.rfind('<', scroll_at));
 	CHECK(scroll_tag.find(R"(tabindex="0")") != std::string::npos);
 	CHECK(scroll_tag.find(R"(role="region")") != std::string::npos);
-	CHECK(scroll_tag.find(R"(aria-label="Corrections to this record, scrolls sideways")") != std::string::npos);
+	// Named by the table's own caption, which a sighted reader sees too.
+	const auto label_at = scroll_tag.find(R"(aria-labelledby=")");
+	REQUIRE(label_at != std::string::npos);
+	const auto label_id = scroll_tag.substr(label_at + 17, scroll_tag.find('"', label_at + 17) - (label_at + 17));
+	REQUIRE_FALSE(label_id.empty());
+	const auto caption_at = corrections.find("<caption", scroll_at);
+	REQUIRE(caption_at != std::string::npos);
+	const auto caption_tag = corrections.substr(caption_at, corrections.find('>', caption_at) - caption_at);
+	CHECK(caption_tag.find(R"(id=")" + label_id + '"') != std::string::npos);
 	CHECK(corrections.find("<table", scroll_at) != std::string::npos);
 }
 

@@ -132,19 +132,6 @@
   max-width: 48rem;
 }
 
-// The coach table, likewise: its links and sort buttons are what a keyboard
-// reaches the overflow by.
-.attendance-table-scroll {
-  overflow-x: auto;
-  padding: v.$space-xs;
-}
-
-// The corrections table scrolls sideways in here at phone width, never the
-// page. The padding keeps the box's own focus ring inside it.
-.record-log-scroll {
-  overflow-x: auto;
-  padding: v.$space-xs;
-}
 
 .attendance-record-link {
   margin-right: v.$space-sm;

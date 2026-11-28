@@ -11,6 +11,7 @@
 #include "display/date_format.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace attendance
 {
@@ -94,7 +95,7 @@ namespace attendance
 		return out;
 	}
 
-	void add_day_chart(Wt::WContainerWidget* parent, const day_chart& chart,
+	void add_day_chart(Wt::WContainerWidget* parent, std::string_view labelled_by, const day_chart& chart,
 	                   const std::function<std::string(const chart_bar&)>& href_for)
 	{
 		const auto columns = "--chart-bars: " + std::to_string(std::max<std::size_t>(chart.bars.size(), 1));
@@ -112,7 +113,7 @@ namespace attendance
 			ui::add_text(axis, std::to_string(chart.axis_max / 3 * third));
 		}
 
-		auto* const scroll = add_box(frame, "div", "chart-scroll");
+		auto* const scroll = ui::add_scroll_region(frame, labelled_by, "chart-scroll");
 		// A group, not an image: its bars are links, and an image's children
 		// are presentational (axe: nested-interactive).
 		auto* const group = add_box(scroll, "div", "chart");
