@@ -3785,23 +3785,38 @@ Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it chan
 
 Spec `docs/superpowers/specs/2026-11-28-change-password-design.md`.
 
-- **"Everywhere else" is per browser, not per device.** Tabs of one browser share one cookie and so
-  one `session_token_record`; a second browser on the same laptop, or a private window, is another
-  row and is signed out by a change. Nothing lists sessions or devices.
+- **"Everywhere else" is per sign-in, which is per browser only while the browser holds one.**
+  What a change keeps is this tab's `session_token_record`; every other row of the account is
+  deleted. A tab opened or reloaded after a sign-in restores that sign-in from the cookie and so
+  shares its row, which is the ordinary case and the one the confirmation ("tabs in this browser
+  stay signed in") describes. **It does not hold once one browser has signed in twice**, because
+  every form sign-in on `/members` mints a new row (`members_section`'s sign-in calls
+  `create_session_token`) and the cookie holds only the newest. That happens after a claim or a
+  reset, which ends every sign-in: each open tab lands on `/members`, and signing in again in tab 1
+  and then tab 2 gives tab 1 T1 and tab 2 T2, with the cookie holding T2. Changing the password in
+  tab 1 then keeps T1 and deletes T2: tab 2 is signed out at its next press, and because the cookie
+  names T2, a reload of any tab, tab 1's included, is signed out too; tab 1 keeps working only
+  until its Wt session ends. A second browser on the same laptop, or a private window, is always
+  another row and is always signed out by a change. Nothing lists sessions or devices.
+  `docs/future-work.md`'s "One sign-in per browser" is the fix.
 - **This browser's cookie survives a change.** Rotating it would sign out this browser's sibling
   tabs, which hold the old raw token and cannot read a new HttpOnly cookie. So someone holding a
   copy of this browser's cookie is indistinguishable from a sibling tab and survives a change. They
   do not survive a claim or a reset, which end every sign-in.
 - **An idle tab learns at its next click.** There is no server push. A tab signed out elsewhere
-  keeps showing its page until a press (a navigation, a task save, an admin save, opening the bell)
-  re-checks and moves it to `/members` with the notice; after signing in again it returns to the
-  page it was on, but only for the same account. Presses that merely reveal what the page already
-  holds are not re-checked.
+  keeps showing its page until a press (a navigation, a task save, an admin save, opening the bell,
+  Sign out) re-checks and moves it to `/members` with the notice; after signing in again it returns
+  to the page it was on, but only for the same account. Presses that merely reveal what the page
+  already holds are not re-checked.
 - **A stale tab never removes the cookie.** A tab whose token was deleted does not clear the
-  cookie, because a newer sign-in in the same browser may have replaced it.
-- **Signing out in one tab now signs out that browser's other tabs.** It deletes the shared token
-  row, so each sibling finds out at its next press. Before, a sibling kept working until its own
-  session ended.
+  cookie, because a newer sign-in in the same browser may have replaced it. That includes its Sign
+  out: the button re-checks first, and a sign-in already ended takes `end_sign_in`'s path (cookie
+  kept, the notice shown) rather than the ordinary Sign out.
+- **Signing out in one tab signs out the tabs that share its sign-in, and only those.** It deletes
+  this tab's token row and removes the cookie, so a sibling restored from the same cookie finds out
+  at its next press (before, it kept working until its own session ended). A tab that signed in on
+  its own (the two-sign-in case above) holds another row, which survives: that tab stays signed in
+  until its Wt session ends, though a reload of it is signed out, the cookie being gone.
 - **Nothing after a "signed out" re-check may touch the app or another widget.** The sign-out is
   not deferred: Wt renders inside `WApplication::notify`, so `northtown_app::end_sign_in` navigates
   at once (`navigate_now`: `setInternalPath(path, false)` and emitting the change, so a no-JS post

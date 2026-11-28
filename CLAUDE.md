@@ -342,7 +342,9 @@ wanted the board's badge letters, and the picker and the button so that the task
 task form, and every new confirming delete, ask and look the same. The twenty-first,
 `outside_press`, was factored out of the notification bell when the board's "⋯" menu needed the
 same close. The twenty-second, `scroll_region`, replaced five scrolling boxes that each had a
-different subset of what one needs. Adding another copy of any of these is the specific mistake they exist to prevent.
+different subset of what one needs. The twenty-third, `actor_check`, came with the change-password
+work, when the task board, the bell, the attendance sort and My account each needed the admin
+editors' sign-in re-check at a press. Adding another copy of any of these is the specific mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -383,7 +385,9 @@ container, so `set_plain_text` has nothing to attach to.
 ended (another tab changed the password, a claim or reset ran, the account was deleted or its token
 expired); `ui::make_actor_check` builds one from the long-lived objects, never a `render_context`.
 The task board, the bell, the attendance sort and My account use it, and the admin editors call
-`admin::refresh_actor` directly, which is what it wraps. The call site is `const auto held =
+`admin::refresh_actor` directly, which is what it wraps; `present` from that says only that the
+account is still there, so an admin write then tests `admin::content_write_refusal(session, verb)`
+(or its screen's own capability rule) before it writes, and reports the sentence. The call site is `const auto held =
 m_check(); if(!held) { return; }` first, with nothing app-level after (see the hazard above).
 `admin::cause_of_sign_out` says whether the sign-in ended or the account is gone, and the return
 path is remembered only for the same account. A second inline re-check is the copy that skips the
