@@ -3785,6 +3785,28 @@ Spec `docs/superpowers/specs/2026-11-28-task-quick-look-design.md`.
   share a task. The same holds for a quick look's own links: they open in a new tab
   (attachment downloads excepted, which download without navigating), never in place.
 
+## The timeline
+
+Spec `docs/superpowers/specs/2026-11-29-timeline-design.md`.
+
+- **A type's outline is unmeasured.** A bar is a tint of the type's color outlined in it, and an
+  admin types that color freely, so the outline against the surface cannot be held to a contrast
+  pair at build time (`is_valid_type_color` only guards the syntax). It is the same accepted limit
+  as the board card's type border. Nothing is written on the bar for that reason: the type is the
+  section's heading text, and the bar's dates are in visually hidden words.
+- **The explicit roles are why the narrow layout keeps table semantics.** Below 48rem the rows are
+  restyled to grids, which changes `display` and, in some browsers, drops the implicit table roles.
+  Every element carries its role by hand (`timeline_view.cpp`); a new element in the table needs its
+  role too. It is one real `<table>` rather than a second phone list on purpose.
+- **`/tasks/timeline/person/<id>` is the 404 for any id that does not hold `use_task_board`** (never
+  existed, removed, a parent), not an empty timeline, so the path cannot be walked through ids to read
+  names the select withholds. `/person/<own id>` is not redirected to `/mine`.
+- **The board's no-JavaScript type-filter Apply likely lands on the 404 from a deep board path.**
+  `src/tasks/board_view.cpp:399` redirects with a relative `bookmarkUrl`, which resolves against the
+  page it was posted from, and from `/tasks/mine/type/3` that is not a path the site serves. The
+  timeline's Show hit exactly this and uses `makeAbsoluteUrl(ui::bookmark_url(...))`; the board's
+  has not been tested or fixed.
+
 ## Changing a password, and signing out elsewhere
 
 Spec `docs/superpowers/specs/2026-11-28-change-password-design.md`.

@@ -8,8 +8,6 @@ here is not done.
 
 **From:** the page-by-page review of 2026-11-26 (the "Site layout mockups" canvas covers the rest).
 
-- The timeline: underline "bars", task names that are not links, no marker for today, a window
-  size that needs a separate Apply.
 - Public pages: sections whose whole body is a NEEDS-INPUT marker show that text to visitors;
   a missing image shows as an empty dashed frame; the media page shows year headings with nothing
   under them; section headings that repeat the page title ("Sponsors" / "Our Sponsors").

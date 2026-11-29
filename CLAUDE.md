@@ -64,6 +64,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-11-29-notifications-design.md` — notifications one at a time: a stored
   row per recipient, viewing a task marking its rows read, read ones kept and shown on request, and
   why the per-task watermark was retired rather than given exceptions
+- `docs/superpowers/specs/2026-11-29-timeline-design.md` — the timeline: grouped by type, filtered by
+  person, the window and the filter in the address, today marked, names opening the quick look, and
+  one restyled table with explicit roles rather than a second phone list
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -193,6 +196,30 @@ or `/tasks/notifications/before/<id>`). **Viewing a task reads every row of the 
 (`mark_task_viewed`: the task page, with or without JavaScript, and the board's quick look), and the
 bell and the sub-nav's "(N unread)" (`tasks_shell::set_unread`) follow every mark; all of them, the
 list and the digest are built from one `where` clause. Read rows are kept forever.
+
+The timeline (spec `2026-11-29-timeline-design.md`) is complete. `/tasks/timeline[/mine | /unassigned |
+/person/<id>][/from/<YYYY-MM-DD>][/days/<7|14|30>]`: one spelling per view, a default omitted (everyone,
+the current week's Monday in the team's zone, 14 days), built by `tasks::timeline_path` and parsed by
+`timeline_spec_from` (`tasks_routes.hpp`), anything else the 404. **`/person/<id>` renders only for an
+account that holds `use_task_board` now**; any other id (never existed, removed, a parent) is the
+ordinary 404, so ids cannot be walked to read the names `list_users_with_capability` withholds.
+`/person/<own id>` opened directly renders as that person's view, and only the select sends oneself to
+`/mine`. Rows are grouped by type in Board settings' order, each section a `<tbody>` opened by a heading
+row ("Mechanical (3)"), "No type" last (`timeline_layout.{hpp,cpp}` computes it, with no Wt); a row is
+the task's name, a `ui::page_link` that opens the quick look, and its bar, a tint of the type's color
+outlined in it. The window sizes, Previous, Today, Next and the chips are links (`ui::in_session`); the
+person select has a "Show" button for everyone, never navigating on change, and its no-JavaScript
+redirect is `makeAbsoluteUrl(ui::bookmark_url(...))`, because a relative one resolved against the deep
+page it was posted from and hit the 404. **`tasks::quick_look` (`quick_look.{hpp,cpp}`) is the quick
+look for both the board and the timeline**: the `m_retired_editor` rule, `on_viewed` and the
+close-and-ask behavior live there, and the host (`quick_look_host`) supplies the redraw, where focus
+returns and whether the page is "board" or "timeline". Today is the column for `today_in(zone)` in the
+team's zone, tinted by `--today-column` and headed "Today" in text, nothing when outside the window.
+Below 48rem each task row becomes a grid, the name on its own line above its bar (7 and 14 days fit a
+390px phone; 30 scrolls inside its region); **every element carries an explicit `role`** (`table`,
+`rowgroup`, `row`, `columnheader`, `rowheader`, `cell`) because that restyle changes its `display` and
+would otherwise cost the table its semantics. The control groups shrink so the person select, as wide
+as the longest display name, cannot push the page sideways.
 
 ## Project-specific hazards
 
