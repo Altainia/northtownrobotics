@@ -68,6 +68,8 @@ namespace
 			fixture.session.display_name = display_name;
 			fixture.session.user_role    = r;
 			fixture.session.capabilities = auth::capabilities_for(r);
+			// A signed-in session has a sign-in behind it; refresh_session checks.
+			(void)fixture.users.create_session_token(fixture.session);
 		}
 
 		// A second task, for the cases that need a live row and an archived

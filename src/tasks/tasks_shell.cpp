@@ -19,6 +19,7 @@
 #include "tasks/timeline_view.hpp"
 
 #include "text.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -111,6 +112,10 @@ namespace tasks
 		// Notifications link's count must agree everywhere, not just on the
 		// notifications screen itself.
 		const auto unread = ctx.tasks_store.unread_count(ctx.session.user_id);
+		// The sign-in re-check every screen's presses run first
+		// (ui::actor_check): what it reads, not ctx.session.capabilities as
+		// it stood at this render, is what a press is judged by.
+		const auto check = ui::make_actor_check(ctx);
 
 		// The board, filtered or not: /tasks, /tasks/mine, /tasks/type/3 …
 		// (board_filter_from). Before the task-id branch; a filter segment is
@@ -126,7 +131,7 @@ namespace tasks
 			// ctx.users itself: the board keeps the reference to name the
 			// people on its cards, and ctx is the stack local that dies when
 			// this render returns.
-			shell->body()->addNew<board_view>(ctx.tasks_store, ctx.users, perms, ctx.session.capabilities,
+			shell->body()->addNew<board_view>(ctx.tasks_store, ctx.users, perms, ctx.session.capabilities, check,
 			                                  ctx.session.user_id, options);
 			return shell;
 		}
@@ -144,6 +149,7 @@ namespace tasks
 			shell->body()->addNew<new_task_page>(new_task_context{.db           = ctx.tasks_store,
 			                                                      .users        = ctx.users,
 			                                                      .capabilities = ctx.session.capabilities,
+			                                                      .check        = check,
 			                                                      .viewer_id    = ctx.session.user_id},
 			                                     route->column);
 			return shell;
@@ -165,7 +171,7 @@ namespace tasks
 			auto shell =
 			  std::make_unique<tasks_shell>(screen::settings, "Task board settings", perms.manage_settings, unread);
 			shell->body()->addNew<settings_view>(
-			  ctx.tasks_store, ctx.session.capabilities, ctx.session.user_id,
+			  ctx.tasks_store, check, ctx.session.user_id,
 			  // Captures the address of the LONG-LIVED object ctx.users
 			  // refers to (northtown_app::m_users, alive for the whole
 			  // session), never `ctx` itself — `ctx` is a stack local built
@@ -211,12 +217,12 @@ namespace tasks
 			auto shell = std::make_unique<tasks_shell>(screen::settings, title, perms.manage_settings, unread);
 			if(route->action == type_route::remove)
 			{
-				shell->body()->addNew<delete_type_page>(ctx.tasks_store, ctx.session.capabilities, route->id);
+				shell->body()->addNew<delete_type_page>(ctx.tasks_store, check, route->id);
 			}
 			else
 			{
 				shell->body()->addNew<type_page>(
-				  ctx.tasks_store, ctx.session.capabilities,
+				  ctx.tasks_store, check,
 				  route->action == type_route::add ? std::nullopt : std::optional<long long>{route->id});
 			}
 			return shell;
@@ -230,7 +236,8 @@ namespace tasks
 			// implementation. week_start() is the same function the Today
 			// button uses, so the initial render and a later "Today" click
 			// can never disagree about what today's week is.
-			shell->body()->addNew<timeline_view>(ctx.tasks_store, week_start(Wt::WDate::currentDate()), 14, ctx.formats);
+			shell->body()->addNew<timeline_view>(ctx.tasks_store, week_start(Wt::WDate::currentDate()), 14, ctx.formats,
+			                                     check);
 			return shell;
 		}
 
@@ -238,15 +245,16 @@ namespace tasks
 		{
 			auto shell =
 			  std::make_unique<tasks_shell>(screen::notifications, "Notifications", perms.manage_settings, unread);
-			// No permissions or capabilities to pass through: notifications_view
-			// takes none, exactly as timeline_view does — the route-level
+			// No permissions or capabilities to pass through, only the sign-in
+			// re-check its marks run: notifications_view takes none, exactly
+			// as timeline_view does — the route-level
 			// use_task_board check this function's own caller already applies
 			// is all the gating this screen needs (tasks_screens' comment on
 			// requires_manage says the same: every board user has notifications).
 			// refresh_notifications: a mark here updates the bell's count and
 			// list in place, as the inbox's read marks do.
 			shell->body()->addNew<notifications_view>(ctx.tasks_store, ctx.session.user_id, ctx.users, ctx.formats,
-			                                          ctx.refresh_notifications);
+			                                          check, ctx.refresh_notifications);
 			return shell;
 		}
 
@@ -274,7 +282,7 @@ namespace tasks
 			}
 			auto shell =
 			  std::make_unique<tasks_shell>(screen::board, "Archive this task?", perms.manage_settings, unread);
-			shell->body()->addNew<archive_task_page>(ctx.tasks_store, ctx.users, task_id, ctx.session.capabilities,
+			shell->body()->addNew<archive_task_page>(ctx.tasks_store, ctx.users, task_id, check,
 			                                         ctx.session.user_id);
 			return shell;
 		}
@@ -295,7 +303,7 @@ namespace tasks
 			// task_editor now mounts the comment thread itself (its own
 			// class comment explains why, alongside the Watch toggle), so
 			// there is nothing more to add here.
-			shell->body()->addNew<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities,
+			shell->body()->addNew<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities, check,
 			                                   ctx.session.user_id, ctx.users, ctx.media_dir, ctx.site_url,
 			                                   ctx.formats, attendance::team_zone().value_or(nullptr));
 			return shell;

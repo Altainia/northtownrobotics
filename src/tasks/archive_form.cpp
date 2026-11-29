@@ -92,11 +92,11 @@ namespace tasks
 	Wt::WWidget* archive_form::first_control() const { return m_reason.control; }
 
 	archive_task_page::archive_task_page(task_db& db, auth::user_db& users, long long task_id,
-	                                     auth::capability_set viewer_capabilities, long long viewer_id):
+	                                     ui::actor_check check, long long viewer_id):
 	  m_db{db},
 	  m_users{users},
 	  m_task_id{task_id},
-	  m_capabilities{viewer_capabilities},
+	  m_check{std::move(check)},
 	  m_viewer_id{viewer_id}
 	{
 		setStyleClass("archive-task-page");
@@ -136,11 +136,17 @@ namespace tasks
 		{
 			return;
 		}
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		m_status.clear();
 
 		// Re-derived at the press, never the render: a page drawn before a
 		// coach lost the role must not archive under the old one.
-		if(!permissions_for(m_capabilities, m_db.settings()).archive_tasks)
+		if(!permissions_for(*held, m_db.settings()).archive_tasks)
 		{
 			m_status.report("You do not have permission to archive this task.");
 			return;

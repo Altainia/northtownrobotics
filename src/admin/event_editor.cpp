@@ -63,11 +63,19 @@ namespace admin
 			void create_event();
 
 			content_db&           m_content;
+			// For the sign-in re-check Create runs first (revocation.hpp).
+			auth::user_db&        m_users;
+			auth::session_data&   m_session;
+			std::function<void()> m_on_signed_out;
 			Wt::WContainerWidget* m_body{nullptr};
 		};
 
 		event_list_screen::event_list_screen(const render_context& ctx):
-		  admin_shell{screen::events, "Events"}, m_content{ctx.content}
+		  admin_shell{screen::events, "Events"},
+		  m_content{ctx.content},
+		  m_users{ctx.users},
+		  m_session{ctx.session},
+		  m_on_signed_out{ctx.on_signed_out}
 		{
 			attach_status("event-list-summary", /*with_live_region=*/false);
 			m_body    = body()->addNew<Wt::WContainerWidget>();
@@ -76,6 +84,19 @@ namespace admin
 
 		void event_list_screen::create_event()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "created"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			event_entry created;
 			created.title = "Untitled event";
 			// Truncated to the minute, which is the precision the form's two date
@@ -299,6 +320,19 @@ namespace admin
 
 		void event_editor_screen::save()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "saved"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			clear_field_error(m_title);
 			clear_field_error(m_starts_at);
 			clear_field_error(m_ends_at);

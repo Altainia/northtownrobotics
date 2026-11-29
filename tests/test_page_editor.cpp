@@ -178,6 +178,8 @@ TEST_CASE("a save records the state it replaced, not the state it produced")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	const auto     page = fx.add_page("frc", true);
 
 	auto ctx = fx.context();
@@ -209,6 +211,8 @@ TEST_CASE("a reserved slug is refused and leaves the page untouched")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	const auto     page = fx.add_page("frc", true);
 
 	auto ctx = fx.context();
@@ -243,6 +247,8 @@ TEST_CASE("a duplicate slug and a slug carrying a separator are both refused")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	const auto     frc = fx.add_page("frc", true);
 	fx.add_page("home", true);
 

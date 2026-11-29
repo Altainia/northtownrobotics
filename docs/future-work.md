@@ -4,21 +4,30 @@ Things the partner has agreed should be built, deliberately left out of the work
 Each says where it came from and what it involves. Remove an entry when it ships; anything still
 here is not done.
 
-## Change your own password
+## Confirm before re-issuing a claim link for an account that has already been claimed
 
-**From:** the layout overhaul (`docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`),
-2026-11-27. The approved "My account" mockup showed "Password · Change…"; the partner asked that
-it be kept as future work rather than built with the layout.
+**From:** the change-password design (`docs/superpowers/specs/2026-11-28-change-password-design.md`),
+2026-11-28. Manage's "New claim link (with QR code)" mints at once (`account_manage::mint_link`).
+Minting signs nobody out, but whoever redeems the link sets the password and signs every one of
+that account's sessions out, so a link minted on the wrong row is a takeover waiting for its
+holder.
 
-Today a password is only ever set through a claim link (`/claim/<token>`) or a self-service reset
-(which needs a verified email address). A signed-in member cannot change their own password, and a
-member with no verified email who wants a new one needs an admin to mint a fresh claim link.
+What it involves: when `has_usable_credential` is true, a confirmation naming the account ("Anyone
+with this link can set a new password for <name> and sign them out everywhere"), in the Manage
+popup with JavaScript and a page without; unclaimed accounts mint as now.
 
-What it involves: a "Change password" control in My account's "Signing in" card (a popup with the
-JavaScript path, a page without), asking for the current password and the new one twice; a new
-`user_db` write that verifies the current password at authenticate()'s cost, applies
-`check_password` to the new one, hashes it with `auth::hash_password`, and ends every other live
-session the way a claim does; a rate limit like the sign-in limiters; and tests for each refusal.
+## A signed-out visitor following a link to a members-only page
+
+**From:** the change-password design, 2026-11-28. A member who bookmarks `/tasks/12`, or mails it
+to themselves and opens it in another browser, gets the site's ordinary 404 if that browser is not
+signed in: the deliberate rule for `/tasks`, `/admin`, `/attendance` and `/attachment`, which never
+offer a sign-in prompt. The partner would like such a visitor to be able to sign in and land on the
+page.
+
+What it involves: deciding whether a signed-out visitor to a members-only path sees a sign-in page
+(which tells a stranger the path exists) or something that does not; then reusing the
+change-password design's return-to-page mechanism on `/members`; and checking each earlier spec
+that relies on the 404.
 
 ## A task's quick look from the board
 

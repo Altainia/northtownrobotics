@@ -879,6 +879,8 @@ TEST_CASE("the dashboard's export button writes fixtures under the app root")
 	Wt::WApplication app{env};
 
 	editor_fixture fixture;
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	auto           ctx = fixture.context();
 	fixture.add_page("frc", true);
 
@@ -925,6 +927,8 @@ TEST_CASE("the dashboard says so when an export fails, rather than claiming one 
 	Wt::WApplication app{env};
 
 	editor_fixture fixture;
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	auto           ctx = fixture.context();
 	fixture.add_page("frc", true);
 
@@ -965,6 +969,8 @@ TEST_CASE("a refused export names every offending collection, not just the first
 	Wt::WApplication app{env};
 
 	editor_fixture fixture;
+	// Signed in: every admin write re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	auto           ctx = fixture.context();
 	// One page, so pages.json is NOT a third refusal — the point of this test
 	// is two errors reported where the code used to report one, and a third

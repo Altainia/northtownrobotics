@@ -55,12 +55,13 @@ namespace tasks
 	} // namespace
 
 	comment_thread::comment_thread(task_db& db, long long task_id,
-	                               auth::capability_set viewer_capabilities, long long viewer_id,
-	                               auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
+	                               auth::capability_set viewer_capabilities, ui::actor_check check,
+	                               long long viewer_id, auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
 	                               display::date_format formats, const std::chrono::time_zone* zone):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_viewer_capabilities{viewer_capabilities},
+	  m_check{std::move(check)},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
 	  m_media_dir{std::move(media_dir)},
@@ -664,6 +665,13 @@ namespace tasks
 
 	void comment_thread::handle_attachment_uploaded()
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
 		if(m_attachment_upload->empty())
 		{
 			m_attachment_error->setText("No file was received. Nothing was attached.");
@@ -866,6 +874,13 @@ namespace tasks
 
 	void comment_thread::post()
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
 		const auto body = m_body_input->text().toUTF8();
 
 		std::vector<roster_entry> roster;
@@ -899,6 +914,13 @@ namespace tasks
 
 	void comment_thread::perform_edit(long long comment_id, const std::string& body, int expected_version)
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
 		// Re-fetched fresh, not trusted from whatever decided to show the
 		// Save button at render time: authority is re-derived at WRITE
 		// time, never render time (this rule shipped four times wrong
@@ -962,6 +984,13 @@ namespace tasks
 
 	void comment_thread::perform_delete(long long comment_id)
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
 		m_confirming_delete_id.reset();
 		const auto current = find_comment(comment_id);
 		if(!current.has_value() || current->is_deleted || !may_moderate(current->author_id))

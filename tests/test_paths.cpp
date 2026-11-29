@@ -93,7 +93,7 @@ TEST_CASE("the tasks prefix reserves its slug")
 	// The reservation is derived, not hand-written. If someone adds a prefix
 	// to claimed_prefixes and this count is not updated, that is the reminder
 	// that seed_loader's refusal list just changed.
-	CHECK(paths::claimed_prefixes.size() == 14);
+	CHECK(paths::claimed_prefixes.size() == 15);
 }
 
 TEST_CASE("the attachment prefix reserves its slug")
@@ -114,7 +114,7 @@ TEST_CASE("verify is a reserved prefix, so no page can take that slug")
 	// these, and /verify/<token> is dispatched before page lookup — so a page
 	// at that slug would be unreachable in a way nobody would diagnose
 	// quickly.
-	CHECK(paths::claimed_prefixes.size() == 14);
+	CHECK(paths::claimed_prefixes.size() == 15);
 	CHECK(paths::reserved_slugs().contains("verify"));
 }
 
@@ -128,4 +128,36 @@ TEST_CASE("attendance is a claimed prefix, so no page can take that slug")
 	CHECK(paths::attendance_terminal_path.starts_with(paths::attendance_prefix));
 	CHECK(paths::attendance_terminals_path.starts_with(paths::attendance_prefix));
 	CHECK(paths::attendance_terminal_path != paths::attendance_terminals_path);
+}
+
+TEST_CASE("is_return_path accepts the site's own paths and refuses the sign-in and claim pages")
+{
+	CHECK(paths::is_return_path("/tasks/12"));
+	CHECK(paths::is_return_path("/admin/inbox"));
+	CHECK(paths::is_return_path("/"));
+	CHECK_FALSE(paths::is_return_path("/members"));
+	CHECK_FALSE(paths::is_return_path("/members/"));
+	CHECK_FALSE(paths::is_return_path("/claim/abc"));
+	CHECK_FALSE(paths::is_return_path("/verify/abc"));
+	CHECK_FALSE(paths::is_return_path("//evil.org/x"));
+	CHECK_FALSE(paths::is_return_path("https://evil.org/"));
+	CHECK_FALSE(paths::is_return_path("/tasks?x=1"));
+	CHECK_FALSE(paths::is_return_path(""));
+}
+
+TEST_CASE("is_site_path is the in-session rule: one leading slash, no query, fragment or control character")
+{
+	CHECK(paths::is_site_path("/attendance/"));
+	CHECK_FALSE(paths::is_site_path("tasks"));
+	CHECK_FALSE(paths::is_site_path("/a#b"));
+	CHECK_FALSE(paths::is_site_path("/a\\b"));
+	CHECK_FALSE(paths::is_site_path("/a\nb"));
+}
+
+TEST_CASE("account is a claimed prefix, so no page can take that slug")
+{
+	// /account/password is routed ahead of page lookup: a page slugged
+	// "account" would be unreachable.
+	CHECK(paths::reserved_slugs().contains("account"));
+	CHECK(paths::change_password_path.starts_with(paths::account_prefix));
 }

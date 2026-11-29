@@ -151,6 +151,24 @@ namespace auth
 				  "alter table \"auth_user\" add column \"date_order\" text not null default 'browser'");
 			}
 		}
+
+		// auth_session_token gains the browser id (change-password spec,
+		// addendum: one sign-in per browser). Guarded on pragma_table_info
+		// as versions 3 and 4 are, for the same reasons. Every existing row
+		// gets the empty id, which matches nothing: a password change keeps
+		// it only by hash, and a Sign out ends it only by hash.
+		void apply_version_5(Wt::Dbo::Session& session)
+		{
+			const auto already =
+			  session
+			    .query<int>("select count(*) from pragma_table_info('auth_session_token') where name = 'browser_id'")
+			    .resultValue();
+			if(already == 0)
+			{
+				session.execute(
+				  "alter table \"auth_session_token\" add column \"browser_id\" text not null default ''");
+			}
+		}
 	} // namespace
 
 	std::vector<db::migrator::migration> part_b_migrations()
@@ -162,6 +180,7 @@ namespace auth
 		    "auth gains its email-verification-token table",
 		    &apply_version_2},
 		  db::migrator::migration{3, "auth_user gains the per-person edit_attendance grant", &apply_version_3},
-		  db::migrator::migration{4, "auth_user gains date and time display preferences", &apply_version_4}};
+		  db::migrator::migration{4, "auth_user gains date and time display preferences", &apply_version_4},
+		  db::migrator::migration{5, "auth_session_token gains the browser id", &apply_version_5}};
 	}
 } // namespace auth

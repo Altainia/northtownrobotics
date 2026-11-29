@@ -27,12 +27,15 @@
 
 #include "auth/capability.hpp"
 #include "auth/user_db.hpp"
+#include "sign_in_fixture.hpp"
 #include "display/date_format.hpp"
 #include "mail/config.hpp"
 #include "mail/mail_queue.hpp"
 #include "mail/mail_service.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/change_password_form.hpp"
 #include "widgets/members_section.hpp"
+#include "widgets/modal_dialog.hpp"
 
 namespace
 {
@@ -368,15 +371,21 @@ namespace
 				REQUIRE(db.redeem_verification(*token));
 			}
 			REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+			// A real sign-in behind the session, as members_section's own
+			// sign-in makes: every card save re-checks it.
+			raw_token = db.create_session_token(session);
 		}
 
-		std::unique_ptr<Wt::WWidget> render(std::function<void()> on_display_prefs_saved = {})
+		std::string raw_token;
+
+		std::unique_ptr<Wt::WWidget> render(std::function<void()> on_display_prefs_saved = {},
+		                                    std::function<void()> on_signed_out          = {})
 		{
 			return make_members_section(members_gate_section(), db, session, ip_limiter,
 			                            username_limiter, email_limiter, reset_limiter,
 			                            "203.0.113.10", [](const std::string&) {}, [] {}, tasks_store,
 			                            mail_service, "https://northtownrobotics.com",
-			                            std::move(on_display_prefs_saved));
+			                            std::move(on_display_prefs_saved), {}, std::move(on_signed_out));
 		}
 	};
 } // namespace
@@ -516,6 +525,7 @@ TEST_CASE("signed in, the gate renders the account panel and no sign-in form")
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
@@ -555,6 +565,7 @@ TEST_CASE("a display name containing markup survives verbatim in the account pan
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 	REQUIRE(session.display_name == dangerous_name);
 
 	const auto widget = make_members_section(
@@ -586,6 +597,7 @@ TEST_CASE("the account panel lists sign-in methods")
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
@@ -622,6 +634,7 @@ TEST_CASE("the account panel's sign-in methods heading is an h2, not an h3")
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
@@ -652,6 +665,7 @@ TEST_CASE("removing a password is never offered while it is the only credential"
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
@@ -680,6 +694,7 @@ TEST_CASE("an administer_site holder gets Site admin and not Manage accounts, an
 	// pinned at the widget level rather than left to the e2e suite.
 	auth::session_data student;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", student));
+	db.create_session_token(student); // a real sign-in: card saves re-check it
 	const auto student_view = make_members_section(
 	  members_gate_section(), db, student, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
@@ -689,6 +704,7 @@ TEST_CASE("an administer_site holder gets Site admin and not Manage accounts, an
 
 	auth::session_data coach;
 	REQUIRE(db.authenticate("coach", "another-passphrase", coach));
+	db.create_session_token(coach); // a real sign-in: card saves re-check it
 	REQUIRE(auth::can(coach.capabilities, auth::capability::administer_site));
 	REQUIRE(auth::can(coach.capabilities, auth::capability::manage_users));
 	const auto coach_view = make_members_section(
@@ -730,6 +746,8 @@ TEST_CASE("a session holding manage_users without administer_site gets Manage ac
 	session.display_name = "Clerk";
 	session.user_role    = auth::role::student;
 	session.capabilities = auth::to_set(auth::capability::manage_users);
+	// A real sign-in behind it: every card save re-checks it.
+	db.create_session_token(session);
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
@@ -763,6 +781,7 @@ TEST_CASE("a mentor sees no Manage accounts link")
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("mentor", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
@@ -802,6 +821,8 @@ TEST_CASE("a session holding no capabilities sees no Manage accounts link, even 
 	session.display_name = "Coach";
 	session.user_role    = auth::role::coach;
 	session.capabilities = 0; // deliberately cleared, unlike a real coach session
+	// A real sign-in behind it: every card save re-checks it.
+	db.create_session_token(session);
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
@@ -1037,6 +1058,7 @@ TEST_CASE("signing out clears the session and returns the sign-in form")
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	bool       signed_out_called = false;
 	const auto widget            = make_members_section(
@@ -1226,6 +1248,7 @@ TEST_CASE("a board user sees the task preferences section")
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
@@ -1258,6 +1281,7 @@ TEST_CASE("a parent account sees no task preferences section")
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("pat", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
@@ -1286,6 +1310,7 @@ TEST_CASE("both task preferences default to checked")
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
@@ -1316,6 +1341,7 @@ TEST_CASE("saving a task preference persists it")
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
@@ -1362,6 +1388,7 @@ TEST_CASE("the task preferences section has a heading and both checkboxes have r
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
@@ -1841,6 +1868,8 @@ TEST_CASE("a signed-in member with no address is offered one, without being nagg
 	session.username    = "ada";
 	session.display_name = "Ada";
 	session.user_role   = auth::role::student;
+	// A real sign-in behind it: every card save re-checks it.
+	db.create_session_token(session);
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
 	                                         username_limiter, email_limiter, reset_limiter, "203.0.113.10",
@@ -1879,6 +1908,8 @@ TEST_CASE("saving an address stores it unverified and reports that it is unconfi
 	session.username     = "ada";
 	session.display_name = "Ada";
 	session.user_role    = auth::role::student;
+	// A real sign-in behind it: every card save re-checks it.
+	db.create_session_token(session);
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
 	                                         username_limiter, email_limiter, reset_limiter, "203.0.113.10",
@@ -1919,6 +1950,8 @@ TEST_CASE("a malformed address is refused with a message and stores nothing")
 	session.username     = "ada";
 	session.display_name = "Ada";
 	session.user_role    = auth::role::student;
+	// A real sign-in behind it: every card save re-checks it.
+	db.create_session_token(session);
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
 	                                         username_limiter, email_limiter, reset_limiter, "203.0.113.10",
@@ -1958,6 +1991,8 @@ TEST_CASE("a malformed address is refused without spending the email limiter's b
 	session.username     = "ada";
 	session.display_name = "Ada";
 	session.user_role    = auth::role::student;
+	// A real sign-in behind it: every card save re-checks it.
+	db.create_session_token(session);
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
 	                                         username_limiter, email_limiter, reset_limiter, "203.0.113.10",
@@ -1999,6 +2034,8 @@ TEST_CASE("removing an address clears it")
 	session.username     = "ada";
 	session.display_name = "Ada";
 	session.user_role    = auth::role::student;
+	// A real sign-in behind it: every card save re-checks it.
+	db.create_session_token(session);
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
 	                                         username_limiter, email_limiter, reset_limiter, "203.0.113.10",
@@ -2065,6 +2102,8 @@ TEST_CASE("with mail unconfigured, the email panel is not offered at all")
 	session.username     = "ada";
 	session.display_name = "Ada";
 	session.user_role    = auth::role::student;
+	// A real sign-in behind it: every card save re-checks it.
+	db.create_session_token(session);
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
 	                                         username_limiter, email_limiter, reset_limiter, "203.0.113.10",
@@ -2110,6 +2149,8 @@ TEST_CASE("saving an address a second time past the email limiter's own cap is r
 	session.username     = "ada";
 	session.display_name = "Ada";
 	session.user_role    = auth::role::student;
+	// A real sign-in behind it: every card save re-checks it.
+	db.create_session_token(session);
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
 	                                         username_limiter, email_limiter, reset_limiter, "203.0.113.10",
@@ -2152,6 +2193,7 @@ TEST_CASE("an address save does not spend the sign-in username limiter's budget"
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("ada", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
 	                                         username_limiter, email_limiter, reset_limiter, "203.0.113.10",
@@ -2216,6 +2258,8 @@ TEST_CASE("saving an address sends a link naming the site, and never claims the 
 	session.username     = "ada";
 	session.display_name = "Ada";
 	session.user_role    = auth::role::student;
+	// A real sign-in behind it: every card save re-checks it.
+	db.create_session_token(session);
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
 	                                         username_limiter, email_limiter, reset_limiter, "203.0.113.10",
@@ -2632,6 +2676,7 @@ TEST_CASE("exhausting a name's reset budget leaves that member's email panel wor
 	// Ada, signed in from her own address, adds an address. This must work.
 	auth::session_data session;
 	REQUIRE(db.authenticate("ada", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto panel = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter,
@@ -3077,7 +3122,7 @@ TEST_CASE("the Dates and times section shows the member's saved choice")
 	board_member_fixture       f{digest_mail_state::unconfigured};
 	REQUIRE(f.db.set_display_prefs(f.user_id, auth::display_prefs{.order     = display::order_setting::year_first,
 	                                                                .clock_24h = true}));
-	REQUIRE(f.db.load_session(f.user_id, f.session));
+	REQUIRE(sign_in_for_test(f.db, f.user_id, f.session));
 
 	const auto widget = f.render();
 	CHECK(combo_box(widget.get(), "prefs-clock")->currentIndex() == 1);
@@ -3101,6 +3146,7 @@ TEST_CASE("a parent account sees the Dates and times section too")
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("pat", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter,
@@ -3157,7 +3203,7 @@ TEST_CASE("saving Dates and times stores it, updates the session at once, and sa
 	CHECK(f.session.prefs.clock_24h);
 
 	auth::session_data fresh;
-	REQUIRE(f.db.load_session(f.user_id, fresh));
+	REQUIRE(sign_in_for_test(f.db, f.user_id, fresh));
 	CHECK(fresh.prefs.order == display::order_setting::day_first);
 	CHECK(fresh.prefs.clock_24h);
 
@@ -3171,7 +3217,7 @@ TEST_CASE("a nonsense posted index saves the defaults, not a crash")
 	board_member_fixture       f{digest_mail_state::unconfigured};
 	REQUIRE(f.db.set_display_prefs(f.user_id, auth::display_prefs{.order     = display::order_setting::day_first,
 	                                                                .clock_24h = true}));
-	REQUIRE(f.db.load_session(f.user_id, f.session));
+	REQUIRE(sign_in_for_test(f.db, f.user_id, f.session));
 
 	const auto widget = f.render();
 	combo_box(widget.get(), "prefs-clock")->setCurrentIndex(-5);
@@ -3179,7 +3225,7 @@ TEST_CASE("a nonsense posted index saves the defaults, not a crash")
 	change(widget.get(), "prefs-clock");
 
 	auth::session_data fresh;
-	REQUIRE(f.db.load_session(f.user_id, fresh));
+	REQUIRE(sign_in_for_test(f.db, f.user_id, fresh));
 	CHECK(fresh.prefs.order == display::order_setting::browser);
 	CHECK_FALSE(fresh.prefs.clock_24h);
 }
@@ -3269,6 +3315,7 @@ TEST_CASE("a name with no letter gets the person icon, not an empty or punctuati
 	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
 	auth::session_data session;
 	REQUIRE(db.authenticate("wave", "a-fine-passphrase", session));
+	db.create_session_token(session); // a real sign-in: card saves re-check it
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter, username_limiter,
 	                                         email_limiter, reset_limiter, "203.0.113.10",
@@ -3384,18 +3431,325 @@ TEST_CASE("the page heading reads \"My account\" signed in and the page's title 
 	auto               owned = make_members_section(
     members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter,
     "203.0.113.10", [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+	// On the page, as northtown_app puts it: a widget off the page leaves
+	// the document title alone (the next test).
 	auto* const members = dynamic_cast<members_section*>(owned.get());
+	app.root()->addWidget(std::move(owned));
 	REQUIRE(members != nullptr);
 	members->bind_page_heading(&heading, "Members");
 	CHECK(heading.text().toUTF8() == "Members");
 
-	type_into(owned.get(), "signin-username", "alice");
-	type_into(owned.get(), "signin-password", "a-fine-passphrase");
-	click(owned.get(), "button-primary");
+	type_into(members, "signin-username", "alice");
+	type_into(members, "signin-password", "a-fine-passphrase");
+	click(members, "button-primary");
 	REQUIRE(session.logged_in);
 	CHECK(heading.text().toUTF8() == "My account");
 	CHECK(app.title().toUTF8() == "My account | Northtown Robotics");
 
-	click(owned.get(), "account-sign-out");
+	click(members, "account-sign-out");
 	CHECK(heading.text().toUTF8() == "Members");
+}
+
+TEST_CASE("a sign-in that moves the tab elsewhere leaves that page's title alone")
+{
+	// northtown_app's on_signed_in may navigate to the page the tab was on
+	// when its last sign-in ended. That retires this widget (moves it off
+	// the page) inside its own handler, and the rebuild that follows must
+	// not put "My account" over the new page's title.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg;
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data           session;
+	Wt::WText                    heading{"Members"};
+	std::unique_ptr<Wt::WWidget> retired;
+	members_section*             members = nullptr;
+	auto                         owned   = make_members_section(
+    members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter,
+    "203.0.113.10",
+    [&](const std::string&) {
+	    retired = app.root()->removeWidget(members);
+	    app.setTitle("Task board | Northtown Robotics");
+    },
+    [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+	members = dynamic_cast<members_section*>(owned.get());
+	app.root()->addWidget(std::move(owned));
+	REQUIRE(members != nullptr);
+	members->bind_page_heading(&heading, "Members");
+
+	type_into(members, "signin-username", "alice");
+	type_into(members, "signin-password", "a-fine-passphrase");
+	click(members, "button-primary");
+
+	REQUIRE(retired != nullptr);
+	REQUIRE(session.logged_in);
+	CHECK(app.title().toUTF8() == "Task board | Northtown Robotics");
+	// And it stopped there: no account panel built off the page, so nothing
+	// retired read the account or ran anything of its own.
+	CHECK(find_by_style_class(members, "account-panel") == nullptr);
+	CHECK(find_by_id(members, "signin-username") != nullptr);
+}
+
+namespace
+{
+	// The text of every polite live region under `root`.
+	void collect_live_text(Wt::WWidget* widget, std::vector<std::string>& out)
+	{
+		if(auto* const text = dynamic_cast<Wt::WText*>(widget);
+		   text != nullptr && text->attributeValue("aria-live") == "polite")
+		{
+			out.push_back(text->text().toUTF8());
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				collect_live_text(container->widget(i), out);
+			}
+		}
+	}
+
+	bool live_region_says(Wt::WWidget* root, const std::string& text)
+	{
+		std::vector<std::string> said;
+		collect_live_text(root, said);
+		return std::any_of(said.begin(), said.end(), [&](const std::string& s) { return s.find(text) != std::string::npos; });
+	}
+
+	constexpr const char* signed_out_notice = "You've been signed out. Sign in again.";
+} // namespace
+
+TEST_CASE("the sign-in form shows the signed-out notice it is given")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session;
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg;
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	SECTION("given the notice, the polite live region says it, above the form")
+	{
+		const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter, username_limiter,
+		                                         email_limiter, reset_limiter, "203.0.113.10",
+		                                         [](const std::string&) {}, [] {}, tasks_store, mail_service,
+		                                         "https://northtownrobotics.com", {}, signed_out_notice);
+		CHECK(live_region_says(widget.get(), signed_out_notice));
+		const auto html = render(*widget);
+		const auto notice_at = html.find(signed_out_notice);
+		REQUIRE(notice_at != std::string::npos);
+		CHECK(notice_at < html.find("signin-username"));
+	}
+
+	SECTION("without it, nothing")
+	{
+		const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter, username_limiter,
+		                                         email_limiter, reset_limiter, "203.0.113.10",
+		                                         [](const std::string&) {}, [] {}, tasks_store, mail_service,
+		                                         "https://northtownrobotics.com");
+		CHECK_FALSE(live_region_says(widget.get(), signed_out_notice));
+		CHECK(render(*widget).find(signed_out_notice) == std::string::npos);
+	}
+}
+
+TEST_CASE("signing in through the form gives the session a sign-in that refresh_session recognises")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg;
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	const auto         widget = make_members_section(members_gate_section(), db, session, ip_limiter,
+	                                                 username_limiter, email_limiter, reset_limiter, "203.0.113.10",
+	                                                 [](const std::string&) {}, [] {}, tasks_store, mail_service,
+	                                                 "https://northtownrobotics.com");
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "a-fine-passphrase");
+	click(widget.get(), "button-primary");
+
+	REQUIRE(session.logged_in);
+	CHECK_FALSE(session.token_hash.empty());
+	CHECK(db.refresh_session(session) == auth::refresh_result::refreshed);
+}
+
+TEST_CASE("a signed-out notice is gone once the member signs in, and not shown again after they sign out")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg;
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	const auto         widget = make_members_section(members_gate_section(), db, session, ip_limiter,
+	                                                 username_limiter, email_limiter, reset_limiter, "203.0.113.10",
+	                                                 [](const std::string&) {}, [] {}, tasks_store, mail_service,
+	                                                 "https://northtownrobotics.com", {}, signed_out_notice);
+	REQUIRE(live_region_says(widget.get(), signed_out_notice));
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "a-fine-passphrase");
+	click(widget.get(), "button-primary");
+	REQUIRE(session.logged_in);
+	CHECK_FALSE(live_region_says(widget.get(), signed_out_notice));
+
+	click(widget.get(), "account-sign-out");
+	REQUIRE(find_by_id(widget.get(), "signin-username") != nullptr);
+	CHECK_FALSE(live_region_says(widget.get(), signed_out_notice));
+}
+
+TEST_CASE("a Dates and times save after the sign-in ended writes nothing and touches no widget")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfigured};
+
+	int        saved_calls      = 0;
+	int        signed_out_calls = 0;
+	const auto widget = f.render([&] { ++saved_calls; }, [&] { ++signed_out_calls; });
+
+	// Another device ends this sign-in (a claim, a reset, a Sign out there).
+	f.db.delete_session_token(f.raw_token);
+
+	combo_box(widget.get(), "prefs-clock")->setCurrentIndex(1);
+	change(widget.get(), "prefs-clock");
+
+	CHECK(signed_out_calls == 1);
+	CHECK(saved_calls == 0);
+	CHECK_FALSE(f.session.logged_in);
+	CHECK_FALSE(f.db.display_prefs_of(f.user_id).clock_24h);
+	CHECK(render(*widget).find("Saved.") == std::string::npos);
+}
+
+TEST_CASE("Sign out after the sign-in ended elsewhere leaves the cookie, and is the ended sign-in's path")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfigured};
+
+	int        sign_out_calls   = 0;
+	int        signed_out_calls = 0;
+	const auto widget           = make_members_section(
+	  members_gate_section(), f.db, f.session, f.ip_limiter, f.username_limiter, f.email_limiter,
+	  f.reset_limiter, "203.0.113.10", [](const std::string&) {}, [&] { ++sign_out_calls; }, f.tasks_store,
+	  f.mail_service, "https://northtownrobotics.com", {}, {}, [&] { ++signed_out_calls; });
+
+	// A password change in a sibling tab (or another browser's claim) ended
+	// this sign-in; the cookie may now hold a newer one, which the stale
+	// tab's Sign out must not remove.
+	f.db.delete_session_token(f.raw_token);
+	click(widget.get(), "account-sign-out");
+
+	CHECK(signed_out_calls == 1);
+	CHECK(sign_out_calls == 0);
+	CHECK_FALSE(f.session.logged_in);
+}
+
+TEST_CASE("Sign out on a live sign-in is the ordinary Sign out")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfigured};
+
+	int        sign_out_calls   = 0;
+	int        signed_out_calls = 0;
+	const auto widget           = make_members_section(
+	  members_gate_section(), f.db, f.session, f.ip_limiter, f.username_limiter, f.email_limiter,
+	  f.reset_limiter, "203.0.113.10", [](const std::string&) {}, [&] { ++sign_out_calls; }, f.tasks_store,
+	  f.mail_service, "https://northtownrobotics.com", {}, {}, [&] { ++signed_out_calls; });
+
+	click(widget.get(), "account-sign-out");
+
+	CHECK(sign_out_calls == 1);
+	CHECK(signed_out_calls == 0);
+	CHECK_FALSE(f.session.logged_in);
+	CHECK(find_by_id(widget.get(), "signin-username") != nullptr);
+}
+
+TEST_CASE("the Signing in card offers Change password, as a link to its own page without JavaScript")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+	const auto                 widget = f.render();
+
+	auto* const card = find_by_id(widget.get(), "signin-card");
+	REQUIRE(card != nullptr);
+	CHECK(render(*card).find("Password: set") != std::string::npos);
+	// No scripts, so the slot holds the link.
+	CHECK(find_by_id(widget.get(), "change-password-open") == nullptr);
+	auto* const link = dynamic_cast<Wt::WAnchor*>(find_by_id(widget.get(), "change-password-link"));
+	REQUIRE(link != nullptr);
+	INFO(link->link().url());
+	CHECK(link->link().url().find("account/password") != std::string::npos);
+	CHECK(link->text().toUTF8() == "Change password…");
+	// The popup is built with the account panel, and starts closed and empty.
+	auto* const dialog = find_by_id(widget.get(), "change-password-dialog");
+	REQUIRE(dialog != nullptr);
+	CHECK(render(*dialog).find("change-password-current") == std::string::npos);
+}
+
+TEST_CASE("with JavaScript, Change password opens the popup, and a change is confirmed on the card once it closes")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+	const auto                 widget = f.render();
+	const auto                 other  = f.db.create_session_token(f.user_id);
+
+	CHECK(find_by_id(widget.get(), "change-password-link") == nullptr);
+	click(widget.get(), "change-password-open");
+	auto* const dialog = dynamic_cast<ui::modal_dialog*>(find_by_id(widget.get(), "change-password-dialog"));
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->is_open());
+
+	type_into(widget.get(), "change-password-current", "a-fine-passphrase");
+	type_into(widget.get(), "change-password-new", "another-fine-passphrase");
+	type_into(widget.get(), "change-password-again", "another-fine-passphrase");
+	click(widget.get(), "change-password-submit");
+
+	CHECK_FALSE(dialog->is_open());
+	// Emptied on close: nothing typed stays in the closed popup.
+	CHECK(find_by_id(widget.get(), "change-password-current") == nullptr);
+	auto* const status = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-card-status"));
+	REQUIRE(status != nullptr);
+	CHECK(status->text().toUTF8() == ui::change_password_form::success_message);
+
+	auth::session_data check;
+	CHECK(f.db.authenticate("alice", "another-fine-passphrase", check));
+	CHECK(f.db.verify_session_token(f.raw_token, check));
+	CHECK_FALSE(f.db.verify_session_token(other, check));
 }

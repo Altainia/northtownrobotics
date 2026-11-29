@@ -241,6 +241,7 @@ test.describe.serial('no page scrolls sideways', () => {
 
   const routes = (): string[] => [
     '/members',
+    '/account/password',
     '/tasks',
     '/tasks/mine',
     '/tasks/unassigned',

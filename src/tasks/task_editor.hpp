@@ -20,6 +20,7 @@
 #include "display/date_format.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/status_region.hpp"
 
@@ -68,7 +69,8 @@ namespace tasks
 	{
 	public:
 		task_editor(task_db& db, long long task_id, permissions viewer_permissions,
-		           auth::capability_set viewer_capabilities, long long viewer_id, auth::user_db& users,
+		           auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
+		           auth::user_db& users,
 		           std::filesystem::path media_dir = {}, std::string site_url = {},
 		           display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr);
 
@@ -146,10 +148,16 @@ namespace tasks
 		task_db&              m_db;
 		long long             m_task_id{0};
 		// The permissions this widget was BUILT with — used only to decide
-		// what to render. Every write re-derives permissions fresh from
-		// m_viewer_capabilities and the database's current settings.
+		// what to render. Every write re-derives permissions fresh from what
+		// m_check returns and the database's current settings.
 		permissions           m_permissions;
+		// What the comment thread is drawn for; adopted from m_check at
+		// every press, so a rebuild after one draws for the account as it
+		// now stands.
 		auth::capability_set  m_viewer_capabilities{0};
+		// The sign-in re-check every press that writes runs first
+		// (ui::actor_check's call-site rule). Handed to the comment thread.
+		ui::actor_check       m_check;
 		long long             m_viewer_id{0};
 		auth::user_db&        m_users;
 		std::filesystem::path m_media_dir;

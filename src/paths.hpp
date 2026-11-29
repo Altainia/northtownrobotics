@@ -69,12 +69,18 @@ namespace paths
 	inline constexpr std::string_view attendance_terminal_path  = "/attendance/terminal";
 	inline constexpr std::string_view attendance_terminals_path = "/attendance/terminals";
 
+	// A signed-in member's own account pages beyond /members. Routed by
+	// northtown_app ahead of page lookup: signed in, the page; otherwise the
+	// site's ordinary 404, as /tasks.
+	inline constexpr std::string_view account_prefix       = "/account/";
+	inline constexpr std::string_view change_password_path = "/account/password";
+
 	// Every path prefix something other than a content page answers on.
 	//
-	// Two sources, one list. The first ten are mounted or routed by the
+	// Two sources, one list. The first eleven are mounted or routed by the
 	// application (the media resource, claim links, robot pages, the admin
 	// surface, tasks, task attachments, the theme switch, the unlisted-file
-	// preview, attendance); the last four are served straight from the docroot
+	// preview, attendance, the account pages); the last four are served straight from the docroot
 	// allow-list README.md documents. Both kinds fail the same way: Wt's
 	// built-in httpd answers under a mounted resource's or a static
 	// directory's prefix before the request reaches the application, so a
@@ -86,7 +92,7 @@ namespace paths
 	// of sync twice — once with paths::media_prefix, once by omitting
 	// wt-resources until a final review caught it. Adding a static prefix or
 	// mounting a resource means adding one line here and nothing else.
-	inline constexpr std::array<std::string_view, 14> claimed_prefixes{
+	inline constexpr std::array<std::string_view, 15> claimed_prefixes{
 	  media_prefix,      // "/asset/"
 	  claim_prefix,      // "/claim/"
 	  verify_prefix,     // "/verify/"
@@ -97,6 +103,7 @@ namespace paths
 	  theme_prefix,      // "/theme/"
 	  unlisted_prefix,   // "/unlisted/"
 	  attendance_prefix, // "/attendance/"
+	  account_prefix,    // "/account/"
 	  "/css/",
 	  "/js/",
 	  "/fonts/",
@@ -150,4 +157,45 @@ namespace paths
 	// bytes should not have to include a header about URL paths to ask a
 	// question about strings.
 	inline std::string slugify(std::string_view value) { return text::slugify(value); }
+
+	// Whether `path` is one of this site's own paths and nothing else: it
+	// starts with one "/", and carries no scheme, host, query, fragment,
+	// backslash or control character. ui::is_in_session_path is this rule
+	// (the browser sends that path, so northtown_app checks it before
+	// setInternalPath); it lives here, free of Wt, so is_return_path below
+	// can ask the same question without a second copy.
+	inline bool is_site_path(std::string_view path)
+	{
+		if(path.empty() || path.front() != '/' || path.starts_with("//"))
+		{
+			return false;
+		}
+		for(const char c: path)
+		{
+			const auto u = static_cast<unsigned char>(c);
+			if(u < 0x20 || u == 0x7f || c == '\\' || c == '?' || c == '#')
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// Whether a tab that found its sign-in ended may be sent back to `path`
+	// once it signs in again on /members: one of the site's own paths
+	// (is_site_path), and never /members itself (signing in there IS the
+	// return), a claim link or a verify link (single-use pages that a
+	// successful sign-in must not replay).
+	inline bool is_return_path(std::string_view path)
+	{
+		if(!is_site_path(path))
+		{
+			return false;
+		}
+		if(path == members_path || path.starts_with(std::string{members_path} + "/"))
+		{
+			return false;
+		}
+		return !path.starts_with(claim_prefix) && !path.starts_with(verify_prefix);
+	}
 } // namespace paths

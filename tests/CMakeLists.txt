@@ -58,6 +58,7 @@ include(Catch)
 # target in this group must not list it a second time.
 set(NTR_AUTH_SRC
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/random_token.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_hash.cpp
@@ -612,6 +613,11 @@ catch_discover_tests(test_user_db)
 # rather than left to the e2e suite.
 add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
+  # The Signing in card's Change password popup and its form, and the notice
+  # the form queues.
+  ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
@@ -679,9 +685,10 @@ catch_discover_tests(test_claim_page)
 # test_session_cookie — the cookie attributes, which are easy to get wrong and
 # invisible from outside. Whether it is actually set is an e2e question.
 add_executable(test_session_cookie test_session_cookie.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp)
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/random_token.cpp)
 target_include_directories(test_session_cookie PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_session_cookie PRIVATE Catch2::Catch2WithMain Wt::Wt)
+target_link_libraries(test_session_cookie PRIVATE Catch2::Catch2WithMain Wt::Wt OpenSSL::Crypto)
 catch_discover_tests(test_session_cookie)
 
 # test_section_types — the declared registry the renderer dispatches from and
@@ -845,6 +852,8 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
   # account_manage.cpp, attendance_routes.cpp and the QR encoder come with
   # ${NTR_ADMIN_SCREEN_SRC}, for /admin/accounts.
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
@@ -1765,6 +1774,31 @@ add_executable(test_reset_mail test_reset_mail.cpp
 target_include_directories(test_reset_mail PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_reset_mail PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_reset_mail)
+
+# test_change_password_form — My account's change-password form: each refusal
+# names its field and changes nothing; a success keeps this browser's sign-in,
+# ends the others, and queues the notice only for a confirmed address.
+add_executable(test_change_password_form test_change_password_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
+  ${NTR_AUTH_SRC}
+  ${NTR_MAIL_SRC}
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_change_password_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_change_password_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_change_password_form)
+
+# test_password_changed_mail — the notice after a password change: when, what
+# to do if it was not them, and no secret in it.
+add_executable(test_password_changed_mail test_password_changed_mail.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp)
+target_include_directories(test_password_changed_mail PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_password_changed_mail PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_password_changed_mail)
 
 # test_qr_galois — GF(256) arithmetic and Reed-Solomon error-correction
 # codewords, the bottom layer of the claim-link QR encoder. Field structure

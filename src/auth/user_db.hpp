@@ -76,6 +76,11 @@ namespace auth
 		// to, and everything else the session still believes it may do is
 		// equally unbacked.
 		account_gone,
+		// The account is fine but THIS browser's sign-in is not: its token
+		// row is gone (a password change or a redeemed claim link ended
+		// every sign-in), belongs to someone else, or has expired. The
+		// caller signs the session out exactly as for account_gone.
+		sign_in_ended,
 	};
 
 	enum class claim_error
@@ -91,6 +96,24 @@ namespace auth
 		// Meaningful only when error == weak_password.
 		password_problem problem{password_problem::none};
 		long long        user_id{0};
+	};
+
+	// What change_password refused for. `problem` is meaningful only for
+	// rejected_new. `busy` is a transaction already open, or the account
+	// changing underneath the check.
+	enum class change_password_error
+	{
+		none,
+		wrong_current,
+		rejected_new,
+		no_password,
+		busy,
+	};
+
+	struct change_password_result
+	{
+		change_password_error error{change_password_error::none};
+		password_problem      problem{password_problem::none};
 	};
 
 	struct user_entry
@@ -260,6 +283,26 @@ namespace auth
 		// on success — a rejected password leaves the link usable.
 		claim_result redeem_claim(const std::string& raw_token, const std::string& password);
 
+		// A signed-in member changes their own password. Order: the new password
+		// against the policy FIRST (so no reply depends on whether the current
+		// password was guessed right), then the current one at authenticate()'s
+		// cost, then the hash outside the write, then one immediate transaction
+		// that stores it, deletes every session token of the account except the
+		// one hashing to `keep_token_hash`, deletes any outstanding claim link,
+		// and records "password_changed". A replacement equal to the current
+		// password is accepted.
+		//
+		// One sign-in per browser (spec addendum): every row of the account
+		// whose browser_id is `keep_browser_id` is kept too, so the other tabs
+		// of the browser making the change stay signed in. An empty
+		// `keep_browser_id` keeps only the hash's row; an empty id never
+		// matches another.
+		change_password_result change_password(long long          user_id,
+		                                       const std::string& keep_token_hash,
+		                                       const std::string& keep_browser_id,
+		                                       const std::string& current,
+		                                       const std::string& replacement);
+
 		// What a reset needs in order to be sent: where it goes, and the link.
 		struct reset_request
 		{
@@ -361,15 +404,19 @@ namespace auth
 		// attacker can read to learn exactly when to resume guessing.
 		void pay_authentication_cost(const std::string& username, const std::string& password);
 
-		// Fill a session for an already-authenticated user — the path a restored
-		// cookie takes. False if the user is gone.
-		bool load_session(long long user_id, session_data& out);
-
 		// ── Sessions ──────────────────────────────────────────────────────────
 		// Returns the raw token to put in the cookie; stores only its SHA-256.
 		// `lifetime_days` exists for the same testing reason as above.
 		std::string create_session_token(long long user_id, int lifetime_days = session_lifetime_days);
 
+		// For a session that has just signed in: mints a token for
+		// `out.user_id`, recorded against `out.browser_id`, sets
+		// `out.token_hash` to match, returns the raw token.
+		std::string create_session_token(session_data& out, int lifetime_days = session_lifetime_days);
+
+		// Sets `out.token_hash` on success. Never touches `out.browser_id`:
+		// a session's browser id is its own request's cookie (or the one it
+		// just minted), never a token row's.
 		bool verify_session_token(const std::string& raw_token, session_data& out);
 
 		// "What may this person do RIGHT NOW?" — re-reads the actor's row by
@@ -396,7 +443,7 @@ namespace auth
 		//
 		// A signed-out session is left completely alone — see
 		// refresh_result::not_signed_in. So are `username`, `display_name`
-		// and `user_id`: identity is load_session()'s business, and a second
+		// and `user_id`: identity is verify_session_token()'s business, and a second
 		// path that quietly rewrote it would be a second answer to who is
 		// signed in.
 		refresh_result refresh_session(session_data& out);
@@ -404,6 +451,15 @@ namespace auth
 		// Sign-out. Deletes the stored row, so a copied cookie dies here rather
 		// than at expiry. Silently does nothing for an unknown token.
 		void delete_session_token(const std::string& raw_token);
+
+		// The explicit Sign out (spec addendum, "one sign-in per browser"):
+		// deletes the row hashing to `token_hash` and every row, of any
+		// account, whose browser_id is `browser_id`, in one write — signing
+		// out signs this browser out. An empty `browser_id` deletes only the
+		// hash's row; an empty `token_hash` (not signed in) deletes nothing.
+		// The other tabs of the browser find their sign-in ended at their
+		// next navigation or press.
+		void end_browser_sign_in(const std::string& token_hash, const std::string& browser_id);
 
 		// ── Reads ─────────────────────────────────────────────────────────────
 		std::optional<user_entry> find_user(const std::string& username);
@@ -616,6 +672,9 @@ namespace auth
 		Wt::Dbo::ptr<claim_token_record> claim_row_locked(const std::string& raw_token);
 		// Populate `out` from a user id. Assumes the caller holds a transaction.
 		bool fill_session_locked(long long user_id, session_data& out);
+		// Both create_session_token overloads: the row, recorded against
+		// `browser_id` (empty for the user_id overload, which has no session).
+		std::string mint_session_token(long long user_id, int lifetime_days, const std::string& browser_id);
 		// How many accounts hold manage_users, ignoring `excluding_user_id`
 		// (pass 0 to count all). Assumes the caller holds a transaction.
 		// How many accounts other than `excluding_user_id` can manage users,

@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "build_version.hpp"
+#include "paths.hpp"
 
 namespace ui
 {
@@ -49,23 +50,9 @@ namespace ui
 	// Whether `path` may be navigated to in session: one of this site's own
 	// paths and nothing else — it starts with one "/", and carries no scheme,
 	// host, query, fragment, backslash or control character. The browser
-	// sends it, so northtown_app checks it before setInternalPath.
-	inline bool is_in_session_path(std::string_view path)
-	{
-		if(path.empty() || path.front() != '/' || path.starts_with("//"))
-		{
-			return false;
-		}
-		for(const char c: path)
-		{
-			const auto u = static_cast<unsigned char>(c);
-			if(u < 0x20 || u == 0x7f || c == '\\' || c == '?' || c == '#')
-			{
-				return false;
-			}
-		}
-		return true;
-	}
+	// sends it, so northtown_app checks it before setInternalPath. The rule
+	// is paths::is_site_path, which is_return_path shares.
+	inline bool is_in_session_path(std::string_view path) { return paths::is_site_path(path); }
 
 	// Marks a page link (ui::page_link(path) on `anchor`) to move this session
 	// to `path` in place on a plain click, keeping the page's scroll position:

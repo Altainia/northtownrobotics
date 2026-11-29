@@ -181,6 +181,21 @@ export const overflowAdminCredentials = {
 };
 export const overflowAdminClaimLinkFile = path.join(TEST_DIR, 'overflow-admin-claim.txt');
 
+// sign-out-elsewhere.spec.ts's own: it creates a fresh member per test and
+// mints them new claim links, which needs manage_users, and every other
+// bootstrap admin's single-use link is claimed by another file, in another
+// worker.
+const SIGN_OUT_ADMIN_USERNAME = 'e2e-sign-out-admin';
+export const signOutAdminCredentials = {
+  username: SIGN_OUT_ADMIN_USERNAME,
+  password: 'e2e-sign-out-passphrase',
+};
+export const signOutAdminClaimLinkFile = path.join(TEST_DIR, 'sign-out-admin-claim.txt');
+export const signOutAdminStateFile = path.join(TEST_DIR, 'sign-out-admin-storage-state.json');
+// The server's database, which that spec reads the mail outbox from: the
+// links a confirmation and a reset send exist nowhere else.
+export const serverDatabaseFile = path.join(TEST_DIR, 'northtown.db');
+
 // Role `coach`, provisioned through the accounts panel by that bootstrap
 // admin. The state sweep signs in as this account for every signed-in state,
 // so the claim-link/QR state is genuinely "a coach mints a link" rather than
@@ -245,6 +260,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ATTENDANCE_VIEWS_ADMIN_USERNAME} > ${TEST_DIR}/attendance-views-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ACCOUNTS_ADMIN_USERNAME} > ${TEST_DIR}/accounts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${OVERFLOW_ADMIN_USERNAME} > ${TEST_DIR}/overflow-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${SIGN_OUT_ADMIN_USERNAME} > ${TEST_DIR}/sign-out-admin-claim.txt &&`,
       BINARY,
       `--approot ${TEST_DIR}`,
       // "/wt-resources" has to be in this allow-list: it's where CMake now
@@ -278,10 +294,10 @@ export default defineConfig({
     // blind spots docs/known-issues.md records are exactly that, and no
     // environment variable set by hand at the shell is a gate.
     //
-    // `configured()` tests only that `smtp_host` is non-empty (mail/config.hpp)
-    // — nothing here connects to it, because nothing in this suite submits the
-    // reset form or saves an address, so no message is ever enqueued and the
-    // sending thread never has anything to drain. `.invalid` is the reserved
+    // `configured()` tests only that `smtp_host` is non-empty (mail/config.hpp).
+    // sign-out-elsewhere.spec.ts saves and confirms an address and requests a
+    // reset, so the sending thread does get messages: it fails to connect and
+    // leaves them in the outbox, which is where that spec reads their links. `.invalid` is the reserved
     // TLD from RFC 6761: it cannot resolve, by specification, so a host named
     // under it can never accidentally become a real connection attempt.
     //

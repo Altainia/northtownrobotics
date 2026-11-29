@@ -6,6 +6,7 @@
 
 #include "display/date_format.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/actor_check.hpp"
 
 namespace tasks
 {
@@ -30,13 +31,17 @@ namespace tasks
 		// `formats` is the reader's Dates and times (render_context::formats),
 		// kept by value: the view lives on one page, and a change of setting
 		// is made on another.
-		timeline_view(task_db& db, Wt::WDate window_start, int window_days, display::date_format formats);
+		// `check` is the sign-in re-check every window change runs first:
+		// each one reads the tasks again (ui::actor_check's call-site rule).
+		timeline_view(task_db& db, Wt::WDate window_start, int window_days, display::date_format formats,
+		              ui::actor_check check);
 
 	private:
 		task_db&       m_db;
 		Wt::WDate      m_window_start;
 		int            m_window_days;
 		display::date_format m_formats;
+		ui::actor_check      m_check;
 		Wt::WComboBox* m_window_size{nullptr};
 
 		// Everything below the range controls: rebuilt wholesale on every

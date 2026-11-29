@@ -11,6 +11,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
+#include "admin/revocation.hpp"
 #include "attendance/team_clock.hpp"
 #include "display/date_format.hpp"
 #include "paths.hpp"
@@ -284,6 +285,8 @@ namespace admin
 			revision_db&        m_revisions;
 			auth::user_db&      m_users;
 			auth::session_data& m_session;
+			// For the sign-in re-check a revert runs first (revocation.hpp).
+			std::function<void()> m_on_signed_out;
 			// The reader's Dates and times: render_context::formats refers to
 			// northtown_app's live value, which outlives this screen.
 			const display::date_format& m_formats;
@@ -297,6 +300,7 @@ namespace admin
 		  m_revisions{ctx.revisions},
 		  m_users{ctx.users},
 		  m_session{ctx.session},
+		  m_on_signed_out{ctx.on_signed_out},
 		  m_formats{ctx.formats}
 		{
 			// Both live outside m_body, which build() clears: a message about
@@ -421,6 +425,19 @@ namespace admin
 
 		void history_screen::revert(long long revision_id)
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "reverted"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			const auto revision = m_revisions.find_revision(revision_id);
 
 			revert_error reason = revert_error::none;

@@ -98,11 +98,19 @@ namespace admin
 			// duration of the render, while these handlers fire long after it
 			// has gone. The databases outlive the application session.
 			content_db&           m_content;
+			// For the sign-in re-check Create runs first (revocation.hpp).
+			auth::user_db&        m_users;
+			auth::session_data&   m_session;
+			std::function<void()> m_on_signed_out;
 			Wt::WContainerWidget* m_body{nullptr};
 		};
 
 		page_list_screen::page_list_screen(const render_context& ctx):
-		  admin_shell{screen::pages, "Pages"}, m_content{ctx.content}
+		  admin_shell{screen::pages, "Pages"},
+		  m_content{ctx.content},
+		  m_users{ctx.users},
+		  m_session{ctx.session},
+		  m_on_signed_out{ctx.on_signed_out}
 		{
 			// Outside m_body on purpose: build() clears m_body, and a message
 			// about what just happened must survive the rebuild that happened
@@ -114,6 +122,19 @@ namespace admin
 
 		void page_list_screen::create_page()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "created"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			const auto existing = m_content.load_pages(false);
 
 			std::set<std::string> taken;
@@ -602,9 +623,18 @@ namespace admin
 			render_album_photos(list, trim(album_field->valueText().toUTF8()));
 			// The album the field names NOW, so a typed name shows what that
 			// album already holds before anything is added to it.
+			// It reads the image list on the server: the sign-in first, and
+			// nothing after a sign-out.
 			album_field->changed().connect(list,
 			                               [this, list, album_field]
-			                               { render_album_photos(list, trim(album_field->valueText().toUTF8())); });
+			                               {
+				                               if(refresh_actor(m_users, m_session, m_on_signed_out) ==
+				                                  actor_state::signed_out)
+				                               {
+					                               return;
+				                               }
+				                               render_album_photos(list, trim(album_field->valueText().toUTF8()));
+			                               });
 
 			auto* const actions = album->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
@@ -719,6 +749,13 @@ namespace admin
 
 		void page_editor_screen::open_album_picker(Wt::WFormWidget* const album_field, Wt::WContainerWidget* const list)
 		{
+			// The sign-in first, as every press that sends server data:
+			// signed out, the tab is already on /members and nothing below
+			// may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			const auto album = trim(album_field->valueText().toUTF8());
 			if(album.empty())
 			{
@@ -865,6 +902,19 @@ namespace admin
 
 		void page_editor_screen::save()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "saved"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			clear_field_error(m_slug);
 			clear_field_error(m_title);
 
@@ -1038,6 +1088,19 @@ namespace admin
 
 		void page_editor_screen::add_section()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "added"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			const auto existing = m_content.load_sections(m_page_id);
 
 			section_entry created;

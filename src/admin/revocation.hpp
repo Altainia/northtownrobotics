@@ -68,12 +68,13 @@ namespace admin
 				return actor_state::present;
 			}
 			case auth::refresh_result::account_gone:
+			case auth::refresh_result::sign_in_ended:
 			{
 				if(on_signed_out)
 				{
 					on_signed_out();
 				}
-				session = auth::session_data{};
+				auth::clear_sign_in(session);
 				return actor_state::signed_out;
 			}
 			case auth::refresh_result::not_signed_in:
@@ -82,6 +83,27 @@ namespace admin
 			}
 		}
 		return actor_state::signed_out;
+	}
+
+	// Why refresh_actor signed `session` out, for its on_signed_out callback,
+	// which runs while `session` still holds the account: asked again of
+	// refresh_session, on a copy, so `session` is untouched and the answer is
+	// the one refresh_session gives rather than a guess from the account row
+	// (an unparseable role leaves the row there and is account_gone). Only
+	// sign_in_ended is the sign-in ending; anything else -- the account gone
+	// or unreadable, or no sign-out at all -- is treated as account_gone,
+	// which keeps nothing: no cookie, no page to return to.
+	enum class sign_out_cause
+	{
+		sign_in_ended,
+		account_gone,
+	};
+
+	inline sign_out_cause cause_of_sign_out(auth::user_db& users, const auth::session_data& session)
+	{
+		auto copy = session;
+		return users.refresh_session(copy) == auth::refresh_result::sign_in_ended ? sign_out_cause::sign_in_ended
+		                                                                          : sign_out_cause::account_gone;
 	}
 
 	// What a screen says when the re-read finds the account gone. One
@@ -120,6 +142,29 @@ namespace admin
 	inline bool may_edit_content(const auth::session_data& session)
 	{
 		return auth::can(session.capabilities, auth::capability::administer_site);
+	}
+
+	// The capability half of that guard, for a write whose sign-in re-check
+	// has already run: a save, a create, a publish toggle, a revert, an
+	// export. refresh_actor answering `present` only says there is still an
+	// account behind the tab; a coach demoted to student while the editor
+	// was open is still `present`, and without this the write went ahead on
+	// the authority the screen was rendered with. EMPTY means go ahead, for
+	// the same one-`if` reason content_delete_refusal gives.
+	//
+	//     if(refresh_actor(...) == actor_state::signed_out) { return; }
+	//     if(const auto refusal = content_write_refusal(session, "saved"); !refusal.empty())
+	//     {
+	//         report(refusal);
+	//         return;
+	//     }
+	inline std::string content_write_refusal(const auth::session_data& session, const std::string& what_did_not_happen)
+	{
+		if(may_edit_content(session))
+		{
+			return {};
+		}
+		return access_changed_message(what_did_not_happen, "edit this site's content");
 	}
 
 	// The whole guard for a content deletion, in the shape all five delete

@@ -854,6 +854,14 @@ board](#using-the-task-board) and [Comments, watching, notifications and
 attachments](#comments-watching-notifications-and-attachments). Its other half, attendance,
 became sub-project 13 and is complete: see [Attendance](#attendance).
 
+**Changing your own password is complete** (`docs/superpowers/specs/2026-11-28-change-password-design.md`).
+My account's "Signing in" card has "Change password…" (a popup, or `/account/password` without
+JavaScript): it asks for the current password and the new one twice, keeps this browser signed in
+and ends every other sign-in, then queues a notice mail when the account has a verified address.
+A tab signed out elsewhere finds out at its next press, lands on `/members` with a notice, and
+returns to its page after signing in again. A claim or a reset now also signs out the tab that
+redeems it.
+
 **5, outbound email, is complete in four parts.** Part A is the sending layer, the outbox and
 the contact digest; Part B optional verified account email; Part C self-service password reset;
 Part D the per-member task digest. All of it degrades to the site's previous behaviour when no
@@ -889,3 +897,4 @@ pages with no meta description, and an empty `content/events.json`.
 - [`specs/2026-11-25-attendance-design.md`](
   docs/superpowers/specs/2026-11-25-attendance-design.md) — sub-project 13, attendance
 - [`specs/2026-11-27-layout-overhaul-design.md`](docs/superpowers/specs/2026-11-27-layout-overhaul-design.md) — the layout overhaul, one approved mockup per screen
+- [`specs/2026-11-28-change-password-design.md`](docs/superpowers/specs/2026-11-28-change-password-design.md) — changing your own password, and ending every other sign-in

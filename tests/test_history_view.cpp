@@ -71,9 +71,9 @@ TEST_CASE("pressing Revert restores the page and appends a revision")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
-	fx.session.user_id   = 7;
-	fx.session.logged_in = true;
-	const auto target    = make_edited_page(fx, 7);
+	// Signed in: a revert re-checks the sign-in.
+	const auto me     = fx.sign_in_as(auth::role::admin);
+	const auto target = make_edited_page(fx, me);
 
 	auto ctx  = fx.context();
 	auto view = admin::make_history_view(ctx);
@@ -107,8 +107,9 @@ TEST_CASE("a revert through the screen is credited to the signed-in administrato
 	// author would make the history name the wrong coach.
 	const auto target = make_edited_page(fx, 11);
 
-	fx.session.user_id   = 42;
-	fx.session.logged_in = true;
+	// A real sign-in: a revert re-checks it.
+	const auto reverter = fx.sign_in_as(auth::role::admin);
+	REQUIRE(reverter != 11);
 
 	auto ctx  = fx.context();
 	auto view = admin::make_history_view(ctx);
@@ -116,7 +117,7 @@ TEST_CASE("a revert through the screen is credited to the signed-in administrato
 
 	const auto history = fx.revisions.history_for(admin::entity_kind::page, target.page_id);
 	REQUIRE(history.size() == 2);
-	CHECK(history[0].actor_id == 42);
+	CHECK(history[0].actor_id == reverter);
 	CHECK(history[1].actor_id == 11);
 }
 
@@ -126,6 +127,8 @@ TEST_CASE("the screen rebuilds after a revert so the new revision is on it")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	const auto     target = make_edited_page(fx, 7);
 
 	auto ctx  = fx.context();
@@ -151,6 +154,8 @@ TEST_CASE("pressing Revert on a corrupt revision reports and writes nothing")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	const auto     page_id = fx.add_page("frc", true);
 
 	const auto corrupt = fx.revisions.record(admin::entity_kind::page, page_id, "{not json", 7, "Corrupt");
@@ -175,6 +180,8 @@ TEST_CASE("a page deleted after the screen rendered is restored, not refused")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	const auto     target = make_edited_page(fx, 7);
 
 	// Rendered while the page still exists, so the row carries an ordinary
@@ -205,6 +212,8 @@ TEST_CASE("pressing Revert restores a robot through the screen")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 
 	robot_entry r;
 	r.year        = 2024;
@@ -465,6 +474,8 @@ TEST_CASE("the screen shows the reason a revert refused, not a generic guess")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 
 	page_entry a;
 	a.slug  = "frc";
@@ -518,6 +529,8 @@ TEST_CASE("reverting a revision of a deleted page restores it, under its origina
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	const auto     target = make_edited_page(fx, 7);
 
 	auto ctx  = fx.context();
@@ -552,6 +565,8 @@ TEST_CASE("restoring a deleted page is itself recorded in the history")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	const auto     target = make_edited_page(fx, 7);
 
 	auto ctx  = fx.context();
@@ -574,6 +589,8 @@ TEST_CASE("a restore is refused when the slug has been taken since the deletion"
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 	const auto     target = make_edited_page(fx, 7);
 
 	auto ctx  = fx.context();
@@ -613,6 +630,8 @@ TEST_CASE("a deleted robot is restored the same way a deleted page is")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// Signed in: every admin write re-checks the sign-in.
+	fx.sign_in_as(auth::role::admin);
 
 	robot_entry r;
 	r.slug  = "tim-2016";

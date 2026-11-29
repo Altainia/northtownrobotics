@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -21,12 +22,14 @@
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "pages/claim_page.hpp"
+#include "widgets/change_password_form.hpp"
 #include "pages/verify_page.hpp"
 #include "pages/content_page.hpp"
 #include "pages/not_found_page.hpp"
 #include "pages/robot_page.hpp"
 #include "paths.hpp"
 #include "tasks/notification_badge.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/page_link.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
@@ -101,6 +104,10 @@ namespace
 		static contact::rate_limiter limiter{5};
 		return limiter;
 	}
+
+	// What /members says to a tab end_sign_in moved there.
+	constexpr std::string_view signed_out_notice   = "You've been signed out. Sign in again.";
+	constexpr std::string_view account_gone_notice = "This account no longer exists, so you've been signed out.";
 } // namespace
 
 northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path, media::manifest_writer& manifest,
@@ -168,6 +175,23 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// write: a fresh read of the actor's grant, never the session's copy.
 	m_attendance->set_editors(attendance::editors_from(*m_users));
 
+	// This browser's id (change-password spec, addendum), read once from the
+	// initial request, or minted and set here when it carries none or a
+	// malformed one, signed in or not. On m_session before any token is
+	// verified or created: a sign-in records it, a password change keeps the
+	// rows that share it, a Sign out ends them and mints a new one.
+	// clear_sign_in keeps it, and verify_session_token never replaces it:
+	// the cookie is authoritative. Read under the name this connection sets.
+	{
+		auto browser = auth::browser_id_for(
+		  env.getCookie(std::string{auth::browser_cookie_name_for(m_secure_connection)}));
+		if(browser.minted)
+		{
+			setCookie(auth::make_browser_cookie(browser.id, m_secure_connection));
+		}
+		m_session.browser_id = std::move(browser.id);
+	}
+
 	// Restore before anything renders. Progressive bootstrap means the first
 	// response is plain server-side HTML, so a session restored after the shell
 	// was built would show a signed-out page to a signed-in visitor until they
@@ -208,6 +232,78 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	handle_path(internalPath());
 }
 
+void northtown_app::notify(const Wt::WEvent& event)
+{
+	// Before the base call, which dispatches this event and renders its
+	// response: no handler of an earlier event is on the stack here, so the
+	// screens retired during it can go.
+	m_retired.clear();
+	Wt::WApplication::notify(event);
+}
+
+void northtown_app::retire_children(Wt::WContainerWidget& area)
+{
+	while(area.count() > 0)
+	{
+		m_retired.push_back(area.removeWidget(area.widget(area.count() - 1)));
+	}
+}
+
+void northtown_app::retire_content() { retire_children(*m_shell->content()); }
+
+void northtown_app::end_sign_in()
+{
+	// m_session still holds the account: refresh_actor calls this before it
+	// clears the session, so refresh_session can be asked again what it saw.
+	// The sign-in ended means another browser ended it (a claim, a reset, a
+	// Sign out); anything else means the account is gone or unreadable.
+	const bool sign_in_ended =
+	  admin::cause_of_sign_out(*m_users, m_session) == admin::sign_out_cause::sign_in_ended;
+	const std::string from = internalPath();
+	if(sign_in_ended)
+	{
+		// For a navigation this is the path being navigated to: handle_path
+		// runs after the internal path has changed. Whose it was, too: only
+		// the same account signing in again goes back there.
+		m_return_path    = paths::is_return_path(from) ? from : std::string{};
+		m_return_user_id = m_session.user_id;
+		m_sign_in_notice = std::string{signed_out_notice};
+	}
+	else
+	{
+		m_return_path.clear();
+		m_return_user_id = 0;
+		m_sign_in_notice = std::string{account_gone_notice};
+	}
+	forget_session(sign_in_ended ? ending::sign_in_ended : ending::account_gone);
+
+	// Renders /members now, in this response. setInternalPath does nothing for
+	// the path the tab is already on, so /members itself is redrawn directly.
+	if(from == paths::members_path)
+	{
+		handle_path(from);
+	}
+	else
+	{
+		navigate_now(std::string{paths::members_path});
+	}
+}
+
+void northtown_app::navigate_now(const std::string& path)
+{
+	// Not setInternalPath(path, true): that records `path` as already rendered
+	// as well as new, and without JavaScript Wt redirects the browser only
+	// when the two differ, so the address bar kept the page the visitor left
+	// (measured: /tasks after a sign-out found on a link to it, /members after
+	// a sign-in that returned to the board). Marking it new but not rendered
+	// makes the no-JavaScript answer a 302 to `path`; with JavaScript the
+	// history entry is pushed either way. The emit is the change notice
+	// setInternalPath(path, true) would have sent: handle_path, and the
+	// theme switch's return path.
+	setInternalPath(path, false);
+	internalPathChanged().emit(internalPath());
+}
+
 void northtown_app::define_in_session()
 {
 	doJavaScript("window.ntrInSession=function(p,f,b){" + m_in_session.createCall({"p", "f", "b"}) + "};");
@@ -243,6 +339,16 @@ void northtown_app::navigate_in_session(const std::string& path, const std::stri
 	// response; without the hash signal an internal-path link sends, Wt does
 	// not answer with Wt.scrollHistory(), so the page keeps its place.
 	setInternalPath(path, true);
+
+	// handle_path re-checks the sign-in; when it found it ended, end_sign_in
+	// has already moved this tab to /members with its notice, and focusing
+	// the pressed control's successor would pull focus away from that page
+	// to an id the sign-in page may happen to share. The path no longer
+	// being the one asked for is how that shows here.
+	if(internalPath() != path)
+	{
+		return;
+	}
 
 	// The rebuild replaced the pressed control: focus its successor (the same
 	// id), or the fallback when there is none, without scrolling to it.
@@ -282,7 +388,27 @@ void northtown_app::handle_path(const std::string& path)
 	// deletion is a no-op in the ordinary case and the correct thing to
 	// attempt in every other — an unparseable role_name reaches here with the
 	// row still present.
-	admin::refresh_actor(*m_users, m_session, [this] { forget_session(); });
+	//
+	// The notice and the return path belong to the /members visit end_sign_in
+	// sent this tab on; going anywhere else drops both.
+	if(path != paths::members_path)
+	{
+		m_sign_in_notice.clear();
+		m_return_path.clear();
+		m_return_user_id = 0;
+	}
+	bool signed_out_here = false;
+	admin::refresh_actor(*m_users, m_session, [this, &signed_out_here] {
+		signed_out_here = true;
+		end_sign_in();
+	});
+	if(signed_out_here)
+	{
+		// end_sign_in has already drawn /members, through a nested
+		// handle_path (badge, member area and all); nothing of this path's
+		// is left to draw.
+		return;
+	}
 	// A refresh that signed the session out reset its prefs with it.
 	recompute_formats();
 
@@ -321,7 +447,9 @@ void northtown_app::handle_path(const std::string& path)
 		m_notification_badge->set_authorized(authorized);
 	}
 
-	m_shell->content()->clear();
+	// Retired, not destroyed: this may be running inside a handler of a widget
+	// on the screen being replaced. See m_retired.
+	retire_content();
 
 	if(try_claim_path(path))
 	{
@@ -339,6 +467,11 @@ void northtown_app::handle_path(const std::string& path)
 	}
 
 	if(try_tasks_path(path))
+	{
+		return;
+	}
+
+	if(try_account_path(path))
 	{
 		return;
 	}
@@ -422,13 +555,35 @@ contact::rate_limiter& northtown_app::shared_reset_limiter()
 	return shared_reset_limiter_impl();
 }
 
-void northtown_app::forget_session()
+void northtown_app::forget_session(ending how)
 {
 	// Delete the row, not just the browser's copy: a cookie that has been
-	// copied must stop working at sign-out rather than at expiry.
-	m_users->delete_session_token(m_session_token);
+	// copied must stop working at sign-out rather than at expiry. An explicit
+	// Sign out ends every sign-in of this browser (spec addendum); the other
+	// two endings delete only this tab's row, as before.
+	if(how == ending::sign_out)
+	{
+		// Only a signed-in session has sign-ins to end; end_browser_sign_in
+		// refuses an empty hash too.
+		if(m_session.logged_in && !m_session.token_hash.empty())
+		{
+			m_users->end_browser_sign_in(m_session.token_hash, m_session.browser_id);
+			// A new id, so a copy of the old one (and any row still made
+			// under it) is not grouped with this browser any more. In
+			// memory too: clear_sign_in below keeps it for the next sign-in.
+			m_session.browser_id = auth::browser_id_for(nullptr).id;
+			setCookie(auth::make_browser_cookie(m_session.browser_id, m_secure_connection));
+		}
+	}
+	else
+	{
+		m_users->delete_session_token(m_session_token);
+	}
 	m_session_token.clear();
-	removeCookie(auth::make_removal_cookie());
+	if(how != ending::sign_in_ended)
+	{
+		removeCookie(auth::make_removal_cookie());
+	}
 	// Immediately, not left for handle_path's next call: sign-out does not
 	// itself change the internal path (the visitor stays on /members), so
 	// nothing would otherwise re-check this until the next navigation --
@@ -439,7 +594,7 @@ void northtown_app::forget_session()
 	//
 	// m_session is reset HERE, before the rebuild, so the area is rebuilt for
 	// nobody. The callers reset it again afterwards; see the header comment.
-	m_session = auth::session_data{};
+	auth::clear_sign_in(m_session);
 	recompute_formats();
 	populate_member_area();
 }
@@ -463,7 +618,7 @@ void northtown_app::refresh_badge()
 
 void northtown_app::populate_member_area()
 {
-	// Drop the pointer first: clear() below destroys the widget it points at,
+	// Drop the pointer first: the badge it points at leaves the page below,
 	// and handle_path dereferences it on every navigation.
 	m_notification_badge          = nullptr;
 	m_notification_badge_owner_id = 0;
@@ -471,7 +626,10 @@ void northtown_app::populate_member_area()
 	m_member_area_capabilities    = m_session.capabilities;
 
 	auto* const area = m_shell->member_area();
-	area->clear();
+	// Retired, not destroyed: opening the bell re-checks the sign-in, and a
+	// sign-in found ended rebuilds this area from inside the bell's own
+	// click handler (end_sign_in, forget_session, here).
+	retire_children(*area);
 
 	// Each link names exactly the capability its route checks, so a link is
 	// never shown to someone that route would 404: use_task_board is
@@ -534,7 +692,9 @@ void northtown_app::populate_member_area()
 			                                m_formats);
 		};
 		m_notification_badge = area->addNew<tasks::notification_badge>(
-		  *m_tasks, m_session.user_id, *m_users, m_formats, std::move(contacts), std::move(attendance));
+		  *m_tasks, m_session.user_id, *m_users, m_formats,
+		  ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }), std::move(contacts),
+		  std::move(attendance));
 		m_notification_badge_owner_id = m_session.user_id;
 	}
 
@@ -590,8 +750,22 @@ render_context northtown_app::make_render_context()
 		                      // follows it before anything is drawn.
 		                      recompute_formats();
 		                      populate_member_area();
+		                      // Back to the page this tab was on when its last sign-in
+		                      // ended, now, in this response, when it is the same
+		                      // account signing in again: someone else signing in on
+		                      // this tab lands on My account, as a plain sign-in does.
+		                      // Navigating retires the members section whose handler
+		                      // is running, which then stops (it is off the page).
+		                      m_sign_in_notice.clear();
+		                      const auto target    = std::exchange(m_return_path, std::string{});
+		                      const auto target_id = std::exchange(m_return_user_id, 0);
+		                      if(!target.empty() && target_id == m_session.user_id)
+		                      {
+		                      	navigate_now(target);
+		                      }
 	                      },
-	                      .on_signed_out = [this] { forget_session(); },
+	                      .on_signed_out = [this] { end_sign_in(); },
+	                      .sign_out = [this] { forget_session(ending::sign_out); },
 	                      .manifest = m_manifest,
 	                      .media_dir = m_media_dir,
 	                      .tasks_store = *m_tasks,
@@ -619,6 +793,7 @@ render_context northtown_app::make_render_context()
 		                      recompute_formats();
 		                      refresh_badge();
 	                      },
+	                      .sign_in_notice = m_sign_in_notice,
 	                      .attendance = m_attendance.get()};
 }
 
@@ -674,7 +849,14 @@ bool northtown_app::try_claim_path(const std::string& path)
 	// nothing wrong and a 404 would read as "this site is broken".
 	setInternalPathValid(true);
 	m_shell->set_active("");
-	m_shell->content()->addNew<claim_page>(path.substr(paths::claim_prefix.size()), *m_users);
+	m_shell->content()->addNew<claim_page>(path.substr(paths::claim_prefix.size()), *m_users, [this] {
+		// The claimed account's token is already gone; any other account
+		// this tab showed is signed out as an explicit Sign out.
+		if(m_session.logged_in)
+		{
+			forget_session(ending::sign_out);
+		}
+	});
 	return true;
 }
 
@@ -800,6 +982,28 @@ bool northtown_app::try_tasks_path(const std::string& path)
 	}
 
 	show_not_found();
+	return true;
+}
+
+bool northtown_app::try_account_path(const std::string& path)
+{
+	if(!path.starts_with(paths::account_prefix))
+	{
+		return false;
+	}
+
+	// Signed out, the ordinary 404: never a sign-in prompt, the rule /tasks
+	// and /admin follow. True either way, so no page can answer here.
+	if(!m_session.logged_in || path != paths::change_password_path)
+	{
+		show_not_found();
+		return true;
+	}
+
+	setTitle("Change password | Northtown Robotics");
+	setInternalPathValid(true);
+	m_shell->set_active("");
+	m_shell->content()->addWidget(ui::make_change_password_page(make_render_context()));
 	return true;
 }
 

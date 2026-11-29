@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "admin/revocation.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/content_export.hpp"
 #include "admin/editor_widgets.hpp"
@@ -750,6 +751,13 @@ namespace admin
 
 		void dashboard_screen::open_review(worklist_state& state, worklist_state::row& row)
 		{
+			// The sign-in first, as every press that sends server data:
+			// signed out, the tab is already on /members and nothing below
+			// may run.
+			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			auto done = [this, &state, &row](bool resolved, const std::string& announcement)
 			{
 				if(resolved)
@@ -993,6 +1001,19 @@ namespace admin
 			confirm->clicked().connect(
 			  [this, step, shown, chosen_key, result]
 			  {
+				  // The sign-in first, as every admin write: signed out, the
+				  // tab is already on /members and nothing below may run.
+				  if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+				  {
+					  return;
+				  }
+				  // Still signed in is not still permitted: a demotion since the render
+				  // leaves the account present and the write refused.
+				  if(const auto refusal = content_write_refusal(m_ctx.session, "changed"); !refusal.empty())
+				  {
+				  	step.report(refusal);
+				  	return;
+				  }
 				  auto outcome = repoint_references(m_ctx, shown, chosen_key, m_ctx.session.user_id);
 				  if(outcome.changed.empty() && !outcome.error.empty())
 				  {
@@ -1397,6 +1418,19 @@ namespace admin
 
 		void dashboard_screen::export_now()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_ctx.session, "exported"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			const auto destination = export_destination();
 			const auto result      = export_content(m_content, destination);
 

@@ -15,6 +15,7 @@
 #include "auth/user_db.hpp"
 #include "tasks/activity_feed.hpp"
 #include "tasks/settings_view.hpp"
+#include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
 
 namespace
@@ -102,7 +103,7 @@ TEST_CASE("every toggle renders, checked to match stored state")
 	stored.allow_member_move_columns = false;
 	REQUIRE(db.update_settings(stored, 1) == 1);
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), /*actor_id=*/1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), /*actor_id=*/1};
 
 	CHECK_FALSE(view.toggle_checked("allow_member_move_columns"));
 	CHECK(view.toggle_checked("allow_abandon"));
@@ -116,7 +117,7 @@ TEST_CASE("saving a toggle persists it and records one audit row")
 	temp_db        file{"settings-save"};
 	tasks::task_db db{file.path()};
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 4};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 4};
 
 	view.set_toggle_for_test("allow_abandon", false);
 	view.save_for_test();
@@ -137,7 +138,7 @@ TEST_CASE("a task type can be added and shows in the list")
 	temp_db        file{"settings-type"};
 	tasks::task_db db{file.path()};
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	view.add_type_for_test("Programming", "#00539b");
 
 	CHECK(db.list_types().size() == 1);
@@ -156,7 +157,7 @@ TEST_CASE("the audit log renders newest changes")
 	next.allow_abandon   = false;
 	REQUIRE(db.update_settings(next, 2) == 1);
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	const auto html = render(view);
 	CHECK(html.find("Members may remove themselves from a task: ") != std::string::npos);
 	// The words, never the stored field name in a cell.
@@ -200,14 +201,14 @@ TEST_CASE("a settings change under a real account renders its display name, "
 	};
 
 	{
-		tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1, lookup};
+		tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1, lookup};
 		CHECK(render(view).find("Riley Chen") != std::string::npos);
 	}
 
 	REQUIRE(users.remove_user(member->user_id, admin->user_id) == auth::admin_error::none);
 
 	{
-		tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1, lookup};
+		tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1, lookup};
 		const auto            html = render(view);
 		CHECK(html.find("a removed member") != std::string::npos);
 		CHECK(html.find("Riley Chen") == std::string::npos);
@@ -223,7 +224,7 @@ TEST_CASE("the permissions card: the five toggles in the spec's words, and Save 
 	temp_db        file{"settings-card"};
 	tasks::task_db db{file.path()};
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	const auto           html = render(view);
 
 	CHECK(html.find("What members may do") != std::string::npos);
@@ -286,7 +287,7 @@ TEST_CASE("the types table: chip, how many tasks use it, Edit and Delete…")
 	CHECK(tasks::type_usage_text({3, 0}) == "3 tasks");
 	CHECK(tasks::type_usage_text({4, 2}) == "4 tasks, 2 archived");
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	const auto           html = render(view);
 	CHECK(html.find("<caption") != std::string::npos);
 	CHECK(html.find("Task types") != std::string::npos);
@@ -323,7 +324,7 @@ TEST_CASE("without JavaScript, Add, Edit and Delete… are links to their pages"
 	const auto     mech = db.create_type("Mechanical", "#5b7fd6");
 	REQUIRE(mech.has_value());
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 
 	auto* const add = anchor_to(view, "/tasks/settings/types/new");
 	REQUIRE(add != nullptr);
@@ -350,7 +351,7 @@ TEST_CASE("Add opens the popup with Name, a color picker, the hex code and a chi
 	temp_db        file{"settings-add-popup"};
 	tasks::task_db db{file.path()};
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	CHECK_FALSE(view.dialog_open_for_test());
 	view.open_add_type_for_test();
 	REQUIRE(view.dialog_open_for_test());
@@ -395,7 +396,7 @@ TEST_CASE("a refused add keeps the popup open and marks the field")
 	tasks::task_db db{file.path()};
 	REQUIRE(db.create_type("Mechanical", "#5b7fd6").has_value());
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 
 	view.open_add_type_for_test();
 	auto* form = view.type_form_for_test();
@@ -427,7 +428,7 @@ TEST_CASE("Edit renames and recolors a type through update_type")
 	REQUIRE(mech.has_value());
 	const auto task_id = add_task(db, "Gearbox", *mech);
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	view.open_edit_type_for_test(*mech);
 	REQUIRE(view.dialog_open_for_test());
 	auto* const form = view.type_form_for_test();
@@ -486,7 +487,7 @@ TEST_CASE("Delete… asks first, naming how many tasks use the type, then keeps 
 	CHECK(tasks::delete_type_sentence("Business", {3, 1}).find("3 tasks, 1 archived") != std::string::npos);
 	CHECK(tasks::delete_type_sentence("Business", {3, 1}).find("“Business”") != std::string::npos);
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	view.open_delete_type_for_test(*business);
 	REQUIRE(view.dialog_open_for_test());
 	// Nothing is deleted by asking.
@@ -542,7 +543,7 @@ TEST_CASE("the change log: collapsed, counted, captioned, in words, with a name 
 	for(const auto formats: {display::date_format{display::date_order::month_first, false},
 	                         display::date_format{display::date_order::day_first, true}})
 	{
-		tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1, lookup, formats};
+		tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1, lookup, formats};
 		const auto           html = render(view);
 		CHECK(html.find("<details") != std::string::npos);
 		CHECK(html.find("open=\"open\"") == std::string::npos);
@@ -566,7 +567,7 @@ TEST_CASE("an empty change log still says how many, and that there are none")
 	temp_db        file{"settings-log-empty"};
 	tasks::task_db db{file.path()};
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	const auto           html = render(view);
 	CHECK(html.find("Change log (0)") != std::string::npos);
 	CHECK(html.find("No changes yet.") != std::string::npos);
@@ -580,7 +581,7 @@ TEST_CASE("saving permissions announces it and adds to the change log")
 	temp_db        file{"settings-save-log"};
 	tasks::task_db db{file.path()};
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	view.set_toggle_for_test("allow_member_edit_details", false);
 	view.save_for_test();
 	CHECK(view.live_message_for_test() == "Permissions saved.");
@@ -602,13 +603,13 @@ TEST_CASE("nothing on the screen, its popup or its pages says colour")
 	const auto     mech = db.create_type("Mechanical", "#5b7fd6");
 	REQUIRE(mech.has_value());
 
-	tasks::settings_view view{db, auth::capabilities_for(auth::role::coach), 1};
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	view.open_add_type_for_test();
 	view.type_form_for_test()->type_hex_for_test("bad");
 	view.type_form_for_test()->save_for_test();
 	CHECK(lower(render(view)).find("colour") == std::string::npos);
 
-	tasks::type_page page{db, auth::capabilities_for(auth::role::coach), *mech};
+	tasks::type_page page{db, fixed_actor(auth::capabilities_for(auth::role::coach)), *mech};
 	CHECK(lower(render(page)).find("colour") == std::string::npos);
 	for(const auto error: {tasks::task_type_error::invalid_color, tasks::task_type_error::invalid_name,
 	                       tasks::task_type_error::duplicate_name, tasks::task_type_error::not_found})
@@ -627,7 +628,7 @@ TEST_CASE("the add and edit page: saves, then goes back to the settings")
 	tasks::task_db db{file.path()};
 
 	{
-		tasks::type_page page{db, auth::capabilities_for(auth::role::coach), std::nullopt};
+		tasks::type_page page{db, fixed_actor(auth::capabilities_for(auth::role::coach)), std::nullopt};
 		CHECK(anchor_to(page, "/tasks/settings") != nullptr);
 		CHECK(has(button_texts(page), "Add type"));
 		page.form_for_test()->set_name_for_test("Electrical");
@@ -639,7 +640,7 @@ TEST_CASE("the add and edit page: saves, then goes back to the settings")
 
 	const auto id = db.list_types().front().id;
 	{
-		tasks::type_page page{db, auth::capabilities_for(auth::role::coach), id};
+		tasks::type_page page{db, fixed_actor(auth::capabilities_for(auth::role::coach)), id};
 		CHECK(has(button_texts(page), "Save type"));
 		CHECK(page.form_for_test()->name() == "Electrical");
 		// Without JavaScript the picker alone was changed: it wins.
@@ -650,7 +651,7 @@ TEST_CASE("the add and edit page: saves, then goes back to the settings")
 		CHECK(db.list_types().front().color == "#112233");
 	}
 	{
-		tasks::type_page page{db, auth::capabilities_for(auth::role::coach), id};
+		tasks::type_page page{db, fixed_actor(auth::capabilities_for(auth::role::coach)), id};
 		page.form_for_test()->set_name_for_test("");
 		page.form_for_test()->save_for_test();
 		CHECK(page.form_for_test()->name_error_for_test() == "Enter a name.");
@@ -671,7 +672,7 @@ TEST_CASE("the delete page names the count and deletes only on Delete type")
 	REQUIRE(mech.has_value());
 	const auto task_id = add_task(db, "Gearbox", *mech);
 
-	tasks::delete_type_page page{db, auth::capabilities_for(auth::role::coach), *mech};
+	tasks::delete_type_page page{db, fixed_actor(auth::capabilities_for(auth::role::coach)), *mech};
 	const auto              html = render(page);
 	CHECK(html.find("“Mechanical”") != std::string::npos);
 	CHECK(html.find("1 task") != std::string::npos);
@@ -698,7 +699,7 @@ TEST_CASE("every type write is refused once the viewer may no longer manage the 
 	// press is judged on what the viewer holds, not on how they got here.
 	const auto student = auth::capabilities_for(auth::role::student);
 
-	tasks::settings_view view{db, student, 1};
+	tasks::settings_view view{db, fixed_actor(student), 1};
 	view.open_edit_type_for_test(*mech);
 	if(view.type_form_for_test() != nullptr)
 	{
@@ -710,7 +711,26 @@ TEST_CASE("every type write is refused once the viewer may no longer manage the 
 	REQUIRE(db.list_types().size() == 1);
 	CHECK(db.list_types().front().name == "Mechanical");
 
-	tasks::delete_type_page page{db, student, *mech};
+	tasks::delete_type_page page{db, fixed_actor(student), *mech};
 	page.confirm_for_test();
 	CHECK(db.list_types().size() == 1);
+}
+
+TEST_CASE("saving board settings after the sign-in ended writes nothing and touches no widget")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"settings-signed-out"};
+	tasks::task_db db{file.path()};
+
+	tasks::settings_view view{db, signed_out_actor(), 4};
+
+	view.set_toggle_for_test("allow_abandon", false);
+	view.save_for_test();
+
+	CHECK(db.settings().allow_abandon);
+	CHECK(db.settings_events().empty());
+	CHECK(view.live_message_for_test().empty());
+	CHECK(view.summary_for_test().empty());
 }

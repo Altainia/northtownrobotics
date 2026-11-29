@@ -13,6 +13,7 @@
 #include "auth/user_db.hpp"
 #include "display/date_format.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/attendance_notice.hpp"
 #include "widgets/contact_notice.hpp"
 #include "widgets/outside_press.hpp"
@@ -75,10 +76,14 @@ namespace tasks
 		using contact_source    = std::function<contact_notices()>;
 		using attendance_source = std::function<std::vector<attendance_notice>()>;
 
+		// `check` is the sign-in re-check opening the panel runs first: the
+		// open sends the list from the server (ui::actor_check's call-site
+		// rule; northtown_app passes make_actor_check's).
 		notification_badge(task_db&          db,
 		                   long long         viewer_id,
 		                   auth::user_db&    users,
 		                   const display::date_format& formats,
+		                   ui::actor_check   check,
 		                   contact_source    contacts   = {},
 		                   attendance_source attendance = {});
 		~notification_badge() override;
@@ -142,6 +147,7 @@ namespace tasks
 		// northtown_app's m_formats, which it recomputes in place on a
 		// Dates and times save, so a refresh() shows the new choice.
 		const display::date_format& m_formats;
+		ui::actor_check   m_check;
 		contact_source    m_contacts;
 		attendance_source m_attendance;
 

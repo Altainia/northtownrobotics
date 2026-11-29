@@ -20,6 +20,7 @@
 #include "attendance/visits.hpp"
 #include "build_version.hpp"
 #include "text.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
@@ -124,6 +125,7 @@ namespace attendance
 			  m_store{*ctx.attendance},
 			  m_users{ctx.users},
 			  m_formats{ctx.formats},
+			  m_check{ui::make_actor_check(ctx)},
 			  m_route{r},
 			  m_sort{r.sort}
 			{
@@ -296,6 +298,20 @@ namespace attendance
 			// the internal-path change that would rebuild the screen.
 			void sort_in_place(sort_order order)
 			{
+				// The sort is calculated on the server, from every student's
+				// hours: the sign-in first (ui::actor_check's call-site rule).
+				const auto held = m_check();
+				if(!held)
+				{
+					return;
+				}
+				if(!auth::can(*held, auth::capability::view_attendance))
+				{
+					// No longer this viewer's table: the sorted path, through
+					// the router, which answers as it would any other visit.
+					Wt::WApplication::instance()->setInternalPath(table_path(m_carried, order), true);
+					return;
+				}
 				m_sort = order;
 				sort_rows();
 				build_header();
@@ -415,6 +431,8 @@ namespace attendance
 			attendance_db&              m_store;
 			auth::user_db&              m_users;
 			display::date_format        m_formats;
+			// The sign-in re-check the in-place sort runs first.
+			ui::actor_check             m_check;
 			route                       m_route;
 			sort_order                  m_sort;
 			std::optional<range_text>   m_carried;

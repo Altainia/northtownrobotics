@@ -5,7 +5,6 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/WException.h>
 #include <openssl/evp.h>
-#include <openssl/rand.h>
 
 #include <array>
 #include <exception>
@@ -16,6 +15,7 @@
 
 #include "auth/auth_migrations.hpp"
 #include "auth/password_hash.hpp"
+#include "auth/random_token.hpp"
 #include "auth/verification_token.hpp"
 #include "auth_event.hpp"
 #include "claim_token.hpp"
@@ -28,34 +28,6 @@
 
 namespace
 {
-	std::string to_hex(const unsigned char* bytes, std::size_t length)
-	{
-		static constexpr std::array<char, 16> digits{
-		  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
-
-		std::string out;
-		out.reserve(length * 2);
-		for(std::size_t i = 0; i < length; ++i)
-		{
-			out.push_back(digits[bytes[i] >> 4]);
-			out.push_back(digits[bytes[i] & 0x0F]);
-		}
-		return out;
-	}
-
-	// 32 bytes of CSPRNG output, hex-encoded to 64 characters. Throwing on
-	// failure is correct: a token generated from a failed RNG call would be
-	// predictable, and returning one silently is worse than not serving.
-	std::string random_token_hex()
-	{
-		std::array<unsigned char, 32> bytes{};
-		if(RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1)
-		{
-			throw std::runtime_error{"auth: RAND_bytes failed; refusing to mint a predictable token"};
-		}
-		return to_hex(bytes.data(), bytes.size());
-	}
-
 	// This function hashes tokens on both sides of the comparison — minting and
 	// verifying — so a failure that silently returned "" would make every
 	// presented token match a stored "" digest: an authentication bypass, not
@@ -68,7 +40,7 @@ namespace
 		{
 			throw std::runtime_error{"auth: EVP_Digest failed; refusing to trust an unhashed token"};
 		}
-		return to_hex(hash.data(), length);
+		return auth::to_hex(hash.data(), length);
 	}
 
 	// A real bcrypt hash of a value nobody can supply, verified against when the
@@ -80,6 +52,29 @@ namespace
 	{
 		static const std::string hash = auth::hash_password("there is no account with this username");
 		return hash;
+	}
+
+	// bcrypt verify of `password` against a stored hash, false (never a throw)
+	// for one it cannot parse: a hand-edited or truncated hash is a real
+	// possibility (docs/known-issues.md), and verify() throws on it. When it
+	// does, `*error` (if given) receives the reason, for the caller to log.
+	// One place, so authenticate, pay_authentication_cost and change_password
+	// cost and fail alike.
+	bool verify_stored_hash(const std::string& password, const std::string& stored_hash, std::string* error = nullptr)
+	{
+		const Wt::Auth::BCryptHashFunction bcrypt{12};
+		try
+		{
+			return bcrypt.verify(password, "", stored_hash);
+		}
+		catch(const Wt::WException& e)
+		{
+			if(error != nullptr)
+			{
+				*error = e.what();
+			}
+			return false;
+		}
 	}
 
 	// Declared BEFORE a function's transaction guard, so it is destroyed
@@ -805,6 +800,90 @@ namespace auth
 		return claim_result{claim_error::none, password_problem::none, user_id};
 	}
 
+	change_password_result user_db::change_password(long long          user_id,
+	                                                const std::string& keep_token_hash,
+	                                                const std::string& keep_browser_id,
+	                                                const std::string& current,
+	                                                const std::string& replacement)
+	{
+		std::string old_hash;
+		{
+			Wt::Dbo::Transaction read{m_dbo};
+			const auto           user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+			if(!user)
+			{
+				// Not wrong_current: the caller is signed in as this id, so a
+				// missing row is the account being removed underneath, not a
+				// bad guess.
+				return change_password_result{change_password_error::busy, password_problem::none};
+			}
+			// Before the current password is checked: a reply that depends on
+			// the guess would tell a wrong guesser nothing and a right one
+			// "too short".
+			if(const auto problem = check_password(replacement, user->username); problem != password_problem::none)
+			{
+				return change_password_result{change_password_error::rejected_new, problem};
+			}
+
+			const Wt::Auth::BCryptHashFunction bcrypt{12};
+			if(!has_usable_credential_locked(user_id))
+			{
+				// Same cost as a real verify, as authenticate() does.
+				(void)bcrypt.verify(current, "", dummy_password_hash());
+				return change_password_result{change_password_error::no_password, password_problem::none};
+			}
+			// A corrupted stored hash matches nothing: wrong_current, no throw.
+			if(!verify_stored_hash(current, user->password_hash))
+			{
+				return change_password_result{change_password_error::wrong_current, password_problem::none};
+			}
+			old_hash = user->password_hash;
+		}
+		const auto new_hash = hash_password(replacement);
+
+		// A busy after a right guess has cost two bcrypt runs (verify, hash).
+		// Accepted: forcing it needs the password already.
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			return change_password_result{change_password_error::busy, password_problem::none};
+		}
+
+		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return change_password_result{change_password_error::busy, password_problem::none};
+		}
+		user.reread();
+		if(user->password_hash != old_hash)
+		{
+			// Changed since it was verified (another browser, a reset).
+			return change_password_result{change_password_error::busy, password_problem::none};
+		}
+		user.modify()->password_hash = new_hash;
+
+		for(auto row: m_dbo.find<session_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			// This session's row, and every row this browser holds for the
+			// account (its other tabs). An empty id never matches another.
+			const bool same_browser = !keep_browser_id.empty() && row->browser_id == keep_browser_id;
+			if(row->token_hash != keep_token_hash && !same_browser)
+			{
+				row.remove();
+			}
+		}
+		// A pending reset or claim link must not outlive a password change.
+		for(auto row: m_dbo.find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
+
+		record_event_locked(user_id, user_id, "password_changed");
+
+		guard->commit();
+		return change_password_result{};
+	}
+
 	std::optional<user_db::reset_request> user_db::begin_password_reset(const std::string& username)
 	{
 		if(username.empty())
@@ -1217,17 +1296,14 @@ namespace auth
 		// promises callers a bool and an untouched `out` on failure; this is
 		// what keeps that promise for every stored hash, not only well-formed
 		// ones.
-		try
+		std::string verify_error;
+		if(!verify_stored_hash(password, user->password_hash, &verify_error))
 		{
-			if(!bcrypt.verify(password, "", user->password_hash))
+			if(!verify_error.empty())
 			{
-				return false;
+				std::cerr << "auth: bcrypt verify threw for user '" << username
+				          << "' (password_hash is likely corrupted): " << verify_error << '\n';
 			}
-		}
-		catch(const Wt::WException& e)
-		{
-			std::cerr << "auth: bcrypt verify threw for user '" << username
-			          << "' (password_hash is likely corrupted): " << e.what() << '\n';
 			return false;
 		}
 
@@ -1308,25 +1384,16 @@ namespace auth
 			return;
 		}
 
-		try
-		{
-			(void)bcrypt.verify(password, "", user->password_hash);
-		}
-		catch(const Wt::WException&)
-		{
-			// The same corrupted-hash possibility authenticate() guards
-			// against. Nothing to report here: this call's result is never
-			// looked at, only its cost.
-		}
-	}
-
-	bool user_db::load_session(long long user_id, session_data& out)
-	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return fill_session_locked(user_id, out);
+		// Only the cost matters; a corrupted hash is handled inside.
+		(void)verify_stored_hash(password, user->password_hash);
 	}
 
 	std::string user_db::create_session_token(long long user_id, int lifetime_days)
+	{
+		return mint_session_token(user_id, lifetime_days, std::string{});
+	}
+
+	std::string user_db::mint_session_token(long long user_id, int lifetime_days, const std::string& browser_id)
 	{
 		write_transaction t{*m_conn, m_dbo};
 
@@ -1335,9 +1402,17 @@ namespace auth
 		token->token_hash = sha256_hex(raw);
 		token->user_id    = user_id;
 		token->expires_at = Wt::WDateTime::currentDateTime().addDays(lifetime_days);
+		token->browser_id = browser_id;
 		m_dbo.add(std::move(token));
 
 		t.commit();
+		return raw;
+	}
+
+	std::string user_db::create_session_token(session_data& out, int lifetime_days)
+	{
+		auto raw       = mint_session_token(out.user_id, lifetime_days, out.browser_id);
+		out.token_hash = sha256_hex(raw);
 		return raw;
 	}
 
@@ -1357,7 +1432,16 @@ namespace auth
 			return false;
 		}
 
-		return fill_session_locked(row->user_id, out);
+		if(!fill_session_locked(row->user_id, out))
+		{
+			return false;
+		}
+		out.token_hash = row->token_hash;
+		// out.browser_id is deliberately left alone: the cookie is
+		// authoritative (spec addendum, fix round 1). Taking the row's would
+		// let a stolen session token carry its browser's id into another
+		// browser, and that id is what a password change keeps.
+		return true;
 	}
 
 	refresh_result user_db::refresh_session(session_data& out)
@@ -1378,9 +1462,22 @@ namespace auth
 			return refresh_result::account_gone;
 		}
 
+		// Checked after the account, so a removed account stays account_gone.
+		// An empty hash is a session nobody signed in with, not a case to
+		// exempt: it ends like any other.
+		if(out.token_hash.empty())
+		{
+			return refresh_result::sign_in_ended;
+		}
+		const auto token = m_dbo.find<session_token_record>().where("token_hash = ?").bind(out.token_hash).resultValue();
+		if(!token || token->user_id != out.user_id || token->expires_at < Wt::WDateTime::currentDateTime())
+		{
+			return refresh_result::sign_in_ended;
+		}
+
 		// Authority and the display preferences, and nothing else — see the
 		// declaration for why identity is deliberately left where
-		// load_session() put it.
+		// verify_session_token() put it.
 		out.user_role = entry->user_role;
 		// Derived, never stored, exactly as fill_session_locked derives it —
 		// the same function, so a revoked attendance grant leaves an open tab
@@ -1406,6 +1503,32 @@ namespace auth
 		if(row)
 		{
 			row.remove();
+		}
+		t.commit();
+	}
+
+	void user_db::end_browser_sign_in(const std::string& token_hash, const std::string& browser_id)
+	{
+		// Nothing without a sign-in to end: an empty hash is a session that
+		// is not signed in, and must not end the browser's other sign-ins.
+		if(token_hash.empty())
+		{
+			return;
+		}
+
+		write_transaction t{*m_conn, m_dbo};
+
+		if(auto row = m_dbo.find<session_token_record>().where("token_hash = ?").bind(token_hash).resultValue())
+		{
+			row.remove();
+		}
+		// Every account's: signing out signs this browser out.
+		if(!browser_id.empty())
+		{
+			for(auto row: m_dbo.find<session_token_record>().where("browser_id = ?").bind(browser_id).resultList())
+			{
+				row.remove();
+			}
 		}
 		t.commit();
 	}

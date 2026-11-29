@@ -52,11 +52,19 @@ namespace admin
 			// duration of the render, while these handlers fire long after it has
 			// gone. Same reasoning as page_editor.cpp.
 			content_db&           m_content;
+			// For the sign-in re-check Create runs first (revocation.hpp).
+			auth::user_db&        m_users;
+			auth::session_data&   m_session;
+			std::function<void()> m_on_signed_out;
 			Wt::WContainerWidget* m_body{nullptr};
 		};
 
 		robot_list_screen::robot_list_screen(const render_context& ctx):
-		  admin_shell{screen::robots, "Robots"}, m_content{ctx.content}
+		  admin_shell{screen::robots, "Robots"},
+		  m_content{ctx.content},
+		  m_users{ctx.users},
+		  m_session{ctx.session},
+		  m_on_signed_out{ctx.on_signed_out}
 		{
 			// Outside m_body on purpose: build() clears m_body, and a message
 			// about what just happened must survive the rebuild that happened
@@ -68,6 +76,19 @@ namespace admin
 
 		void robot_list_screen::create_robot()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "created"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			const auto existing = m_content.load_robots();
 
 			std::set<std::string> taken;
@@ -331,6 +352,19 @@ namespace admin
 
 		void robot_editor_screen::save()
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "saved"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			clear_field_error(m_slug);
 			clear_field_error(m_name);
 

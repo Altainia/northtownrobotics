@@ -10,6 +10,7 @@
 
 #include "auth/capability.hpp"
 #include "tasks/task.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/status_region.hpp"
 
@@ -54,9 +55,13 @@ namespace tasks
 	{
 		task_db&             db;
 		auth::user_db&       users;
-		// The session's, from when the screen was built; the settings are
-		// re-read at the press, as everywhere on the board.
+		// What the form is drawn for: the session's, from when the screen
+		// (or the popup) was built.
 		auth::capability_set capabilities{0};
+		// The sign-in re-check Create runs first; its answer, with the
+		// settings re-read, is what a create is judged by
+		// (ui::actor_check's call-site rule).
+		ui::actor_check      check;
 		long long            viewer_id{0};
 	};
 

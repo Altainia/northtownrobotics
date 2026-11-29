@@ -26,6 +26,7 @@
 #include "mail/reset_mail.hpp"
 #include "paths.hpp"
 
+#include "widgets/change_password_form.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/initials.hpp"
@@ -169,11 +170,13 @@ members_section::members_section(const section_entry&                    section
                                  contact::rate_limiter&                  reset_limiter,
                                  std::string                             source_ip,
                                  std::function<void(const std::string&)> on_signed_in,
-                                 std::function<void()>                   on_signed_out,
+                                 std::function<void()>                   on_sign_out,
                                  tasks::task_db&                         tasks_store,
                                  mail::service&                          mail_service,
                                  std::string                             site_url,
-                                 std::function<void()>                   on_display_prefs_saved):
+                                 std::function<void()>                   on_display_prefs_saved,
+                                 std::string                             sign_in_notice,
+                                 std::function<void()>                   on_signed_out):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
@@ -183,11 +186,13 @@ members_section::members_section(const section_entry&                    section
   m_reset_limiter{reset_limiter},
   m_source_ip{std::move(source_ip)},
   m_on_signed_in{std::move(on_signed_in)},
-  m_on_signed_out{std::move(on_signed_out)},
+  m_on_sign_out{std::move(on_sign_out)},
   m_tasks_store{tasks_store},
   m_mail{mail_service},
   m_site_url{std::move(site_url)},
-  m_on_display_prefs_saved{std::move(on_display_prefs_saved)}
+  m_on_display_prefs_saved{std::move(on_display_prefs_saved)},
+  m_sign_in_notice{std::move(sign_in_notice)},
+  m_check{ui::make_actor_check(users, session, std::move(on_signed_out))}
 {
 	setHtmlTagName("section");
 	setStyleClass("section section-members");
@@ -219,16 +224,33 @@ void members_section::update_page_heading()
 	const std::string title = m_session.logged_in ? std::string{signed_in_title} : m_signed_out_title;
 	// Plain: the signed-out title is the CMS page title, which an editor typed.
 	ui::set_plain_text(m_page_heading, title);
-	if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+	if(auto* const app = Wt::WApplication::instance(); app != nullptr && on_page(*app))
 	{
 		app->setTitle(Wt::WString::fromUTF8(title + " | Northtown Robotics"));
 	}
 }
 
+bool members_section::on_page(const Wt::WApplication& app) const
+{
+	// A widget northtown_app has retired (moved out of the content area after
+	// a sign-in navigated elsewhere) has no ancestor that is the
+	// application's root.
+	for(const Wt::WWidget* at = this; at != nullptr; at = at->parent())
+	{
+		if(at == app.root())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void members_section::rebuild()
 {
-	// The select is about to be destroyed with the rest of the body.
-	m_digest_select = nullptr;
+	// The select and the popup are about to be destroyed with the rest of the
+	// body.
+	m_digest_select   = nullptr;
+	m_password_dialog = nullptr;
 	m_digest_offered.clear();
 	m_body->clear();
 	update_page_heading();
@@ -246,6 +268,17 @@ void members_section::rebuild()
 
 void members_section::build_signin_form()
 {
+	// Why this tab is on the sign-in page, when the application says: its
+	// sign-in ended elsewhere, or its account is gone. Above the form, in a
+	// polite live region (status_region's announcement), so it is read
+	// before the fields rather than interrupting them.
+	if(!m_sign_in_notice.empty())
+	{
+		status_region notice;
+		notice.attach(m_body, "signin-notice-summary");
+		notice.announce(m_sign_in_notice);
+	}
+
 	// Deliberately NOT a <form> element: Wt's progressive-bootstrap fallback
 	// already wraps the page body in one, and HTML forbids nesting them. See
 	// the long comment in contact_form_section.cpp for what breaks.
@@ -349,8 +382,25 @@ void members_section::build_signin_form()
 			return;
 		}
 
-		m_session = candidate;
-		m_on_signed_in(m_users.create_session_token(candidate.user_id));
+		// The browser stays the one this tab is in: authenticate fills
+		// identity only, and the new token row records this id.
+		candidate.browser_id = m_session.browser_id;
+		m_session            = candidate;
+		// The notice was for the sign-in that ended; a later Sign out on this
+		// page must not repeat it.
+		m_sign_in_notice.clear();
+		// on_signed_in may move the tab to the page it was on when its last
+		// sign-in ended (northtown_app's on_signed_in). That retires this
+		// widget rather than destroying it; a retired section stops here, so
+		// nothing off the page reads the account or sets the title. A
+		// section never on the page (a unit test's) rebuilds as before.
+		auto* const app         = Wt::WApplication::instance();
+		const bool  was_on_page = app != nullptr && on_page(*app);
+		m_on_signed_in(m_users.create_session_token(m_session));
+		if(was_on_page && !on_page(*app))
+		{
+			return;
+		}
 		rebuild();
 	};
 
@@ -606,6 +656,14 @@ void members_section::build_account_panel()
 	build_signin_card(cards);
 	build_display_preferences(cards);
 	build_task_preferences(cards);
+
+	// Change password's popup: see m_password_dialog. Inside the panel, which
+	// is itself new on every rebuild, so even a sign-in on this page writes
+	// the <dialog> as part of a new subtree's HTML rather than creating it
+	// on its own in an Ajax update. However it closes, nothing typed stays in
+	// the closed <dialog>'s markup, and the next open starts empty.
+	m_password_dialog = panel->addNew<ui::modal_dialog>("change-password-dialog", "Change password");
+	m_password_dialog->closed().connect([this] { m_password_dialog->content()->clear(); });
 }
 
 void members_section::build_header_card(Wt::WContainerWidget* panel)
@@ -666,8 +724,18 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 	auto* const sign_out = actions->addNew<Wt::WPushButton>("Sign out");
 	sign_out->setStyleClass("button account-sign-out");
 	sign_out->clicked().connect([this] {
-		m_on_signed_out();
-		m_session = auth::session_data{};
+		// The re-check first, as every press: a tab whose sign-in another
+		// browser (or a password change in a sibling tab) already ended must
+		// not remove the cookie, which may by now hold a newer sign-in from
+		// another tab of this browser. A nullopt here means end_sign_in has
+		// run: it kept the cookie, said why on /members, and retired this
+		// section, so nothing below may run.
+		if(!m_check())
+		{
+			return;
+		}
+		m_on_sign_out();
+		auth::clear_sign_in(m_session);
 		rebuild();
 	});
 }
@@ -682,18 +750,46 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	heading->setId("signin-card-heading");
 	card->setAttributeValue("aria-labelledby", "signin-card-heading");
 
+	// The card's status first, so a password change's confirmation is read
+	// where the button that opened the popup is.
+	m_signin_status.attach(card, "signin-card-summary");
+	m_signin_status.live()->setId("signin-card-status");
+
 	// A list of exactly one row today. It is a list because that is where
 	// "Remove password" and "Link Google account" go later -- so that work adds
-	// a row rather than redesigning this card. No "Change password": a
-	// password is set through a claim or reset link (docs/future-work.md).
+	// a row rather than redesigning this card.
 	auto* const methods = card->addNew<Wt::WContainerWidget>();
 	methods->setStyleClass("signin-methods");
 	methods->setHtmlTagName("ul");
 
 	auto* const password_row = methods->addNew<Wt::WContainerWidget>();
 	password_row->setHtmlTagName("li");
-	ui::add_text(password_row,
-	             m_users.has_usable_credential(m_session.user_id) ? "Password: set" : "Password: not set");
+	password_row->setStyleClass("signin-password-row");
+	const bool password_set = m_users.has_usable_credential(m_session.user_id);
+	ui::add_text(password_row, password_set ? "Password: set" : "Password: not set");
+
+	// Change password: the popup with JavaScript, its own page without. An
+	// account with no password cannot have signed in, so there is nothing
+	// to change and no control.
+	if(password_set)
+	{
+		password_row->addNew<ui::scripted_slot>(
+		  [this](Wt::WContainerWidget* slot) {
+			  auto* const open = slot->addNew<Wt::WPushButton>();
+			  ui::set_plain_text(open, "Change password…");
+			  open->setId("change-password-open");
+			  open->setStyleClass("button button-secondary change-password-open");
+			  open->clicked().connect(this, &members_section::open_change_password);
+		  },
+		  [](Wt::WContainerWidget* slot) {
+			  auto* const link =
+			    slot->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::change_password_path}));
+			  ui::set_plain_text(link, "Change password…");
+			  link->setId("change-password-link");
+			  link->setStyleClass("button button-secondary change-password-open script-needed");
+		  })
+		  ->setStyleClass("change-password-slot");
+	}
 
 	// Removal is offered only when it would leave the account another way to
 	// sign in. can_remove_credential() answers that, and today it always says
@@ -705,6 +801,37 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	}
 
 	build_email_panel(card);
+}
+
+void members_section::open_change_password()
+{
+	// Opening builds an empty form and fetches nothing, so it does not re-check
+	// the sign-in (the spec's goal 4); the form's own press does.
+	m_signin_status.clear();
+	auto* const content = m_password_dialog->content();
+	content->clear();
+	// One new div, so everything below it is written as HTML.
+	auto* const holder = content->addNew<Wt::WContainerWidget>();
+	holder->addNew<ui::change_password_form>(
+	  ui::change_password_deps{.users                  = m_users,
+	                           .session                = m_session,
+	                           .login_ip_limiter       = m_login_ip_limiter,
+	                           .login_username_limiter = m_login_username_limiter,
+	                           .source_ip              = m_source_ip,
+	                           .mail                   = m_mail,
+	                           .check                  = m_check},
+	  ui::change_password_mode::popup, [this] {
+		  // The form's press is still running: close() empties the content
+		  // (closed(), above), so this is the press's last act. Focus goes
+		  // back to Change password…, beside the confirmation.
+		  m_password_dialog->close();
+		  m_signin_status.announce(ui::change_password_form::success_message);
+	  });
+	m_password_dialog->open();
+	if(auto* const first = holder->findById("change-password-current"))
+	{
+		first->setFocus();
+	}
 }
 
 void members_section::build_task_preferences(Wt::WContainerWidget* panel)
@@ -826,6 +953,11 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	// default is not "unchanged" -- it is silently reset. One handler for the
 	// scripted saves (each control's changed()) and the no-JavaScript Save.
 	const auto save = [this, assign_box, create_box, stored_digest_at = prefs.digest_at_minutes] {
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		if(!m_check())
+		{
+			return;
+		}
 		tasks::user_prefs_entry next;
 		next.watch_on_assign = assign_box->isChecked();
 		next.watch_on_create = create_box->isChecked();
@@ -938,6 +1070,11 @@ void members_section::build_display_preferences(Wt::WContainerWidget* panel)
 	order->setCurrentIndex(current == orders.end() ? 0 : static_cast<int>(std::ranges::distance(orders.begin(), current)));
 
 	const auto save = [this, clock, order] {
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		if(!m_check())
+		{
+			return;
+		}
 		// An index outside the list -- a posted "-5" survives
 		// WComboBox::setFormData, as the digest select's comment says -- reads
 		// as the default rather than indexing out of range.
@@ -1057,6 +1194,11 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 	save->setId("email-save");
 	save->setStyleClass("button button-primary");
 	save->clicked().connect([this, summary, field] {
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		if(!m_check())
+		{
+			return;
+		}
 		clear_field_error(field);
 		summary->hide();
 
@@ -1152,6 +1294,11 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 		remove->setId("email-remove");
 		remove->setStyleClass("button");
 		remove->clicked().connect([this] {
+			// ui::actor_check's call-site rule: nothing after a sign-out.
+			if(!m_check())
+			{
+				return;
+			}
 			m_users.remove_email(m_session.user_id, m_session.user_id);
 			rebuild();
 		});
@@ -1167,11 +1314,13 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   contact::rate_limiter&                  reset_limiter,
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
-                                                  std::function<void()>                   on_signed_out,
+                                                  std::function<void()>                   on_sign_out,
                                                   tasks::task_db&                         tasks_store,
                                                   mail::service&                          mail_service,
                                                   std::string                             site_url,
-                                                  std::function<void()>                   on_display_prefs_saved)
+                                                  std::function<void()>                   on_display_prefs_saved,
+                                                  std::string                             sign_in_notice,
+                                                  std::function<void()>                   on_signed_out)
 {
 	return std::make_unique<members_section>(section,
 	                                         users,
@@ -1182,9 +1331,11 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         reset_limiter,
 	                                         std::move(source_ip),
 	                                         std::move(on_signed_in),
-	                                         std::move(on_signed_out),
+	                                         std::move(on_sign_out),
 	                                         tasks_store,
 	                                         mail_service,
 	                                         std::move(site_url),
-	                                         std::move(on_display_prefs_saved));
+	                                         std::move(on_display_prefs_saved),
+	                                         std::move(sign_in_notice),
+	                                         std::move(on_signed_out));
 }

@@ -25,6 +25,7 @@
 #include "admin/revision_db.hpp"
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
+#include "sign_in_fixture.hpp"
 #include "mail/config.hpp"
 #include "mail/mail_service.hpp"
 #include "media/manifest_writer.hpp"
@@ -290,7 +291,7 @@ namespace
 		{
 			const auto created = users.create_user(username, display_name, r, 0);
 			REQUIRE(created.has_value());
-			REQUIRE(users.load_session(created->user_id, session));
+			REQUIRE(sign_in_for_test(users, created->user_id, session));
 			return created->user_id;
 		}
 

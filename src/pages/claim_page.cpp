@@ -4,6 +4,7 @@
 #include <Wt/WText.h>
 
 #include <memory>
+#include <utility>
 
 #include "auth/password_rules.hpp"
 #include "paths.hpp"
@@ -19,8 +20,9 @@ namespace
 	  "Ask a coach or mentor for a new one.";
 } // namespace
 
-claim_page::claim_page(const std::string& raw_token, auth::user_db& users):
-  m_raw_token{raw_token}, m_users{users}
+claim_page::claim_page(const std::string& raw_token, auth::user_db& users,
+                       std::function<void()> on_redeemed):
+  m_raw_token{raw_token}, m_users{users}, m_on_redeemed{std::move(on_redeemed)}
 {
 	setStyleClass("claim-page");
 
@@ -98,6 +100,10 @@ void claim_page::build_form(long long user_id)
 		switch(result.error)
 		{
 		case auth::claim_error::none:
+			if(m_on_redeemed)
+			{
+				m_on_redeemed();
+			}
 			clear();
 			build_done();
 			return;
@@ -130,7 +136,7 @@ void claim_page::build_done()
 	done->setStyleClass("prose form-success");
 	done->setAttributeValue("role", "status");
 	done->setAttributeValue("aria-live", "polite");
-	done->setText(Wt::WString::fromUTF8("Your password is set. You can now sign in from the Members page."));
+	done->setText(Wt::WString::fromUTF8("Your password is set. You can now sign in from the Members page. Any other browser signed in to this account has been signed out."));
 
 	auto* const link = addNew<Wt::WText>(
 	  "<a href=\"" + std::string{paths::members_path} + "\">Go to the Members page</a>");

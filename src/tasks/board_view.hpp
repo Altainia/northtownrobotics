@@ -17,6 +17,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/task_db.hpp"
 #include "tasks/tasks_routes.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/outside_press.hpp"
 #include "widgets/status_region.hpp"
 
@@ -81,13 +82,14 @@ namespace tasks
 	{
 	public:
 		// Write-time re-derivation of permissions (perform_move, and the
-		// new-task form) needs the capability set the session held when this
-		// widget was built, not just the permissions computed from it at
-		// render time. Settings are re-read fresh on every write;
-		// capabilities are not, because they come from the session, not the
-		// board's own toggles.
+		// new-task form) asks `check` for the capabilities the account holds
+		// at the press, and re-reads the settings; `viewer_capabilities` is
+		// what the screen was drawn for. ui::actor_check's call-site rule
+		// applies to every press that writes or opens a form built from the
+		// server's data.
 		board_view(task_db& db, auth::user_db& users, permissions viewer_permissions,
-		           auth::capability_set viewer_capabilities, long long viewer_id, board_options options = {});
+		           auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
+		           board_options options = {});
 
 		// ── Test seams ────────────────────────────────────────────────────
 		// These exist because the behaviours they expose — what was announced,
@@ -112,7 +114,10 @@ namespace tasks
 		task_db&             m_db;
 		auth::user_db&       m_users;
 		permissions          m_permissions;
+		// Adopted from m_check at each press, so the New task form is drawn
+		// for the account as it now stands.
 		auth::capability_set m_viewer_capabilities{0};
+		ui::actor_check      m_check;
 		long long            m_viewer_id{0};
 		board_options        m_options;
 
@@ -191,10 +196,5 @@ namespace tasks
 		void build_move_menu(Wt::WContainerWidget* slot, Wt::WContainerWidget* item, long long task_id,
 		                     const std::string& task_title, status task_status);
 
-		// Settings are re-read fresh; capabilities come from the session this
-		// widget was built with, which northtown_app rebuilds per request. A
-		// board rendered before a coach tightened the toggles must not act
-		// under the old rules.
-		permissions permissions_for_current() const;
 	};
 } // namespace tasks

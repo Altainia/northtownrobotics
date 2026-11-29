@@ -8,6 +8,7 @@
 
 #include "auth/capability.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/status_region.hpp"
 
@@ -75,7 +76,7 @@ namespace tasks
 	{
 	public:
 		archive_task_page(task_db& db, auth::user_db& users, long long task_id,
-		                  auth::capability_set viewer_capabilities, long long viewer_id);
+		                  ui::actor_check check, long long viewer_id);
 
 		// ── Test seams ──────────────────────────────────────────────────
 		void        set_reason_for_test(const std::string& reason);
@@ -88,7 +89,9 @@ namespace tasks
 		task_db&             m_db;
 		auth::user_db&       m_users;
 		long long            m_task_id{0};
-		auth::capability_set m_capabilities{0};
+		// The sign-in re-check Archive task runs first; its answer decides
+		// archive_tasks (ui::actor_check's call-site rule).
+		ui::actor_check      m_check;
 		long long            m_viewer_id{0};
 		// The version this page was drawn at; a refusal moves it on, so a
 		// second press archives the task as it now stands.

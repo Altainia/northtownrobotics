@@ -659,6 +659,59 @@ test.describe('member accounts', () => {
     await expect(box).toBeChecked();
   });
 
+  // The Change password popup follows the dialog's dirty rule: with a
+  // password typed, Escape, Close and Cancel each ask "Discard what you've
+  // entered?" first, and Discard empties it. Nothing is changed.
+  test('closing the Change password popup with a password typed asks before discarding it', async ({ page }) => {
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', memberStudentCredentials.username],
+        ['#signin-password', memberStudentCredentials.password],
+      ],
+      '.button-primary',
+    );
+    await expect(page.locator('.account-panel')).toBeVisible();
+    const open = page.locator('#change-password-open');
+    const dialog = page.locator('dialog#change-password-dialog');
+    const strip = page.locator('#change-password-dialog-confirm');
+    const current = page.locator('#change-password-current');
+
+    await clickSettled(page, open);
+    await expect(dialog).toBeVisible();
+    const requests: [string, () => Promise<void>][] = [
+      ['Escape', () => page.keyboard.press('Escape')],
+      ['Close', () => page.locator('#change-password-dialog-close').click()],
+      ['Cancel', () => page.locator('#change-password-cancel').click()],
+    ];
+    await current.fill('half a password');
+    for (const [what, request] of requests) {
+      await current.focus();
+      await request();
+      await expect(strip, what).toBeVisible();
+      await expect(dialog, what).toBeVisible();
+      await expect(page.locator('#change-password-dialog-confirm-q'), what).toHaveText("Discard what you've entered?");
+      await page.locator('#change-password-dialog-keep').click();
+      await expect(strip, what).toBeHidden();
+      await expect(current, what).toHaveValue('half a password');
+    }
+
+    await page.keyboard.press('Escape');
+    await expect(strip).toBeVisible();
+    await page.locator('#change-password-dialog-discard').click();
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
+
+    // Opened again, it is empty and clean: Escape closes it at once.
+    await clickSettled(page, open);
+    await expect(dialog).toBeVisible();
+    await expect(current).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#signin-card-status')).toHaveText('');
+  });
+
   // Without JavaScript the Task board notifications card has its own Save, and
   // it is the only way to untick a box there: Wt's own checkbox ignores an
   // un-tick in a plain form post, which ui::form_checkbox exists to fix, and

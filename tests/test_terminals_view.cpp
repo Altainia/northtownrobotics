@@ -33,6 +33,8 @@ namespace
 			fixture.session.display_name = "Avery Admin";
 			fixture.session.user_role    = auth::role::admin;
 			fixture.session.capabilities = auth::capabilities_for(auth::role::admin);
+			// A signed-in session has a sign-in behind it; refresh_session checks.
+			(void)fixture.users.create_session_token(fixture.session);
 		}
 
 		std::unique_ptr<Wt::WWidget> open()

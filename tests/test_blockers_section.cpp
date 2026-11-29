@@ -16,6 +16,7 @@
 #include "auth/user_db.hpp"
 #include "tasks/task_editor.hpp"
 #include "tasks_test_fixture.hpp"
+#include "actor_check_fixture.hpp"
 
 namespace
 {
@@ -145,7 +146,7 @@ TEST_CASE("the fieldset lists every link, satisfied ones included", "[blockers_s
 
 	tasks::task_editor editor{db, blocked,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), 1, users};
+	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
 
 	std::vector<Wt::WWidget*> rows;
 	collect_by_style_class(&editor, "task-editor-blocker", rows);
@@ -181,7 +182,7 @@ TEST_CASE("each blocker shows its status in the side panel, and a finished one i
 
 	tasks::task_editor editor{db, blocked,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), 1, users};
+	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
 
 	auto* const side = find_by_style_class(&editor, "task-side");
 	REQUIRE(side != nullptr);
@@ -209,7 +210,7 @@ TEST_CASE("the picker offers neither this task nor an existing blocker", "[block
 
 	tasks::task_editor editor{db, blocked,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), 1, users};
+	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
 
 	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
 	REQUIRE(picker != nullptr);
@@ -240,7 +241,7 @@ TEST_CASE("the picker offers neither a Done task nor an archived one", "[blocker
 
 	tasks::task_editor editor{db, blocked,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), 1, users};
+	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
 
 	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
 	REQUIRE(picker != nullptr);
@@ -265,7 +266,7 @@ TEST_CASE("adding a blocker through the control writes the link", "[blockers_sec
 
 	tasks::task_editor editor{db, blocked,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), 1, users};
+	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
 
 	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
 	REQUIRE(picker != nullptr);
@@ -308,7 +309,7 @@ TEST_CASE("a cycle refusal reaches the summary and the field, and writes nothing
 	// preempt without walking that same graph itself.
 	tasks::task_editor editor{db, first,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), 1, users};
+	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
 
 	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
 	REQUIRE(picker != nullptr);
@@ -346,7 +347,7 @@ TEST_CASE("removing a blocker through the control clears the link", "[blockers_s
 
 	tasks::task_editor editor{db, blocked,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), 1, users};
+	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
 
 	auto* const remove = dynamic_cast<Wt::WPushButton*>(
 	  editor.find("task-editor-blocker-remove-" + std::to_string(blocker)));
@@ -376,7 +377,7 @@ TEST_CASE("an archived task's controls are all disabled", "[blockers_section]")
 
 	tasks::task_editor editor{db, blocked,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), 1, users};
+	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
 
 	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
 	REQUIRE(picker != nullptr);
@@ -411,7 +412,7 @@ TEST_CASE("a member without edit_details gets no controls", "[blockers_section]"
 
 	tasks::task_editor editor{db, blocked,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                          auth::capabilities_for(auth::role::student), 9, users};
+	                          auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), 9, users};
 
 	// The list is information: the row, its title and its state still
 	// render for a member who cannot act on it. Checked by STYLE CLASS, not
@@ -449,7 +450,7 @@ TEST_CASE("adding a blocker is refused if edit_details is revoked after the form
 	// are enabled.
 	tasks::task_editor editor{db, blocked,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                          auth::capabilities_for(auth::role::student), 9, users};
+	                          auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), 9, users};
 
 	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
 	REQUIRE(picker != nullptr);
@@ -500,7 +501,7 @@ TEST_CASE("removing a blocker is refused if edit_details is revoked after the fo
 
 	tasks::task_editor editor{db, blocked,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                          auth::capabilities_for(auth::role::student), 9, users};
+	                          auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), 9, users};
 
 	auto* const remove = dynamic_cast<Wt::WPushButton*>(
 	  editor.find("task-editor-blocker-remove-" + std::to_string(blocker)));
@@ -544,7 +545,7 @@ TEST_CASE("the header's blocker mark follows an add and a remove", "[blockers_se
 
 	tasks::task_editor editor{db, blocked,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), 1, users};
+	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
 
 	std::vector<Wt::WWidget*> marks;
 	collect_by_style_class(&editor, "task-blocked-mark", marks);
@@ -596,7 +597,7 @@ TEST_CASE("adding and removing a blocker show in the Activity without a reload",
 
 	tasks::task_editor editor{db, blocked,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), 1, users};
+	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
 
 	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
 	REQUIRE(picker != nullptr);

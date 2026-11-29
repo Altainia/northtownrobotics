@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "admin/account_manage.hpp"
+#include "admin/revocation.hpp"
 #include "admin/admin_shell.hpp"
 #include "attendance/attendance_db.hpp"
 #include "attendance/team_clock.hpp"
@@ -80,7 +81,8 @@ namespace admin
 			  .site_url   = ctx.site_url,
 			  .attendance = ctx.attendance,
 			  .formats    = ctx.formats,
-			  .zone       = attendance::team_zone().value_or(nullptr),
+			  .zone          = attendance::team_zone().value_or(nullptr),
+			  .on_signed_out = ctx.on_signed_out,
 			};
 		}
 
@@ -398,6 +400,13 @@ namespace admin
 
 			void open_manage(long long id)
 			{
+				// The sign-in first, as every press that sends server data:
+				// signed out, the tab is already on /members and nothing below
+				// may run.
+				if(refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) == actor_state::signed_out)
+				{
+					return;
+				}
 				status().clear();
 				if(!m_deps.users.find_user_by_id(id).has_value())
 				{
@@ -460,6 +469,13 @@ namespace admin
 
 			void query_typed()
 			{
+				// The sign-in first, as every press that sends server data:
+				// signed out, the tab is already on /members and nothing below
+				// may run.
+				if(refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) == actor_state::signed_out)
+				{
+					return;
+				}
 				m_filter.query = m_search->text().toUTF8();
 				rebuild_rows();
 			}

@@ -26,6 +26,8 @@ import {
   allowAttendanceEditing,
   createAccount,
   deleteAccountIfPresent,
+  manageStatus,
+  openManagePage,
   openManagePopup,
   setAttendanceNumber,
 } from '../accounts';
@@ -345,6 +347,45 @@ async function openCorrection(page: Page, planted: PlantedRecord, day: string) {
 }
 
 const CORRECT_DIALOG = 'dialog#correct-dialog[open][aria-labelledby="correct-dialog-title"]';
+
+// The students the signed-out-notice states sign in as, one per state and
+// scheme.
+function signedOutStudent(what: string, scheme: Scheme): string {
+  return `e2e-a11y-soe-${what}-${scheme}`;
+}
+
+const A11Y_SIGNED_OUT_SECOND_PASSWORD = 'northtown-a11y-second-secret';
+
+// A student the admin makes for this state, claimed and signed in on this
+// page, which is left on My account.
+async function signedInOnMembers(page: Page, username: string) {
+  const claim = await asAdmin(page, async (admin) => {
+    await deleteAccountIfPresent(admin, username);
+    return createAccount(admin, username, username, 'Student');
+  });
+  await claimAccount(page, claim, A11Y_BELL_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
+  await signIn(page, { username, password: A11Y_BELL_STUDENT_PASSWORD });
+}
+
+// My account's Change password popup, opened from the Signing in card. The
+// button is built on the Ajax upgrade, so it is what to wait for.
+async function openChangePassword(page: Page) {
+  if (!page.url().endsWith('/members')) {
+    await gotoSettled(page, '/members');
+  }
+  await expect(page.locator('#change-password-open')).toBeVisible();
+  await clickSettled(page, '#change-password-open');
+  await expect(page.locator('dialog#change-password-dialog[open]')).toBeVisible();
+}
+
+const CHANGE_PASSWORD_DIALOG =
+  'dialog#change-password-dialog[open][aria-labelledby="change-password-dialog-title"]';
+const CHANGE_PASSWORD_DONE =
+  "Password changed. You've been signed out everywhere else; tabs in this browser stay signed in.";
+
+function changePasswordStudent(what: string, scheme: Scheme): string {
+  return `e2e-a11y-cpw-${what}-${scheme}`;
+}
 
 async function deleteAttendanceStudent(page: Page, username: string) {
   await deleteAccountIfPresent(page, username);
@@ -958,6 +999,70 @@ const states: PageState[] = [
       asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('bell', scheme))),
   },
   {
+    // /members as a tab whose sign-in ended elsewhere reaches it: "You've been
+    // signed out. Sign in again." above the sign-in form. A student is signed
+    // in on My account, an admin mints a new claim link and another browser
+    // redeems it, and the tab's next navigation lands here. Only an
+    // in-session navigation gets here (a page load is a new session, which a
+    // dead cookie simply leaves signed out): the header's Tasks link, from My
+    // account.
+    name: '/members with the signed-out notice',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = signedOutStudent('ended', scheme);
+      await signedInOnMembers(page, username);
+      const claim = await asAdmin(page, async (admin) => {
+        const id = await openManagePage(admin, username);
+        await clickSettled(admin, `#new-claim-link-${id}`);
+        await expect(manageStatus(admin)).toContainText(`New claim link for '${username}'`);
+        return ((await admin.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
+      });
+      expect(claim).toMatch(CLAIM_LINK);
+      const elsewhere = await page.context().browser()!.newContext();
+      try {
+        await claimAccount(await elsewhere.newPage(), claim, A11Y_SIGNED_OUT_SECOND_PASSWORD);
+      } finally {
+        await elsewhere.close();
+      }
+      await clickSettled(page, page.locator('nav.member-area a', { hasText: /^Tasks$/ }));
+      await expect(
+        page.locator('.section-members [role="status"]', { hasText: "You've been signed out. Sign in again." }),
+      ).toBeVisible();
+    },
+    present: [
+      '.section-members [role="status"][aria-live="polite"]',
+      'label[for="signin-username"]',
+      '#signin-username',
+    ],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, signedOutStudent('ended', scheme))),
+  },
+  {
+    // The same page when the account itself was deleted while the tab was
+    // open: the notice says so instead.
+    name: '/members with the account-gone notice',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = signedOutStudent('gone', scheme);
+      await signedInOnMembers(page, username);
+      await asAdmin(page, (admin) => deleteAccountIfPresent(admin, username));
+      await clickSettled(page, page.locator('nav.member-area a', { hasText: /^Tasks$/ }));
+
+      await expect(
+        page.locator('.section-members [role="status"]', {
+          hasText: "This account no longer exists, so you've been signed out.",
+        }),
+      ).toBeVisible();
+    },
+    present: [
+      '.section-members [role="status"][aria-live="polite"]',
+      'label[for="signin-username"]',
+      '#signin-username',
+    ],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, signedOutStudent('gone', scheme))),
+  },
+  {
     // The preview beside an image-key field (admin/image_picker.cpp), for a key
     // no image has. Typed and left, never saved.
     name: 'image-key preview with a missing key',
@@ -1165,6 +1270,109 @@ const states: PageState[] = [
       ],
     }),
   ),
+  // My account's Change password (the change-password spec, goal 1): the
+  // popup exists only after its button is pressed, its error only after a
+  // refused press, and its confirmation only after a change. The popup's
+  // refusal is the mismatch, which is checked before anything else and
+  // spends no sign-in attempt, so the coach's account is untouched.
+  {
+    name: '/members, the Change password popup open',
+    session: 'coach',
+    reach: async (page) => {
+      await openChangePassword(page);
+    },
+    present: [
+      CHANGE_PASSWORD_DIALOG,
+      '#change-password-dialog-title',
+      'label[for="change-password-current"]',
+      '#change-password-current[autocomplete="current-password"]',
+      'label[for="change-password-new"]',
+      '#change-password-new[autocomplete="new-password"]',
+      'label[for="change-password-again"]',
+      '#change-password-submit',
+      '#change-password-cancel',
+    ],
+  },
+  {
+    name: '/members, the Change password popup refusing new passwords that do not match',
+    session: 'coach',
+    reach: async (page) => {
+      await openChangePassword(page);
+      await page.locator('#change-password-current').fill('not-checked-before-the-match');
+      await page.locator('#change-password-new').fill('northtown-a11y-one-phrase');
+      await page.locator('#change-password-again').fill('northtown-a11y-another-phrase');
+      await clickSettled(page, '#change-password-submit');
+      await expect(page.locator('#change-password-summary')).toHaveText("The new passwords don't match.");
+    },
+    present: [
+      CHANGE_PASSWORD_DIALOG,
+      '#change-password-summary',
+      '#change-password-again[aria-invalid="true"]',
+      '#change-password-again-error',
+    ],
+  },
+  {
+    // A student of its own, since a change signs out every other browser.
+    name: '/members after a password change, the popup closed and the change confirmed',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = changePasswordStudent('popup', scheme);
+      await signedInOnMembers(page, username);
+      await openChangePassword(page);
+      await page.locator('#change-password-current').fill(A11Y_BELL_STUDENT_PASSWORD);
+      await page.locator('#change-password-new').fill(A11Y_SIGNED_OUT_SECOND_PASSWORD);
+      await page.locator('#change-password-again').fill(A11Y_SIGNED_OUT_SECOND_PASSWORD);
+      await clickSettled(page, '#change-password-submit');
+      await expect(page.locator('dialog#change-password-dialog')).toBeHidden();
+      await expect(page.locator('#signin-card-status')).toHaveText(CHANGE_PASSWORD_DONE);
+    },
+    present: ['#signin-card-status[aria-live="polite"]', '#change-password-open'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, changePasswordStudent('popup', scheme))),
+  },
+  {
+    // Without JavaScript the card links to /account/password instead.
+    name: '/account/password without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+      await page.locator('#change-password-link').click();
+      await expect(page).toHaveURL(/\/account\/password$/);
+      await expect(page.locator('h1')).toHaveText('Change password');
+    },
+    present: [
+      '.change-password-page h1',
+      'label[for="change-password-current"]',
+      'label[for="change-password-new"]',
+      'label[for="change-password-again"]',
+      '#change-password-submit',
+      '#change-password-back',
+    ],
+  },
+  {
+    // The page's refusal, reached WITH scripts although the page is the
+    // no-JavaScript twin: a plain-HTML answer within an existing Wt session
+    // carries Wt's own <meta http-equiv="refresh" content="200"> (Plain.html,
+    // site-wide and older than this page), which axe calls a critical
+    // meta-refresh violation. Same server markup for the error either way.
+    name: '/account/password, refusing new passwords that do not match',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/account/password');
+      await submitForm(
+        page,
+        [
+          ['#change-password-current', 'not-checked-before-the-match'],
+          ['#change-password-new', 'northtown-a11y-one-phrase'],
+          ['#change-password-again', 'northtown-a11y-another-phrase'],
+        ],
+        '#change-password-submit',
+      );
+      await expect(page.locator('#change-password-summary')).toHaveText("The new passwords don't match.");
+    },
+    present: ['#change-password-summary', '#change-password-again[aria-invalid="true"]', '#change-password-again-error'],
+  },
   {
     // BLIND SPOT 3 of the five, and the first hidden by state rather than by
     // configuration: the claim link and its QR exist only after somebody

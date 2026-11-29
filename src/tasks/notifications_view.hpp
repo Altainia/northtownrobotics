@@ -13,6 +13,7 @@
 #include "auth/user_db.hpp"
 #include "display/date_format.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/status_region.hpp"
 
 namespace tasks
@@ -56,9 +57,11 @@ namespace tasks
 		// `on_read` runs after either mark, so the bell's count and list
 		// follow (render_context::refresh_notifications); empty is a no-op.
 		// `formats` is the reader's Dates and times (render_context::formats,
-		// northtown_app's live value).
+		// northtown_app's live value). `check` is the sign-in re-check both
+		// marks run first (ui::actor_check's call-site rule).
 		notifications_view(task_db& db, long long viewer_id, auth::user_db& users,
-		                   const display::date_format& formats, std::function<void()> on_read = {});
+		                   const display::date_format& formats, ui::actor_check check,
+		                   std::function<void()> on_read = {});
 
 	private:
 		task_db&       m_db;
@@ -67,6 +70,7 @@ namespace tasks
 		// comment above.
 		auth::user_db& m_users;
 		const display::date_format& m_formats;
+		ui::actor_check       m_check;
 		std::function<void()> m_on_read;
 
 		// Built once (see the constructor): the heading, which takes focus

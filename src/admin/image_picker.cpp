@@ -677,6 +677,19 @@ namespace admin
 
 	void image_picker::receive_upload(const std::optional<std::string>& bytes)
 	{
+		// The sign-in first, as every admin write: signed out, the tab is
+		// already on /members and nothing below may run.
+		if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
+		// Still signed in is not still permitted: a demotion since the render
+		// leaves the account present and the write refused.
+		if(const auto refusal = content_write_refusal(m_ctx.session, "added"); !refusal.empty())
+		{
+			m_status.report(refusal);
+			return;
+		}
 		// Add adds: a key already in the image list is refused, never
 		// replaced, because that image may be another robot's or sponsor's.
 		std::vector<std::string> notes;
@@ -702,6 +715,12 @@ namespace admin
 	                       const picker_options&                       options,
 	                       std::function<void(const std::string& key)> chosen)
 	{
+		// The picker is built from the image list on the server: the sign-in
+		// first, and nothing after a sign-out (the tab is already on /members).
+		if(refresh_actor(ctx.users, ctx.session, ctx.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
 		dialog.set_title(options.title);
 		// From scratch, every time: nothing a previous use left — a refusal,
 		// a half-typed key, a search — survives into this one.
@@ -776,8 +795,18 @@ namespace admin
 		fill_key_preview(preview, ctx, control->valueText().toUTF8());
 		// A key typed, then left; and a pick, which emits changed() itself
 		// (even for the key already in the field).
+		// The preview reads the image list on the server: the sign-in first,
+		// and nothing after a sign-out.
 		control->changed().connect(preview,
-		                           [preview, ctx, control] { fill_key_preview(preview, ctx, control->valueText().toUTF8()); });
+		                           [preview, ctx, control]
+		                           {
+			                           if(refresh_actor(ctx.users, ctx.session, ctx.on_signed_out) ==
+			                              actor_state::signed_out)
+			                           {
+				                           return;
+			                           }
+			                           fill_key_preview(preview, ctx, control->valueText().toUTF8());
+		                           });
 
 		auto slot = std::make_unique<ui::scripted_slot>(
 		  [&dialog, ctx, control, title, announce](Wt::WContainerWidget* const host)

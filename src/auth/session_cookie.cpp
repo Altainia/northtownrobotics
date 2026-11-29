@@ -1,7 +1,9 @@
 #include "session_cookie.hpp"
 
+#include <algorithm>
 #include <chrono>
 
+#include "auth/random_token.hpp"
 #include "user_db.hpp"
 
 namespace auth
@@ -26,6 +28,40 @@ namespace auth
 		cookie.setSameSite(Wt::Http::Cookie::SameSite::Strict);
 		cookie.setSecure(secure);
 		return cookie;
+	}
+
+	std::string_view browser_cookie_name_for(bool secure)
+	{
+		return secure ? secure_browser_cookie_name : browser_cookie_name;
+	}
+
+	Wt::Http::Cookie make_browser_cookie(const std::string& browser_id, bool secure)
+	{
+		// No setDomain, ever: the __Host- prefix requires its absence.
+		Wt::Http::Cookie cookie{std::string{browser_cookie_name_for(secure)},
+		                        browser_id,
+		                        std::chrono::seconds{browser_cookie_lifetime_days * 24LL * 60 * 60}};
+		cookie.setPath(cookie_path);
+		cookie.setHttpOnly(true);
+		cookie.setSameSite(Wt::Http::Cookie::SameSite::Lax);
+		cookie.setSecure(secure);
+		return cookie;
+	}
+
+	bool is_browser_id(std::string_view value)
+	{
+		return value.size() == 64 && std::ranges::all_of(value, [](char c) {
+			       return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+		       });
+	}
+
+	browser_id_choice browser_id_for(const std::string* presented)
+	{
+		if(presented != nullptr && is_browser_id(*presented))
+		{
+			return browser_id_choice{*presented, false};
+		}
+		return browser_id_choice{random_token_hex(), true};
 	}
 
 	Wt::Http::Cookie make_removal_cookie()

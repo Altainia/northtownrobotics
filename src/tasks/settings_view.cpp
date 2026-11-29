@@ -523,11 +523,11 @@ namespace tasks
 
 	// ── settings_view ──────────────────────────────────────────────────────
 
-	settings_view::settings_view(task_db& db, auth::capability_set viewer_capabilities, long long actor_id,
+	settings_view::settings_view(task_db& db, ui::actor_check check, long long actor_id,
 	                             actor_lookup resolve_actor, display::date_format formats,
 	                             const std::chrono::time_zone* zone):
 	  m_db{db},
-	  m_viewer_capabilities{viewer_capabilities},
+	  m_check{std::move(check)},
 	  m_actor_id{actor_id},
 	  m_resolve_actor{std::move(resolve_actor)},
 	  m_formats{formats},
@@ -739,8 +739,6 @@ namespace tasks
 		return auth::display_name_or_removed(m_resolve_actor ? m_resolve_actor(actor_id) : std::nullopt);
 	}
 
-	bool settings_view::may_manage() { return may_manage_board(m_db, m_viewer_capabilities); }
-
 	bool settings_view::toggle_checked(const std::string& field_name)
 	{
 		auto* const box = dynamic_cast<Wt::WCheckBox*>(find(field_name));
@@ -783,11 +781,18 @@ namespace tasks
 
 	void settings_view::save()
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		m_status.clear();
 
-		// Re-derived at the press, from the database's CURRENT settings: a
-		// screen drawn before a coach lost manage_tasks must not save.
-		if(!may_manage())
+		// Re-derived at the press, from what the re-check read and the
+		// database's CURRENT settings: a screen drawn before a coach lost
+		// manage_tasks must not save.
+		if(!may_manage_board(m_db, *held))
 		{
 			m_status.report("You are no longer permitted to change task settings.");
 			return;
@@ -816,6 +821,13 @@ namespace tasks
 
 	void settings_view::open_type_form(std::optional<long long> id)
 	{
+		// Reads the type from the server, so the sign-in first: nothing
+		// after a sign-out (ui::actor_check's call-site rule).
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		m_status.clear();
 		std::string name;
 		std::string color{new_type_color};
@@ -856,10 +868,16 @@ namespace tasks
 		{
 			return;
 		}
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		m_dialog_status.clear();
 		m_type_form->clear_errors();
 
-		if(!may_manage())
+		if(!may_manage_board(m_db, *held))
 		{
 			m_dialog_status.report(not_permitted);
 			return;
@@ -891,6 +909,13 @@ namespace tasks
 
 	void settings_view::open_delete(long long id)
 	{
+		// Counts the type's uses on the server, so the sign-in first:
+		// nothing after a sign-out (ui::actor_check's call-site rule).
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		m_status.clear();
 		const auto type = find_type(m_db, id);
 		if(!type.has_value())
@@ -926,9 +951,15 @@ namespace tasks
 		{
 			return;
 		}
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		m_dialog_status.clear();
 
-		if(!may_manage())
+		if(!may_manage_board(m_db, *held))
 		{
 			m_dialog_status.report(not_permitted);
 			return;
@@ -960,9 +991,9 @@ namespace tasks
 
 	// ── The pages ──────────────────────────────────────────────────────────
 
-	type_page::type_page(task_db& db, auth::capability_set viewer_capabilities, std::optional<long long> id):
+	type_page::type_page(task_db& db, ui::actor_check check, std::optional<long long> id):
 	  m_db{db},
-	  m_capabilities{viewer_capabilities},
+	  m_check{std::move(check)},
 	  m_id{id}
 	{
 		setStyleClass("type-page");
@@ -993,10 +1024,16 @@ namespace tasks
 		{
 			return;
 		}
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		m_status.clear();
 		m_form->clear_errors();
 
-		if(!may_manage_board(m_db, m_capabilities))
+		if(!may_manage_board(m_db, *held))
 		{
 			m_status.report(not_permitted);
 			return;
@@ -1017,9 +1054,9 @@ namespace tasks
 		go_to_settings();
 	}
 
-	delete_type_page::delete_type_page(task_db& db, auth::capability_set viewer_capabilities, long long id):
+	delete_type_page::delete_type_page(task_db& db, ui::actor_check check, long long id):
 	  m_db{db},
-	  m_capabilities{viewer_capabilities},
+	  m_check{std::move(check)},
 	  m_id{id}
 	{
 		setStyleClass("type-page");
@@ -1043,8 +1080,14 @@ namespace tasks
 
 	void delete_type_page::confirm()
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		m_status.clear();
-		if(!may_manage_board(m_db, m_capabilities))
+		if(!may_manage_board(m_db, *held))
 		{
 			m_status.report(not_permitted);
 			return;

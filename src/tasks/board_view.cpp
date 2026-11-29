@@ -142,11 +142,13 @@ namespace tasks
 	}
 
 	board_view::board_view(task_db& db, auth::user_db& users, permissions viewer_permissions,
-	                       auth::capability_set viewer_capabilities, long long viewer_id, board_options options):
+	                       auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
+	                       board_options options):
 	  m_db{db},
 	  m_users{users},
 	  m_permissions{std::move(viewer_permissions)},
 	  m_viewer_capabilities{viewer_capabilities},
+	  m_check{std::move(check)},
 	  m_viewer_id{viewer_id},
 	  m_options{std::move(options)}
 	{
@@ -196,11 +198,6 @@ namespace tasks
 	void board_view::move_for_test(long long task_id, status destination) { perform_move(task_id, destination); }
 
 	bool board_view::dialog_open_for_test() const { return m_dialog != nullptr && m_dialog->is_open(); }
-
-	permissions board_view::permissions_for_current() const
-	{
-		return permissions_for(m_viewer_capabilities, m_db.settings());
-	}
 
 	std::chrono::year_month_day board_view::today() const
 	{
@@ -714,6 +711,15 @@ namespace tasks
 		{
 			return;
 		}
+		// The form is drawn from the server (the types, the people, who may
+		// assign whom): the sign-in first, and the capabilities it reads are
+		// what the form is drawn for. ui::actor_check's call-site rule.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
 		m_opened_from = column;
 		m_dialog->set_title("New task");
 		auto* const content = m_dialog->content();
@@ -727,6 +733,7 @@ namespace tasks
 		  new_task_context{.db           = m_db,
 		                   .users        = m_users,
 		                   .capabilities = m_viewer_capabilities,
+		                   .check        = m_check,
 		                   .viewer_id    = m_viewer_id},
 		  column, new_task_mode::popup, m_dialog_status, [this](long long id, bool open) { created(id, open); });
 		m_dialog->open();
@@ -767,10 +774,19 @@ namespace tasks
 
 	void board_view::perform_move(long long task_id, status destination)
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
+
 		// Re-read rather than trusting anything the render captured. A board
-		// rendered before a coach tightened the toggles must not act under
-		// the old rules — the spec's re-derive-at-write-time requirement.
-		const auto fresh = permissions_for_current();
+		// rendered before a coach tightened the toggles, or before the coach
+		// was made a student, must not act under the old rules — the spec's
+		// re-derive-at-write-time requirement.
+		const auto fresh = permissions_for(*held, m_db.settings());
 		if(!fresh.move_cards)
 		{
 			m_status.announce("You are no longer permitted to move cards.");

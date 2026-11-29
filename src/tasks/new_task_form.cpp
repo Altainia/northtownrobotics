@@ -183,15 +183,22 @@ namespace tasks
 
 	void new_task_form::create(bool open)
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_ctx.check();
+		if(!held)
+		{
+			return;
+		}
 		m_status.clear();
 		clear_field_error(m_title);
 		clear_field_error(m_type);
 		clear_field_error(m_start);
 		clear_field_error(m_end);
 
-		// Re-derived at the press: a form rendered before a coach's role
-		// changed must not create under the old rules.
-		const auto fresh = permissions_for(m_ctx.capabilities, m_ctx.db.settings());
+		// Re-derived at the press, from what the re-check read: a form
+		// rendered before a coach's role changed must not create under the
+		// old rules.
+		const auto fresh = permissions_for(*held, m_ctx.db.settings());
 		if(!fresh.create_tasks)
 		{
 			m_status.report(not_permitted);

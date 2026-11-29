@@ -699,6 +699,19 @@ namespace admin
 		                                      Wt::WFormWidget* asset_control, Wt::WCheckBox* replace_box,
 		                                      std::string offered_key)
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "saved"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			// Read NOW: apply() rebuilds the screen, which deletes the box.
 			const bool with_photo = replace_box != nullptr && replace_box->isChecked();
 
@@ -768,6 +781,19 @@ namespace admin
 		void people_editor_screen::set_staff_published(std::size_t index, std::string identity_name,
 		                                               std::string identity_role, bool published)
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "changed"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			apply(
 			  [this, index, identity_name, identity_role, published](media::manifest_document& document) -> bool
 			  {
@@ -1147,6 +1173,19 @@ namespace admin
 		                                       Wt::WFormWidget* asset_control, Wt::WCheckBox* replace_box,
 		                                       std::string offered_key)
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "saved"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			// Read NOW: apply() rebuilds the screen, which deletes the box.
 			const bool with_photo = replace_box != nullptr && replace_box->isChecked();
 
@@ -1206,6 +1245,19 @@ namespace admin
 		void people_editor_screen::set_alumni_published(std::size_t index, std::string identity_name,
 		                                                int identity_grad_year, bool published)
 		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "changed"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			apply(
 			  [this, index, identity_name, identity_grad_year, published](media::manifest_document& document) -> bool
 			  {
