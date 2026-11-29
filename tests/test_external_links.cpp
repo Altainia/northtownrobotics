@@ -13,6 +13,7 @@
 
 #include "widgets/external_links.hpp"
 #include "widgets/icons.hpp"
+#include "widgets/page_link.hpp"
 
 namespace
 {
@@ -212,4 +213,36 @@ TEST_CASE("mark_external leaves an internal anchor as plain text", "[external]")
 	check_unmarked(html);
 	CHECK(html.find("Our &lt;sponsors&gt;") != std::string::npos);
 	CHECK(html.find(R"(href="https://northtownrobotics.com/sponsors")") != std::string::npos);
+}
+
+TEST_CASE("render_markdown with new_tab marks this site's own pages too", "[external]")
+{
+	const auto marked = ui::render_markdown("[t](/tasks/3)", site, ui::own_links::new_tab);
+	CHECK(marked.find(R"(target="_blank")") != std::string::npos);
+	CHECK(marked.find(R"(rel="noopener noreferrer")") != std::string::npos);
+	CHECK(marked.find(R"(class="external-link")") != std::string::npos);
+	CHECK(marked.find("(opens in a new tab)") != std::string::npos);
+
+	const auto same = ui::render_markdown("[t](/tasks/3)", site);
+	CHECK(same.find("target") == std::string::npos);
+	CHECK(same.find("external-link") == std::string::npos);
+	CHECK(same.find("(opens in a new tab)") == std::string::npos);
+
+	const auto mail = ui::render_markdown("[m](mailto:a@b.c)", site, ui::own_links::new_tab);
+	CHECK(mail.find("target") == std::string::npos);
+}
+
+TEST_CASE("mark_new_tab marks an anchor unconditionally", "[external]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       c;
+
+	auto* const anchor = c.addNew<Wt::WAnchor>(ui::page_link("/tasks/3"));
+	ui::mark_new_tab(anchor, "Open <b>full page");
+
+	const auto html = render(c);
+	check_marked(html);
+	CHECK(html.find("Open &lt;b&gt;full page") != std::string::npos);
+	CHECK(anchor->hasStyleClass("external-link"));
 }
