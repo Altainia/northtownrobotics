@@ -608,9 +608,15 @@ namespace admin
 	{
 		// The button was built for an account not yet set up, but its holder
 		// may have claimed it since (a coach pressing again while the student
-		// signs in on their phone). show_claim_confirm asks the question
-		// afresh, and mints at once only when the answer is still "not set up".
-		show_claim_confirm();
+		// signs in on their phone), so the question is asked afresh: still
+		// not set up, it mints at once; set up now, it asks first.
+		// perform_mint answers a vanished account and one's own itself.
+		if(m_deps.users.has_usable_credential(m_user_id))
+		{
+			show_claim_confirm();
+			return;
+		}
+		perform_mint();
 	}
 
 	void account_manage::show_claim_confirm()
@@ -629,8 +635,11 @@ namespace admin
 		}
 		if(!m_deps.users.has_usable_credential(user->id))
 		{
-			// Nothing to take over yet: the same as the button on such a row.
-			perform_mint();
+			// Nothing to take over yet, so nothing to confirm: the sections,
+			// whose button mints at once. Never a mint here, because this is
+			// also /admin/accounts/<id>/claim-link's page load, and a reload
+			// would replace the link just handed out.
+			refresh();
 			return;
 		}
 		m_status.clear();

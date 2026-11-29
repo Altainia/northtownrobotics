@@ -3877,8 +3877,9 @@ Spec `docs/superpowers/specs/2026-11-28-claim-link-confirm-design.md`.
   page `/admin/accounts/<id>/claim-link` without JavaScript (the page link is used in page mode with
   JavaScript too, as Delete's is). "Make a new link" is secondary, not destructive: nothing is
   deleted, and the account's password keeps working until the link is redeemed. An account not yet
-  set up mints at once, and so does the confirmation page for one, so a stale screen or a typed
-  address never strands anyone on a page with nothing to confirm. The check runs again at every
+  set up mints at its button's press. Its confirmation page (a stale address, or one typed) shows
+  Manage's sections instead and mints nothing, because opening that page is a page load: a reload or
+  a restored tab that minted would replace the link just handed out. The check runs again at every
   press, so a Manage left open on a new account while its holder claims it asks before the next
   link rather than minting it (`mint_link` goes through `show_claim_confirm`). The other direction
   is not asked twice: an account confirmed for and then found unclaimed at "Make a new link" just

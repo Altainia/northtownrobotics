@@ -278,13 +278,18 @@ code)** in that account's **Manage** on `/admin/accounts`.
 
 That button is also the password reset for a member with no confirmed
 address, or when mail is unconfigured: a coach or admin hands them a fresh
-link out-of-band. A member with a confirmed address can instead ask for a
+link out-of-band. On an account that already has a password it reads **New
+claim link…** and asks first, naming the account, because whoever holds the
+link can set a new password and sign the owner out everywhere (a popup with
+JavaScript, `/admin/accounts/<id>/claim-link` without). It is never offered on
+your own account, and the server refuses one there: a signed-in coach or admin
+changes their own password from **Change password…** on My account. A member with a confirmed address can instead ask for a
 link themselves — see below. Either way, a new link invalidates any earlier
 one, and — like every claim link — it is displayed exactly once, because only
 its hash is stored: mint it, hand it over, and if it is lost, mint another.
 
-**A minted link comes with a QR code.** Pressing **New claim link (with QR code)** (or
-creating an account) shows the link and, beside it, a QR code encoding the
+**A minted link comes with a QR code.** Pressing **New claim link (with QR code)**, confirming
+**New claim link…** (or creating an account) shows the link and, beside it, a QR code encoding the
 same URL — so a coach can turn the laptop around and the member can scan it
 with the phone they will use the site on. It carries no second secret and
 grants nothing the link does not; it is the same URL in a form a camera can
@@ -327,7 +332,7 @@ usually mean doing both.
 confirm it by following a link; until they do, nothing is sent to it. They can
 remove it at any time. Nothing prompts for an address and nothing depends on
 having one — password reset without an address is still a coach minting a
-claim link, exactly as before.
+claim link, exactly as before (another coach or admin, for a coach's own account).
 
 **A member with a confirmed address can reset their own password.** The
 sign-in page offers "Forgot your password?"; the link that arrives sets a new
@@ -402,7 +407,7 @@ The tab bar has eleven tabs, one row that scrolls sideways on a phone (`admin::a
 | Events | `/admin/events` | Event entries |
 | Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/tasks` for every file attached to a task |
 | People | `/admin/media/people` | Staff and alumni, and a coach's photo |
-| Accounts | `/admin/accounts` | Every account: search, role filters, **+ Create account**, and **Manage** for the role, attendance number and editing grant, a new claim link and its QR, and deleting the account. `manage_users` only (coaches and admins) |
+| Accounts | `/admin/accounts` | Every account: search, role filters, **+ Create account**, and **Manage** for the role, attendance number and editing grant, a new claim link and its QR (asking first for an account already set up, never on your own), and deleting the account. `manage_users` only (coaches and admins) |
 | Terminals | `/attendance/terminals` | The door terminals and their refused entries. Admins by role only |
 | History | `/admin/history` | Every recorded change, with Revert — or Restore, if the content was deleted |
 | Inbox | `/admin/inbox` | Contact form submissions: list, view, mark handled, delete. The tab shows a count badge of unhandled messages |
