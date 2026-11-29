@@ -690,6 +690,7 @@ a.task-more-choice {
 @container (min-width: 64rem) {
   @include task-page-two-columns(".modal-dialog-wide ", "");
 }
+
 .task-main {
   min-width: 0;
   display: flex;

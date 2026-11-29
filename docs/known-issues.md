@@ -3799,13 +3799,17 @@ Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it chan
 Spec `docs/superpowers/specs/2026-11-28-task-quick-look-design.md`.
 
 - **Unsaved work is dirtied by the browser and cleaned by the server, and the two do not see the
-  same thing.** `dialog.js` marks the popup dirty on typing in a text control or a change in a select or file input
-  inside its body, with no idea
-  whether the value differs from the saved one; the server (`task_editor::settled()`, then
-  `has_unsaved_work()`, which compares each field and `comment_thread::has_draft()`) calls
-  `mark_clean()` only after a write. So a field typed and then typed back to its saved value still
-  asks "Discard what you've entered?" at close, and stops asking only at the next write (a save, a
-  status change, a comment). Asking once too often was chosen over the reverse, a silent discard.
+  same thing.** `dialog.js` marks the popup dirty on typing in a text control or a change in a
+  select or file input inside its body, with no idea whether the value differs from the saved one;
+  the server (`task_editor::settled()`, then `has_unsaved_work()`, which compares each field and
+  `comment_thread::has_draft()`) calls `mark_clean()` only after a write. So a field typed and then
+  typed back to its saved value still asks "Discard what you've entered?" at close, and stops
+  asking only at the next write (a save, a status change, a comment). Asking once too often was
+  chosen over the reverse, a silent discard.
+- **The one exception is a round trip wide.** Typing in the comment box after pressing an unrelated
+  write (Save, a status change) but before its response arrives is cleaned with it: the server
+  judged "nothing typed is left" before that typing reached it, so Escape then closes without
+  asking and the text is lost. It is inherent to the browser dirtying and the server cleaning.
 - **Nested dialogs rely on `closest('dialog')`.** The quick look's archive confirmation is a
   popup inside a popup, and `dialog.js` decides whose an event is by the innermost `<dialog>` that
   contains its target (`mine()`). A control outside any dialog's markup, or a third nesting level
