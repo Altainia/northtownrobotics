@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -194,4 +195,50 @@ TEST_CASE("the notifications list's older pages have one spelling")
 	// Never mistaken for a task id or a named screen.
 	CHECK(tasks::task_id_from_path("/tasks/notifications/before/42") == 0);
 	CHECK(tasks::find_screen("/tasks/notifications/before/42") == nullptr);
+}
+
+TEST_CASE("timeline paths round-trip")
+{
+	using namespace std::chrono;
+	using F = tasks::timeline_filter;
+	const F filters[] = {{F::all, 0}, {F::mine, 0}, {F::unassigned, 0}, {F::person, 12}};
+	const std::optional<year_month_day> froms[] = {std::nullopt, year_month_day{2026y / 11 / 23d},
+	                                               year_month_day{2027y / 1 / 19d}};
+	for(const auto& f: filters)
+	{
+		for(const auto& from: froms)
+		{
+			for(const int days: {7, 14, 30})
+			{
+				const tasks::timeline_spec s{f, from, days};
+				const auto                 path = tasks::timeline_path(s);
+				INFO(path);
+				const auto parsed = tasks::timeline_spec_from(path);
+				REQUIRE(parsed.has_value());
+				CHECK(*parsed == s);
+			}
+		}
+	}
+	CHECK(tasks::timeline_path({}) == "/tasks/timeline");
+	CHECK(tasks::timeline_path({{tasks::timeline_filter::person, 12}, 2026y / 11 / 23d, 30}) ==
+	      "/tasks/timeline/person/12/from/2026-11-23/days/30");
+}
+
+TEST_CASE("timeline paths outside the one spelling are refused")
+{
+	for(const std::string_view tail: {"/", "/days/14", "/days/10", "/days/30/days/7", "/days/7/mine", "/person/0",
+	                                  "/person/x", "/person/", "/from/2026-02-30", "/from/2026-2-3",
+	                                  "/from/20261123", "/mine/mine", "/everyone", "/type/3"})
+	{
+		const auto path = std::string{"/tasks/timeline"} + std::string{tail};
+		INFO(path);
+		CHECK_FALSE(tasks::timeline_spec_from(path).has_value());
+	}
+	CHECK_FALSE(tasks::timeline_spec_from("/tasks/timelinex").has_value());
+}
+
+TEST_CASE("the timeline is still a named screen")
+{
+	REQUIRE(tasks::find_screen("/tasks/timeline") != nullptr);
+	CHECK(tasks::find_screen("/tasks/timeline")->id == tasks::screen::timeline);
 }

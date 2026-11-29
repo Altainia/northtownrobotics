@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "paths.hpp"
 #include "tasks/task.hpp"
@@ -242,6 +245,184 @@ namespace tasks
 		}
 		filter.type_id = id;
 		return filter;
+	}
+
+	// The timeline's view is its path, as the board's filter is:
+	// /tasks/timeline[/mine | /unassigned | /person/<id>][/from/<YYYY-MM-DD>][/days/<7|14|30>].
+	// Segments come in that one order, each at most once, defaults are never
+	// written (everyone, the current week's Monday, 14 days), so a view has
+	// exactly one spelling and anything else is the site's 404.
+	inline constexpr std::string_view timeline_root = "/tasks/timeline";
+
+	inline constexpr std::array<int, 3> timeline_window_sizes{7, 14, 30};
+
+	struct timeline_filter
+	{
+		enum who
+		{
+			all,
+			mine,
+			unassigned,
+			person,
+		};
+
+		who       who{all};
+		long long person_id{0}; // meaningful only when who == person
+
+		friend bool operator==(const timeline_filter&, const timeline_filter&) = default;
+	};
+
+	struct timeline_spec
+	{
+		timeline_filter                          filter{};
+		std::optional<std::chrono::year_month_day> from; // nullopt: this week's Monday
+		int                                      days{14};
+
+		friend bool operator==(const timeline_spec&, const timeline_spec&) = default;
+	};
+
+	inline std::string timeline_path(const timeline_spec& spec)
+	{
+		std::string path{timeline_root};
+		switch(spec.filter.who)
+		{
+			case timeline_filter::mine: path += "/mine"; break;
+			case timeline_filter::unassigned: path += "/unassigned"; break;
+			case timeline_filter::person: path += "/person/" + std::to_string(spec.filter.person_id); break;
+			case timeline_filter::all: break;
+		}
+		if(spec.from.has_value())
+		{
+			path += std::format("/from/{:04}-{:02}-{:02}",
+			                    static_cast<int>(spec.from->year()),
+			                    static_cast<unsigned>(spec.from->month()),
+			                    static_cast<unsigned>(spec.from->day()));
+		}
+		if(spec.days != 14)
+		{
+			path += "/days/" + std::to_string(spec.days);
+		}
+		return path;
+	}
+
+	// The view a path spells, or nullopt for anything that is not exactly a
+	// spelling timeline_path produces (so "/days/14" written out is refused).
+	inline std::optional<timeline_spec> timeline_spec_from(std::string_view path)
+	{
+		if(!path.starts_with(timeline_root))
+		{
+			return std::nullopt;
+		}
+		auto rest = path.substr(timeline_root.size());
+		if(!rest.empty() && rest.front() != '/')
+		{
+			return std::nullopt;
+		}
+		std::vector<std::string_view> segments;
+		while(!rest.empty())
+		{
+			rest.remove_prefix(1); // the slash
+			const auto slash = rest.find('/');
+			const auto seg   = rest.substr(0, slash);
+			if(seg.empty())
+			{
+				return std::nullopt;
+			}
+			segments.push_back(seg);
+			rest = slash == std::string_view::npos ? std::string_view{} : rest.substr(slash);
+		}
+
+		timeline_spec spec;
+		std::size_t   i = 0;
+		if(i < segments.size())
+		{
+			if(segments[i] == "mine")
+			{
+				spec.filter.who = timeline_filter::mine;
+				++i;
+			}
+			else if(segments[i] == "unassigned")
+			{
+				spec.filter.who = timeline_filter::unassigned;
+				++i;
+			}
+			else if(segments[i] == "person")
+			{
+				if(i + 1 >= segments.size())
+				{
+					return std::nullopt;
+				}
+				const auto id = detail::positive_id(segments[i + 1]);
+				if(id == 0)
+				{
+					return std::nullopt;
+				}
+				spec.filter.who       = timeline_filter::person;
+				spec.filter.person_id = id;
+				i += 2;
+			}
+		}
+		if(i < segments.size() && segments[i] == "from")
+		{
+			if(i + 1 >= segments.size())
+			{
+				return std::nullopt;
+			}
+			const auto d = segments[i + 1];
+			const auto digits = [&](std::size_t from, std::size_t count)
+			{
+				int value = 0;
+				for(std::size_t k = from; k < from + count; ++k)
+				{
+					if(d[k] < '0' || d[k] > '9')
+					{
+						return -1;
+					}
+					value = value * 10 + (d[k] - '0');
+				}
+				return value;
+			};
+			if(d.size() != 10 || d[4] != '-' || d[7] != '-')
+			{
+				return std::nullopt;
+			}
+			const int y = digits(0, 4);
+			const int m = digits(5, 2);
+			const int dd = digits(8, 2);
+			if(y < 0 || m < 0 || dd < 0)
+			{
+				return std::nullopt;
+			}
+			const std::chrono::year_month_day ymd{std::chrono::year{y},
+			                                      std::chrono::month{static_cast<unsigned>(m)},
+			                                      std::chrono::day{static_cast<unsigned>(dd)}};
+			if(!ymd.ok())
+			{
+				return std::nullopt;
+			}
+			spec.from = ymd;
+			i += 2;
+		}
+		if(i < segments.size() && segments[i] == "days")
+		{
+			if(i + 1 >= segments.size())
+			{
+				return std::nullopt;
+			}
+			const auto n = detail::positive_id(segments[i + 1]);
+			if(n == 0 || n == 14 ||
+			   std::ranges::find(timeline_window_sizes, static_cast<int>(n)) == timeline_window_sizes.end())
+			{
+				return std::nullopt;
+			}
+			spec.days = static_cast<int>(n);
+			i += 2;
+		}
+		if(i != segments.size())
+		{
+			return std::nullopt;
+		}
+		return spec;
 	}
 
 	// /tasks/new, optionally naming the column the new task starts in:
