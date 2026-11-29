@@ -205,6 +205,17 @@ export const quickLookAdminClaimLinkFile = path.join(TEST_DIR, 'quick-look-admin
 // the fixture spend no more sign-ins.
 export const quickLookCoachCredentials = { username: 'e2e-quick-look-coach', password: 'northtown-fixture-seven' };
 export const quickLookCoachStateFile = path.join(TEST_DIR, 'quick-look-coach-storage-state.json');
+// notifications.spec.ts's own: it creates a fresh student per test, which
+// needs manage_users, and every other bootstrap admin's single-use link is
+// claimed by another file, in another worker. Its saved session, so each test
+// acts on the board without spending another sign-in.
+const NOTIFICATIONS_ADMIN_USERNAME = 'e2e-notifications-admin';
+export const notificationsAdminCredentials = {
+  username: NOTIFICATIONS_ADMIN_USERNAME,
+  password: 'e2e-notifications-passphrase',
+};
+export const notificationsAdminClaimLinkFile = path.join(TEST_DIR, 'notifications-admin-claim.txt');
+export const notificationsAdminStateFile = path.join(TEST_DIR, 'notifications-admin-storage-state.json');
 // The server's database, which that spec reads the mail outbox from: the
 // links a confirmation and a reset send exist nowhere else.
 export const serverDatabaseFile = path.join(TEST_DIR, 'northtown.db');
@@ -275,6 +286,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${OVERFLOW_ADMIN_USERNAME} > ${TEST_DIR}/overflow-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${SIGN_OUT_ADMIN_USERNAME} > ${TEST_DIR}/sign-out-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${QUICK_LOOK_ADMIN_USERNAME} > ${TEST_DIR}/quick-look-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${NOTIFICATIONS_ADMIN_USERNAME} > ${TEST_DIR}/notifications-admin-claim.txt &&`,
       BINARY,
       `--approot ${TEST_DIR}`,
       // "/wt-resources" has to be in this allow-list: it's where CMake now

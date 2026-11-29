@@ -61,6 +61,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   enters the browser's history
 - `docs/superpowers/specs/2026-11-28-claim-link-confirm-design.md` — asking before a new claim link
   for an account already set up, and why nobody may mint one for their own account
+- `docs/superpowers/specs/2026-11-29-notifications-design.md` — notifications one at a time: a stored
+  row per recipient, viewing a task marking its rows read, read ones kept and shown on request, and
+  why the per-task watermark was retired rather than given exceptions
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -177,6 +180,19 @@ dirty on typing, the server cleans it when the editor's `settled()` fires and
 look's editor is moved into `m_retired_editor`, never destroyed in the close**, and released at the
 next open. `dialog.js` gives an event to the innermost dialog holding its target (`mine()`), so the
 archive confirmation inside it takes its own Escape and typing.
+Notifications one at a time (spec `2026-11-29-notifications-design.md`) are complete: each is a
+`task_notification` row per recipient, written in the activity's own transaction (`task_db::notify_locked`)
+to the task's watchers less the actor, with `assigned` / `unassigned` ("assigned you to this task",
+"removed you from this task") for whoever a save adds or removes, watching or not. **The per-task
+watermark is gone** (`task_read_mark`, `mark_read`, the watch seeding: tasks versions 5 and 6).
+`/tasks/notifications` groups rows under their task, each with its own "Mark read" or "Mark unread"
+(`notification-mark-<id>`), "Mark all as read", "Show read notifications" (a `ui::form_checkbox` on
+`task_user_prefs.show_read_notifications`, off by default, saving as it changes with JavaScript and
+with its own Save without), and 50 rows a page with "Show older notifications" (appended in place,
+or `/tasks/notifications/before/<id>`). **Viewing a task reads every row of the viewer's on it**
+(`mark_task_viewed`: the task page, with or without JavaScript, and the board's quick look), and the
+bell and the sub-nav's "(N unread)" (`tasks_shell::set_unread`) follow every mark; all of them, the
+list and the digest are built from one `where` clause. Read rows are kept forever.
 
 ## Project-specific hazards
 

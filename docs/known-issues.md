@@ -711,7 +711,8 @@ onto this sub-project. *(Since specced and being built as sub-project 13; see
 
 **Comments, in-app notifications, task attachments, and drag-and-drop are Part B**, per the
 spec's own split. `task_comment`, `task_comment_event`, `task_read_mark` and `task_attachment`
-are named in the spec's data model but created by Part B's plan, not this one; moving a card
+are named in the spec's data model but created by Part B's plan, not this one (`task_read_mark`
+has since been retired, by tasks migration version 6: see [Notifications](#notifications)); moving a card
 today is the Move button and its menu (keyboard-operable, with focus that follows the card —
 see the e2e suite's `tasks.spec.ts`), not a pointer drag.
 
@@ -1262,8 +1263,8 @@ upgrades a production `northtown.db` — stamped at version 1 with Part A's seve
 generating Part B's seven-table creation SQL from a throwaway in-memory session and executing it
 statement by statement, rather than recreating anything. **This raises the stakes on the
 existing "do not delete `northtown.db` to re-seed" warning**: the database now also holds every
-task comment, its edit history, every watch row and preference, every read mark, and every
-attachment row — none of it reproducible from `content/*.json`, none of it exported by
+task comment, its edit history, every watch row and preference, every notification and whether
+it was read, and every attachment row — none of it reproducible from `content/*.json`, none of it exported by
 `--export-content`, and all of it as irreplaceable as the contact submissions the original
 warning was about.
 
@@ -1401,11 +1402,12 @@ notifications screen: `unread_for` excludes a viewer's own actions, so a restore
 performed themselves would produce nothing for them to read. `test_notifications_view.cpp`
 pins the two sentences directly as well.
 
-The eighth, `"created"`, stays unexercised and cannot be fixed by a better fixture:
-`set_watching_seeded` seeds a new watcher's read-mark to "now" so nobody is handed a task's
-entire history the moment they start watching it, and nobody can start watching a task before
-it exists — so `"created"` always predates every watcher's own seed, for every watcher there
-will ever be. It is real code with no reachable caller through any live watch path.
+The eighth, `"created"`, stays unexercised and cannot be fixed by a better fixture: a task
+event notifies the task's watchers as they stand inside its own transaction, and inside
+`create_task`'s nobody watches the task yet (the auto-watch follows the commit), so a `created`
+row is never written by a live path — the assignees get `assigned` instead. The sentence is kept
+because tasks migration version 6's backfill could write one from an old watermark's history, and
+a row with no sentence would render its raw token.
 
 **An archived task is frozen, and the freeze is enforced at the data layer.** Archiving hides a
 task from the board and the timeline (`list_tasks(include_archived=false)` is what both call)
@@ -1789,14 +1791,16 @@ test's next expectation times out. The server's stderr in the Playwright output 
   race.
 - **"Create and open" was the same thing, on `task_db`.** `a11y-states.spec.ts`'s fixture once
   saw "Create and open" create the task and leave a board with no popup and no editor. The task
-  was committed; then its auto-watch (`consider_auto_watch` → `set_watching_seeded`, after the
+  was committed; then its auto-watch (`consider_auto_watch` → `set_watching_seeded`, now
+  `set_watching`, after the
   create's commit) read the watch row under a deferred BEGIN and hit `database is locked` on the
   insert, Wt ended the session, and the browser came back to a fresh board at `/tasks` showing the
   new card. Reproduced with four browser contexts at 4x CPU throttling doing Create and open in a
   loop (4 of 32 failed, every one logging `insert into "task_watch" ... database is locked`).
   After the fix the same loop ran 80 times with no failure and no lock error.
   `task_db`'s three check-then-insert writes — `set_watching_seeded`, `mark_read` and
-  `set_prefs` — were fixed first; a review then found the same shape in `post_comment`,
+  `set_prefs` — were fixed first (the first two since replaced by `set_watching` and the
+  notification marks, which take the same lock); a review then found the same shape in `post_comment`,
   `delete_comment`, `add_attachment`, `delete_attachment`, `remove_attachment`, `create_type`,
   `update_type` and `purge_assignments_for_user`. All eleven now take the write lock first through
   `db::read_then_write` (`src/db/immediate_transaction.hpp`; `task_db::check_then_write` is its
@@ -2338,7 +2342,7 @@ contact digest's rule at the top of this section, which advances unconditionally
 activity arriving later the same day was treated as covered by a digest that never went out.
 The contact digest can afford the other rule because its content is "every submission since the
 watermark", so a stalled watermark eventually costs one enormous mail; a task digest's content
-is bounded by the member's own read marks instead, so a permanently-due-and-empty recipient
+is bounded by what the member has left unread instead, so a permanently-due-and-empty recipient
 costs nothing but a composed-and-discarded empty digest per tick.
 
 **Every recipient gets its own `try` — in both files — and so does building the list.** One bad
@@ -2366,11 +2370,14 @@ until the Part D cleanups: `tasks::digest_recipients` filled `items` for every c
 full — so the opted-in half of the board was re-scanned 96 times a day and 95 of those scans
 discarded, plus one more each time `send_now()` woke the loop for somebody's password-reset link.
 
-What that scan costs, and why it was worth skipping: `unread_for(user, 0)` is deliberately
-uncapped (the subject line must count the true total), and it is a query for the watch list plus
-four per watched task (the task row, the read mark, every event, every comment), plus one mention
-lookup for each comment that survives the actor and read-mark filters. For the opted-in half of a
-fifty-person board that was most of the board, every fifteen minutes.
+What that scan cost, and why it was worth skipping: `unread_for(user, 0)` is deliberately
+uncapped (the subject line must count the true total), and when this was written it was a query
+for the watch list plus four per watched task (the task row, the read mark, every event, every
+comment), plus one mention lookup for each comment that survived the actor and read-mark filters.
+For the opted-in half of a fifty-person board that was most of the board, every fifteen minutes.
+Since tasks migration version 6 it is one query over the member's `task_notification` rows, on the
+`(user_id, read_at)` index, joined to the task for its title: cheaper than the figures below,
+which were measured against the old scan and have not been taken again.
 
 The fix was a layering change, and the shape of it is the thing to understand before touching
 either file. Skipping the scan needs `is_due`, which needs the clock, the member's chosen minute
@@ -2433,8 +2440,8 @@ second of CPU a day does not buy any of the three available fixes:
   cost, if it were ever worth it: remember per address the instant of the last scan that came back
   empty, ask `task_db` once per tick for the newest `task_event.occurred_at` / `task_comment
   .created_at` on the whole board, and skip a member whose memo is newer. It is sound because
-  unread activity has exactly two sources and `engage_watch` seeds a read mark at the moment the
-  watch starts, so beginning to watch an old task cannot retroactively create unread items; and a
+  a notification row is written only with the activity it describes, so beginning to watch an
+  old task cannot retroactively create unread items; and a
   member with no memo — new, newly verified, newly re-roled, or a process that just restarted — is
   scanned as today. It is not implemented because it adds a query, a parameter and a piece of
   cross-tick state to buy back one second of CPU a day.
@@ -3054,9 +3061,9 @@ digest therefore carries two rows for one click on the picker, not one. Accepted
 folded into a single event: the two rows answer two different questions — which link changed,
 and whether the task's blocked state changed as a result — and every other write on this board
 already gives a field change and a status change their own rows rather than inventing a compound
-one. The same-second ordering is safe: both rows are `task_event`, and it is `unread_for`'s id
-tiebreak, not the timestamp, that orders two rows landing in the same second — the same
-guarantee the rest of the feed already leans on.
+one. The same-second ordering is safe: each event's notification rows are written in order, and
+`unread_for` orders by the notification's id, not the timestamp — the same guarantee the rest of
+the feed already leans on.
 
 ---
 
@@ -3881,6 +3888,41 @@ Spec `docs/superpowers/specs/2026-11-28-claim-link-confirm-design.md`.
   link rather than minting it (`mint_link` goes through `show_claim_confirm`). The other direction
   is not asked twice: an account confirmed for and then found unclaimed at "Make a new link" just
   mints, an ordinary re-issue replacing the link the first one made.
+
+## Notifications, one at a time
+
+Spec `docs/superpowers/specs/2026-11-29-notifications-design.md`. It replaced the per-task read
+watermark; the three notes it closed are under [Notifications](#notifications) above.
+
+- **A notification is a stored row, one per recipient** (`task_notification`): who it is for, the
+  task, who did it, what kind, the `task_event` or `task_comment` it came from, when, and when it
+  was read (unset while unread). The rows are written inside the transaction of the activity they
+  describe, to the task's watchers as they stand then (minus the actor), plus anyone assigned or
+  removed by that save, who get `assigned` / `unassigned` instead of `edited` whether or not they
+  watch. Each is read or unread on its own: a row's "Mark read" / "Mark unread" changes only it,
+  "Mark all as read" every unread one, and viewing the task (its page, the board's quick look, the
+  page without JavaScript) reads every row of the viewer's on it, a row marked unread by hand
+  included. The bell, its preview, the sub-nav's "(N unread)", the list and the digest are all
+  built from the one `where` clause in `task_db_collab.cpp`.
+- **Read rows are kept forever.** There is no pruning, retention job or per-person cap, by the
+  design's non-goals; "Show read notifications" (per member, off by default) shows them, fifty to a
+  page, then "Show older notifications" (appended in place, or `/tasks/notifications/before/<id>`
+  without JavaScript). The table grows by one row per watcher per event. Account deletion removes
+  the departed member's own rows; the rows they caused stay, naming "a removed member".
+- **Unwatching stops new rows and leaves the delivered ones** (the partner's decision): what was
+  already delivered still needs dealing with.
+- **The backfill skipped a watch with no read mark.** Tasks migration version 6 turned each live
+  watch's unread set, as the watermark then defined it, into unread rows, and wrote nothing for a
+  watch that had no mark (a watch flipped back on by a mention after an unwatch: the backlog flood
+  this work closed). History behind a mark was not rebuilt as read rows, so "Show read
+  notifications" starts empty for every member on an upgraded database.
+- **A development database that ran this branch's first commit may hold an extra row.** That
+  commit (tasks version 5) already wrote rows, an `assigned` among them, while the per-task
+  watermark still ran beside them. Version 6's backfill then read the same save's event as unread
+  through that member's watermark and wrote it as `edited` too: the two rows differ in kind, so the
+  unique index lets both in. Such a database can show a member who already watched a task both
+  "assigned you to this task" and "edited this task" for one save. Production goes from version 4
+  to 6 in one run, with no live rows for the backfill to sit beside, and is unaffected.
 
 ## Note for the `altinf` project
 

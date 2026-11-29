@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { overflowAdminClaimLinkFile, overflowAdminCredentials } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { accountId, allowAttendanceEditing, createAccount, deleteAccountIfPresent, setAttendanceNumber } from '../accounts';
-import { clickSettled, gotoSettled, setForm, submitForm } from '../wt-helpers';
+import { addAssignee, openNewTaskPopup } from '../task-board';
+import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
 // No signed-in screen scrolls the page sideways, on a phone or a laptop.
 //
@@ -26,6 +27,13 @@ const STUDENT_NAME = 'E2E Overflow Student';
 const NUMBER = '73091';
 const TERMINAL = 'E2E overflow door';
 const TASK = 'E2E overflow timeline task';
+// A coach who assigns the admin a task with a long title, so the admin's
+// notification list has a row (and a group heading) to wrap at 390 px.
+const NOTIFIER = 'e2e-overflow-notifier';
+const NOTIFIER_PASSWORD = 'northtown-overflow-notifier';
+const LONG_TITLE =
+  'Reassemble the intake roller assembly after the bearings arrive ' +
+  'Supercalifragilisticexpialidocious-intake-roller-bearing-replacement-checklist';
 
 const VIEWPORTS = [
   { width: 390, height: 844 },
@@ -171,9 +179,10 @@ test.describe.serial('no page scrolls sideways', () => {
   let typeId = '';
   let entryDay = '';
   let rangeFrom = '';
+  let notificationId = '';
 
   test('fixture: an admin, a student with door entries, a terminal and a dated task', async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(150_000);
     const claim = readFileSync(overflowAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0];
     expect(claim).toBeTruthy();
     await claimAccount(page, claim!, overflowAdminCredentials.password, { spentAfterPendingIsClaimed: true });
@@ -237,6 +246,43 @@ test.describe.serial('no page scrolls sideways', () => {
     await clickSettled(page, '#task-create-open');
     await expect(page).toHaveURL(/\/tasks\/\d+$/);
     taskId = page.url().match(/\/tasks\/(\d+)$/)![1];
+
+    // A notification for the admin: a coach assigns them a long-titled task.
+    await deleteAccountIfPresent(page, NOTIFIER);
+    const notifierClaim = await createAccount(page, NOTIFIER, NOTIFIER, 'Coach');
+    const notifier = await page.context().browser()!.newContext();
+    try {
+      const coach = await notifier.newPage();
+      await claimAccount(coach, notifierClaim, NOTIFIER_PASSWORD, { spentAfterPendingIsClaimed: true });
+      await gotoSettled(coach, '/members');
+      await submitForm(
+        coach,
+        [
+          ['#signin-username', NOTIFIER],
+          ['#signin-password', NOTIFIER_PASSWORD],
+        ],
+        '.button-primary',
+      );
+      await expect(coach.locator('.account-panel')).toBeVisible();
+      await gotoSettled(coach, '/tasks');
+      await openNewTaskPopup(coach);
+      await submitForm(coach, [['#task-title', LONG_TITLE]], '#task-create-open');
+      await waitForDomQuiet(coach);
+      await expect(coach.locator('.task-editor')).toBeVisible();
+      await gotoSettled(coach, new URL(coach.url()).pathname);
+      await expect(coach.locator('#task-discard')).toBeAttached();
+      await waitForDomQuiet(coach);
+      await addAssignee(coach, overflowAdminCredentials.username);
+      await clickSettled(coach, '#save-task');
+      await expect(coach.locator('.task-page [role="status"]')).toContainText('Saved.');
+    } finally {
+      await notifier.close();
+    }
+    await gotoSettled(page, '/tasks/notifications');
+    const assigned = page.locator('li.notification-row', { hasText: 'assigned you to this task' });
+    await expect(assigned).toHaveCount(1);
+    notificationId = ((await assigned.getAttribute('id')) ?? '').replace(/^notification-/, '');
+    expect(notificationId).toMatch(/^\d+$/);
   });
 
   const routes = (): string[] => [
@@ -250,6 +296,8 @@ test.describe.serial('no page scrolls sideways', () => {
     `/tasks/${taskId}/archive`,
     '/tasks/timeline',
     '/tasks/notifications',
+    // The page below a row: the same row again (before/<its id + 1>).
+    `/tasks/notifications/before/${Number(notificationId) + 1}`,
     '/tasks/archive',
     '/tasks/settings',
     '/tasks/settings/types/new',
@@ -340,6 +388,7 @@ test.describe.serial('no page scrolls sideways', () => {
   test('cleanup: the student, the type and the terminal go', async ({ page }) => {
     await signIn(page);
     await deleteAccountIfPresent(page, STUDENT);
+    await deleteAccountIfPresent(page, NOTIFIER);
     if (typeId !== '') {
       await gotoSettled(page, `/tasks/settings/types/${typeId}/delete`);
       if ((await page.locator('#type-delete-confirm').count()) > 0) {
