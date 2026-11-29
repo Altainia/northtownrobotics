@@ -6,7 +6,9 @@
 #include <Wt/WText.h>
 
 #include <chrono>
+#include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -34,6 +36,7 @@ namespace ui
 namespace tasks
 {
 	class new_task_form;
+	class task_editor;
 
 	// ── What a card says besides its title (pure; no Wt widgets) ─────────
 
@@ -76,6 +79,10 @@ namespace tasks
 		// Where "+ New task" goes: the shell's heading row, opposite the
 		// heading. Unset, the board puts it at its own top.
 		Wt::WContainerWidget*        header_actions{nullptr};
+		// For the quick look's task editor, as the task page passes them:
+		// where attachments are stored, and which host is "ours".
+		std::filesystem::path        media_dir;
+		std::string                  site_url;
 	};
 
 	class board_view: public Wt::WContainerWidget
@@ -109,6 +116,13 @@ namespace tasks
 		Wt::JSignal<>& move_outside_press_for_test() { return m_move_outside.pressed(); }
 		bool           move_outside_armed_for_test() const { return m_move_outside.armed(); }
 		new_task_form* new_task_form_for_test() const { return m_form; }
+		// As a plain click on a card's title.
+		void           open_quick_look_for_test(long long task_id) { open_quick_look(task_id); }
+		// The open quick look's editor; null when none is showing.
+		task_editor*   quick_look_for_test() const { return m_quick_look; }
+		std::string    dialog_title_for_test() const;
+		// As the browser's close (Escape, Close, an outside click).
+		void           close_dialog_for_test();
 
 	private:
 		task_db&             m_db;
@@ -163,9 +177,10 @@ namespace tasks
 		// cards ask, cleared per rebuild.
 		std::map<long long, std::optional<std::string>> m_names;
 
-		// The "New task" popup, built once on the full render and never again
-		// (a <dialog> cannot be created in an Ajax update). Only its content
-		// is refilled, per open. Null for a viewer who may not create tasks.
+		// The board's one popup, for New task and the quick look alike, built
+		// once on the full render for every viewer and never again (a
+		// <dialog> cannot be created in an Ajax update). Only its content is
+		// refilled, per open.
 		ui::modal_dialog* m_dialog{nullptr};
 		status_region     m_dialog_status;
 		new_task_form*    m_form{nullptr};
@@ -174,6 +189,16 @@ namespace tasks
 		std::optional<status>                 m_opened_from;
 		Wt::WWidget*                          m_new_task_button{nullptr};
 		std::map<status, Wt::WPushButton*>    m_add_buttons;
+
+		// The quick look: a card's title, plainly clicked, opens its task's
+		// editor (popup mode) in m_dialog. Task id -> its card's title,
+		// rebuilt with the cards, so focus returns to the card in its new
+		// column. m_quick_look is the open editor, null otherwise; the title
+		// follows a save that renames, for the archive announcement.
+		std::map<long long, Wt::WAnchor*> m_card_titles;
+		task_editor*                      m_quick_look{nullptr};
+		std::string                       m_quick_look_title;
+		std::optional<std::string>        m_archived_title;
 
 		std::chrono::year_month_day today() const;
 		std::optional<std::chrono::year_month_day> local_day(const Wt::WDateTime& at) const;
@@ -189,6 +214,13 @@ namespace tasks
 		void build_card(Wt::WContainerWidget* list, const task_entry& task,
 		                const std::map<long long, task_type_entry>& types);
 		void open_new_task(std::optional<status> column);
+		void open_quick_look(long long task_id);
+		// The quick look's close: retires the editor, redraws the board, and
+		// says where focus goes.
+		void quick_look_closed(long long task_id, Wt::WWidget* holder);
+		// Where focus goes when the control pressed is gone and no card
+		// stands in for it: "+ New task", else the live region.
+		const Wt::WWidget& focus_elsewhere() const;
 		void created(long long id, bool open);
 		void perform_move(long long task_id, status destination);
 		// The card's "⋯" and its menu, for a scripted visitor only (built
@@ -196,5 +228,11 @@ namespace tasks
 		void build_move_menu(Wt::WContainerWidget* slot, Wt::WContainerWidget* item, long long task_id,
 		                     const std::string& task_title, status task_status);
 
+		// A closed quick look's editor, moved out of the dialog but not yet
+		// destroyed: the close may be running inside the editor's own
+		// handler (an archive calls popup_host::archived from its click),
+		// so it is released at the start of the next open, or with the
+		// board. Last, so it goes before anything it might reach.
+		std::unique_ptr<Wt::WWidget> m_retired_editor;
 	};
 } // namespace tasks

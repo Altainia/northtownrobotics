@@ -72,6 +72,19 @@ namespace contact
 	};
 	resolved_rate_limit resolve_max_per_hour(const char* configured);
 
+	// The sign-in per-address hourly cap's default: northtown_app.cpp's
+	// shared_login_ip_limiter, which the sign-in form, the forgot-password
+	// form and Change password all spend. A flood cap, not the defense against guessing (that is
+	// the per-username cap, which has no override).
+	inline constexpr int sign_in_max_per_ip_per_hour = 100;
+
+	// That cap, from NORTHTOWN_SIGNIN_MAX_PER_HOUR, by exactly the rule above
+	// (unset is the default, silently; 1 to 10000 overrides it and says it is
+	// test-only; anything else warns and keeps the default). EXISTS FOR THE
+	// E2E SUITE and must not be set in production: the whole suite signs in
+	// from 127.0.0.1, more than a hundred times within the hour.
+	resolved_rate_limit resolve_sign_in_max_per_hour(const char* configured);
+
 	// Per-IP sliding window over the last hour. In-memory and per-process, which
 	// is sufficient for this single-process deployment; a shared store becomes
 	// necessary only if the site is ever run multi-process.

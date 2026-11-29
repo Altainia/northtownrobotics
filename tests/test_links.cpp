@@ -98,3 +98,19 @@ TEST_CASE("extra slashes after the scheme are repaired, as a browser does", "[li
 	// Nothing after the slashes is still nothing.
 	CHECK_FALSE(links::is_external("https:///", site));
 }
+
+TEST_CASE("is_own_page: a page of this site, which a person may follow", "[links]")
+{
+	constexpr std::string_view site = "https://northtownrobotics.com";
+	CHECK(links::is_own_page("/tasks/3", site));
+	CHECK(links::is_own_page("tasks/3", site));
+	CHECK(links::is_own_page("https://northtownrobotics.com/tasks/3", site));
+	CHECK(links::is_own_page("HTTPS://northtownrobotics.com/", site));
+	CHECK_FALSE(links::is_own_page("https://evil.org/", site));
+	CHECK_FALSE(links::is_own_page("#x", site));
+	CHECK_FALSE(links::is_own_page("mailto:a@b.c", site));
+	CHECK_FALSE(links::is_own_page("tel:123", site));
+	CHECK_FALSE(links::is_own_page("javascript:alert(1)", site));
+	CHECK_FALSE(links::is_own_page("", site));
+	CHECK_FALSE(links::is_own_page("//evil.org/x", site));
+}

@@ -56,6 +56,13 @@ namespace ui
 		Wt::WContainerWidget* content() { return m_content; }
 
 		void set_title(const std::string& title);
+		// The heading's words, as set_title (or the constructor) left them.
+		std::string title() const { return m_title->text().toUTF8(); }
+
+		// The wide variant (72rem, still the whole viewport on a phone): adds
+		// or removes the class `modal-dialog-wide`, whenever it is called,
+		// open or closed. A caller sets it for each use of a shared dialog.
+		void set_wide(bool wide);
 
 		void open();
 		// Closes and fires closed(), when open; a no-op otherwise.

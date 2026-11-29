@@ -21,6 +21,7 @@
 #include "tasks/task_editor.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "text.hpp"
+#include "widgets/external_links.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
@@ -216,10 +217,16 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		change_status_checked(destination, *held);
+		m_settled.emit();
+	}
+
+	void task_editor::change_status_checked(status destination, auth::capability_set held_caps)
+	{
 		m_status.clear();
 
 		// Move's own permission, re-derived at the press as the board's is.
-		const auto fresh = permissions_for(*held, m_db.settings());
+		const auto fresh = permissions_for(held_caps, m_db.settings());
 		if(!fresh.move_cards)
 		{
 			m_permissions = fresh;
@@ -376,11 +383,23 @@ namespace tasks
 			// it: nothing announces a line through a title.
 			auto* const title = row->addNew<Wt::WAnchor>(ui::page_link(task_path(blocker.id)));
 			title->setStyleClass("task-editor-blocker-title");
+			// In the popup it opens in a new tab, so the board and the popup
+			// stay put; mark_new_tab's text follows the struck title (a
+			// WAnchor appends its own text after any child).
+			const bool new_tab = m_host == editor_host::popup;
 			if(blocker.satisfied())
 			{
 				auto* const struck = title->addNew<Wt::WText>();
 				struck->setHtmlTagName("s");
 				ui::set_plain_text(struck, blocker.title);
+				if(new_tab)
+				{
+					ui::mark_new_tab(title, "");
+				}
+			}
+			else if(new_tab)
+			{
+				ui::mark_new_tab(title, blocker.title);
 			}
 			else
 			{
@@ -460,6 +479,12 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		perform_add_blocker_checked(*held);
+		m_settled.emit();
+	}
+
+	void task_editor::perform_add_blocker_checked(auth::capability_set held_caps)
+	{
 		// Every refusal goes to the summary (role="alert", shown, focused);
 		// the polite region is for a confirmation.
 		m_status.clear();
@@ -473,7 +498,7 @@ namespace tasks
 
 		// Re-derived at WRITE time, never m_permissions: a coach can turn
 		// edit_details off at any time, and this page does not re-render.
-		const auto fresh = permissions_for(*held, m_db.settings());
+		const auto fresh = permissions_for(held_caps, m_db.settings());
 		if(!fresh.edit_details)
 		{
 			// Adopted BEFORE the rebuild, so the forbidden controls go.
@@ -527,9 +552,15 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		perform_remove_blocker_checked(blocker_id, *held);
+		m_settled.emit();
+	}
+
+	void task_editor::perform_remove_blocker_checked(long long blocker_id, auth::capability_set held_caps)
+	{
 		m_status.clear();
 
-		const auto fresh = permissions_for(*held, m_db.settings());
+		const auto fresh = permissions_for(held_caps, m_db.settings());
 		if(!fresh.edit_details)
 		{
 			m_permissions = fresh;

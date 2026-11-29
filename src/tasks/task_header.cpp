@@ -20,6 +20,7 @@
 #include "tasks/task_editor.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/date_text.hpp"
+#include "widgets/external_links.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
@@ -64,21 +65,41 @@ namespace tasks
 
 	void task_editor::build_header(Wt::WContainerWidget* parent)
 	{
-		auto* const crumbs = add_tag(parent, "nav", "task-breadcrumb");
-		crumbs->setAttributeValue("aria-label", "Breadcrumb");
-		auto* const board = crumbs->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::tasks_path}));
-		ui::set_plain_text(board, "Task board");
-		ui::add_text(crumbs, "›", "task-breadcrumb-sep")->setAttributeValue("aria-hidden", "true");
-		m_crumb_title = ui::add_text(crumbs, m_loaded_title, "task-breadcrumb-current");
-		m_crumb_title->setAttributeValue("aria-current", "page");
+		const bool popup = m_host == editor_host::popup;
+		// In the popup the dialog's own <h2> is the heading and the board is
+		// right behind it: no breadcrumb, no <h1> (m_crumb_title and
+		// m_heading stay null, and every use checks).
+		if(!popup)
+		{
+			auto* const crumbs = add_tag(parent, "nav", "task-breadcrumb");
+			crumbs->setAttributeValue("aria-label", "Breadcrumb");
+			auto* const board = crumbs->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::tasks_path}));
+			ui::set_plain_text(board, "Task board");
+			ui::add_text(crumbs, "›", "task-breadcrumb-sep")->setAttributeValue("aria-hidden", "true");
+			m_crumb_title = ui::add_text(crumbs, m_loaded_title, "task-breadcrumb-current");
+			m_crumb_title->setAttributeValue("aria-current", "page");
+		}
 
 		auto* const head   = add_tag(parent, "div", "task-page-head");
 		auto* const titles = add_tag(head, "div", "task-page-titles");
-		// The page's one <h1>, showing the SAVED title: the Title field is
-		// where it is typed, and the heading follows only a successful save.
-		m_heading = ui::add_heading(titles, "h1", m_loaded_title, "task-page-heading");
-		m_meta    = add_tag(titles, "div", "task-meta");
+		if(!popup)
+		{
+			// The page's one <h1>, showing the SAVED title: the Title field
+			// is where it is typed, and the heading follows only a
+			// successful save.
+			m_heading = ui::add_heading(titles, "h1", m_loaded_title, "task-page-heading");
+		}
+		m_meta = add_tag(titles, "div", "task-meta");
 		refresh_meta();
+		if(popup)
+		{
+			// The task's own page, for sharing or a longer look, in a new
+			// tab so the board and the popup stay as they are.
+			auto* const full = titles->addNew<Wt::WAnchor>(ui::page_link(task_path(m_task_id)));
+			full->setId("task-open-full-page");
+			full->addStyleClass("task-open-full-page");
+			ui::mark_new_tab(full, "Open full page");
+		}
 
 		auto* const actions = add_tag(head, "div", "task-page-actions");
 
@@ -246,6 +267,12 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		toggle_watch_checked(*held);
+		m_settled.emit();
+	}
+
+	void task_editor::toggle_watch_checked(auth::capability_set held_caps)
+	{
 		const bool currently_watching = m_db.watch_for(m_viewer_id, m_task_id).watching();
 		// The EXPLICIT path: set_watching stores `false` rather than deleting
 		// the row, which is what makes an opt-out survive the next auto-watch
@@ -353,6 +380,15 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		if(toggle_archive_checked(archive, *held))
+		{
+			return;
+		}
+		m_settled.emit();
+	}
+
+	bool task_editor::toggle_archive_checked(bool archive, auth::capability_set held_caps)
+	{
 		const bool in_popup = m_dialog != nullptr && m_dialog->is_open() && m_archive_form != nullptr;
 		const auto report   = [this, in_popup](const std::string& message) {
 			m_status.report(message);
@@ -374,7 +410,7 @@ namespace tasks
 		// Re-derived from the capabilities the re-check read and the CURRENT
 		// settings, never m_permissions: a rendered control is not a held
 		// permission.
-		const auto fresh = permissions_for(*held, m_db.settings());
+		const auto fresh = permissions_for(held_caps, m_db.settings());
 		if(!fresh.archive_tasks)
 		{
 			m_permissions = fresh;
@@ -390,14 +426,14 @@ namespace tasks
 				m_archive_form->confirm_button()->setEnabled(false);
 			}
 			report("You do not have permission to archive this task.");
-			return;
+			return false;
 		}
 
 		if(archive == m_loaded_archived)
 		{
 			report(archive ? "This task is already archived. Reload the page to see it as it now stands."
 			               : "This task is not archived. Reload the page to see it as it now stands.");
-			return;
+			return false;
 		}
 
 		// The reason travels WITH the archive, in one call: task_db writes it
@@ -415,6 +451,25 @@ namespace tasks
 		if(result.has_value())
 		{
 			adopt_current_state(*result);
+			if(archive && m_host == editor_host::popup)
+			{
+				// The board shows no archived task, so there is nothing to
+				// rebuild: close this editor's own popup, then hand over.
+				// The host closes the quick look, which may destroy this
+				// editor while this handler is still running, so nothing
+				// after the call may touch a member: the hook is copied to a
+				// local first, and the caller returns at once on true.
+				if(in_popup)
+				{
+					m_dialog->close();
+				}
+				const auto archived = m_hooks.archived;
+				if(archived)
+				{
+					archived();
+				}
+				return true;
+			}
 			// The WHOLE page: the freeze decides the notice, the disabled
 			// fields, whether a save bar exists, and the comment thread's
 			// forms. The last act on this page's widgets before the close.
@@ -430,7 +485,7 @@ namespace tasks
 			}
 			// AFTER the rebuild: it replaced the status region.
 			m_status.announce(archive ? "Task archived." : "Task unarchived.");
-			return;
+			return false;
 		}
 
 		if(result.error() == task_error::stale)
@@ -447,10 +502,11 @@ namespace tasks
 			       ": someone else changed it while you had it open. Press the button again to act on their "
 			       "version, or reload the page.");
 			rebuild_conflict_detail(now);
-			return;
+			return false;
 		}
 
 		report(archive ? "This task could not be archived." : "This task could not be unarchived.");
+		return false;
 	}
 
 	// ── Test seams for the header ─────────────────────────────────────────

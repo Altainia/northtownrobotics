@@ -200,3 +200,23 @@ TEST_CASE("closed() fires when the dialog-closed signal arrives", "[modal_dialog
 		CHECK(fired == 2);
 	}
 }
+
+TEST_CASE("set_wide adds and removes modal-dialog-wide", "[modal_dialog]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	ui::modal_dialog dialog{"quick", "Task"};
+	CHECK(render(dialog).find("modal-dialog-wide") == std::string::npos);
+
+	dialog.set_wide(true);
+	CHECK(render(dialog).find("modal-dialog-wide") != std::string::npos);
+
+	dialog.open();
+	dialog.set_wide(false);
+	CHECK(render(dialog).find("modal-dialog-wide") == std::string::npos);
+
+	dialog.set_wide(true);
+	CHECK(render(dialog).find("modal-dialog-wide") != std::string::npos);
+	CHECK(render(dialog).find("class=\"modal-dialog ") != std::string::npos);
+}

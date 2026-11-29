@@ -279,3 +279,40 @@ TEST_CASE("an invalid contact rate limit falls back to 5 and warns, never unlimi
 		CHECK(resolved.message->find("using the default of 5 per hour") != std::string::npos);
 	}
 }
+
+// ── NORTHTOWN_SIGNIN_MAX_PER_HOUR ────────────────────────────────────────────
+//
+// The sign-in per-address cap's override, by the contact cap's rule: the e2e
+// suite signs in from 127.0.0.1 more than a hundred times within the hour.
+
+TEST_CASE("an unset sign-in rate limit is the default 100, with nothing logged", "[contact_limit]")
+{
+	const auto resolved = contact::resolve_sign_in_max_per_hour(nullptr);
+	CHECK(resolved.max_per_hour == 100);
+	CHECK(resolved.max_per_hour == contact::sign_in_max_per_ip_per_hour);
+	CHECK_FALSE(resolved.message.has_value());
+	CHECK_FALSE(contact::resolve_sign_in_max_per_hour("100").message.has_value());
+}
+
+TEST_CASE("a positive sign-in rate limit overrides the default, and says so", "[contact_limit]")
+{
+	const auto resolved = contact::resolve_sign_in_max_per_hour("2000");
+	CHECK(resolved.max_per_hour == 2000);
+	REQUIRE(resolved.message.has_value());
+	CHECK(*resolved.message
+	      == "sign-in per-address rate limit overridden to 2000 per hour (test-only; must not be set in production)");
+}
+
+TEST_CASE("an invalid sign-in rate limit falls back to 100 and warns, never unlimited", "[contact_limit]")
+{
+	for(const char* bad: {"", "abc", "0", "-3", " 7", "10001", "2147483647"})
+	{
+		INFO("value: '" << bad << "'");
+		const auto resolved = contact::resolve_sign_in_max_per_hour(bad);
+		CHECK(resolved.max_per_hour == 100);
+		REQUIRE(resolved.message.has_value());
+		CHECK(resolved.message->starts_with("warning:"));
+		CHECK(resolved.message->find("NORTHTOWN_SIGNIN_MAX_PER_HOUR") != std::string::npos);
+		CHECK(resolved.message->find("using the default of 100 per hour") != std::string::npos);
+	}
+}

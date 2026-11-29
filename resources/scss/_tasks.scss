@@ -663,20 +663,32 @@ a.task-more-choice {
   align-items: start;
 }
 
-@media (min-width: 64rem) {
-  .task-page-columns {
+// The two-column layout, once there is room for it: keyed on the viewport on
+// the page, and on the dialog's own width inside a wide dialog (_dialog.scss
+// makes .modal-dialog-body a size container), so a task opened in the board's
+// popup stacks by the popup's width, not the window's.
+@mixin task-page-two-columns($prefix, $suffix) {
+  #{$prefix}.task-page-columns#{$suffix} {
     grid-template-columns: minmax(0, 1fr) 20rem;
   }
 
-  .task-main {
+  #{$prefix}.task-main#{$suffix} {
     grid-column: 1;
     grid-row: 1;
   }
 
-  .task-side {
+  #{$prefix}.task-side#{$suffix} {
     grid-column: 2;
     grid-row: 1;
   }
+}
+
+@media (min-width: 64rem) {
+  @include task-page-two-columns("", ":not(.modal-dialog-wide *)");
+}
+
+@container (min-width: 64rem) {
+  @include task-page-two-columns(".modal-dialog-wide ", "");
 }
 
 .task-main {

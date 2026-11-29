@@ -1273,11 +1273,19 @@ catch_discover_tests(test_task_people)
 # The layout overhaul's board: the New task popup (new_task_form.cpp, with
 # modal_dialog.cpp), the cards' names (a real auth::user_db, so
 # ${NTR_AUTH_SRC} and OpenSSL::Crypto; it carries date_format.cpp too).
+# The quick look mounts the whole task editor in that popup, so the board
+# links test_task_editor's sources (${NTR_TASK_PAGE_SRC} carries
+# assignee_picker.cpp and modal_dialog.cpp) and its libraries.
 add_executable(test_board_view test_board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/new_task_form.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
+  ${NTR_TASK_PAGE_SRC}
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
+  ${NTR_IMAGE_GUARD_SRC}
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
@@ -1285,7 +1293,7 @@ add_executable(test_board_view test_board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_board_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_board_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
-  OpenSSL::Crypto)
+  PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
 catch_discover_tests(test_board_view)
 
 # test_assignee_picker — the task page's and the New task form's one

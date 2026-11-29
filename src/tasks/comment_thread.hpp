@@ -17,6 +17,7 @@
 #include "tasks/attachment_guard.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/external_links.hpp"
 #include "widgets/form_field.hpp"
 
 namespace tasks
@@ -60,13 +61,31 @@ namespace tasks
 		comment_thread(task_db& db, long long task_id,
 		              auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
 		              auth::user_db& users, std::filesystem::path media_dir, std::string site_url = {},
-		              display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr);
+		              display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr,
+		              ui::own_links own = ui::own_links::same_tab);
 
 		// Redraws the list from the database, leaving the comment box and an
 		// open comment edit as they are typed: task_editor calls this after a
 		// write of its own (a status move, a save, a blocker), so the item it
 		// recorded appears without a reload.
 		void refresh();
+
+		// Typed work that a save elsewhere would not cover: the new-comment box
+		// is not blank, an open edit differs from the stored body, or a file
+		// has been chosen and not yet attached. The popup that hosts the task
+		// page asks after each write so it can mark itself clean.
+		bool has_draft() const;
+
+		// Emitted at the end of every write this thread attempts (post, edit,
+		// cancelled edit, delete, attachment), refused or not; never after a
+		// sign-out.
+		Wt::Signal<>& settled() { return m_settled; }
+
+		void set_body_for_test(const std::string& body);
+		void post_for_test() { post(); }
+		void open_edit_for_test(long long comment_id);
+		void cancel_edit_for_test(long long comment_id);
+		void set_edit_body_for_test(const std::string& body);
 
 		// ── Test seams ────────────────────────────────────────────────────
 		// perform_edit/perform_delete are only ever reachable through a
@@ -116,6 +135,9 @@ namespace tasks
 		// A plain value, copied at construction — see the class comment.
 		std::filesystem::path m_media_dir;
 		std::string           m_site_url; // for ui::render_markdown: which host is "ours"
+		// new_tab inside the board's quick look: a comment's link to one of
+		// this site's own pages must not navigate away from the popup.
+		ui::own_links         m_own_links{ui::own_links::same_tab};
 		// The reader's date order and clock, and the team's zone (UTC when
 		// null), for every time the list shows.
 		display::date_format  m_formats;
@@ -128,6 +150,10 @@ namespace tasks
 		// (task_error::archived), which is what makes this a convenience
 		// rather than the guard.
 		bool m_archived{false};
+
+		Wt::Signal<> m_settled;
+		bool         m_file_chosen{false};
+		std::string  m_edit_stored_body; // the open edit's comment as stored when its form was built
 
 		// Set while a comment's inline edit form is open; cleared by a
 		// successful Save, by Cancel, or by a rebuild that no longer finds
@@ -217,6 +243,11 @@ namespace tasks
 		// then defers to store_attachment() below — the one path this and
 		// upload_attachment_for_test both call.
 		void handle_attachment_uploaded();
+		// Everything after the file's bytes are in hand: store, report, rebuild, settle.
+		// Returns the refusal, empty on success.
+		std::string finish_attachment(const std::string& client_filename, const std::string& bytes,
+		                              const std::string& alt_text);
+		void cancel_edit(long long comment_id);
 		// Runs attachment_guard::accept_attachment, and on success writes
 		// the stripped/validated bytes to <m_media_dir>/tasks/<id>.<kind>
 		// and records the row via m_db.add_attachment. Returns "" on

@@ -116,4 +116,24 @@ namespace links
 		const auto own = detail::host_of(text::trim(site_url));
 		return !own || !text::iequals(*host, *own);
 	}
+	// True when `url` is a page of this site a person may follow: not
+	// external, not empty, not a bare #fragment, and either schemeless (a
+	// path) or http/https (any case). mailto:, tel:, javascript: and any
+	// other scheme are not pages. Used to open a link in a new tab from
+	// inside a popup, where leaving in the same tab would lose the popup.
+	inline constexpr bool is_own_page(std::string_view url, std::string_view site_url)
+	{
+		url = text::trim(url);
+		if(url.empty() || url.front() == '#' || is_external(url, site_url))
+		{
+			return false;
+		}
+		if(text::istarts_with(url, "https:") || text::istarts_with(url, "http:"))
+		{
+			return true;
+		}
+		// A scheme is a colon before any '/', '?' or '#'.
+		const auto colon = url.find(':');
+		return colon == std::string_view::npos || colon > url.find_first_of("/?#");
+	}
 } // namespace links

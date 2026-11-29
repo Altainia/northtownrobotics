@@ -128,6 +128,9 @@ namespace tasks
 			options.formats        = ctx.formats;
 			options.zone           = attendance::team_zone().value_or(nullptr);
 			options.header_actions = shell->heading_actions();
+			// For the quick look's editor, as the task page passes them.
+			options.media_dir      = ctx.media_dir;
+			options.site_url       = ctx.site_url;
 			// ctx.users itself: the board keeps the reference to name the
 			// people on its cards, and ctx is the stack local that dies when
 			// this render returns.

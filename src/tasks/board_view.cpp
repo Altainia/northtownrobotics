@@ -17,10 +17,12 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "auth/display_name.hpp"
 #include "auth/user_db.hpp"
 #include "tasks/new_task_form.hpp"
+#include "tasks/task_editor.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/icons.hpp"
@@ -170,13 +172,12 @@ namespace tasks
 		m_columns = addNew<Wt::WContainerWidget>();
 		m_columns->setStyleClass("board-columns");
 
-		// One popup for every create, built once with the screen: a <dialog>
-		// is not a tag Wt can create in an Ajax update (DomElement.C), so it
-		// must not be rebuilt with the columns. See widgets/disclosure.hpp.
-		if(m_permissions.create_tasks)
-		{
-			m_dialog = addNew<ui::modal_dialog>("new-task-dialog", "New task");
-		}
+		// One popup for every create and every quick look, built once with
+		// the screen and for every viewer (anyone on the board may look at a
+		// task): a <dialog> is not a tag Wt can create in an Ajax update
+		// (DomElement.C), so it must not be rebuilt with the columns. See
+		// widgets/disclosure.hpp.
+		m_dialog = addNew<ui::modal_dialog>("board-dialog", "New task");
 
 		// A press outside the open "⋯" menu closes it, leaving focus where
 		// the press put it.
@@ -198,6 +199,10 @@ namespace tasks
 	void board_view::move_for_test(long long task_id, status destination) { perform_move(task_id, destination); }
 
 	bool board_view::dialog_open_for_test() const { return m_dialog != nullptr && m_dialog->is_open(); }
+
+	std::string board_view::dialog_title_for_test() const { return m_dialog->title(); }
+
+	void board_view::close_dialog_for_test() { m_dialog->browser_closed().emit(m_dialog->open_serial()); }
 
 	std::chrono::year_month_day board_view::today() const
 	{
@@ -382,6 +387,7 @@ namespace tasks
 		m_move_button_ids.clear();
 		m_move_buttons.clear();
 		m_add_buttons.clear();
+		m_card_titles.clear();
 		m_rendered.clear();
 		m_names.clear();
 
@@ -488,6 +494,21 @@ namespace tasks
 		// default TextFormat is XHTML.
 		ui::set_plain_text(title, task.title);
 		title->setStyleClass("card-title");
+		m_card_titles[task.id] = title;
+		// With JavaScript, a plain click opens the quick look in place (no
+		// page load, no history entry); a modified click still follows the
+		// href, which in_session.js leaves alone, and the handler ignores
+		// it too, because Wt reports every click. Without JavaScript neither
+		// the script nor the handler runs, and the link is the task page.
+		// Not gated on environment().ajax(): progressive bootstrap renders
+		// plain HTML first, and the gate would leave every card without it.
+		ui::in_place(title);
+		title->clicked().connect([this, task_id = task.id](const Wt::WMouseEvent& event) {
+			if(event.modifiers().empty())
+			{
+				open_quick_look(task_id);
+			}
+		});
 
 		if(m_permissions.move_cards)
 		{
@@ -707,7 +728,7 @@ namespace tasks
 
 	void board_view::open_new_task(std::optional<status> column)
 	{
-		if(m_dialog == nullptr)
+		if(!m_permissions.create_tasks)
 		{
 			return;
 		}
@@ -720,15 +741,25 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		// A use still showing ends first (its close handler retires a quick
+		// look's editor), so the content cleared below holds nothing a
+		// handler still names. Then the editor a quick look left is released:
+		// nothing of it is on the stack here, a board press.
+		if(m_dialog->is_open())
+		{
+			m_dialog->close();
+		}
+		m_retired_editor.reset();
 		m_opened_from = column;
 		m_dialog->set_title("New task");
+		m_dialog->set_wide(false);
 		auto* const content = m_dialog->content();
 		content->clear();
 		m_form = nullptr;
 		// One new div, so everything below it is written as HTML (the
 		// disclosure in the form cannot be created element by element).
 		auto* const holder = content->addNew<Wt::WContainerWidget>();
-		m_dialog_status.attach(holder, "new-task-dialog-summary", false);
+		m_dialog_status.attach(holder, "board-dialog-summary", false);
 		m_form = holder->addNew<new_task_form>(
 		  new_task_context{.db           = m_db,
 		                   .users        = m_users,
@@ -741,6 +772,145 @@ namespace tasks
 		{
 			first->setFocus();
 		}
+	}
+
+	void board_view::open_quick_look(long long task_id)
+	{
+		// The editor is drawn from the server for the account as it now
+		// stands: the sign-in first (ui::actor_check's call-site rule), and
+		// the permissions derived fresh from what it holds and the settings.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
+		const auto fresh      = permissions_for(*held, m_db.settings());
+
+		const auto task = m_db.find_task(task_id);
+		if(!task.has_value() || task->is_archived)
+		{
+			// Archived (or gone) since this board was drawn: nothing to open,
+			// and the board catches up.
+			const auto known = m_rendered.find(task_id);
+			const auto title = task.has_value()          ? task->title
+			                   : known != m_rendered.end() ? known->second.title
+			                                               : std::string{"That task"};
+			rebuild();
+			m_status.announce(title + " is no longer on the board.");
+			// The title pressed went with the rebuild: focus goes where an
+			// archive's close sends it, in this update (no dialog closes to
+			// carry it).
+			const auto& target = focus_elsewhere();
+			m_focus_target_id  = target.id();
+			ui::focus_in_place({m_focus_target_id});
+			return;
+		}
+
+		// As in open_new_task: end a use still showing, then release the
+		// editor a previous quick look left (not on the stack: this is a
+		// board press).
+		if(m_dialog->is_open())
+		{
+			m_dialog->close();
+		}
+		m_retired_editor.reset();
+		m_form = nullptr;
+		m_archived_title.reset();
+		m_quick_look_title = task->title;
+
+		m_dialog->set_title(task->title);
+		m_dialog->set_wide(true);
+		auto* const content = m_dialog->content();
+		content->clear();
+		// One new div, so everything below it is written as HTML (the editor
+		// holds disclosures and its own archive <dialog>).
+		auto* const holder = content->addNew<Wt::WContainerWidget>();
+		popup_host hooks{
+		  .title_changed =
+		    [this](const std::string& title) {
+			    m_quick_look_title = title;
+			    m_dialog->set_title(title);
+		    },
+		  // Called from inside the editor's own archive handler: closing runs
+		  // quick_look_closed, which retires the editor rather than
+		  // destroying it.
+		  .archived =
+		    [this] {
+			    m_archived_title = m_quick_look_title;
+			    m_dialog->close();
+		    },
+		};
+		auto* const editor = holder->addNew<task_editor>(
+		  m_db, task_id, fresh, *held, m_check, m_viewer_id, m_users, m_options.media_dir, m_options.site_url,
+		  m_options.formats, m_options.zone, editor_host::popup, std::move(hooks));
+		m_quick_look = editor;
+		// After each write: when nothing typed is left unused, a close
+		// request closes without asking.
+		editor->settled().connect([this, editor] {
+			if(!editor->has_unsaved_work())
+			{
+				m_dialog->mark_clean();
+			}
+		});
+		m_dialog->on_next_close([this, task_id, holder] { quick_look_closed(task_id, holder); });
+		m_dialog->open();
+		if(auto* const first = editor->first_control())
+		{
+			first->setFocus();
+		}
+	}
+
+	void board_view::quick_look_closed(long long task_id, Wt::WWidget* holder)
+	{
+		// Retire, never destroy: this may be running inside the editor's own
+		// archive handler (popup_host::archived). Moved out of the dialog, it
+		// is gone from the page; it is released at the next open, or with
+		// the board.
+		m_quick_look        = nullptr;
+		m_retired_editor    = m_dialog->content()->removeWidget(holder);
+		const auto archived = std::exchange(m_archived_title, std::nullopt);
+
+		// The board is redrawn from the database: the sign-in first
+		// (ui::actor_check's call-site rule), nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
+
+		// What the quick look changed (a status, a title, an archive) shows
+		// on the board, and m_rendered is what a later Move is checked
+		// against, so it must be the row as it now stands.
+		rebuild();
+
+		if(archived.has_value())
+		{
+			m_status.announce(*archived + " was archived.");
+			m_dialog->return_focus_to(focus_elsewhere());
+			return;
+		}
+		// The card in its new place; a card the filters now hide has none.
+		if(const auto found = m_card_titles.find(task_id); found != m_card_titles.end())
+		{
+			m_dialog->return_focus_to(*found->second);
+		}
+		else
+		{
+			m_dialog->return_focus_to(focus_elsewhere());
+		}
+	}
+
+	const Wt::WWidget& board_view::focus_elsewhere() const
+	{
+		if(m_new_task_button != nullptr)
+		{
+			return *m_new_task_button;
+		}
+		// The live region holds the words just announced; dialog.js and
+		// ui::focus_in_place make it focusable (tabindex -1) at that moment.
+		return *m_status.live();
 	}
 
 	void board_view::created(long long id, bool open)

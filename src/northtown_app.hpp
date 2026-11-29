@@ -138,6 +138,9 @@ public:
 	// before the server starts. The shared limiter is built on first use, so
 	// a call after any session has opened changes nothing.
 	static void                         set_contact_max_per_hour(int max_per_hour);
+	// The sign-in per-address hourly cap, the same way, from
+	// NORTHTOWN_SIGNIN_MAX_PER_HOUR (contact::resolve_sign_in_max_per_hour).
+	static void                         set_sign_in_max_per_hour(int max_per_hour);
 
 private:
 	static contact::rate_limiter&       shared_login_username_limiter();

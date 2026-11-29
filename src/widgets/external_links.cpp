@@ -23,9 +23,28 @@ namespace ui
 		{
 			return detail::icon_control_markup(icon::external_link, " (opens in a new tab)", "Opens in a new tab", {});
 		}
+
+		// Through the link rather than setAttributeValue("target"): WAnchor
+		// renders the target from its WLink, and would overwrite a hand-set
+		// attribute with "_self" on its next update.
+		//
+		// Cleared first because WLink::operator== compares type and URL but
+		// not the target, so setLink() with the same URL and a new target is
+		// an early-return no-op and the anchor renders with no target at all.
+		void mark_anchor_new_tab(Wt::WAnchor* anchor, const std::string& text)
+		{
+			Wt::WLink link = anchor->link();
+			link.setTarget(Wt::LinkTarget::NewWindow);
+			anchor->setLink(Wt::WLink{});
+			anchor->setLink(link);
+			anchor->setAttributeValue("rel", std::string{new_tab_rel});
+			anchor->addStyleClass(std::string{external_link_class});
+			detail::set_icon_markup(anchor, Wt::Utils::htmlEncode(text) + new_tab_markup());
+			detail::require_tooltip_script();
+		}
 	} // namespace
 
-	std::string render_markdown(std::string_view markdown, std::string_view site_url)
+	std::string render_markdown(std::string_view markdown, std::string_view site_url, own_links own)
 	{
 		const std::string html = content::markdown_to_html(markdown);
 
@@ -61,7 +80,7 @@ namespace ui
 			}
 
 			const std::string_view href{html.data() + href_begin, href_end - href_begin};
-			if(!links::is_external(href, site_url))
+			if(!(links::is_external(href, site_url) || (own == own_links::new_tab && links::is_own_page(href, site_url))))
 			{
 				out.append(html, at, end + close.size() - at);
 				at = end + close.size();
@@ -97,19 +116,11 @@ namespace ui
 			return;
 		}
 
-		// Through the link rather than setAttributeValue("target"): WAnchor
-		// renders the target from its WLink, and would overwrite a hand-set
-		// attribute with "_self" on its next update.
-		//
-		// Cleared first because WLink::operator== compares type and URL but
-		// not the target, so setLink() with the same URL and a new target is
-		// an early-return no-op and the anchor renders with no target at all.
-		link.setTarget(Wt::LinkTarget::NewWindow);
-		anchor->setLink(Wt::WLink{});
-		anchor->setLink(link);
-		anchor->setAttributeValue("rel", std::string{new_tab_rel});
-		anchor->addStyleClass(std::string{external_link_class});
-		detail::set_icon_markup(anchor, Wt::Utils::htmlEncode(text) + new_tab_markup());
-		detail::require_tooltip_script();
+		mark_anchor_new_tab(anchor, text);
+	}
+
+	void mark_new_tab(Wt::WAnchor* anchor, const std::string& text)
+	{
+		mark_anchor_new_tab(anchor, text);
 	}
 } // namespace ui

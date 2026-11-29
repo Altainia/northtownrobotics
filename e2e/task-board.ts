@@ -7,7 +7,7 @@ import { clickSettled } from './wt-helpers';
 // no form at its top; this popup is its only create control with JavaScript.
 export async function openNewTaskPopup(page: Page, opener = '#board-new-task') {
   await clickSettled(page, opener);
-  await expect(page.locator('#new-task-dialog')).toBeVisible();
+  await expect(page.locator('#board-dialog')).toBeVisible();
   await expect(page.locator('#task-title')).toBeVisible();
 }
 

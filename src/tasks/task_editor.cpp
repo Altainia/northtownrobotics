@@ -83,7 +83,8 @@ namespace tasks
 	task_editor::task_editor(task_db& db, long long task_id, permissions viewer_permissions,
 	                         auth::capability_set viewer_capabilities, ui::actor_check check,
 	                         long long viewer_id, auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
-	                         display::date_format formats, const std::chrono::time_zone* zone):
+	                         display::date_format formats, const std::chrono::time_zone* zone, editor_host host,
+	                         popup_host hooks):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_permissions{std::move(viewer_permissions)},
@@ -94,7 +95,9 @@ namespace tasks
 	  m_media_dir{std::move(media_dir)},
 	  m_site_url{std::move(site_url)},
 	  m_formats{formats},
-	  m_zone{zone}
+	  m_zone{zone},
+	  m_host{host},
+	  m_hooks{std::move(hooks)}
 	{
 		setStyleClass("task-editor");
 		rebuild();
@@ -243,14 +246,18 @@ namespace tasks
 		activity->setHtmlTagName("section");
 		activity->setStyleClass("task-activity");
 		activity->setAttributeValue("aria-labelledby", "task-activity-heading");
-		ui::add_heading(activity, "h2", "Activity")->setId("task-activity-heading");
+		// Under the popup's own <h2>, one level down.
+		ui::add_heading(activity, section_heading_tag(), "Activity")->setId("task-activity-heading");
 		m_activity_host = activity->addNew<Wt::WContainerWidget>();
 		m_activity_host->setStyleClass("task-activity-feed");
 
 		// Every argument passed straight through from this widget's own
 		// members, never re-derived.
 		m_feed = m_activity_host->addNew<comment_thread>(m_db, m_task_id, m_viewer_capabilities, m_check, m_viewer_id,
-		                                                 m_users, m_media_dir, m_site_url, m_formats, m_zone);
+		                                                 m_users, m_media_dir, m_site_url, m_formats, m_zone,
+		                                                 own_link_mode());
+		// Owned by the feed's signal, so it goes when a rebuild replaces the feed.
+		m_feed->settled().connect(this, [this] { m_settled.emit(); });
 	}
 
 	void task_editor::refresh_activity()
@@ -416,6 +423,11 @@ namespace tasks
 		m_save->clicked().connect(this, &task_editor::save);
 	}
 
+	bool task_editor::has_unsaved_work() const
+	{
+		return !unsaved_fields().empty() || (m_feed != nullptr && m_feed->has_draft());
+	}
+
 	std::vector<std::string> task_editor::unsaved_fields() const
 	{
 		std::vector<std::string> out;
@@ -518,11 +530,75 @@ namespace tasks
 		refresh_unsaved();
 		m_status.announce("Your changes were discarded.");
 		m_title.control->setFocus(true);
+		m_settled.emit();
+	}
+
+	Wt::WFormWidget* task_editor::first_control() const
+	{
+		if(m_title.control != nullptr && m_title.control->isEnabled())
+		{
+			return m_title.control;
+		}
+		// Otherwise the first control a person could press or type in, in
+		// the order the page draws them (the Watch toggle, for a viewer
+		// who may not edit).
+		// Hidden is asked of each widget on the way down rather than with
+		// isVisible(), which also asks whether the editor is on a page yet:
+		// a host asks before it opens the popup.
+		const auto first = [](Wt::WWidget* widget, const auto& self) -> Wt::WFormWidget* {
+			if(widget->isHidden())
+			{
+				return nullptr;
+			}
+			if(auto* const control = dynamic_cast<Wt::WFormWidget*>(widget))
+			{
+				return control->isEnabled() ? control : nullptr;
+			}
+			if(auto* const box = dynamic_cast<Wt::WContainerWidget*>(widget))
+			{
+				for(int i = 0; i < box->count(); ++i)
+				{
+					if(auto* const found = self(box->widget(i), self))
+					{
+						return found;
+					}
+				}
+			}
+			return nullptr;
+		};
+		return m_body == nullptr ? nullptr : first(m_body, first);
 	}
 
 	std::string task_editor::title_value() const { return m_title.control->valueText().toUTF8(); }
 
 	std::string task_editor::description_value() const { return m_description->text().toUTF8(); }
+
+	void task_editor::add_blocker_for_test(std::size_t candidate_index)
+	{
+		if(m_blocker_picker != nullptr)
+		{
+			m_blocker_picker->setCurrentIndex(static_cast<int>(candidate_index));
+			perform_add_blocker();
+		}
+	}
+
+	void task_editor::remove_blocker_for_test(long long blocker_id) { perform_remove_blocker(blocker_id); }
+
+	void task_editor::post_comment_for_test()
+	{
+		if(m_feed != nullptr)
+		{
+			m_feed->post_for_test();
+		}
+	}
+
+	void task_editor::set_comment_body_for_test(const std::string& body)
+	{
+		if(m_feed != nullptr)
+		{
+			m_feed->set_body_for_test(body);
+		}
+	}
 
 	void task_editor::set_title_for_test(const std::string& title)
 	{
@@ -599,7 +675,7 @@ namespace tasks
 		// WITHOUT CMARK_OPT_UNSAFE (test_markdown.cpp pins it), so raw HTML
 		// and dangerous link schemes are stripped before this line runs.
 		m_preview->setTextFormat(Wt::TextFormat::XHTML);
-		m_preview->setText(ui::render_markdown(m_description->text().toUTF8(), m_site_url));
+		m_preview->setText(ui::render_markdown(m_description->text().toUTF8(), m_site_url, own_link_mode()));
 	}
 
 	void task_editor::rebuild_conflict_detail(const std::optional<task_entry>& now)
@@ -614,7 +690,7 @@ namespace tasks
 
 		const auto names = current_type_names(m_db);
 
-		ui::add_heading(m_conflict_detail, "h2", "What changed");
+		ui::add_heading(m_conflict_detail, section_heading_tag(), "What changed");
 
 		auto* const list = m_conflict_detail->addNew<Wt::WContainerWidget>();
 		list->setHtmlTagName("dl");
@@ -748,7 +824,12 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		save_checked(*held);
+		m_settled.emit();
+	}
 
+	void task_editor::save_checked(auth::capability_set held_caps)
+	{
 		clear_field_error(m_title);
 		clear_field_error(m_start_date);
 		clear_field_error(m_end_date);
@@ -802,7 +883,7 @@ namespace tasks
 		// m_permissions: a form rendered before a coach tightened the
 		// toggles, or before the coach was made a student, must not save
 		// under the old rules.
-		const auto fresh = permissions_for(*held, m_db.settings());
+		const auto fresh = permissions_for(held_caps, m_db.settings());
 
 		// Adopted, so any section rebuilt after this point renders against
 		// what is true now. This is the whole of what this path does about
@@ -895,9 +976,29 @@ namespace tasks
 		{
 			adopt_current_state(*result);
 			// The heading and the breadcrumb show the SAVED title; the line
-			// under the heading the saved type and dates.
-			ui::set_plain_text(m_heading, m_loaded_title);
-			ui::set_plain_text(m_crumb_title, m_loaded_title);
+			// under the heading the saved type and dates. In the popup the
+			// heading is the host's, told on every save rather than only on a
+			// rename: a stale refusal adopts someone else's title without
+			// telling it, so a save that keeps that title still changes what
+			// the host shows.
+			if(m_host == editor_host::popup)
+			{
+				if(m_hooks.title_changed)
+				{
+					m_hooks.title_changed(m_loaded_title);
+				}
+			}
+			else
+			{
+				if(m_heading != nullptr)
+				{
+					ui::set_plain_text(m_heading, m_loaded_title);
+				}
+				if(m_crumb_title != nullptr)
+				{
+					ui::set_plain_text(m_crumb_title, m_loaded_title);
+				}
+			}
 			refresh_meta();
 			refresh_unsaved();
 			m_status.announce(

@@ -107,6 +107,13 @@ only. A value that is not a whole number from 1 to 10000 warns and falls back to
 unlimited (or anything large enough to be unlimited in effect), and any override is logged at
 startup as test-only.
 
+`NORTHTOWN_SIGNIN_MAX_PER_HOUR` is the same kind of setting, by the same rule, and likewise **e2e
+only, never production**: it overrides the sign-in per-address hourly cap (default 100), which the
+sign-in form, the forgot-password form and Change password share. The suite signs in from
+127.0.0.1 more than a hundred times within the hour. A value that is not a whole number from 1 to
+10000 warns and falls back to 100, and any override is logged at startup as test-only. The
+per-username cap (10 an hour), the one that stops password guessing, has no override.
+
 Those may equally be set in `wt_config.xml`, as `<property name="NORTHTOWN_SMTP_HOST">`
 and so on — the template ships them commented out. The container seeds that file into the data
 volume rather than baking it into the image, so an edit survives a restart and needs no rebuild.
@@ -550,7 +557,7 @@ the sub-nav both read):
 
 | Screen | Path | What it does | Who reaches it |
 |---|---|---|---|
-| Board | `/tasks` | Four columns (To do, In progress, Review, Done); **+ New task** and each column's **+ Add**, in a popup (or `/tasks/new[/<status>]` without JavaScript); filters All / Mine / Unassigned and Type (`/tasks/mine`, `/tasks/unassigned`, `/tasks/type/<id>`, combined as `/tasks/mine/type/<id>`); move a card with its **⋯** | Everyone with `use_task_board`; creating needs `manage_tasks` |
+| Board | `/tasks` | Four columns (To do, In progress, Review, Done); **+ New task** and each column's **+ Add**, in a popup (or `/tasks/new[/<status>]` without JavaScript); filters All / Mine / Unassigned and Type (`/tasks/mine`, `/tasks/unassigned`, `/tasks/type/<id>`, combined as `/tasks/mine/type/<id>`); click a card's title to open the task in a quick look over the board, or move a card with its **⋯** | Everyone with `use_task_board`; creating needs `manage_tasks` |
 | Timeline | `/tasks/timeline` | Dated tasks as a Gantt-style table, one row per task | Everyone with `use_task_board` |
 | Notifications | `/tasks/notifications` | Everything unread on a task you watch, with per-task and mark-all-read | Everyone with `use_task_board` |
 | Archive | `/tasks/archive` | The archived tasks, each linking to its own editor | Everyone with `use_task_board` |
@@ -601,6 +608,13 @@ warning-coloured border, and a card holding others up shows "Holding up N tasks"
 is archived, with no action needed on the blocked task itself, and it reappears if a blocker is
 reopened. Whoever is watching a task is told, through the ordinary notification path, both when
 it becomes blocked and when it becomes unblocked.
+
+**A card's title opens a quick look.** A plain click on it shows the task in a popup over the
+board, the task page's own editor (the same fields, Activity and permissions) with an **Open full
+page** link, so a move or a comment needs no trip away and back. Closing it asks before discarding
+anything typed and not saved; saving, a status change or posting a comment settles it. Links inside
+it open in a new tab, and it leaves no entry in the browser's history, so Back leaves the board. A
+modified click, a new tab, a bookmark or a browser without scripts still goes to `/tasks/<id>`.
 
 ## Comments, watching, notifications and attachments
 

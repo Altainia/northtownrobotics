@@ -192,6 +192,19 @@ export const signOutAdminCredentials = {
 };
 export const signOutAdminClaimLinkFile = path.join(TEST_DIR, 'sign-out-admin-claim.txt');
 export const signOutAdminStateFile = path.join(TEST_DIR, 'sign-out-admin-storage-state.json');
+// task-quick-look.spec.ts's own: it creates the coach it drives the board as,
+// and every other bootstrap admin's single-use link is claimed by another
+// file, in another worker.
+const QUICK_LOOK_ADMIN_USERNAME = 'e2e-quick-look-admin';
+export const quickLookAdminCredentials = {
+  username: QUICK_LOOK_ADMIN_USERNAME,
+  password: 'e2e-quick-look-passphrase',
+};
+export const quickLookAdminClaimLinkFile = path.join(TEST_DIR, 'quick-look-admin-claim.txt');
+// The coach it creates, and that coach's saved session, so the tests after
+// the fixture spend no more sign-ins.
+export const quickLookCoachCredentials = { username: 'e2e-quick-look-coach', password: 'northtown-fixture-seven' };
+export const quickLookCoachStateFile = path.join(TEST_DIR, 'quick-look-coach-storage-state.json');
 // The server's database, which that spec reads the mail outbox from: the
 // links a confirmation and a reset send exist nowhere else.
 export const serverDatabaseFile = path.join(TEST_DIR, 'northtown.db');
@@ -261,6 +274,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ACCOUNTS_ADMIN_USERNAME} > ${TEST_DIR}/accounts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${OVERFLOW_ADMIN_USERNAME} > ${TEST_DIR}/overflow-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${SIGN_OUT_ADMIN_USERNAME} > ${TEST_DIR}/sign-out-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${QUICK_LOOK_ADMIN_USERNAME} > ${TEST_DIR}/quick-look-admin-claim.txt &&`,
       BINARY,
       `--approot ${TEST_DIR}`,
       // "/wt-resources" has to be in this allow-list: it's where CMake now
@@ -308,6 +322,15 @@ export default defineConfig({
     // file a message delete it in a finally; the cap is lifted so they can
     // each file their own. Test-only: see README.
     //
+    // NORTHTOWN_SIGNIN_MAX_PER_HOUR lifts the sign-in per-address cap (100
+    // in production), which the sign-in form, the forgot-password form and
+    // Change password all spend. The suite signs in from 127.0.0.1 well over
+    // a hundred times within the hour (one full run counted 94 sign-ins and
+    // 2 reset requests before the cap refused a fresh account's first
+    // sign-in), and whichever spec came last got "We could not sign you in".
+    // The per-username cap (10) is the defense against guessing and is left
+    // as it is. Test-only: see README.
+    //
     // NORTHTOWN_TIMEZONE is attendance's zone (no UTC fallback): without it
     // the door terminal's endpoint answers 503 to everything, and the
     // terminal specs would test nothing but that refusal, which the unit
@@ -316,6 +339,7 @@ export default defineConfig({
     env: {
       NORTHTOWN_SMTP_HOST: 'smtp.example.invalid',
       NORTHTOWN_CONTACT_MAX_PER_HOUR: '1000',
+      NORTHTOWN_SIGNIN_MAX_PER_HOUR: '2000',
       NORTHTOWN_TIMEZONE: 'America/Chicago',
     },
     url: `http://localhost:${PORT}`,

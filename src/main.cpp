@@ -541,6 +541,16 @@ int main(int argc, char** argv)
 		}
 		northtown_app::set_contact_max_per_hour(contact_limit.max_per_hour);
 
+		// The sign-in per-address cap (shared with the forgot-password form),
+		// overridable for the same reason and with the same rule: the e2e
+		// suite signs in from one address well over a hundred times an hour.
+		const auto sign_in_limit = contact::resolve_sign_in_max_per_hour(std::getenv("NORTHTOWN_SIGNIN_MAX_PER_HOUR"));
+		if(sign_in_limit.message.has_value())
+		{
+			std::cerr << *sign_in_limit.message << "\n";
+		}
+		northtown_app::set_sign_in_max_per_hour(sign_in_limit.max_per_hour);
+
 		// Constructed here, before the entry point is registered, so the entry
 		// point lambda can capture it by reference the same way it already
 		// captures `manifest` — every session shares this one instance, the

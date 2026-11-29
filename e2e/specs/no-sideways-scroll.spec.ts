@@ -317,6 +317,14 @@ test.describe.serial('no page scrolls sideways', () => {
         await gotoSettled(page, route);
         await expect(page.locator('h1').first(), `${route} is not a page`).not.toHaveText('Page not found');
         await check(route);
+        if (route === '/tasks') {
+          // The quick look: a card's whole task page in the board's popup.
+          await clickSettled(page, page.locator('.board-card', { hasText: TASK }).locator('.card-title').first());
+          await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+          await check('/tasks, the quick look open');
+          await page.keyboard.press('Escape');
+          await expect(page.locator('#board-dialog')).toBeHidden();
+        }
         if (route === '/tasks/timeline') {
           // The widest window there is: thirty day columns.
           await setForm(page, [['#timeline-window-size', { option: '30 days' }]]);

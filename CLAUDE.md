@@ -56,6 +56,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-11-28-change-password-design.md` — changing your own password, ending
   every other sign-in, and why a signed-out tab is found out at its next press and the screen
   retired rather than destroyed
+- `docs/superpowers/specs/2026-11-28-task-quick-look-design.md` — a card's title opening the task in
+  a popup over the board, the editor's popup mode, what counts as unsaved work, and why nothing
+  enters the browser's history
 - `docs/superpowers/specs/2026-11-28-claim-link-confirm-design.md` — asking before a new claim link
   for an account already set up, and why nobody may mint one for their own account
 
@@ -159,6 +162,21 @@ transaction, and a verified address gets a notice mail with no link in it
 included. A tab whose sign-in ended finds out at its next press (`admin::refresh_actor`,
 `ui::actor_check`; presses that only reveal what the page holds are not re-checked), is sent to
 `/members` with the cause, and returns to its page after signing in as the same account.
+The task quick look (spec `2026-11-28-task-quick-look-design.md`) is complete: a card's title, on a
+plain click, opens the task in a popup over the board (`board-dialog`, shared with New task, built
+for every viewer and wide through `modal_dialog::set_wide`) holding `task_editor` in its popup mode
+(`editor_host::popup`: an "Open full page" link in a new tab in place of the breadcrumb and `h1`,
+`h3` section headings, the page's two columns keyed on a container query inside the dialog), while
+the href is still `ui::page_link(task_path(id))`, so a modified click, a new tab and no JavaScript
+reach the page. **It makes no history entry**, and every own-site link inside it opens in a new tab
+(`ui::mark_new_tab`; attachment downloads are not marked, they download and never navigate).
+Closing it asks "Discard what you've entered?" only for unsaved work: the browser marks the dialog
+dirty on typing, the server cleans it when the editor's `settled()` fires and
+`has_unsaved_work()` (an unsaved field, `comment_thread::has_draft()`, a chosen file) is false.
+**Archiving from it closes the popup from inside the editor's own handler, so the closed quick
+look's editor is moved into `m_retired_editor`, never destroyed in the close**, and released at the
+next open. `dialog.js` gives an event to the innermost dialog holding its target (`mine()`), so the
+archive confirmation inside it takes its own Escape and typing.
 
 ## Project-specific hazards
 
@@ -412,7 +430,10 @@ link gets `target="_blank"`, `rel="noopener noreferrer"`, the `.external-link` c
 built by the icon helpers. **Render a link a visitor might follow off the site through one of
 these**, never a bare `markdown_to_html` or a hand-set `target`. Note that `WLink::operator==`
 ignores the target, so `setLink()` with the same URL and a new target does nothing; `mark_external`
-clears the link first for that reason.
+clears the link first for that reason. **A link inside a popup that must not lose the popup is
+marked with `ui::mark_new_tab(anchor, text)` (any link) or `ui::render_markdown(..., ui::own_links::new_tab)`
+(`links::is_own_page` then counts the site's own pages as well as other sites')**; never a
+hand-set `target`.
 
 **`src/text.hpp` — strings, no Wt, no project headers.** `trim` (view in, view out; a
 temporary gets an owning copy, a literal gets a view), `trim_copy`, `is_blank`, `to_lower`,
@@ -458,7 +479,11 @@ carrying the open's sequence number, so a stale report for an earlier open is ig
 `closed()` / `on_next_close()` fire exactly once per open however it closed. Focus returns to the
 opener unless `return_focus_to()` names another target — which a handler must, when the row the
 opener sat in is being removed. A hand-rolled overlay gets none of that, and the focus rule is
-the part that drifts. One dialog per screen, cleared and refilled per use.
+the part that drifts. One dialog per screen, cleared and refilled per use. `set_wide(true)` gives it
+`.modal-dialog-wide` (the task quick look; `set_wide(false)` for the next use). **A popup may open
+inside a popup** (the quick look's archive confirmation): `dialog.js` hands every event to the
+innermost `<dialog>` holding its target, so an inner Escape, typing or focus is never the outer
+one's, and a focus target created in the same Ajax update is looked for once more after it.
 
 **`src/widgets/outside_press.hpp` — a press outside an open panel or menu closes it.**
 `ui::outside_press` is one capture-phase `pointerdown` listener on the document, sent with
@@ -685,7 +710,9 @@ reached on the shared server at all, so
 `e2e/specs/glance-empty.spec.ts` starts a second server of its own, on port 9121.
 
 The suite runs **mail-configured** (`playwright.config.ts`'s `webServer.env` sets
-`NORTHTOWN_SMTP_HOST`), which is what makes the mail-gated controls exist for it at all.
+`NORTHTOWN_SMTP_HOST`), which is what makes the mail-gated controls exist for it at all. It also
+sets `NORTHTOWN_SIGNIN_MAX_PER_HOUR` (2000), because one run signs in from 127.0.0.1 more than the
+default per-address cap of 100 an hour; that is e2e-only and never set in production (README).
 
 Widgets *can* be unit-tested despite needing an application context — use
 `Wt::Test::WTestEnvironment`, as `tests/test_staff_section.cpp` does. Several rounds of this

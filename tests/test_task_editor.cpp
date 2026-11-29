@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <filesystem>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -1674,4 +1675,418 @@ TEST_CASE("a task save uses the capabilities the re-check returns, not those it 
 
 	CHECK(db.find_task(id)->title == "Original");
 	CHECK(editor.summary_text() == "You are no longer permitted to edit this task's details.");
+}
+
+// ── Unsaved work and settling ─────────────────────────────────────────────
+
+namespace
+{
+	struct settle_fixture
+	{
+		Wt::Test::WTestEnvironment env;
+		Wt::WApplication           app{env};
+		temp_db                    file{"editor-settle"};
+		tasks::task_db             db{file.path()};
+		auth::user_db              users{file.path()};
+		long long                  id{db.create_task(minimal_task("Wire the drivetrain"), 1)};
+		int                        settled{0};
+
+		std::unique_ptr<tasks::task_editor> make(ui::actor_check check)
+		{
+			const auto caps = auth::capabilities_for(auth::role::coach);
+			auto       e    = std::make_unique<tasks::task_editor>(
+              db, id, tasks::permissions_for(caps, db.settings()), caps, std::move(check), 1, users);
+			e->settled().connect([this] { ++settled; });
+			return e;
+		}
+	};
+} // namespace
+
+TEST_CASE("a fresh editor has no unsaved work")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	CHECK_FALSE(editor->has_unsaved_work());
+}
+
+TEST_CASE("a typed title is unsaved work until it is saved")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->set_title_for_test("New");
+	CHECK(editor->has_unsaved_work());
+	editor->save_for_test();
+	CHECK_FALSE(editor->has_unsaved_work());
+	CHECK(f.settled == 1);
+}
+
+TEST_CASE("a half-typed comment is unsaved work across a title save")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->set_comment_body_for_test("half a thought");
+	editor->set_title_for_test("New");
+	editor->save_for_test();
+	CHECK(editor->has_unsaved_work());
+	CHECK(f.settled == 1);
+}
+
+TEST_CASE("a status change alone settles clean")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->set_status_for_test(tasks::status::in_progress);
+	CHECK(f.settled == 1);
+	CHECK_FALSE(editor->has_unsaved_work());
+}
+
+TEST_CASE("settled does not fire when the sign-in has ended")
+{
+	settle_fixture f;
+	auto           editor = f.make(signed_out_actor());
+	editor->set_title_for_test("New");
+	editor->save_for_test();
+	CHECK(f.settled == 0);
+}
+
+TEST_CASE("a comment posted through the editor settles the editor exactly once")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->set_comment_body_for_test("looks good");
+	editor->post_comment_for_test();
+	CHECK(f.settled == 1);
+	CHECK_FALSE(editor->has_unsaved_work());
+}
+
+TEST_CASE("the feed's settling still reaches the editor once after an archive rebuilt the page")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->press_archive_for_test();
+	CHECK(f.settled == 1);
+	editor->press_archive_for_test();
+	CHECK(f.settled == 2);
+	f.settled = 0;
+	editor->set_comment_body_for_test("after the rebuilds");
+	editor->post_comment_for_test();
+	CHECK(f.settled == 1);
+}
+
+TEST_CASE("discard settles")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->set_title_for_test("Typed");
+	editor->confirm_discard_for_test();
+	CHECK(f.settled == 1);
+	CHECK_FALSE(editor->has_unsaved_work());
+}
+
+TEST_CASE("watching and unwatching settle")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->press_watch_for_test();
+	CHECK(f.settled == 1);
+	editor->press_watch_for_test();
+	CHECK(f.settled == 2);
+}
+
+TEST_CASE("adding and removing a blocker settle")
+{
+	settle_fixture f;
+	const auto     other  = f.db.create_task(minimal_task("Order the stock"), 1);
+	auto           editor = f.make(live_actor());
+	editor->add_blocker_for_test(0);
+	CHECK(f.settled == 1);
+	REQUIRE(f.db.blockers_of(f.id).size() == 1);
+	editor->remove_blocker_for_test(other);
+	CHECK(f.settled == 2);
+	CHECK(f.db.blockers_of(f.id).empty());
+}
+
+TEST_CASE("a blocker add refused for permission still settles, and a signed-out one does not")
+{
+	settle_fixture f;
+	f.db.create_task(minimal_task("Order the stock"), 1);
+	auto settings                       = f.db.settings();
+	settings.allow_member_edit_details = false;
+	REQUIRE(f.db.update_settings(settings, 1) != 0);
+
+	// Rendered for a coach, but the sign-in now holds only a student's rights:
+	// the press re-derives them and refuses.
+	const auto coach   = auth::capabilities_for(auth::role::coach);
+	const auto student = auth::capabilities_for(auth::role::student);
+	tasks::task_editor member{f.db, f.id, tasks::permissions_for(coach, f.db.settings()), coach,
+	                          fixed_actor(student), 1, f.users};
+	int settled = 0;
+	member.settled().connect([&settled] { ++settled; });
+	member.add_blocker_for_test(0);
+	CHECK(settled == 1);
+	CHECK(f.db.blockers_of(f.id).empty());
+
+	auto out = f.make(signed_out_actor());
+	f.settled = 0;
+	out->add_blocker_for_test(0);
+	CHECK(f.settled == 0);
+}
+
+// ── Popup mode (the board's quick look) ───────────────────────────────────
+
+namespace
+{
+	tasks::task_editor make_popup_editor(tasks::task_db& db, auth::user_db& users, long long id,
+	                                     tasks::popup_host hooks = {})
+	{
+		const auto held = auth::capabilities_for(auth::role::coach);
+		return tasks::task_editor{db,  id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1,
+		                          users, {}, {}, {}, nullptr, tasks::editor_host::popup, std::move(hooks)};
+	}
+
+	// The opening tag of the anchor inside the first element with `style`.
+	std::string anchor_inside_class(const std::string& html, const std::string& style)
+	{
+		const auto at = html.find(style);
+		if(at == std::string::npos)
+		{
+			return {};
+		}
+		const auto open = html.find("<a ", at);
+		if(open == std::string::npos)
+		{
+			return {};
+		}
+		return html.substr(open, html.find('>', open) - open + 1);
+	}
+} // namespace
+
+TEST_CASE("popup mode draws no h1 and no breadcrumb", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-heading"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	auto       editor = make_popup_editor(db, users, id);
+	const auto html   = render(editor);
+	CHECK(html.find("<h1") == std::string::npos);
+	CHECK(html.find("task-breadcrumb") == std::string::npos);
+	CHECK(editor.heading_text().empty());
+	CHECK(editor.breadcrumb_text().empty());
+	// The rest of the header is still there.
+	CHECK(editor.meta_text_for_test().find("To do") != std::string::npos);
+}
+
+TEST_CASE("popup mode offers Open full page in a new tab", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-full-page"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	auto       editor = make_popup_editor(db, users, id);
+	const auto html   = render(editor);
+	const auto tag    = tag_with_id(html, "task-open-full-page");
+	REQUIRE_FALSE(tag.empty());
+	INFO(tag);
+	CHECK(tag.find("<a") == 0);
+	// The test environment's bookmark URL is relative ("tasks/<id>"); a
+	// deployment's is "/tasks/<id>". Either way it names the task's page.
+	const auto href_at = tag.find("href=\"");
+	REQUIRE(href_at != std::string::npos);
+	const auto href = tag.substr(href_at + 6, tag.find('"', href_at + 6) - href_at - 6);
+	const auto want = "tasks/" + std::to_string(id);
+	CHECK(href.ends_with(want));
+	CHECK((href.size() == want.size() || href[href.size() - want.size() - 1] == '/'));
+	CHECK(tag.find("target=\"_blank\"") != std::string::npos);
+	CHECK(tag.find("wtd=") == std::string::npos);
+	CHECK(html.find("Open full page") != std::string::npos);
+
+	// Page mode has no such link: the page IS the full page.
+	auto page = make_coach_editor(db, users, id);
+	CHECK(tag_with_id(render(page), "task-open-full-page").empty());
+}
+
+TEST_CASE("popup mode's blocker links open in a new tab", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-blockers"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id    = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+	const auto     other = db.create_task(minimal_task("Wire the hub"), 1);
+	REQUIRE(db.add_blocker(id, other, 1).has_value());
+
+	auto       popup     = make_popup_editor(db, users, id);
+	const auto popup_tag = anchor_inside_class(render(popup), "task-editor-blocker\"");
+	REQUIRE_FALSE(popup_tag.empty());
+	CHECK(popup_tag.find("target=\"_blank\"") != std::string::npos);
+
+	auto       page     = make_coach_editor(db, users, id);
+	const auto page_tag = anchor_inside_class(render(page), "task-editor-blocker\"");
+	REQUIRE_FALSE(page_tag.empty());
+	CHECK(page_tag.find("target=\"_blank\"") == std::string::npos);
+}
+
+TEST_CASE("popup mode's Activity heading is h3", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-activity"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	auto popup = make_popup_editor(db, users, id);
+	CHECK(tag_with_id(render(popup), "task-activity-heading").find("<h3") == 0);
+	auto page = make_coach_editor(db, users, id);
+	CHECK(tag_with_id(render(page), "task-activity-heading").find("<h2") == 0);
+}
+
+TEST_CASE("a title save in popup mode tells the host", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-title"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	std::vector<std::string> titles;
+	tasks::popup_host        hooks;
+	hooks.title_changed = [&titles](const std::string& t) { titles.push_back(t); };
+	auto editor         = make_popup_editor(db, users, id, std::move(hooks));
+	editor.set_title_for_test("Renamed");
+	editor.save_for_test();
+	REQUIRE(titles.size() == 1);
+	CHECK(titles.front() == "Renamed");
+	CHECK(db.find_task(id)->title == "Renamed");
+}
+
+TEST_CASE("a save after a stale refusal tells the host the title it saved", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-title-stale"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	std::vector<std::string> titles;
+	tasks::popup_host        hooks;
+	hooks.title_changed = [&titles](const std::string& t) { titles.push_back(t); };
+	auto editor         = make_popup_editor(db, users, id, std::move(hooks));
+
+	// Someone else renames it while this popup is open.
+	tasks::update_fields theirs;
+	theirs.title = "Vision tuning";
+	REQUIRE(db.update_task(id, theirs, db.find_task(id)->version, /*actor_id=*/2).has_value());
+
+	// This save is refused stale, and the editor adopts their title.
+	editor.set_title_for_test("Vision tuning");
+	editor.save_for_test();
+	REQUIRE(editor.has_conflict_detail());
+
+	// The second save keeps that title: not a rename against what was
+	// adopted, but the popup's heading still says the old one.
+	editor.save_for_test();
+	REQUIRE_FALSE(editor.has_conflict_detail());
+	REQUIRE_FALSE(titles.empty());
+	CHECK(titles.back() == "Vision tuning");
+}
+
+TEST_CASE("archiving in popup mode tells the host and does not rebuild", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-archive"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	int               archived = 0;
+	tasks::popup_host hooks;
+	hooks.archived = [&archived] { ++archived; };
+	auto editor    = make_popup_editor(db, users, id, std::move(hooks));
+	int  settled   = 0;
+	editor.settled().connect([&settled] { ++settled; });
+
+	editor.open_archive_for_test();
+	REQUIRE(editor.archive_dialog_open_for_test());
+	editor.press_archive_for_test();
+	CHECK(archived == 1);
+	CHECK(db.find_task(id)->is_archived);
+	CHECK_FALSE(editor.archive_dialog_open_for_test());
+	// Not rebuilt: the live task's "Archive this task…" is still what the
+	// menu holds, and no settle follows the hand-off to the host.
+	CHECK(editor.archive_button_text() == "Archive this task…");
+	CHECK(settled == 0);
+}
+
+TEST_CASE("popup mode's comment links to the site's own pages open in a new tab", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-comment-link"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id    = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+	const auto     other = db.create_task(minimal_task("Wire the hub"), 1);
+	const auto     body  = "See [the hub](/tasks/" + std::to_string(other) + ").";
+
+	auto popup = make_popup_editor(db, users, id);
+	popup.set_comment_body_for_test(body);
+	popup.post_comment_for_test();
+	const auto popup_html = render(popup);
+	const auto popup_link = popup_html.find("href=\"/tasks/" + std::to_string(other) + "\"");
+	REQUIRE(popup_link != std::string::npos);
+	CHECK(popup_html.substr(popup_link, popup_html.find('>', popup_link) - popup_link).find("_blank") !=
+	      std::string::npos);
+
+	auto       page      = make_coach_editor(db, users, id);
+	const auto page_html = render(page);
+	const auto page_link = page_html.find("href=\"/tasks/" + std::to_string(other) + "\"");
+	REQUIRE(page_link != std::string::npos);
+	CHECK(page_html.substr(page_link, page_html.find('>', page_link) - page_link).find("_blank") ==
+	      std::string::npos);
+}
+
+TEST_CASE("first_control is Title when editable, else the first enabled control", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-first-control"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	auto        editable = make_popup_editor(db, users, id);
+	auto* const title    = editable.first_control();
+	REQUIRE(title != nullptr);
+	CHECK(title->valueText().toUTF8() == "Vision pipeline tuning");
+
+	// An archived task's fields are disabled: the first control left is
+	// one a person can still press.
+	const auto loaded = db.find_task(id).value();
+	REQUIRE(db.archive_task(id, loaded.version, 1).has_value());
+	auto        frozen = make_popup_editor(db, users, id);
+	auto* const first  = frozen.first_control();
+	REQUIRE(first != nullptr);
+	CHECK(first->isEnabled());
+	CHECK(first->valueText().toUTF8() != "Vision pipeline tuning");
 }

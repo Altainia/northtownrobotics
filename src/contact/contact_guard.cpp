@@ -32,39 +32,56 @@ namespace
 
 namespace contact
 {
+	namespace
+	{
+		// One rule for every hourly cap an environment variable may
+		// override for the e2e suite: `variable` is the name a warning
+		// quotes, `what` the cap an override names, `fallback` the default.
+		resolved_rate_limit resolve_hourly_cap(const char* configured, std::string_view variable,
+		                                       std::string_view what, int fallback)
+		{
+			// The highest accepted value. Above it a cap is unlimited in
+			// effect, so a larger number is refused rather than honoured.
+			constexpr int ceiling = 10000;
+			if(configured == nullptr)
+			{
+				return {fallback, std::nullopt};
+			}
+
+			const std::string_view text{configured};
+			int                    value = 0;
+			const auto             end   = text.data() + text.size();
+			// Digits only: from_chars accepts a leading '-', which the check
+			// below rejects anyway, but not '+' or whitespace — both of which
+			// a value is refused for rather than repaired.
+			const auto parsed = text.empty() ? std::from_chars_result{text.data(), std::errc::invalid_argument}
+			                                 : std::from_chars(text.data(), end, value);
+			if(parsed.ec != std::errc{} || parsed.ptr != end || value <= 0 || value > ceiling)
+			{
+				return {fallback, "warning: " + std::string{variable} + "='" + std::string{text}
+				                    + "' is not a whole number from 1 to " + std::to_string(ceiling)
+				                    + "; using the default of " + std::to_string(fallback) + " per hour"};
+			}
+			if(value == fallback)
+			{
+				return {fallback, std::nullopt};
+			}
+			return {value, std::string{what} + " overridden to " + std::to_string(value)
+			                 + " per hour (test-only; must not be set in production)"};
+		}
+	} // namespace
+
 	resolved_rate_limit resolve_max_per_hour(const char* configured)
 	{
-		const int fallback = limits{}.max_per_ip_per_hour;
-		// The highest accepted value. Above it a cap is unlimited in effect,
-		// and this is the only volume cap on the site's one unauthenticated
-		// form, so a larger number is refused rather than honoured.
-		constexpr int ceiling = 10000;
-		if(configured == nullptr)
-		{
-			return {fallback, std::nullopt};
-		}
+		// The only volume cap on the site's one unauthenticated form.
+		return resolve_hourly_cap(configured, "NORTHTOWN_CONTACT_MAX_PER_HOUR", "contact rate limit",
+		                          limits{}.max_per_ip_per_hour);
+	}
 
-		const std::string_view text{configured};
-		int                    value = 0;
-		const auto             end   = text.data() + text.size();
-		// Digits only: from_chars accepts a leading '-', which the check
-		// below rejects anyway, but not '+' or whitespace — both of which a
-		// value is refused for rather than repaired.
-		const auto parsed = text.empty() ? std::from_chars_result{text.data(), std::errc::invalid_argument}
-		                                 : std::from_chars(text.data(), end, value);
-		if(parsed.ec != std::errc{} || parsed.ptr != end || value <= 0 || value > ceiling)
-		{
-			return {fallback,
-			        "warning: NORTHTOWN_CONTACT_MAX_PER_HOUR='" + std::string{text}
-			          + "' is not a whole number from 1 to " + std::to_string(ceiling) + "; using the default of "
-			          + std::to_string(fallback) + " per hour"};
-		}
-		if(value == fallback)
-		{
-			return {fallback, std::nullopt};
-		}
-		return {value, "contact rate limit overridden to " + std::to_string(value)
-		                 + " per hour (test-only; must not be set in production)"};
+	resolved_rate_limit resolve_sign_in_max_per_hour(const char* configured)
+	{
+		return resolve_hourly_cap(configured, "NORTHTOWN_SIGNIN_MAX_PER_HOUR", "sign-in per-address rate limit",
+		                          sign_in_max_per_ip_per_hour);
 	}
 
 	reject_reason validate(const submission_input& in, const limits& lim)

@@ -1985,6 +1985,19 @@ Small, none urgent, roughly in order of how likely they are to matter.
 - **Sign-in rate limiting is per-process and in-memory**, like the contact form's. Sufficient
   for this single-process deployment; a shared store becomes necessary only if the site is ever
   run multi-process.
+- **The e2e suite outgrew the sign-in per-address cap, and the cap now has a test-only
+  override.** The per-IP sign-in limiter (100 an hour, `contact::sign_in_max_per_ip_per_hour`)
+  is spent by the sign-in form, the forgot-password form and Change password, and every e2e
+  request comes from 127.0.0.1 to one shared server. One full run counted 94 sign-ins and 2
+  reset requests before the limiter refused a fresh account's first sign-in (a per-username
+  refusal is impossible there), with Change password presses making up the rest; the refused
+  sign-in shows the ordinary "We could not sign you in", so it read as a flaky test in whichever
+  spec happened to be last. `NORTHTOWN_SIGNIN_MAX_PER_HOUR`, resolved by
+  `contact::resolve_sign_in_max_per_hour` under the contact cap's rule (1 to 10000, a warning
+  and the default otherwise, an override logged as test-only), is set to 2000 in
+  `playwright.config.ts`. It must not be set in production. The per-username cap (10) has no
+  override; a spec that signs one account in more than ten times an hour still has to save its
+  session instead.
 - ~~There is no password reset without a coach.~~ **CLOSED by sub-project 5 Part C**, for
   members who have confirmed an email address. `/members` offers "Forgot your password?", and
   `user_db::begin_password_reset` mints an ordinary claim token and mails the link — reusing
@@ -3780,6 +3793,36 @@ Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it chan
   bookmarks, the claim page's "Go to the Members page" link and the task digest's "Change when
   this arrives" line name) is the ordinary 404. Do not rename the members page; if it must move,
   change `paths::members_path` with it.
+
+### The task quick look
+
+Spec `docs/superpowers/specs/2026-11-28-task-quick-look-design.md`.
+
+- **Unsaved work is dirtied by the browser and cleaned by the server, and the two do not see the
+  same thing.** `dialog.js` marks the popup dirty on typing in a text control or a change in a
+  select or file input inside its body, with no idea whether the value differs from the saved one;
+  the server (`task_editor::settled()`, then `has_unsaved_work()`, which compares each field and
+  `comment_thread::has_draft()`) calls `mark_clean()` only after a write. So a field typed and then
+  typed back to its saved value still asks "Discard what you've entered?" at close, and stops
+  asking only at the next write (a save, a status change, a comment). Asking once too often was
+  chosen over the reverse, a silent discard.
+- **The one exception is a round trip wide.** Typing in the comment box after pressing an unrelated
+  write (Save, a status change) but before its response arrives is cleaned with it: the server
+  judged "nothing typed is left" before that typing reached it, so Escape then closes without
+  asking and the text is lost. It is inherent to the browser dirtying and the server cleaning.
+- **Nested dialogs rely on `closest('dialog')`.** The quick look's archive confirmation is a
+  popup inside a popup, and `dialog.js` decides whose an event is by the innermost `<dialog>` that
+  contains its target (`mine()`). A control outside any dialog's markup, or a third nesting level
+  with a different structure, is not covered by the tests (only one level is).
+- **A focus target created in the same update.** Wt writes a widget's script with the widget's own
+  update and not in tree order, so the dialog's "focus the card" could run before the redrawn card
+  existed (focus ended on `<body>`). `focusById` retries once on a `setTimeout(0)`; a target that
+  appears later than that is not found.
+- **The quick look makes no history entry, on purpose.** Back leaves the board rather than closing
+  the popup, and a reload shows the board without it. The partner decided the address stays on the
+  board like every other popup on the site, with the popup's "Open full page" link as the way to
+  share a task. The same holds for a quick look's own links: they open in a new tab
+  (attachment downloads excepted, which download without navigating), never in place.
 
 ## Changing a password, and signing out elsewhere
 
