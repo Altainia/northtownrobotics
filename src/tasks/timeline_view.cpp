@@ -331,7 +331,8 @@ namespace tasks
 		table->removeWidget(first_body);
 
 		// Explicit roles throughout: the narrow layout changes every
-		// element's display, and a browser then drops the implicit ones.
+		// element's display, and in some browsers that drops the implicit
+		// ones.
 		table->setAttributeValue("role", "table");
 		std::string style = "--days: " + std::to_string(days);
 		if(layout.today_column.has_value())

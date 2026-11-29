@@ -396,7 +396,9 @@ namespace tasks
 			{
 				// A form post: a redirect, so the address bar (and a
 				// bookmark of it) names the filter the board now shows.
-				app->redirect(app->bookmarkUrl(path));
+				// Absolute: bookmarkUrl is relative to this page, and from
+				// /tasks/mine it would resolve to /tasks/tasks/... (the 404).
+				app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
 			}
 		};
 		auto* const go = type_box->addNew<Wt::WPushButton>();

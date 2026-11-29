@@ -2009,6 +2009,16 @@ test.describe('the board, signed in as a coach', () => {
       await expect(page).toHaveURL(/\/tasks\/type\/\d+$/);
       await expect(page.locator('.board-card', { hasText: 'Dated and assigned' })).toBeVisible();
       await expect(page.locator('.board-card', { hasText: 'Created without JavaScript' })).toHaveCount(0);
+
+      // From a deeper board path the redirect is absolute: resolved against
+      // /tasks/mine a relative one would land on /tasks/tasks/... (the 404).
+      const origin = new URL(page.url()).origin;
+      const escapedOrigin = origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      await gotoSettled(page, '/tasks/mine');
+      await page.selectOption('#board-type-filter', { label: 'Mechanical' });
+      await page.locator('#board-type-apply').click();
+      await expect(page).toHaveURL(new RegExp(`^${escapedOrigin}/tasks/mine/type/\\d+$`));
+      await expect(page.locator('#board-type-filter option:checked')).toHaveText('Mechanical');
     } finally {
       await plain.close();
     }
