@@ -134,6 +134,24 @@ namespace tasks
 			m_dbo.add(std::move(row));
 		}
 
+		// Inside the comment's transaction, so the comment and its
+		// notifications are one fact. A mentioned member gets "mentioned"
+		// and never "commented" as well, whether or not they watch; every
+		// other watcher gets "commented". The mention's watch engagement
+		// still follows the commit (engage_watches_for_comment), but the row
+		// no longer depends on it. notify_locked leaves out the author.
+		notify_locked(task_id, author_id, "mentioned", 0, posted.id, posted.created_at,
+		              posted.mentioned);
+		std::vector<long long> watchers;
+		for(const auto user_id: watchers_locked(task_id))
+		{
+			if(!std::ranges::contains(posted.mentioned, user_id))
+			{
+				watchers.push_back(user_id);
+			}
+		}
+		notify_locked(task_id, author_id, "commented", 0, posted.id, posted.created_at, watchers);
+
 		// Deliberately NOT touching `task` — see post_comment's header
 		// comment.
 		return posted;
@@ -711,6 +729,13 @@ namespace tasks
 	std::vector<long long> task_db::watchers_of(long long task_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
+		auto out = watchers_locked(task_id);
+		t.commit();
+		return out;
+	}
+
+	std::vector<long long> task_db::watchers_locked(long long task_id)
+	{
 		auto rows = m_dbo.find<task_watch_record>()
 		              .where("task_id = ? and is_watching = ?")
 		              .bind(task_id)
@@ -721,7 +746,6 @@ namespace tasks
 		{
 			out.push_back(row->user_id);
 		}
-		t.commit();
 		return out;
 	}
 
@@ -738,6 +762,7 @@ namespace tasks
 			out.watch_on_assign    = row->watch_on_assign;
 			out.watch_on_create    = row->watch_on_create;
 			out.digest_at_minutes  = row->digest_at_minutes;
+			out.show_read_notifications = row->show_read_notifications;
 		}
 		t.commit();
 		return out;
@@ -772,6 +797,7 @@ namespace tasks
 			row.modify()->watch_on_assign   = next.watch_on_assign;
 			row.modify()->watch_on_create   = next.watch_on_create;
 			row.modify()->digest_at_minutes = minutes;
+			row.modify()->show_read_notifications = next.show_read_notifications;
 		}
 		else
 		{
@@ -780,9 +806,36 @@ namespace tasks
 			fresh->watch_on_assign   = next.watch_on_assign;
 			fresh->watch_on_create   = next.watch_on_create;
 			fresh->digest_at_minutes = minutes;
+			fresh->show_read_notifications = next.show_read_notifications;
 			m_dbo.add(std::move(fresh));
 		}
 		t.commit();
+	}
+
+	std::vector<notification_entry> task_db::stored_notifications_for(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto rows = m_dbo.find<task_notification_record>()
+		              .where("user_id = ?")
+		              .bind(user_id)
+		              .orderBy("id desc")
+		              .resultList();
+		std::vector<notification_entry> out;
+		for(const auto& row: rows)
+		{
+			auto task = m_dbo.find<task_record>().where("id = ?").bind(row->task_id).resultValue();
+			notification_entry entry;
+			entry.id          = row.id();
+			entry.read        = row->read_at.isValid();
+			entry.task_id     = row->task_id;
+			entry.task_title  = task ? task->title : std::string{};
+			entry.actor_id    = row->actor_id;
+			entry.kind        = row->kind;
+			entry.occurred_at = row->created_at;
+			out.push_back(std::move(entry));
+		}
+		t.commit();
+		return out;
 	}
 
 	std::vector<notification_entry> task_db::unread_for(long long user_id, std::size_t limit)

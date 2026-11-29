@@ -80,6 +80,18 @@ namespace tasks
 			return scratch.tableCreationSql();
 		}
 
+		// Version 5's table, generated exactly as blocker_creation_sql() is
+		// and for the same reason. Never added to part_b_creation_sql():
+		// version 2's SQL would then create it on a version-1 jump, ahead of
+		// version 5's own guard.
+		std::string notification_creation_sql()
+		{
+			Wt::Dbo::Session scratch;
+			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
+			scratch.mapClass<task_notification_record>("task_notification");
+			return scratch.tableCreationSql();
+		}
+
 		// blocker_is_satisfied for the three sites in this file that hold a
 		// task_record rather than an entry struct.
 		//
@@ -176,6 +188,37 @@ namespace tasks
 				          {
 					          session.execute(blocker_creation_sql());
 				          }
+			          }},
+			        db::migrator::migration{
+			          5, "Notifications: one row per recipient",
+			          [](Wt::Dbo::Session& session) {
+				          // Two guards, each in the form its collision needs.
+				          // The table is new, so -- like version 4 -- only
+				          // this migration running twice could collide with
+				          // it: sqlite_master. The column is on a Part B
+				          // record, so -- like version 3 -- version 2's
+				          // generated SQL already carries it on a version-1
+				          // jump: pragma_table_info.
+				          const auto table =
+				            session
+				              .query<int>("select count(*) from sqlite_master where type = 'table' "
+				                          "and name = 'task_notification'")
+				              .resultValue();
+				          if(table == 0)
+				          {
+					          session.execute(notification_creation_sql());
+				          }
+				          const auto column =
+				            session
+				              .query<int>("select count(*) from pragma_table_info('task_user_prefs') "
+				                          "where name = 'show_read_notifications'")
+				              .resultValue();
+				          if(column == 0)
+				          {
+					          session.execute(
+					            "alter table \"task_user_prefs\" add column "
+					            "\"show_read_notifications\" boolean not null default 0");
+				          }
 			          }}};
 		}
 	} // namespace
@@ -209,6 +252,7 @@ namespace tasks
 			  session.mapClass<task_user_prefs_record>("task_user_prefs");
 			  session.mapClass<task_attachment_record>("task_attachment");
 			  session.mapClass<task_blocker_record>("task_blocker");
+			  session.mapClass<task_notification_record>("task_notification");
 		  },
 		  task_migrations());
 
@@ -275,12 +319,20 @@ namespace tasks
 			// guarantee — a blocker legitimately blocks many tasks.
 			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_blocker_blocker ON task_blocker "
 			              "(blocker_task_id)");
+			// The guarantee behind notify_locked's insert-or-ignore: one
+			// row per recipient per source, however often the write (or
+			// version 6's backfill) is retried.
+			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_notification_source ON "
+			              "task_notification (user_id, event_id, comment_id, kind)");
+			// Viewing a task marks that viewer's rows on it read.
+			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_notification_user_task ON "
+			              "task_notification (user_id, task_id)");
 			t.commit();
 		}
 		catch(const Wt::Dbo::Exception& e)
 		{
 			std::cerr << "tasks: could not create the task_watch/task_read_mark/task_user_prefs/"
-			             "task_blocker "
+			             "task_blocker/task_notification "
 			             "uniqueness indexes -- this database likely already holds duplicate "
 			             "(user_id, task_id), user_id, or (blocked_task_id, blocker_task_id) rows "
 			             "in one of those tables; find and "
@@ -421,15 +473,17 @@ namespace tasks
 		return out;
 	}
 
-	long long task_db::record_event_locked(long long          task_id,
-	                                       long long          actor_id,
-	                                       const std::string& event_type)
+	long long task_db::record_event_locked(long long                     task_id,
+	                                       long long                     actor_id,
+	                                       const std::string&            event_type,
+	                                       const std::vector<long long>& not_notified)
 	{
+		const auto occurred_at = Wt::WDateTime::currentDateTime();
 		auto event         = std::make_unique<task_event_record>();
 		event->task_id     = task_id;
 		event->actor_id    = actor_id;
 		event->event_type  = event_type;
-		event->occurred_at = Wt::WDateTime::currentDateTime();
+		event->occurred_at = occurred_at;
 		const auto p = m_dbo.add(std::move(event));
 		// flush() runs the pending INSERT so the auto-generated id is
 		// populated on p before id() is read — see create_task's identical
@@ -439,7 +493,57 @@ namespace tasks
 		// instead of the real event id, so events_for()'s join on
 		// event_id silently returns no changes for an event that has them.
 		m_dbo.flush();
-		return p.id();
+		const auto event_id = p.id();
+
+		// "created" notifies nobody: inside create_task's transaction no one
+		// watches the task yet (auto-watch runs after the commit), and its
+		// assignees get "assigned" from create_task itself. Skipped by name
+		// rather than left to an empty watcher list, so a watch row written
+		// some other way could not turn creation into a notice.
+		if(event_type != "created")
+		{
+			std::vector<long long> recipients;
+			for(const auto user_id: watchers_locked(task_id))
+			{
+				if(!std::ranges::contains(not_notified, user_id))
+				{
+					recipients.push_back(user_id);
+				}
+			}
+			notify_locked(task_id, actor_id, event_type, event_id, 0, occurred_at, recipients);
+		}
+		return event_id;
+	}
+
+	void task_db::notify_locked(long long task_id, long long actor_id, const std::string& kind,
+	                            long long event_id, long long comment_id, const Wt::WDateTime& at,
+	                            const std::vector<long long>& recipients)
+	{
+		// Raw SQL because Dbo has no insert-or-ignore, and the unique index
+		// is what makes a retried write a no-op rather than a second row.
+		// `at` is bound as a WDateTime, not as text, so Dbo writes it in the
+		// very format it reads back (test_task_notification_rows checks the
+		// round trip). `version` is listed as purge_assignments_on's
+		// task_event insert lists it: Dbo's own column, 0 for a new row.
+		std::set<long long> done;
+		for(const auto user_id: recipients)
+		{
+			if(user_id == actor_id || !done.insert(user_id).second)
+			{
+				continue;
+			}
+			m_dbo
+			  .execute("insert or ignore into task_notification (version, user_id, task_id, actor_id, "
+			           "kind, event_id, comment_id, created_at, read_at) "
+			           "values (0, ?, ?, ?, ?, ?, ?, ?, NULL)")
+			  .bind(user_id)
+			  .bind(task_id)
+			  .bind(actor_id)
+			  .bind(kind)
+			  .bind(event_id)
+			  .bind(comment_id)
+			  .bind(at);
+		}
 	}
 
 	long long task_db::create_task(const create_fields& fields, long long actor_id)
@@ -472,7 +576,12 @@ namespace tasks
 			m_dbo.add(std::move(link));
 		}
 
-		record_event_locked(id, actor_id, "created");
+		const auto created_event = record_event_locked(id, actor_id, "created");
+		// Each assignee hears they were given the task, whether or not they
+		// will watch it; notify_locked leaves out the creator assigning
+		// themselves.
+		notify_locked(id, actor_id, "assigned", created_event, 0,
+		              m_dbo.load<task_event_record>(created_event)->occurred_at, fields.assignee_ids);
 
 		t.commit();
 
@@ -778,7 +887,30 @@ namespace tasks
 			           "values (0, ?, 0, 'assignee_purged', ?)")
 			  .bind(task_id)
 			  .bind(now);
+			const auto event_id = session.query<long long>("select last_insert_rowid()").resultValue();
+
+			// The event's notifications, by raw SQL for the same reason the
+			// event is: task_db::notify_locked's own form, against the
+			// watchers as they stand inside this transaction, leaving out
+			// the departed member (whose rows go below anyway). created_at
+			// is the event's own text, which test_task_notification_rows
+			// reads back through Dbo.
+			session
+			  .execute("insert or ignore into task_notification (version, user_id, task_id, actor_id, "
+			           "kind, event_id, comment_id, created_at, read_at) "
+			           "select 0, user_id, ?, 0, 'assignee_purged', ?, 0, ?, NULL from task_watch "
+			           "where task_id = ? and is_watching = 1 and user_id != ?")
+			  .bind(task_id)
+			  .bind(event_id)
+			  .bind(now)
+			  .bind(task_id)
+			  .bind(user_id);
 		}
+
+		// The departed member's own notifications go with them. Rows they
+		// CAUSED, in other people's lists, stay, and render "a removed
+		// member" through auth::display_name_for.
+		session.execute("delete from task_notification where user_id = ?").bind(user_id);
 	}
 
 	namespace
@@ -964,11 +1096,6 @@ namespace tasks
 			m_dbo.add(std::move(link));
 		}
 
-		if(!changes.empty())
-		{
-			record_changes_locked(record_event_locked(id, actor_id, "edited"), changes);
-		}
-
 		// Only the ids that were NOT already assigned — re-saving a form
 		// must not re-watch someone who unwatched deliberately. (Their
 		// stored false would refuse it anyway; this keeps the intent
@@ -982,6 +1109,28 @@ namespace tasks
 				newly_assigned.push_back(user_id);
 			}
 		}
+		std::vector<long long> removed;
+		for(const auto user_id: before.assignee_ids)
+		{
+			if(!std::ranges::contains(fields.assignee_ids, user_id))
+			{
+				removed.push_back(user_id);
+			}
+		}
+
+		// One edit, one notification per person: whoever this edit assigned
+		// or removed hears that, and only that, whether or not they watch;
+		// every other watcher hears "edited". `changes` is non-empty here
+		// (the early return above), so the event is always written.
+		std::vector<long long> own_kind = newly_assigned;
+		own_kind.insert(own_kind.end(), removed.begin(), removed.end());
+		const auto event_id    = record_event_locked(id, actor_id, "edited", own_kind);
+		record_changes_locked(event_id, changes);
+		// The event's own time, so every row this edit wrote carries one
+		// instant.
+		const auto occurred_at = m_dbo.load<task_event_record>(event_id)->occurred_at;
+		notify_locked(id, actor_id, "assigned", event_id, 0, occurred_at, newly_assigned);
+		notify_locked(id, actor_id, "unassigned", event_id, 0, occurred_at, removed);
 
 		// Read the row back while the transaction (and hence the assignee
 		// query inside entry_from_locked) is still open. Its version field is

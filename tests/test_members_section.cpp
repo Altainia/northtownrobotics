@@ -1676,6 +1676,32 @@ TEST_CASE("with mail unconfigured, saving does not silently clear a stored diges
 	CHECK(after.digest_at_minutes == 7 * 60);
 }
 
+TEST_CASE("saving the task preferences does not clear show_read_notifications")
+{
+	// The same whole-row trap as the digest time above, for a field this
+	// screen never shows: the notification list's "Show read" owns it, and a
+	// My account save must carry the stored value through, including one set
+	// after this card was rendered.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture{digest_mail_state::unconfigured};
+	const auto           widget = fixture.render();
+
+	auto shown                    = fixture.tasks_store.prefs_for(fixture.user_id);
+	shown.show_read_notifications = true;
+	fixture.tasks_store.set_prefs(fixture.user_id, shown);
+
+	auto* const assign = dynamic_cast<Wt::WCheckBox*>(find_by_id(widget.get(), "task-pref-watch-on-assign"));
+	REQUIRE(assign != nullptr);
+	assign->setChecked(false);
+	change(widget.get(), "task-pref-watch-on-assign");
+
+	const auto after = fixture.tasks_store.prefs_for(fixture.user_id);
+	CHECK_FALSE(after.watch_on_assign);
+	CHECK(after.show_read_notifications);
+}
+
 TEST_CASE("with mail configured but no confirmed address, the control carries a note")
 {
 	// The opposite call from the unconfigured case above: this IS something

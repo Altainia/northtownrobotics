@@ -579,6 +579,11 @@ namespace tasks
 		// mark_read for every task this user currently watches.
 		void mark_all_read(long long user_id);
 
+		// Every stored notification for this member, read and unread, newest
+		// first (by row id), with id and read filled. For tests until the
+		// read side moves onto the table.
+		std::vector<notification_entry> stored_notifications_for(long long user_id);
+
 		// Members who have chosen a digest time. See digest_candidate's
 		// comment (task.hpp) for why this does not filter by unread state
 		// or by verified address.
@@ -654,9 +659,28 @@ namespace tasks
 
 		// Assumes the caller holds a transaction.
 		task_entry entry_from_locked(const Wt::Dbo::ptr<task_record>& row);
-		long long  record_event_locked(long long          task_id,
-		                               long long          actor_id,
-		                               const std::string& event_type);
+		// Writes the event and, in the same transaction, one notification of
+		// kind `event_type` for every watcher except the actor and anyone in
+		// `not_notified` (update_task's assigned and removed people, who get
+		// their own kind instead). Returns the event's id.
+		long long  record_event_locked(long long                     task_id,
+		                               long long                     actor_id,
+		                               const std::string&            event_type,
+		                               const std::vector<long long>& not_notified = {});
+
+		// One unread task_notification row per recipient, skipping actor_id.
+		// Insert-or-ignore against idx_task_notification_source, so a
+		// retried write (and version 6's backfill) never doubles a row.
+		// Exactly one of event_id / comment_id is non-zero. `at` is the
+		// source's own time. Assumes the caller holds the transaction of the
+		// activity it describes.
+		void notify_locked(long long task_id, long long actor_id, const std::string& kind,
+		                   long long event_id, long long comment_id, const Wt::WDateTime& at,
+		                   const std::vector<long long>& recipients);
+
+		// Every user_id with is_watching = true on this task. watchers_of
+		// without its own transaction.
+		std::vector<long long> watchers_locked(long long task_id);
 
 		// Assumes the caller holds a transaction.
 		void record_comment_event_locked(long long          comment_id,
@@ -804,10 +828,12 @@ namespace tasks
 	// its assignments both go, or neither does.
 	//
 	// It also bumps task.version for every affected task and appends one
-	// task_event of type "assignee_purged" (actor_id 0, "the system"), in
-	// the same transaction. Without the bump, an editor opened before the
-	// removal still holds a matching version, passes the version check on
-	// its next save, and re-inserts the orphaned task_assignee row for an
-	// account that no longer exists.
+	// task_event of type "assignee_purged" (actor_id 0, "the system"), with
+	// an assignee_purged notification for each of that task's remaining
+	// watchers, in the same transaction; and it deletes the departed
+	// member's own task_notification rows. Without the bump, an editor
+	// opened before the removal still holds a matching version, passes the
+	// version check on its next save, and re-inserts the orphaned
+	// task_assignee row for an account that no longer exists.
 	void purge_assignments_on(Wt::Dbo::Session& session, long long user_id);
 } // namespace tasks

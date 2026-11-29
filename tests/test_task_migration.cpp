@@ -220,7 +220,7 @@ TEST_CASE("a Part A database gains Part B's tables", "[migration]")
 	// current version, not just to Part B's.
 	{
 		tasks::task_db db{file.path()};
-		CHECK(db.schema_version() == 4);
+		CHECK(db.schema_version() == 5);
 	}
 
 	const auto after = schema_of(file.path());
@@ -250,11 +250,11 @@ TEST_CASE("a migrated database and a fresh one have identical schemas", "[migrat
 	build_part_a_database(upgraded.path());
 	{
 		tasks::task_db db{upgraded.path()};
-		REQUIRE(db.schema_version() == 4);
+		REQUIRE(db.schema_version() == 5);
 	}
 	{
 		tasks::task_db db{fresh.path()};
-		REQUIRE(db.schema_version() == 4);
+		REQUIRE(db.schema_version() == 5);
 	}
 
 	require_same_schema(upgraded.path(), fresh.path());
@@ -276,21 +276,21 @@ TEST_CASE("a database migrated from version 2 matches a freshly created one", "[
 	build_version_2_database(upgraded.path());
 	{
 		tasks::task_db db{upgraded.path()};
-		REQUIRE(db.schema_version() == 4);
+		REQUIRE(db.schema_version() == 5);
 	}
 	{
 		tasks::task_db db{fresh.path()};
-		REQUIRE(db.schema_version() == 4);
+		REQUIRE(db.schema_version() == 5);
 	}
 
 	require_same_schema(upgraded.path(), fresh.path());
 }
 
-TEST_CASE("the tasks domain is at version 4", "[migration]")
+TEST_CASE("the tasks domain is at version 5", "[migration]")
 {
 	temp_db file{"tasks-migrate-v4-version"};
 	tasks::task_db db{file.path()};
-	CHECK(db.schema_version() == 4);
+	CHECK(db.schema_version() == 5);
 }
 
 TEST_CASE("migrating twice is a no-op", "[migration]")
@@ -299,7 +299,7 @@ TEST_CASE("migrating twice is a no-op", "[migration]")
 	build_part_a_database(file.path());
 	{
 		tasks::task_db db{file.path()};
-		REQUIRE(db.schema_version() == 4);
+		REQUIRE(db.schema_version() == 5);
 	}
 	// Reopening must not attempt the CREATE TABLEs again — they would throw
 	// "table already exists" and take the whole constructor with them.
@@ -321,7 +321,7 @@ TEST_CASE("a stamp stuck behind its already-created tables recovers instead of t
 	build_part_a_database(file.path());
 	{
 		tasks::task_db db{file.path()};
-		REQUIRE(db.schema_version() == 4);
+		REQUIRE(db.schema_version() == 5);
 	}
 
 	// Force the database back into that state by hand: tables all present,
@@ -337,7 +337,7 @@ TEST_CASE("a stamp stuck behind its already-created tables recovers instead of t
 	// Reopening must recover -- not re-throw "table already exists" -- and
 	// land back on the correct version.
 	tasks::task_db db{file.path()};
-	CHECK(db.schema_version() == 4);
+	CHECK(db.schema_version() == 5);
 }
 
 TEST_CASE("a migration's delta and its version stamp commit as a single transaction", "[migration]")
@@ -405,11 +405,11 @@ TEST_CASE("a migration's delta and its version stamp commit as a single transact
 	CHECK(after - before == 3);
 }
 
-TEST_CASE("a fresh database is stamped at tasks version 4", "[migration]")
+TEST_CASE("a fresh database is stamped at tasks version 5", "[migration]")
 {
 	temp_db db{"task-migration-v4"};
 	tasks::task_db store{db.path()};
-	REQUIRE(store.schema_version() == 4);
+	REQUIRE(store.schema_version() == 5);
 }
 
 TEST_CASE("the task_blocker table exists on a fresh database", "[migration]")
@@ -435,15 +435,15 @@ TEST_CASE("the tasks migration list is idempotent across reopens", "[migration]"
 	temp_db db{"task-migration-v4-twice"};
 	{
 		tasks::task_db first{db.path()};
-		REQUIRE(first.schema_version() == 4);
+		REQUIRE(first.schema_version() == 5);
 	}
 	{
 		tasks::task_db second{db.path()};
-		REQUIRE(second.schema_version() == 4);
+		REQUIRE(second.schema_version() == 5);
 	}
 	{
 		tasks::task_db third{db.path()};
-		REQUIRE(third.schema_version() == 4);
+		REQUIRE(third.schema_version() == 5);
 	}
 	// FOUR, not three: Wt::Dbo gives every mapped class a surrogate "id" and
 	// a "version" column of its own, as `select sql from sqlite_master where
@@ -457,13 +457,56 @@ TEST_CASE("the tasks migration list is idempotent across reopens", "[migration]"
 // The real upgrade path: a database stamped at version 1 with only Part A's
 // tables takes every delta in one run, so version 4's CREATE TABLE must not
 // collide with anything version 2 or 3 did.
-TEST_CASE("a version-1 database upgrades all the way to 4", "[migration]")
+TEST_CASE("a version-1 database upgrades all the way to 5", "[migration]")
 {
 	temp_db db{"task-migration-v1-to-v4"};
 	build_part_a_database(db.path()); // existing helper in this file
 	{
 		tasks::task_db store{db.path()};
-		REQUIRE(store.schema_version() == 4);
+		REQUIRE(store.schema_version() == 5);
 	}
 	REQUIRE(columns_of(db.path(), "task_blocker").count("blocker_task_id bigint 1") == 1);
+}
+
+// Version 5: the stored notification. The table is generated from its record
+// (guarded on sqlite_master) and the preference column is an ALTER TABLE
+// (guarded on pragma_table_info, because version 2's generated SQL already
+// carries it on a version-1 jump). Checked on all three starting points the
+// real upgrade path meets: fresh, version 2 (production's shape before
+// Part D), and version 1.
+TEST_CASE("the task_notification table and show_read_notifications exist on fresh and upgraded databases",
+          "[migration]")
+{
+	temp_db db{"task-migration-v5"};
+
+	SECTION("fresh")
+	{
+		tasks::task_db store{db.path()};
+	}
+	SECTION("from version 2")
+	{
+		build_version_2_database(db.path());
+		tasks::task_db store{db.path()};
+	}
+	SECTION("from version 1")
+	{
+		build_part_a_database(db.path());
+		tasks::task_db store{db.path()};
+	}
+
+	const auto columns = columns_of(db.path(), "task_notification");
+	CHECK(columns.count("user_id bigint 1") == 1);
+	CHECK(columns.count("task_id bigint 1") == 1);
+	CHECK(columns.count("actor_id bigint 1") == 1);
+	CHECK(columns.count("kind text 1") == 1);
+	CHECK(columns.count("event_id bigint 1") == 1);
+	CHECK(columns.count("comment_id bigint 1") == 1);
+	CHECK(columns.count("created_at text 0") == 1);
+	CHECK(columns.count("read_at text 0") == 1);
+	CHECK(columns_of(db.path(), "task_user_prefs").count("show_read_notifications boolean 1") == 1);
+
+	// Reopening runs nothing again: a second CREATE TABLE or ADD COLUMN
+	// would throw out of the constructor.
+	tasks::task_db again{db.path()};
+	CHECK(again.schema_version() == 5);
 }

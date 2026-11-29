@@ -1173,6 +1173,17 @@ target_include_directories(test_task_notifications PRIVATE ${CMAKE_SOURCE_DIR}/s
 target_link_libraries(test_task_notifications PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_notifications)
 
+# test_task_notification_rows — the stored notification: one task_notification
+# row per recipient, written in the same transaction as the activity it
+# describes (every write path: events, comments, mentions, assignment, the
+# purge).
+add_executable(test_task_notification_rows test_task_notification_rows.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_notification_rows PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_notification_rows PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_task_notification_rows)
+
 # test_task_blockers — the link store: the join table, its refusals (self,
 # duplicate, satisfied, cycle) and the two reads the board and the editor use.
 # Not the transitions: those are test_task_blocking_transitions, because a
