@@ -13,6 +13,18 @@ widget tree in the browser.
 Committed but not deployed — the cutover happens when the team is ready to take the domain
 over from GoDaddy, not before. See [Where this is going](#where-this-is-going).
 
+**Check at cutover: the app must see HTTPS behind Caddy.** The e2e suite runs over plain HTTP,
+so nothing in this repository has exercised it. Behind the TLS-terminating `Caddyfile`, Wt
+reports `urlScheme() == "https"` only when `wt_config.template.xml`'s `<trusted-proxy-config>`
+recognises Caddy as a trusted proxy and honours `X-Forwarded-Proto`. Two things depend on it,
+and both fail silently: the sign-in cookie `northtown_session` loses `Secure`, and the browser
+id cookie is set as plain `northtown_browser` instead of `__Host-northtown_browser` (the
+change-password work's per-browser id). On the deployed site, sign in over `https://` and check
+the response's `Set-Cookie` headers (browser devtools, or `curl -sI`): both cookies must carry
+`Secure`, and the browser id's name must start with `__Host-`. If either does not, fix the
+proxy config before going live — see "Note for the `altinf` project" in
+`docs/known-issues.md` for the element Wt silently ignores.
+
 **The `Dockerfile` builds and runs.** `docker build -t northtown .`, then:
 
     docker run -d -p 8080:8080 \
