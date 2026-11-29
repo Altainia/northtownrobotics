@@ -100,6 +100,11 @@ namespace ui
 		set_plain_text(m_title, title);
 	}
 
+	void modal_dialog::set_wide(bool wide)
+	{
+		toggleStyleClass("modal-dialog-wide", wide);
+	}
+
 	void modal_dialog::open()
 	{
 		m_open = true;

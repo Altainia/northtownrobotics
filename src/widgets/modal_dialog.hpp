@@ -57,6 +57,11 @@ namespace ui
 
 		void set_title(const std::string& title);
 
+		// The wide variant (72rem, still the whole viewport on a phone): adds
+		// or removes the class `modal-dialog-wide`, whenever it is called,
+		// open or closed. A caller sets it for each use of a shared dialog.
+		void set_wide(bool wide);
+
 		void open();
 		// Closes and fires closed(), when open; a no-op otherwise.
 		void close();
