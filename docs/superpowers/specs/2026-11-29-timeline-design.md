@@ -30,6 +30,8 @@ due), or one person seeing their own schedule.
   table), and not a `<div>` grid with roles (approach C: hand-built meaning a table gives for free).
 - Agreed with the design as proposed: today marked; the window sizes as links with no Apply; the
   window and the filter in the address.
+- **The person select has a "Show" button for everyone** (of: Show, a list of name links, a
+  type-ahead search), as the board's type filter has Apply.
 
 Mockups: `.superpowers/brainstorm/*/content/timeline-layout-v1.html` (desktop, both bar styles)
 and `timeline-mobile.html` (both phone layouts). Local only; not committed.
@@ -84,8 +86,7 @@ and `timeline-mobile.html` (both phone layouts). Local only; not committed.
   contrast pair at build time; that is why nothing is written on the bar.
 - Colour as the only signal: the type is the section's heading text, today is the word "Today",
   a clipped end is also said in words (below).
-- A control whose change alone navigates without the visitor expecting it to. The links are links;
-  the select is covered under "The person select".
+- A control whose change alone navigates. The links are links; the select has its Show button.
 
 ## Constraints from the codebase
 
@@ -143,11 +144,13 @@ sends the viewer to `/mine` when they pick themselves.
 ### The person select
 
 "Someone else…" lists every `use_task_board` holder by display name
-(`list_users_with_capability`), the current one selected when the view is `/person/<id>`. With
-JavaScript, choosing a name goes to that person's path in place (`ui::in_session`'s signal, or an
-equivalent), focus staying on the select: only the content below changes, which is not a change of
-context. Without JavaScript it has a "Show" button beside it that submits it; the button is built for
-a visitor without scripts only (`ui::scripted_slot`, or equivalent), never shown to one with them.
+(`list_users_with_capability`), the current one selected when the view is `/person/<id>`, with a
+**"Show" button beside it for everyone**, with or without JavaScript, exactly as the board's type
+filter has Apply (`board_view::build_filters`): Chrome and Firefox fire `change` on every arrow key,
+so a select that navigated on change would redraw the timeline at every step and lose a keyboard
+user's place (WCAG 3.2.2). *(The partner chose this after planning found the board's precedent.)*
+Show goes to the chosen person's path: `setInternalPath(path, true)` with JavaScript, a redirect to
+`bookmarkUrl(path)` without, as Apply does.
 
 ### The table
 
