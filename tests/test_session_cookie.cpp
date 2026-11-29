@@ -51,6 +51,7 @@ TEST_CASE("the browser cookie is HttpOnly, SameSite=Lax, rooted at /, and lives 
 
 	CHECK(cookie.name() == auth::browser_cookie_name);
 	CHECK(cookie.name() == "northtown_browser");
+	CHECK(cookie.domain().empty());
 	CHECK(cookie.value() == id);
 	CHECK(cookie.httpOnly());
 	CHECK(cookie.sameSite() == Wt::Http::Cookie::SameSite::Lax);
@@ -90,4 +91,25 @@ TEST_CASE("a browser id is minted only when the request carries none, or a malfo
 
 	// Random, not a constant.
 	CHECK(auth::browser_id_for(nullptr).id != absent.id);
+}
+
+TEST_CASE("over HTTPS the browser cookie is __Host- prefixed: Secure, path /, no Domain")
+{
+	const std::string id(64, 'c');
+	const auto        cookie = auth::make_browser_cookie(id, true);
+
+	CHECK(cookie.name() == "__Host-northtown_browser");
+	CHECK(cookie.secure());
+	CHECK(cookie.path() == "/");
+	CHECK(cookie.domain().empty());
+	CHECK(cookie.httpOnly());
+	CHECK(cookie.sameSite() == Wt::Http::Cookie::SameSite::Lax);
+}
+
+TEST_CASE("the browser cookie is read under the name the connection sets")
+{
+	CHECK(auth::browser_cookie_name_for(true) == "__Host-northtown_browser");
+	CHECK(auth::browser_cookie_name_for(false) == "northtown_browser");
+	CHECK(auth::browser_cookie_name_for(true) == auth::make_browser_cookie(std::string(64, 'a'), true).name());
+	CHECK(auth::browser_cookie_name_for(false) == auth::make_browser_cookie(std::string(64, 'a'), false).name());
 }

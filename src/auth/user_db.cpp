@@ -236,7 +236,6 @@ namespace
 
 namespace auth
 {
-
 	bool valid_username(const std::string& username)
 	{
 		if(username.empty() || username.size() > 64)
@@ -1438,13 +1437,10 @@ namespace auth
 			return false;
 		}
 		out.token_hash = row->token_hash;
-		// The row's when it has one: the browser this sign-in was made in. A
-		// row from before auth migration version 5 has none, and the session
-		// keeps its own, its cookie's.
-		if(!row->browser_id.empty())
-		{
-			out.browser_id = row->browser_id;
-		}
+		// out.browser_id is deliberately left alone: the cookie is
+		// authoritative (spec addendum, fix round 1). Taking the row's would
+		// let a stolen session token carry its browser's id into another
+		// browser, and that id is what a password change keeps.
 		return true;
 	}
 
@@ -1513,19 +1509,18 @@ namespace auth
 
 	void user_db::end_browser_sign_in(const std::string& token_hash, const std::string& browser_id)
 	{
-		if(token_hash.empty() && browser_id.empty())
+		// Nothing without a sign-in to end: an empty hash is a session that
+		// is not signed in, and must not end the browser's other sign-ins.
+		if(token_hash.empty())
 		{
 			return;
 		}
 
 		write_transaction t{*m_conn, m_dbo};
 
-		if(!token_hash.empty())
+		if(auto row = m_dbo.find<session_token_record>().where("token_hash = ?").bind(token_hash).resultValue())
 		{
-			if(auto row = m_dbo.find<session_token_record>().where("token_hash = ?").bind(token_hash).resultValue())
-			{
-				row.remove();
-			}
+			row.remove();
 		}
 		// Every account's: signing out signs this browser out.
 		if(!browser_id.empty())

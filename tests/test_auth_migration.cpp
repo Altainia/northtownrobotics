@@ -579,7 +579,7 @@ TEST_CASE("migration 5 adds the browser id to a version-4 database's sign-ins")
 		const auto raw = db.create_session_token(s);
 		auth::session_data out;
 		REQUIRE(db.verify_session_token(raw, out));
-		CHECK(out.browser_id == std::string(64, 'a'));
+		CHECK(out.token_hash == s.token_hash);
 	}
 
 	CHECK(column_names_of(path.string(), "auth_session_token").contains("browser_id"));
@@ -592,6 +592,11 @@ TEST_CASE("migration 5 adds the browser id to a version-4 database's sign-ins")
 		        .query<std::string>("select browser_id from auth_session_token where token_hash = ?")
 		        .bind(std::string(64, 'e'))
 		        .resultValue() == "");
+		// The one made after it records its session's.
+		CHECK(session
+		        .query<int>("select count(*) from auth_session_token where browser_id = ?")
+		        .bind(std::string(64, 'a'))
+		        .resultValue() == 1);
 		t.commit();
 	}
 

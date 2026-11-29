@@ -30,9 +30,15 @@ namespace auth
 		return cookie;
 	}
 
+	std::string_view browser_cookie_name_for(bool secure)
+	{
+		return secure ? secure_browser_cookie_name : browser_cookie_name;
+	}
+
 	Wt::Http::Cookie make_browser_cookie(const std::string& browser_id, bool secure)
 	{
-		Wt::Http::Cookie cookie{std::string{browser_cookie_name},
+		// No setDomain, ever: the __Host- prefix requires its absence.
+		Wt::Http::Cookie cookie{std::string{browser_cookie_name_for(secure)},
 		                        browser_id,
 		                        std::chrono::seconds{browser_cookie_lifetime_days * 24LL * 60 * 60}};
 		cookie.setPath(cookie_path);

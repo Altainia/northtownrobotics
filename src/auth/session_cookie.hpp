@@ -22,16 +22,34 @@ namespace auth
 	Wt::Http::Cookie make_removal_cookie();
 
 	// ── The browser id (change-password spec, addendum) ──────────────────────
-	// Not a credential and grants nothing: it only groups one browser's
-	// sign-in rows, so a password change keeps them and a Sign out ends them.
-	inline constexpr std::string_view browser_cookie_name = "northtown_browser";
+	// It groups one browser's sign-in rows, so a password change keeps them
+	// and a Sign out ends them. On its own it signs nobody in and reads
+	// nothing. What it does grant: a sign-in made under this id (with the
+	// account's password) survives a password change made from this browser,
+	// until this browser's next Sign out, which ends every row of the id and
+	// mints a new one. A reset or a new claim link ends every sign-in
+	// regardless; docs/known-issues.md has the case.
+	//
+	// The cookie is authoritative: a session's id is the one its initial
+	// request carried, or the one it minted, never a token row's.
+	//
+	// `__Host-` over HTTPS, which makes the browser refuse one set without
+	// Secure, with a Domain or off path "/", so neither a plain-HTTP response
+	// nor a sibling subdomain can plant a known id. Plain HTTP (the dev loop)
+	// cannot use the prefix, so it gets the bare name.
+	inline constexpr std::string_view browser_cookie_name        = "northtown_browser";
+	inline constexpr std::string_view secure_browser_cookie_name = "__Host-northtown_browser";
+
+	// The name to set and to read on this connection.
+	std::string_view browser_cookie_name_for(bool secure);
 
 	// The browser maximum, so the id outlives every sign-in made under it.
 	inline constexpr int browser_cookie_lifetime_days = 400;
 
 	// HttpOnly, SameSite=Lax (it must arrive on a link followed from a mail
 	// or another site, unlike the session cookie, so a tab opened that way
-	// joins this browser), Secure when the connection is, rooted at "/".
+	// joins this browser), Secure when the connection is, rooted at "/", no
+	// Domain; named by browser_cookie_name_for(secure).
 	Wt::Http::Cookie make_browser_cookie(const std::string& browser_id, bool secure);
 
 	// Exactly 64 lowercase hex characters: what random_token_hex mints. A

@@ -164,8 +164,8 @@ namespace ui
 		}
 
 		const auto result =
-		  m_deps.users.change_password(m_deps.session.user_id, m_deps.session.token_hash,
-	                               m_deps.session.browser_id, current, replacement);
+		  m_deps.users.change_password(m_deps.session.user_id, m_deps.session.token_hash, m_deps.session.browser_id,
+		                               current, replacement);
 		switch(result.error)
 		{
 		case auth::change_password_error::none:

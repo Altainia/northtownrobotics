@@ -414,9 +414,9 @@ namespace auth
 		// `out.token_hash` to match, returns the raw token.
 		std::string create_session_token(session_data& out, int lifetime_days = session_lifetime_days);
 
-		// Sets `out.token_hash` on success, and `out.browser_id` to the row's
-		// when the row has one; a row from before auth migration version 5
-		// has none, and the session's own (its cookie's) is left.
+		// Sets `out.token_hash` on success. Never touches `out.browser_id`:
+		// a session's browser id is its own request's cookie (or the one it
+		// just minted), never a token row's.
 		bool verify_session_token(const std::string& raw_token, session_data& out);
 
 		// "What may this person do RIGHT NOW?" — re-reads the actor's row by
@@ -456,7 +456,7 @@ namespace auth
 		// deletes the row hashing to `token_hash` and every row, of any
 		// account, whose browser_id is `browser_id`, in one write — signing
 		// out signs this browser out. An empty `browser_id` deletes only the
-		// hash's row. The other tabs of the browser find their sign-in ended
+		// hash's row; an empty `token_hash` (not signed in) deletes nothing. The other tabs of the browser find their sign-in ended
 		// at their next navigation or press.
 		void end_browser_sign_in(const std::string& token_hash, const std::string& browser_id);
 

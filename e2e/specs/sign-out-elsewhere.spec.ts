@@ -822,6 +822,29 @@ test.describe('sign out elsewhere', () => {
       await reloadSettled(other);
       await expect(other).toHaveURL(/\/tasks$/);
       await expect(archiveTab(other)).toBeVisible();
+
+      // Sign out gave the browser a new id, so a copy of the old one is no
+      // longer this browser's...
+      const renewed = (await a.cookies()).find((c) => c.name === 'northtown_browser')?.value ?? '';
+      expect(renewed).toMatch(/^[0-9a-f]{64}$/);
+      expect(renewed).not.toBe(browserCookie?.value);
+      // ...and the next sign-in in the tab that signed out is recorded under it.
+      await signInHere(tab1, { username: member.username, password: THIRD_PASSWORD });
+      await expect(tab1.locator('.account-panel')).toBeVisible();
+      const db = new (loadSqlite().DatabaseSync)(serverDatabaseFile, { readOnly: true });
+      try {
+        const ids = (
+          db
+            .prepare(
+              'select t.browser_id from auth_session_token t join auth_user u on u.id = t.user_id where u.username = ?',
+            )
+            .all(member.username) as { browser_id: string }[]
+        ).map((row) => row.browser_id);
+        expect(ids).toContain(renewed);
+        expect(ids).not.toContain(browserCookie?.value);
+      } finally {
+        db.close();
+      }
     } finally {
       await a.close();
       await b.close();

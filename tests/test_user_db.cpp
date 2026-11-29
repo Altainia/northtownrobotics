@@ -3091,7 +3091,8 @@ namespace
 	const std::string browser_b(64, 'b');
 
 	// A sign-in made by a session that knows its browser id, as northtown_app's
-	// sessions do: the row carries the id, and the verified session reads it back.
+	// sessions do: the row carries the id, and the restored session holds the
+	// same id because it is the same browser's cookie.
 	auth::session_data signed_in_on(auth::user_db& db, long long user_id, const std::string& browser_id)
 	{
 		auth::session_data minted;
@@ -3099,12 +3100,13 @@ namespace
 		minted.browser_id = browser_id;
 		const auto raw    = db.create_session_token(minted);
 		auth::session_data out;
+		out.browser_id = browser_id;
 		REQUIRE(db.verify_session_token(raw, out));
 		return out;
 	}
 } // namespace
 
-TEST_CASE("create_session_token records the session's browser id and verify_session_token reads it back")
+TEST_CASE("create_session_token records the session's browser id; a restore keeps the cookie's")
 {
 	auth::user_db db{":memory:"};
 	const auto    id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
@@ -3115,12 +3117,21 @@ TEST_CASE("create_session_token records the session's browser id and verify_sess
 	const auto raw    = db.create_session_token(minted);
 	CHECK(minted.browser_id == browser_a);
 
-	// A session restored in a fresh tab starts with whatever id its own
-	// request carried; the row's id is the one the sign-in belongs to.
+	// The cookie is authoritative: a session restored from a token whose row
+	// carries another id keeps the one its own request carried, so a stolen
+	// token does not bring its browser's id along.
 	auth::session_data restored;
 	restored.browser_id = browser_b;
 	REQUIRE(db.verify_session_token(raw, restored));
-	CHECK(restored.browser_id == browser_a);
+	CHECK(restored.browser_id == browser_b);
+
+	// The row still records the id it was made under.
+	auth::session_data same_browser;
+	same_browser.browser_id = browser_a;
+	REQUIRE(db.verify_session_token(raw, same_browser));
+	CHECK(same_browser.browser_id == browser_a);
+	db.end_browser_sign_in(std::string(64, 'f'), browser_a);
+	CHECK_FALSE(db.verify_session_token(raw, same_browser));
 }
 
 TEST_CASE("a token row with no browser id leaves the session's own")
@@ -3217,6 +3228,18 @@ TEST_CASE("end_browser_sign_in with no browser id ends only the hash's row")
 	CHECK(db.refresh_session(mine) == auth::refresh_result::sign_in_ended);
 	CHECK(db.refresh_session(also_no) == auth::refresh_result::refreshed);
 	CHECK(db.refresh_session(a) == auth::refresh_result::refreshed);
+	CHECK(db.session_token_count() == 2);
+}
+
+TEST_CASE("end_browser_sign_in without a sign-in to end deletes nothing, even with a browser id")
+{
+	auth::user_db db{":memory:"};
+	const auto    alice = db.create_user("alice", "Alice", auth::role::student, 0)->user_id;
+	auto          a1    = signed_in_on(db, alice, browser_a);
+	auto          a2    = signed_in_on(db, alice, browser_a);
+	db.end_browser_sign_in("", browser_a);
+	CHECK(db.refresh_session(a1) == auth::refresh_result::refreshed);
+	CHECK(db.refresh_session(a2) == auth::refresh_result::refreshed);
 	CHECK(db.session_token_count() == 2);
 }
 

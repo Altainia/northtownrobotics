@@ -299,8 +299,8 @@ four (version 2, the account email columns and the verification-token table; ver
 `auth_user.attendance_editor`, the per-person `edit_attendance` grant, guarded on
 `pragma_table_info`; version 4, `auth_user.clock_24h` and `auth_user.date_order`, a member's
 Dates and times setting, each guarded on `pragma_table_info`; version 5,
-`auth_session_token.browser_id`, the `northtown_browser` cookie's id that groups one browser's
-sign-ins, guarded on `pragma_table_info`); `contact` has one (version 2,
+`auth_session_token.browser_id`, the browser id cookie (`__Host-northtown_browser` over HTTPS)
+that groups one browser's sign-ins, guarded on `pragma_table_info`); `contact` has one (version 2,
 `contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
 4 is); `media` has one (version 2, `staff.asset_key`, a coach's photo, guarded on
 `pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,

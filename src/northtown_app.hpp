@@ -171,15 +171,18 @@ private:
 	// is gone, remove it.
 	//
 	// Only the explicit Sign out ends every sign-in of this browser
-	// (user_db::end_browser_sign_in, change-password spec addendum); the
-	// other two delete this tab's own row, which is usually already gone.
+	// (user_db::end_browser_sign_in, change-password spec addendum) and then
+	// mints and sets a new browser id; it does nothing to the database for a
+	// session that is not signed in. The other two delete this tab's own
+	// row, which is usually already gone, and keep the browser id. No
+	// default: each caller says which ending it is.
 	enum class ending
 	{
 		sign_out,
 		account_gone,
 		sign_in_ended,
 	};
-	void forget_session(ending how = ending::sign_out);
+	void forget_session(ending how);
 
 	// The on_signed_out every screen is given, and the one handle_path hands
 	// admin::refresh_actor: a re-check found this tab's sign-in ended

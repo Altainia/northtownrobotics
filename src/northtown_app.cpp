@@ -179,9 +179,12 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// initial request, or minted and set here when it carries none or a
 	// malformed one, signed in or not. On m_session before any token is
 	// verified or created: a sign-in records it, a password change keeps the
-	// rows that share it, a Sign out ends them. clear_sign_in keeps it.
+	// rows that share it, a Sign out ends them and mints a new one.
+	// clear_sign_in keeps it, and verify_session_token never replaces it:
+	// the cookie is authoritative. Read under the name this connection sets.
 	{
-		auto browser = auth::browser_id_for(env.getCookie(std::string{auth::browser_cookie_name}));
+		auto browser = auth::browser_id_for(
+		  env.getCookie(std::string{auth::browser_cookie_name_for(m_secure_connection)}));
 		if(browser.minted)
 		{
 			setCookie(auth::make_browser_cookie(browser.id, m_secure_connection));
@@ -560,7 +563,17 @@ void northtown_app::forget_session(ending how)
 	// two endings delete only this tab's row, as before.
 	if(how == ending::sign_out)
 	{
-		m_users->end_browser_sign_in(m_session.token_hash, m_session.browser_id);
+		// Only a signed-in session has sign-ins to end; end_browser_sign_in
+		// refuses an empty hash too.
+		if(m_session.logged_in && !m_session.token_hash.empty())
+		{
+			m_users->end_browser_sign_in(m_session.token_hash, m_session.browser_id);
+			// A new id, so a copy of the old one (and any row still made
+			// under it) is not grouped with this browser any more. In
+			// memory too: clear_sign_in below keeps it for the next sign-in.
+			m_session.browser_id = auth::browser_id_for(nullptr).id;
+			setCookie(auth::make_browser_cookie(m_session.browser_id, m_secure_connection));
+		}
 	}
 	else
 	{
@@ -752,7 +765,7 @@ render_context northtown_app::make_render_context()
 		                      }
 	                      },
 	                      .on_signed_out = [this] { end_sign_in(); },
-	                      .sign_out = [this] { forget_session(); },
+	                      .sign_out = [this] { forget_session(ending::sign_out); },
 	                      .manifest = m_manifest,
 	                      .media_dir = m_media_dir,
 	                      .tasks_store = *m_tasks,
@@ -841,7 +854,7 @@ bool northtown_app::try_claim_path(const std::string& path)
 		// this tab showed is signed out as an explicit Sign out.
 		if(m_session.logged_in)
 		{
-			forget_session();
+			forget_session(ending::sign_out);
 		}
 	});
 	return true;
