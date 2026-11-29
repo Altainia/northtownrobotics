@@ -3923,6 +3923,14 @@ watermark; the three notes it closed are under [Notifications](#notifications) a
   unique index lets both in. Such a database can show a member who already watched a task both
   "assigned you to this task" and "edited this task" for one save. Production goes from version 4
   to 6 in one run, with no live rows for the backfill to sit beside, and is unaffected.
+- **A GET of a task page marks the viewer's rows read.** So does a quick look. A link-preview or
+  prefetch fetch of a task URL made under the member's session (a chat client unfurling a pasted
+  link in their browser, a prefetching extension) would read that task's rows without the member
+  having seen it.
+- **A failing migration 6 stops every session from starting**, as any failed migration does. It
+  runs in one transaction with its stamp, so it rolls back whole: `task_read_mark` is still there,
+  no `task_notification` rows exist, the domain stays at 5. Fix the cause and restart; nothing is
+  lost.
 
 ## Note for the `altinf` project
 

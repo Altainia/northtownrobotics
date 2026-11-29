@@ -545,6 +545,13 @@ namespace tasks
 		// Materialises the row on first write.
 		void set_prefs(long long user_id, const user_prefs_entry& next);
 
+		// The three fields My account's task card owns, in one transaction,
+		// leaving show_read_notifications as stored (set_prefs would write
+		// a copy read earlier, reverting a toggle made in between). The
+		// digest time is normalised as set_prefs does.
+		void set_digest_prefs(long long user_id, bool watch_on_assign, bool watch_on_create,
+		                      int digest_at_minutes);
+
 		// The notification list's "Show read notifications" alone, leaving
 		// every other preference as stored (set_prefs writes the whole row,
 		// and the list has none of the others on screen). Materialises the

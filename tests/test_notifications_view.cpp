@@ -714,6 +714,29 @@ TEST_CASE("set_show_read_notifications leaves the other preferences alone", "[no
 	CHECK(after.digest_at_minutes == 8 * 60 + 15);
 }
 
+TEST_CASE("set_digest_prefs leaves show_read_notifications alone", "[notifications_view]")
+{
+	temp_db        file{"notifications-digest-prefs-db"};
+	tasks::task_db db{file.path()};
+
+	// Existing row with the toggle on.
+	db.set_show_read_notifications(42, true);
+	db.set_digest_prefs(42, false, false, 8 * 60 + 20);
+	const auto after = db.prefs_for(42);
+	CHECK(after.show_read_notifications);
+	CHECK_FALSE(after.watch_on_assign);
+	CHECK_FALSE(after.watch_on_create);
+	CHECK(after.digest_at_minutes == 8 * 60 + 15);
+
+	// Missing row: materialised with the toggle at its default (off).
+	db.set_digest_prefs(99, true, false, -5);
+	const auto fresh = db.prefs_for(99);
+	CHECK_FALSE(fresh.show_read_notifications);
+	CHECK(fresh.watch_on_assign);
+	CHECK_FALSE(fresh.watch_on_create);
+	CHECK(fresh.digest_at_minutes == -1);
+}
+
 TEST_CASE("an unread row says so in text", "[notifications_view]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -897,11 +920,17 @@ TEST_CASE("a row that is no longer the viewer's says so and goes", "[notificatio
 	REQUIRE_NOTHROW(press(button));
 
 	CHECK(find_by_id(&view, "notification-" + std::to_string(rows[0].id)) == nullptr);
-	CHECK(live_text(&view).find("That notification is no longer there.") != std::string::npos);
+	CHECK(render(view).find("That notification is no longer there.") != std::string::npos);
 	CHECK(live_text(&view).find("Marked read.") == std::string::npos);
-	// The other member's row is untouched, and focus went on down the list.
+	// Reported as a failure: the summary is shown and holds the sentence,
+	// and focus is the summary's, not moved on down the list.
+	auto* const summary = find_by_id(&view, "notifications-summary");
+	REQUIRE(summary != nullptr);
+	CHECK(!summary->isHidden());
+	CHECK(live_text(&view).find("That notification is no longer there.") == std::string::npos);
+	CHECK(view.focus_target_id() == "notifications-summary");
+	// The other member's row is untouched.
 	CHECK(db.unread_count(42) == 1);
-	CHECK(view.focus_target_id() == "notification-mark-" + std::to_string(rows[1].id));
 }
 
 TEST_CASE("without JavaScript, a row press puts an unsaved toggle back", "[notifications_view]")

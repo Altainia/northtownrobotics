@@ -984,12 +984,11 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 			    ? m_digest_offered.at(static_cast<std::size_t>(chosen))
 			    : -1;
 		}
-		// Not on this screen at all: the notification list's own "Show read"
-		// sets it. Read fresh rather than captured at render, so a toggle
-		// made in another tab since this card was built is not reverted.
-		next.show_read_notifications =
-		  m_tasks_store.prefs_for(m_session.user_id).show_read_notifications;
-		m_tasks_store.set_prefs(m_session.user_id, next);
+		// Only the three fields this card owns: "Show read notifications"
+		// belongs to the notification list, and a whole-row set_prefs would
+		// write back a copy read before a toggle made in another tab.
+		m_tasks_store.set_digest_prefs(m_session.user_id, next.watch_on_assign,
+		                               next.watch_on_create, next.digest_at_minutes);
 		m_task_status.announce("Saved.");
 	};
 

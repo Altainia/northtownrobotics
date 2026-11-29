@@ -775,6 +775,43 @@ namespace tasks
 		t.commit();
 	}
 
+	void task_db::set_digest_prefs(long long user_id, bool watch_on_assign, bool watch_on_create,
+	                               int digest_at_minutes)
+	{
+		// Same normalisation as set_prefs: see the comment there.
+		int minutes = digest_at_minutes;
+		if(minutes < 0)
+		{
+			minutes = -1;
+		}
+		else
+		{
+			minutes = std::clamp(minutes, 0, 1425);
+			minutes = (minutes / 15) * 15;
+		}
+
+		// The write lock before the read: see check_then_write (task_db.hpp).
+		check_then_write t{*m_conn, m_dbo};
+		auto row =
+		  m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
+		if(row)
+		{
+			row.modify()->watch_on_assign   = watch_on_assign;
+			row.modify()->watch_on_create   = watch_on_create;
+			row.modify()->digest_at_minutes = minutes;
+		}
+		else
+		{
+			auto fresh               = std::make_unique<task_user_prefs_record>();
+			fresh->user_id           = user_id;
+			fresh->watch_on_assign   = watch_on_assign;
+			fresh->watch_on_create   = watch_on_create;
+			fresh->digest_at_minutes = minutes;
+			m_dbo.add(std::move(fresh));
+		}
+		t.commit();
+	}
+
 	void task_db::set_show_read_notifications(long long user_id, bool show)
 	{
 		// The write lock before the read: see check_then_write (task_db.hpp).

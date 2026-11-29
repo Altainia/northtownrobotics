@@ -778,6 +778,80 @@ TEST_CASE("version 6 backfills exactly the old unread set", "[migration]")
 	CHECK(notification_rows(file.path()) == backfilled);
 }
 
+TEST_CASE("a failure inside version 6 rolls it back whole, and a reopen completes it", "[migration]")
+{
+	temp_db    file{"task-migration-v6-failure"};
+	temp_db    donor{"task-migration-v6-failure-donor"};
+	const auto ids = build_version_4_database(file.path());
+	REQUIRE(ids.task > 0);
+	const auto marks_before = [&] {
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+		Wt::Dbo::Transaction t{s};
+		const auto n = s.query<long long>("select count(*) from task_read_mark").resultValue();
+		t.commit();
+		return n;
+	}();
+	REQUIRE(marks_before > 0);
+
+	// The table version 5 would create, taken from a fresh database's own
+	// DDL so that version 5 (which skips an existing table) leaves it be and
+	// the trigger below can stand on it before version 6 runs.
+	std::string table_sql;
+	{
+		tasks::task_db fresh{donor.path()};
+	}
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(donor.path()));
+		Wt::Dbo::Transaction t{s};
+		table_sql = s.query<std::string>("select sql from sqlite_master where type = 'table' "
+		                                 "and name = 'task_notification'")
+		              .resultValue();
+		t.commit();
+	}
+	REQUIRE_FALSE(table_sql.empty());
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+		Wt::Dbo::Transaction t{s};
+		s.execute(table_sql);
+		s.execute("create trigger fail_backfill before insert on task_notification begin "
+		          "select raise(abort, 'injected failure'); end");
+		t.commit();
+	}
+
+	// Version 5 commits; version 6 throws out of the constructor.
+	REQUIRE_THROWS(tasks::task_db{file.path()});
+
+	CHECK(table_count(file.path(), "task_read_mark") == 1);
+	CHECK(notification_rows(file.path()) == 0);
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+		Wt::Dbo::Transaction t{s};
+		CHECK(s.query<long long>("select count(*) from task_read_mark").resultValue() == marks_before);
+		CHECK(s.query<int>("select version from schema_version where domain = 'tasks'").resultValue() == 5);
+		t.commit();
+	}
+
+	// The cause fixed, a restart finishes the job with the backfill.
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+		Wt::Dbo::Transaction t{s};
+		s.execute("drop trigger fail_backfill");
+		t.commit();
+	}
+	{
+		tasks::task_db db{file.path()};
+		CHECK(db.schema_version() == 6);
+		CHECK(db.notifications_for(99, true, 0, 0).size() == 4);
+	}
+	CHECK(table_count(file.path(), "task_read_mark") == 0);
+	CHECK(notification_rows(file.path()) > 0);
+}
+
 TEST_CASE("a database migrated from version 4 matches a freshly created one", "[migration]")
 {
 	temp_db upgraded{"task-migration-v4-to-v6-upgraded"};

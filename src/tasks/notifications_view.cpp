@@ -462,14 +462,18 @@ namespace tasks
 				break;
 			}
 		}
-		focus(std::move(target));
 		if(theirs)
 		{
+			focus(std::move(target));
 			m_status.announce(read ? "Marked read." : "Marked unread.");
 		}
 		else
 		{
-			m_status.announce("That notification is no longer there.");
+			// A press that did nothing is a failure: report() shows the
+			// summary and focuses it, so no focus_in_place after it
+			// (that would move focus off the alert onto the next row).
+			m_focus_target_id = "notifications-summary";
+			m_status.report("That notification is no longer there.");
 		}
 		if(m_on_read)
 		{
