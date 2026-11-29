@@ -11,6 +11,7 @@ import {
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
 import { openNewTaskPopup, openTaskMenu } from '../task-board';
+import { furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
 
 // The task quick look: a plain click on a board card's title opens that task's
@@ -311,6 +312,72 @@ test.describe('the quick look, as a coach', () => {
     expect(await isOpen(page, 'board-dialog')).toBe(true);
     await expect(page).toHaveURL(/\/tasks$/);
     await tab.close();
+  });
+
+  test('a blocker link opens a new tab and leaves the board and the popup', async ({ page, context }) => {
+    const title = uniqueTitle('blocked');
+    const blocker = uniqueTitle('blocker');
+    await createTask(page, blocker);
+    const blockerId = await taskId(page, blocker);
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    await submitForm(page, [['#blocker-add', { option: blocker }]], '#blocker-add-submit');
+    // The row itself, not the picker's option of the same name.
+    const row = page.locator('#board-dialog .task-editor-blocker', { hasText: blocker });
+    await expect(row).toBeVisible();
+    await waitForDomQuiet(page);
+
+    const link = row.locator('a.task-editor-blocker-title');
+    await expect(link).toHaveAttribute('target', '_blank');
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
+    await tab.waitForLoadState();
+    await expect(tab).toHaveURL(new RegExp(`/tasks/${blockerId}$`));
+    await expect(tab.locator('.task-editor')).toBeVisible();
+
+    await expect(page.locator('#board-dialog')).toBeVisible();
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+    await expect(page.locator('#board-dialog-title')).toHaveText(title);
+    await expect(page).toHaveURL(/\/tasks$/);
+    await tab.close();
+  });
+
+  test('closing a quick look on a scrolled board keeps its place', async ({ page }) => {
+    const title = uniqueTitle('scrolled');
+    // Narrow and short, so the columns stack and the board scrolls.
+    await page.setViewportSize({ width: 390, height: 600 });
+    await createTask(page, title);
+    await gotoSettled(page, '/tasks');
+
+    // The card's title 24 px below the top of the window, as a reader would
+    // have scrolled to it.
+    const titleLink = cardTitle(page, title);
+    const y = await titleLink.evaluate((element) => {
+      window.scrollTo(0, window.scrollY + element.getBoundingClientRect().top - 24);
+      return window.scrollY;
+    });
+    expect(y, 'the board does not scroll far enough to test keeping its place').toBeGreaterThan(20);
+    await letScrollSettle(page);
+
+    await watchScroll(page);
+    await clickSettled(page, titleLink);
+    await expect(page.locator('#board-dialog')).toBeVisible();
+    await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+
+    // A change, saved, so the close redraws a card the quick look changed.
+    await page.locator('#task-editor-description').fill('Changed in the quick look');
+    await clickSettled(page, '#save-task');
+    await expect(page.locator('#board-dialog')).toContainText('Saved.');
+    await waitForDomQuiet(page);
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#board-dialog')).toBeHidden();
+    await expect(cardTitle(page, title)).toBeFocused();
+    await waitForDomQuiet(page);
+
+    expect(await furthestScroll(page), 'furthest the board moved').toBeLessThanOrEqual(4);
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - y), 'scroll after the close').toBeLessThanOrEqual(4);
   });
 
   test('Ctrl-click on a card title opens the task in a new tab', async ({ page, context }) => {
