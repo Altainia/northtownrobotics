@@ -1668,6 +1668,18 @@ const states: PageState[] = [
     present: ['.timeline-task-link', '.timeline-bar'],
   },
   {
+    // This week's window, so today's column is drawn (its tint and its
+    // "Today" label), at phone width where the label sits above the day.
+    // The 2032 window above never holds today.
+    name: "the timeline at phone width with today's column",
+    session: 'coach',
+    reach: async (page) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await gotoSettled(page, '/tasks/timeline');
+    },
+    present: ['.timeline-day.timeline-today', '.timeline-today-label'],
+  },
+  {
     // Without JavaScript the person select's Show posts the form.
     name: 'the timeline without JavaScript',
     session: 'coach',
