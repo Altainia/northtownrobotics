@@ -216,11 +216,16 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
-		const settle_on_exit settle{m_settled};
+		change_status_checked(destination, *held);
+		m_settled.emit();
+	}
+
+	void task_editor::change_status_checked(status destination, auth::capability_set held_caps)
+	{
 		m_status.clear();
 
 		// Move's own permission, re-derived at the press as the board's is.
-		const auto fresh = permissions_for(*held, m_db.settings());
+		const auto fresh = permissions_for(held_caps, m_db.settings());
 		if(!fresh.move_cards)
 		{
 			m_permissions = fresh;
@@ -461,7 +466,12 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
-		const settle_on_exit settle{m_settled};
+		perform_add_blocker_checked(*held);
+		m_settled.emit();
+	}
+
+	void task_editor::perform_add_blocker_checked(auth::capability_set held_caps)
+	{
 		// Every refusal goes to the summary (role="alert", shown, focused);
 		// the polite region is for a confirmation.
 		m_status.clear();
@@ -475,7 +485,7 @@ namespace tasks
 
 		// Re-derived at WRITE time, never m_permissions: a coach can turn
 		// edit_details off at any time, and this page does not re-render.
-		const auto fresh = permissions_for(*held, m_db.settings());
+		const auto fresh = permissions_for(held_caps, m_db.settings());
 		if(!fresh.edit_details)
 		{
 			// Adopted BEFORE the rebuild, so the forbidden controls go.
@@ -529,10 +539,15 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
-		const settle_on_exit settle{m_settled};
+		perform_remove_blocker_checked(blocker_id, *held);
+		m_settled.emit();
+	}
+
+	void task_editor::perform_remove_blocker_checked(long long blocker_id, auth::capability_set held_caps)
+	{
 		m_status.clear();
 
-		const auto fresh = permissions_for(*held, m_db.settings());
+		const auto fresh = permissions_for(held_caps, m_db.settings());
 		if(!fresh.edit_details)
 		{
 			m_permissions = fresh;

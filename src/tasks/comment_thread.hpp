@@ -82,6 +82,7 @@ namespace tasks
 		void set_body_for_test(const std::string& body);
 		void post_for_test() { post(); }
 		void open_edit_for_test(long long comment_id);
+		void cancel_edit_for_test(long long comment_id);
 		void set_edit_body_for_test(const std::string& body);
 
 		// ── Test seams ────────────────────────────────────────────────────
@@ -237,6 +238,11 @@ namespace tasks
 		// then defers to store_attachment() below — the one path this and
 		// upload_attachment_for_test both call.
 		void handle_attachment_uploaded();
+		// Everything after the file's bytes are in hand: store, report, rebuild, settle.
+		// Returns the refusal, empty on success.
+		std::string finish_attachment(const std::string& client_filename, const std::string& bytes,
+		                              const std::string& alt_text);
+		void cancel_edit(long long comment_id);
 		// Runs attachment_guard::accept_attachment, and on success writes
 		// the stripped/validated bytes to <m_media_dir>/tasks/<id>.<kind>
 		// and records the row via m_db.add_attachment. Returns "" on

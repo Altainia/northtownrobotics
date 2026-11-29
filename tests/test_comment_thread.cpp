@@ -2153,3 +2153,70 @@ TEST_CASE("has_draft sees an open edit that differs from the stored comment")
 	CHECK_FALSE(thread.has_draft());
 	CHECK(settled == 1);
 }
+
+TEST_CASE("cancelling an edit and deleting a comment settle the thread")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	removal_fixture            f;
+	const auto                 comment = f.db.post_comment(f.task_a, f.coach_id, "stored", {});
+	REQUIRE(comment != 0);
+	tasks::comment_thread thread{f.db, f.task_a, auth::capabilities_for(auth::role::coach), live_actor(),
+	                             f.coach_id, f.users, f.media.path()};
+	int settled = 0;
+	thread.settled().connect([&settled] { ++settled; });
+
+	thread.open_edit_for_test(comment);
+	thread.cancel_edit_for_test(comment);
+	CHECK(settled == 1);
+	CHECK_FALSE(thread.has_draft());
+
+	thread.perform_delete_for_test(comment);
+	CHECK(settled == 2);
+}
+
+TEST_CASE("an attachment upload settles the thread, accepted or refused")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	removal_fixture            f;
+	tasks::comment_thread thread{f.db, f.task_a, auth::capabilities_for(auth::role::coach), live_actor(),
+	                             f.coach_id, f.users, f.media.path()};
+	int settled = 0;
+	thread.settled().connect([&settled] { ++settled; });
+
+	CHECK(thread.upload_attachment_for_test("virus.exe", "plain bytes", "") != "");
+	CHECK(settled == 1);
+	CHECK(thread.upload_attachment_for_test("drawing.png", valid_png(), "a drawing") == "");
+	CHECK(settled == 2);
+}
+
+TEST_CASE("a refused post, edit or delete still settles the thread")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	removal_fixture            f;
+	const auto                 comment = f.db.post_comment(f.task_a, f.coach_id, "stored", {});
+	REQUIRE(comment != 0);
+	tasks::comment_thread thread{f.db, f.task_a, auth::capabilities_for(auth::role::coach), live_actor(),
+	                             f.coach_id, f.users, f.media.path()};
+	int settled = 0;
+	thread.settled().connect([&settled] { ++settled; });
+
+	// Blank body: refused.
+	thread.post_for_test();
+	CHECK(settled == 1);
+
+	// A blank edit is refused and the form stays open.
+	thread.open_edit_for_test(comment);
+	thread.perform_edit_for_test(comment, "   ");
+	CHECK(settled == 2);
+
+	// An edit of a comment that is gone: refused by the authority re-check.
+	thread.perform_edit_for_test(comment + 1000, "x", 1);
+	CHECK(settled == 3);
+
+	// Delete of a comment that is gone: refused.
+	thread.perform_delete_for_test(comment + 1000);
+	CHECK(settled == 4);
+}

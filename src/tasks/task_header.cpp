@@ -246,7 +246,12 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
-		const settle_on_exit settle{m_settled};
+		toggle_watch_checked(*held);
+		m_settled.emit();
+	}
+
+	void task_editor::toggle_watch_checked(auth::capability_set held_caps)
+	{
 		const bool currently_watching = m_db.watch_for(m_viewer_id, m_task_id).watching();
 		// The EXPLICIT path: set_watching stores `false` rather than deleting
 		// the row, which is what makes an opt-out survive the next auto-watch
@@ -354,7 +359,12 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
-		const settle_on_exit settle{m_settled};
+		toggle_archive_checked(archive, *held);
+		m_settled.emit();
+	}
+
+	void task_editor::toggle_archive_checked(bool archive, auth::capability_set held_caps)
+	{
 		const bool in_popup = m_dialog != nullptr && m_dialog->is_open() && m_archive_form != nullptr;
 		const auto report   = [this, in_popup](const std::string& message) {
 			m_status.report(message);
@@ -376,7 +386,7 @@ namespace tasks
 		// Re-derived from the capabilities the re-check read and the CURRENT
 		// settings, never m_permissions: a rendered control is not a held
 		// permission.
-		const auto fresh = permissions_for(*held, m_db.settings());
+		const auto fresh = permissions_for(held_caps, m_db.settings());
 		if(!fresh.archive_tasks)
 		{
 			m_permissions = fresh;

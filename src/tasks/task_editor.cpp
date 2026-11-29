@@ -502,7 +502,6 @@ namespace tasks
 
 	void task_editor::discard()
 	{
-		const settle_on_exit settle{m_settled};
 		clear_field_error(m_title);
 		clear_field_error(m_start_date);
 		clear_field_error(m_end_date);
@@ -526,11 +525,31 @@ namespace tasks
 		refresh_unsaved();
 		m_status.announce("Your changes were discarded.");
 		m_title.control->setFocus(true);
+		m_settled.emit();
 	}
 
 	std::string task_editor::title_value() const { return m_title.control->valueText().toUTF8(); }
 
 	std::string task_editor::description_value() const { return m_description->text().toUTF8(); }
+
+	void task_editor::add_blocker_for_test(std::size_t candidate_index)
+	{
+		if(m_blocker_picker != nullptr)
+		{
+			m_blocker_picker->setCurrentIndex(static_cast<int>(candidate_index));
+			perform_add_blocker();
+		}
+	}
+
+	void task_editor::remove_blocker_for_test(long long blocker_id) { perform_remove_blocker(blocker_id); }
+
+	void task_editor::post_comment_for_test()
+	{
+		if(m_feed != nullptr)
+		{
+			m_feed->post_for_test();
+		}
+	}
 
 	void task_editor::set_comment_body_for_test(const std::string& body)
 	{
@@ -764,7 +783,12 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
-		const settle_on_exit settle{m_settled};
+		save_checked(*held);
+		m_settled.emit();
+	}
+
+	void task_editor::save_checked(auth::capability_set held_caps)
+	{
 
 		clear_field_error(m_title);
 		clear_field_error(m_start_date);
@@ -819,7 +843,7 @@ namespace tasks
 		// m_permissions: a form rendered before a coach tightened the
 		// toggles, or before the coach was made a student, must not save
 		// under the old rules.
-		const auto fresh = permissions_for(*held, m_db.settings());
+		const auto fresh = permissions_for(held_caps, m_db.settings());
 
 		// Adopted, so any section rebuilt after this point renders against
 		// what is true now. This is the whole of what this path does about

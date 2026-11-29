@@ -95,6 +95,9 @@ namespace tasks
 		bool has_unsaved_work() const;
 		Wt::Signal<>& settled() { return m_settled; }
 
+		void        add_blocker_for_test(std::size_t candidate_index);
+		void        remove_blocker_for_test(long long blocker_id);
+		void        post_comment_for_test();
 		void        set_comment_body_for_test(const std::string& body);
 		void        set_title_for_test(const std::string& title);
 		// Text this build cannot parse must reach save() exactly as typed.
@@ -289,17 +292,6 @@ namespace tasks
 		Wt::WContainerWidget*  m_activity_host{nullptr};
 		comment_thread*        m_feed{nullptr};
 		Wt::Signal<>           m_settled;
-		// Emits settled() when the handler that holds it returns, however it
-		// returns; made only after the sign-in check passed, so a handler that
-		// found the sign-in ended never emits.
-		struct settle_on_exit
-		{
-			Wt::Signal<>& signal;
-			explicit settle_on_exit(Wt::Signal<>& s): signal{s} {}
-			settle_on_exit(const settle_on_exit&)            = delete;
-			settle_on_exit& operator=(const settle_on_exit&) = delete;
-			~settle_on_exit() { signal.emit(); }
-		};
 		Wt::WContainerWidget*  m_conflict_detail{nullptr};
 		// Null when there is nothing a Save could do: neither edit_details
 		// nor any assignment toggle, or the task is archived. That IS
@@ -324,6 +316,12 @@ namespace tasks
 		void build_save_bar(Wt::WContainerWidget* parent);
 		void show_preview(bool preview);
 		void save();
+		void save_checked(auth::capability_set held_caps);
+		void change_status_checked(status destination, auth::capability_set held_caps);
+		void perform_add_blocker_checked(auth::capability_set held_caps);
+		void perform_remove_blocker_checked(long long blocker_id, auth::capability_set held_caps);
+		void toggle_watch_checked(auth::capability_set held_caps);
+		void toggle_archive_checked(bool archive, auth::capability_set held_caps);
 		void update_preview();
 		// Redraws the feed after a write this page made (a move, a save, a
 		// stale refusal's adopt, a blocker), so its item shows at once.

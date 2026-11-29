@@ -489,13 +489,16 @@ namespace tasks
 		auto* const cancel_btn = actions->addNew<Wt::WPushButton>("Cancel");
 		cancel_btn->setId("comment-cancel-" + std::to_string(c.id));
 		cancel_btn->setStyleClass("button activity-action");
-		cancel_btn->clicked().connect([this, comment_id] {
-			m_editing_id.reset();
-			m_pending_edit_body.reset();
-			m_pending_edit_error.reset();
-			rebuild_focusing("comment-edit-" + std::to_string(comment_id), false);
-			m_settled.emit();
-		});
+		cancel_btn->clicked().connect([this, comment_id] { cancel_edit(comment_id); });
+	}
+
+	void comment_thread::cancel_edit(long long comment_id)
+	{
+		m_editing_id.reset();
+		m_pending_edit_body.reset();
+		m_pending_edit_error.reset();
+		rebuild_focusing("comment-edit-" + std::to_string(comment_id), false);
+		m_settled.emit();
 	}
 
 	void comment_thread::build_attachment_row(Wt::WContainerWidget* item, const attachment_entry& a)
@@ -730,13 +733,22 @@ namespace tasks
 		// empty upload here, and accept_attachment refuses both — attachment_error::empty
 		// is its first check.
 		const auto bytes = text::read_file(m_attachment_upload->spoolFileName()).value_or(std::string{});
+		finish_attachment(client_filename, bytes, alt_text);
+	}
+
+	std::string comment_thread::finish_attachment(const std::string& client_filename, const std::string& bytes,
+	                                              const std::string& alt_text)
+	{
 		const auto error = store_attachment(client_filename, bytes, alt_text);
 		if(!error.empty())
 		{
-			m_attachment_error->setText(error);
-			m_attachment_error->show();
+			if(m_attachment_error != nullptr)
+			{
+				m_attachment_error->setText(error);
+				m_attachment_error->show();
+			}
 			m_settled.emit();
-			return;
+			return error;
 		}
 
 		// Tears the whole widget down and repopulates, exactly as post()
@@ -753,6 +765,7 @@ namespace tasks
 			m_body_input->setText(draft);
 		}
 		m_settled.emit();
+		return {};
 	}
 
 	std::string comment_thread::store_attachment(const std::string& client_filename, const std::string& bytes,
@@ -830,13 +843,10 @@ namespace tasks
 	std::string comment_thread::upload_attachment_for_test(const std::string& client_filename,
 	                                                        const std::string& bytes, const std::string& alt_text)
 	{
-		const auto error = store_attachment(client_filename, bytes, alt_text);
-		if(error.empty())
-		{
-			rebuild();
-		}
-		return error;
+		return finish_attachment(client_filename, bytes, alt_text);
 	}
+
+	void comment_thread::cancel_edit_for_test(long long comment_id) { cancel_edit(comment_id); }
 
 	void comment_thread::build_post_form()
 	{

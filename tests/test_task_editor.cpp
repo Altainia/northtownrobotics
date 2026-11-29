@@ -1748,3 +1748,86 @@ TEST_CASE("settled does not fire when the sign-in has ended")
 	editor->save_for_test();
 	CHECK(f.settled == 0);
 }
+
+TEST_CASE("a comment posted through the editor settles the editor exactly once")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->set_comment_body_for_test("looks good");
+	editor->post_comment_for_test();
+	CHECK(f.settled == 1);
+	CHECK_FALSE(editor->has_unsaved_work());
+}
+
+TEST_CASE("the feed's settling still reaches the editor once after an archive rebuilt the page")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->press_archive_for_test();
+	CHECK(f.settled == 1);
+	editor->press_archive_for_test();
+	CHECK(f.settled == 2);
+	f.settled = 0;
+	editor->set_comment_body_for_test("after the rebuilds");
+	editor->post_comment_for_test();
+	CHECK(f.settled == 1);
+}
+
+TEST_CASE("discard settles")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->set_title_for_test("Typed");
+	editor->confirm_discard_for_test();
+	CHECK(f.settled == 1);
+	CHECK_FALSE(editor->has_unsaved_work());
+}
+
+TEST_CASE("watching and unwatching settle")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->press_watch_for_test();
+	CHECK(f.settled == 1);
+	editor->press_watch_for_test();
+	CHECK(f.settled == 2);
+}
+
+TEST_CASE("adding and removing a blocker settle")
+{
+	settle_fixture f;
+	const auto     other  = f.db.create_task(minimal_task("Order the stock"), 1);
+	auto           editor = f.make(live_actor());
+	editor->add_blocker_for_test(0);
+	CHECK(f.settled == 1);
+	REQUIRE(f.db.blockers_of(f.id).size() == 1);
+	editor->remove_blocker_for_test(other);
+	CHECK(f.settled == 2);
+	CHECK(f.db.blockers_of(f.id).empty());
+}
+
+TEST_CASE("a blocker add refused for permission still settles, and a signed-out one does not")
+{
+	settle_fixture f;
+	f.db.create_task(minimal_task("Order the stock"), 1);
+	auto settings                       = f.db.settings();
+	settings.allow_member_edit_details = false;
+	REQUIRE(f.db.update_settings(settings, 1) != 0);
+
+	// Rendered for a coach, but the sign-in now holds only a student's rights:
+	// the press re-derives them and refuses.
+	const auto coach   = auth::capabilities_for(auth::role::coach);
+	const auto student = auth::capabilities_for(auth::role::student);
+	tasks::task_editor member{f.db, f.id, tasks::permissions_for(coach, f.db.settings()), coach,
+	                          fixed_actor(student), 1, f.users};
+	int settled = 0;
+	member.settled().connect([&settled] { ++settled; });
+	member.add_blocker_for_test(0);
+	CHECK(settled == 1);
+	CHECK(f.db.blockers_of(f.id).empty());
+
+	auto out = f.make(signed_out_actor());
+	f.settled = 0;
+	out->add_blocker_for_test(0);
+	CHECK(f.settled == 0);
+}
