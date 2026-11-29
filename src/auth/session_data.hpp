@@ -35,11 +35,13 @@ namespace auth
 		// out. It is what lets refresh_session tell a live sign-in from one
 		// that has ended (password change, claim redeemed) while the tab stays open.
 		std::string    token_hash;
-		// This browser's northtown_browser cookie (change-password spec,
-		// addendum), read once when the Wt session starts, or the token row's
-		// when the restored sign-in carries one. Unlike everything above it
-		// survives a sign-out: clear_sign_in keeps it, so the next sign-in in
-		// this tab is recorded against the same browser.
+		// This browser's id (change-password spec, addendum): the one this
+		// Wt session's own initial request carried in its browser id cookie
+		// (`__Host-northtown_browser` over HTTPS, `northtown_browser` over
+		// HTTP), or the one it minted. Never a token row's. An explicit Sign
+		// out replaces it with a new one. Unlike everything above it survives
+		// a sign-out: clear_sign_in keeps it, so the next sign-in in this tab
+		// is recorded against the same browser.
 		std::string    browser_id;
 	};
 

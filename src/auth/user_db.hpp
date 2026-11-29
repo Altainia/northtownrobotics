@@ -456,8 +456,9 @@ namespace auth
 		// deletes the row hashing to `token_hash` and every row, of any
 		// account, whose browser_id is `browser_id`, in one write — signing
 		// out signs this browser out. An empty `browser_id` deletes only the
-		// hash's row; an empty `token_hash` (not signed in) deletes nothing. The other tabs of the browser find their sign-in ended
-		// at their next navigation or press.
+		// hash's row; an empty `token_hash` (not signed in) deletes nothing.
+		// The other tabs of the browser find their sign-in ended at their
+		// next navigation or press.
 		void end_browser_sign_in(const std::string& token_hash, const std::string& browser_id);
 
 		// ── Reads ─────────────────────────────────────────────────────────────

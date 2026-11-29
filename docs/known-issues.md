@@ -3836,8 +3836,8 @@ Spec `docs/superpowers/specs/2026-11-28-change-password-design.md`.
 - **Signing out in one tab signs out this browser, whatever account its tabs hold.** Sign out
   (`user_db::end_browser_sign_in`) deletes this tab's row and every row carrying this browser's id,
   of any account, removes the session cookie and sets a new browser id, so every other tab of the
-  browser finds out at its next press (before, it kept working until its own session ended). Another browser's sign-ins, as
-  the same member or not, are untouched. Only the explicit Sign out does this (the members area's
+  browser finds out at its next press (before, it kept working until its own session ended).
+  Another browser's sign-ins, as the same member or not, are untouched. Only the explicit Sign out does this (the members area's
   button, and a claim link redeemed in a tab signed in as someone else), and only for a session
   that is signed in; a tab whose account was deleted, and a stale tab, delete only their own row and
   keep the id (`northtown_app::forget_session`'s `ending`).
