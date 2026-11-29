@@ -313,6 +313,13 @@ namespace tasks
 
 	void timeline_view::redraw()
 	{
+		// Again at each redraw (a quick look's close, a vanished task): a
+		// page left open past midnight marks the new day, not the one it was
+		// built on. The window itself stays the one its path names.
+		if(!m_options.today.has_value())
+		{
+			m_today = today_in(m_options.zone);
+		}
 		m_region->clear();
 		m_name_links.clear();
 		m_titles.clear();
