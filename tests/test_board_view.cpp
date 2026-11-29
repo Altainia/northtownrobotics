@@ -1713,3 +1713,91 @@ TEST_CASE("a card's title opens the quick look on a plain click only")
 	CHECK(board.dialog_open_for_test());
 	CHECK(board.dialog_title_for_test() == "Fix the intake");
 }
+
+namespace
+{
+	// Viewer 1's unread rows on one task.
+	std::size_t unread_on(tasks::task_db& db, long long task_id)
+	{
+		const auto rows = db.notifications_for(1, false, 0, 0);
+		return static_cast<std::size_t>(
+		  std::ranges::count_if(rows, [task_id](const auto& row) { return row.task_id == task_id; }));
+	}
+} // namespace
+
+TEST_CASE("opening the quick look marks that task read and calls on_viewed")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-viewed"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     a = db.create_task(minimal_task("Fix the intake"), 7);
+	const auto     b = db.create_task(minimal_task("Order bearings"), 7);
+	db.set_watching(1, a, true);
+	db.set_watching(1, b, true);
+	REQUIRE(db.post_comment(a, 7, "starting on this", {}) != 0);
+	REQUIRE(db.post_comment(a, 7, "half done", {}) != 0);
+	REQUIRE(db.post_comment(b, 7, "ordered", {}) != 0);
+	REQUIRE(unread_on(db, a) == 2);
+
+	int                   viewed = 0;
+	tasks::board_options options;
+	options.on_viewed = [&viewed] { ++viewed; };
+	tasks::board_view board{db,
+	                        users,
+	                        coach_permissions(db),
+	                        auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                        1,
+	                        options};
+
+	board.open_quick_look_for_test(a);
+	REQUIRE(board.dialog_open_for_test());
+	CHECK(unread_on(db, a) == 0);
+	CHECK(unread_on(db, b) == 1);
+	CHECK(viewed == 1);
+
+	// Nothing left unread: still called, so a count that drifted is put right.
+	board.close_dialog_for_test();
+	board.open_quick_look_for_test(a);
+	CHECK(viewed == 2);
+	CHECK(db.unread_count(1) == 1);
+}
+
+TEST_CASE("the quick look on an archived or vanished task marks nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-viewed-gone"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 7);
+	db.set_watching(1, id, true);
+	REQUIRE(db.post_comment(id, 7, "starting on this", {}) != 0);
+
+	int                   viewed = 0;
+	tasks::board_options options;
+	options.on_viewed = [&viewed] { ++viewed; };
+	tasks::board_view board{db,
+	                        users,
+	                        coach_permissions(db),
+	                        auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                        1,
+	                        options};
+	REQUIRE(db.archive_task(id, db.find_task(id)->version, 2).has_value());
+	const auto before = db.unread_count(1);
+	REQUIRE(before >= 1);
+
+	board.open_quick_look_for_test(id);
+	CHECK_FALSE(board.dialog_open_for_test());
+	CHECK(db.unread_count(1) == before);
+
+	board.open_quick_look_for_test(999999);
+	CHECK_FALSE(board.dialog_open_for_test());
+	CHECK(db.unread_count(1) == before);
+	CHECK(viewed == 0);
+}

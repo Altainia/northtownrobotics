@@ -807,6 +807,14 @@ namespace tasks
 			return;
 		}
 
+		// Opening it is viewing the task, as its page is: the viewer's
+		// notifications on it are read, then the bell and the sub-nav follow.
+		m_db.mark_task_viewed(m_viewer_id, task_id);
+		if(m_options.on_viewed)
+		{
+			m_options.on_viewed();
+		}
+
 		// As in open_new_task: end a use still showing, then release the
 		// editor a previous quick look left (not on the stack: this is a
 		// board press).
