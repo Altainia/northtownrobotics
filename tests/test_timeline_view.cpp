@@ -609,3 +609,26 @@ TEST_CASE("closing a quick look on a task that left the window focuses Today")
 		CHECK(table_of(render(view)).find("Drivetrain") == std::string::npos);
 	}
 }
+
+TEST_CASE("archiving from inside the quick look announces it on the timeline and focuses Today")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	timeline_fixture fx{"timeline-quick-look-archive"};
+	const auto id = dated_task(fx.db, "Drivetrain", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
+
+	tasks::timeline_view view{fx.db, fx.users, live_actor(), fx.viewer, fx.options(Wt::WDate{2026, 1, 5})};
+	view.open_quick_look_for_test(id);
+	auto* const editor = view.quick_look_for_test();
+	REQUIRE(editor != nullptr);
+	editor->press_archive_for_test();
+
+	CHECK(fx.db.find_task(id)->is_archived);
+	CHECK(view.quick_look_for_test() == nullptr);
+	const auto html = render(view);
+	CHECK(html.find("Drivetrain was archived.") != std::string::npos);
+	// Its name left with it, so focus has no link to return to.
+	CHECK(table_of(html).find("Drivetrain") == std::string::npos);
+	CHECK(view.focus_returned_to_for_test() == "timeline-today");
+}
