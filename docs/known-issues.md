@@ -3861,6 +3861,29 @@ Spec `docs/superpowers/specs/2026-11-28-change-password-design.md`.
   mail must not offer a sign-in link). It names "Forgot your password?" on the team website's
   sign-in page. With `NORTHTOWN_TIMEZONE` unset it gives the time in UTC.
 
+### Re-issuing a claim link
+
+Spec `docs/superpowers/specs/2026-11-28-claim-link-confirm-design.md`.
+
+- **Nobody mints a claim link for their own account.** Manage offers none on the viewer's own row
+  ("To change your own password, use My account."), and `user_db::mint_claim_token` refuses it with
+  `admin_error::self_claim`, so a forged post cannot either. Actor `0`, the self-service reset, is
+  exempt: it mints for the very account that asked. The consequence is that **a coach or admin who
+  suspects their own account is compromised cannot end every sign-in alone**, because a password
+  change keeps this browser's id (above): they use "Forgot your password?" if their address is
+  verified, or ask another coach or admin for a claim link.
+- **An account already set up asks first** (`has_usable_credential`): "New claim link…" swaps the
+  Manage popup's body for a confirmation naming the account and what the link can do, or is the
+  page `/admin/accounts/<id>/claim-link` without JavaScript (the page link is used in page mode with
+  JavaScript too, as Delete's is). "Make a new link" is secondary, not destructive: nothing is
+  deleted, and the account's password keeps working until the link is redeemed. An account not yet
+  set up mints at once, and so does the confirmation page for one, so a stale screen or a typed
+  address never strands anyone on a page with nothing to confirm. The check runs again at every
+  press, so a Manage left open on a new account while its holder claims it asks before the next
+  link rather than minting it (`mint_link` goes through `show_claim_confirm`). The other direction
+  is not asked twice: an account confirmed for and then found unclaimed at "Make a new link" just
+  mints, an ordinary re-issue replacing the link the first one made.
+
 ## Note for the `altinf` project
 
 `altinf/wt_config.template.xml` contains:

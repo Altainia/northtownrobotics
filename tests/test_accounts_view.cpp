@@ -437,6 +437,16 @@ TEST_CASE("/admin/accounts/<id> and /new are the popups as pages, and anything e
 	click(*confirm, "account-delete-confirm");
 	CHECK_FALSE(f.fixture.users.find_user("ava.q").has_value());
 
+	const auto claim_token = f.fixture.users.mint_claim_token(f.ben_id, 0);
+	REQUIRE(claim_token.has_value());
+	REQUIRE(f.fixture.users.redeem_claim(*claim_token, "a-perfectly-fine-passphrase").error ==
+	        auth::claim_error::none);
+	const auto reissue = f.screen("/admin/accounts/" + std::to_string(f.ben_id) + "/claim-link");
+	REQUIRE(reissue != nullptr);
+	CHECK(text_of(*reissue, "account-manage-heading") == "Make a new claim link?");
+	click(*reissue, "account-claim-confirm");
+	CHECK(find_by_id<Wt::WText>(*reissue, "claim-link") != nullptr);
+
 	const auto gone = f.screen("/admin/accounts/" + std::to_string(f.ava_id));
 	REQUIRE(gone != nullptr);
 	CHECK(text_of(*gone, "account-manage-summary") == "That account no longer exists.");
@@ -445,7 +455,7 @@ TEST_CASE("/admin/accounts/<id> and /new are the popups as pages, and anything e
 	REQUIRE(create != nullptr);
 	CHECK(find_by_id<Wt::WLineEdit>(*create, "new-user-username") != nullptr);
 
-	for(const auto* const junk: {"/admin/accounts/", "/admin/accounts/12x", "/admin/accounts/1/edit",
+	for(const auto* const junk: {"/admin/accounts/", "/admin/accounts/12x", "/admin/accounts/1/edit", "/admin/accounts/1/claim",
 	                             "/admin/accounts/new/x", "/admin/accounts/role/wizard"})
 	{
 		INFO(junk);

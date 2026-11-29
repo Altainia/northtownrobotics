@@ -679,6 +679,13 @@ namespace auth
 		{
 			return std::unexpected{admin_error::not_permitted};
 		}
+		// After the permission check, so one's own id answers as any other
+		// does for an actor who may not act. Before the lookup, since one's
+		// own id is never news.
+		if(actor_id != 0 && actor_id == user_id)
+		{
+			return std::unexpected{admin_error::self_claim};
+		}
 
 		if(!m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue())
 		{

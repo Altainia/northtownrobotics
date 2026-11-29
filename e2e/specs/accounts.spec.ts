@@ -315,6 +315,7 @@ test.describe('accounts', () => {
   test('a closed popup keeps no claim token in the page, after Close, Escape, or a create', async ({ browser }) => {
     const { context, page } = await adminContext(browser);
     const username = `${PREFIX}closed-popup`;
+    const minted = `${PREFIX}closed-mint`;
     const tokenGone = async (path: string) => {
       await expect(page.locator('dialog#account-dialog')).not.toHaveAttribute('open', /.*/);
       await expect(page.locator('#account-dialog #claim-link')).toHaveCount(0);
@@ -322,8 +323,9 @@ test.describe('accounts', () => {
       await expect.poll(async () => (await page.content()).includes(path)).toBe(false);
     };
     const mint = async () => {
-      // On THIS admin's own account, as the axe case below does.
-      await openManagePopup(page, accountsAdminCredentials.username);
+      // On an account of this test's own, not yet set up, so it mints at
+      // once: nobody mints a claim link for their own account.
+      await openManagePopup(page, minted);
       await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
       const text = await page.locator(`${ACCOUNT_DIALOG} #claim-link`).innerText();
       const found = text.match(CLAIM_LINK);
@@ -331,6 +333,7 @@ test.describe('accounts', () => {
       return found![0];
     };
     try {
+      await createAccount(page, minted, minted, 'Student');
       const closedByButton = await mint();
       await page.locator('#account-dialog-close').click();
       await tokenGone(closedByButton);
@@ -349,6 +352,7 @@ test.describe('accounts', () => {
       await tokenGone(created![0]);
     } finally {
       await deleteAccountIfPresent(page, username);
+      await deleteAccountIfPresent(page, minted);
       await context.close();
     }
   });
@@ -681,6 +685,55 @@ test.describe('accounts', () => {
     }
   });
 
+  test('a claimed account asks before a new claim link, and nobody mints one for themselves', async ({ browser }) => {
+    const { context, page } = await adminContext(browser);
+    const member = `${PREFIX}claimed`;
+    try {
+      const first = await createAccount(page, member, 'Claimed Member', 'Student');
+      const holder = await browser.newContext();
+      try {
+        await claimAccount(await holder.newPage(), first, 'northtown-claimed-one');
+      } finally {
+        await holder.close();
+      }
+
+      const ask = async () => {
+        await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
+        await expect(page.locator('#account-dialog-title')).toHaveText('Make a new claim link?');
+        await expect(page.locator('#account-claim-confirm-text')).toHaveText(
+          `Anyone with this link can set a new password for Claimed Member (${member}) and sign them out ` +
+            'everywhere. Their current password keeps working until then.',
+        );
+        await expect(page.locator('#account-claim-cancel')).toBeFocused();
+        await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toHaveCount(0);
+      };
+
+      // After a page load, not only after an Ajax link: the popup's
+      // controls are the kind that break only then.
+      await openManagePopup(page, member);
+      await expect(page.locator(`${ACCOUNT_DIALOG} .new-claim-link`)).toHaveText('New claim link…');
+      await ask();
+      await clickSettled(page, '#account-claim-cancel');
+      await expect(page.locator('#account-dialog-title')).toHaveText('Claimed Member');
+      await expect(page.locator(`${ACCOUNT_DIALOG} .new-claim-link`)).toBeFocused();
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toHaveCount(0);
+
+      await ask();
+      await clickSettled(page, '#account-claim-confirm');
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toContainText(CLAIM_LINK);
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-qr svg[role="img"]`)).toBeVisible();
+
+      // One's own row offers no link at all, and says where to go instead.
+      await openManagePopup(page, accountsAdminCredentials.username);
+      await expect(page.locator(`${ACCOUNT_DIALOG} .new-claim-link`)).toHaveCount(0);
+      await expect(page.locator('#account-claim-own-note')).toHaveText('To change your own password, use My account.');
+      expect(await hrefOf(page.locator('#account-claim-own-link'))).toMatch(/\/members$/);
+    } finally {
+      await deleteAccountIfPresent(page, member);
+      await context.close();
+    }
+  });
+
   test('without JavaScript: search, chips, Manage, a new claim link, create and delete are pages', async ({
     browser,
   }) => {
@@ -723,6 +776,27 @@ test.describe('accounts', () => {
       await expect(page.locator('.claim-link')).toContainText(CLAIM_LINK);
       await expect(page.locator('#claim-qr svg')).toBeVisible();
 
+      // Once the account is set up, a new link is a page that asks first.
+      const firstLink = ((await page.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
+      const holder = await browser.newContext();
+      try {
+        await claimAccount(await holder.newPage(), firstLink, 'northtown-nojs-holder');
+      } finally {
+        await holder.close();
+      }
+      await gotoSettled(page, `/admin/accounts/${id}`);
+      expect(await hrefOf(page.locator(`#new-claim-link-${id}`))).toMatch(
+        new RegExp(`/admin/accounts/${id}/claim-link$`),
+      );
+      await clickSettled(page, `#new-claim-link-${id}`);
+      await expect(page).toHaveURL(new RegExp(`/admin/accounts/${id}/claim-link$`));
+      await expect(page.locator('#account-manage-heading')).toHaveText('Make a new claim link?');
+      await expect(page.locator('#account-claim-confirm-text')).toContainText(`(${member}) and sign them out everywhere`);
+      expect(await hrefOf(page.locator('#account-claim-cancel'))).toMatch(new RegExp(`/admin/accounts/${id}$`));
+      await clickSettled(page, '#account-claim-confirm');
+      await expect(manageStatus(page)).toContainText(`New claim link for '${member}'`);
+      await expect(page.locator('.claim-link')).toContainText(CLAIM_LINK);
+
       // Delete account… is a page that asks first.
       await clickSettled(page, `#delete-user-${id}`);
       await expect(page).toHaveURL(new RegExp(`/admin/accounts/${id}/delete$`));
@@ -744,14 +818,15 @@ test.describe('accounts', () => {
 
   test('the table, a Manage popup with a claim link and its QR, and a Manage page pass axe', async ({ browser }) => {
     const { context, page } = await adminContext(browser);
+    const axeMint = `${PREFIX}axe-mint`;
     try {
       await gotoSettled(page, '/admin/accounts');
       await expect(page.locator('table.accounts-table')).toBeVisible();
       await scanBothSchemes(page, '/admin/accounts');
 
-      // Minted on THIS admin's own account: re-issuing replaces any live
-      // link for the account it names, and this one's was spent above.
-      await openManagePopup(page, accountsAdminCredentials.username);
+      // Minted on an account of this test's own, not yet set up.
+      await createAccount(page, axeMint, axeMint, 'Student');
+      await openManagePopup(page, axeMint);
       await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
       await expect(page.locator('.claim-link')).toBeVisible();
       const qr = page.locator('#claim-qr svg');
@@ -762,6 +837,7 @@ test.describe('accounts', () => {
       await openManagePage(page, accountsAdminCredentials.username);
       await scanBothSchemes(page, '/admin/accounts/<id>');
     } finally {
+      await deleteAccountIfPresent(page, axeMint);
       await context.close();
     }
   });
@@ -774,8 +850,10 @@ test.describe('accounts', () => {
     browser,
   }) => {
     const { context, page } = await adminContext(browser);
+    const qrMint = `${PREFIX}qr-mint`;
     try {
-      await openManagePopup(page, accountsAdminCredentials.username);
+      await createAccount(page, qrMint, qrMint, 'Student');
+      await openManagePopup(page, qrMint);
       await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
       await expect(page.locator('.claim-link')).toBeVisible();
 
@@ -816,6 +894,7 @@ test.describe('accounts', () => {
       expect(fills.modules, JSON.stringify(fills)).toEqual(['rgb(0, 0, 0)']);
       expect(decodeQrPng(await qr.screenshot()), 'the QR does not decode under dark').toBe(claimUrl);
     } finally {
+      await deleteAccountIfPresent(page, qrMint);
       await context.close();
     }
   });

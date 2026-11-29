@@ -460,6 +460,20 @@ const states: PageState[] = [
     present: [`${ACCOUNT_DIALOG} #account-delete-confirm-text`, '#account-delete-cancel', '#account-delete-confirm'],
   },
   {
+    // "New claim link…" pressed on an account already set up: the
+    // confirmation in place of the sections. Never confirmed. The admin's
+    // row, which the coach may manage and which is set up by this file's
+    // fixture.
+    name: '/admin/accounts, the Manage popup asking to confirm a new claim link',
+    session: 'coach',
+    reach: async (page) => {
+      await openManagePopup(page, a11yAdminCredentials.username);
+      await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
+      await expect(page.locator('#account-claim-confirm')).toBeVisible();
+    },
+    present: [`${ACCOUNT_DIALOG} #account-claim-confirm-text`, '#account-claim-cancel', '#account-claim-confirm'],
+  },
+  {
     // + Create account, submitted: the claim link and its QR in the popup.
     name: '/admin/accounts, the create popup with its claim link and QR',
     session: 'coach',
@@ -1013,7 +1027,9 @@ const states: PageState[] = [
       await signedInOnMembers(page, username);
       const claim = await asAdmin(page, async (admin) => {
         const id = await openManagePage(admin, username);
+        // Set up, so the new link asks first.
         await clickSettled(admin, `#new-claim-link-${id}`);
+        await clickSettled(admin, '#account-claim-confirm');
         await expect(manageStatus(admin)).toContainText(`New claim link for '${username}'`);
         return ((await admin.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
       });
@@ -1379,16 +1395,16 @@ const states: PageState[] = [
     // presses "New claim link". Every scan of the accounts panel ran with
     // m_last_claim_path empty.
     //
-    // Minted on the coach's OWN account, named explicitly rather than taken with
-    // .first(): re-issuing replaces any live link for the account it names,
-    // spec files run in parallel workers against one shared server, and other
-    // files hold single-use links of their own. This row's link was spent by
-    // this file's own fixture, so re-minting it costs nothing anyone else is
-    // holding.
+    // Minted on this file's own student, named explicitly rather than taken
+    // with .first(): re-issuing replaces any live link for the account it
+    // names, spec files run in parallel workers against one shared server,
+    // and other files hold single-use links of their own. Nobody holds this
+    // student's link, and it is not set up, so it mints at once (nobody may
+    // mint one for their own account).
     name: '/admin/accounts signed in as a coach, with a claim link minted and its QR on screen',
     session: 'coach',
     reach: async (page) => {
-      await openManagePopup(page, a11yCoachCredentials.username);
+      await openManagePopup(page, A11Y_STUDENT);
       await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
       await expect(page.locator('.claim-link')).toBeVisible();
     },

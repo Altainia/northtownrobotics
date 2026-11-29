@@ -619,7 +619,7 @@ namespace admin
 			const auto slash = after.find('/');
 			const auto id    = parse_id(after.substr(0, slash));
 			const auto tail  = slash == std::string_view::npos ? std::string_view{} : after.substr(slash);
-			if(!id.has_value() || (!tail.empty() && tail != "/delete"))
+			if(!id.has_value() || (!tail.empty() && tail != "/delete" && tail != "/claim-link"))
 			{
 				return nullptr;
 			}
@@ -628,6 +628,10 @@ namespace admin
 			if(tail == "/delete" && manage->found())
 			{
 				manage->show_delete_confirm();
+			}
+			if(tail == "/claim-link" && manage->found())
+			{
+				manage->show_claim_confirm();
 			}
 			return shell;
 		}

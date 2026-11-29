@@ -56,6 +56,8 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-11-28-change-password-design.md` — changing your own password, ending
   every other sign-in, and why a signed-out tab is found out at its next press and the screen
   retired rather than destroyed
+- `docs/superpowers/specs/2026-11-28-claim-link-confirm-design.md` — asking before a new claim link
+  for an account already set up, and why nobody may mint one for their own account
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -133,8 +135,10 @@ account" while signed in. Signed out, `/members` is still the sign-in page. **Th
 moved to `/admin/accounts`** (`src/admin/accounts_view.cpp`, `account_manage.cpp`, for
 `manage_users`): a table with search and role chips (`/admin/accounts/role/<role>`,
 `/find/<query>`, both), "+ Create account" and a Manage popup per account holding the role, the
-attendance number, the editing grant, a new claim link with its QR, and "Delete account…"; without
-JavaScript, `/admin/accounts/new`, `/admin/accounts/<id>` and `/admin/accounts/<id>/delete`. **The
+attendance number, the editing grant, a new claim link with its QR (asking first for an account
+already set up, and never offered on one's own: `mint_claim_token` refuses it as `self_claim`), and
+"Delete account…"; without JavaScript, `/admin/accounts/new`, `/admin/accounts/<id>`,
+`/admin/accounts/<id>/claim-link` and `/admin/accounts/<id>/delete`. **The
 admin overview** is tiles under "Needs attention", one per worklist with work in it, each a link
 to its own page, `/admin/worklists/missing`, `unlisted`, `unused`, `needs-input` and `problems`
 (the review popups and actions unchanged; "Needs input" lists every NEEDS-INPUT marker with a link
