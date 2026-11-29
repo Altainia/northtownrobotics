@@ -199,7 +199,7 @@ TEST_CASE("a candidate whose account is gone is sent nothing", "[task_digest_sou
 	CHECK(tasks::digest_recipients(board, users, always_due).empty());
 }
 
-TEST_CASE("one member's bad row does not cost everybody else their digest",
+TEST_CASE("one member's failing due check does not cost everybody else their digest",
           "[task_digest_source]")
 {
 	// docs/known-issues.md promises that "one bad address or one corrupt row
@@ -207,9 +207,12 @@ TEST_CASE("one member's bad row does not cost everybody else their digest",
 	// per-recipient try in mail_service.cpp cannot deliver that on its own: it
 	// wraps the watermark read, the compose and the enqueue, all of which
 	// operate on an ALREADY-BUILT list. Every fallible per-member call —
-	// find_user_by_id, verified_email, unread_for — happens here instead, so
-	// without a try inside this loop one throwing row aborts the whole list
-	// and nobody is mailed at all, that tick or any tick after it.
+	// find_user_by_id, verified_email, the due check, unread_for — happens
+	// here instead, so without a try inside this loop one throwing call
+	// aborts the whole list and nobody is mailed at all, that tick or any
+	// tick after it. What this case injects is a due check that throws for
+	// Ada alone (a corrupt mail watermark row); the next case injects at
+	// unread_for.
 	temp_db        file{"tasks-digest-source-one-bad-row"};
 	auth::user_db  users{file.path()};
 	tasks::task_db board{file.path()};
@@ -252,6 +255,40 @@ TEST_CASE("one member's bad row does not cost everybody else their digest",
 	REQUIRE(recipients.size() == 1);
 	CHECK(recipients[0].address == "bob@example.org");
 	CHECK(recipients[0].items.size() == 1);
+	CHECK(captured.str().find("task digest") != std::string::npos);
+}
+
+TEST_CASE("a due candidate whose unread scan throws is logged and skipped, not propagated",
+          "[task_digest_source]")
+{
+	// The test above injects at the due check. This one injects at
+	// unread_for itself, AFTER the due check, so the per-candidate try is
+	// shown to cover the scan too: the table it reads is hidden, the
+	// candidate is due, and the source must log and return rather than
+	// throw out of the sending thread's tick.
+	temp_db        file{"tasks-digest-source-scan-throws"};
+	auth::user_db  users{file.path()};
+	tasks::task_db board{file.path()};
+
+	const auto admin = make_admin(users);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	verify_address(users, ada, "ada@example.org");
+	opt_in_with_unread(board, ada, admin);
+	REQUIRE(tasks::digest_recipients(board, users, always_due).size() == 1);
+
+	hide_notifications(file.path());
+	REQUIRE_THROWS(board.unread_for(ada, 0));
+
+	recording_predicate asked;
+	std::ostringstream captured;
+	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	std::vector<mail::task_digest_recipient> recipients;
+	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users, asked.as_predicate()));
+	std::cerr.rdbuf(old_buf);
+
+	// She was due (asked once, answered yes), so the scan ran and threw.
+	CHECK(asked.calls.size() == 1);
+	CHECK(recipients.empty());
 	CHECK(captured.str().find("task digest") != std::string::npos);
 }
 

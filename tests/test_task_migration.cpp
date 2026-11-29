@@ -257,6 +257,8 @@ namespace
 		long long mentioning{0};      // after the mark, names 99
 		long long plain_comment{0};   // after the mark
 		long long purged_event{0};    // after the mark, the purge's text format
+		long long event_at_mark{0};   // exactly AT the mark: read, by the old `<=`
+		long long comment_at_mark{0}; // likewise
 	};
 
 	Wt::WDateTime at(int secs)
@@ -337,7 +339,10 @@ namespace
 		event(7, "created", 0);
 		comment(7, "before the mark", 3);
 		event(7, "edited", 5);
-		// 99's mark is at +10: everything above is read.
+		// 99's mark is at +10: everything above is read, and so is anything
+		// landing exactly on it (the old comparison was `<= since`).
+		ids.event_at_mark   = event(7, "edited", 10);
+		ids.comment_at_mark = comment(7, "on the mark", 10);
 		ids.edited     = event(7, "edited", 20);
 		ids.mentioning = comment(7, "@Alice Nguyen can you check", 25);
 		event(99, "moved", 30);                // 99's own: never theirs to read
@@ -753,6 +758,12 @@ TEST_CASE("version 6 backfills exactly the old unread set", "[migration]")
 		const std::vector<std::tuple<long long, long long>> want{
 		  {ids.edited, 0}, {0, ids.mentioning}, {0, ids.plain_comment}, {ids.purged_event, 0}};
 		CHECK(got == want);
+		// The boundary on its own: nothing exactly at the mark came back.
+		for(const auto& [event_id, comment_id]: got)
+		{
+			CHECK(event_id != ids.event_at_mark);
+			CHECK(comment_id != ids.comment_at_mark);
+		}
 		t.commit();
 	}
 
