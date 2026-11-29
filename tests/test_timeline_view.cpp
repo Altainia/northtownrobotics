@@ -238,6 +238,23 @@ TEST_CASE("a bar carries its span as CSS custom properties")
 	CHECK(html.find("--bar-span: 3") != std::string::npos);
 	CHECK(html.find("--bar-color: ") != std::string::npos);
 	CHECK(html.find("--days: 7") != std::string::npos);
+
+	// On the elements the phone layout reads them from: the row's grid
+	// places the bar, and the type's color is set once on its section.
+	const auto tag_holding = [&](const std::string& needle) {
+		const auto at = html.find(needle);
+		REQUIRE(at != std::string::npos);
+		const auto open = html.rfind('<', at);
+		REQUIRE(open != std::string::npos);
+		return html.substr(open, html.find('>', at) - open);
+	};
+	const auto row_tag = tag_holding("--bar-start: 1");
+	CHECK(row_tag.starts_with("<tr "));
+	CHECK(row_tag.find("timeline-row") != std::string::npos);
+	CHECK(row_tag.find("--bar-span: 3") != std::string::npos);
+	const auto section_tag = tag_holding("--bar-color: ");
+	CHECK(section_tag.starts_with("<tbody "));
+	CHECK(section_tag.find("timeline-section") != std::string::npos);
 }
 
 TEST_CASE("the timeline's caption and day headers are in the reader's order")
