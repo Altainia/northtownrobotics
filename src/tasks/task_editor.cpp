@@ -830,7 +830,6 @@ namespace tasks
 
 	void task_editor::save_checked(auth::capability_set held_caps)
 	{
-
 		clear_field_error(m_title);
 		clear_field_error(m_start_date);
 		clear_field_error(m_end_date);
@@ -975,14 +974,16 @@ namespace tasks
 		const auto result = m_db.update_task(m_task_id, fields, m_loaded_version, m_viewer_id);
 		if(result)
 		{
-			const bool renamed = result->title != m_loaded_title;
 			adopt_current_state(*result);
 			// The heading and the breadcrumb show the SAVED title; the line
 			// under the heading the saved type and dates. In the popup the
-			// heading is the host's.
+			// heading is the host's, told on every save rather than only on a
+			// rename: a stale refusal adopts someone else's title without
+			// telling it, so a save that keeps that title still changes what
+			// the host shows.
 			if(m_host == editor_host::popup)
 			{
-				if(renamed && m_hooks.title_changed)
+				if(m_hooks.title_changed)
 				{
 					m_hooks.title_changed(m_loaded_title);
 				}

@@ -49,7 +49,8 @@ namespace tasks
 	// What a popup host is told. Either may be empty (a test, the page).
 	struct popup_host
 	{
-		// A save changed the title: the popup's heading follows.
+		// Every successful save, with the title it saved (so the same title
+		// again is normal): the popup's heading follows.
 		std::function<void(const std::string&)> title_changed;
 		// The task was archived from inside the popup. The host closes the
 		// popup, which may destroy this editor: the editor touches nothing
@@ -92,7 +93,7 @@ namespace tasks
 	// draws no breadcrumb and no <h1> (the dialog's <h2> is the heading) and
 	// offers "Open full page" instead; Activity and What changed are <h3>;
 	// every link to the site's own pages opens in a new tab, so the board
-	// and the popup stay put; a title save tells hooks.title_changed, and
+	// and the popup stay put; every save tells hooks.title_changed, and
 	// an archive closes its own popup and tells hooks.archived rather than
 	// rebuilding.
 	class task_editor: public Wt::WContainerWidget

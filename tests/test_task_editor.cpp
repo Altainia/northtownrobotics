@@ -1728,7 +1728,7 @@ TEST_CASE("a half-typed comment is unsaved work across a title save")
 	editor->set_title_for_test("New");
 	editor->save_for_test();
 	CHECK(editor->has_unsaved_work());
-	CHECK(f.settled >= 1);
+	CHECK(f.settled == 1);
 }
 
 TEST_CASE("a status change alone settles clean")
@@ -1972,6 +1972,39 @@ TEST_CASE("a title save in popup mode tells the host", "[task_page][popup]")
 	REQUIRE(titles.size() == 1);
 	CHECK(titles.front() == "Renamed");
 	CHECK(db.find_task(id)->title == "Renamed");
+}
+
+TEST_CASE("a save after a stale refusal tells the host the title it saved", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-title-stale"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	std::vector<std::string> titles;
+	tasks::popup_host        hooks;
+	hooks.title_changed = [&titles](const std::string& t) { titles.push_back(t); };
+	auto editor         = make_popup_editor(db, users, id, std::move(hooks));
+
+	// Someone else renames it while this popup is open.
+	tasks::update_fields theirs;
+	theirs.title = "Vision tuning";
+	REQUIRE(db.update_task(id, theirs, db.find_task(id)->version, /*actor_id=*/2).has_value());
+
+	// This save is refused stale, and the editor adopts their title.
+	editor.set_title_for_test("Vision tuning");
+	editor.save_for_test();
+	REQUIRE(editor.has_conflict_detail());
+
+	// The second save keeps that title: not a rename against what was
+	// adopted, but the popup's heading still says the old one.
+	editor.save_for_test();
+	REQUIRE_FALSE(editor.has_conflict_detail());
+	REQUIRE_FALSE(titles.empty());
+	CHECK(titles.back() == "Vision tuning");
 }
 
 TEST_CASE("archiving in popup mode tells the host and does not rebuild", "[task_page][popup]")
