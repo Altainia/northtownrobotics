@@ -60,9 +60,18 @@ namespace
 	// shared budget would lock out classmates over routine typos. Separate
 	// from the contact form's limiter: different cap, and mixing them would
 	// let contact spam lock out sign-in.
+	//
+	// Set once by main.cpp, before the server runs
+	// (set_sign_in_max_per_hour, from NORTHTOWN_SIGNIN_MAX_PER_HOUR).
+	std::atomic<int>& sign_in_max_per_hour()
+	{
+		static std::atomic<int> value{contact::sign_in_max_per_ip_per_hour};
+		return value;
+	}
+
 	contact::rate_limiter& shared_login_ip_limiter_impl()
 	{
-		static contact::rate_limiter limiter{100};
+		static contact::rate_limiter limiter{sign_in_max_per_hour().load()};
 		return limiter;
 	}
 
@@ -712,6 +721,11 @@ void northtown_app::populate_member_area()
 void northtown_app::set_contact_max_per_hour(int max_per_hour)
 {
 	contact_max_per_hour().store(max_per_hour);
+}
+
+void northtown_app::set_sign_in_max_per_hour(int max_per_hour)
+{
+	sign_in_max_per_hour().store(max_per_hour);
 }
 
 render_context northtown_app::make_render_context()

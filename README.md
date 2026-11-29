@@ -107,6 +107,13 @@ only. A value that is not a whole number from 1 to 10000 warns and falls back to
 unlimited (or anything large enough to be unlimited in effect), and any override is logged at
 startup as test-only.
 
+`NORTHTOWN_SIGNIN_MAX_PER_HOUR` is the same kind of setting, by the same rule, and likewise **e2e
+only, never production**: it overrides the sign-in per-address hourly cap (default 100), which the
+sign-in form, the forgot-password form and Change password share. The suite signs in from
+127.0.0.1 more than a hundred times within the hour. A value that is not a whole number from 1 to
+10000 warns and falls back to 100, and any override is logged at startup as test-only. The
+per-username cap (10 an hour), the one that stops password guessing, has no override.
+
 Those may equally be set in `wt_config.xml`, as `<property name="NORTHTOWN_SMTP_HOST">`
 and so on — the template ships them commented out. The container seeds that file into the data
 volume rather than baking it into the image, so an edit survives a restart and needs no rebuild.

@@ -322,6 +322,15 @@ export default defineConfig({
     // file a message delete it in a finally; the cap is lifted so they can
     // each file their own. Test-only: see README.
     //
+    // NORTHTOWN_SIGNIN_MAX_PER_HOUR lifts the sign-in per-address cap (100
+    // in production), which the sign-in form, the forgot-password form and
+    // Change password all spend. The suite signs in from 127.0.0.1 well over
+    // a hundred times within the hour (one full run counted 94 sign-ins and
+    // 2 reset requests before the cap refused a fresh account's first
+    // sign-in), and whichever spec came last got "We could not sign you in".
+    // The per-username cap (10) is the defense against guessing and is left
+    // as it is. Test-only: see README.
+    //
     // NORTHTOWN_TIMEZONE is attendance's zone (no UTC fallback): without it
     // the door terminal's endpoint answers 503 to everything, and the
     // terminal specs would test nothing but that refusal, which the unit
@@ -330,6 +339,7 @@ export default defineConfig({
     env: {
       NORTHTOWN_SMTP_HOST: 'smtp.example.invalid',
       NORTHTOWN_CONTACT_MAX_PER_HOUR: '1000',
+      NORTHTOWN_SIGNIN_MAX_PER_HOUR: '2000',
       NORTHTOWN_TIMEZONE: 'America/Chicago',
     },
     url: `http://localhost:${PORT}`,
