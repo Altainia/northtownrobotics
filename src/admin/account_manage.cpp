@@ -342,8 +342,10 @@ namespace admin
 			account_vanished();
 			return;
 		case auth::admin_error::self_removal:
-			// change_role never returns this — only remove_user does. Kept
-			// so the switch stays exhaustive against the shared admin_error.
+		case auth::admin_error::self_claim:
+			// change_role never returns these — only remove_user and
+			// mint_claim_token do. Kept so the switch stays exhaustive
+			// against the shared admin_error.
 			break;
 		case auth::admin_error::last_manager:
 			m_status.report("That is the last account that can manage users. Give someone else "
@@ -603,6 +605,11 @@ namespace admin
 		case auth::admin_error::not_permitted:
 			m_status.report("You no longer have permission to manage users.");
 			break;
+		case auth::admin_error::self_claim:
+			// No control offers this; a forged post can still ask.
+			m_status.report("You cannot make a claim link for your own account. Use My account to "
+			                "change your password.");
+			break;
 		case auth::admin_error::none:
 		case auth::admin_error::self_removal:
 		case auth::admin_error::last_manager:
@@ -769,7 +776,8 @@ namespace admin
 			break;
 		case auth::admin_error::corrupt_role_data:
 		case auth::admin_error::invalid_role:
-			// remove_user returns neither.
+		case auth::admin_error::self_claim:
+			// remove_user returns none of these.
 			break;
 		}
 		refresh();

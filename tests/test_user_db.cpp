@@ -1487,6 +1487,45 @@ TEST_CASE("only a manager may mint a claim link")
 	CHECK(db.mint_claim_token(student_id, admin_id).has_value());
 }
 
+TEST_CASE("a claim link cannot be minted for one's own account")
+{
+	// Whoever is signed in to mint already has a way to set their own
+	// password (My account), so a link for oneself has no use — and the
+	// screen offers none. Refused here too, so a forged post cannot.
+	auth::user_db db{":memory:"};
+	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto    before   = db.claim_token_count();
+
+	const auto own = db.mint_claim_token(admin_id, admin_id);
+	REQUIRE_FALSE(own.has_value());
+	CHECK(own.error() == auth::admin_error::self_claim);
+	CHECK(db.claim_token_count() == before);
+	auth::session_data session;
+	CHECK(db.authenticate("root", "a-fine-passphrase", session));
+}
+
+TEST_CASE("an actor who may not mint is told so before being told it is their own account")
+{
+	// The permission check stays first, so the answer for one's own id is
+	// the same as for anyone else's.
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto student_id = make_signed_up_user(db, "student1", "Student", auth::role::student, "another-passphrase");
+
+	const auto own = db.mint_claim_token(student_id, student_id);
+	REQUIRE_FALSE(own.has_value());
+	CHECK(own.error() == auth::admin_error::not_permitted);
+}
+
+TEST_CASE("the system may mint a claim link for any account")
+{
+	// Actor 0 is the self-service password reset, which mints for the very
+	// account that asked; the self rule is about a signed-in person.
+	auth::user_db db{":memory:"};
+	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	CHECK(db.mint_claim_token(admin_id, 0).has_value());
+}
+
 TEST_CASE("re-issuing a claim link leaves an audit event")
 {
 	// Every other administrative act leaves a row. This one did not, which

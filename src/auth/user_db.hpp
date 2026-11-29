@@ -173,6 +173,10 @@ namespace auth
 		not_found,
 		// Removal is always someone else's act.
 		self_removal,
+		// So is a claim link: whoever is signed in to mint one already sets
+		// their own password from My account. Actor 0, the system (the
+		// self-service reset), is never refused this.
+		self_claim,
 		// Would leave nobody able to administer accounts.
 		last_manager,
 		// The actor does not themselves hold manage_users.
