@@ -4,24 +4,6 @@ Things the partner has agreed should be built, deliberately left out of the work
 Each says where it came from and what it involves. Remove an entry when it ships; anything still
 here is not done.
 
-## One sign-in per browser
-
-**From:** the final review of the change-password work
-(`docs/superpowers/specs/2026-11-28-change-password-design.md`), 2026-11-28. Every form sign-in on
-`/members` mints a new session-token row, and the cookie holds only the newest, so a browser whose
-tabs each signed in again (after a claim or a reset, which sends every tab to `/members`) holds
-several rows. Then a password change keeps only the row of the tab it was made in, signing out this
-browser's other tabs and leaving the cookie naming a deleted row, and Sign out deletes only its
-tab's row, leaving the others signed in. `docs/known-issues.md`, "Changing a password, and signing
-out elsewhere", has the walk-through.
-
-What it involves: a stable per-browser id cookie (random, HttpOnly, long-lived), set once and
-never rotated; each Wt session reads it from its initial request; the id is stored on the token row
-at sign-in (an `auth` migration adding the column, guarded on `pragma_table_info` as auth versions
-3 and 4 are); a password change keeps every row carrying this browser's id rather than only this
-tab's, and Sign out deletes every row carrying it. The confirmation's "tabs in this browser stay
-signed in" then holds as written.
-
 ## Confirm before re-issuing a claim link for an account that has already been claimed
 
 **From:** the change-password design (`docs/superpowers/specs/2026-11-28-change-password-design.md`),

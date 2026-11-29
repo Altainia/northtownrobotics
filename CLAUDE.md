@@ -295,10 +295,12 @@ its UUID across terminals, guarded on `sqlite_master` per index). A fresh databa
 from `createTables()`; an existing one is upgraded in place by `db::migrator::run`, which is the
 only path that matters for a database you must not delete. `tasks` has version 2 (Part B's seven
 tables), version 3 (`task_user_prefs.digest_at_minutes`) and version 4 (`task_blocker`); `auth` has
-three (version 2, the account email columns and the verification-token table; version 3,
+four (version 2, the account email columns and the verification-token table; version 3,
 `auth_user.attendance_editor`, the per-person `edit_attendance` grant, guarded on
 `pragma_table_info`; version 4, `auth_user.clock_24h` and `auth_user.date_order`, a member's
-Dates and times setting, each guarded on `pragma_table_info`); `contact` has one (version 2,
+Dates and times setting, each guarded on `pragma_table_info`; version 5,
+`auth_session_token.browser_id`, the `northtown_browser` cookie's id that groups one browser's
+sign-ins, guarded on `pragma_table_info`); `contact` has one (version 2,
 `contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
 4 is); `media` has one (version 2, `staff.asset_key`, a coach's photo, guarded on
 `pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,

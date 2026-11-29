@@ -20,4 +20,33 @@ namespace auth
 	// The matching removal. A browser only drops a cookie when the name AND
 	// path match, so this must stay in step with the setter above.
 	Wt::Http::Cookie make_removal_cookie();
+
+	// ── The browser id (change-password spec, addendum) ──────────────────────
+	// Not a credential and grants nothing: it only groups one browser's
+	// sign-in rows, so a password change keeps them and a Sign out ends them.
+	inline constexpr std::string_view browser_cookie_name = "northtown_browser";
+
+	// The browser maximum, so the id outlives every sign-in made under it.
+	inline constexpr int browser_cookie_lifetime_days = 400;
+
+	// HttpOnly, SameSite=Lax (it must arrive on a link followed from a mail
+	// or another site, unlike the session cookie, so a tab opened that way
+	// joins this browser), Secure when the connection is, rooted at "/".
+	Wt::Http::Cookie make_browser_cookie(const std::string& browser_id, bool secure);
+
+	// Exactly 64 lowercase hex characters: what random_token_hex mints. A
+	// cookie that is anything else is replaced, never trusted.
+	bool is_browser_id(std::string_view value);
+
+	struct browser_id_choice
+	{
+		std::string id;
+		// True when `id` is new and must be set as the cookie.
+		bool        minted{false};
+	};
+
+	// The id a new Wt session uses: the presented cookie's value when it is
+	// well-formed, otherwise a freshly minted one. `presented` is
+	// WEnvironment::getCookie's answer, null when the request carried none.
+	browser_id_choice browser_id_for(const std::string* presented);
 } // namespace auth

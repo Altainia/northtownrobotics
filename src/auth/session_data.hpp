@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 
 #include "display/date_format.hpp"
 #include "role.hpp"
@@ -34,5 +35,22 @@ namespace auth
 		// out. It is what lets refresh_session tell a live sign-in from one
 		// that has ended (password change, claim redeemed) while the tab stays open.
 		std::string    token_hash;
+		// This browser's northtown_browser cookie (change-password spec,
+		// addendum), read once when the Wt session starts, or the token row's
+		// when the restored sign-in carries one. Unlike everything above it
+		// survives a sign-out: clear_sign_in keeps it, so the next sign-in in
+		// this tab is recorded against the same browser.
+		std::string    browser_id;
 	};
+
+	// Signs `session` out and keeps its browser id. Every reset of a session
+	// goes through this rather than `= session_data{}`, which would leave the
+	// tab's next sign-in with no browser id: a row that a password change in
+	// a sibling tab ends and a Sign out here leaves behind.
+	inline void clear_sign_in(session_data& session)
+	{
+		auto browser_id    = std::move(session.browser_id);
+		session            = session_data{};
+		session.browser_id = std::move(browser_id);
+	}
 } // namespace auth

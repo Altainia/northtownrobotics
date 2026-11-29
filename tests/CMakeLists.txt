@@ -58,6 +58,7 @@ include(Catch)
 # target in this group must not list it a second time.
 set(NTR_AUTH_SRC
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/random_token.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_hash.cpp
@@ -684,9 +685,10 @@ catch_discover_tests(test_claim_page)
 # test_session_cookie — the cookie attributes, which are easy to get wrong and
 # invisible from outside. Whether it is actually set is an e2e question.
 add_executable(test_session_cookie test_session_cookie.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp)
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/random_token.cpp)
 target_include_directories(test_session_cookie PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_session_cookie PRIVATE Catch2::Catch2WithMain Wt::Wt)
+target_link_libraries(test_session_cookie PRIVATE Catch2::Catch2WithMain Wt::Wt OpenSSL::Crypto)
 catch_discover_tests(test_session_cookie)
 
 # test_section_types — the declared registry the renderer dispatches from and

@@ -163,13 +163,23 @@ private:
 	// (members_section's sign-out and admin::refresh_actor) reset it again
 	// afterwards, which is harmless — every caller's session is this one.
 	//
-	// remove_cookie is false only for end_sign_in's "this sign-in ended"
-	// case: the browser's cookie may by then hold a newer, valid sign-in made
-	// in another tab of this browser, and removing it would sign that tab out
+	// The cookie is kept only for end_sign_in's "this sign-in ended" case:
+	// the browser's cookie may by then hold a newer, valid sign-in made in
+	// another tab of this browser, and removing it would sign that tab out
 	// too. A cookie that really is dead is cleared at the next page load by
 	// the constructor's restore. The explicit Sign out, and an account that
 	// is gone, remove it.
-	void forget_session(bool remove_cookie = true);
+	//
+	// Only the explicit Sign out ends every sign-in of this browser
+	// (user_db::end_browser_sign_in, change-password spec addendum); the
+	// other two delete this tab's own row, which is usually already gone.
+	enum class ending
+	{
+		sign_out,
+		account_gone,
+		sign_in_ended,
+	};
+	void forget_session(ending how = ending::sign_out);
 
 	// The on_signed_out every screen is given, and the one handle_path hands
 	// admin::refresh_actor: a re-check found this tab's sign-in ended

@@ -382,7 +382,10 @@ void members_section::build_signin_form()
 			return;
 		}
 
-		m_session = candidate;
+		// The browser stays the one this tab is in: authenticate fills
+		// identity only, and the new token row records this id.
+		candidate.browser_id = m_session.browser_id;
+		m_session            = candidate;
 		// The notice was for the sign-in that ended; a later Sign out on this
 		// page must not repeat it.
 		m_sign_in_notice.clear();
@@ -732,7 +735,7 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 			return;
 		}
 		m_on_sign_out();
-		m_session = auth::session_data{};
+		auth::clear_sign_in(m_session);
 		rebuild();
 	});
 }

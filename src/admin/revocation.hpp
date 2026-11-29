@@ -74,7 +74,7 @@ namespace admin
 				{
 					on_signed_out();
 				}
-				session = auth::session_data{};
+				auth::clear_sign_in(session);
 				return actor_state::signed_out;
 			}
 			case auth::refresh_result::not_signed_in:

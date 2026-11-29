@@ -41,3 +41,53 @@ TEST_CASE("the removal cookie matches on name and path")
 	CHECK(removal.name() == auth::session_cookie_name);
 	CHECK(removal.path() == "/");
 }
+
+// ── The browser id (change-password spec, addendum) ─────────────────────────
+
+TEST_CASE("the browser cookie is HttpOnly, SameSite=Lax, rooted at /, and lives 400 days")
+{
+	const std::string id(64, 'c');
+	const auto        cookie = auth::make_browser_cookie(id, false);
+
+	CHECK(cookie.name() == auth::browser_cookie_name);
+	CHECK(cookie.name() == "northtown_browser");
+	CHECK(cookie.value() == id);
+	CHECK(cookie.httpOnly());
+	CHECK(cookie.sameSite() == Wt::Http::Cookie::SameSite::Lax);
+	CHECK(cookie.path() == "/");
+	CHECK(cookie.maxAge() == std::chrono::seconds{400LL * 24 * 60 * 60});
+	CHECK_FALSE(cookie.secure());
+	CHECK(auth::make_browser_cookie(id, true).secure());
+}
+
+TEST_CASE("a browser id is exactly 64 lowercase hex characters")
+{
+	CHECK(auth::is_browser_id(std::string(64, 'a')));
+	CHECK(auth::is_browser_id("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
+	CHECK_FALSE(auth::is_browser_id(""));
+	CHECK_FALSE(auth::is_browser_id(std::string(63, 'a')));
+	CHECK_FALSE(auth::is_browser_id(std::string(65, 'a')));
+	CHECK_FALSE(auth::is_browser_id(std::string(64, 'A')));
+	CHECK_FALSE(auth::is_browser_id(std::string(63, 'a') + "g"));
+	CHECK_FALSE(auth::is_browser_id(std::string(63, 'a') + " "));
+}
+
+TEST_CASE("a browser id is minted only when the request carries none, or a malformed one")
+{
+	const std::string kept(64, 'd');
+	const auto        carried = auth::browser_id_for(&kept);
+	CHECK(carried.id == kept);
+	CHECK_FALSE(carried.minted);
+
+	const auto absent = auth::browser_id_for(nullptr);
+	CHECK(absent.minted);
+	CHECK(auth::is_browser_id(absent.id));
+
+	const std::string malformed = "not-a-browser-id";
+	const auto        replaced  = auth::browser_id_for(&malformed);
+	CHECK(replaced.minted);
+	CHECK(auth::is_browser_id(replaced.id));
+
+	// Random, not a constant.
+	CHECK(auth::browser_id_for(nullptr).id != absent.id);
+}

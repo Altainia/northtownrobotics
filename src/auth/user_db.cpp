@@ -5,7 +5,6 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/WException.h>
 #include <openssl/evp.h>
-#include <openssl/rand.h>
 
 #include <array>
 #include <exception>
@@ -16,6 +15,7 @@
 
 #include "auth/auth_migrations.hpp"
 #include "auth/password_hash.hpp"
+#include "auth/random_token.hpp"
 #include "auth/verification_token.hpp"
 #include "auth_event.hpp"
 #include "claim_token.hpp"
@@ -28,34 +28,6 @@
 
 namespace
 {
-	std::string to_hex(const unsigned char* bytes, std::size_t length)
-	{
-		static constexpr std::array<char, 16> digits{
-		  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
-
-		std::string out;
-		out.reserve(length * 2);
-		for(std::size_t i = 0; i < length; ++i)
-		{
-			out.push_back(digits[bytes[i] >> 4]);
-			out.push_back(digits[bytes[i] & 0x0F]);
-		}
-		return out;
-	}
-
-	// 32 bytes of CSPRNG output, hex-encoded to 64 characters. Throwing on
-	// failure is correct: a token generated from a failed RNG call would be
-	// predictable, and returning one silently is worse than not serving.
-	std::string random_token_hex()
-	{
-		std::array<unsigned char, 32> bytes{};
-		if(RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1)
-		{
-			throw std::runtime_error{"auth: RAND_bytes failed; refusing to mint a predictable token"};
-		}
-		return to_hex(bytes.data(), bytes.size());
-	}
-
 	// This function hashes tokens on both sides of the comparison — minting and
 	// verifying — so a failure that silently returned "" would make every
 	// presented token match a stored "" digest: an authentication bypass, not
@@ -68,7 +40,7 @@ namespace
 		{
 			throw std::runtime_error{"auth: EVP_Digest failed; refusing to trust an unhashed token"};
 		}
-		return to_hex(hash.data(), length);
+		return auth::to_hex(hash.data(), length);
 	}
 
 	// A real bcrypt hash of a value nobody can supply, verified against when the
@@ -264,6 +236,7 @@ namespace
 
 namespace auth
 {
+
 	bool valid_username(const std::string& username)
 	{
 		if(username.empty() || username.size() > 64)
@@ -830,6 +803,7 @@ namespace auth
 
 	change_password_result user_db::change_password(long long          user_id,
 	                                                const std::string& keep_token_hash,
+	                                                const std::string& keep_browser_id,
 	                                                const std::string& current,
 	                                                const std::string& replacement)
 	{
@@ -891,7 +865,10 @@ namespace auth
 
 		for(auto row: m_dbo.find<session_token_record>().where("user_id = ?").bind(user_id).resultList())
 		{
-			if(row->token_hash != keep_token_hash)
+			// This session's row, and every row this browser holds for the
+			// account (its other tabs). An empty id never matches another.
+			const bool same_browser = !keep_browser_id.empty() && row->browser_id == keep_browser_id;
+			if(row->token_hash != keep_token_hash && !same_browser)
 			{
 				row.remove();
 			}
@@ -1414,6 +1391,11 @@ namespace auth
 
 	std::string user_db::create_session_token(long long user_id, int lifetime_days)
 	{
+		return mint_session_token(user_id, lifetime_days, std::string{});
+	}
+
+	std::string user_db::mint_session_token(long long user_id, int lifetime_days, const std::string& browser_id)
+	{
 		write_transaction t{*m_conn, m_dbo};
 
 		const auto raw    = random_token_hex();
@@ -1421,6 +1403,7 @@ namespace auth
 		token->token_hash = sha256_hex(raw);
 		token->user_id    = user_id;
 		token->expires_at = Wt::WDateTime::currentDateTime().addDays(lifetime_days);
+		token->browser_id = browser_id;
 		m_dbo.add(std::move(token));
 
 		t.commit();
@@ -1429,7 +1412,7 @@ namespace auth
 
 	std::string user_db::create_session_token(session_data& out, int lifetime_days)
 	{
-		auto raw       = create_session_token(out.user_id, lifetime_days);
+		auto raw       = mint_session_token(out.user_id, lifetime_days, out.browser_id);
 		out.token_hash = sha256_hex(raw);
 		return raw;
 	}
@@ -1455,6 +1438,13 @@ namespace auth
 			return false;
 		}
 		out.token_hash = row->token_hash;
+		// The row's when it has one: the browser this sign-in was made in. A
+		// row from before auth migration version 5 has none, and the session
+		// keeps its own, its cookie's.
+		if(!row->browser_id.empty())
+		{
+			out.browser_id = row->browser_id;
+		}
 		return true;
 	}
 
@@ -1517,6 +1507,33 @@ namespace auth
 		if(row)
 		{
 			row.remove();
+		}
+		t.commit();
+	}
+
+	void user_db::end_browser_sign_in(const std::string& token_hash, const std::string& browser_id)
+	{
+		if(token_hash.empty() && browser_id.empty())
+		{
+			return;
+		}
+
+		write_transaction t{*m_conn, m_dbo};
+
+		if(!token_hash.empty())
+		{
+			if(auto row = m_dbo.find<session_token_record>().where("token_hash = ?").bind(token_hash).resultValue())
+			{
+				row.remove();
+			}
+		}
+		// Every account's: signing out signs this browser out.
+		if(!browser_id.empty())
+		{
+			for(auto row: m_dbo.find<session_token_record>().where("browser_id = ?").bind(browser_id).resultList())
+			{
+				row.remove();
+			}
 		}
 		t.commit();
 	}

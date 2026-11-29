@@ -3785,20 +3785,27 @@ Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it chan
 
 Spec `docs/superpowers/specs/2026-11-28-change-password-design.md`.
 
-- **"Everywhere else" is per sign-in, which is per browser only while the browser holds one.**
-  What a change keeps is this tab's `session_token_record`; every other row of the account is
-  deleted. A tab opened or reloaded after a sign-in restores that sign-in from the cookie and so
-  shares its row, which is the ordinary case and the one the confirmation ("tabs in this browser
-  stay signed in") describes. **It does not hold once one browser has signed in twice**, because
-  every form sign-in on `/members` mints a new row (`members_section`'s sign-in calls
-  `create_session_token`) and the cookie holds only the newest. That happens after a claim or a
-  reset, which ends every sign-in: each open tab lands on `/members`, and signing in again in tab 1
-  and then tab 2 gives tab 1 T1 and tab 2 T2, with the cookie holding T2. Changing the password in
-  tab 1 then keeps T1 and deletes T2: tab 2 is signed out at its next press, and because the cookie
-  names T2, a reload of any tab, tab 1's included, is signed out too; tab 1 keeps working only
-  until its Wt session ends. A second browser on the same laptop, or a private window, is always
-  another row and is always signed out by a change. Nothing lists sessions or devices.
-  `docs/future-work.md`'s "One sign-in per browser" is the fix.
+- **"Everywhere else" is per browser, through the `northtown_browser` cookie** (the design's
+  addendum, "one sign-in per browser"). Every form sign-in on `/members` mints a new
+  `session_token_record`, and the session cookie holds only the newest, so after a claim or a reset
+  (which sends every open tab to `/members`) a browser whose tabs each signed in again holds one row
+  per tab. Each row carries `browser_id`, the browser's own random id (`auth_session_token.browser_id`,
+  auth migration version 5): set as an HttpOnly, SameSite=Lax, 400-day cookie in the first response
+  of any Wt session whose request carries none or a malformed one, signed in or not, and read once
+  per Wt session at construction (`auth::browser_id_for`). A password change keeps this tab's row
+  and every row of the account with this browser's id, so the other tabs stay signed in and a
+  reload of any of them (the cookie naming whichever tab signed in last) stays signed in. A second
+  browser on the same laptop, or a private window, has another id and is always signed out by a
+  change. Nothing lists sessions or devices. The id is not a credential and grants nothing; it only
+  groups rows.
+- **Rows from before version 5, and tabs opened before the browser had the id, are not grouped.**
+  A row made before the migration has an empty id, which matches nothing (an empty id never matches
+  another): a change keeps it only if it is this tab's, and a Sign out ends it only if it is this
+  tab's. Each Wt session reads the cookie once, from its initial request, so tabs opened in the
+  same moment by a browser that had no id yet (a restored window, say) each mint their own, and the
+  browser keeps whichever cookie came last; their sign-ins then carry different ids until the next
+  page load converges on the kept one. A restored sign-in takes the id recorded on its row, so a tab
+  restored from such a sign-in is grouped with the browser it was made in. Documented, not fixed.
 - **This browser's cookie survives a change.** Rotating it would sign out this browser's sibling
   tabs, which hold the old raw token and cannot read a new HttpOnly cookie. So someone holding a
   copy of this browser's cookie is indistinguishable from a sibling tab and survives a change. They
@@ -3812,11 +3819,13 @@ Spec `docs/superpowers/specs/2026-11-28-change-password-design.md`.
   cookie, because a newer sign-in in the same browser may have replaced it. That includes its Sign
   out: the button re-checks first, and a sign-in already ended takes `end_sign_in`'s path (cookie
   kept, the notice shown) rather than the ordinary Sign out.
-- **Signing out in one tab signs out the tabs that share its sign-in, and only those.** It deletes
-  this tab's token row and removes the cookie, so a sibling restored from the same cookie finds out
-  at its next press (before, it kept working until its own session ended). A tab that signed in on
-  its own (the two-sign-in case above) holds another row, which survives: that tab stays signed in
-  until its Wt session ends, though a reload of it is signed out, the cookie being gone.
+- **Signing out in one tab signs out this browser, whatever account its tabs hold.** Sign out
+  (`user_db::end_browser_sign_in`) deletes this tab's row and every row carrying this browser's id,
+  of any account, and removes the session cookie, so every other tab of the browser finds out at its
+  next press (before, it kept working until its own session ended). Another browser's sign-ins, as
+  the same member or not, are untouched. Only the explicit Sign out does this (the members area's
+  button, and a claim link redeemed in a tab signed in as someone else); a tab whose account was
+  deleted, and a stale tab, delete only their own row (`northtown_app::forget_session`'s `ending`).
 - **Nothing after a "signed out" re-check may touch the app or another widget.** The sign-out is
   not deferred: Wt renders inside `WApplication::notify`, so `northtown_app::end_sign_in` navigates
   at once (`navigate_now`: `setInternalPath(path, false)` and emitting the change, so a no-JS post

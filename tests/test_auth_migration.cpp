@@ -18,6 +18,7 @@
 #include "auth/claim_token.hpp"
 #include "auth/auth_migrations.hpp"
 #include "auth/session_token.hpp"
+#include "auth/user.hpp"
 #include "auth/verification_token.hpp"
 #include "auth/user_db.hpp"
 #include "sign_in_fixture.hpp"
@@ -260,6 +261,55 @@ namespace
 		s.add(std::move(u));
 		t.commit();
 	}
+
+	// auth_session_token as it stood at version 4: no browser_id. Mirrored by
+	// hand for the reason pre_email_user_record is.
+	struct pre_browser_session_token_record
+	{
+		std::string   token_hash;
+		long long     user_id{0};
+		Wt::WDateTime expires_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, token_hash, "token_hash");
+			Wt::Dbo::field(a, user_id, "user_id");
+			Wt::Dbo::field(a, expires_at, "expires_at");
+		}
+	};
+
+	// Production before one sign-in per browser: every auth table at version
+	// 4, with one student signed in on one browser.
+	void build_version_4_database(const std::string& path)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		s.mapClass<user_record>("auth_user");
+		s.mapClass<pre_browser_session_token_record>("auth_session_token");
+		s.mapClass<claim_token_record>("auth_claim_token");
+		s.mapClass<auth_event_record>("auth_event");
+		s.mapClass<verification_token_record>("auth_verification_token");
+		auto migrations = auth::part_b_migrations();
+		migrations.resize(3);
+		REQUIRE(migrations.back().version == 4);
+		db::migrator::run(s, "auth", migrations);
+
+		Wt::Dbo::Transaction t{s};
+		auto                 u = std::make_unique<user_record>();
+		u->username            = "ada";
+		u->display_name        = "Ada";
+		u->role_name           = "student";
+		u->created_at          = Wt::WDateTime::currentDateTime();
+		const auto user        = s.add(std::move(u));
+		s.flush();
+		auto token        = std::make_unique<pre_browser_session_token_record>();
+		token->token_hash = std::string(64, 'e');
+		token->user_id    = user.id();
+		token->expires_at = Wt::WDateTime::currentDateTime().addDays(14);
+		s.add(std::move(token));
+		t.commit();
+	}
 } // namespace
 
 TEST_CASE("a fresh auth database is stamped at the current version")
@@ -269,7 +319,7 @@ TEST_CASE("a fresh auth database is stamped at the current version")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 4);
+		CHECK(db.schema_version() == 5);
 	}
 
 	std::filesystem::remove(path);
@@ -292,7 +342,7 @@ TEST_CASE("an auth database created before the email columns is upgraded in plac
 	{
 		// Opening it runs the migration.
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 4);
+		CHECK(db.schema_version() == 5);
 
 		// And the rows that were there before still work.
 		const auto created = db.create_user("rivera", "Coach Rivera", auth::role::coach, 0);
@@ -343,13 +393,13 @@ TEST_CASE("an upgraded auth database has the same columns as a fresh one")
 
 	{
 		auth::user_db fresh{fresh_path.string()};
-		CHECK(fresh.schema_version() == 4);
+		CHECK(fresh.schema_version() == 5);
 	}
 
 	build_baseline_database(upgraded_path.string());
 	{
 		auth::user_db upgraded{upgraded_path.string()};
-		CHECK(upgraded.schema_version() == 4);
+		CHECK(upgraded.schema_version() == 5);
 	}
 
 	CHECK(columns_of(fresh_path.string(), "auth_user") == columns_of(upgraded_path.string(), "auth_user"));
@@ -376,7 +426,7 @@ TEST_CASE("the verification-token table matches Wt::Dbo's own generated shape")
 
 	{
 		auth::user_db db{path.string()};
-		REQUIRE(db.schema_version() == 4);
+		REQUIRE(db.schema_version() == 5);
 	}
 
 	Wt::Dbo::Session session;
@@ -420,7 +470,7 @@ TEST_CASE("the auth migration adds the grant on an existing database")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 4);
+		CHECK(db.schema_version() == 5);
 
 		const auto coach = db.find_user("rivera");
 		REQUIRE(coach.has_value());
@@ -447,7 +497,7 @@ TEST_CASE("the auth migration adds the grant on an existing database")
 	// Reopening runs nothing twice.
 	{
 		auth::user_db again{path.string()};
-		CHECK(again.schema_version() == 4);
+		CHECK(again.schema_version() == 5);
 	}
 
 	std::filesystem::remove(path);
@@ -465,7 +515,7 @@ TEST_CASE("migration 4 adds the display preference columns to a version-3 databa
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 4);
+		CHECK(db.schema_version() == 5);
 
 		// The existing row reads the defaults.
 		const auto ada = db.find_user("ada");
@@ -499,9 +549,89 @@ TEST_CASE("migration 4 adds the display preference columns to a version-3 databa
 	// Reopening runs nothing twice.
 	{
 		auth::user_db again{path.string()};
-		CHECK(again.schema_version() == 4);
+		CHECK(again.schema_version() == 5);
 	}
 
 	std::filesystem::remove(path);
 	std::filesystem::remove(fresh_path);
+}
+
+TEST_CASE("migration 5 adds the browser id to a version-4 database's sign-ins")
+{
+	const auto path = temp_path("auth-browser-upgrade");
+	std::filesystem::remove(path);
+
+	build_version_4_database(path.string());
+	REQUIRE(column_names_of(path.string(), "auth_session_token").count("browser_id") == 0);
+
+	{
+		auth::user_db db{path.string()};
+		CHECK(db.schema_version() == 5);
+		// The existing sign-in is kept.
+		CHECK(db.session_token_count() == 1);
+
+		// And the column works on the upgraded database.
+		const auto ada = db.find_user("ada");
+		REQUIRE(ada.has_value());
+		auth::session_data s;
+		s.user_id    = ada->id;
+		s.browser_id = std::string(64, 'a');
+		const auto raw = db.create_session_token(s);
+		auth::session_data out;
+		REQUIRE(db.verify_session_token(raw, out));
+		CHECK(out.browser_id == std::string(64, 'a'));
+	}
+
+	CHECK(column_names_of(path.string(), "auth_session_token").contains("browser_id"));
+	{
+		// The row from before the migration has an empty browser id.
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		Wt::Dbo::Transaction t{session};
+		CHECK(session
+		        .query<std::string>("select browser_id from auth_session_token where token_hash = ?")
+		        .bind(std::string(64, 'e'))
+		        .resultValue() == "");
+		t.commit();
+	}
+
+	// The shape a fresh database gets from createTables().
+	const auto fresh_path = temp_path("auth-browser-fresh");
+	std::filesystem::remove(fresh_path);
+	{
+		auth::user_db fresh{fresh_path.string()};
+	}
+	CHECK(columns_of(fresh_path.string(), "auth_session_token") ==
+	      columns_of(path.string(), "auth_session_token"));
+
+	// Reopening runs nothing twice.
+	{
+		auth::user_db again{path.string()};
+		CHECK(again.schema_version() == 5);
+		CHECK(again.session_token_count() == 2);
+	}
+
+	std::filesystem::remove(path);
+	std::filesystem::remove(fresh_path);
+}
+
+TEST_CASE("migration 5 is a no-op where the column already exists")
+{
+	// A database stuck between the ALTER and the stamp: the guard, not
+	// "duplicate column name".
+	const auto path = temp_path("auth-browser-rerun");
+	std::filesystem::remove(path);
+	build_version_4_database(path.string());
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		Wt::Dbo::Transaction t{session};
+		session.execute("alter table \"auth_session_token\" add column \"browser_id\" text not null default ''");
+		t.commit();
+	}
+	{
+		auth::user_db db{path.string()};
+		CHECK(db.schema_version() == 5);
+	}
+	std::filesystem::remove(path);
 }

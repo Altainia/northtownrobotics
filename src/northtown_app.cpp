@@ -175,6 +175,20 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// write: a fresh read of the actor's grant, never the session's copy.
 	m_attendance->set_editors(attendance::editors_from(*m_users));
 
+	// This browser's id (change-password spec, addendum), read once from the
+	// initial request, or minted and set here when it carries none or a
+	// malformed one, signed in or not. On m_session before any token is
+	// verified or created: a sign-in records it, a password change keeps the
+	// rows that share it, a Sign out ends them. clear_sign_in keeps it.
+	{
+		auto browser = auth::browser_id_for(env.getCookie(std::string{auth::browser_cookie_name}));
+		if(browser.minted)
+		{
+			setCookie(auth::make_browser_cookie(browser.id, m_secure_connection));
+		}
+		m_session.browser_id = std::move(browser.id);
+	}
+
 	// Restore before anything renders. Progressive bootstrap means the first
 	// response is plain server-side HTML, so a session restored after the shell
 	// was built would show a signed-out page to a signed-in visitor until they
@@ -258,7 +272,7 @@ void northtown_app::end_sign_in()
 		m_return_user_id = 0;
 		m_sign_in_notice = std::string{account_gone_notice};
 	}
-	forget_session(!sign_in_ended);
+	forget_session(sign_in_ended ? ending::sign_in_ended : ending::account_gone);
 
 	// Renders /members now, in this response. setInternalPath does nothing for
 	// the path the tab is already on, so /members itself is redrawn directly.
@@ -538,13 +552,22 @@ contact::rate_limiter& northtown_app::shared_reset_limiter()
 	return shared_reset_limiter_impl();
 }
 
-void northtown_app::forget_session(bool remove_cookie)
+void northtown_app::forget_session(ending how)
 {
 	// Delete the row, not just the browser's copy: a cookie that has been
-	// copied must stop working at sign-out rather than at expiry.
-	m_users->delete_session_token(m_session_token);
+	// copied must stop working at sign-out rather than at expiry. An explicit
+	// Sign out ends every sign-in of this browser (spec addendum); the other
+	// two endings delete only this tab's row, as before.
+	if(how == ending::sign_out)
+	{
+		m_users->end_browser_sign_in(m_session.token_hash, m_session.browser_id);
+	}
+	else
+	{
+		m_users->delete_session_token(m_session_token);
+	}
 	m_session_token.clear();
-	if(remove_cookie)
+	if(how != ending::sign_in_ended)
 	{
 		removeCookie(auth::make_removal_cookie());
 	}
@@ -558,7 +581,7 @@ void northtown_app::forget_session(bool remove_cookie)
 	//
 	// m_session is reset HERE, before the rebuild, so the area is rebuilt for
 	// nobody. The callers reset it again afterwards; see the header comment.
-	m_session = auth::session_data{};
+	auth::clear_sign_in(m_session);
 	recompute_formats();
 	populate_member_area();
 }

@@ -291,8 +291,15 @@ namespace auth
 		// one hashing to `keep_token_hash`, deletes any outstanding claim link,
 		// and records "password_changed". A replacement equal to the current
 		// password is accepted.
+		//
+		// One sign-in per browser (spec addendum): every row of the account
+		// whose browser_id is `keep_browser_id` is kept too, so the other tabs
+		// of the browser making the change stay signed in. An empty
+		// `keep_browser_id` keeps only the hash's row; an empty id never
+		// matches another.
 		change_password_result change_password(long long          user_id,
 		                                       const std::string& keep_token_hash,
+		                                       const std::string& keep_browser_id,
 		                                       const std::string& current,
 		                                       const std::string& replacement);
 
@@ -403,10 +410,13 @@ namespace auth
 		std::string create_session_token(long long user_id, int lifetime_days = session_lifetime_days);
 
 		// For a session that has just signed in: mints a token for
-		// `out.user_id`, sets `out.token_hash` to match, returns the raw token.
+		// `out.user_id`, recorded against `out.browser_id`, sets
+		// `out.token_hash` to match, returns the raw token.
 		std::string create_session_token(session_data& out, int lifetime_days = session_lifetime_days);
 
-		// Sets `out.token_hash` on success.
+		// Sets `out.token_hash` on success, and `out.browser_id` to the row's
+		// when the row has one; a row from before auth migration version 5
+		// has none, and the session's own (its cookie's) is left.
 		bool verify_session_token(const std::string& raw_token, session_data& out);
 
 		// "What may this person do RIGHT NOW?" — re-reads the actor's row by
@@ -441,6 +451,14 @@ namespace auth
 		// Sign-out. Deletes the stored row, so a copied cookie dies here rather
 		// than at expiry. Silently does nothing for an unknown token.
 		void delete_session_token(const std::string& raw_token);
+
+		// The explicit Sign out (spec addendum, "one sign-in per browser"):
+		// deletes the row hashing to `token_hash` and every row, of any
+		// account, whose browser_id is `browser_id`, in one write — signing
+		// out signs this browser out. An empty `browser_id` deletes only the
+		// hash's row. The other tabs of the browser find their sign-in ended
+		// at their next navigation or press.
+		void end_browser_sign_in(const std::string& token_hash, const std::string& browser_id);
 
 		// ── Reads ─────────────────────────────────────────────────────────────
 		std::optional<user_entry> find_user(const std::string& username);
@@ -653,6 +671,9 @@ namespace auth
 		Wt::Dbo::ptr<claim_token_record> claim_row_locked(const std::string& raw_token);
 		// Populate `out` from a user id. Assumes the caller holds a transaction.
 		bool fill_session_locked(long long user_id, session_data& out);
+		// Both create_session_token overloads: the row, recorded against
+		// `browser_id` (empty for the user_id overload, which has no session).
+		std::string mint_session_token(long long user_id, int lifetime_days, const std::string& browser_id);
 		// How many accounts hold manage_users, ignoring `excluding_user_id`
 		// (pass 0 to count all). Assumes the caller holds a transaction.
 		// How many accounts other than `excluding_user_id` can manage users,

@@ -2919,7 +2919,7 @@ TEST_CASE("change_password with a rejected new password changes nothing, even wi
 	REQUIRE(sign_in_for_test(db, id, s));
 	const auto tokens = db.session_token_count();
 
-	const auto r = db.change_password(id, s.token_hash, "a-fine-passphrase", "short");
+	const auto r = db.change_password(id, s.token_hash, "", "a-fine-passphrase", "short");
 	CHECK(r.error == auth::change_password_error::rejected_new);
 	CHECK(r.problem == auth::password_problem::too_short);
 
@@ -2937,7 +2937,7 @@ TEST_CASE("change_password with a wrong current password changes nothing")
 	REQUIRE(sign_in_for_test(db, id, s));
 	const auto tokens = db.session_token_count();
 
-	const auto r = db.change_password(id, s.token_hash, "not-the-password", "another-fine-passphrase");
+	const auto r = db.change_password(id, s.token_hash, "", "not-the-password", "another-fine-passphrase");
 	CHECK(r.error == auth::change_password_error::wrong_current);
 
 	auth::session_data again;
@@ -2952,7 +2952,7 @@ TEST_CASE("a bad replacement is reported before the current password is checked"
 	auth::user_db db{":memory:"};
 	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
 
-	const auto r = db.change_password(id, "", "not-the-password", "short");
+	const auto r = db.change_password(id, "", "", "not-the-password", "short");
 	CHECK(r.error == auth::change_password_error::rejected_new);
 	CHECK(r.problem == auth::password_problem::too_short);
 }
@@ -2973,7 +2973,7 @@ TEST_CASE("change_password keeps exactly the given token and deletes the account
 	REQUIRE(sign_in_for_test(db, other, b));
 	REQUIRE(db.session_token_count() == 4);
 
-	const auto r = db.change_password(id, keep.token_hash, "a-fine-passphrase", "another-fine-passphrase");
+	const auto r = db.change_password(id, keep.token_hash, "", "a-fine-passphrase", "another-fine-passphrase");
 	REQUIRE(r.error == auth::change_password_error::none);
 
 	CHECK(db.session_token_count() == 2);
@@ -2994,7 +2994,7 @@ TEST_CASE("change_password deletes an outstanding claim link")
 	REQUIRE(raw.has_value());
 	REQUIRE(db.claim_token_user(*raw).has_value());
 
-	REQUIRE(db.change_password(id, "", "a-fine-passphrase", "another-fine-passphrase").error ==
+	REQUIRE(db.change_password(id, "", "", "a-fine-passphrase", "another-fine-passphrase").error ==
 	        auth::change_password_error::none);
 	CHECK_FALSE(db.claim_token_user(*raw).has_value());
 }
@@ -3004,7 +3004,7 @@ TEST_CASE("change_password records a password_changed event")
 	auth::user_db db{":memory:"};
 	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
 
-	REQUIRE(db.change_password(id, "", "a-fine-passphrase", "another-fine-passphrase").error ==
+	REQUIRE(db.change_password(id, "", "", "a-fine-passphrase", "another-fine-passphrase").error ==
 	        auth::change_password_error::none);
 	CHECK(count_events(db, id, "password_changed") == 1);
 }
@@ -3017,7 +3017,7 @@ TEST_CASE("change_password refuses inside an open transaction")
 	{
 		auth::user_db::transaction_scope outer{db};
 		REQUIRE(db.in_transaction());
-		CHECK(db.change_password(id, "", "a-fine-passphrase", "another-fine-passphrase").error ==
+		CHECK(db.change_password(id, "", "", "a-fine-passphrase", "another-fine-passphrase").error ==
 		      auth::change_password_error::busy);
 	}
 
@@ -3032,7 +3032,7 @@ TEST_CASE("change_password on an account with no password is no_password")
 	const auto    created = db.create_user("alice", "Alice", auth::role::student, 0);
 	REQUIRE(created.has_value());
 
-	const auto r = db.change_password(created->user_id, "", "anything", "another-fine-passphrase");
+	const auto r = db.change_password(created->user_id, "", "", "anything", "another-fine-passphrase");
 	CHECK(r.error == auth::change_password_error::no_password);
 	CHECK_FALSE(db.has_usable_credential(created->user_id));
 }
@@ -3060,7 +3060,7 @@ TEST_CASE("change_password with a corrupt stored hash is wrong_current and does 
 
 	auth::user_db db{db_path.string()};
 	auth::change_password_result r;
-	CHECK_NOTHROW(r = db.change_password(id, "", "a-fine-passphrase", "another-fine-passphrase"));
+	CHECK_NOTHROW(r = db.change_password(id, "", "", "a-fine-passphrase", "another-fine-passphrase"));
 	CHECK(r.error == auth::change_password_error::wrong_current);
 
 	std::filesystem::remove(db_path);
@@ -3071,7 +3071,7 @@ TEST_CASE("change_password accepts a replacement equal to the current password")
 	auth::user_db db{":memory:"};
 	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
 
-	CHECK(db.change_password(id, "", "a-fine-passphrase", "a-fine-passphrase").error ==
+	CHECK(db.change_password(id, "", "", "a-fine-passphrase", "a-fine-passphrase").error ==
 	      auth::change_password_error::none);
 	auth::session_data s;
 	CHECK(db.authenticate("alice", "a-fine-passphrase", s));
@@ -3080,6 +3080,170 @@ TEST_CASE("change_password accepts a replacement equal to the current password")
 TEST_CASE("change_password for an unknown account is busy, not wrong_current")
 {
 	auth::user_db db{":memory:"};
-	CHECK(db.change_password(9999, "", "a-fine-passphrase", "another-fine-passphrase").error ==
+	CHECK(db.change_password(9999, "", "", "a-fine-passphrase", "another-fine-passphrase").error ==
 	      auth::change_password_error::busy);
+}
+
+// ── One sign-in per browser (change-password spec, addendum) ────────────────
+namespace
+{
+	const std::string browser_a(64, 'a');
+	const std::string browser_b(64, 'b');
+
+	// A sign-in made by a session that knows its browser id, as northtown_app's
+	// sessions do: the row carries the id, and the verified session reads it back.
+	auth::session_data signed_in_on(auth::user_db& db, long long user_id, const std::string& browser_id)
+	{
+		auth::session_data minted;
+		minted.user_id    = user_id;
+		minted.browser_id = browser_id;
+		const auto raw    = db.create_session_token(minted);
+		auth::session_data out;
+		REQUIRE(db.verify_session_token(raw, out));
+		return out;
+	}
+} // namespace
+
+TEST_CASE("create_session_token records the session's browser id and verify_session_token reads it back")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+
+	auth::session_data minted;
+	minted.user_id    = id;
+	minted.browser_id = browser_a;
+	const auto raw    = db.create_session_token(minted);
+	CHECK(minted.browser_id == browser_a);
+
+	// A session restored in a fresh tab starts with whatever id its own
+	// request carried; the row's id is the one the sign-in belongs to.
+	auth::session_data restored;
+	restored.browser_id = browser_b;
+	REQUIRE(db.verify_session_token(raw, restored));
+	CHECK(restored.browser_id == browser_a);
+}
+
+TEST_CASE("a token row with no browser id leaves the session's own")
+{
+	auth::user_db db{":memory:"};
+	const auto    id  = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	const auto    raw = db.create_session_token(id);
+
+	auth::session_data restored;
+	restored.browser_id = browser_b;
+	REQUIRE(db.verify_session_token(raw, restored));
+	CHECK(restored.browser_id == browser_b);
+}
+
+TEST_CASE("change_password keeps this browser's sign-ins and ends the rest")
+{
+	auth::user_db db{":memory:"};
+	const auto    id    = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+	const auto    other = make_signed_up_user(db, "bob", "Bob", auth::role::student, "a-fine-passphrase");
+
+	auto tab_1        = signed_in_on(db, id, browser_a);
+	auto tab_2        = signed_in_on(db, id, browser_a);
+	auto elsewhere    = signed_in_on(db, id, browser_b);
+	auto no_id        = signed_in_on(db, id, "");
+	auto bob_same_box = signed_in_on(db, other, browser_a);
+	REQUIRE(db.session_token_count() == 5);
+
+	const auto r =
+	  db.change_password(id, tab_1.token_hash, tab_1.browser_id, "a-fine-passphrase", "another-fine-passphrase");
+	REQUIRE(r.error == auth::change_password_error::none);
+
+	CHECK(db.refresh_session(tab_1) == auth::refresh_result::refreshed);
+	CHECK(db.refresh_session(tab_2) == auth::refresh_result::refreshed);
+	CHECK(db.refresh_session(elsewhere) == auth::refresh_result::sign_in_ended);
+	CHECK(db.refresh_session(no_id) == auth::refresh_result::sign_in_ended);
+	// Another account is never touched by this one's change.
+	CHECK(db.refresh_session(bob_same_box) == auth::refresh_result::refreshed);
+	CHECK(db.session_token_count() == 3);
+}
+
+TEST_CASE("change_password with no browser id keeps only the hash's row")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	auto keep    = signed_in_on(db, id, "");
+	auto also_no = signed_in_on(db, id, "");
+	auto a       = signed_in_on(db, id, browser_a);
+
+	REQUIRE(db.change_password(id, keep.token_hash, "", "a-fine-passphrase", "another-fine-passphrase").error ==
+	        auth::change_password_error::none);
+
+	// An empty id never matches another empty id.
+	CHECK(db.refresh_session(keep) == auth::refresh_result::refreshed);
+	CHECK(db.refresh_session(also_no) == auth::refresh_result::sign_in_ended);
+	CHECK(db.refresh_session(a) == auth::refresh_result::sign_in_ended);
+	CHECK(db.session_token_count() == 1);
+}
+
+TEST_CASE("end_browser_sign_in ends every sign-in of this browser, whatever the account")
+{
+	auth::user_db db{":memory:"};
+	const auto    alice = db.create_user("alice", "Alice", auth::role::student, 0)->user_id;
+	const auto    bob   = db.create_user("bob", "Bob", auth::role::student, 0)->user_id;
+
+	auto tab_1     = signed_in_on(db, alice, browser_a);
+	auto tab_2     = signed_in_on(db, alice, browser_a);
+	auto bob_tab   = signed_in_on(db, bob, browser_a);
+	auto elsewhere = signed_in_on(db, alice, browser_b);
+	auto no_id     = signed_in_on(db, alice, "");
+	REQUIRE(db.session_token_count() == 5);
+
+	db.end_browser_sign_in(tab_1.token_hash, tab_1.browser_id);
+
+	CHECK(db.refresh_session(tab_1) == auth::refresh_result::sign_in_ended);
+	CHECK(db.refresh_session(tab_2) == auth::refresh_result::sign_in_ended);
+	CHECK(db.refresh_session(bob_tab) == auth::refresh_result::sign_in_ended);
+	CHECK(db.refresh_session(elsewhere) == auth::refresh_result::refreshed);
+	CHECK(db.refresh_session(no_id) == auth::refresh_result::refreshed);
+	CHECK(db.session_token_count() == 2);
+}
+
+TEST_CASE("end_browser_sign_in with no browser id ends only the hash's row")
+{
+	auth::user_db db{":memory:"};
+	const auto    alice = db.create_user("alice", "Alice", auth::role::student, 0)->user_id;
+
+	auto mine    = signed_in_on(db, alice, "");
+	auto also_no = signed_in_on(db, alice, "");
+	auto a       = signed_in_on(db, alice, browser_a);
+
+	db.end_browser_sign_in(mine.token_hash, "");
+
+	CHECK(db.refresh_session(mine) == auth::refresh_result::sign_in_ended);
+	CHECK(db.refresh_session(also_no) == auth::refresh_result::refreshed);
+	CHECK(db.refresh_session(a) == auth::refresh_result::refreshed);
+	CHECK(db.session_token_count() == 2);
+}
+
+TEST_CASE("end_browser_sign_in with an unknown hash and no id is harmless")
+{
+	auth::user_db db{":memory:"};
+	const auto    alice = db.create_user("alice", "Alice", auth::role::student, 0)->user_id;
+	auto          a     = signed_in_on(db, alice, browser_a);
+	CHECK_NOTHROW(db.end_browser_sign_in("", ""));
+	CHECK_NOTHROW(db.end_browser_sign_in(std::string(64, 'f'), ""));
+	CHECK(db.refresh_session(a) == auth::refresh_result::refreshed);
+}
+
+TEST_CASE("clear_sign_in signs a session out and keeps its browser id")
+{
+	auth::session_data s;
+	s.logged_in    = true;
+	s.user_id      = 7;
+	s.username     = "sam";
+	s.token_hash   = std::string(64, '1');
+	s.browser_id   = browser_a;
+	s.capabilities = 0xFF;
+	auth::clear_sign_in(s);
+	CHECK_FALSE(s.logged_in);
+	CHECK(s.user_id == 0);
+	CHECK(s.username.empty());
+	CHECK(s.token_hash.empty());
+	CHECK(s.capabilities == 0);
+	CHECK(s.browser_id == browser_a);
 }

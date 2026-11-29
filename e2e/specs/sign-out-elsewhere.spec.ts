@@ -28,6 +28,7 @@ const GONE_NOTICE = "This account no longer exists, so you've been signed out.";
 // that contains the account's own username).
 const FIRST_PASSWORD = 'northtown-first-secret';
 const SECOND_PASSWORD = 'northtown-second-secret';
+const THIRD_PASSWORD = 'northtown-third-secret';
 const CHANGED = "Password changed. You've been signed out everywhere else; tabs in this browser stay signed in.";
 
 async function signIn(page: Page, who: { username: string; password: string }) {
@@ -723,6 +724,107 @@ test.describe('sign out elsewhere', () => {
       await expectSignedOutNotice(tab2);
     } finally {
       await a.close();
+    }
+  });
+
+  // One sign-in per browser (the design's addendum): the signed-out notice
+  // asks every open tab to sign in again, so after a claim one browser holds
+  // two sign-ins, one per tab. The northtown_browser cookie groups them: a
+  // password change in one tab keeps both, and Sign out in one ends both.
+  test('two tabs that each signed in again after a claim are one browser to a change and to Sign out', async ({
+    browser,
+  }) => {
+    const member = await freshMember(browser, 'browser');
+    const a = await newContext(browser);
+    const b = await newContext(browser);
+    try {
+      const tab1 = await a.newPage();
+      await signIn(tab1, member);
+      await expect(tab1.locator('.account-panel')).toBeVisible();
+      const cookies = await a.cookies();
+      const browserCookie = cookies.find((c) => c.name === 'northtown_browser');
+      expect(browserCookie?.value).toMatch(/^[0-9a-f]{64}$/);
+      expect(browserCookie?.httpOnly).toBe(true);
+      expect(browserCookie?.sameSite).toBe('Lax');
+      await gotoSettled(tab1, '/tasks');
+      await tab1.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const tab2 = await a.newPage();
+      await gotoSettled(tab2, '/tasks');
+      await expect(archiveTab(tab2)).toBeVisible();
+      await tab2.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+
+      await claimElsewhere(browser, member.username, SECOND_PASSWORD);
+
+      // Each tab is told, and each signs in again: two sign-ins, tab 2's
+      // last, so the browser's session cookie is tab 2's.
+      await clickSettled(tab1, archiveTab(tab1));
+      await expectSignedOutNotice(tab1);
+      await signInHere(tab1, { username: member.username, password: SECOND_PASSWORD });
+      await expect(tab1).toHaveURL(/\/tasks\/archive$/);
+      await clickSettled(tab2, archiveTab(tab2));
+      await expectSignedOutNotice(tab2);
+      await signInHere(tab2, { username: member.username, password: SECOND_PASSWORD });
+      await expect(tab2).toHaveURL(/\/tasks\/archive$/);
+      // The browser's id is the one it started with.
+      expect((await a.cookies()).find((c) => c.name === 'northtown_browser')?.value).toBe(browserCookie?.value);
+
+      // Another browser, signed in as the same member.
+      const other = await b.newPage();
+      await signIn(other, { username: member.username, password: SECOND_PASSWORD });
+      await expect(other.locator('.account-panel')).toBeVisible();
+      await gotoSettled(other, '/tasks');
+      await other.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+
+      // A password change in tab 1, reached by the main navigation's link
+      // inside tab 1's own Wt session: a page load would restore the cookie's
+      // sign-in, tab 2's, and the two tabs would hold one sign-in again.
+      await clickSettled(tab1, tab1.locator('nav a', { hasText: /^My account$/ }).first());
+      await expect(tab1).toHaveURL(/\/members$/);
+      await clickSettled(tab1, '#change-password-open');
+      const dialog = tab1.locator('dialog#change-password-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await tab1.locator('#change-password-current').fill(SECOND_PASSWORD);
+      await tab1.locator('#change-password-new').fill(THIRD_PASSWORD);
+      await tab1.locator('#change-password-again').fill(THIRD_PASSWORD);
+      await clickSettled(tab1, '#change-password-submit');
+      await expect(dialog).toHaveCount(0);
+      await expect(tab1.locator('#signin-card-status')).toHaveText(CHANGED);
+
+      // ...leaves tab 2 signed in at its next navigation...
+      await clickSettled(tab2, '#tasks-tab-board');
+      await expect(tab2).toHaveURL(/\/tasks$/);
+      await expect(tab2.locator('#tasks-tab-board')).toHaveAttribute('aria-current', 'page');
+      // ...and a page load in this browser, which carries the cookie: tab 2's
+      // sign-in, not tab 1's. A new tab rather than a reload of tab 1, so tab 1
+      // keeps its own sign-in for the Sign out below: a reloaded tab 1 would
+      // share tab 2's, and Sign out would end tab 2 even without the browser id.
+      const tab3 = await a.newPage();
+      await gotoSettled(tab3, '/members');
+      await expect(tab3.locator('.account-panel')).toBeVisible();
+      await tab3.close();
+      // The other browser was signed out by the change; it signs in again.
+      await clickSettled(other, archiveTab(other));
+      await expectSignedOutNotice(other);
+      await signInHere(other, { username: member.username, password: THIRD_PASSWORD });
+      await expect(other).toHaveURL(/\/tasks\/archive$/);
+
+      // Sign out in tab 1 signs tab 2 out at its next navigation...
+      await clickSettled(tab1, '.account-sign-out');
+      await expect(tab1.locator('#signin-username')).toBeVisible();
+      // An explicit Sign out, not a sign-in found ended: no notice.
+      await expect(tab1.locator('[role="status"]', { hasText: NOTICE })).toHaveCount(0);
+      await clickSettled(tab2, archiveTab(tab2));
+      await expectSignedOutNotice(tab2);
+      // ...and leaves the other browser signed in.
+      await clickSettled(other, '#tasks-tab-board');
+      await expect(other).toHaveURL(/\/tasks$/);
+      await expect(other.locator('#tasks-tab-board')).toHaveAttribute('aria-current', 'page');
+      await reloadSettled(other);
+      await expect(other).toHaveURL(/\/tasks$/);
+      await expect(archiveTab(other)).toBeVisible();
+    } finally {
+      await a.close();
+      await b.close();
     }
   });
 });
