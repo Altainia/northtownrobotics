@@ -3799,7 +3799,8 @@ Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it chan
 Spec `docs/superpowers/specs/2026-11-28-task-quick-look-design.md`.
 
 - **Unsaved work is dirtied by the browser and cleaned by the server, and the two do not see the
-  same thing.** `dialog.js` marks the popup dirty on any input or change inside it, with no idea
+  same thing.** `dialog.js` marks the popup dirty on typing in a text control or a change in a select or file input
+  inside its body, with no idea
   whether the value differs from the saved one; the server (`task_editor::settled()`, then
   `has_unsaved_work()`, which compares each field and `comment_thread::has_draft()`) calls
   `mark_clean()` only after a write. So a field typed and then typed back to its saved value still
@@ -3814,9 +3815,9 @@ Spec `docs/superpowers/specs/2026-11-28-task-quick-look-design.md`.
   existed (focus ended on `<body>`). `focusById` retries once on a `setTimeout(0)`; a target that
   appears later than that is not found.
 - **The quick look makes no history entry, on purpose.** Back leaves the board rather than closing
-  the popup, and a reload shows the board without it. An entry would need a path that reopens the
-  popup on a load, which `/tasks/<id>` already is (as the full page); the spec chose not to have two
-  addresses for one task. The same holds for a quick look's own links: they open in a new tab
+  the popup, and a reload shows the board without it. The partner decided the address stays on the
+  board like every other popup on the site, with the popup's "Open full page" link as the way to
+  share a task. The same holds for a quick look's own links: they open in a new tab
   (attachment downloads excepted, which download without navigating), never in place.
 
 ## Changing a password, and signing out elsewhere
