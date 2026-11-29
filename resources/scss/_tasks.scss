@@ -1180,6 +1180,22 @@ html:has(.task-save-bar) {
   gap: v.$space-sm;
 }
 
+// Each group may be narrower than its content: the person select is as wide
+// as its longest display name, and a flex item's default min-width (auto, its
+// content) would push the page past a phone's width. The select then takes
+// the room left, its long names clipped in the closed box.
+.timeline-steps,
+.timeline-window,
+.timeline-whose,
+.timeline-person {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.timeline-person select {
+  min-width: 0;
+}
+
 .timeline-controls-label {
   color: v.role(text-muted);
 }

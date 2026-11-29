@@ -296,8 +296,10 @@ namespace tasks
 		else
 		{
 			// A form post: a redirect, so the address bar (and a bookmark of
-			// it) names the view the timeline now shows.
-			app->redirect(app->bookmarkUrl(path));
+			// it) names the view the timeline now shows. Absolute: bookmarkUrl
+			// is relative to this page, as deep as /tasks/timeline/mine/from/
+			// <date>/days/7, and resolved against it lands on the 404.
+			app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
 		}
 	}
 

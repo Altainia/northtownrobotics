@@ -31,6 +31,9 @@ const TASK = 'E2E overflow timeline task';
 // notification list has a row (and a group heading) to wrap at 390 px.
 const NOTIFIER = 'e2e-overflow-notifier';
 const NOTIFIER_PASSWORD = 'northtown-overflow-notifier';
+// Their display name, long: the timeline's person select is as wide as its
+// longest name unless the controls around it let it shrink.
+const NOTIFIER_NAME = 'Maximiliana Alexandra Featherstonehaugh-Worthington';
 const LONG_TITLE =
   'Reassemble the intake roller assembly after the bearings arrive ' +
   'Supercalifragilisticexpialidocious-intake-roller-bearing-replacement-checklist';
@@ -79,6 +82,20 @@ async function firstIdUnder(page: Page, prefix: string): Promise<string> {
   }, prefix);
   expect(id, `no link to ${prefix}<id>`).not.toBe('');
   return id;
+}
+
+// How far the timeline's scrolling region overflows its own box sideways.
+async function timelineRegionOverflow(page: Page): Promise<number> {
+  const region = page.locator('.scroll-region:has(> .timeline-table)');
+  await expect(region).toHaveCount(1);
+  return region.evaluate((el) => el.scrollWidth - el.clientWidth);
+}
+
+// The day `days` days before `day`, both YYYY-MM-DD.
+function daysBefore(day: string, days: number): string {
+  const at = new Date(`${day}T12:00:00Z`);
+  at.setUTCDate(at.getUTCDate() - days);
+  return isoDay(at);
 }
 
 // What sticks out: every element whose box reaches past the viewport's right
@@ -249,7 +266,7 @@ test.describe.serial('no page scrolls sideways', () => {
 
     // A notification for the admin: a coach assigns them a long-titled task.
     await deleteAccountIfPresent(page, NOTIFIER);
-    const notifierClaim = await createAccount(page, NOTIFIER, NOTIFIER, 'Coach');
+    const notifierClaim = await createAccount(page, NOTIFIER, NOTIFIER_NAME, 'Coach');
     const notifier = await page.context().browser()!.newContext();
     try {
       const coach = await notifier.newPage();
@@ -295,6 +312,11 @@ test.describe.serial('no page scrolls sideways', () => {
     `/tasks/${taskId}`,
     `/tasks/${taskId}/archive`,
     '/tasks/timeline',
+    '/tasks/timeline/mine',
+    '/tasks/timeline/days/7',
+    // Seven days with today in the last column: the "Today" label sits at
+    // the row's right edge, where on a phone it may spill only inward.
+    `/tasks/timeline/from/${daysBefore(chicagoDay(new Date()), 6)}/days/7`,
     '/tasks/notifications',
     // The page below a row: the same row again (before/<its id + 1>).
     `/tasks/notifications/before/${Number(notificationId) + 1}`,
@@ -373,12 +395,19 @@ test.describe.serial('no page scrolls sideways', () => {
           await page.keyboard.press('Escape');
           await expect(page.locator('#board-dialog')).toBeHidden();
         }
+        if (viewport.width === 390 && route.startsWith('/tasks/timeline')) {
+          // Seven and fourteen days fit a phone: their region does not scroll.
+          expect(await timelineRegionOverflow(page), `${route}'s timeline scrolls at 390 px`).toBeLessThanOrEqual(1);
+        }
         if (route === '/tasks/timeline') {
           // The widest window there is: thirty day columns.
-          await setForm(page, [['#timeline-window-size', { option: '30 days' }]]);
-          await clickSettled(page, page.getByRole('button', { name: 'Apply', exact: true }));
+          await gotoSettled(page, '/tasks/timeline/days/30');
           await expect(page.locator('.timeline-table thead th')).toHaveCount(31);
-          await check('/tasks/timeline, 30 days');
+          await check('/tasks/timeline/days/30');
+          // Thirty days is wider than a phone: it scrolls, inside its region.
+          if (viewport.width === 390) {
+            expect(await timelineRegionOverflow(page), '/tasks/timeline/days/30 does not scroll in its region').toBeGreaterThan(0);
+          }
         }
       }
       expect(failures, failures.join('\n')).toEqual([]);

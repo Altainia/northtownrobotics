@@ -85,6 +85,11 @@ const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
 const FIXTURE_TASK = 'A11y state fixture';
 const COACH_COMMENT = 'Checked the mount points.';
 const ADMIN_COMMENT = 'Looks right to me.';
+// A dated task the coach creates, assigned to the admin, and the window of
+// the timeline it is drawn in: a year no other spec dates a task in, so
+// nothing else on the shared board lands in it.
+const TIMELINE_TASK = 'A11y timeline fixture';
+const TIMELINE_WINDOW = '/tasks/timeline/from/2032-03-01';
 // A student account the fixture creates, so the admin-only number field has a
 // row to render on.
 const A11Y_STUDENT = 'e2e-a11y-student';
@@ -1622,6 +1627,68 @@ const states: PageState[] = [
     },
     present: ['.board-card a.card-title', '.board-card a.card-move-link[aria-label^="Move… "]'],
   },
+  // The timeline, in the states its links, select and names put it in. Each
+  // is reached on TIMELINE_WINDOW, a window of its own in which the fixture's
+  // dated task (assigned to the admin) draws a name and a bar.
+  {
+    name: 'the timeline filtered to a person',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, TIMELINE_WINDOW);
+      await page.selectOption('#timeline-person', { label: a11yAdminCredentials.username });
+      await clickSettled(page, '#timeline-person-show');
+      await expect(page).toHaveURL(/\/tasks\/timeline\/person\/\d+\/from\/2032-03-01$/);
+      // Then loaded: a scan straight after an internal-path change reports
+      // the false `region` violation on the skip link (see the task editor
+      // state above).
+      await gotoSettled(page, new URL(page.url()).pathname);
+      await expect(page.locator('.timeline-table caption')).toContainText(`${a11yAdminCredentials.username}'s tasks`);
+    },
+    present: [`.timeline-table caption:has-text("'s tasks")`, '#timeline-person', '.timeline-task-link'],
+  },
+  {
+    name: 'the timeline at 30 days',
+    session: 'coach',
+    reach: async (page) => {
+      // Loaded, not pressed: see the person state just above.
+      await gotoSettled(page, `${TIMELINE_WINDOW}/days/30`);
+      await expect(page.locator('.timeline-table thead th')).toHaveCount(31);
+    },
+    present: ['#timeline-days-30[aria-current="page"]', '.timeline-bar'],
+  },
+  {
+    // Below 48rem each task is a name over its bar, the days across the
+    // whole width.
+    name: 'the timeline at phone width',
+    session: 'coach',
+    reach: async (page) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await gotoSettled(page, TIMELINE_WINDOW);
+    },
+    present: ['.timeline-task-link', '.timeline-bar'],
+  },
+  {
+    // Without JavaScript the person select's Show posts the form.
+    name: 'the timeline without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, TIMELINE_WINDOW);
+    },
+    present: ['#timeline-person-show', '#timeline-person', '.timeline-task-link'],
+  },
+  {
+    // A name, plainly clicked: the task's editor in the timeline's popup.
+    name: "the timeline with a task's quick look open",
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, TIMELINE_WINDOW);
+      await clickSettled(page, page.locator('a.timeline-task-link', { hasText: TIMELINE_TASK }));
+      await expect(page.locator('#timeline-dialog .task-editor')).toBeVisible();
+      await waitForDomQuiet(page);
+    },
+    present: ['#timeline-dialog[open]', '#timeline-dialog .task-editor', '#task-editor-title'],
+  },
   {
     // Without JavaScript the assignees are a <details> of checkboxes, one
     // per person, saved with the task (assignee_picker.cpp's unscripted
@@ -2778,7 +2845,18 @@ const states: PageState[] = [
     // project has now recorded learning three times.
     name: 'the notification badge panel, open and populated',
     session: 'coach',
-    reach: async (page) => {
+    // Its own unread row, written now: the fixture's comment is read by the
+    // time this runs, because the task editor states above view the fixture
+    // task as the coach, and viewing a task reads every row on it.
+    reach: async (page, scheme) => {
+      const path = await fixtureTaskPath(page);
+      await asAdmin(page, async (admin) => {
+        const body = `A bell row for the ${scheme} scan, ${randomUUID().slice(0, 8)}.`;
+        await gotoSettled(admin, path);
+        await readyToComment(admin);
+        await submitForm(admin, [['#comment-body', body]], '#comment-post');
+        await expect(admin.locator('.comment-body', { hasText: body })).toBeVisible();
+      });
       await gotoSettled(page, '/tasks');
       await expect(page.locator('#notification-toggle')).toBeVisible();
       await clickSettled(page, '#notification-toggle');
@@ -3285,6 +3363,23 @@ test.describe('a11y state fixtures', () => {
         await submitForm(coachPage, [['#comment-body', COACH_COMMENT]], '#comment-post');
         await expect(coachPage.locator('#comment-body')).toHaveValue('');
         await expect(coachPage.getByText(COACH_COMMENT)).toBeVisible();
+
+        // The timeline states' task: dated inside TIMELINE_WINDOW and assigned
+        // to the admin, made in the New task popup.
+        await gotoSettled(coachPage, '/tasks');
+        await openNewTaskPopup(coachPage);
+        await addAssignee(coachPage, a11yAdminCredentials.username, '#task-assignees');
+        await submitForm(
+          coachPage,
+          [
+            ['#task-title', TIMELINE_TASK],
+            ['#task-start', '2032-03-02'],
+            ['#task-end', '2032-03-05'],
+          ],
+          '#task-create',
+        );
+        await expect(coachPage.locator('#board-dialog')).toBeHidden();
+        await expect(coachPage.locator('.board > [role="status"]')).toHaveText('Created.');
 
         // Saved AFTER the fixture work, so nothing below re-signs this account in
         // — the per-username sign-in limiter caps attempts at ten, process-wide

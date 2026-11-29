@@ -2337,6 +2337,196 @@ test.describe('the board, signed in as a coach', () => {
   });
 });
 
+// ── The timeline, as a coach ─────────────────────────────────────────────
+//
+// Two dated tasks of its own in a window of its own (from 2031-03-03, a
+// Monday; no other spec dates a task in 2031), so what the table shows there
+// is these two and nothing another worker made, and a type of its own.
+//
+// retries: 0 and serial, as group 3: a retry would make each task twice.
+test.describe('the timeline, as a coach', () => {
+  test.describe.configure({ mode: 'serial', retries: 0 });
+  test.use({ storageState: taskCoachStateFile });
+
+  const FROM = '2031-03-03';
+  const VIEW = `/tasks/timeline/from/${FROM}`;
+  const TYPE = 'Timeline e2e type';
+  const TYPED = 'Timeline e2e, typed and mine';
+  const STUDENTS = "Timeline e2e, the student's";
+
+  const nameLink = (page: Page, title: string) => page.locator('a.timeline-task-link', { hasText: title });
+  const caption = (page: Page) => page.locator('.timeline-table caption');
+  const at = (path: string) => new RegExp(`^https?://[^/]+${path}$`);
+
+  test.beforeAll(async ({ browser }) => {
+    test.setTimeout(60_000);
+    const page = await browser.newPage({ storageState: taskCoachStateFile });
+    await gotoSettled(page, '/tasks/settings');
+    await clickSettled(page, '#tasks-settings-add-type');
+    await expect(page.locator('#type-dialog')).toBeVisible();
+    await submitForm(page, [['#type-form-name', TYPE]], '#type-form-save');
+    await expect(page.locator('[role="status"]')).toContainText('Type added.');
+    const create = async (title: string, start: string, end: string, who: string, type?: string) => {
+      await gotoSettled(page, '/tasks');
+      await openNewTaskPopup(page);
+      await addAssignee(page, who, '#task-assignees');
+      const entries: FormEntry[] = [
+        ['#task-title', title],
+        ['#task-start', start],
+        ['#task-end', end],
+      ];
+      if (type) entries.push(['#task-type', { option: type }]);
+      await submitForm(page, entries, '#task-create');
+      await expect(page.locator('#board-dialog')).toBeHidden();
+      await expect(page.locator('.board > [role="status"]')).toHaveText('Created.');
+    };
+    await create(TYPED, '2031-03-04', '2031-03-06', taskCoachCredentials.username, TYPE);
+    await create(STUDENTS, '2031-03-05', '2031-03-09', studentCredentials.username);
+    await page.close();
+  });
+
+  test("a task's bar is under its type's group heading", async ({ page }) => {
+    await gotoSettled(page, VIEW);
+    const typed = page.locator('tbody.timeline-section', { has: nameLink(page, TYPED) });
+    await expect(typed.locator('tr.timeline-group')).toHaveText(new RegExp(`^\\s*${TYPE} \\(1\\)\\s*$`));
+    await expect(typed.locator('tr.timeline-row', { has: nameLink(page, TYPED) }).locator('td.timeline-bar')).toHaveCount(1);
+    const untyped = page.locator('tbody.timeline-section', { has: nameLink(page, STUDENTS) });
+    await expect(untyped.locator('tr.timeline-group')).toHaveText(/^\s*No type \(1\)\s*$/);
+    await expect(untyped.locator('tr.timeline-row', { has: nameLink(page, STUDENTS) }).locator('td.timeline-bar')).toHaveCount(1);
+  });
+
+  test('a name opens the quick look over the timeline, with no history entry, and closing returns to the name', async ({
+    page,
+  }) => {
+    await gotoSettled(page, VIEW);
+    const before = await page.evaluate(() => history.length);
+    const name = nameLink(page, TYPED);
+    await clickSettled(page, name);
+    const dialog = page.locator('#timeline-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#timeline-dialog-title')).toHaveText(TYPED);
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    expect(await page.evaluate(() => history.length), 'the quick look made a history entry').toBe(before);
+    await expect(page).toHaveURL(at(VIEW));
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(nameLink(page, TYPED)).toBeFocused();
+    await waitForDomQuiet(page);
+    expect(await page.evaluate(() => history.length)).toBe(before);
+    await expect(page).toHaveURL(at(VIEW));
+  });
+
+  // A press from a scrolled page, as a reader makes it: the link 24 px below
+  // the top of a short window, the scroll left to settle, then pressed. The
+  // address is `url`, the table has changed (`changed`), the page never
+  // moved, and the pressed link (its successor, by id) has the focus.
+  //
+  // The body gets a viewport of room below it first: a view with fewer rows
+  // makes the document shorter, and the browser then clamps the scroll to
+  // the new bottom, which is not the jump this measures.
+  async function pressKeepsPlace(page: Page, link: string, url: RegExp, changed: () => Promise<void>) {
+    await page.addStyleTag({ content: 'body { padding-bottom: 100vh; }' });
+    const y = await page.evaluate((selector) => {
+      const element = document.querySelector(selector)!;
+      window.scrollTo(0, window.scrollY + element.getBoundingClientRect().top - 24);
+      return window.scrollY;
+    }, link);
+    expect(y, `the page does not scroll far enough to test keeping its place at ${link}`).toBeGreaterThan(20);
+    await letScrollSettle(page);
+    await watchScroll(page);
+    const was = await caption(page).textContent();
+    const rows = await page.locator('.timeline-table thead th').count();
+    await clickSettled(page, link);
+    await expect(page).toHaveURL(url);
+    await changed();
+    expect([await caption(page).textContent(), await page.locator('.timeline-table thead th').count()]).not.toEqual([
+      was,
+      rows,
+    ]);
+    await waitForDomQuiet(page);
+    expect(await furthestScroll(page), `furthest the page moved for ${link}`).toBeLessThanOrEqual(4);
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - y), `scroll after ${link}`).toBeLessThanOrEqual(4);
+    await expect(page.locator(link)).toBeFocused();
+  }
+
+  test('Next, 30 days and Mine change the table and the address in place, after a page load', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 360 });
+    await gotoSettled(page, VIEW);
+    await pressKeepsPlace(page, '#timeline-days-30', at(`${VIEW}/days/30`), async () => {
+      await expect(page.locator('.timeline-table thead th')).toHaveCount(31);
+      await expect(page.locator('#timeline-days-30')).toHaveAttribute('aria-current', 'page');
+    });
+    await pressKeepsPlace(page, '#timeline-who-mine', at(`/tasks/timeline/mine/from/${FROM}/days/30`), async () => {
+      await expect(caption(page)).toContainText(', your tasks');
+      await expect(nameLink(page, TYPED)).toBeVisible();
+      await expect(nameLink(page, STUDENTS)).toHaveCount(0);
+    });
+    await pressKeepsPlace(page, '#timeline-next', at('/tasks/timeline/mine/from/2031-04-02/days/30'), async () => {
+      await expect(nameLink(page, TYPED)).toHaveCount(0);
+    });
+  });
+
+  test('Next, 30 days and Mine change the table and the address in place, after an Ajax link', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 360 });
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, '#tasks-tab-timeline');
+    await expect(page).toHaveURL(/\/tasks\/timeline$/);
+    await expect(caption(page)).toBeVisible();
+    await waitForDomQuiet(page);
+    await pressKeepsPlace(page, '#timeline-next', /\/tasks\/timeline\/from\/\d{4}-\d{2}-\d{2}$/, async () => {
+      await expect(page.locator('#timeline-days-14')).toHaveAttribute('aria-current', 'page');
+    });
+    await pressKeepsPlace(page, '#timeline-days-30', /\/tasks\/timeline\/from\/\d{4}-\d{2}-\d{2}\/days\/30$/, async () => {
+      await expect(page.locator('.timeline-table thead th')).toHaveCount(31);
+    });
+    await pressKeepsPlace(page, '#timeline-who-mine', /\/tasks\/timeline\/mine\/from\/\d{4}-\d{2}-\d{2}\/days\/30$/, async () => {
+      await expect(caption(page)).toContainText(', your tasks');
+    });
+  });
+
+  test("the person select and Show reach that person's timeline", async ({ page }) => {
+    await gotoSettled(page, VIEW);
+    await page.selectOption('#timeline-person', { label: studentCredentials.username });
+    await clickSettled(page, '#timeline-person-show');
+    await expect(page).toHaveURL(new RegExp(`^https?://[^/]+/tasks/timeline/person/\\d+/from/${FROM}$`));
+    await expect(caption(page)).toContainText(`, ${studentCredentials.username}'s tasks`);
+    await expect(nameLink(page, STUDENTS)).toBeVisible();
+    await expect(nameLink(page, TYPED)).toHaveCount(0);
+    await expect(page.locator('#timeline-person option:checked')).toHaveText(studentCredentials.username);
+  });
+
+  test('without JavaScript, Next, a size, a chip and Show each load their view', async ({ browser }) => {
+    const plain = await browser.newContext({ javaScriptEnabled: false, storageState: taskCoachStateFile });
+    markUnscripted(plain);
+    try {
+      const page = await plain.newPage();
+      await gotoSettled(page, VIEW);
+      await page.locator('#timeline-next').click();
+      await expect(page).toHaveURL(at('/tasks/timeline/from/2031-03-17'));
+      await page.locator('#timeline-days-7').click();
+      await expect(page).toHaveURL(at('/tasks/timeline/from/2031-03-17/days/7'));
+      await expect(page.locator('.timeline-table thead th')).toHaveCount(8);
+      await page.locator('#timeline-previous').click();
+      await expect(page).toHaveURL(at('/tasks/timeline/from/2031-03-10/days/7'));
+      await page.locator('#timeline-previous').click();
+      await expect(page).toHaveURL(at(`${VIEW}/days/7`));
+      await page.locator('#timeline-who-mine').click();
+      await expect(page).toHaveURL(at(`/tasks/timeline/mine/from/${FROM}/days/7`));
+      await expect(caption(page)).toContainText(', your tasks');
+      await expect(nameLink(page, TYPED)).toBeVisible();
+      await page.selectOption('#timeline-person', { label: studentCredentials.username });
+      await page.locator('#timeline-person-show').click();
+      await expect(page).toHaveURL(new RegExp(`^https?://[^/]+/tasks/timeline/person/\\d+/from/${FROM}/days/7$`));
+      await expect(caption(page)).toContainText(`, ${studentCredentials.username}'s tasks`);
+      await expect(nameLink(page, STUDENTS)).toBeVisible();
+    } finally {
+      await plain.close();
+    }
+  });
+});
+
 // ── 4. A student ──────────────────────────────────────────────────────────
 
 test.describe('a student', () => {
