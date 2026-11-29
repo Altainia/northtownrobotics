@@ -37,6 +37,25 @@
     element.focus();
   }
 
+  // A focus target the server names, by id. It may not be on the page yet:
+  // Wt sends a widget's doJavaScript with that widget's own update, and the
+  // order in which it writes one update's widgets is not the tree's, so the
+  // dialog's script can run before a sibling's new content (the board's
+  // redrawn card, for one) is in the DOM. Every update in a response is
+  // applied before a timeout runs, so one that is missing now is looked
+  // for once more then.
+  function focusById(id) {
+    if (!id) return;
+    var element = document.getElementById(id);
+    if (element) {
+      focusOn(element);
+      return;
+    }
+    setTimeout(function () {
+      focusOn(document.getElementById(id));
+    }, 0);
+  }
+
   // Each close is queued, at the moment it is made, with what belongs to IT:
   // the focus target the server named, and the report for the open it ends.
   // The native `close` event that follows is dispatched asynchronously, so by
@@ -53,13 +72,24 @@
     dialog.ntrQueue = [];
     dialog.ntrDirty = false;
 
+    // A popup may hold another (the task quick look holds the editor's own
+    // archive confirmation), and every event inside the inner one bubbles,
+    // or is captured, through the outer one too. An event belongs to the
+    // innermost <dialog> around its target, and only that one acts on it:
+    // the outer neither marks the inner's typing as its own work nor treats
+    // the inner's Escape as its own close request.
+    function mine(event) {
+      var target = event.target;
+      return !!target && !!target.closest && target.closest('dialog') === dialog;
+    }
+
     // Typed work. A text control's `input`, or a select's or file input's
     // `change`, inside the dialog's content; never a control under
     // data-dialog-ignore (a filter: closing after a search loses nothing),
     // and never a picker tile, which is a button.
     function noteWork(event) {
+      if (!mine(event)) return;
       var target = event.target;
-      if (!target || !target.closest) return;
       if (target.closest('[data-dialog-ignore]')) return;
       var body = dialog.querySelector('.modal-dialog-body');
       if (!body || !body.contains(target)) return;
@@ -73,6 +103,7 @@
     // for a click on Close is Close itself and for an outside click is
     // wherever the browser put it.
     dialog.addEventListener('focusin', function (event) {
+      if (!mine(event)) return;
       var body = dialog.querySelector('.modal-dialog-body');
       if (body && body.contains(event.target)) dialog.ntrLastFocus = event.target;
     });
@@ -86,6 +117,9 @@
       'keydown',
       function (event) {
         if (event.key !== 'Escape' && event.key !== 'Esc') return;
+        // An inner popup's Escape: let it through untouched, to the inner
+        // popup's own listener.
+        if (!mine(event)) return;
         // Already handled by something inside that Escape closes first (the
         // assignee picker's open list, assignee_picker.js): not a close
         // request, and its default (the native cancel) is already stopped.
@@ -115,6 +149,7 @@
     // prevented) is still a close request; a cancel that cannot be
     // cancelled closes regardless, and the `close` below reports it.
     dialog.addEventListener('cancel', function (event) {
+      if (!mine(event)) return;
       if (dialog.ntrNativeEscape) {
         dialog.ntrNativeEscape = false;
         event.preventDefault();
@@ -152,7 +187,7 @@
       hideStrip(dialog);
       dialog.ntrDirty = false;
       var entry = dialog.ntrQueue.shift() || { report: dialog.ntrReport, focus: null };
-      if (entry.focus) focusOn(document.getElementById(entry.focus));
+      if (entry.focus) focusById(entry.focus);
       if (entry.report) entry.report();
     });
   }
@@ -351,14 +386,14 @@
       hideStrip(dialog);
       dialog.ntrDirty = false;
       if (!dialog.open) {
-        if (focusId) focusOn(document.getElementById(focusId));
+        if (focusId) focusById(focusId);
         return;
       }
       dialog.ntrQueue.push({ report: null, focus: focusId || null });
       dialog.close();
     },
     focus: function (id) {
-      focusOn(document.getElementById(id));
+      focusById(id);
     },
     // The visible Close button's click.
     requestClose: function (id) {

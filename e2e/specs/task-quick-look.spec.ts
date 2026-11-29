@@ -1,0 +1,407 @@
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+import {
+  quickLookAdminClaimLinkFile,
+  quickLookAdminCredentials,
+  quickLookCoachCredentials,
+  quickLookCoachStateFile,
+} from '../playwright.config';
+import { claimAccount } from '../claim-flow';
+import { createAccount } from '../accounts';
+import { openNewTaskPopup, openTaskMenu } from '../task-board';
+import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
+
+// The task quick look: a plain click on a board card's title opens that task's
+// whole editor in the board's popup (#board-dialog), without leaving the board
+// or changing the address; closing it redraws the board with focus on the
+// card. The editor's own "Archive this task…" opens a second <dialog>
+// (#archive-dialog) inside the first, which resources/js/dialog.js keeps
+// apart: an Escape or typed work belongs to the innermost popup only.
+//
+// Every test reaches the board with a page load first. A popup reached only
+// through an Ajax update never meets the page-load hazards (CLAUDE.md, "No
+// Wt::JSlot for client-only behaviour").
+
+const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
+
+type Credentials = { username: string; password: string };
+
+async function signIn(page: Page, who: Credentials) {
+  await gotoSettled(page, '/members');
+  await submitForm(
+    page,
+    [
+      ['#signin-username', who.username],
+      ['#signin-password', who.password],
+    ],
+    '.button-primary',
+  );
+  await expect(page.locator('.account-panel')).toBeVisible();
+}
+
+// A title no other test (or a retry of this one) has used.
+function uniqueTitle(what: string): string {
+  return `QL ${what} ${randomUUID().slice(0, 8)}`;
+}
+
+// Created through the board's New task popup, staying on the board.
+async function createTask(page: Page, title: string) {
+  await gotoSettled(page, '/tasks');
+  await openNewTaskPopup(page);
+  await submitForm(page, [['#task-title', title]], '#task-create');
+  await expect(page.locator('#board-dialog')).toBeHidden();
+  await expect(page.locator('.board > [role="status"]')).toHaveText('Created.');
+  await expect(card(page, title)).toBeVisible();
+}
+
+function card(page: Page, title: string): Locator {
+  return page.locator('.board-card', { hasText: title });
+}
+
+function cardTitle(page: Page, title: string): Locator {
+  return card(page, title).locator('a.card-title');
+}
+
+function column(page: Page, label: string): Locator {
+  return page.locator('.board-column', { has: page.getByRole('heading', { name: new RegExp(`^${label} \\(`) }) });
+}
+
+async function taskId(page: Page, title: string): Promise<string> {
+  const href = await cardTitle(page, title).getAttribute('href');
+  const id = new URL(href!, page.url()).pathname.match(/\/tasks\/(\d+)$/)?.[1];
+  expect(id, `no task id in the ${title} card's href`).toBeTruthy();
+  return id!;
+}
+
+// From a fresh load of the board: a plain click on the card's title.
+async function openQuickLook(page: Page, title: string) {
+  await gotoSettled(page, '/tasks');
+  await clickSettled(page, cardTitle(page, title));
+  await expect(page.locator('#board-dialog')).toBeVisible();
+  await expect(page.locator('#board-dialog-title')).toHaveText(title);
+  await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+  await waitForDomQuiet(page);
+}
+
+async function isOpen(page: Page, id: string): Promise<boolean> {
+  return page.locator(`#${id}`).evaluate((d) => (d as HTMLDialogElement).open);
+}
+
+test.describe('fixture', () => {
+  test.describe.configure({ mode: 'serial', retries: 0 });
+
+  test('a coach to drive the board as', async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    const claim = readFileSync(quickLookAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0];
+    expect(claim, 'no claim link for the quick look admin').toBeTruthy();
+    await claimAccount(page, claim!, quickLookAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+    await signIn(page, quickLookAdminCredentials);
+    const coachClaim = await createAccount(
+      page,
+      quickLookCoachCredentials.username,
+      quickLookCoachCredentials.username,
+      'Coach',
+    );
+
+    const coachContext = await browser.newContext();
+    const coachPage = await coachContext.newPage();
+    await claimAccount(coachPage, coachClaim, quickLookCoachCredentials.password, { spentAfterPendingIsClaimed: true });
+    await signIn(coachPage, quickLookCoachCredentials);
+    await coachContext.storageState({ path: quickLookCoachStateFile });
+    await coachContext.close();
+  });
+});
+
+test.describe('the quick look, as a coach', () => {
+  test.use({ storageState: quickLookCoachStateFile });
+
+  test('a plain click on a card title opens its quick look', async ({ page }) => {
+    const title = uniqueTitle('opens');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+    await expect(page.getByRole('dialog', { name: title })).toBeVisible();
+    await expect(page).toHaveURL(/\/tasks$/);
+  });
+
+  test('changing the status and closing moves the card, focus on its title', async ({ page }) => {
+    const title = uniqueTitle('moves');
+    await createTask(page, title);
+    await expect(column(page, 'To do').locator('.board-card', { hasText: title })).toBeVisible();
+    await openQuickLook(page, title);
+
+    await page.locator('#board-dialog #task-status').selectOption({ label: 'In progress' });
+    await expect(page.locator('#board-dialog')).toContainText('Moved to In progress.');
+    await waitForDomQuiet(page);
+    await clickSettled(page, '#board-dialog-close');
+
+    await expect(page.locator('#board-dialog')).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    await expect(column(page, 'In progress').locator('.board-card', { hasText: title })).toBeVisible();
+    await expect(column(page, 'To do').locator('.board-card', { hasText: title })).toHaveCount(0);
+    await expect(cardTitle(page, title)).toBeFocused();
+    await expect(page).toHaveURL(/\/tasks$/);
+  });
+
+  test('a saved title renames the popup and the card', async ({ page }) => {
+    const title = uniqueTitle('before');
+    const renamed = uniqueTitle('after');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    await page.locator('#task-editor-title').fill(renamed);
+    await clickSettled(page, '#save-task');
+    await expect(page.locator('#board-dialog-title')).toHaveText(renamed);
+    await expect(page.getByRole('dialog', { name: renamed })).toBeVisible();
+    await waitForDomQuiet(page);
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#board-dialog')).toBeHidden();
+    await expect(cardTitle(page, renamed)).toBeVisible();
+    await expect(cardTitle(page, title)).toHaveCount(0);
+    await expect(cardTitle(page, renamed)).toBeFocused();
+  });
+
+  test('Escape straight after typing asks to discard', async ({ page }) => {
+    const title = uniqueTitle('discard');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    // Typed and never left: the field has reported nothing to the server.
+    await page.locator('#task-editor-description').focus();
+    await page.locator('#task-editor-description').pressSequentially('Half a thought');
+    await page.keyboard.press('Escape');
+
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+  });
+
+  test('Escape after only a status change closes', async ({ page }) => {
+    const title = uniqueTitle('status only');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    await page.locator('#board-dialog #task-status').selectOption({ label: 'Review' });
+    await expect(page.locator('#board-dialog')).toContainText('Moved to Review.');
+    await waitForDomQuiet(page);
+    await page.locator('#task-editor-title').focus();
+    await page.keyboard.press('Escape');
+
+    await expect(page.locator('#board-dialog')).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    await expect(column(page, 'Review').locator('.board-card', { hasText: title })).toBeVisible();
+  });
+
+  test('a half-typed comment survives a title save', async ({ page }) => {
+    const title = uniqueTitle('comment');
+    const renamed = uniqueTitle('comment renamed');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    await page.locator('#comment-body').focus();
+    await page.locator('#comment-body').pressSequentially('Not posted yet');
+    await page.locator('#task-editor-title').fill(renamed);
+    await clickSettled(page, '#save-task');
+    await expect(page.locator('#board-dialog-title')).toHaveText(renamed);
+    await waitForDomQuiet(page);
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+    await expect(page.locator('#comment-body')).toHaveValue('Not posted yet');
+  });
+
+  test('the archive confirmation opens over the quick look and Escape closes only it', async ({ page }) => {
+    const title = uniqueTitle('nested');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    await openTaskMenu(page);
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('#archive-dialog')).toBeVisible();
+    // The archive popup sits inside the quick look's, and both are open.
+    await expect(page.locator('#board-dialog #archive-dialog')).toHaveCount(1);
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+
+    await page.locator('#archive-reason').focus();
+    await page.locator('#archive-reason').pressSequentially('Done elsewhere');
+
+    // The reason is the archive popup's work, not the quick look's: Escape
+    // asks on the archive popup alone.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#archive-dialog-confirm')).toBeVisible();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    expect(await isOpen(page, 'archive-dialog')).toBe(true);
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+
+    // A second Escape answers Keep editing, on the archive popup only.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#archive-dialog-confirm')).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    expect(await isOpen(page, 'archive-dialog')).toBe(true);
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+    await expect(page.locator('#archive-reason')).toHaveValue('Done elsewhere');
+    await expect(card(page, title)).toHaveCount(1);
+  });
+
+  test('a clean archive confirmation closes on Escape and leaves the quick look open', async ({ page }) => {
+    const title = uniqueTitle('nested clean');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    await openTaskMenu(page);
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('#archive-dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await expect(page.locator('#archive-dialog')).toBeHidden();
+    await expect(page.locator('#board-dialog')).toBeVisible();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+  });
+
+  test('archiving from the quick look closes both popups and takes the card off the board', async ({ page }) => {
+    const title = uniqueTitle('archived');
+    const other = uniqueTitle('still here');
+    await createTask(page, other);
+    await createTask(page, title);
+
+    const errors: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    page.on('pageerror', (error) => errors.push(error.message));
+
+    await openQuickLook(page, title);
+    await openTaskMenu(page);
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('#archive-dialog')).toBeVisible();
+    await clickSettled(page, '#archive-confirm');
+
+    await expect(page.locator('#archive-dialog')).toBeHidden();
+    await expect(page.locator('#board-dialog')).toBeHidden();
+    await expect(card(page, title)).toHaveCount(0);
+    await expect(page.locator('.board > [role="status"]')).toHaveText(`${title} was archived.`);
+    await expect(page).toHaveURL(/\/tasks$/);
+
+    // The board still answers: another card's quick look opens.
+    await waitForDomQuiet(page);
+    await clickSettled(page, cardTitle(page, other));
+    await expect(page.locator('#board-dialog')).toBeVisible();
+    await expect(page.locator('#board-dialog-title')).toHaveText(other);
+    await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('Open full page opens a new tab and leaves the popup', async ({ page, context }) => {
+    const title = uniqueTitle('full page');
+    await createTask(page, title);
+    const id = await taskId(page, title);
+    await openQuickLook(page, title);
+
+    const link = page.locator('#task-open-full-page');
+    await expect(link).toHaveAttribute('target', '_blank');
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
+    await tab.waitForLoadState();
+    await expect(tab).toHaveURL(new RegExp(`/tasks/${id}$`));
+    await expect(tab.locator('.task-editor')).toBeVisible();
+
+    await expect(page.locator('#board-dialog')).toBeVisible();
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+    await expect(page).toHaveURL(/\/tasks$/);
+    await tab.close();
+  });
+
+  test('Ctrl-click on a card title opens the task in a new tab', async ({ page, context }) => {
+    const title = uniqueTitle('ctrl click');
+    await createTask(page, title);
+    const id = await taskId(page, title);
+    await gotoSettled(page, '/tasks');
+
+    const [tab] = await Promise.all([
+      context.waitForEvent('page'),
+      cardTitle(page, title).click({ modifiers: ['Control'] }),
+    ]);
+    await tab.waitForLoadState();
+    await expect(tab).toHaveURL(new RegExp(`/tasks/${id}$`));
+
+    // And this tab opened nothing.
+    await waitForDomQuiet(page);
+    await expect(page.locator('#board-dialog')).toBeHidden();
+    await expect(page).toHaveURL(/\/tasks$/);
+    await tab.close();
+  });
+
+  test('without JavaScript the title goes to the task page', async ({ page, browser }) => {
+    const title = uniqueTitle('no script');
+    await createTask(page, title);
+    const id = await taskId(page, title);
+
+    const plain = await browser.newContext({ javaScriptEnabled: false, storageState: quickLookCoachStateFile });
+    markUnscripted(plain);
+    const plainPage = await plain.newPage();
+    try {
+      await gotoSettled(plainPage, '/tasks');
+      await cardTitle(plainPage, title).click();
+      await expect(plainPage).toHaveURL(new RegExp(`/tasks/${id}$`));
+      await expect(plainPage.locator('.task-editor')).toBeVisible();
+      await expect(plainPage.locator('h1.task-page-heading')).toHaveText(title);
+    } finally {
+      await plain.close();
+    }
+  });
+
+  test('at 1280 px the quick look shows both columns, and the save bar stays in view', async ({ page }) => {
+    const title = uniqueTitle('wide');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    const main = (await page.locator('#board-dialog .task-main').boundingBox())!;
+    const side = (await page.locator('#board-dialog .task-side').boundingBox())!;
+    // Side by side: the panel to the right of the main column, level with it.
+    expect(side.x).toBeGreaterThanOrEqual(main.x + main.width - 1);
+    expect(side.y).toBeLessThan(main.y + main.height);
+    expect(main.y).toBeLessThan(side.y + side.height);
+
+    // The save bar shows once something is typed, and stays at the bottom of
+    // the popup's own scrolling area however far it is scrolled.
+    await page.locator('#task-editor-title').pressSequentially(' more');
+    const bar = page.locator('#task-save-bar');
+    await expect(bar).toBeVisible();
+    const dialog = page.locator('#board-dialog');
+    const scrolls = await dialog.evaluate((d) => d.scrollHeight > d.clientHeight + 50);
+    expect(scrolls, 'the quick look must be taller than the window for this test to mean anything').toBe(true);
+    for (const at of [0, 0.5, 1]) {
+      await dialog.evaluate((d, fraction) => {
+        d.scrollTop = (d.scrollHeight - d.clientHeight) * fraction;
+      }, at);
+      await page.waitForTimeout(100);
+      const box = (await dialog.boundingBox())!;
+      const barBox = (await bar.boundingBox())!;
+      expect(barBox.y, `the save bar above the popup's top at ${at}`).toBeGreaterThanOrEqual(box.y);
+      expect(barBox.y + barBox.height, `the save bar below the popup's bottom at ${at}`).toBeLessThanOrEqual(
+        box.y + box.height + 1,
+      );
+      // Stuck to the bottom while there is more below it. At the very end it
+      // sits where it is laid out, above the popup body's own bottom padding.
+      if (at < 1) {
+        expect(box.y + box.height - (barBox.y + barBox.height), `the save bar off the bottom at ${at}`).toBeLessThan(4);
+      }
+    }
+  });
+
+  test('at 390 px the quick look fills the viewport', async ({ page }) => {
+    const title = uniqueTitle('phone');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    const box = (await page.locator('#board-dialog').boundingBox())!;
+    expect(box.x).toBeLessThanOrEqual(1);
+    expect(box.y).toBeLessThanOrEqual(1);
+    expect(box.width).toBeGreaterThanOrEqual(389);
+    expect(box.height).toBeGreaterThanOrEqual(843);
+  });
+});

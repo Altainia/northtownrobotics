@@ -1488,6 +1488,47 @@ const states: PageState[] = [
     ],
   },
   {
+    // A plain click on a board card's title: the task's whole editor in the
+    // board's wide popup, labelled by its own h2 (no h1, no breadcrumb), with
+    // "Open full page" marked as opening a new tab.
+    name: 'task quick look open',
+    session: 'coach',
+    reach: async (page) => {
+      await openFixtureQuickLook(page);
+    },
+    present: [
+      '#board-dialog',
+      '#board-dialog-title',
+      '#board-dialog[aria-labelledby="board-dialog-title"].modal-dialog-wide',
+      '#board-dialog .task-editor',
+      '#board-dialog #task-open-full-page[target="_blank"]',
+      '#board-dialog #task-editor-title',
+      '#board-dialog #task-status',
+      '#board-dialog #task-more[aria-expanded="false"]',
+      '#board-dialog #save-task',
+    ],
+  },
+  {
+    // The quick look's "⋯" → "Archive this task…": the editor's own archive
+    // popup, open over the quick look. Nothing is archived; the sweep's
+    // reload closes both.
+    name: 'task quick look with the archive confirmation',
+    session: 'coach',
+    reach: async (page) => {
+      await openFixtureQuickLook(page);
+      await openTaskMenu(page);
+      await clickSettled(page, '#archive-toggle');
+      await expect(page.locator('#archive-dialog')).toBeVisible();
+    },
+    present: [
+      '#archive-dialog',
+      '#board-dialog #archive-dialog[aria-labelledby="archive-dialog-title"]',
+      'label[for="archive-reason"]',
+      '#archive-reason',
+      '#archive-confirm',
+    ],
+  },
+  {
     // /tasks/<id>/archive: the same body as a page, for a browser without
     // JavaScript (reachable with it too, by its URL).
     name: 'the archive page for a task',
@@ -3017,6 +3058,17 @@ async function fixtureTaskPath(page: Page): Promise<string> {
   const href = await card.getAttribute('href');
   expect(href, `no href on the ${FIXTURE_TASK} card`).toBeTruthy();
   return new URL(href!, page.url()).pathname;
+}
+
+// The fixture task's quick look, opened from the board as a member opens it:
+// a page load first (a popup reached only through an Ajax update never meets
+// the page-load hazards), then a plain click on the card's title.
+async function openFixtureQuickLook(page: Page) {
+  await gotoSettled(page, '/tasks');
+  await clickSettled(page, page.locator('.board-card', { hasText: FIXTURE_TASK }).locator('.card-title').first());
+  await expect(page.locator('#board-dialog')).toBeVisible();
+  await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+  await waitForDomQuiet(page);
 }
 
 // The id of this file's own task type on /tasks/settings, adding it through
