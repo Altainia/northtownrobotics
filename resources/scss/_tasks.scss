@@ -1763,7 +1763,8 @@ html:has(.task-save-bar) {
   padding: 0;
 }
 
-// "Show read notifications", and Mark all as read under it.
+// The "Show read notifications" toggle, and its no-JavaScript Save beside it.
+// Mark all as read is in the list below, which is rebuilt.
 .notifications-controls {
   display: flex;
   flex-wrap: wrap;

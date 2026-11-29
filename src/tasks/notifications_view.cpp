@@ -253,6 +253,12 @@ namespace tasks
 	{
 		m_body->clear();
 		m_row_ids.clear();
+		// The box shows what the list is built from. Without JavaScript every
+		// press posts the whole form, so a box ticked and not saved arrives
+		// with a row's Mark read; left alone, it would sit ticked over a list
+		// of unread rows only. With JavaScript it already matches (changed()
+		// saves).
+		m_show_read_box->setChecked(m_show_read);
 
 		const auto rows   = load_rows();
 		const auto unread = m_db.unread_count(m_viewer_id);
@@ -348,18 +354,20 @@ namespace tasks
 					ui::add_text(detail, "Unread: ", "visually-hidden");
 				}
 				// The name is person-typed: Plain before setText.
+				const auto  when     = ui::short_when(entry.occurred_at, m_formats, zone);
 				auto* const sentence = detail->addNew<Wt::WText>();
-				ui::set_plain_text(sentence, std::format("{} {}. {}", name, phrase,
-				                                         ui::short_when(entry.occurred_at, m_formats, zone)));
+				ui::set_plain_text(sentence, std::format("{} {}. {}", name, phrase, when));
 
 				// Short visible words; a name that starts with them and says
-				// which row (WCAG 2.5.3).
+				// which row (WCAG 2.5.3) — its time too, since two comments by
+				// one person on one task would otherwise share a name.
 				const auto* const verb   = entry.read ? "Mark unread" : "Mark read";
 				auto* const       button = row->addNew<Wt::WPushButton>();
 				ui::set_plain_text(button, verb);
 				button->setAttributeValue(
 				  "aria-label",
-				  Wt::WString::fromUTF8(std::format("{}: {} {}", verb, name, naming_the_task(phrase, group.task_title))));
+				  Wt::WString::fromUTF8(
+				    std::format("{}: {} {}, {}", verb, name, naming_the_task(phrase, group.task_title), when)));
 				button->setStyleClass("button notification-mark");
 				button->setId("notification-mark-" + std::to_string(entry.id));
 				const long long id   = entry.id;

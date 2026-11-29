@@ -1,9 +1,7 @@
 #pragma once
 
-#include <Wt/WContainerWidget.h>
-
 #include <Wt/WCheckBox.h>
-#include <Wt/WPushButton.h>
+#include <Wt/WContainerWidget.h>
 #include <Wt/WText.h>
 
 #include <functional>
@@ -109,7 +107,8 @@ namespace tasks
 		// The rows from m_before_id down to m_floor (the first page when
 		// nothing is loaded yet, or when everything loaded has gone).
 		std::vector<notification_entry> load_rows();
-		// Tears down the body and repopulates it from load_rows(): the list
+		// Tears down the body and repopulates it from load_rows(), and puts
+		// the toggle back to what is saved (m_show_read): the list
 		// or an empty-state sentence, Mark all as read when anything is
 		// unread, and Show older when there is more below.
 		void rebuild();

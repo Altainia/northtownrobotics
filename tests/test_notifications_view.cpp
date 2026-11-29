@@ -6,24 +6,30 @@
 #include <Wt/WPushButton.h>
 #include <Wt/WWidget.h>
 
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
 #include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
 #include <chrono>
+#include <memory>
 #include <sstream>
 #include <string>
-#include <thread>
-#include <algorithm>
 #include <vector>
 
+#include "actor_check_fixture.hpp"
+#include "attendance/team_clock.hpp"
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
 #include "display/date_format.hpp"
 #include "tasks/notifications_view.hpp"
 #include "tasks/task_db.hpp"
-#include "widgets/form_checkbox.hpp"
-#include "widgets/date_text.hpp"
-#include "zone_scope.hpp"
 #include "tasks_test_fixture.hpp"
-#include "actor_check_fixture.hpp"
+#include "widgets/date_text.hpp"
+#include "widgets/form_checkbox.hpp"
+#include "zone_scope.hpp"
 
 namespace
 {
@@ -458,6 +464,23 @@ namespace
 		return render(*region);
 	}
 
+	// The row's time as the row prints it, which its button's name ends with.
+	std::string when(const tasks::notification_entry& entry)
+	{
+		return ui::short_when(entry.occurred_at, default_formats, attendance::team_zone().value_or(nullptr));
+	}
+
+	// Gives a row to another member behind the view's back, so the viewer's
+	// press finds no row of theirs with that id.
+	void give_row_away(const std::string& db_path, long long id, long long to)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+		Wt::Dbo::Transaction t{session};
+		session.execute("update task_notification set user_id = ? where id = ?").bind(to).bind(id);
+		t.commit();
+	}
+
 	tasks::update_fields retitled(const tasks::task_entry& task, const std::string& title)
 	{
 		tasks::update_fields f;
@@ -521,8 +544,8 @@ TEST_CASE("each row has its own mark button named for its row", "[notifications_
 	REQUIRE(moved != nullptr);
 	REQUIRE(edited != nullptr);
 	CHECK(moved->text().toUTF8() == "Mark read");
-	CHECK(edited->attributeValue("aria-label").toUTF8() == "Mark read: Ana Ortiz edited Fix the intake roller");
-	CHECK(moved->attributeValue("aria-label").toUTF8() == "Mark read: Ana Ortiz moved Fix the intake roller");
+	CHECK(edited->attributeValue("aria-label").toUTF8() == "Mark read: Ana Ortiz edited Fix the intake roller, " + when(rows[1]));
+	CHECK(moved->attributeValue("aria-label").toUTF8() == "Mark read: Ana Ortiz moved Fix the intake roller, " + when(rows[0]));
 
 	// No per-task button any more: exactly one mark button per row.
 	std::vector<Wt::WPushButton*> buttons;
@@ -618,7 +641,7 @@ TEST_CASE("read rows are hidden by default and shown with the toggle", "[notific
 	auto* const button = mark_button(&view, rows[0].id);
 	REQUIRE(button != nullptr);
 	CHECK(button->text().toUTF8() == "Mark unread");
-	CHECK(button->attributeValue("aria-label").toUTF8() == "Mark unread: Ana Ortiz moved Fix the intake roller");
+	CHECK(button->attributeValue("aria-label").toUTF8() == "Mark unread: Ana Ortiz moved Fix the intake roller, " + when(rows[0]));
 
 	// Mark unread: the row stays on screen, now unread, and keeps the focus.
 	press(button);
@@ -845,12 +868,68 @@ TEST_CASE("marking an already-read row is a no-op that rebuilds", "[notification
 	REQUIRE(db.mark_notification_read(99, rows[0].id));
 	REQUIRE_NOTHROW(press(button));
 	CHECK(find_by_id(&view, "notification-" + std::to_string(rows[0].id)) == nullptr);
+	// Nothing reported as failed: the summary stays hidden, and the live
+	// region says what the member asked for is so.
 	auto* const summary = find_by_id(&view, "notifications-summary");
-	if(summary != nullptr)
-	{
-		CHECK_FALSE(summary->isVisible());
-	}
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isVisible());
+	CHECK(live_text(&view).find("Marked read.") != std::string::npos);
 	CHECK(db.unread_count(99) == 1);
+}
+
+TEST_CASE("a row that is no longer the viewer's says so and goes", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-not-theirs"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	comments_for_99(db, actor->user_id, 2);
+	const auto rows = db.notifications_for(99, false, 0, 0);
+	REQUIRE(rows.size() == 2);
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	auto* const               button = mark_button(&view, rows[0].id);
+	give_row_away(file.path(), rows[0].id, 42);
+	REQUIRE_NOTHROW(press(button));
+
+	CHECK(find_by_id(&view, "notification-" + std::to_string(rows[0].id)) == nullptr);
+	CHECK(live_text(&view).find("That notification is no longer there.") != std::string::npos);
+	CHECK(live_text(&view).find("Marked read.") == std::string::npos);
+	// The other member's row is untouched, and focus went on down the list.
+	CHECK(db.unread_count(42) == 1);
+	CHECK(view.focus_target_id() == "notification-mark-" + std::to_string(rows[1].id));
+}
+
+TEST_CASE("without JavaScript, a row press puts an unsaved toggle back", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	temp_db        file{"notifications-toggle-reset-nojs"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	comments_for_99(db, actor->user_id, 2);
+	const auto rows = db.notifications_for(99, false, 0, 0);
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	auto* const box = dynamic_cast<ui::form_checkbox*>(find_by_id(&view, "notifications-show-read"));
+	REQUIRE(box != nullptr);
+	// Ticked in the browser and posted with the row's button, never saved:
+	// what the form post does to the box before the click is handled.
+	box->setChecked(true);
+	press(mark_button(&view, rows[0].id));
+
+	CHECK_FALSE(db.prefs_for(99).show_read_notifications);
+	CHECK_FALSE(box->isChecked());
+	// And the list agrees with the box: the read row is not listed.
+	CHECK(find_by_id(&view, "notification-" + std::to_string(rows[0].id)) == nullptr);
 }
 
 TEST_CASE("a press after the sign-in ended writes nothing", "[notifications_view]")
@@ -911,7 +990,7 @@ TEST_CASE("the new kinds have sentences", "[notifications_view]")
 	  std::ranges::find(rows, std::string{"assigned"}, &tasks::notification_entry::kind);
 	REQUIRE(assigned != rows.end());
 	CHECK(mark_button(&view, assigned->id)->attributeValue("aria-label").toUTF8() ==
-	      "Mark read: Ana Ortiz assigned you to Fix the intake roller");
+	      "Mark read: Ana Ortiz assigned you to Fix the intake roller, " + when(*assigned));
 }
 
 TEST_CASE("every kind the backfill can write has its own sentence", "[notifications_view]")
