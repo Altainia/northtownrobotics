@@ -3510,10 +3510,13 @@ test.describe('accessibility across the admin surface', () => {
     // cascade tasks.spec.ts's own test.fail() comment documents having been
     // bitten by — two board-cards, then three, failing sibling tests that had
     // nothing to do with the original break.
-    await clickSettled(
-      page,
-      page.locator('.board-card', { hasText: A11Y_ATTACHMENT_TASK }).locator('.card-title').first(),
-    );
+    // Its page, by the title's href: a plain click opens the quick look.
+    const href = await page
+      .locator('.board-card', { hasText: A11Y_ATTACHMENT_TASK })
+      .locator('.card-title')
+      .first()
+      .getAttribute('href');
+    await gotoSettled(page, new URL(href!, page.url()).pathname);
     await waitForDomQuiet(page);
     await expect(page.locator('.task-editor')).toBeVisible();
 

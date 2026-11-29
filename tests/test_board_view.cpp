@@ -21,6 +21,8 @@
 #include "display/date_format.hpp"
 #include "tasks/board_view.hpp"
 #include "tasks/new_task_form.hpp"
+#include "tasks/task_editor.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "widgets/status_region.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
@@ -62,7 +64,7 @@ namespace
 		for(auto* const t: texts)
 		{
 			// The columns' headings; the New task popup's own is not one.
-			if(t->htmlTagName() == "h2" && t->id() != "new-task-dialog-title")
+			if(t->htmlTagName() == "h2" && t->id() != "board-dialog-title")
 			{
 				out.push_back(t->text().toUTF8());
 			}
@@ -667,7 +669,12 @@ TEST_CASE("a member who may not create tasks sees no create controls")
 		CHECK(t.find("+ ") != 0);
 	}
 	CHECK(anchor_to(board, "/tasks/new") == nullptr);
-	CHECK(render(board).find("<dialog") == std::string::npos);
+	// The board's one popup is built for every viewer (a quick look opens
+	// in it), but nothing in it is a New task form, and nothing opens one.
+	CHECK(render(board).find("board-new-task") == std::string::npos);
+	board.open_new_task_for_test(std::nullopt);
+	CHECK_FALSE(board.dialog_open_for_test());
+	CHECK(board.new_task_form_for_test() == nullptr);
 }
 
 TEST_CASE("a card carries its type chip, due text, marks and initials, and says who in words")
@@ -1332,4 +1339,277 @@ TEST_CASE("creating a task after the sign-in ended writes nothing and touches no
 	CHECK(form->title_for_test() == "Bag the bumpers");
 	CHECK(status.live()->text().empty());
 	CHECK(status.summary()->text().empty());
+}
+
+// ── The quick look: a card's title opens its task in the board's popup ──────
+
+namespace
+{
+	ui::modal_dialog* board_dialog(Wt::WWidget& root)
+	{
+		std::vector<ui::modal_dialog*> dialogs;
+		collect<ui::modal_dialog>(&root, dialogs);
+		for(auto* const d: dialogs)
+		{
+			if(d->id() == "board-dialog")
+			{
+				return d;
+			}
+		}
+		return nullptr;
+	}
+
+	std::size_t editors_in(Wt::WWidget& root)
+	{
+		std::vector<tasks::task_editor*> editors;
+		collect<tasks::task_editor>(&root, editors);
+		return editors.size();
+	}
+} // namespace
+
+TEST_CASE("a viewer who may not create tasks can open a quick look")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-student"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	// Every member toggle off: nothing this viewer could save.
+	tasks::settings_entry locked{false, false, false, false, false};
+	REQUIRE(db.update_settings(locked, 1).has_value());
+
+	const auto held = auth::capabilities_for(auth::role::student);
+	tasks::board_view board{db, users, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 9};
+	REQUIRE_FALSE(tasks::permissions_for(held, db.settings()).create_tasks);
+
+	board.open_quick_look_for_test(id);
+	CHECK(board.dialog_open_for_test());
+	REQUIRE(board.quick_look_for_test() != nullptr);
+	CHECK_FALSE(board.quick_look_for_test()->has_save_control());
+	CHECK(board.new_task_form_for_test() == nullptr);
+}
+
+TEST_CASE("the quick look's title is the task's")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-title"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+	board.open_quick_look_for_test(id);
+	CHECK(board.dialog_title_for_test() == "Fix the intake");
+	auto* const dialog = board_dialog(board);
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->hasStyleClass("modal-dialog-wide"));
+}
+
+TEST_CASE("a status change in the quick look then a board Move is not stale")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-status"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+	board.open_quick_look_for_test(id);
+	REQUIRE(board.quick_look_for_test() != nullptr);
+	board.quick_look_for_test()->set_status_for_test(tasks::status::in_progress);
+	REQUIRE(db.find_task(id)->task_status == tasks::status::in_progress);
+	board.close_dialog_for_test();
+	CHECK_FALSE(board.dialog_open_for_test());
+
+	board.move_for_test(id, tasks::status::done);
+	CHECK(board.live_message() == "Fix the intake moved to Done.");
+	CHECK(db.find_task(id)->task_status == tasks::status::done);
+}
+
+TEST_CASE("a save after someone else's edit shows What changed in the quick look")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-conflict"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+	board.open_quick_look_for_test(id);
+	auto* const editor = board.quick_look_for_test();
+	REQUIRE(editor != nullptr);
+
+	const auto           loaded = db.find_task(id).value();
+	tasks::update_fields edit;
+	edit.title = "Fix the intake (theirs)";
+	REQUIRE(db.update_task(id, edit, loaded.version, /*actor_id=*/2).has_value());
+
+	editor->set_title_for_test("Fix the intake (mine)");
+	editor->save_for_test();
+	CHECK(editor->has_conflict_detail());
+	CHECK(board.dialog_open_for_test());
+}
+
+TEST_CASE("archiving from the quick look closes it and the card leaves the board")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-archive"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+	board.open_quick_look_for_test(id);
+	REQUIRE(board.quick_look_for_test() != nullptr);
+	board.quick_look_for_test()->press_archive_for_test();
+
+	CHECK(db.find_task(id)->is_archived);
+	CHECK_FALSE(board.dialog_open_for_test());
+	CHECK(board.quick_look_for_test() == nullptr);
+	CHECK(find_card_for(&board, id) == nullptr);
+	CHECK(board.live_message() == "Fix the intake was archived.");
+	CHECK(editors_in(board) == 0);
+}
+
+TEST_CASE("a task archived before the click does not open")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-gone"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+	REQUIRE(find_card_for(&board, id) != nullptr);
+	REQUIRE(db.archive_task(id, db.find_task(id)->version, 2).has_value());
+
+	board.open_quick_look_for_test(id);
+	CHECK_FALSE(board.dialog_open_for_test());
+	CHECK(board.quick_look_for_test() == nullptr);
+	CHECK(board.live_message() == "Fix the intake is no longer on the board.");
+	CHECK(find_card_for(&board, id) == nullptr);
+}
+
+TEST_CASE("a quick look after the sign-in ended opens nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-signed-out"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        signed_out_actor(), 1};
+	board.open_quick_look_for_test(id);
+	CHECK_FALSE(board.dialog_open_for_test());
+	CHECK(board.quick_look_for_test() == nullptr);
+	CHECK(board.live_message().empty());
+}
+
+TEST_CASE("New task after a quick look is not wide and titled New task")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-then-new"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+	board.open_quick_look_for_test(id);
+	board.close_dialog_for_test();
+
+	board.open_new_task_for_test(std::nullopt);
+	REQUIRE(board.dialog_open_for_test());
+	CHECK(board.dialog_title_for_test() == "New task");
+	auto* const dialog = board_dialog(board);
+	REQUIRE(dialog != nullptr);
+	CHECK_FALSE(dialog->hasStyleClass("modal-dialog-wide"));
+	CHECK(board.quick_look_for_test() == nullptr);
+	CHECK(board.new_task_form_for_test() != nullptr);
+	CHECK(editors_in(board) == 0);
+}
+
+TEST_CASE("a second quick look shows only the second task")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-second"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     first  = db.create_task(minimal_task("Fix the intake"), 1);
+	const auto     second = db.create_task(minimal_task("Wire the arm"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+	board.open_quick_look_for_test(first);
+	board.close_dialog_for_test();
+	board.open_quick_look_for_test(second);
+
+	REQUIRE(board.quick_look_for_test() != nullptr);
+	CHECK(board.dialog_title_for_test() == "Wire the arm");
+	CHECK(board.quick_look_for_test()->title_value() == "Wire the arm");
+	CHECK(editors_in(board) == 1);
+}
+
+TEST_CASE("a card's title opens the quick look on a plain click only")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-click"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+	Wt::WAnchor* title = nullptr;
+	std::vector<Wt::WAnchor*> anchors;
+	collect<Wt::WAnchor>(&board, anchors);
+	for(auto* const a: anchors)
+	{
+		if(a->hasStyleClass("card-title"))
+		{
+			title = a;
+		}
+	}
+	REQUIRE(title != nullptr);
+	// Still a page link for a new tab and for no JavaScript.
+	CHECK(title->link().url() == app.bookmarkUrl("/tasks/" + std::to_string(id)));
+	CHECK(title->attributeValue("data-in-place") == "");
+	CHECK(render(board).find("data-in-place") != std::string::npos);
+
+	// A Ctrl-click: Wt reports it, and the handler must leave it to the href.
+	Wt::JavaScriptEvent ctrl{};
+	ctrl.modifiers = Wt::KeyboardModifier::Control;
+	title->clicked().emit(Wt::WMouseEvent{ctrl});
+	CHECK_FALSE(board.dialog_open_for_test());
+
+	title->clicked().emit(Wt::WMouseEvent{});
+	CHECK(board.dialog_open_for_test());
+	CHECK(board.dialog_title_for_test() == "Fix the intake");
 }

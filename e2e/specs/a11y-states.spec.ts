@@ -1628,7 +1628,7 @@ const states: PageState[] = [
       await expect(page.locator('#task-assignees-matches button').first()).toBeVisible();
     },
     present: [
-      '#new-task-dialog[aria-labelledby="new-task-dialog-title"]',
+      '#board-dialog[aria-labelledby="board-dialog-title"]',
       'label[for="task-title"]',
       '#task-title',
       'label[for="task-column"]',
@@ -1652,7 +1652,7 @@ const states: PageState[] = [
       await expect(page.locator('#task-title-error')).toHaveText('Title is required.');
     },
     present: [
-      '#new-task-dialog-summary',
+      '#board-dialog-summary',
       '#task-title[aria-invalid="true"]',
       '#task-title-error:not(:empty)',
     ],
@@ -1789,7 +1789,7 @@ const states: PageState[] = [
       await page.locator('#task-title').fill(title);
       await addAssignee(page, a11yCoachCredentials.username, '#task-assignees');
       await clickSettled(page, '#task-create');
-      await expect(page.locator('#new-task-dialog')).toBeHidden();
+      await expect(page.locator('#board-dialog')).toBeHidden();
       await gotoSettled(page, '/tasks');
       const people = page.locator('.board-card', { hasText: title }).locator('.card-people');
       await people.hover();

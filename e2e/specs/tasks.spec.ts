@@ -105,9 +105,15 @@ function readTasksBootstrapClaimPath(): string {
 // gotoSettled() would work here too now. Kept anyway: reaching a page by
 // clicking, where cheap, is this suite's own stated preference, and it
 // costs nothing now that it is no longer load-bearing.
+//
+// Since the quick look, a plain click on a card's title opens the task in the
+// board's popup rather than its page, so this follows the title's href: the
+// callers want the task page itself.
 async function openTaskByTitle(page: Page, title: string) {
   await gotoSettled(page, '/tasks');
-  await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('.card-title'));
+  const href = await page.locator('.board-card', { hasText: title }).locator('.card-title').getAttribute('href');
+  expect(href, `no href on the ${title} card`).toBeTruthy();
+  await gotoSettled(page, new URL(href!, page.url()).pathname);
   await waitForDomQuiet(page);
   await expect(page.locator('.task-editor')).toBeVisible();
 }
@@ -1388,7 +1394,7 @@ test.describe('the board, signed in as a coach', () => {
     await setForm(page, [['#task-title', 'Made in the popup']]);
     await clickSettled(page, '#task-create');
 
-    await expect(page.locator('#new-task-dialog')).toBeHidden();
+    await expect(page.locator('#board-dialog')).toBeHidden();
     await expect(page.locator('.board > [role="status"]')).toHaveText('Created.');
     await expect(page).toHaveURL(/\/tasks$/);
     await expect(
@@ -1406,7 +1412,7 @@ test.describe('the board, signed in as a coach', () => {
     await setForm(page, [['#task-title', 'Added straight to Review']]);
     await clickSettled(page, '#task-create');
 
-    await expect(page.locator('#new-task-dialog')).toBeHidden();
+    await expect(page.locator('#board-dialog')).toBeHidden();
     await expect(
       page.locator('.board-column').nth(2).locator('.board-card', { hasText: 'Added straight to Review' }),
     ).toBeVisible();
@@ -1420,11 +1426,11 @@ test.describe('the board, signed in as a coach', () => {
     const before = await page.locator('.board-card').count();
     await openNewTaskPopup(page);
     await clickSettled(page, '#task-create');
-    await expect(page.locator('#new-task-dialog')).toBeVisible();
+    await expect(page.locator('#board-dialog')).toBeVisible();
     await expect(page.locator('#task-title-error')).toHaveText('Title is required.');
     await expect(page.locator('#task-title')).toHaveAttribute('aria-invalid', 'true');
     await page.keyboard.press('Escape');
-    await expect(page.locator('#new-task-dialog')).toBeHidden();
+    await expect(page.locator('#board-dialog')).toBeHidden();
     await expect(page.locator('.board-card')).toHaveCount(before);
   });
 
@@ -1436,7 +1442,7 @@ test.describe('the board, signed in as a coach', () => {
       await page.setViewportSize({ width, height });
       await gotoSettled(page, '/tasks');
       await openNewTaskPopup(page);
-      const dialog = page.locator('#new-task-dialog');
+      const dialog = page.locator('#board-dialog');
       const search = page.locator('#task-assignees-search');
       const matches = page.locator('#task-assignees-matches');
       const count = page.locator('#task-assignees-match-count');
@@ -1513,10 +1519,10 @@ test.describe('the board, signed in as a coach', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await gotoSettled(page, '/tasks');
     await openNewTaskPopup(page);
-    const dialog = page.locator('#new-task-dialog');
+    const dialog = page.locator('#board-dialog');
     const search = page.locator('#task-assignees-search');
     const matches = page.locator('#task-assignees-matches');
-    const strip = page.locator('#new-task-dialog-confirm');
+    const strip = page.locator('#board-dialog-confirm');
     const open = async () => {
       await search.focus();
       await search.pressSequentially('a');
@@ -1621,15 +1627,17 @@ test.describe('the board, signed in as a coach', () => {
     await expect(search).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(strip).toBeVisible();
-    await clickSettled(page, '#new-task-dialog-discard');
+    await clickSettled(page, '#board-dialog-discard');
     await expect(dialog).toBeHidden();
   });
 
   test("on the task page, Assignees' matches close on Escape and on a press outside them", async ({ page }) => {
     // The seeded task, by name: the shared board's first card is whatever
     // another spec planted last.
+    // Its page, by the title's href: a plain click opens the quick look.
     await gotoSettled(page, '/tasks');
-    await page.locator('.board-card', { hasText: 'Dated and assigned' }).locator('a.card-title').click();
+    const href = await page.locator('.board-card', { hasText: 'Dated and assigned' }).locator('a.card-title').getAttribute('href');
+    await gotoSettled(page, new URL(href!, page.url()).pathname);
     const search = page.locator('#task-editor-assignees-search');
     const matches = page.locator('#task-editor-assignees-matches');
     await expect(search).toBeVisible();
@@ -1701,7 +1709,7 @@ test.describe('the board, signed in as a coach', () => {
     await search.scrollIntoViewIfNeeded();
     await search.pressSequentially('a');
     await expect(matches.locator('button').first()).toBeVisible();
-    const hidden = await page.locator('#new-task-dialog').evaluate((d) => {
+    const hidden = await page.locator('#board-dialog').evaluate((d) => {
       const field = document.querySelector('#task-assignees-search')!;
       for (const top of [0, d.scrollHeight]) {
         d.scrollTop = top;
@@ -1719,7 +1727,7 @@ test.describe('the board, signed in as a coach', () => {
     // Hidden like that, the list is not open as far as the popup is
     // concerned: a press outside the popup closes the popup, rather than a
     // list nobody can see.
-    await page.locator('#new-task-dialog').evaluate((d) => {
+    await page.locator('#board-dialog').evaluate((d) => {
       const field = document.querySelector('#task-assignees-search')!;
       for (const top of [0, d.scrollHeight]) {
         d.scrollTop = top;
@@ -1730,9 +1738,9 @@ test.describe('the board, signed in as a coach', () => {
     });
     await expect(matches).toBeHidden();
     await expect(matches.locator('button').first()).toBeAttached();
-    const box = (await page.locator('#new-task-dialog').boundingBox())!;
+    const box = (await page.locator('#board-dialog').boundingBox())!;
     await page.mouse.click(box.x / 2, box.y + box.height / 2);
-    await expect(page.locator('#new-task-dialog')).toBeHidden();
+    await expect(page.locator('#board-dialog')).toBeHidden();
   });
 
   test("the Type filter's select is in the page's font and as tall as Apply beside it", async ({ page }) => {
