@@ -496,13 +496,25 @@ TEST_CASE("the claim confirmation is never offered on one's own account")
 	CHECK(f.db.claim_token_count() == before);
 }
 
-TEST_CASE("the claim confirmation page for an account not yet set up mints at once")
+TEST_CASE("the claim confirmation page for an account not yet set up mints nothing until pressed")
 {
+	// Opening /admin/accounts/<id>/claim-link is a page load, and a reload or a
+	// restored tab is one too: minting there would replace the link just
+	// handed out. The sections instead, whose button mints at once.
 	manage_fixture f;
 	f.open(f.member_id, admin::account_mode::page);
+	const auto token = f.db.mint_claim_token(f.member_id, 0);
+	REQUIRE(token.has_value());
+
 	f.widget->show_claim_confirm();
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-confirm") == nullptr);
+	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") == nullptr);
+	CHECK(f.db.claim_token_user(*token) == f.member_id);
+	CHECK(text_of(*f.widget, "account-manage-heading") == "Ada Quill");
+
+	f.mint_a_claim_link();
 	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") != nullptr);
+	CHECK_FALSE(f.db.claim_token_user(*token).has_value());
 }
 
 TEST_CASE("the page form links a claimed account's new claim link to a page that asks")

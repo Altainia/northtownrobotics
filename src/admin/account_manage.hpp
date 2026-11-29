@@ -106,8 +106,8 @@ namespace admin
 		// The confirmation, in place of the sections: popup or page alike.
 		void show_delete_confirm();
 		// Before a new claim link for an account already set up: what the
-		// link can do, and who to. Not set up, it mints at once; one's own
-		// account, it shows the sections (which offer no link) instead.
+		// link can do, and who to. Not set up, or one's own account, it shows
+		// the sections instead; it never mints by itself.
 		void show_claim_confirm();
 
 		long long user_id() const { return m_user_id; }

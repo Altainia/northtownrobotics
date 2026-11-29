@@ -58,6 +58,10 @@ and neither is ever the viewer's own account.
   the actor (claiming between build and press makes the link an ordinary re-issue, and the
   database still refuses self).
 - **After minting**, the link and QR show in the Manage body exactly as today.
+- **Amended after review, 2026-11-28:** the confirmation page for an account not yet set up shows
+  Manage's sections and mints nothing (its button mints at once), rather than minting as it loads:
+  a reload or a restored tab would otherwise replace the link just handed out. And a button built
+  while the account was not set up asks first if it has been set up since.
 
 ## Tests
 
