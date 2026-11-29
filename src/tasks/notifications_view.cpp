@@ -287,7 +287,7 @@ namespace tasks
 			}
 		}
 
-		m_db.mark_read(m_viewer_id, task_id);
+		m_db.mark_task_viewed(m_viewer_id, task_id);
 		rebuild();
 
 		// The pressed button went with its group; left there, focus would

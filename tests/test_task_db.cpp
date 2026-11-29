@@ -16,13 +16,13 @@ TEST_CASE("a fresh database is stamped at the current tasks version")
 	// seven, Part D's digest column on task_user_prefs, task blocking's
 	// task_blocker join table and the stored task_notification alike — in
 	// one pass on a fresh file, so migrator::run stamps it straight to the
-	// latest version (5, since task_migrations() added the notification
-	// delta on top of blocking's) rather than the pre-Part-B baseline of 1. See tests/test_task_migration.cpp
+	// latest version (6, since task_migrations() retired the watermark on
+	// top of the notification table) rather than the pre-Part-B baseline of 1. See tests/test_task_migration.cpp
 	// for the upgrade path this differs from.
 	temp_db        file{"tasks-baseline"};
 	tasks::task_db db{file.path()};
 
-	CHECK(db.schema_version() == 5);
+	CHECK(db.schema_version() == 6);
 }
 
 TEST_CASE("a created task is readable back with its fields intact")

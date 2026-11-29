@@ -77,12 +77,11 @@ namespace tasks
 			// It has to be HERE and not only there. The try in mail_service
 			// wraps the watermark read, the compose and the enqueue — all of
 			// which operate on an already-built list. Every fallible
-			// per-member call is in this loop instead: find_user_by_id and
-			// verified_email each open a lookup that resolves through
-			// resultValue(), and unread_for() runs four queries per watched
-			// task plus a mention lookup per surviving comment, all of them
-			// through resultValue() too. Without this, one throwing row for one
-			// member abandons the whole list, and NOBODY is mailed — that
+			// per-member call is in this loop instead: find_user_by_id,
+			// verified_email and the due check each open a lookup that
+			// resolves through resultValue(), and unread_for() reads the
+			// member's notification rows. Without this, one throwing row for
+			// one member abandons the whole list, and NOBODY is mailed — that
 			// tick and every tick after it.
 			try
 			{
@@ -115,8 +114,7 @@ namespace tasks
 
 				// The due check, HERE rather than applied to the finished list
 				// by mail_service afterwards. Everything below this line is the
-				// expensive half — unread_for() is a watch-list query plus four
-				// per watched task plus a mention lookup per surviving comment —
+				// expensive half — unread_for() and an actor lookup per row —
 				// and on every tick before this member's chosen time, and on
 				// every tick after a digest has actually gone out to them, the
 				// answer is that they are not owed anything, so none of it
@@ -143,8 +141,7 @@ namespace tasks
 				// Deliberately INSIDE this candidate's try, not above the loop.
 				// Answering it reads mail's watermark row through resultValue(),
 				// which throws on a duplicate — so a corrupt watermark row now
-				// costs exactly the one member their digest, the same way a
-				// corrupt mention row does, instead of aborting the list and
+				// costs exactly the one member their digest instead of aborting the list and
 				// mailing nobody.
 				if(!is_due(*address, candidate.digest_at_minutes))
 				{

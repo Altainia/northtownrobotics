@@ -300,7 +300,7 @@ nothing — edit through `/admin` instead, and use `--export-content <dir>` to w
 result back to `content/`. **Do not delete `northtown.db` to re-seed**: the same file now
 holds the team's entire task board — every task, its full edit history, the settings
 change log, every comment and its edit history, every watch row, notification preference and
-digest time, every read mark, every attachment row, and every blocker link — alongside every
+digest time, every notification and whether it was read, every attachment row, and every blocker link — alongside every
 contact submission, every contact read mark, every account's email address and verification
 state, every member's Dates and times setting, the mail outbox, and attendance: every student's
 attendance number and who held each number when (the history every terminal entry is credited
@@ -308,15 +308,20 @@ through), every entry the terminal sent and every correction to them, which forg
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Five domains carry real migrations, and the `tasks` one is at version 4.** The fifth is
+**Five domains carry real migrations, and the `tasks` one is at version 6.** The fifth is
 `attendance` (sub-project 13, `src/attendance/`): every one of its tables comes from
 `createTables()` at the baseline, and it has two migrations (version 2,
 `attendance_refused.client_entry_id`, so a resent refusal is stored once, guarded on
 `pragma_table_info`; version 3, dropping the per-terminal resend indexes so a resend is matched on
 its UUID across terminals, guarded on `sqlite_master` per index). A fresh database gets every table
 from `createTables()`; an existing one is upgraded in place by `db::migrator::run`, which is the
-only path that matters for a database you must not delete. `tasks` has version 2 (Part B's seven
-tables), version 3 (`task_user_prefs.digest_at_minutes`) and version 4 (`task_blocker`); `auth` has
+only path that matters for a database you must not delete. `tasks` has version 2 (Part B's
+tables, six since `task_read_mark` left `part_b_creation_sql`), version 3
+(`task_user_prefs.digest_at_minutes`), version 4 (`task_blocker`), version 5 (`task_notification`,
+one stored notification per recipient, guarded on `sqlite_master`, and
+`task_user_prefs.show_read_notifications`, guarded on `pragma_table_info`) and version 6 (each
+member's unread set under the old per-task watermark backfilled into `task_notification`, then
+`task_read_mark` dropped, guarded on that table existing); `auth` has
 four (version 2, the account email columns and the verification-token table; version 3,
 `auth_user.attendance_editor`, the per-person `edit_attendance` grant, guarded on
 `pragma_table_info`; version 4, `auth_user.clock_24h` and `auth_user.date_order`, a member's

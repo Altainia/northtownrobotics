@@ -1,8 +1,8 @@
 // test_task_notification_rows — the stored notification: one task_notification
 // row per recipient, written inside the transaction of the activity it
-// describes. Read back through task_db::stored_notifications_for (and, for the
-// columns no entry carries, straight off the file), never through unread_for,
-// which still drives the screens until the read side moves over.
+// describes. Read back through task_db::notifications_for with read rows
+// included (and, for the columns no entry carries, straight off the file), so
+// what is asserted is what was written, whatever has been marked since.
 #include <catch2/catch_test_macros.hpp>
 
 #include <Wt/Dbo/Session.h>
@@ -98,7 +98,7 @@ TEST_CASE("a watcher gets one row per event and the actor none", "[notification_
 	REQUIRE(db.update_task(id, f, db.find_task(id)->version, 7).has_value());
 	REQUIRE(db.move_task(id, tasks::status::in_progress, 0, db.find_task(id)->version, 7).has_value());
 
-	const auto mine = db.stored_notifications_for(99);
+	const auto mine = db.notifications_for(99, true, 0, 0);
 	CHECK(kinds_of(mine) == std::vector<std::string>{"moved", "edited"});
 	for(const auto& n: mine)
 	{
@@ -111,7 +111,7 @@ TEST_CASE("a watcher gets one row per event and the actor none", "[notification_
 		require_recent(n.occurred_at);
 	}
 	CHECK(mine[0].id > mine[1].id); // newest first, by row id
-	CHECK(db.stored_notifications_for(7).empty());
+	CHECK(db.notifications_for(7, true, 0, 0).empty());
 }
 
 TEST_CASE("a mentioned member gets mentioned and never commented as well", "[notification_rows]")
@@ -126,20 +126,20 @@ TEST_CASE("a mentioned member gets mentioned and never commented as well", "[not
 	const auto comment = db.post_comment(id, 7, "@Alice Nguyen and @Bo Park can you check", roster);
 	REQUIRE(comment != 0);
 
-	const auto alice = db.stored_notifications_for(99);
+	const auto alice = db.notifications_for(99, true, 0, 0);
 	REQUIRE(alice.size() == 1);
 	CHECK(alice.front().kind == "mentioned");
 	CHECK(alice.front().actor_id == 7);
 	require_recent(alice.front().occurred_at);
 
 	// 55 never watched: the mention alone reaches them.
-	const auto bo = db.stored_notifications_for(55);
+	const auto bo = db.notifications_for(55, true, 0, 0);
 	REQUIRE(bo.size() == 1);
 	CHECK(bo.front().kind == "mentioned");
 
 	CHECK(sources_of(file.path(), 99) ==
 	      std::vector<std::tuple<long long, long long>>{{0, comment}});
-	CHECK(db.stored_notifications_for(7).empty());
+	CHECK(db.notifications_for(7, true, 0, 0).empty());
 }
 
 TEST_CASE("a watcher who is not mentioned gets commented", "[notification_rows]")
@@ -151,8 +151,8 @@ TEST_CASE("a watcher who is not mentioned gets commented", "[notification_rows]"
 	db.set_watching(99, id, true);
 	REQUIRE(db.post_comment(id, 7, "bolt pattern looks off", {}) != 0);
 
-	CHECK(kinds_of(db.stored_notifications_for(99)) == std::vector<std::string>{"commented"});
-	CHECK(db.stored_notifications_for(7).empty());
+	CHECK(kinds_of(db.notifications_for(99, true, 0, 0)) == std::vector<std::string>{"commented"});
+	CHECK(db.notifications_for(7, true, 0, 0).empty());
 }
 
 TEST_CASE("creating a task with assignees notifies each assignee and nobody else", "[notification_rows]")
@@ -164,14 +164,14 @@ TEST_CASE("creating a task with assignees notifies each assignee and nobody else
 	f.assignee_ids = {7, 99};
 	const auto id  = db.create_task(f, 7);
 
-	const auto assigned = db.stored_notifications_for(99);
+	const auto assigned = db.notifications_for(99, true, 0, 0);
 	REQUIRE(assigned.size() == 1);
 	CHECK(assigned.front().kind == "assigned");
 	CHECK(assigned.front().actor_id == 7);
 	CHECK(assigned.front().task_id == id);
 	require_recent(assigned.front().occurred_at);
 
-	CHECK(db.stored_notifications_for(7).empty());
+	CHECK(db.notifications_for(7, true, 0, 0).empty());
 	CHECK(count_where(file.path(), "kind = 'created'") == 0);
 	CHECK(count_where(file.path(), "1 = 1") == 1);
 }
@@ -190,8 +190,8 @@ TEST_CASE("an edit that assigns someone gives them assigned and every other watc
 	f.assignee_ids = {99};
 	REQUIRE(db.update_task(id, f, db.find_task(id)->version, 7).has_value());
 
-	CHECK(kinds_of(db.stored_notifications_for(99)) == std::vector<std::string>{"assigned"});
-	CHECK(kinds_of(db.stored_notifications_for(50)) == std::vector<std::string>{"edited"});
+	CHECK(kinds_of(db.notifications_for(99, true, 0, 0)) == std::vector<std::string>{"assigned"});
+	CHECK(kinds_of(db.notifications_for(50, true, 0, 0)) == std::vector<std::string>{"edited"});
 
 	const auto assignee = sources_of(file.path(), 99);
 	const auto watcher  = sources_of(file.path(), 50);
@@ -217,7 +217,7 @@ TEST_CASE("an edit that removes someone gives them unassigned whether or not the
 	REQUIRE(db.update_task(id, f, db.find_task(id)->version, 7).has_value());
 
 	// Newest first: the removal, then the creation's assignment. No "edited".
-	CHECK(kinds_of(db.stored_notifications_for(99)) ==
+	CHECK(kinds_of(db.notifications_for(99, true, 0, 0)) ==
 	      std::vector<std::string>{"unassigned", "assigned"});
 	CHECK_FALSE(db.watch_for(99, id).watching());
 }
@@ -288,12 +288,12 @@ TEST_CASE("blocking, archiving and attachment removal notify watchers", "[notifi
 
 	REQUIRE(db.archive_task(blocked, db.find_task(blocked)->version, 7).has_value());
 
-	const auto kinds = kinds_of(db.stored_notifications_for(99));
+	const auto kinds = kinds_of(db.notifications_for(99, true, 0, 0));
 	CHECK(std::ranges::contains(kinds, "blocker_added"));
 	CHECK(std::ranges::contains(kinds, "blocked"));
 	CHECK(std::ranges::contains(kinds, "attachment_removed"));
 	CHECK(std::ranges::contains(kinds, "archived"));
-	CHECK(db.stored_notifications_for(7).empty());
+	CHECK(db.notifications_for(7, true, 0, 0).empty());
 }
 
 TEST_CASE("the purge notifies the remaining watchers and deletes the departed member's rows",
@@ -316,7 +316,7 @@ TEST_CASE("the purge notifies the remaining watchers and deletes the departed me
 		scope.commit();
 	}
 
-	const auto rows = db.stored_notifications_for(99);
+	const auto rows = db.notifications_for(99, true, 0, 0);
 	REQUIRE(rows.size() == 1);
 	CHECK(rows.front().kind == "assignee_purged");
 	CHECK(rows.front().actor_id == 0);

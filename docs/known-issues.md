@@ -802,79 +802,33 @@ except whoever encounters it next without having read this file first.
 
 ### Notifications
 
-**A member assigned a task gets no notification of the assignment — whether they were assigned
-at creation, or added later through an edit.** There is no `assigned` event type. `create_task`
-records the `"created"` event and commits, then — strictly afterward, in `consider_auto_watch`'s
-own separate transaction — creates the new member's watch row and seeds its read-mark watermark
-to "now" (`task_db.cpp`'s `create_task`; the ordering is explained in its own comment: auto-watch
-runs after the commit, never inside it, so a failure there cannot roll the task itself back).
-"Now" is necessarily later than the `created` event's own timestamp, so that event is already
-behind the new watcher's watermark by the time it exists, and `unread_for` never surfaces it.
-**The identical thing happens on an edit that adds an assignee**: `update_task` records the
-`"edited"` event and commits, then calls `consider_auto_watch` for each newly-assigned id
-afterward, with the same "now" seed. Because this is the member's first watch on the task
-either way, the fresh watermark also marks the task's entire prior history as already read, not
-only the assignment — a member added to a long-running task via edit sees no backlog and no
-notice of having been added, the same blackout as one assigned at creation. Creation is the
-likelier trigger in practice, simply because it's the more common way a task gets its first
-assignees, but the mechanism is general. Either way, nothing reaches the member until someone
-else comments on or edits the task again. This is the likeliest thing the team notices in real
-use, and the fix is a real one (an `assigned` event type, or seeding the new watcher's watermark
-before the triggering event's own timestamp) — not attempted here because it touches the same
-write path as the two defects closed above, and Part B was already the second pass through it.
+**A member assigned a task got no notification of the assignment — FIXED.** The new watcher's
+watermark was seeded to "now", after the `created` or `edited` event that assigned them, so the
+assignment never surfaced. There is no watermark now: assigning someone writes them an `assigned`
+row (and removing them an `unassigned` one) in the edit's own transaction, whether or not they
+watch (`task_db::notify_locked`, tasks migration version 5).
 
-**The backlog flood survives on the flip path.** A brand-new watch row seeds a read-mark
-watermark in the same transaction (see `set_watching_seeded`'s comment on why: "a member who
-starts watching a task that already has history" must not see the whole past as unread on the
-next query). But that seeding happens only when the row is created. Flipping an *existing* row
-— `is_watching` false back to true — never touches the read mark, deliberately, because
-re-watching or un-watching must not disturb whatever watermark is already there. The gap: a
-member who explicitly unwatches a mature task, then is later `@mentioned` on it, gets
-`is_watching = true` again through `engage_watch` — which is a flip of their existing row, not a
-new one — with no read-mark change. Their watermark is whatever it was from however long ago
-they were last reading that task (or never, if they unwatched immediately after being
-auto-watched). The mention that pulled them back in arrives bundled with the task's entire
-intervening history, not as a fresh, isolated notice.
+**The backlog flood on the flip path — FIXED.** A watch flipped back on (an `@mention` after an
+explicit unwatch) had no read mark, so the task's whole intervening history came back unread.
+A watch now only decides who gets the next row; nothing is derived from history, so a re-watch
+brings exactly the mention that caused it.
 
-**`unread_for` bounds the result set, not the scan.** It runs one query per watched task —
-deliberately, per its own comment, favoring a loop legible enough to check by reading over a
-single query plan — and inside that loop selects *every* `task_event` and `task_comment` row
-for the task, filtering candidate-by-candidate in C++ against the read mark and the actor id.
-`task_db`'s constructor now creates `idx_task_event_task_id` and `idx_task_comment_task_id`
-(alongside the uniqueness indexes below), so each of those per-task selects is an index lookup
-rather than a full table scan — the highest-value single fix available here, since it was the
-only place in the whole schema with no index at all before it (`grep -rn "CREATE INDEX" src/`
-found nothing). The loop shape itself, and the fact that it re-derives the answer from raw event
-and comment rows rather than a maintained counter, are unchanged and remain a real scale ceiling
-at a large enough board.
+**A one-second blind spot at the start of an explicit watch — FIXED.** A comment landing in the
+same second as a "Watch" press compared equal to the freshly seeded watermark and was swallowed.
+The row is written with the comment itself, so there is nothing to compare against.
 
-`unread_count` (the header badge total, and `tasks_shell.cpp`'s sub-nav count) calls
-`unread_for(user_id, 0)` — the same uncapped computation. `notification_badge` no longer calls
-it separately from the panel's own query: `refresh()` (called on **every page render**, not only
-`/tasks/*` — `northtown_app::handle_path` runs it on every internal path change including the
-public home page and the contact form) calls `unread_for(viewer, 0)` exactly **once** and derives
-both the toggle's count and the panel's five-row preview from that single result, so the total
-and the preview can never disagree and the board is scanned once per navigation rather than
-twice. `tasks_shell.cpp`'s own `unread_count` call for the sub-nav's "(N unread)" text is a
-**separate, third** call, made only on `/tasks/*` renders. So a `/tasks/*` page render still
-computes the unread set twice (badge once, sub-nav once) and every other page render computes it
-once, for a signed-in member holding `use_task_board` — not the "every render, uncapped and
-capped both" this note used to describe.
+The per-task watermark itself (`task_read_mark`) was retired by tasks migration version 6, which
+turned each member's unread set as it then stood into `task_notification` rows and dropped the
+table; a watch with no mark backfilled nothing. `unread_for` and `unread_count` are one query
+each over `task_notification`, built from one `where` clause.
 
-**A one-second blind spot exists at the start of an explicit watch, and only there.** Pressing
-"Watch" in the editor goes through `set_watching` → `set_watching_seeded(..., std::nullopt)`,
-which for a brand-new row seeds the watermark to the click's own "now". `WDateTime` here is
-second-resolution throughout this codebase (see the sleep in `tests/test_task_notifications.cpp`
-and `unread_for`'s own comment on why it sorts by row id, not timestamp, as a same-second
-tiebreak). A comment landing in the same second as the click has a `created_at` that can equal
-the watermark exactly, and `unread_for`'s comparison is `comment->created_at <= since` — equal
-is swallowed. **Mentions do not have this gap, on purpose**: `post_comment` calls `engage_watch`
-for a newly-mentioned member with `seed_at = comment_created_at.addSecs(-1)`, one second *before*
-the mentioning comment's own timestamp, specifically so that comment is never swallowed by its
-own seed. An ordinary explicit watch has no such offset, because there is no specific triggering
-comment to back off from — "now" is the honest answer to "when did this member start watching."
-The `-1s` offset is tied to today's second-resolution `WDateTime` storage; if that resolution
-ever changes, the offset's size should be revisited alongside it.
+`notification_badge`'s `refresh()` (called on **every page render**, not only `/tasks/*` —
+`northtown_app::handle_path` runs it on every internal path change including the public home
+page and the contact form) calls `unread_for(viewer, 0)` exactly **once** and derives both the
+toggle's count and the panel's five-row preview from that single result, so the total and the
+preview can never disagree. `tasks_shell.cpp`'s own `unread_count` call for the sub-nav's
+"(N unread)" text is a **separate** call, made only on `/tasks/*` renders, over the same `where`
+clause.
 
 ### Mentions
 
@@ -2358,7 +2312,7 @@ is sent twice.
 **The watermark bounds how often a digest goes out, not what is in one.** This is the entry most
 worth reading before changing anything here, because the plan that produced Part D described it
 as two filters — "unread *and* not already emailed" — and the code has only one. `unread_for`
-returns everything *currently* unread on the member's watched tasks; `email_digest_watermark` is
+returns every notification row *currently* unread for the member; `email_digest_watermark` is
 read by `is_due` alone, to stop a fifteen-minute tick sending four digests in an hour. It filters
 no items. So an entry that was in yesterday's digest and still has not been read in the app is in
 today's as well, and will be in tomorrow's, until the member opens the task. The mail's own first

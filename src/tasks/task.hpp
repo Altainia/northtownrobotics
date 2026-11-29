@@ -262,22 +262,6 @@ namespace tasks
 		}
 	};
 
-	// The watermark. A missing row means everything on that task is unread.
-	struct task_read_mark_record
-	{
-		long long     user_id{0};
-		long long     task_id{0};
-		Wt::WDateTime last_read_at;
-
-		template<class Action>
-		void persist(Action& a)
-		{
-			Wt::Dbo::field(a, user_id, "user_id");
-			Wt::Dbo::field(a, task_id, "task_id");
-			Wt::Dbo::field(a, last_read_at, "last_read_at");
-		}
-	};
-
 	// is_watching is a STORED BOOLEAN, not row presence, and that is
 	// load-bearing. Absent means "never engaged", so an auto-watch rule may
 	// create a row. Present-and-false means "explicitly unwatched", which
@@ -664,9 +648,9 @@ namespace tasks
 		int       digest_at_minutes{0}; // never -1
 	};
 
-	// One unread thing, already resolved to what the list needs to render.
-	// Derived at query time from task_event and task_comment — there is no
-	// notification table, so nothing here is stored.
+	// One stored notification (a task_notification row), already resolved to
+	// what the list needs to render: the task's title is joined in at query
+	// time, everything else is the row's own.
 	struct notification_entry
 	{
 		long long     task_id{0};
@@ -677,10 +661,10 @@ namespace tasks
 		// "blocker_added", "blocker_removed", …)
 		std::string   kind;
 		Wt::WDateTime occurred_at;
-		// The task_notification row, and whether it has been read. Filled by
-		// stored_notifications_for; unread_for's derived entries leave them
-		// 0 and false. Last, so the positional initialisers above them keep
-		// meaning what they say.
+		// The task_notification row's id (what Mark read and Mark unread
+		// name, and what paging counts back from) and whether it has been
+		// read. Last, so the positional initialisers above them keep meaning
+		// what they say.
 		long long     id{0};
 		bool          read{false};
 	};
