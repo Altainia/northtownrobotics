@@ -17,7 +17,7 @@ namespace Wt
 // icon helper, a visually-hidden " (opens in a new tab)" that joins the
 // link's accessible name plus the CSS tooltip "Opens in a new tab". Every
 // caller that renders a link a person might follow off the site goes through
-// one of the two functions below, so the rule and the markup each exist once.
+// one of the three functions below, so the rule and the markup each exist once.
 //
 // Both produce markup for TextFormat::XHTML, never UnsafeXHTML: Wt's filter
 // keeps target, rel and class, and tests/test_external_links.cpp renders the

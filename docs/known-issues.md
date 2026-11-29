@@ -3794,6 +3794,31 @@ Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it chan
   this arrives" line name) is the ordinary 404. Do not rename the members page; if it must move,
   change `paths::members_path` with it.
 
+### The task quick look
+
+Spec `docs/superpowers/specs/2026-11-28-task-quick-look-design.md`.
+
+- **Unsaved work is dirtied by the browser and cleaned by the server, and the two do not see the
+  same thing.** `dialog.js` marks the popup dirty on any input or change inside it, with no idea
+  whether the value differs from the saved one; the server (`task_editor::settled()`, then
+  `has_unsaved_work()`, which compares each field and `comment_thread::has_draft()`) calls
+  `mark_clean()` only after a write. So a field typed and then typed back to its saved value still
+  asks "Discard what you've entered?" at close, and stops asking only at the next write (a save, a
+  status change, a comment). Asking once too often was chosen over the reverse, a silent discard.
+- **Nested dialogs rely on `closest('dialog')`.** The quick look's archive confirmation is a
+  popup inside a popup, and `dialog.js` decides whose an event is by the innermost `<dialog>` that
+  contains its target (`mine()`). A control outside any dialog's markup, or a third nesting level
+  with a different structure, is not covered by the tests (only one level is).
+- **A focus target created in the same update.** Wt writes a widget's script with the widget's own
+  update and not in tree order, so the dialog's "focus the card" could run before the redrawn card
+  existed (focus ended on `<body>`). `focusById` retries once on a `setTimeout(0)`; a target that
+  appears later than that is not found.
+- **The quick look makes no history entry, on purpose.** Back leaves the board rather than closing
+  the popup, and a reload shows the board without it. An entry would need a path that reopens the
+  popup on a load, which `/tasks/<id>` already is (as the full page); the spec chose not to have two
+  addresses for one task. The same holds for a quick look's own links: they open in a new tab
+  (attachment downloads excepted, which download without navigating), never in place.
+
 ## Changing a password, and signing out elsewhere
 
 Spec `docs/superpowers/specs/2026-11-28-change-password-design.md`.

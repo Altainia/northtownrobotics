@@ -22,6 +22,12 @@
 // in has just been removed), which every close, whoever made it, applies
 // here.
 //
+// Dialogs nest (a popup's own confirmation popup, the task quick look's
+// archive): every event belongs to the innermost dialog that holds its
+// target (mine(), below), so an inner Escape, typing or focus is never read
+// as the outer one's, and the outer dialog is not asked to close or marked
+// dirty by it.
+//
 // Also the arrow keys of a tablist inside one (below).
 //
 // Loaded by site_shell.cpp and modal_dialog.cpp via WApplication::require(),

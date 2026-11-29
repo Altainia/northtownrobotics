@@ -73,8 +73,8 @@ namespace contact
 	resolved_rate_limit resolve_max_per_hour(const char* configured);
 
 	// The sign-in per-address hourly cap's default: northtown_app.cpp's
-	// shared_login_ip_limiter, which the sign-in form and the forgot-password
-	// form both spend. A flood cap, not the defense against guessing (that is
+	// shared_login_ip_limiter, which the sign-in form, the forgot-password
+	// form and Change password all spend. A flood cap, not the defense against guessing (that is
 	// the per-username cap, which has no override).
 	inline constexpr int sign_in_max_per_ip_per_hour = 100;
 
