@@ -1,9 +1,12 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
+#include <Wt/WEvent.h>
+#include <Wt/WPushButton.h>
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <chrono>
 #include <sstream>
 #include <string>
@@ -481,4 +484,167 @@ TEST_CASE("the archive page archives with its reason, and a stale press asks aga
 	CHECK(fx.tasks_store.find_task(id)->is_archived);
 	REQUIRE(fx.tasks_store.comments_for(id).size() == 1);
 	CHECK(fx.tasks_store.comments_for(id).front().body == "Superseded.");
+}
+
+TEST_CASE("an older page of notifications resolves under Notifications; a malformed one is the 404")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-notifications-before"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/notifications/before/42", fx.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	INFO(html);
+	CHECK(html.find("notifications-heading") != std::string::npos);
+	std::vector<Wt::WAnchor*> anchors;
+	collect_anchors(*widget, anchors);
+	const auto current = std::ranges::find_if(anchors, [](auto* a) {
+		return a->attributeValue("aria-current").toUTF8() == "page";
+	});
+	REQUIRE(current != anchors.end());
+	CHECK((*current)->id() == "tasks-tab-notifications");
+
+	CHECK(tasks::render_tasks_screen("/tasks/notifications/before/0", fx.context()) == nullptr);
+	CHECK(tasks::render_tasks_screen("/tasks/notifications/before/x", fx.context()) == nullptr);
+	CHECK(tasks::render_tasks_screen("/tasks/notifications/before/42/", fx.context()) == nullptr);
+}
+
+namespace
+{
+	// Two comment notifications for `viewer` on one task, one on another,
+	// all by someone else (7), so nothing is the viewer's own action.
+	struct two_and_one
+	{
+		long long a{0};
+		long long b{0};
+	};
+
+	two_and_one two_on_a_one_on_b(tasks::task_db& db, long long viewer = 1)
+	{
+		tasks::create_fields fields;
+		fields.status = tasks::status::todo;
+		fields.title  = "Chassis mount";
+		const auto a  = db.create_task(fields, 7);
+		fields.title  = "Intake roller";
+		const auto b  = db.create_task(fields, 7);
+		db.set_watching(viewer, a, true);
+		db.set_watching(viewer, b, true);
+		REQUIRE(db.post_comment(a, 7, "starting on this", {}) != 0);
+		REQUIRE(db.post_comment(a, 7, "half done", {}) != 0);
+		REQUIRE(db.post_comment(b, 7, "ordered rollers", {}) != 0);
+		REQUIRE(db.unread_count(viewer) == 3);
+		return {a, b};
+	}
+
+	void collect_buttons(Wt::WWidget& root, std::vector<Wt::WPushButton*>& out)
+	{
+		if(auto* const b = dynamic_cast<Wt::WPushButton*>(&root))
+		{
+			out.push_back(b);
+		}
+		for(auto* const child: root.children())
+		{
+			if(child != nullptr)
+			{
+				collect_buttons(*child, out);
+			}
+		}
+	}
+
+	Wt::WAnchor* notifications_tab(Wt::WWidget& root)
+	{
+		std::vector<Wt::WAnchor*> anchors;
+		collect_anchors(root, anchors);
+		const auto found =
+		  std::ranges::find_if(anchors, [](auto* a) { return a->id() == "tasks-tab-notifications"; });
+		return found == anchors.end() ? nullptr : *found;
+	}
+} // namespace
+
+TEST_CASE("rendering a task page marks the viewer's rows on it read and the sub-nav counts after")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-task-viewed"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+	const auto tasks        = two_on_a_one_on_b(fx.tasks_store);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/" + std::to_string(tasks.a), fx.context());
+	REQUIRE(widget != nullptr);
+	CHECK(fx.tasks_store.unread_count(1) == 1);
+	auto* const tab = notifications_tab(*widget);
+	REQUIRE(tab != nullptr);
+	CHECK(tab->text().toUTF8() == "Notifications (1 unread)");
+	CHECK(tab->attributeValue("data-label").toUTF8() == "Notifications (1 unread)");
+	// northtown_app::handle_path refreshes the bell BEFORE it dispatches to
+	// this render (notification_badge::set_authorized), so the mark has to
+	// refresh it again itself.
+	CHECK(fx.notification_refreshes == 1);
+
+	// B's row is untouched; a second view of A changes nothing and asks the
+	// bell for nothing.
+	const auto again = tasks::render_tasks_screen("/tasks/" + std::to_string(tasks.a), fx.context());
+	REQUIRE(again != nullptr);
+	CHECK(fx.tasks_store.unread_count(1) == 1);
+	CHECK(fx.notification_refreshes == 1);
+}
+
+TEST_CASE("a task page without JavaScript marks the same rows")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx{"tasks-shell-task-viewed-plain"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+	const auto tasks        = two_on_a_one_on_b(fx.tasks_store);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/" + std::to_string(tasks.b), fx.context());
+	REQUIRE(widget != nullptr);
+	CHECK(fx.tasks_store.unread_count(1) == 2);
+	auto* const tab = notifications_tab(*widget);
+	REQUIRE(tab != nullptr);
+	CHECK(tab->text().toUTF8() == "Notifications (2 unread)");
+}
+
+TEST_CASE("a notifications-page mark updates the sub-nav")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-notifications-mark"};
+	// A real sign-in: the mark re-checks it (ui::make_actor_check) and a
+	// session invented by hand reads as signed out.
+	const auto viewer = fx.sign_in_as(auth::role::student, "sam", "Sam Rivera");
+	two_on_a_one_on_b(fx.tasks_store, viewer);
+	const auto rows = fx.tasks_store.notifications_for(viewer, false, 0, 0);
+	REQUIRE(rows.size() == 3);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/notifications", fx.context());
+	REQUIRE(widget != nullptr);
+	auto* const tab = notifications_tab(*widget);
+	REQUIRE(tab != nullptr);
+	REQUIRE(tab->text().toUTF8() == "Notifications (3 unread)");
+
+	std::vector<Wt::WPushButton*> buttons;
+	collect_buttons(*widget, buttons);
+	const auto mark = std::ranges::find_if(
+	  buttons, [&](auto* b) { return b->id() == "notification-mark-" + std::to_string(rows[0].id); });
+	REQUIRE(mark != buttons.end());
+	(*mark)->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(fx.tasks_store.unread_count(viewer) == 2);
+	CHECK(tab->text().toUTF8() == "Notifications (2 unread)");
+	CHECK(tab->attributeValue("data-label").toUTF8() == "Notifications (2 unread)");
+	CHECK(fx.notification_refreshes == 1);
 }

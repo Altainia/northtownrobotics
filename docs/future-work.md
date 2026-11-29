@@ -8,8 +8,6 @@ here is not done.
 
 **From:** the page-by-page review of 2026-11-26 (the "Site layout mockups" canvas covers the rest).
 
-- Notifications: no read/unread styling (the list shows only unread items; the grouping by task
-  and one short "Mark read" per task beside it have shipped).
 - The timeline: underline "bars", task names that are not links, no marker for today, a window
   size that needs a separate Apply.
 - Public pages: sections whose whole body is a NEEDS-INPUT marker show that text to visitors;

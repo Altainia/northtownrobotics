@@ -11,13 +11,12 @@
 #include <Wt/Dbo/Dbo.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
 
-#include <chrono>
 #include <iostream>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <thread>
+#include <vector>
 #include <utility>
 
 #include "auth/user_db.hpp"
@@ -59,8 +58,7 @@ namespace
 	}
 
 	// Opted in, watching a task, and with something on it they have not read.
-	// Returns the id of the unread comment, which the corruption helper below
-	// needs.
+	// Returns the id of the unread comment.
 	long long opt_in_with_unread(tasks::task_db& board, long long user_id, long long author_id)
 	{
 		tasks::user_prefs_entry prefs;
@@ -70,11 +68,6 @@ namespace
 		const auto task_id = board.create_task(minimal_task("Chassis mount"), author_id);
 		board.set_watching(user_id, task_id, true);
 
-		// set_watching seeds a read mark at "now" (task_db_collab.cpp), and
-		// WDateTime here is second resolution — a comment landing in the SAME
-		// second as the seed reads as history that predates the watch, and is
-		// wrongly excluded. The same wait test_task_notifications.cpp takes.
-		std::this_thread::sleep_for(std::chrono::milliseconds(1100));
 		const auto comment_id = board.post_comment(task_id, author_id, "starting on this", {});
 		REQUIRE(comment_id != 0);
 		REQUIRE(!board.unread_for(user_id, 0).empty());
@@ -105,34 +98,17 @@ namespace
 		}
 	};
 
-	// Corrupts ONE member's unread scan, and only that one.
-	//
-	// Nothing in digest_recipients can be made to fail from the outside — the
-	// two gates it applies are answers, not errors. So the failure is injected
-	// where a per-member failure actually lives: unread_for() resolves
-	// "was this comment a mention of me?" through
-	// find<task_mention_record>().where("comment_id = ? and user_id = ?")
-	// .resultValue(), and task_mention is the one collaboration table with no
-	// unique index on that pair (task_db.cpp creates them for task_watch,
-	// task_read_mark and task_user_prefs, and none for task_mention). Two rows
-	// for the same pair therefore make resultValue() throw
-	// NoUniqueResultException — a real database anomaly, scoped to whichever
-	// member the rows name, which is exactly the shape the per-candidate try
-	// exists for.
-	void duplicate_mention_rows(const std::string& db_path, long long comment_id, long long user_id)
+	// Makes unread_for throw, for everyone: the table it reads is renamed
+	// away. unread_for is one query over task_notification now, with no
+	// per-row lookup a single corrupt row could make throw, so the only
+	// failure left to inject in it is the whole table's. That is enough for
+	// "never scanned", whose test has one candidate.
+	void hide_notifications(const std::string& db_path)
 	{
 		Wt::Dbo::Session session;
 		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
-		session.mapClass<tasks::task_mention_record>("task_mention");
-
 		Wt::Dbo::Transaction t{session};
-		for(int i = 0; i < 2; ++i)
-		{
-			auto row        = std::make_unique<tasks::task_mention_record>();
-			row->comment_id = comment_id;
-			row->user_id    = user_id;
-			session.add(std::move(row));
-		}
+		session.execute("alter table task_notification rename to task_notification_hidden");
 		t.commit();
 	}
 } // namespace
@@ -224,7 +200,7 @@ TEST_CASE("a candidate whose account is gone is sent nothing", "[task_digest_sou
 	CHECK(tasks::digest_recipients(board, users, always_due).empty());
 }
 
-TEST_CASE("one member's bad row does not cost everybody else their digest",
+TEST_CASE("one member's failing due check does not cost everybody else their digest",
           "[task_digest_source]")
 {
 	// docs/known-issues.md promises that "one bad address or one corrupt row
@@ -232,9 +208,12 @@ TEST_CASE("one member's bad row does not cost everybody else their digest",
 	// per-recipient try in mail_service.cpp cannot deliver that on its own: it
 	// wraps the watermark read, the compose and the enqueue, all of which
 	// operate on an ALREADY-BUILT list. Every fallible per-member call —
-	// find_user_by_id, verified_email, unread_for — happens here instead, so
-	// without a try inside this loop one throwing row aborts the whole list
-	// and nobody is mailed at all, that tick or any tick after it.
+	// find_user_by_id, verified_email, the due check, unread_for — happens
+	// here instead, so without a try inside this loop one throwing call
+	// aborts the whole list and nobody is mailed at all, that tick or any
+	// tick after it. What this case injects is a due check that throws for
+	// Ada alone (a corrupt mail watermark row); the next case injects at
+	// unread_for.
 	temp_db        file{"tasks-digest-source-one-bad-row"};
 	auth::user_db  users{file.path()};
 	tasks::task_db board{file.path()};
@@ -245,7 +224,7 @@ TEST_CASE("one member's bad row does not cost everybody else their digest",
 	// orderBy and so comes back in insertion order.
 	const auto ada = make_member(users, "ada", "Ada", auth::role::student, admin);
 	verify_address(users, ada, "ada@example.org");
-	const auto ada_comment = opt_in_with_unread(board, ada, admin);
+	opt_in_with_unread(board, ada, admin);
 
 	const auto bob = make_member(users, "bob", "Bob", auth::role::student, admin);
 	verify_address(users, bob, "bob@example.org");
@@ -253,15 +232,24 @@ TEST_CASE("one member's bad row does not cost everybody else their digest",
 
 	REQUIRE(tasks::digest_recipients(board, users, always_due).size() == 2);
 
-	duplicate_mention_rows(file.path(), ada_comment, ada);
-	// The injection is real: the call the loop makes for Ada now throws.
-	REQUIRE_THROWS(board.unread_for(ada, 0));
+	// The per-member failure that is still real: the due check reads mail's
+	// watermark row through resultValue(), which throws on a duplicate. Here
+	// it throws for Ada's address and answers yes for everyone else's.
+	// (unread_for no longer has a per-row lookup one corrupt row could make
+	// throw -- it is a single query over task_notification.)
+	const mail::digest_due_predicate throws_for_ada = [](const std::string& address, int) {
+		if(address == "ada@example.org")
+		{
+			throw std::runtime_error("duplicate watermark row");
+		}
+		return true;
+	};
 
 	// The failure is logged, not thrown; keep it out of the test's output.
 	std::ostringstream captured;
 	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
 	std::vector<mail::task_digest_recipient> recipients;
-	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users, always_due));
+	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users, throws_for_ada));
 	std::cerr.rdbuf(old_buf);
 
 	// Ada's digest is the only casualty.
@@ -271,15 +259,48 @@ TEST_CASE("one member's bad row does not cost everybody else their digest",
 	CHECK(captured.str().find("task digest") != std::string::npos);
 }
 
+TEST_CASE("a due candidate whose unread scan throws is logged and skipped, not propagated",
+          "[task_digest_source]")
+{
+	// The test above injects at the due check. This one injects at
+	// unread_for itself, AFTER the due check, so the per-candidate try is
+	// shown to cover the scan too: the table it reads is hidden, the
+	// candidate is due, and the source must log and return rather than
+	// throw out of the sending thread's tick.
+	temp_db        file{"tasks-digest-source-scan-throws"};
+	auth::user_db  users{file.path()};
+	tasks::task_db board{file.path()};
+
+	const auto admin = make_admin(users);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	verify_address(users, ada, "ada@example.org");
+	opt_in_with_unread(board, ada, admin);
+	REQUIRE(tasks::digest_recipients(board, users, always_due).size() == 1);
+
+	hide_notifications(file.path());
+	REQUIRE_THROWS(board.unread_for(ada, 0));
+
+	recording_predicate asked;
+	std::ostringstream captured;
+	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	std::vector<mail::task_digest_recipient> recipients;
+	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users, asked.as_predicate()));
+	std::cerr.rdbuf(old_buf);
+
+	// She was due (asked once, answered yes), so the scan ran and threw.
+	CHECK(asked.calls.size() == 1);
+	CHECK(recipients.empty());
+	CHECK(captured.str().find("task digest") != std::string::npos);
+}
+
 TEST_CASE("a candidate who is not due is never scanned at all", "[task_digest_source]")
 {
 	// The whole point of passing the predicate IN rather than filtering the
-	// finished list. unread_for() is a watch-list query plus four per watched
-	// task plus a mention lookup per surviving comment, and on 95 of the day's
-	// 96 ticks it is thrown away.
+	// finished list: on 95 of the day's 96 ticks the scan would be thrown
+	// away.
 	//
-	// "Never scanned" is read the only way it can be from the outside: Ada's
-	// mention rows are duplicated, so unread_for() THROWS for her. If the due
+	// "Never scanned" is read the only way it can be from the outside: the
+	// table unread_for() reads is hidden, so it THROWS for her. If the due
 	// check ran after the scan the way it used to, that throw would be caught
 	// and logged by the per-candidate try. Nothing is logged, so nothing was
 	// scanned.
@@ -290,9 +311,9 @@ TEST_CASE("a candidate who is not due is never scanned at all", "[task_digest_so
 	const auto admin = make_admin(users);
 	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
 	verify_address(users, ada, "ada@example.org");
-	const auto ada_comment = opt_in_with_unread(board, ada, admin);
+	opt_in_with_unread(board, ada, admin);
 
-	duplicate_mention_rows(file.path(), ada_comment, ada);
+	hide_notifications(file.path());
 	REQUIRE_THROWS(board.unread_for(ada, 0));
 
 	std::ostringstream captured;
@@ -449,4 +470,36 @@ TEST_CASE("a recipient's digest is in their own Dates and times setting", "[task
 			CHECK_FALSE(r.formats.clock_24h);
 		}
 	}
+}
+
+TEST_CASE("an assignment and its removal reach the digest as English, not tokens", "[task_digest_source]")
+{
+	temp_db        file{"tasks-digest-source-assigned"};
+	auth::user_db  users{file.path()};
+	tasks::task_db board{file.path()};
+
+	const auto admin = make_admin(users);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	verify_address(users, ada, "ada@example.org");
+	tasks::user_prefs_entry prefs;
+	prefs.digest_at_minutes = 8 * 60;
+	board.set_prefs(ada, prefs);
+
+	auto create         = minimal_task("Chassis mount");
+	create.assignee_ids = {ada};
+	const auto id       = board.create_task(create, admin);
+	const auto task     = *board.find_task(id);
+	tasks::update_fields f;
+	f.title = task.title;
+	REQUIRE(board.update_task(id, f, task.version, admin).has_value());
+
+	const auto recipients = tasks::digest_recipients(board, users, always_due);
+	REQUIRE(recipients.size() == 1);
+	std::vector<std::string> kinds;
+	for(const auto& item: recipients[0].items)
+	{
+		kinds.push_back(item.kind);
+	}
+	// Newest first; each fits the digest's "<actor> <phrase> on "<title>"".
+	CHECK(kinds == std::vector<std::string>{"removed you as an assignee", "assigned you"});
 }

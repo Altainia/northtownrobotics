@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -83,6 +84,12 @@ namespace tasks
 		// where attachments are stored, and which host is "ours".
 		std::filesystem::path        media_dir;
 		std::string                  site_url;
+		// Run each time the quick look opens on a task, after it has marked
+		// the viewer's notifications on that task read — even when there were
+		// none, so a count that drifted is put right. Not for an archived or
+		// vanished task, which does not open. The tasks screen hands it the
+		// bell's refresh and the sub-nav's count.
+		std::function<void()>        on_viewed;
 	};
 
 	class board_view: public Wt::WContainerWidget

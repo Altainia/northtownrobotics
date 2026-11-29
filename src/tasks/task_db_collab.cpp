@@ -20,9 +20,12 @@
 #include <algorithm>
 #include <ranges>
 #include <memory>
+#include <string>
+#include <tuple>
 
 #include "text.hpp"
 
+#include "db/collect.hpp"
 #include "db/immediate_transaction.hpp"
 
 namespace tasks
@@ -110,8 +113,8 @@ namespace tasks
 		comment->author_id  = author_id;
 		comment->body       = body;
 		comment->created_at = Wt::WDateTime::currentDateTime();
-		// Captured before the move below, for the mention seeding after
-		// commit — reading a field off `comment` once it has been moved
+		// Captured before the move below, for the notification rows written
+		// below — reading a field off `comment` once it has been moved
 		// from would be wrong regardless of whether it happens to work.
 		posted_comment posted;
 		posted.created_at = comment->created_at;
@@ -134,6 +137,24 @@ namespace tasks
 			m_dbo.add(std::move(row));
 		}
 
+		// Inside the comment's transaction, so the comment and its
+		// notifications are one fact. A mentioned member gets "mentioned"
+		// and never "commented" as well, whether or not they watch; every
+		// other watcher gets "commented". The mention's watch engagement
+		// still follows the commit (engage_watches_for_comment), but the row
+		// no longer depends on it. notify_locked leaves out the author.
+		notify_locked(task_id, author_id, "mentioned", 0, posted.id, posted.created_at,
+		              posted.mentioned);
+		std::vector<long long> watchers;
+		for(const auto user_id: watchers_locked(task_id))
+		{
+			if(!std::ranges::contains(posted.mentioned, user_id))
+			{
+				watchers.push_back(user_id);
+			}
+		}
+		notify_locked(task_id, author_id, "commented", 0, posted.id, posted.created_at, watchers);
+
 		// Deliberately NOT touching `task` — see post_comment's header
 		// comment.
 		return posted;
@@ -154,21 +175,13 @@ namespace tasks
 		// nothing.
 		//
 		// Called after the commit, because engage_watch opens its own
-		// transaction.
-		//
-		// The author's own call stays on the default ("now") — they are
-		// excluded from their own comment by unread_for's actor guard
-		// regardless, so back-dating their mark would only risk surfacing
-		// history they never asked for. A mentioned member's call is
-		// seeded a second before THIS comment's own created_at: given
-		// second-resolution WDateTime and the inclusive `<=` an unread
-		// mark is compared with, `-1s` is what guarantees the mentioning
-		// comment itself is not swallowed by its own seed — it is the
-		// whole reason the mention pulled them in.
+		// transaction. The mentioning comment's own "mentioned" row was
+		// already written inside that transaction (post_comment_locked), so
+		// the watch only decides who hears about what comes next.
 		engage_watch(author_id, task_id);
 		for(const long long user_id: posted.mentioned)
 		{
-			engage_watch(user_id, task_id, posted.created_at.addSecs(-1));
+			engage_watch(user_id, task_id);
 		}
 	}
 
@@ -409,8 +422,7 @@ namespace tasks
 		              .orderBy("created_at desc, id desc")
 		              .resultList();
 
-		// A per-row task_record lookup, not a join -- matching unread_for's
-		// own choice in this file. The board is small (fifty people,
+		// A per-row task_record lookup, not a join. The board is small (fifty people,
 		// hundreds of tasks, and attachments fewer still), and a readable
 		// loop matters more here than a query plan: only two columns
 		// (title, is_archived) are needed off task_record, and a join
@@ -622,25 +634,13 @@ namespace tasks
 	{
 		// An EXPLICIT act. `false` stores the negative rather than deleting
 		// the row, which is what makes an opt-out survive the next
-		// auto-watch trigger. See task_watch_record's comment. No custom
-		// seed for a plain set_watching — "now" is the honest answer for
-		// "when did this member start watching."
-		set_watching_seeded(user_id, task_id, watching, std::nullopt);
-	}
-
-	void task_db::engage_watch(long long user_id, long long task_id,
-	                           std::optional<Wt::WDateTime> seed_at)
-	{
-		// Re-engagement: the member commented themselves, or someone
-		// mentioned them. Both are deliberate, so both overturn a stored
-		// false — a mention that could not reach an unwatched member would
-		// be a control that silently does nothing.
-		set_watching_seeded(user_id, task_id, true, seed_at);
-	}
-
-	void task_db::set_watching_seeded(long long user_id, long long task_id, bool watching,
-	                                  std::optional<Wt::WDateTime> seed_at)
-	{
+		// auto-watch trigger. See task_watch_record's comment.
+		//
+		// Neither direction touches a notification: watching decides who
+		// gets the next row, and unwatching leaves what was already
+		// delivered unread (the partner's decision -- it still needs
+		// dealing with).
+		//
 		// The write lock before the read: see check_then_write (task_db.hpp).
 		check_then_write t{*m_conn, m_dbo};
 		auto row = m_dbo.find<task_watch_record>()
@@ -659,36 +659,17 @@ namespace tasks
 			fresh->task_id     = task_id;
 			fresh->is_watching = watching;
 			m_dbo.add(std::move(fresh));
-
-			if(watching)
-			{
-				// Seed the watermark in the SAME transaction as the new
-				// watch row, so a watch and its watermark are one atomic
-				// fact. Without this, a member who starts watching a task
-				// that already has history sees the task's ENTIRE past —
-				// every edit, move, archive and comment ever written on
-				// it — as unread on the very next query, because a
-				// missing mark means everything is unread. Only a
-				// genuinely NEW row seeds one: flipping an existing row
-				// (re-watching, or watching -> false) must not disturb
-				// whatever watermark already exists for it.
-				//
-				// `seed_at` lets a caller back-date the mark by a small,
-				// deliberate amount instead of taking "now" — post_comment
-				// uses this for a mention, so the very comment that pulled
-				// someone in is the first thing they see rather than
-				// something a fresh "now" seed would swallow. It is NOT a
-				// general escape hatch for the backlog problem: a mention
-				// still starts the watcher at the mention's own moment, one
-				// second earlier — not at the task's birth.
-				auto mark          = std::make_unique<task_read_mark_record>();
-				mark->user_id      = user_id;
-				mark->task_id      = task_id;
-				mark->last_read_at = seed_at.value_or(Wt::WDateTime::currentDateTime());
-				m_dbo.add(std::move(mark));
-			}
 		}
 		t.commit();
+	}
+
+	void task_db::engage_watch(long long user_id, long long task_id)
+	{
+		// Re-engagement: the member commented themselves, or someone
+		// mentioned them. Both are deliberate, so both overturn a stored
+		// false — a mention that could not reach an unwatched member would
+		// be a control that silently does nothing.
+		set_watching(user_id, task_id, true);
 	}
 
 	void task_db::consider_auto_watch(long long user_id, long long task_id, bool on_create)
@@ -711,6 +692,13 @@ namespace tasks
 	std::vector<long long> task_db::watchers_of(long long task_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
+		auto out = watchers_locked(task_id);
+		t.commit();
+		return out;
+	}
+
+	std::vector<long long> task_db::watchers_locked(long long task_id)
+	{
 		auto rows = m_dbo.find<task_watch_record>()
 		              .where("task_id = ? and is_watching = ?")
 		              .bind(task_id)
@@ -721,7 +709,6 @@ namespace tasks
 		{
 			out.push_back(row->user_id);
 		}
-		t.commit();
 		return out;
 	}
 
@@ -738,6 +725,7 @@ namespace tasks
 			out.watch_on_assign    = row->watch_on_assign;
 			out.watch_on_create    = row->watch_on_create;
 			out.digest_at_minutes  = row->digest_at_minutes;
+			out.show_read_notifications = row->show_read_notifications;
 		}
 		t.commit();
 		return out;
@@ -772,6 +760,7 @@ namespace tasks
 			row.modify()->watch_on_assign   = next.watch_on_assign;
 			row.modify()->watch_on_create   = next.watch_on_create;
 			row.modify()->digest_at_minutes = minutes;
+			row.modify()->show_read_notifications = next.show_read_notifications;
 		}
 		else
 		{
@@ -780,157 +769,260 @@ namespace tasks
 			fresh->watch_on_assign   = next.watch_on_assign;
 			fresh->watch_on_create   = next.watch_on_create;
 			fresh->digest_at_minutes = minutes;
+			fresh->show_read_notifications = next.show_read_notifications;
 			m_dbo.add(std::move(fresh));
 		}
 		t.commit();
 	}
 
+	void task_db::set_digest_prefs(long long user_id, bool watch_on_assign, bool watch_on_create,
+	                               int digest_at_minutes)
+	{
+		// Same normalisation as set_prefs: see the comment there.
+		int minutes = digest_at_minutes;
+		if(minutes < 0)
+		{
+			minutes = -1;
+		}
+		else
+		{
+			minutes = std::clamp(minutes, 0, 1425);
+			minutes = (minutes / 15) * 15;
+		}
+
+		// The write lock before the read: see check_then_write (task_db.hpp).
+		check_then_write t{*m_conn, m_dbo};
+		auto row =
+		  m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
+		if(row)
+		{
+			row.modify()->watch_on_assign   = watch_on_assign;
+			row.modify()->watch_on_create   = watch_on_create;
+			row.modify()->digest_at_minutes = minutes;
+		}
+		else
+		{
+			auto fresh               = std::make_unique<task_user_prefs_record>();
+			fresh->user_id           = user_id;
+			fresh->watch_on_assign   = watch_on_assign;
+			fresh->watch_on_create   = watch_on_create;
+			fresh->digest_at_minutes = minutes;
+			m_dbo.add(std::move(fresh));
+		}
+		t.commit();
+	}
+
+	void task_db::set_show_read_notifications(long long user_id, bool show)
+	{
+		// The write lock before the read: see check_then_write (task_db.hpp).
+		check_then_write t{*m_conn, m_dbo};
+		auto row =
+		  m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
+		if(row)
+		{
+			row.modify()->show_read_notifications = show;
+		}
+		else
+		{
+			// The record's own defaults for everything else: prefs_for's
+			// stand-ins for a missing row, so nothing visibly changes.
+			auto fresh                     = std::make_unique<task_user_prefs_record>();
+			fresh->user_id                 = user_id;
+			fresh->show_read_notifications = show;
+			m_dbo.add(std::move(fresh));
+		}
+		t.commit();
+	}
+
+	namespace
+	{
+		// The rows every notification list reads, joined to the task for
+		// its title. An inner join, so a row whose task is gone is skipped;
+		// archived tasks are not filtered.
+		constexpr const char* notification_from =
+		  " from task_notification n join task t on t.id = n.task_id";
+
+		// The ONE `where` clause behind unread_for, unread_count and
+		// notifications_for. Its placeholders are bound by
+		// bind_notification_filter, in this order.
+		std::string notification_where(bool include_read, long long before_id)
+		{
+			std::string out = "n.user_id = ?";
+			if(!include_read)
+			{
+				out += " and n.read_at is null";
+			}
+			if(before_id != 0)
+			{
+				out += " and n.id < ?";
+			}
+			return out;
+		}
+
+		template<class Query>
+		Query bind_notification_filter(Query query, long long user_id, long long before_id)
+		{
+			query.bind(user_id);
+			if(before_id != 0)
+			{
+				query.bind(before_id);
+			}
+			return query;
+		}
+	} // namespace
+
+	std::vector<notification_entry> task_db::notifications_locked(long long user_id, bool include_read,
+	                                                               long long before_id,
+	                                                               std::size_t limit)
+	{
+		using row_t = std::tuple<long long, long long, std::string, long long, std::string,
+		                         Wt::WDateTime, Wt::WDateTime>;
+		auto query  = bind_notification_filter(
+		  m_dbo
+		    .query<row_t>(std::string{"select n.id, n.task_id, t.title, n.actor_id, n.kind, "
+		                              "n.created_at, n.read_at"} +
+		                  notification_from)
+		    .where(notification_where(include_read, before_id)),
+		  user_id, before_id);
+		// Row id, not created_at: it is the one order that is true across
+		// events and comments alike, and it is what paging counts back from.
+		query.orderBy("n.id desc");
+		if(limit != 0)
+		{
+			query.limit(static_cast<int>(limit));
+		}
+		return db::collect(query.resultList(), [](const row_t& row) {
+			notification_entry entry;
+			entry.id          = std::get<0>(row);
+			entry.task_id     = std::get<1>(row);
+			entry.task_title  = std::get<2>(row);
+			entry.actor_id    = std::get<3>(row);
+			entry.kind        = std::get<4>(row);
+			entry.occurred_at = std::get<5>(row);
+			entry.read        = std::get<6>(row).isValid();
+			return entry;
+		});
+	}
+
+	std::size_t task_db::notification_count_locked(long long user_id, bool include_read)
+	{
+		const auto n =
+		  bind_notification_filter(m_dbo.query<long long>(std::string{"select count(*)"} +
+		                                                   notification_from)
+		                             .where(notification_where(include_read, 0)),
+		                           user_id, 0)
+		    .resultValue();
+		return static_cast<std::size_t>(n);
+	}
+
 	std::vector<notification_entry> task_db::unread_for(long long user_id, std::size_t limit)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-
-		// One query per watched task rather than a single union across the
-		// whole board. Deliberate: the board is fifty people and hundreds of
-		// tasks, and a per-task loop is legible enough to check by reading —
-		// which matters more here than a query plan, because this is derived
-		// data whose correctness argument is "it agrees with the history".
-		auto watched = m_dbo.find<task_watch_record>()
-		                 .where("user_id = ? and is_watching = ?")
-		                 .bind(user_id)
-		                 .bind(true)
-		                 .orderBy("id")
-		                 .resultList();
-
-		// Paired with the row id that produced it — task_event's own or
-		// task_comment's own — purely as a same-second sort tiebreak within
-		// ONE of those two tables. See the sort below for why an id from
-		// one table is never compared against an id from the other.
-		struct staged_entry
-		{
-			notification_entry entry;
-			long long           source_id{0};
-		};
-		std::vector<staged_entry> out;
-
-		for(const auto& watch: watched)
-		{
-			const long long task_id = watch->task_id;
-
-			auto task = m_dbo.find<task_record>().where("id = ?").bind(task_id).resultValue();
-			if(!task)
-			{
-				continue; // a watch outliving its task notifies nobody
-			}
-
-			// A missing read mark means EVERYTHING on this task is unread.
-			auto mark = m_dbo.find<task_read_mark_record>()
-			              .where("user_id = ? and task_id = ?")
-			              .bind(user_id)
-			              .bind(task_id)
-			              .resultValue();
-			const bool          has_mark = mark.get() != nullptr;
-			const Wt::WDateTime since    = has_mark ? mark->last_read_at : Wt::WDateTime{};
-
-			// Ordered by id, not occurred_at: WDateTime here is second
-			// resolution (see the sleep in
-			// tests/test_task_notifications.cpp), so two events in the same
-			// second are common, and id is the monotonic, trustworthy tell
-			// of which came first. Matches events_for()'s established
-			// reasoning (this file, and auth::user_db::events_for).
-			auto events = m_dbo.find<task_event_record>()
-			                .where("task_id = ?")
-			                .bind(task_id)
-			                .orderBy("id")
-			                .resultList();
-			for(const auto& event: events)
-			{
-				if(event->actor_id == user_id)
-				{
-					continue; // never your own actions
-				}
-				if(has_mark && event->occurred_at <= since)
-				{
-					continue;
-				}
-				out.push_back(staged_entry{notification_entry{task_id, task->title,
-				                                              event->actor_id, event->event_type,
-				                                              event->occurred_at},
-				                           event.id()});
-			}
-
-			auto comments = m_dbo.find<task_comment_record>()
-			                  .where("task_id = ?")
-			                  .bind(task_id)
-			                  .orderBy("id")
-			                  .resultList();
-			for(const auto& comment: comments)
-			{
-				if(comment->author_id == user_id)
-				{
-					continue;
-				}
-				if(has_mark && comment->created_at <= since)
-				{
-					continue;
-				}
-				// "mentioned" rather than "commented" when this comment named
-				// them. Cosmetic — the watch row (written by post_comment)
-				// is what actually got them here.
-				auto mention = m_dbo.find<task_mention_record>()
-				                 .where("comment_id = ? and user_id = ?")
-				                 .bind(comment.id())
-				                 .bind(user_id)
-				                 .resultValue();
-				out.push_back(staged_entry{notification_entry{task_id, task->title,
-				                                              comment->author_id,
-				                                              mention ? "mentioned" : "commented",
-				                                              comment->created_at},
-				                           comment.id()});
-			}
-		}
+		auto out = notifications_locked(user_id, false, 0, limit);
 		t.commit();
-
-		// Newest first by second. WDateTime here is second resolution (see
-		// the sleep in tests/test_task_notifications.cpp), so two rows
-		// landing in the same second is common and occurred_at alone
-		// cannot order them. Where that happens the tiebreak is source_id
-		// — task_event's own auto-increment id, or task_comment's — which
-		// IS a true "which came first" within a single table. It is NOT
-		// meaningful between the two: task_event and task_comment keep
-		// separate id sequences, so a same-second event-versus-comment tie
-		// sorts by comparing two unrelated counters. That ordering is
-		// therefore arbitrary (though deterministic for a given database
-		// state) — accepted rather than fixed, because no column spans
-		// both tables to arbitrate it honestly.
-		std::ranges::sort(out,
-		          [](const staged_entry& a, const staged_entry& b) {
-			          if(a.entry.occurred_at != b.entry.occurred_at)
-			          {
-				          return a.entry.occurred_at > b.entry.occurred_at;
-			          }
-			          return a.source_id > b.source_id;
-		          });
-
-		if(limit != 0 && out.size() > limit)
-		{
-			out.resize(limit);
-		}
-
-		std::vector<notification_entry> result;
-		result.reserve(out.size());
-		for(auto& staged: out)
-		{
-			result.push_back(std::move(staged.entry));
-		}
-		return result;
+		return out;
 	}
 
 	std::size_t task_db::unread_count(long long user_id)
 	{
-		// Deliberately the same computation, uncapped: a badge showing a
-		// total and a dropdown showing a few rows must never disagree about
-		// what is unread.
-		return unread_for(user_id, 0).size();
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto out = notification_count_locked(user_id, false);
+		t.commit();
+		return out;
+	}
+
+	std::vector<notification_entry> task_db::notifications_for(long long user_id, bool include_read,
+	                                                            long long before_id, std::size_t limit)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto out = notifications_locked(user_id, include_read, before_id, limit);
+		t.commit();
+		return out;
+	}
+
+	bool task_db::set_notification_read(long long user_id, long long notification_id, bool read)
+	{
+		// Matched on the id AND the member: someone else's row is "not
+		// found", never marked. Raw SQL, as notify_locked writes the rows;
+		// no task_notification ptr is ever loaded into this session, so
+		// there is no cached copy for these updates to leave stale. The
+		// version bump keeps Dbo's own column honest regardless.
+		check_then_write t{*m_conn, m_dbo};
+		const auto mine = m_dbo
+		                    .query<long long>("select count(*) from task_notification "
+		                                      "where id = ? and user_id = ?")
+		                    .bind(notification_id)
+		                    .bind(user_id)
+		                    .resultValue();
+		if(mine == 0)
+		{
+			return false;
+		}
+		if(read)
+		{
+			m_dbo
+			  .execute("update task_notification set read_at = ?, version = version + 1 "
+			           "where id = ? and user_id = ? and read_at is null")
+			  .bind(Wt::WDateTime::currentDateTime())
+			  .bind(notification_id)
+			  .bind(user_id);
+		}
+		else
+		{
+			m_dbo
+			  .execute("update task_notification set read_at = NULL, version = version + 1 "
+			           "where id = ? and user_id = ? and read_at is not null")
+			  .bind(notification_id)
+			  .bind(user_id);
+		}
+		t.commit();
+		return true;
+	}
+
+	bool task_db::mark_notification_read(long long user_id, long long notification_id)
+	{
+		return set_notification_read(user_id, notification_id, true);
+	}
+
+	bool task_db::mark_notification_unread(long long user_id, long long notification_id)
+	{
+		return set_notification_read(user_id, notification_id, false);
+	}
+
+	std::size_t task_db::mark_task_viewed(long long user_id, long long task_id)
+	{
+		// No exception for a row marked unread by hand (the partner's
+		// decision): viewing a task reads every notification on it.
+		check_then_write t{*m_conn, m_dbo};
+		const auto changed = m_dbo
+		                       .query<long long>("select count(*) from task_notification "
+		                                         "where user_id = ? and task_id = ? "
+		                                         "and read_at is null")
+		                       .bind(user_id)
+		                       .bind(task_id)
+		                       .resultValue();
+		if(changed != 0)
+		{
+			m_dbo
+			  .execute("update task_notification set read_at = ?, version = version + 1 "
+			           "where user_id = ? and task_id = ? and read_at is null")
+			  .bind(Wt::WDateTime::currentDateTime())
+			  .bind(user_id)
+			  .bind(task_id);
+		}
+		t.commit();
+		return static_cast<std::size_t>(changed);
+	}
+
+	void task_db::mark_all_read(long long user_id)
+	{
+		check_then_write t{*m_conn, m_dbo};
+		m_dbo
+		  .execute("update task_notification set read_at = ?, version = version + 1 "
+		           "where user_id = ? and read_at is null")
+		  .bind(Wt::WDateTime::currentDateTime())
+		  .bind(user_id);
+		t.commit();
 	}
 
 	std::vector<digest_candidate> task_db::digest_candidates()
@@ -942,56 +1034,6 @@ namespace tasks
 		for(const auto& row: rows)
 		{
 			out.push_back(digest_candidate{row->user_id, row->digest_at_minutes});
-		}
-		t.commit();
-		return out;
-	}
-
-	void task_db::mark_read(long long user_id, long long task_id)
-	{
-		// The write lock before the read: see check_then_write (task_db.hpp).
-		check_then_write t{*m_conn, m_dbo};
-		auto row = m_dbo.find<task_read_mark_record>()
-		             .where("user_id = ? and task_id = ?")
-		             .bind(user_id)
-		             .bind(task_id)
-		             .resultValue();
-		const auto now = Wt::WDateTime::currentDateTime();
-		if(row)
-		{
-			row.modify()->last_read_at = now;
-		}
-		else
-		{
-			auto fresh          = std::make_unique<task_read_mark_record>();
-			fresh->user_id      = user_id;
-			fresh->task_id      = task_id;
-			fresh->last_read_at = now;
-			m_dbo.add(std::move(fresh));
-		}
-		t.commit();
-	}
-
-	void task_db::mark_all_read(long long user_id)
-	{
-		for(const auto task_id: watched_task_ids(user_id))
-		{
-			mark_read(user_id, task_id);
-		}
-	}
-
-	std::vector<long long> task_db::watched_task_ids(long long user_id)
-	{
-		Wt::Dbo::Transaction t{m_dbo};
-		auto rows = m_dbo.find<task_watch_record>()
-		              .where("user_id = ? and is_watching = ?")
-		              .bind(user_id)
-		              .bind(true)
-		              .resultList();
-		std::vector<long long> out;
-		for(const auto& row: rows)
-		{
-			out.push_back(row->task_id);
 		}
 		t.commit();
 		return out;

@@ -122,6 +122,33 @@ namespace tasks
 		return task_id_from_path(path.substr(0, path.size() - archive_suffix.size()));
 	}
 
+	// An older page of /tasks/notifications without JavaScript: the rows
+	// older than <id>, "/tasks/notifications/before/<id>". With JavaScript
+	// the list's "Show older notifications" appends in place instead.
+	inline constexpr std::string_view notifications_root          = "/tasks/notifications";
+	inline constexpr std::string_view notifications_before_prefix = "/tasks/notifications/before/";
+
+	inline std::string notifications_before_path(long long id)
+	{
+		return std::string{notifications_before_prefix} + std::to_string(id);
+	}
+
+	// The id in exactly that spelling, a positive integer and nothing after
+	// it, or nullopt (the site's 404) — task_id_from_path's strictness.
+	constexpr std::optional<long long> notifications_before_from(std::string_view path)
+	{
+		if(!path.starts_with(notifications_before_prefix))
+		{
+			return std::nullopt;
+		}
+		const auto id = detail::positive_id(path.substr(notifications_before_prefix.size()));
+		if(id == 0)
+		{
+			return std::nullopt;
+		}
+		return id;
+	}
+
 	// What the board shows: whose tasks, and of which type. Filters are path
 	// segments, not query parameters or session state, so a filtered board
 	// is a URL — bookmarkable, shareable, and reachable without JavaScript

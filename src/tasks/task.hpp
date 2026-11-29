@@ -262,22 +262,6 @@ namespace tasks
 		}
 	};
 
-	// The watermark. A missing row means everything on that task is unread.
-	struct task_read_mark_record
-	{
-		long long     user_id{0};
-		long long     task_id{0};
-		Wt::WDateTime last_read_at;
-
-		template<class Action>
-		void persist(Action& a)
-		{
-			Wt::Dbo::field(a, user_id, "user_id");
-			Wt::Dbo::field(a, task_id, "task_id");
-			Wt::Dbo::field(a, last_read_at, "last_read_at");
-		}
-	};
-
 	// is_watching is a STORED BOOLEAN, not row presence, and that is
 	// load-bearing. Absent means "never engaged", so an auto-watch rule may
 	// create a row. Present-and-false means "explicitly unwatched", which
@@ -330,6 +314,9 @@ namespace tasks
 		// could reset their own password, and turning that into a daily mail
 		// they did not ask for is not ours to decide for them.
 		int       digest_at_minutes{-1};
+		// Whether /tasks/notifications lists read notifications as well as
+		// unread ones. Off by default: the list is a worklist first.
+		bool      show_read_notifications{false};
 
 		template<class Action>
 		void persist(Action& a)
@@ -338,6 +325,7 @@ namespace tasks
 			Wt::Dbo::field(a, watch_on_assign, "watch_on_assign");
 			Wt::Dbo::field(a, watch_on_create, "watch_on_create");
 			Wt::Dbo::field(a, digest_at_minutes, "digest_at_minutes");
+			Wt::Dbo::field(a, show_read_notifications, "show_read_notifications");
 		}
 	};
 
@@ -396,6 +384,48 @@ namespace tasks
 		{
 			Wt::Dbo::field(a, blocked_task_id, "blocked_task_id");
 			Wt::Dbo::field(a, blocker_task_id, "blocker_task_id");
+		}
+	};
+
+	// One notification for one recipient, written inside the transaction of
+	// the activity it describes (task_db::notify_locked), so the two commit
+	// or roll back together. Its own read state, rather than a per-task
+	// watermark: marking one row read leaves its siblings unread.
+	//
+	// Exactly one of event_id / comment_id is non-zero — the task_event or
+	// task_comment row it came from — and (user_id, event_id, comment_id,
+	// kind) is unique (idx_task_notification_source), so a retried write
+	// never doubles a row. Ordered by id, which is a true "which came first"
+	// across events and comments alike.
+	//
+	// Plain scalars and no belongsTo, for the reason task_blocker_record
+	// gives: version 5 generates this table's SQL from a scratch session
+	// mapping only this class. NOT in part_b_creation_sql: version 2's
+	// generated SQL must not create it ahead of version 5.
+	struct task_notification_record
+	{
+		long long     user_id{0};
+		long long     task_id{0};
+		long long     actor_id{0}; // 0 = the system, as assignee_purged uses
+		// "commented" | "mentioned" | "assigned" | "unassigned" | a
+		// task_event type ("edited", "moved", "archived", …)
+		std::string   kind;
+		long long     event_id{0};
+		long long     comment_id{0};
+		Wt::WDateTime created_at; // the source's own time
+		Wt::WDateTime read_at;    // invalid (NULL) while unread
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, user_id, "user_id");
+			Wt::Dbo::field(a, task_id, "task_id");
+			Wt::Dbo::field(a, actor_id, "actor_id");
+			Wt::Dbo::field(a, kind, "kind");
+			Wt::Dbo::field(a, event_id, "event_id");
+			Wt::Dbo::field(a, comment_id, "comment_id");
+			Wt::Dbo::field(a, created_at, "created_at");
+			Wt::Dbo::field(a, read_at, "read_at");
 		}
 	};
 
@@ -604,6 +634,7 @@ namespace tasks
 		bool watch_on_assign{true};
 		bool watch_on_create{true};
 		int  digest_at_minutes{-1};
+		bool show_read_notifications{false};
 	};
 
 	// Members who have chosen a digest time. NOT filtered by whether
@@ -617,9 +648,9 @@ namespace tasks
 		int       digest_at_minutes{0}; // never -1
 	};
 
-	// One unread thing, already resolved to what the list needs to render.
-	// Derived at query time from task_event and task_comment — there is no
-	// notification table, so nothing here is stored.
+	// One stored notification (a task_notification row), already resolved to
+	// what the list needs to render: the task's title is joined in at query
+	// time, everything else is the row's own.
 	struct notification_entry
 	{
 		long long     task_id{0};
@@ -630,6 +661,12 @@ namespace tasks
 		// "blocker_added", "blocker_removed", …)
 		std::string   kind;
 		Wt::WDateTime occurred_at;
+		// The task_notification row's id (what Mark read and Mark unread
+		// name, and what paging counts back from) and whether it has been
+		// read. Last, so the positional initialisers above them keep meaning
+		// what they say.
+		long long     id{0};
+		bool          read{false};
 	};
 
 	struct attachment_entry

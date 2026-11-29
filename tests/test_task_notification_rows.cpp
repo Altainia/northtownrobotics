@@ -1,0 +1,354 @@
+// test_task_notification_rows — the stored notification: one task_notification
+// row per recipient, written inside the transaction of the activity it
+// describes. Read back through task_db::notifications_for with read rows
+// included (and, for the columns no entry carries, straight off the file), so
+// what is asserted is what was written, whatever has been marked since.
+#include <catch2/catch_test_macros.hpp>
+
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
+#include <chrono>
+#include <cstdlib>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include "tasks/task_db.hpp"
+#include "tasks_test_fixture.hpp"
+
+namespace
+{
+	std::vector<std::string> kinds_of(const std::vector<tasks::notification_entry>& entries)
+	{
+		std::vector<std::string> out;
+		for(const auto& e: entries)
+		{
+			out.push_back(e.kind);
+		}
+		return out;
+	}
+
+	// A second connection on the same file, for what no entry struct carries
+	// (event_id, comment_id) and for counting every row regardless of
+	// recipient. Never opened while the task_db under test holds a
+	// transaction.
+	long long count_where(const std::string& path, const std::string& where)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{s};
+		const auto n = s.query<long long>("select count(*) from task_notification where " + where)
+		                 .resultValue();
+		t.commit();
+		return n;
+	}
+
+	// (event_id, comment_id) of every row for `user_id`, oldest first.
+	std::vector<std::tuple<long long, long long>> sources_of(const std::string& path, long long user_id)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{s};
+		auto rows = s.query<std::tuple<long long, long long>>(
+		               "select event_id, comment_id from task_notification where user_id = ? "
+		               "order by id")
+		              .bind(user_id)
+		              .resultList();
+		std::vector<std::tuple<long long, long long>> out{rows.begin(), rows.end()};
+		t.commit();
+		return out;
+	}
+
+	tasks::update_fields fields_of(const tasks::task_entry& task)
+	{
+		tasks::update_fields f;
+		f.title        = task.title;
+		f.description  = task.description;
+		f.type_id      = task.type_id;
+		f.start_date   = task.start_date;
+		f.end_date     = task.end_date;
+		f.assignee_ids = task.assignee_ids;
+		return f;
+	}
+
+	// The written created_at is the instant it describes: within a few
+	// seconds of now, never invalid (a text format Dbo cannot parse reads
+	// back as an invalid WDateTime, not as an error).
+	void require_recent(const Wt::WDateTime& at)
+	{
+		REQUIRE(at.isValid());
+		const auto now = Wt::WDateTime::currentDateTime();
+		CHECK(std::llabs(at.secsTo(now)) <= 5);
+	}
+} // namespace
+
+TEST_CASE("a watcher gets one row per event and the actor none", "[notification_rows]")
+{
+	temp_db        file{"tasks-notif-rows-watcher"};
+	tasks::task_db db{file.path()};
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+	db.set_watching(99, id, true);
+
+	auto f  = fields_of(*db.find_task(id));
+	f.title = "Chassis mount, revised";
+	REQUIRE(db.update_task(id, f, db.find_task(id)->version, 7).has_value());
+	REQUIRE(db.move_task(id, tasks::status::in_progress, 0, db.find_task(id)->version, 7).has_value());
+
+	const auto mine = db.notifications_for(99, true, 0, 0);
+	CHECK(kinds_of(mine) == std::vector<std::string>{"moved", "edited"});
+	for(const auto& n: mine)
+	{
+		CHECK(n.task_id == id);
+		CHECK(n.task_title == "Chassis mount, revised");
+		CHECK(n.actor_id == 7);
+		CHECK(n.id != 0);
+		CHECK_FALSE(n.read);
+		// The WDateTime round-trip notify_locked's raw insert depends on.
+		require_recent(n.occurred_at);
+	}
+	CHECK(mine[0].id > mine[1].id); // newest first, by row id
+	CHECK(db.notifications_for(7, true, 0, 0).empty());
+}
+
+TEST_CASE("a mentioned member gets mentioned and never commented as well", "[notification_rows]")
+{
+	temp_db        file{"tasks-notif-rows-mention"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{99, "Alice Nguyen"}, {55, "Bo Park"}};
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+	db.set_watching(99, id, true);
+
+	const auto comment = db.post_comment(id, 7, "@Alice Nguyen and @Bo Park can you check", roster);
+	REQUIRE(comment != 0);
+
+	const auto alice = db.notifications_for(99, true, 0, 0);
+	REQUIRE(alice.size() == 1);
+	CHECK(alice.front().kind == "mentioned");
+	CHECK(alice.front().actor_id == 7);
+	require_recent(alice.front().occurred_at);
+
+	// 55 never watched: the mention alone reaches them.
+	const auto bo = db.notifications_for(55, true, 0, 0);
+	REQUIRE(bo.size() == 1);
+	CHECK(bo.front().kind == "mentioned");
+
+	CHECK(sources_of(file.path(), 99) ==
+	      std::vector<std::tuple<long long, long long>>{{0, comment}});
+	CHECK(db.notifications_for(7, true, 0, 0).empty());
+}
+
+TEST_CASE("a watcher who is not mentioned gets commented", "[notification_rows]")
+{
+	temp_db        file{"tasks-notif-rows-commented"};
+	tasks::task_db db{file.path()};
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+	db.set_watching(99, id, true);
+	REQUIRE(db.post_comment(id, 7, "bolt pattern looks off", {}) != 0);
+
+	CHECK(kinds_of(db.notifications_for(99, true, 0, 0)) == std::vector<std::string>{"commented"});
+	CHECK(db.notifications_for(7, true, 0, 0).empty());
+}
+
+TEST_CASE("creating a task with assignees notifies each assignee and nobody else", "[notification_rows]")
+{
+	temp_db        file{"tasks-notif-rows-create"};
+	tasks::task_db db{file.path()};
+
+	auto f         = minimal_task("Chassis mount");
+	f.assignee_ids = {7, 99};
+	const auto id  = db.create_task(f, 7);
+
+	const auto assigned = db.notifications_for(99, true, 0, 0);
+	REQUIRE(assigned.size() == 1);
+	CHECK(assigned.front().kind == "assigned");
+	CHECK(assigned.front().actor_id == 7);
+	CHECK(assigned.front().task_id == id);
+	require_recent(assigned.front().occurred_at);
+
+	CHECK(db.notifications_for(7, true, 0, 0).empty());
+	CHECK(count_where(file.path(), "kind = 'created'") == 0);
+	CHECK(count_where(file.path(), "1 = 1") == 1);
+}
+
+TEST_CASE("an edit that assigns someone gives them assigned and every other watcher edited",
+          "[notification_rows]")
+{
+	temp_db        file{"tasks-notif-rows-assign"};
+	tasks::task_db db{file.path()};
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+	db.set_watching(50, id, true);
+
+	auto f         = fields_of(*db.find_task(id));
+	f.title        = "Chassis mount, revised";
+	f.assignee_ids = {99};
+	REQUIRE(db.update_task(id, f, db.find_task(id)->version, 7).has_value());
+
+	CHECK(kinds_of(db.notifications_for(99, true, 0, 0)) == std::vector<std::string>{"assigned"});
+	CHECK(kinds_of(db.notifications_for(50, true, 0, 0)) == std::vector<std::string>{"edited"});
+
+	const auto assignee = sources_of(file.path(), 99);
+	const auto watcher  = sources_of(file.path(), 50);
+	REQUIRE(assignee.size() == 1);
+	REQUIRE(watcher.size() == 1);
+	CHECK(std::get<0>(assignee.front()) != 0);
+	CHECK(std::get<0>(assignee.front()) == std::get<0>(watcher.front()));
+}
+
+TEST_CASE("an edit that removes someone gives them unassigned whether or not they watch",
+          "[notification_rows]")
+{
+	temp_db        file{"tasks-notif-rows-unassign"};
+	tasks::task_db db{file.path()};
+
+	auto create         = minimal_task("Chassis mount");
+	create.assignee_ids = {99};
+	const auto id       = db.create_task(create, 7);
+	db.set_watching(99, id, false);
+
+	auto f         = fields_of(*db.find_task(id));
+	f.assignee_ids = {};
+	REQUIRE(db.update_task(id, f, db.find_task(id)->version, 7).has_value());
+
+	// Newest first: the removal, then the creation's assignment. No "edited".
+	CHECK(kinds_of(db.notifications_for(99, true, 0, 0)) ==
+	      std::vector<std::string>{"unassigned", "assigned"});
+	CHECK_FALSE(db.watch_for(99, id).watching());
+}
+
+TEST_CASE("assigning or removing yourself notifies nobody", "[notification_rows]")
+{
+	temp_db        file{"tasks-notif-rows-self"};
+	tasks::task_db db{file.path()};
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+
+	auto f         = fields_of(*db.find_task(id));
+	f.assignee_ids = {7};
+	REQUIRE(db.update_task(id, f, db.find_task(id)->version, 7).has_value());
+	f.assignee_ids = {};
+	REQUIRE(db.update_task(id, f, db.find_task(id)->version, 7).has_value());
+
+	CHECK(count_where(file.path(), "1 = 1") == 0);
+}
+
+TEST_CASE("a refused edit writes no notifications", "[notification_rows]")
+{
+	temp_db        file{"tasks-notif-rows-refused"};
+	tasks::task_db db{file.path()};
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+	db.set_watching(99, id, true);
+	const auto before = count_where(file.path(), "1 = 1");
+
+	SECTION("a stale update_task")
+	{
+		const auto task = *db.find_task(id);
+		auto       f    = fields_of(task);
+		f.title         = "Something else";
+		f.assignee_ids  = {55};
+		const auto refused = db.update_task(id, f, task.version + 1, 7);
+		REQUIRE_FALSE(refused.has_value());
+		CHECK(refused.error() == tasks::task_error::stale);
+	}
+
+	SECTION("a comment on an archived task")
+	{
+		REQUIRE(db.archive_task(id, db.find_task(id)->version, 7).has_value());
+		const auto archived = count_where(file.path(), "1 = 1");
+		CHECK(db.post_comment(id, 7, "too late", {}) == 0);
+		CHECK(count_where(file.path(), "1 = 1") == archived);
+		return;
+	}
+
+	CHECK(count_where(file.path(), "1 = 1") == before);
+}
+
+TEST_CASE("blocking, archiving and attachment removal notify watchers", "[notification_rows]")
+{
+	temp_db        file{"tasks-notif-rows-blocking"};
+	tasks::task_db db{file.path()};
+
+	const auto blocked = db.create_task(minimal_task("Mount the arm"), 7);
+	const auto blocker = db.create_task(minimal_task("Cut the arm"), 7);
+	db.set_watching(99, blocked, true);
+
+	REQUIRE(db.add_blocker(blocked, blocker, 7).has_value());
+
+	const tasks::accepted_attachment accepted{"jpeg", "fake-bytes", "arm.jpg"};
+	const auto attachment = db.add_attachment(blocked, 7, accepted, "");
+	REQUIRE(attachment != 0);
+	REQUIRE(db.remove_attachment(attachment, 7, "", /*allow_archived=*/false, {}).row_removed);
+
+	REQUIRE(db.archive_task(blocked, db.find_task(blocked)->version, 7).has_value());
+
+	const auto kinds = kinds_of(db.notifications_for(99, true, 0, 0));
+	CHECK(std::ranges::contains(kinds, "blocker_added"));
+	CHECK(std::ranges::contains(kinds, "blocked"));
+	CHECK(std::ranges::contains(kinds, "attachment_removed"));
+	CHECK(std::ranges::contains(kinds, "archived"));
+	CHECK(db.notifications_for(7, true, 0, 0).empty());
+}
+
+TEST_CASE("the purge notifies the remaining watchers and deletes the departed member's rows",
+          "[notification_rows]")
+{
+	temp_db        file{"tasks-notif-rows-purge"};
+	tasks::task_db db{file.path()};
+
+	auto f         = minimal_task("Chassis mount");
+	f.assignee_ids = {42};
+	const auto id  = db.create_task(f, 7); // 42 gets "assigned"
+	db.set_watching(99, id, true);
+	REQUIRE(count_where(file.path(), "user_id = 42") == 1);
+
+	// The production shape: the hook runs on the caller's session, inside
+	// the caller's transaction (see test_task_people.cpp's purge tests).
+	{
+		tasks::task_db::transaction_scope scope{db};
+		tasks::purge_assignments_on(db.session_for_test(), 42);
+		scope.commit();
+	}
+
+	const auto rows = db.notifications_for(99, true, 0, 0);
+	REQUIRE(rows.size() == 1);
+	CHECK(rows.front().kind == "assignee_purged");
+	CHECK(rows.front().actor_id == 0);
+	// The purge writes created_at as raw text; this is the assertion that
+	// catches a format Dbo cannot read back.
+	require_recent(rows.front().occurred_at);
+	const auto sources = sources_of(file.path(), 99);
+	REQUIRE(sources.size() == 1);
+	CHECK(std::get<0>(sources.front()) != 0);
+	CHECK(std::get<0>(sources.front()) == db.events_for(id).back().id);
+
+	CHECK(count_where(file.path(), "user_id = 42") == 0);
+	// Every remaining watcher: 99, and the creator 7 (auto-watch on create)
+	// -- the system is the actor, so nobody is left out as "the actor". 42
+	// watched it too (auto-watch on assignment) and gets no purge row.
+	CHECK(count_where(file.path(), "kind = 'assignee_purged'") == 2);
+	CHECK(count_where(file.path(), "kind = 'assignee_purged' and user_id = 7") == 1);
+}
+
+TEST_CASE("show_read_notifications round-trips through the preferences", "[notification_rows]")
+{
+	temp_db        file{"tasks-notif-rows-prefs"};
+	tasks::task_db db{file.path()};
+
+	CHECK_FALSE(db.prefs_for(99).show_read_notifications);
+
+	auto prefs                    = db.prefs_for(99);
+	prefs.show_read_notifications = true;
+	db.set_prefs(99, prefs);
+	CHECK(db.prefs_for(99).show_read_notifications);
+
+	prefs.show_read_notifications = false;
+	db.set_prefs(99, prefs);
+	CHECK_FALSE(db.prefs_for(99).show_read_notifications);
+}

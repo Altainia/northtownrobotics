@@ -135,9 +135,8 @@ namespace tasks
 		// key at all, so `count()` is the blocked test and `.at().size()` is
 		// the badge's number.
 		//
-		// Two queries and an in-memory pass rather than a join, matching
-		// unread_for's own choice: the board is fifty people and hundreds of
-		// tasks, and a loop that can be checked by reading matters more here
+		// Two queries and an in-memory pass rather than a join: the board is
+		// fifty people and hundreds of tasks, and a loop that can be checked by reading matters more here
 		// than a query plan. board_view calls this once per rebuild, so the
 		// alternative it replaces is one query per card.
 		std::map<long long, std::vector<long long>> live_blockers();
@@ -526,20 +525,10 @@ namespace tasks
 
 		// Re-engagement: the member's own comment, or being mentioned. Both
 		// are deliberate, so both overturn a stored false — unlike
-		// consider_auto_watch, which never does.
-		//
-		// `seed_at`, when given, is the instant the read-mark watermark
-		// carries if this call creates a brand new watching=true row —
-		// std::nullopt (the default) means "now", matching set_watching's
-		// own seeding. post_comment uses this for a mention: the mentioned
-		// member's watch is seeded a second before the mentioning comment's
-		// own created_at, so that comment is the first thing they see
-		// rather than something a fresh "now" seed would swallow. A flip of
-		// an EXISTING row never seeds regardless of this parameter — see
-		// set_watching.
-		void engage_watch(long long                    user_id,
-		                  long long                    task_id,
-		                  std::optional<Wt::WDateTime> seed_at = std::nullopt);
+		// consider_auto_watch, which never does. A watch only decides who
+		// gets the NEXT notification; nothing is seeded, and nothing already
+		// delivered changes.
+		void engage_watch(long long user_id, long long task_id);
 
 		// Ordinary activity (task creation, being assigned). Respects BOTH
 		// the member's preference and a stored false; never overturns an
@@ -556,27 +545,55 @@ namespace tasks
 		// Materialises the row on first write.
 		void set_prefs(long long user_id, const user_prefs_entry& next);
 
+		// The three fields My account's task card owns, in one transaction,
+		// leaving show_read_notifications as stored (set_prefs would write
+		// a copy read earlier, reverting a toggle made in between). The
+		// digest time is normalised as set_prefs does.
+		void set_digest_prefs(long long user_id, bool watch_on_assign, bool watch_on_create,
+		                      int digest_at_minutes);
+
+		// The notification list's "Show read notifications" alone, leaving
+		// every other preference as stored (set_prefs writes the whole row,
+		// and the list has none of the others on screen). Materialises the
+		// row with the defaults on first write.
+		void set_show_read_notifications(long long user_id, bool show);
+
 		// ── Part B: notifications (task_db_collab.cpp) ─────────────────────
 		//
-		// There is no notification table. Unread activity is computed at
-		// query time from task_event and task_comment, on tasks the member
-		// watches, newer than that task's read watermark, excluding the
-		// member's own actions. See task_read_mark_record's comment for the
-		// watermark and task_watch_record's for watching.
+		// One task_notification row per recipient per thing that happened
+		// (task_notification_record), each with its own read state. Every
+		// list below is newest first BY ROW ID — a true "which came first"
+		// across events and comments alike — with the task's title joined
+		// in. A row whose task is gone is skipped; an archived task's rows
+		// are listed (an "archived" notice is about one).
 
-		// Newest first. limit == 0 means no limit.
+		// This member's unread rows. limit == 0 means no limit. The bell's
+		// count and its preview both come from ONE call of this.
 		std::vector<notification_entry> unread_for(long long user_id, std::size_t limit);
 
-		// Deliberately the SAME computation as unread_for, uncapped — never
-		// a separate count(*) query. A badge total and a dropdown list must
-		// never disagree about what is unread.
+		// count(*) over the very `where` clause unread_for uses (one
+		// function writes it), so a badge total and a list never disagree
+		// about what is unread.
 		std::size_t unread_count(long long user_id);
 
-		// Sets this (user, task) pair's watermark to now. A missing row
-		// means everything on the task is unread; this materialises one.
-		void mark_read(long long user_id, long long task_id);
+		// The list's page: `limit` rows (0 = all), unread only unless
+		// `include_read`, older than `before_id` when it is not 0.
+		std::vector<notification_entry> notifications_for(long long user_id, bool include_read,
+		                                                  long long before_id, std::size_t limit);
 
-		// mark_read for every task this user currently watches.
+		// One row, and only the caller's: false when no row has that id AND
+		// belongs to this member (a forged id for someone else's row is
+		// "not found"). True when the row is theirs, whether or not it
+		// changed.
+		bool mark_notification_read(long long user_id, long long notification_id);
+		bool mark_notification_unread(long long user_id, long long notification_id);
+
+		// Every unread row of this member's on this task: viewing a task
+		// reads its notifications, a row marked unread by hand included.
+		// Returns how many rows changed.
+		std::size_t mark_task_viewed(long long user_id, long long task_id);
+
+		// Every unread row of this member's.
 		void mark_all_read(long long user_id);
 
 		// Members who have chosen a digest time. See digest_candidate's
@@ -654,9 +671,28 @@ namespace tasks
 
 		// Assumes the caller holds a transaction.
 		task_entry entry_from_locked(const Wt::Dbo::ptr<task_record>& row);
-		long long  record_event_locked(long long          task_id,
-		                               long long          actor_id,
-		                               const std::string& event_type);
+		// Writes the event and, in the same transaction, one notification of
+		// kind `event_type` for every watcher except the actor and anyone in
+		// `not_notified` (update_task's assigned and removed people, who get
+		// their own kind instead). Returns the event's id.
+		long long  record_event_locked(long long                     task_id,
+		                               long long                     actor_id,
+		                               const std::string&            event_type,
+		                               const std::vector<long long>& not_notified = {});
+
+		// One unread task_notification row per recipient, skipping actor_id.
+		// Insert-or-ignore against idx_task_notification_source, so a
+		// retried write (and version 6's backfill) never doubles a row.
+		// Exactly one of event_id / comment_id is non-zero. `at` is the
+		// source's own time. Assumes the caller holds the transaction of the
+		// activity it describes.
+		void notify_locked(long long task_id, long long actor_id, const std::string& kind,
+		                   long long event_id, long long comment_id, const Wt::WDateTime& at,
+		                   const std::vector<long long>& recipients);
+
+		// Every user_id with is_watching = true on this task. watchers_of
+		// without its own transaction.
+		std::vector<long long> watchers_locked(long long task_id);
 
 		// Assumes the caller holds a transaction.
 		void record_comment_event_locked(long long          comment_id,
@@ -761,27 +797,20 @@ namespace tasks
 		void record_changes_locked(long long                                  event_id,
 		                           const std::vector<field_change_entry>&      changes);
 
-		// Every task_id this user is watching (is_watching true). Task 5's
-		// watchers_of(task_id) is the inverse lookup — a different key, not
-		// a duplicate of this one. For mark_all_read.
-		std::vector<long long> watched_task_ids(long long user_id);
+		// The rows unread_for, unread_count and notifications_for read: one
+		// `where` clause, written once, so the three cannot drift apart.
+		// Assumes the caller holds a transaction.
+		std::vector<notification_entry> notifications_locked(long long user_id, bool include_read,
+		                                                     long long before_id,
+		                                                     std::size_t limit);
+		std::size_t notification_count_locked(long long user_id, bool include_read);
 
-		// What set_watching and engage_watch both actually do — opens its
-		// OWN transaction, same as set_watching does today; NOT one of the
-		// "_locked" helpers above, which assume the caller already holds
-		// one. `seed_at` is the mark's timestamp when this call creates a
-		// brand new watching=true row; std::nullopt means "now".
-		// set_watching always passes std::nullopt — its public signature
-		// carries no such parameter — and engage_watch forwards its own.
-		// Flipping an EXISTING row, or setting false, never seeds
-		// regardless of `seed_at`.
-		void set_watching_seeded(long long                    user_id,
-		                         long long                    task_id,
-		                         bool                          watching,
-		                         std::optional<Wt::WDateTime> seed_at);
+		// Sets or clears read_at on one of this member's rows; see
+		// mark_notification_read.
+		bool set_notification_read(long long user_id, long long notification_id, bool read);
 
 		// The transaction of every write here that reads first and has no
-		// refusal of its own for an open transaction: a watch, a read mark,
+		// refusal of its own for an open transaction: a watch, a mark,
 		// preferences, a comment, an attachment, a type, a purge.
 		// db::read_then_write (immediate_transaction.hpp) has the why: a
 		// deferred read could not be promoted to the write while another
@@ -804,10 +833,12 @@ namespace tasks
 	// its assignments both go, or neither does.
 	//
 	// It also bumps task.version for every affected task and appends one
-	// task_event of type "assignee_purged" (actor_id 0, "the system"), in
-	// the same transaction. Without the bump, an editor opened before the
-	// removal still holds a matching version, passes the version check on
-	// its next save, and re-inserts the orphaned task_assignee row for an
-	// account that no longer exists.
+	// task_event of type "assignee_purged" (actor_id 0, "the system"), with
+	// an assignee_purged notification for each of that task's remaining
+	// watchers, in the same transaction; and it deletes the departed
+	// member's own task_notification rows. Without the bump, an editor
+	// opened before the removal still holds a matching version, passes the
+	// version check on its next save, and re-inserts the orphaned
+	// task_assignee row for an account that no longer exists.
 	void purge_assignments_on(Wt::Dbo::Session& session, long long user_id);
 } // namespace tasks

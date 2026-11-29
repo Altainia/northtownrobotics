@@ -402,6 +402,46 @@ async function asAdmin<T>(page: Page, work: (admin: Page) => Promise<T>): Promis
   }
 }
 
+// A student the notification list's states make, one per scheme.
+function notificationsStudent(what: string, scheme: Scheme): string {
+  return `e2e-a11y-notif-${what}-${scheme}`;
+}
+
+// The admin, in its own context: a new student, then a task of the admin's
+// with the student assigned to it in a save of its own (the student's
+// `assigned` row, and their watch on the task), then `comments` comments, each
+// one more row for the student. Returns the student's claim link.
+async function plantNotifications(page: Page, username: string, comments: number): Promise<string> {
+  return asAdmin(page, async (admin) => {
+    await deleteAccountIfPresent(admin, username);
+    const claim = await createAccount(admin, username, username, 'Student');
+    await gotoSettled(admin, '/tasks');
+    await openNewTaskPopup(admin);
+    await submitForm(admin, [['#task-title', `A11y notifications for ${username} ${randomUUID().slice(0, 8)}`]], '#task-create-open');
+    await waitForDomQuiet(admin);
+    await expect(admin.locator('.task-editor')).toBeVisible();
+    await gotoSettled(admin, new URL(admin.url()).pathname);
+    await readyToComment(admin);
+    await addAssignee(admin, username);
+    await clickSettled(admin, '#save-task');
+    await expect(admin.locator('.task-page [role="status"]')).toContainText('Saved.');
+    for (let i = 1; i <= comments; i++) {
+      const body = `Notification row ${i} of ${comments}.`;
+      await submitForm(admin, [['#comment-body', body]], '#comment-post');
+      await expect(admin.locator('.comment-body', { hasText: body })).toBeVisible();
+    }
+    return claim;
+  });
+}
+
+// The student claims the account in this page, signs in, and opens the list.
+async function onNotificationsAs(page: Page, username: string, claim: string) {
+  await claimAccount(page, claim, A11Y_BELL_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
+  await signIn(page, { username, password: A11Y_BELL_STUDENT_PASSWORD });
+  await gotoSettled(page, '/tasks/notifications');
+  await expect(page.locator('#notifications-heading')).toBeVisible();
+}
+
 const states: PageState[] = [
   {
     // The attendance number field in a student's Manage popup (attendance
@@ -2671,6 +2711,53 @@ const states: PageState[] = [
       await expect(card.locator('> :first-child')).toHaveJSProperty('tagName', 'IMG');
     },
     present: ['.staff-card img[alt]', '.staff-card h3'],
+  },
+  {
+    // The notification list with "Show read notifications" on: read rows
+    // (quieter, no dot, "Mark unread") and unread ones ("Unread:" in hidden
+    // text, the dot, "Mark read") side by side. Off by default, and a read row
+    // exists only after a mark, so no route visit has either.
+    name: '/tasks/notifications, Show read on with read and unread rows',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      test.setTimeout(120_000);
+      const username = notificationsStudent('read', scheme);
+      const claim = await plantNotifications(page, username, 1);
+      await onNotificationsAs(page, username, claim);
+      const assigned = page.locator('li.notification-row', { hasText: 'assigned you to this task' });
+      await clickSettled(page, assigned.locator('.notification-mark'));
+      await expect(page.locator('#notifications-live')).toHaveText('Marked read.');
+      await page.locator('#notifications-show-read').check();
+      await expect(page.locator('#notifications-live')).toHaveText('Saved.');
+      await expect(assigned.locator('.notification-mark')).toHaveText('Mark unread');
+    },
+    present: [
+      '#notifications-show-read:checked',
+      'li.notification-read .notification-mark',
+      'li.notification-unread .notification-dot',
+      'li.notification-unread .notification-mark',
+    ],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, notificationsStudent('read', scheme))),
+  },
+  {
+    // The list after "Show older notifications": fifty rows, then the press
+    // appends the next page in place. The 51st row exists only after it.
+    name: '/tasks/notifications, after Show older notifications',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      test.setTimeout(240_000);
+      const username = notificationsStudent('older', scheme);
+      const claim = await plantNotifications(page, username, 50);
+      await onNotificationsAs(page, username, claim);
+      await expect(page.locator('li.notification-row')).toHaveCount(50);
+      await clickSettled(page, '#notifications-older');
+      await expect(page.locator('li.notification-row')).toHaveCount(51);
+      await expect(page.locator('#notifications-older')).toHaveCount(0);
+    },
+    present: ['.notification-rows > li.notification-row:nth-child(51)', '.notification-rows > li.notification-row:nth-child(51) .notification-mark'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, notificationsStudent('older', scheme))),
   },
   {
     // The notification badge's dropdown, open and POPULATED.

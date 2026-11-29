@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Wt/WAnchor.h>
 #include <Wt/WContainerWidget.h>
 
 #include <cstddef>
@@ -33,8 +34,17 @@ namespace tasks
 		// a screen that draws its own heading (an empty title).
 		Wt::WContainerWidget* heading_actions() { return m_heading_actions; }
 
+		// Rewrites the Notifications link's text, which is its accessible
+		// name, and the data-label copy of it. The count is baked in at
+		// construction, so a screen that marks notifications read (the list's
+		// marks, the board's quick look) calls this after, or the sub-nav
+		// disagrees with the bell until the next navigation.
+		void set_unread(std::size_t count);
+
 	private:
 		Wt::WContainerWidget* m_heading_actions{nullptr};
+		// Null only if tasks_screens ever stops listing Notifications.
+		Wt::WAnchor*          m_notifications_link{nullptr};
 		Wt::WContainerWidget* m_body{nullptr};
 	};
 

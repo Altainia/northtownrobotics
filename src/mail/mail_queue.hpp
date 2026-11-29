@@ -55,7 +55,7 @@ namespace mail
 
 	// How far a recipient's digest has been sent.
 	//
-	// Deliberately NOT task_read_mark: "what have we emailed you about" and
+	// Deliberately NOT a notification's read state: "what have we emailed you about" and
 	// "what have you read in the app" are different facts. One watermark would
 	// either re-send what was already read, or silently drop what was emailed
 	// but never opened.

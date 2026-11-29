@@ -1021,8 +1021,8 @@ TEST_CASE("unarchiving takes no note parameter at all")
 	CHECK(db.comments_for(id).empty());
 }
 
-// Every task_db write that reads before it writes — the three check-then-
-// inserts (a watch, a read mark, a member's preferences), a comment posted or
+// Every task_db write that reads before it writes — the check-then-inserts
+// (a watch, a member's preferences), a notification marked, a comment posted or
 // deleted, an attachment added or removed, a type created or renamed, an
 // account's assignments purged — takes the write lock first
 // (task_db::check_then_write). Under a deferred BEGIN the read holds a SHARED
@@ -1051,6 +1051,12 @@ TEST_CASE("every read-then-write waits for another session's held write lock ins
 		std::function<bool(tasks::task_db&, long long task_id, long long seeded, const std::string& path)> landed;
 	};
 	const auto no_seed = [](tasks::task_db&, long long) { return 0LL; };
+	// One unread row for 7 (who watches; 1 comments), and its id.
+	const auto unread_seed = [](tasks::task_db& db, long long id) {
+		db.set_watching(7, id, true);
+		REQUIRE(db.post_comment(id, 1, "For you", {}) != 0);
+		return db.unread_for(7, 0).at(0).id;
+	};
 	const auto attachment_seed = [](tasks::task_db& db, long long id) {
 		tasks::accepted_attachment accepted;
 		accepted.display_name = "drawing.png";
@@ -1065,24 +1071,18 @@ TEST_CASE("every read-then-write waits for another session's held write lock ins
 		   return true;
 	   },
 	   [](tasks::task_db& db, long long id, long long, const std::string&) { return db.watch_for(7, id).watching(); }},
-	  {"mark_read", no_seed,
-	   [](tasks::task_db& db, long long id, long long) {
-		   db.mark_read(7, id);
+	  {"mark_notification_read", unread_seed,
+	   [](tasks::task_db& db, long long, long long row) { return db.mark_notification_read(7, row); },
+	   [](tasks::task_db& db, long long, long long, const std::string&) { return db.unread_count(7) == 0; }},
+	  {"mark_task_viewed", unread_seed,
+	   [](tasks::task_db& db, long long id, long long) { return db.mark_task_viewed(7, id) == 1; },
+	   [](tasks::task_db& db, long long, long long, const std::string&) { return db.unread_count(7) == 0; }},
+	  {"mark_all_read", unread_seed,
+	   [](tasks::task_db& db, long long, long long) {
+		   db.mark_all_read(7);
 		   return true;
 	   },
-	   [](tasks::task_db&, long long id, long long, const std::string& path) {
-		   // No accessor for a read mark: the row itself.
-		   Wt::Dbo::Session look;
-		   look.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		   look.mapClass<tasks::task_read_mark_record>("task_read_mark");
-		   Wt::Dbo::Transaction t{look};
-		   const auto count = look.query<int>("select count(1) from task_read_mark")
-		                        .where("user_id = ? and task_id = ?")
-		                        .bind(7)
-		                        .bind(id)
-		                        .resultValue();
-		   return count == 1;
-	   }},
+	   [](tasks::task_db& db, long long, long long, const std::string&) { return db.unread_count(7) == 0; }},
 	  {"set_prefs", no_seed,
 	   [](tasks::task_db& db, long long, long long) {
 		   tasks::user_prefs_entry prefs;

@@ -22,7 +22,7 @@ namespace tasks
 		// feature exists for).
 		//
 		// A second function rather than a reuse of notifications_view.cpp's
-		// own (anonymous-namespace) verb_phrase: that one is written for a
+		// own verb_phrase (notifications_view.hpp): that one is written for a
 		// screen that never repeats the title ("blocked this task."), so
 		// splicing its text straight into a template that appends its own
 		// " on \"title\"" produces "blocked this task on \"Wire the
@@ -43,6 +43,12 @@ namespace tasks
 			if(kind == "mentioned") return "mentioned you";
 			if(kind == "assignee_purged") return "removed a departed assignee";
 			if(kind == "attachment_removed") return "removed an attachment";
+			// Not the screen's "assigned you to" / "removed you from": the
+			// template appends " on \"title\"", and "assigned you to on
+			// \"Chassis mount\"" is not English. Same root words as the
+			// screen's (assign, remove) all the same.
+			if(kind == "assigned") return "assigned you";
+			if(kind == "unassigned") return "removed you as an assignee";
 			// Not "blocked" / "unblocked" bare -- "Ada blocked on \"Title\""
 			// reads as Ada herself being stuck, the opposite of what
 			// happened. "put a block" / "lifted the block" keep the same
@@ -55,7 +61,7 @@ namespace tasks
 			// Unreachable through the fixed set task_db writes today, but a
 			// raw token is still nothing to hand someone's inbox if that
 			// set ever grows a kind this chain has not caught up with --
-			// notifications_view::verb_phrase keeps the identical fallback
+			// tasks::verb_phrase keeps the identical fallback
 			// for the identical reason.
 			return "updated";
 		}
@@ -77,12 +83,11 @@ namespace tasks
 			// It has to be HERE and not only there. The try in mail_service
 			// wraps the watermark read, the compose and the enqueue — all of
 			// which operate on an already-built list. Every fallible
-			// per-member call is in this loop instead: find_user_by_id and
-			// verified_email each open a lookup that resolves through
-			// resultValue(), and unread_for() runs four queries per watched
-			// task plus a mention lookup per surviving comment, all of them
-			// through resultValue() too. Without this, one throwing row for one
-			// member abandons the whole list, and NOBODY is mailed — that
+			// per-member call is in this loop instead: find_user_by_id,
+			// verified_email and the due check each open a lookup that
+			// resolves through resultValue(), and unread_for() reads the
+			// member's notification rows. Without this, one throwing row for
+			// one member abandons the whole list, and NOBODY is mailed — that
 			// tick and every tick after it.
 			try
 			{
@@ -115,8 +120,7 @@ namespace tasks
 
 				// The due check, HERE rather than applied to the finished list
 				// by mail_service afterwards. Everything below this line is the
-				// expensive half — unread_for() is a watch-list query plus four
-				// per watched task plus a mention lookup per surviving comment —
+				// expensive half — unread_for() and an actor lookup per row —
 				// and on every tick before this member's chosen time, and on
 				// every tick after a digest has actually gone out to them, the
 				// answer is that they are not owed anything, so none of it
@@ -143,8 +147,7 @@ namespace tasks
 				// Deliberately INSIDE this candidate's try, not above the loop.
 				// Answering it reads mail's watermark row through resultValue(),
 				// which throws on a duplicate — so a corrupt watermark row now
-				// costs exactly the one member their digest, the same way a
-				// corrupt mention row does, instead of aborting the list and
+				// costs exactly the one member their digest instead of aborting the list and
 				// mailing nobody.
 				if(!is_due(*address, candidate.digest_at_minutes))
 				{

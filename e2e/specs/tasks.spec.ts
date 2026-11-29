@@ -421,28 +421,18 @@ test.describe('the board, signed in as a coach', () => {
     // second account watching the task across the restore.
     commentTaskPath = new URL(await createTask('Comment and notification fixture')).pathname;
 
-    // Assigning the student makes them a watcher (consider_auto_watch on
-    // assign, task_db_collab.cpp — watch_on_assign defaults to true).
+    // Assigning the student writes them an "assigned" notification, in the
+    // save's own transaction, and makes them a watcher (consider_auto_watch on
+    // assign, task_db_collab.cpp — watch_on_assign defaults to true), so each
+    // step below writes them a row of its own. No sleeps between the steps:
+    // a notification is a stored row ordered by its id, not a comparison of
+    // second-resolution times against a watermark.
     //
-    // This is also the save that SEEDS their read-mark watermark to "now"
-    // (task_db_collab.cpp's set_watching_seeded, on the newly-created watch
-    // row) — deliberately, so a member assigned to a task with a long history
-    // does not see that entire history dumped on them as unread. One
-    // consequence, confirmed directly rather than assumed: the "created"
-    // event ALWAYS predates a watcher's own seed (nobody can watch a task
-    // before it exists), so it is structurally never visible to anyone as an
-    // unread notification — self-actions are excluded for the actor, and
-    // every other watcher's OWN seed already covers it by the time they
-    // start watching. notifications_view::verb_phrase's "created" branch is
-    // real code with no reachable caller through any live watch path, not
-    // merely unexercised by this fixture. See this task's own report.
+    // "created" notifies nobody: inside create_task's transaction no one
+    // watches the task yet (the auto-watch follows the commit), so
+    // notifications_view::verb_phrase's "created" branch has no live caller.
     await addAssignee(page, studentCredentials.username);
     await saveTaskEditor([]);
-    // WDateTime is second-resolution (task_db_collab.cpp's own comments, and
-    // tests/test_task_notifications.cpp's identical 1100ms sleep) — without
-    // this, an event recorded in the SAME wall-clock second as the seed
-    // above can land on either side of the "<=" comparison unpredictably.
-    await page.waitForTimeout(1100);
 
     // A second fixture account, created ONLY to be removed a few steps down
     // — never claimed, never signed in as. auth::user_db::list_users_with_capability
@@ -463,12 +453,10 @@ test.describe('the board, signed in as a coach', () => {
     await openTaskByTitle(page, 'Comment and notification fixture');
     await addAssignee(page, purgeUsername);
     await saveTaskEditor([['#task-editor-start-date', '2026-05-01']]);
-    await page.waitForTimeout(1100);
 
     // A move ("moved") — the coach's own action, so the student (not the
     // coach) is who ends up with the notification.
     await moveTo('Comment and notification fixture', 'In progress');
-    await page.waitForTimeout(1100);
 
     // `visibleText` defaults to the posted body, which is right for a plain
     // comment; the markdown-link comment below overrides it, because
@@ -512,7 +500,6 @@ test.describe('the board, signed in as a coach', () => {
     // are created with display_name === username (group 2, above), so the
     // student's own username is also their mention target.
     await postComment(`@${studentCredentials.username} please look at this.`);
-    await page.waitForTimeout(1100);
     // Deleted immediately after, so the thread carries a genuine
     // soft-deleted row ("Comment deleted", keeps its place) rather than a
     // hand-picked absence.
@@ -617,13 +604,7 @@ test.describe('the board, signed in as a coach', () => {
     // attachment form to be there.
     await openTaskByTitle(page, 'Comment and notification fixture');
     await archiveTask(page);
-    // The same second-resolution boundary every other event in this fixture
-    // crosses: two events in the same wall-clock second are ordered
-    // unpredictably against a read-mark's inclusive comparison.
-    await page.waitForTimeout(1100);
-
     await unarchiveTask(page);
-    await page.waitForTimeout(1100);
 
     // ── The archive fixture ───────────────────────────────────────────────
     //
@@ -2406,8 +2387,9 @@ test.describe('a student', () => {
   // The student is who group 3's own fixture actually targets: assigned to
   // "Comment and notification fixture", then edited, moved, commented on,
   // mentioned in, and (via the throwaway account's removal) the subject of
-  // an assignee_purged notification too — five of notifications_view's eight
-  // `kind` values, all reached through real screens.
+  // an assignee_purged notification too — six of notifications_view's
+  // `kind` values, the assignment among them, all reached through real
+  // screens.
   //
   // "archived" and "unarchived" join them now that the Archive button
   // exists: group 3's beforeAll has the COACH archive and restore this same
@@ -2415,15 +2397,9 @@ test.describe('a student', () => {
   // unread_for excludes a viewer's own actions, so a restore the student
   // performed would produce nothing for them to read.
   //
-  // That leaves ONE of the eight unexercised, and it is not an omission:
-  // "created" is not merely hard to reach, it is structurally unreachable
-  // through any LIVE watch:
-  // task_db_collab.cpp's set_watching_seeded seeds a new watcher's read-mark
-  // to "now" specifically so a member does not see a task's entire history
-  // dumped on them the moment they start watching it, and nobody can ever
-  // start watching a task before it was created — so "created" always
-  // predates every watcher's own seed, for every watcher there will ever be.
-  // See group 3's beforeAll fixture comment for the confirming detail.
+  // "created" is not among them, and it is not an omission: a task event
+  // notifies the watchers inside its own transaction, and inside
+  // create_task's nobody watches the task yet. See group 3's beforeAll.
   test('the notifications screen has no accessibility violations, populated with several notification kinds', async ({
     page,
   }) => {
@@ -2435,6 +2411,7 @@ test.describe('a student', () => {
     // some row exists.
     const text = (await page.locator('.notifications-view').innerText()) ?? '';
     for (const phrase of [
+      'assigned you to this task',
       'edited this task',
       'moved this task',
       'commented on this task',
@@ -2558,16 +2535,16 @@ test.describe('a student', () => {
 
   // Last in this describe, deliberately: it clears the student's unread
   // items, which every test above this one depends on still being there.
-  // Read state is per task (task_db::mark_read), so the list is one group
-  // per task with one Mark read beside each: marking one group must leave
-  // another task's group alone, and the bell must follow without a reload.
-  test("a group's Mark read clears that task only, and the bell follows at once", async ({ page, browser }) => {
+  // Each notification is read on its own (notifications one at a time), so
+  // every row has its own Mark read: marking one task's row must leave
+  // another task's alone, and the bell must follow without a reload.
+  test("a row's Mark read clears that row only, and the bell follows at once", async ({ page, browser }) => {
     const stamp = Date.now();
     const first = `Notification group one ${stamp}`;
     const second = `Notification group two ${stamp}`;
 
     // The coach creates two tasks; the student watches both; the coach then
-    // comments on each, so the student has one unread item per task.
+    // comments on each, so the student has one unread row per task.
     const coach = await browser.newContext({ storageState: taskCoachStateFile });
     try {
       const coachPage = await coach.newPage();
@@ -2587,9 +2564,6 @@ test.describe('a student', () => {
         await clickSettled(page, watch);
         await expect(watch).toHaveText('Watching ✓');
       }
-      // Watching seeds a read mark at "now", to the second: a comment in the
-      // same second would read as already seen.
-      await page.waitForTimeout(1100);
       for (const path of paths) {
         await gotoSettled(coachPage, path);
         await submitForm(coachPage, [['#comment-body', `A comment for the notification groups ${stamp}.`]], '#comment-post');
@@ -2613,26 +2587,30 @@ test.describe('a student', () => {
     await expect(toggle).toHaveAccessibleName(/^Notifications: \d+ unread$/);
     const before = await countOf();
 
-    // The visible words are short; the name says which task, and starts
-    // with them.
-    const markFirst = group(first).getByRole('button', { name: `Mark read: ${first}`, exact: true });
+    // The visible words are short; the name says which row — who did what
+    // to which task, and when — and starts with them.
+    const markFirst = group(first).getByRole('button', {
+      name: new RegExp(`^Mark read: ${taskCoachCredentials.username} commented on ${first}, .+`),
+    });
+    await expect(markFirst).toHaveCount(1);
     await expect(markFirst).toHaveText('Mark read');
-    // Beside the group on a wide screen, not under it.
+    // Beside its row's sentence on a wide screen, not under it.
     const buttonBox = await markFirst.boundingBox();
-    const headingBox = await group(first).getByRole('heading', { name: first }).boundingBox();
-    expect(buttonBox!.x).toBeGreaterThan(headingBox!.x + headingBox!.width);
+    const sentenceBox = await group(first).locator('.notification-detail').boundingBox();
+    expect(buttonBox!.x).toBeGreaterThanOrEqual(sentenceBox!.x + sentenceBox!.width - 1);
     await clickSettled(page, markFirst);
 
+    // Its task's only row went, and the group with it; the other task's stayed.
     await expect(group(first)).toHaveCount(0);
     await expect(group(second)).toHaveCount(1);
     // Focus did not fall to <body> with the pressed button: it is on a
-    // neighboring group's Mark read, and the page says what happened.
-    await expect(page.locator('.notification-mark-read:focus')).toHaveCount(1);
-    await expect(page.locator('#notifications-live')).toHaveText(`Marked read: ${first}.`);
+    // neighboring row's Mark read, and the page says what happened.
+    await expect(page.locator('.notification-mark:focus')).toHaveCount(1);
+    await expect(page.locator('#notifications-live')).toHaveText('Marked read.');
     // The bell, without a navigation: one fewer.
     await expect(toggle).toHaveAccessibleName(`Notifications: ${before - 1} unread`);
 
-    await scanBothSchemes(page, "a group's Mark read clears that task only, and the bell follows at once");
+    await scanBothSchemes(page, "a row's Mark read clears that row only, and the bell follows at once");
 
     await clickSettled(page, page.locator('#notifications-mark-all'));
     await expect(page.locator('.notification-group')).toHaveCount(0);

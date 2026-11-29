@@ -253,14 +253,14 @@ TEST_CASE("setting a digest time leaves the watch preferences alone", "[watch]")
 	CHECK_FALSE(after.watch_on_create);
 }
 
-TEST_CASE("the composite unique indexes on task_watch, task_read_mark and task_user_prefs "
-          "are real database constraints, not just set_watching_seeded/set_prefs/mark_read's "
-          "own check-then-insert",
+TEST_CASE("the composite unique indexes on task_watch, task_user_prefs and task_notification "
+          "are real database constraints, not just set_watching/set_prefs's check-then-insert "
+          "or notify_locked's insert-or-ignore",
           "[watch]")
 {
 	// Each session owns its own connection (northtown_app holds one
-	// task_db per session), so two sessions racing set_watching_seeded,
-	// set_prefs or mark_read can each read "absent" and both insert --
+	// task_db per session), so two sessions racing set_watching or
+	// set_prefs can each read "absent" and both insert --
 	// unless the schema itself refuses the second row. Proven the same
 	// way test_user_db.cpp's "username uniqueness is enforced at the
 	// database layer" proves idx_auth_user_username: a SECOND, independent
@@ -272,14 +272,15 @@ TEST_CASE("the composite unique indexes on task_watch, task_read_mark and task_u
 	{
 		tasks::task_db db{file.path()};
 		task_id = db.create_task(minimal_task("Chassis mount"), 7);
-		db.set_watching(99, task_id, true); // seeds task_watch AND task_read_mark
+		db.set_watching(99, task_id, true);
 		db.set_prefs(99, tasks::user_prefs_entry{true, true});
+		REQUIRE(db.post_comment(task_id, 7, "one", {}) != 0); // 99's commented row
 	}
 
 	Wt::Dbo::Session session;
 	session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
 	session.mapClass<tasks::task_watch_record>("task_watch");
-	session.mapClass<tasks::task_read_mark_record>("task_read_mark");
+	session.mapClass<tasks::task_notification_record>("task_notification");
 	session.mapClass<tasks::task_user_prefs_record>("task_user_prefs");
 
 	{
@@ -293,10 +294,18 @@ TEST_CASE("the composite unique indexes on task_watch, task_read_mark and task_u
 	}
 
 	{
+		// The same source and kind for the same member a second time:
+		// idx_task_notification_source.
 		Wt::Dbo::Transaction t{session};
-		auto                 dup     = std::make_unique<tasks::task_read_mark_record>();
-		dup->user_id                 = 99;
-		dup->task_id                 = task_id;
+		const auto comment_id =
+		  session.query<long long>("select comment_id from task_notification where user_id = 99")
+		    .resultValue();
+		auto dup        = std::make_unique<tasks::task_notification_record>();
+		dup->user_id    = 99;
+		dup->task_id    = task_id;
+		dup->actor_id   = 7;
+		dup->kind       = "commented";
+		dup->comment_id = comment_id;
 		session.add(std::move(dup));
 		CHECK_THROWS_AS(session.flush(), Wt::Dbo::Exception);
 	}
