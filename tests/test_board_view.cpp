@@ -1508,6 +1508,106 @@ TEST_CASE("a task archived before the click does not open")
 	CHECK(find_card_for(&board, id) == nullptr);
 }
 
+TEST_CASE("a task gone before the click gives focus to + New task, else the live region")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-gone-focus"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+	REQUIRE(db.archive_task(id, db.find_task(id)->version, 2).has_value());
+
+	// The card title pressed is gone with the rebuild; focus goes where an
+	// archive's close sends it.
+	SECTION("a viewer who may create tasks: + New task")
+	{
+		tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+		                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+		board.open_quick_look_for_test(id);
+		CHECK(board.focus_target_id() == "board-new-task");
+	}
+	SECTION("a viewer who may not: the live region, holding the announcement")
+	{
+		tasks::settings_entry locked{false, false, false, false, false};
+		REQUIRE(db.update_settings(locked, 1).has_value());
+		const auto        held = auth::capabilities_for(auth::role::student);
+		tasks::board_view board{db, users, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 9};
+		board.open_quick_look_for_test(id);
+		const auto target = board.focus_target_id();
+		REQUIRE_FALSE(target.empty());
+		auto* const focused = dynamic_cast<Wt::WText*>(widget_with_id(&board, target));
+		REQUIRE(focused != nullptr);
+		CHECK(focused->text().toUTF8() == "Fix the intake is no longer on the board.");
+	}
+}
+
+TEST_CASE("the quick look's heading and archive announcement follow a save after a stale refusal")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-stale-title"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+	board.open_quick_look_for_test(id);
+	auto* const editor = board.quick_look_for_test();
+	REQUIRE(editor != nullptr);
+
+	tasks::update_fields theirs;
+	theirs.title = "Fix the roller intake";
+	REQUIRE(db.update_task(id, theirs, db.find_task(id)->version, /*actor_id=*/2).has_value());
+
+	editor->set_title_for_test("Fix the roller intake");
+	editor->save_for_test(); // refused stale; adopts their title
+	REQUIRE(editor->has_conflict_detail());
+	editor->save_for_test(); // saved, keeping it
+	REQUIRE_FALSE(editor->has_conflict_detail());
+	CHECK(board.dialog_title_for_test() == "Fix the roller intake");
+
+	editor->press_archive_for_test();
+	CHECK(board.live_message() == "Fix the roller intake was archived.");
+}
+
+TEST_CASE("closing a quick look after the sign-in ended does not redraw the board")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-close-signed-out"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	auto              signed_in = std::make_shared<bool>(true);
+	const auto        held      = auth::capabilities_for(auth::role::coach);
+	tasks::board_view board{db, users, coach_permissions(db), held,
+	                        [signed_in, held] {
+		                        return *signed_in ? std::optional<auth::capability_set>{held}
+		                                          : std::optional<auth::capability_set>{};
+	                        },
+	                        1};
+	board.open_quick_look_for_test(id);
+	REQUIRE(board.dialog_open_for_test());
+
+	// Another tab changed the password; meanwhile a task was added.
+	*signed_in      = false;
+	const auto late = db.create_task(minimal_task("Wire the arm"), 1);
+
+	board.close_dialog_for_test();
+	CHECK_FALSE(board.dialog_open_for_test());
+	CHECK(board.quick_look_for_test() == nullptr);
+	CHECK(editors_in(board) == 0);
+	// Not redrawn from the database for an account no longer signed in.
+	CHECK(find_card_for(&board, late) == nullptr);
+	CHECK(find_card_for(&board, id) != nullptr);
+}
+
 TEST_CASE("a quick look after the sign-in ended opens nothing")
 {
 	Wt::Test::WTestEnvironment env;

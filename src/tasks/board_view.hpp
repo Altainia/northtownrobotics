@@ -218,6 +218,9 @@ namespace tasks
 		// The quick look's close: retires the editor, redraws the board, and
 		// says where focus goes.
 		void quick_look_closed(long long task_id, Wt::WWidget* holder);
+		// Where focus goes when the control pressed is gone and no card
+		// stands in for it: "+ New task", else the live region.
+		const Wt::WWidget& focus_elsewhere() const;
 		void created(long long id, bool open);
 		void perform_move(long long task_id, status destination);
 		// The card's "⋯" and its menu, for a scripted visitor only (built

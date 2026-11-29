@@ -798,6 +798,12 @@ namespace tasks
 			                                               : std::string{"That task"};
 			rebuild();
 			m_status.announce(title + " is no longer on the board.");
+			// The title pressed went with the rebuild: focus goes where an
+			// archive's close sends it, in this update (no dialog closes to
+			// carry it).
+			const auto& target = focus_elsewhere();
+			m_focus_target_id  = target.id();
+			ui::focus_in_place({m_focus_target_id});
 			return;
 		}
 
@@ -861,28 +867,28 @@ namespace tasks
 		// archive handler (popup_host::archived). Moved out of the dialog, it
 		// is gone from the page; it is released at the next open, or with
 		// the board.
-		m_quick_look         = nullptr;
-		m_retired_editor     = m_dialog->content()->removeWidget(holder);
+		m_quick_look        = nullptr;
+		m_retired_editor    = m_dialog->content()->removeWidget(holder);
+		const auto archived = std::exchange(m_archived_title, std::nullopt);
+
+		// The board is redrawn from the database: the sign-in first
+		// (ui::actor_check's call-site rule), nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
 
 		// What the quick look changed (a status, a title, an archive) shows
 		// on the board, and m_rendered is what a later Move is checked
 		// against, so it must be the row as it now stands.
 		rebuild();
 
-		const auto elsewhere = [this]() -> const Wt::WWidget& {
-			if(m_new_task_button != nullptr)
-			{
-				return *m_new_task_button;
-			}
-			// The live region holds the words just announced; dialog.js makes
-			// it focusable (tabindex -1) at that moment.
-			return *m_status.live();
-		};
-
-		if(const auto archived = std::exchange(m_archived_title, std::nullopt); archived.has_value())
+		if(archived.has_value())
 		{
 			m_status.announce(*archived + " was archived.");
-			m_dialog->return_focus_to(elsewhere());
+			m_dialog->return_focus_to(focus_elsewhere());
 			return;
 		}
 		// The card in its new place; a card the filters now hide has none.
@@ -892,8 +898,19 @@ namespace tasks
 		}
 		else
 		{
-			m_dialog->return_focus_to(elsewhere());
+			m_dialog->return_focus_to(focus_elsewhere());
 		}
+	}
+
+	const Wt::WWidget& board_view::focus_elsewhere() const
+	{
+		if(m_new_task_button != nullptr)
+		{
+			return *m_new_task_button;
+		}
+		// The live region holds the words just announced; dialog.js and
+		// ui::focus_in_place make it focusable (tabindex -1) at that moment.
+		return *m_status.live();
 	}
 
 	void board_view::created(long long id, bool open)
