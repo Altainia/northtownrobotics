@@ -5,6 +5,7 @@
 #include <Wt/WDate.h>
 #include <Wt/WEvent.h>
 #include <Wt/WPushButton.h>
+#include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -391,6 +392,16 @@ TEST_CASE("today is marked")
 				++marked;
 				CHECK(render(*c).find("Today") != std::string::npos);
 				CHECK(render(*c).find(">7<") != std::string::npos);
+				// Its words, in order: a space after "Today", or a screen
+				// reader hears "TodayWed 7".
+				std::vector<Wt::WText*> texts;
+				collect<Wt::WText>(c, texts);
+				std::string words;
+				for(auto* const t: texts)
+				{
+					words += t->text().toUTF8();
+				}
+				CHECK(words.find("Today Wed") != std::string::npos);
 			}
 		}
 		CHECK(marked == 1);

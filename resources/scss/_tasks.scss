@@ -115,7 +115,10 @@
   list-style: none;
 }
 
-.board-filter-chip {
+// The timeline's chips (timeline_view.cpp) are the same links: aria-current
+// the signal (the window sizes) or .is-current (whose).
+.board-filter-chip,
+.timeline-chip {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -127,11 +130,14 @@
   text-decoration: none;
 }
 
-.board-filter-chip:hover {
+.board-filter-chip:hover,
+.timeline-chip:hover {
   text-decoration: underline;
 }
 
-.board-filter-chip.is-current {
+.board-filter-chip.is-current,
+.timeline-chip.is-current,
+.timeline-chip[aria-current='page'] {
   background: v.role(footer-bg);
   color: v.role(footer-text);
   font-weight: 700;
@@ -146,7 +152,8 @@
 
 // The same box as a .field select (_forms.scss), which this one is not inside:
 // its padding, border and height, so it matches the chips and Apply beside it.
-.board-type-filter select {
+.board-type-filter select,
+.timeline-person select {
   max-width: 100%;
   height: calc(1lh + 2 * #{v.$space-sm} + 4px);
   padding: 0 v.$space-sm;
@@ -1154,8 +1161,8 @@ html:has(.task-save-bar) {
 .timeline-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: v.$space-md;
+  align-items: center;
+  gap: v.$space-sm v.$space-lg;
   margin-bottom: v.$space-lg;
 }
 
@@ -1163,10 +1170,48 @@ html:has(.task-save-bar) {
   margin-bottom: 0;
 }
 
+.timeline-steps,
+.timeline-window,
+.timeline-whose,
+.timeline-person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+}
+
+.timeline-controls-label {
+  color: v.role(text-muted);
+}
+
+.timeline-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// The undated note under the table.
+.timeline-region p {
+  margin-top: v.$space-sm;
+}
+
+// .timeline-chip and the person select share the board's filter chip and
+// type select rules above.
+
 // A real <table>, one column per day: it scrolls inside the region
-// ui::add_scrolling_table puts it in, never the page.
+// ui::add_scrolling_table puts it in, never the page. Fixed layout, so the
+// day columns are equal and today's column can be placed from --today-column
+// alone (no <col>: Wt cannot create one in an Ajax update). --name-col is
+// the task column; the phone layout below sets it to nothing.
 .timeline-table {
+  --name-col: 13rem;
+  --day-min: 3rem;
   width: 100%;
+  min-width: calc(var(--name-col) + var(--days, 7) * var(--day-min));
+  table-layout: fixed;
   border-collapse: collapse;
 }
 
@@ -1178,43 +1223,263 @@ html:has(.task-save-bar) {
 
 .timeline-table th,
 .timeline-table td {
-  padding: v.$space-xs v.$space-sm;
+  padding: v.$space-xs;
   text-align: left;
   border-bottom: 1px solid v.role(divider);
-  white-space: nowrap;
 }
 
 .timeline-table thead th {
   border-bottom: 2px solid v.role(brand);
+  vertical-align: bottom;
 }
 
-// The bar itself is a merged <td> (colspan = --bar-span, timeline_view.cpp's
-// own comment) — the cell's box is already the whole bar, so nothing here
-// needs to redo that placement in CSS. --bar-color stays a border, not a
-// background, for the identical reason .card-type's border does: an admin
-// can type any colour, and text sitting ON an arbitrary colour cannot be
-// pinned to AA at compile time. --bar-span draws a light per-day divider
-// inside the merged cell so a multi-day bar still reads as N days, not one
-// undifferentiated block.
+.timeline-task-head {
+  width: var(--name-col);
+  padding-left: v.$space-sm;
+}
+
+// ".timeline-table .timeline-day": the generic ".timeline-table th" rule
+// above sets text-align, and a bare class would lose to it.
+.timeline-table .timeline-day {
+  padding-left: 2px;
+  padding-right: 2px;
+  color: v.role(text-muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  text-align: center;
+  white-space: nowrap;
+}
+
+// Today's header: the ink that holds 4.5:1 on the column's tint
+// ($pair-timeline-today), bold, and the word "Today" on its own line.
+.timeline-table .timeline-day.timeline-today {
+  color: v.role(timeline-ink);
+  font-weight: 700;
+}
+
+.timeline-today-label {
+  display: block;
+  font-size: 0.6875rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+// Today's column, the table's full height: a gradient on every row (the
+// header's, each group heading's, each task's), a 2px brand edge then the
+// tint, one day wide, placed from --today-column. A row's background is
+// painted against the row's own box, so the rows line up into one column.
+.timeline-table[style*='--today-column'] tr {
+  --today-left: calc(var(--name-col) + (100% - var(--name-col)) * var(--today-column) / var(--days));
+  --today-right: calc(var(--today-left) + (100% - var(--name-col)) / var(--days));
+  background-image: linear-gradient(
+    to right,
+    transparent var(--today-left),
+    #{v.role(brand)} var(--today-left),
+    #{v.role(brand)} calc(var(--today-left) + 2px),
+    #{v.role(timeline-today)} calc(var(--today-left) + 2px),
+    #{v.role(timeline-today)} var(--today-right),
+    transparent var(--today-right)
+  );
+}
+
+// A group's heading row: the muted fill, a swatch of the type's color (never
+// behind text), the name and its count.
+.timeline-group {
+  background-color: v.role(surface);
+}
+
+.timeline-table .timeline-group th {
+  padding: v.$space-sm;
+  color: v.role(surface-text);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.timeline-swatch {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: v.$space-sm;
+  border-radius: 3px;
+  background: var(--bar-color, v.role(border));
+  vertical-align: -0.05em;
+}
+
+.timeline-table .timeline-name {
+  padding-left: v.$space-sm;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.timeline-task-link {
+  color: v.role(timeline-ink);
+}
+
+// The bar is a merged <td> (colspan = --bar-span), and the shape inside it is
+// drawn by ::before: rounded, a tint of the type's color mixed into the
+// surface (so the dark palette follows), outlined in the color itself. No
+// text is drawn on it: the dates are a .visually-hidden sentence, and a
+// type's color is typed by an admin, which no contrast gate can pin.
+// A square, dashed end is a task that carries on past the window.
 // ".timeline-table td.timeline-bar", not ".timeline-bar" alone: the generic
-// "border-bottom" rule on ".timeline-table td" above outranks a bare
-// single-class selector, so a lower-specificity rule here would compile
-// clean and simply never win the cascade.
+// rule on ".timeline-table td" above outranks a bare single-class selector.
 .timeline-table td.timeline-bar {
   position: relative;
-  color: v.role(surface-text);
-  background:
-    repeating-linear-gradient(
-      to right,
-      transparent,
-      transparent calc(100% / var(--bar-span, 1) - 1px),
-      v.role(grid-line) calc(100% / var(--bar-span, 1) - 1px),
-      v.role(grid-line) calc(100% / var(--bar-span, 1))
-    ),
-    v.role(surface);
-  border-top: 3px solid var(--bar-color, v.role(brand));
-  border-bottom: 3px solid var(--bar-color, v.role(brand));
-  white-space: normal;
+  padding-left: 2px;
+  padding-right: 2px;
+  vertical-align: middle;
+}
+
+.timeline-bar::before {
+  content: '';
+  display: block;
+  box-sizing: border-box;
+  height: 1.125rem;
+  border: 2px solid var(--bar-color, v.role(border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bar-color, #{v.role(border)}) 22%, #{v.role(surface)});
+}
+
+.timeline-bar.is-clipped-start::before {
+  border-left-style: dashed;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.timeline-bar.is-clipped-end::before {
+  border-right-style: dashed;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.timeline-table td.timeline-bar.is-clipped-start {
+  padding-left: 0;
+}
+
+.timeline-table td.timeline-bar.is-clipped-end {
+  padding-right: 0;
+}
+
+@media (forced-colors: active) {
+  // The tint and the type's color are discarded; the outline stays a bar.
+  .timeline-bar::before {
+    border-color: CanvasText;
+  }
+}
+
+// A phone: each task's name on its own line, its bar beneath it across the
+// day columns at the full width (no task column). Every element's display
+// changes, which is why timeline_view.cpp gives each one its role
+// explicitly. At 7 and 14 days the days fit a 390px phone; at 30 they keep
+// --day-min each and the scroll region takes over.
+@media (max-width: v.$bp-mobile) {
+  .timeline-table {
+    --name-col: 0px;
+    --day-min: 1.25rem;
+    display: block;
+    min-width: calc(var(--days, 7) * var(--day-min));
+  }
+
+  .timeline-table caption {
+    display: block;
+  }
+
+  .timeline-table thead,
+  .timeline-table tbody {
+    display: block;
+  }
+
+  .timeline-table tr {
+    display: grid;
+    grid-template-columns: repeat(var(--days, 7), minmax(0, 1fr));
+  }
+
+  .timeline-table th,
+  .timeline-table td {
+    display: block;
+    min-width: 0;
+  }
+
+  // Still the "Task" column header for a screen reader; out of the grid, so
+  // the days take every column.
+  .timeline-task-head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .timeline-table .timeline-day {
+    align-self: end;
+    padding-left: 0;
+    padding-right: 0;
+    line-height: 1.15;
+  }
+
+  .timeline-weekday,
+  .timeline-date {
+    display: block;
+  }
+
+  .timeline-weekday-rest {
+    display: none;
+  }
+
+  .timeline-date {
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
+  // Wider than a day at 14 days: on its own line above every other
+  // header's words, so it may spill evenly over its neighbors' empty space.
+  // At either end of the row it spills inward only, or the region would
+  // scroll sideways by the spill at 7 days.
+  .timeline-today-label {
+    margin: 0 -1.5rem;
+    font-size: 0.625rem;
+    letter-spacing: 0;
+  }
+
+  .timeline-task-head + .timeline-today .timeline-today-label {
+    margin: 0 -3rem 0 0;
+    text-align: left;
+  }
+
+  .timeline-today:last-child .timeline-today-label {
+    margin: 0 0 0 -3rem;
+    text-align: right;
+  }
+
+  .timeline-table .timeline-group th {
+    grid-column: 1 / -1;
+    white-space: normal;
+  }
+
+  .timeline-table .timeline-name {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    padding: v.$space-sm v.$space-sm 0;
+    border-bottom: 0;
+  }
+
+  .timeline-name + .timeline-gap {
+    grid-row: 2;
+    grid-column: 1 / span var(--bar-start);
+  }
+
+  .timeline-table td.timeline-bar {
+    grid-row: 2;
+    grid-column: calc(var(--bar-start) + 1) / span var(--bar-span);
+  }
+
+  .timeline-bar + .timeline-gap {
+    grid-row: 2;
+    grid-column: calc(var(--bar-start) + var(--bar-span) + 1) / -1;
+  }
 }
 
 // ── Settings (settings_view.cpp): two cards and the change log ─────────────

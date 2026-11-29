@@ -32,6 +32,10 @@ const LIGHT_PAIRS = [
   'danger-surface',
   'danger-raised',
   'holding-up',
+  // The timeline's today column: its "Today" header and the task names over
+  // it on a phone, and the focus ring of those names.
+  'timeline-today',
+  'focus-timeline-today',
   // Text drawn on the raised fill (fields, task cards, popovers, the Menu
   // button), and body text inherited onto the pale fill (.task-archived-notice).
   'body-raised',

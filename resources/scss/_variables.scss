@@ -32,6 +32,8 @@ $danger:       #a31d1d; // destructive text and border: Archive, Remove, Delete 
 $holding-up-ink:  #0b4f6c; // the "Holding up N tasks" badge: text and dashed border,
 $holding-up-tint: #dcecf4; // on this pale blue. Never hue alone: the badge is dashed and
                            // carries an up-arrow, where the blocker badge is solid and carries a bar
+$timeline-today-tint: #f3effa; // the timeline's column for today, top to bottom; its
+                               // header and the task names over it are timeline-ink
 
 // ── Dark palette ──────────────────────────────────────────────────────────
 // The same jobs on a dark ground. Every value below is measured, and the
@@ -130,6 +132,7 @@ $dark-warning-text: #f0c27c;
 $dark-danger:       #ff9b9b;
 $dark-holding-up-ink:  #8fd0ea;
 $dark-holding-up-tint: #12303d;
+$dark-timeline-today-tint: #272137;
 $dark-focus:        #cbb9f5;
 
 // The sponsor-logo plaque (_sections.scss). ONE fill in both palettes: a logo
@@ -244,6 +247,12 @@ $pair-danger-surface: contrast.ensure-contrast($size-body, false, $danger, $surf
 // A card's "Overdue · <date>" (_tasks.scss .card-due.is-overdue), on the card.
 $pair-danger-raised:  contrast.ensure-contrast($size-body, false, $danger, $white);
 $pair-holding-up:     contrast.ensure-contrast($size-body, false, $holding-up-ink, $holding-up-tint);
+// The timeline's today column (_tasks.scss): its "Today" header, and on a phone
+// the task names that sit over it, on the tint. The brand ink is 4.51:1 on
+// white, so on any tint at all ensure-contrast darkens it; the task names use
+// the same darker ink everywhere on the timeline, which only gains on the page.
+$pair-timeline-today:       contrast.ensure-contrast($size-body, false, $brand-ink, $timeline-today-tint);
+$pair-focus-timeline-today: contrast.ensure-contrast($size-large, false, $ink, $timeline-today-tint);
 // Non-text (WCAG 1.4.11, 3:1), so computed at $size-large, which is what
 // selects the 3:1 target in ensure-contrast. The gate knows them by the words
 // "focus" and "ui" in their names.
@@ -322,6 +331,8 @@ $pair-dark-danger:         contrast.ensure-contrast($size-body, false, $dark-dan
 $pair-dark-danger-surface: contrast.ensure-contrast($size-body, false, $dark-danger, $dark-surface);
 $pair-dark-danger-raised:  contrast.ensure-contrast($size-body, false, $dark-danger, $dark-raised);
 $pair-dark-holding-up:     contrast.ensure-contrast($size-body, false, $dark-holding-up-ink, $dark-holding-up-tint);
+$pair-dark-timeline-today:       contrast.ensure-contrast($size-body, false, $dark-link, $dark-timeline-today-tint);
+$pair-dark-focus-timeline-today: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-timeline-today-tint);
 $pair-dark-focus:         contrast.ensure-contrast($size-large, false, $dark-focus, $dark-page);
 $pair-dark-focus-surface: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-surface);
 $pair-dark-ui-border:     contrast.ensure-contrast($size-large, false, $dark-border, $dark-page);
@@ -413,9 +424,11 @@ $roles-light: (
   'danger':       shared-fg('danger', $pair-danger, $pair-danger-surface, $pair-danger-raised), // destructive text and border; overdue
   'holding-up':      list.nth($pair-holding-up, 1), // the holding-up badge's text and border
   'holding-up-tint': list.nth($pair-holding-up, 2), // ...and its ground
-  'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member), // focus ring
+  'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member, $pair-focus-timeline-today), // focus ring
   'shadow':       rgba(0, 0, 0, 0.2),  // drop shadow of menus and popovers
   'grid-line':    rgba(0, 0, 0, 0.08), // timeline column rules
+  'timeline-today': list.nth($pair-timeline-today, 2), // the timeline's column for today
+  'timeline-ink':   list.nth($pair-timeline-today, 1), // its "Today" header, and every task name on the timeline
   'plaque':       $plaque,             // sponsor-logo ground: the same in BOTH palettes
   'plaque-edge':  $plaque-edge-light,  // the plaque's hairline
   'plaque-glow':  $plaque-glow-light,  // the soft halo it fades out through
@@ -472,9 +485,11 @@ $roles-dark: (
   'danger':       shared-fg('dark danger', $pair-dark-danger, $pair-dark-danger-surface, $pair-dark-danger-raised),
   'holding-up':      list.nth($pair-dark-holding-up, 1),
   'holding-up-tint': list.nth($pair-dark-holding-up, 2),
-  'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member),
+  'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member, $pair-dark-focus-timeline-today),
   'shadow':       transparent,
   'grid-line':    rgba(255, 255, 255, 0.08),
+  'timeline-today': list.nth($pair-dark-timeline-today, 2),
+  'timeline-ink':   list.nth($pair-dark-timeline-today, 1),
   'plaque':       $plaque,
   'plaque-edge':  $plaque-edge-dark,
   'plaque-glow':  $plaque-glow-dark,
@@ -557,6 +572,8 @@ $contrast-pairs: (
   'danger-surface':    $pair-danger-surface,
   'danger-raised':     $pair-danger-raised,
   'holding-up':        $pair-holding-up,
+  'timeline-today':    $pair-timeline-today,
+  'focus-timeline-today': $pair-focus-timeline-today,
   'focus':             $pair-focus,
   'focus-surface':     $pair-focus-surface,
   'ui-border':         $pair-ui-border,
@@ -602,6 +619,8 @@ $contrast-pairs: (
   'dark-danger-surface': $pair-dark-danger-surface,
   'dark-danger-raised': $pair-dark-danger-raised,
   'dark-holding-up':   $pair-dark-holding-up,
+  'dark-timeline-today': $pair-dark-timeline-today,
+  'dark-focus-timeline-today': $pair-dark-focus-timeline-today,
   'dark-focus':        $pair-dark-focus,
   'dark-focus-surface': $pair-dark-focus-surface,
   'dark-ui-border':    $pair-dark-ui-border,

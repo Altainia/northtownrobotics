@@ -356,6 +356,9 @@ namespace tasks
 			{
 				cell->addStyleClass("timeline-today");
 				ui::add_text(cell, "Today", "timeline-today-label");
+				// A space, so the header reads "Today Mon 7", not "TodayMon 7";
+				// the stylesheet puts the label on its own line.
+				ui::add_text(cell, " ");
 			}
 			// "Mon 30" wide, "M / 30" narrow: the weekday's first letter, the
 			// rest in a span the narrow layout hides. The day of the month
@@ -372,6 +375,10 @@ namespace tasks
 		{
 			auto* const body = add_tag(table, "tbody", "timeline-section");
 			body->setAttributeValue("role", "rowgroup");
+			// The type's color, validated by layout_timeline (a stored color
+			// with a `;` would inject CSS), for the heading's swatch and every
+			// bar in the section.
+			body->setAttributeValue("style", "--bar-color: " + group.color);
 
 			auto* const heading_row = add_tag(body, "tr", "timeline-group");
 			heading_row->setAttributeValue("role", "row");
@@ -379,6 +386,8 @@ namespace tasks
 			heading->setAttributeValue("scope", "rowgroup");
 			heading->setAttributeValue("role", "rowheader");
 			heading->setAttributeValue("colspan", std::to_string(days + 1));
+			auto* const swatch = add_tag(heading, "span", "timeline-swatch");
+			swatch->setAttributeValue("aria-hidden", "true");
 			// A type's name is person-typed.
 			ui::add_text(heading, group.name + " (" + std::to_string(group.rows.size()) + ")");
 
@@ -386,6 +395,11 @@ namespace tasks
 			{
 				auto* const row = add_tag(body, "tr", "timeline-row");
 				row->setAttributeValue("role", "row");
+				// --bar-start and --bar-span repeat what colspan says, for the
+				// stylesheet: on the row, so the narrow layout can place the
+				// gaps on either side of the bar as well as the bar itself.
+				row->setAttributeValue("style", "--bar-start: " + std::to_string(entry.start) +
+				                                  "; --bar-span: " + std::to_string(entry.span));
 
 				auto* const name = add_tag(row, "th", "timeline-name");
 				name->setAttributeValue("scope", "row");
@@ -430,12 +444,6 @@ namespace tasks
 				{
 					bar->addStyleClass("is-clipped-end");
 				}
-				// --bar-start and --bar-span repeat what colspan says, for the
-				// stylesheet; --bar-color is the type's, validated by
-				// layout_timeline (a stored color with a `;` would inject CSS).
-				bar->setAttributeValue("style", "--bar-start: " + std::to_string(entry.start) +
-				                                  "; --bar-span: " + std::to_string(entry.span) +
-				                                  "; --bar-color: " + group.color);
 				// The task's real dates, not the clipped ones, in words.
 				std::string words =
 				  display::date_range(day_of(entry.real_start), day_of(entry.real_end), m_options.formats);
