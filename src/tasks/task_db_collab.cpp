@@ -775,6 +775,28 @@ namespace tasks
 		t.commit();
 	}
 
+	void task_db::set_show_read_notifications(long long user_id, bool show)
+	{
+		// The write lock before the read: see check_then_write (task_db.hpp).
+		check_then_write t{*m_conn, m_dbo};
+		auto row =
+		  m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
+		if(row)
+		{
+			row.modify()->show_read_notifications = show;
+		}
+		else
+		{
+			// The record's own defaults for everything else: prefs_for's
+			// stand-ins for a missing row, so nothing visibly changes.
+			auto fresh                     = std::make_unique<task_user_prefs_record>();
+			fresh->user_id                 = user_id;
+			fresh->show_read_notifications = show;
+			m_dbo.add(std::move(fresh));
+		}
+		t.commit();
+	}
+
 	namespace
 	{
 		// The rows every notification list reads, joined to the task for

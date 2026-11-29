@@ -1,6 +1,7 @@
 #include "notifications_view.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WLabel.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
@@ -8,85 +9,118 @@
 #include <algorithm>
 #include <format>
 #include <iterator>
-#include <optional>
+#include <memory>
 #include <utility>
 
 #include "attendance/team_clock.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/date_text.hpp"
+#include "widgets/form_checkbox.hpp"
 #include "widgets/page_link.hpp"
+#include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
 {
 	namespace
 	{
-		// entry.kind is one of a fixed set task_db itself writes ("commented",
-		// "mentioned", or a task_event type: "created", "edited", "moved",
-		// "archived", "unarchived", "assignee_purged", "blocked",
-		// "unblocked", "blocker_added", "blocker_removed" — task.hpp's
-		// notification_entry comment lists them) — never person-typed — but
-		// the raw token is not fit to show a member, so every one of them is
-		// spelled out as a verb phrase here rather than printed as-is.
-		std::string verb_phrase(const std::string& kind)
+		// Rows per page: the first load, and each "Show older notifications".
+		constexpr std::size_t page_size = 50;
+
+		// The phrase with the task's title where it says "this task": a row's
+		// button is named for its row (WCAG 2.5.3), and a column of
+		// "Mark read: Ana Ortiz edited this task" says nothing about which.
+		std::string naming_the_task(std::string phrase, const std::string& title)
 		{
-			if(kind == "commented")
+			constexpr std::string_view this_task = "this task";
+			if(const auto at = phrase.find(this_task); at != std::string::npos)
 			{
-				return "commented on this task";
+				phrase.replace(at, this_task.size(), title);
 			}
-			if(kind == "mentioned")
-			{
-				return "mentioned you on this task";
-			}
-			if(kind == "created")
-			{
-				return "created this task";
-			}
-			if(kind == "edited")
-			{
-				return "edited this task";
-			}
-			if(kind == "moved")
-			{
-				return "moved this task";
-			}
-			if(kind == "archived")
-			{
-				return "archived this task";
-			}
-			if(kind == "unarchived")
-			{
-				return "restored this task from the archive";
-			}
-			if(kind == "assignee_purged")
-			{
-				return "removed a departed member from this task's assignees";
-			}
-			if(kind == "blocked")
-			{
-				return "blocked this task";
-			}
-			if(kind == "unblocked")
-			{
-				return "unblocked this task";
-			}
-			// The link edits reach this feed too — a watcher who is told a
-			// task is blocked should be able to see the link that did it in
-			// the same list, rather than only the state it produced.
-			if(kind == "blocker_added")
-			{
-				return "added a blocker to this task";
-			}
-			if(kind == "blocker_removed")
-			{
-				return "removed a blocker from this task";
-			}
-			// Unreachable through the fixed set above, but a raw token is
-			// still nothing a screen reader should be handed if task_db ever
-			// grows a kind this switch has not caught up with yet.
-			return "updated this task";
+			return phrase;
 		}
 	} // namespace
+
+	// entry.kind is one of a fixed set task_db itself writes ("commented",
+	// "mentioned", "assigned", "unassigned", or a task_event type:
+	// "created", "edited", "moved", "archived", "unarchived",
+	// "assignee_purged", "blocked", "unblocked", "blocker_added",
+	// "blocker_removed", "attachment_removed" — the version-5 backfill can
+	// write any of the event types) — never person-typed — but the raw
+	// token is not fit to show a member, so every one of them is spelled out
+	// as a verb phrase here rather than printed as-is.
+	std::string verb_phrase(const std::string& kind)
+	{
+		if(kind == "commented")
+		{
+			return "commented on this task";
+		}
+		if(kind == "mentioned")
+		{
+			return "mentioned you on this task";
+		}
+		// Written for the person themselves, whether or not they watch.
+		if(kind == "assigned")
+		{
+			return "assigned you to this task";
+		}
+		if(kind == "unassigned")
+		{
+			return "removed you from this task";
+		}
+		if(kind == "created")
+		{
+			return "created this task";
+		}
+		if(kind == "edited")
+		{
+			return "edited this task";
+		}
+		if(kind == "moved")
+		{
+			return "moved this task";
+		}
+		if(kind == "archived")
+		{
+			return "archived this task";
+		}
+		if(kind == "unarchived")
+		{
+			return "restored this task from the archive";
+		}
+		if(kind == "assignee_purged")
+		{
+			return "removed a departed member from this task's assignees";
+		}
+		if(kind == "blocked")
+		{
+			return "blocked this task";
+		}
+		if(kind == "unblocked")
+		{
+			return "unblocked this task";
+		}
+		// The link edits reach this feed too — a watcher who is told a task
+		// is blocked should be able to see the link that did it in the same
+		// list, rather than only the state it produced.
+		if(kind == "blocker_added")
+		{
+			return "added a blocker to this task";
+		}
+		if(kind == "blocker_removed")
+		{
+			return "removed a blocker from this task";
+		}
+		if(kind == "attachment_removed")
+		{
+			return "removed an attachment from this task";
+		}
+		// Unreachable through the fixed set above, but a raw token is still
+		// nothing a screen reader should be handed if task_db ever grows a
+		// kind this chain has not caught up with yet. digest_source.cpp's
+		// digest_verb keeps the identical fallback.
+		return "updated this task";
+	}
 
 	std::vector<notification_group> group_by_task(const std::vector<notification_entry>& newest_first)
 	{
@@ -108,21 +142,24 @@ namespace tasks
 
 	notifications_view::notifications_view(task_db& db, long long viewer_id, auth::user_db& users,
 	                                       const display::date_format& formats, ui::actor_check check,
-	                                       std::function<void()> on_read):
+	                                       std::function<void()> on_read, long long before_id):
 	  m_db{db},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
 	  m_formats{formats},
 	  m_check{std::move(check)},
-	  m_on_read{std::move(on_read)}
+	  m_on_read{std::move(on_read)},
+	  m_before_id{before_id > 0 ? before_id : 0},
+	  m_show_read{db.prefs_for(viewer_id).show_read_notifications}
 	{
 		setHtmlTagName("section");
 		setStyleClass("notifications-view");
 		setAttributeValue("aria-labelledby", "notifications-heading");
 
 		// Built once, outside what rebuild() replaces: the heading is where
-		// focus goes when nothing is left to mark, and the live region must
-		// survive the rebuild that a mark makes, or its words go with it.
+		// focus goes when nothing is left to mark, the toggle keeps the focus
+		// it was pressed with, and the live region must survive the rebuild
+		// that a press makes, or its words go with it.
 		m_heading = addNew<Wt::WText>();
 		m_heading->setInline(false);
 		m_heading->setHtmlTagName("h2");
@@ -130,6 +167,31 @@ namespace tasks
 		// Focusable by script only, never in the tab order.
 		m_heading->setAttributeValue("tabindex", "-1");
 		ui::set_plain_text(m_heading, "Notifications");
+
+		// "Show read notifications": saved as it changes with JavaScript,
+		// with its own Save without (My account's card pattern,
+		// members_section.cpp's add_card_save). A ui::form_checkbox, so a
+		// no-JavaScript untick is an untick.
+		auto* const controls = addNew<Wt::WContainerWidget>();
+		controls->setStyleClass("notifications-controls");
+		auto* const toggle_row = controls->addNew<Wt::WContainerWidget>();
+		toggle_row->setStyleClass("notifications-toggle");
+		m_show_read_box = toggle_row->addWidget(std::make_unique<ui::form_checkbox>());
+		m_show_read_box->setId("notifications-show-read");
+		m_show_read_box->setChecked(m_show_read);
+		m_show_read_box->changed().connect(this, &notifications_view::save_show_read);
+		auto* const toggle_label = toggle_row->addNew<Wt::WLabel>();
+		ui::set_plain_text(toggle_label, "Show read notifications");
+		toggle_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap
+		toggle_label->setBuddy(m_show_read_box);
+		controls->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
+		                                    [this](Wt::WContainerWidget* slot) {
+			                                    auto* const save = slot->addNew<Wt::WPushButton>("Save");
+			                                    save->setId("notifications-show-read-save");
+			                                    save->setStyleClass("button script-needed");
+			                                    save->clicked().connect(this, &notifications_view::save_show_read);
+		                                    });
+
 		m_status.attach(this, "notifications-summary");
 		m_status.live()->setId("notifications-live");
 		m_body = addNew<Wt::WContainerWidget>();
@@ -144,64 +206,111 @@ namespace tasks
 		return auth::display_name_for(m_users, actor_id);
 	}
 
-	std::string notifications_view::sentence_for(const notification_entry& entry) const
+	std::vector<notification_entry> notifications_view::load_rows()
 	{
-		return resolve_name(entry.actor_id) + " " + verb_phrase(entry.kind) + ".";
+		if(m_floor != 0)
+		{
+			// Every row from the page's start down to the oldest one loaded,
+			// a page at a time: a mark's rebuild keeps what was shown, rows
+			// marked away included, rather than dropping back to 50.
+			std::vector<notification_entry> out;
+			long long                       below = m_before_id;
+			bool                            done  = false;
+			while(!done)
+			{
+				const auto page = m_db.notifications_for(m_viewer_id, m_show_read, below, page_size);
+				for(const auto& row: page)
+				{
+					if(row.id < m_floor)
+					{
+						done = true;
+						break;
+					}
+					out.push_back(row);
+				}
+				if(page.size() < page_size)
+				{
+					done = true;
+				}
+				else if(!done)
+				{
+					below = page.back().id;
+				}
+			}
+			if(!out.empty())
+			{
+				return out;
+			}
+			// Everything loaded has gone: start again from the first page,
+			// which may still have older rows to show.
+		}
+		auto first = m_db.notifications_for(m_viewer_id, m_show_read, m_before_id, page_size);
+		m_floor    = first.empty() ? 0 : first.back().id;
+		return first;
 	}
 
 	void notifications_view::rebuild()
 	{
 		m_body->clear();
-		m_group_ids.clear();
-		m_mark_buttons.clear();
+		m_row_ids.clear();
 
-		// Uncapped: this is the same computation unread_count uses (its own
-		// header comment says a badge total and this list must never
-		// disagree), and there is no separate paging control here to make a
-		// limit meaningful.
-		const auto unread = m_db.unread_for(m_viewer_id, 0);
+		const auto rows   = load_rows();
+		const auto unread = m_db.unread_count(m_viewer_id);
 
-		if(unread.empty())
+		if(m_before_id != 0)
+		{
+			// An older page (no JavaScript): the way back to the top.
+			auto* const newest = m_body->addNew<Wt::WAnchor>(ui::page_link(std::string{notifications_root}));
+			newest->setId("notifications-newest");
+			newest->setStyleClass("notifications-newest");
+			ui::set_plain_text(newest, "Show the newest notifications");
+		}
+
+		if(unread > 0)
+		{
+			// Whenever anything is unread, loaded or not.
+			auto* const mark_all = m_body->addNew<Wt::WPushButton>("Mark all as read");
+			mark_all->setId("notifications-mark-all");
+			mark_all->setStyleClass("button");
+			mark_all->clicked().connect(this, &notifications_view::mark_all_read);
+		}
+
+		if(rows.empty())
 		{
 			// A real sentence, not a bare empty <ul> — a member with nothing
-			// unread must be told so, not left staring at silence.
+			// to read must be told so, not left staring at silence.
+			std::string sentence = m_show_read ? "You have no notifications." : "You have no unread notifications.";
+			if(m_before_id != 0)
+			{
+				sentence = m_show_read ? "There are no older notifications." : "There are no older unread notifications.";
+			}
 			auto* const empty = m_body->addNew<Wt::WText>();
 			empty->setInline(false);
 			empty->setHtmlTagName("p");
 			empty->setId("notifications-empty");
-			ui::set_plain_text(empty, "You have no unread notifications.");
+			ui::set_plain_text(empty, sentence);
 			return;
 		}
 
-		auto* const mark_all = m_body->addNew<Wt::WPushButton>("Mark all as read");
-		mark_all->setId("notifications-mark-all");
-		mark_all->setStyleClass("button");
-		mark_all->clicked().connect(this, &notifications_view::mark_all_read);
-
-		// One group per task, because read state is per task: a Mark read
-		// on each notification row cleared every row of its task at once.
 		auto* const list = m_body->addNew<Wt::WContainerWidget>();
 		list->setHtmlTagName("ul");
 		list->setStyleClass("notification-groups");
 
 		// Once per build, not per row: team_zone() locks and looks the zone up.
 		const auto* const zone = attendance::team_zone().value_or(nullptr);
-		for(const auto& group: group_by_task(unread))
+		for(const auto& group: group_by_task(rows))
 		{
 			auto* const item = list->addNew<Wt::WContainerWidget>();
 			item->setHtmlTagName("li");
 			item->setStyleClass("notification-group");
-			// A task appears once in this list, so its id is unique here.
+			// A task heads one group per build, so its id is unique here.
 			item->setId("notification-group-" + std::to_string(group.task_id));
-
-			auto* const main = item->addNew<Wt::WContainerWidget>();
-			main->setStyleClass("notification-group-main");
 
 			// The task's title is the group's heading, and a real link — it
 			// works with JS off and is middle-clickable, the same rule
 			// board_view's cards follow — and, like theirs, a page link, so it
 			// carries no ?wtd= and opens in a new tab.
-			auto* const heading = main->addNew<Wt::WContainerWidget>();
+			auto* const heading = item->addNew<Wt::WContainerWidget>();
 			heading->setHtmlTagName("h3");
 			heading->setStyleClass("notification-task-heading");
 			auto* const link = heading->addNew<Wt::WAnchor>(ui::page_link(task_path(group.task_id)));
@@ -209,40 +318,85 @@ namespace tasks
 			ui::set_plain_text(link, group.task_title);
 			link->setStyleClass("notification-task-link");
 
-			auto* const rows = main->addNew<Wt::WContainerWidget>();
-			rows->setHtmlTagName("ul");
-			rows->setStyleClass("notification-rows");
+			auto* const row_list = item->addNew<Wt::WContainerWidget>();
+			row_list->setHtmlTagName("ul");
+			row_list->setStyleClass("notification-rows");
 			for(const auto& entry: group.entries)
 			{
-				auto* const row = rows->addNew<Wt::WContainerWidget>();
-				row->setHtmlTagName("li");
-				auto* const detail = row->addNew<Wt::WText>();
-				detail->setInline(false);
-				detail->setStyleClass("notification-detail");
-				// sentence_for resolves a person-typed display name — Plain
-				// before setText.
-				ui::set_plain_text(detail,
-				                   std::format("{} {}",
-				                               sentence_for(entry),
-				                               ui::short_when(entry.occurred_at, m_formats,
-				                                              zone)));
-			}
+				const auto phrase = verb_phrase(entry.kind);
+				const auto name   = resolve_name(entry.actor_id);
 
-			// Beside the group on a wide screen (_tasks.scss). The visible
-			// words are short; the name starts with them and says which task
-			// (WCAG 2.5.3), because a column of "Mark read" is ambiguous to
-			// a screen reader moving through the list.
-			auto* const mark_one = item->addNew<Wt::WPushButton>();
-			ui::set_plain_text(mark_one, "Mark read");
-			mark_one->setAttributeValue("aria-label", Wt::WString::fromUTF8("Mark read: " + group.task_title));
-			mark_one->setStyleClass("button notification-mark-read");
-			mark_one->setId("notification-mark-read-" + std::to_string(group.task_id));
-			const long long task_id = group.task_id;
-			const std::string title = group.task_title;
-			mark_one->clicked().connect([this, task_id, title] { mark_task_read(task_id, title); });
-			m_group_ids.push_back(task_id);
-			m_mark_buttons[task_id] = mark_one;
+				auto* const row = row_list->addNew<Wt::WContainerWidget>();
+				row->setHtmlTagName("li");
+				row->setId("notification-" + std::to_string(entry.id));
+				row->setStyleClass(entry.read ? "notification-row notification-read"
+				                              : "notification-row notification-unread");
+
+				// Not colour alone: an unread row has a dot (decoration, so
+				// hidden), stronger text (_tasks.scss), and says so in words.
+				if(!entry.read)
+				{
+					auto* const dot = row->addNew<Wt::WText>();
+					dot->setStyleClass("notification-dot");
+					dot->setAttributeValue("aria-hidden", "true");
+				}
+				auto* const detail = row->addNew<Wt::WContainerWidget>();
+				detail->setHtmlTagName("p");
+				detail->setStyleClass("notification-detail");
+				if(!entry.read)
+				{
+					ui::add_text(detail, "Unread: ", "visually-hidden");
+				}
+				// The name is person-typed: Plain before setText.
+				auto* const sentence = detail->addNew<Wt::WText>();
+				ui::set_plain_text(sentence, std::format("{} {}. {}", name, phrase,
+				                                         ui::short_when(entry.occurred_at, m_formats, zone)));
+
+				// Short visible words; a name that starts with them and says
+				// which row (WCAG 2.5.3).
+				const auto* const verb   = entry.read ? "Mark unread" : "Mark read";
+				auto* const       button = row->addNew<Wt::WPushButton>();
+				ui::set_plain_text(button, verb);
+				button->setAttributeValue(
+				  "aria-label",
+				  Wt::WString::fromUTF8(std::format("{}: {} {}", verb, name, naming_the_task(phrase, group.task_title))));
+				button->setStyleClass("button notification-mark");
+				button->setId("notification-mark-" + std::to_string(entry.id));
+				const long long id   = entry.id;
+				const bool      read = !entry.read;
+				button->clicked().connect([this, id, read] { mark(id, read); });
+				m_row_ids.push_back(id);
+			}
 		}
+
+		// More below the oldest row loaded: with JavaScript, appended in
+		// place; without, the next page, /tasks/notifications/before/<id>.
+		if(m_floor != 0 && !m_db.notifications_for(m_viewer_id, m_show_read, m_floor, 1).empty())
+		{
+			const auto floor = m_floor;
+			m_body->addNew<ui::scripted_slot>(
+			  [this](Wt::WContainerWidget* slot) {
+				  auto* const older = slot->addNew<Wt::WPushButton>("Show older notifications");
+				  older->setId("notifications-older");
+				  older->setStyleClass("button notifications-older");
+				  older->clicked().connect(this, &notifications_view::show_older);
+			  },
+			  [floor](Wt::WContainerWidget* slot) {
+				  auto* const older = slot->addNew<Wt::WAnchor>(ui::page_link(notifications_before_path(floor)));
+				  older->setId("notifications-older");
+				  older->setStyleClass("notifications-older");
+				  ui::set_plain_text(older, "Show older notifications");
+			  });
+		}
+	}
+
+	void notifications_view::focus(std::string id)
+	{
+		// Never setFocus: the pressed control went with the rebuild, and
+		// Wt.js would first focus the last element of its own focus history
+		// (ui::focus_in_place).
+		m_focus_target_id = std::move(id);
+		ui::focus_in_place({m_focus_target_id});
 	}
 
 	void notifications_view::mark_all_read()
@@ -255,8 +409,8 @@ namespace tasks
 		}
 		m_db.mark_all_read(m_viewer_id);
 		rebuild();
-		// The button went with the list: the heading, and say what happened.
-		m_heading->setFocus(true);
+		// The button went with the rebuild: the heading, and say what happened.
+		focus("notifications-heading");
 		m_status.announce("All marked read.");
 		if(m_on_read)
 		{
@@ -264,7 +418,7 @@ namespace tasks
 		}
 	}
 
-	void notifications_view::mark_task_read(long long task_id, std::string title)
+	void notifications_view::mark(long long id, bool read)
 	{
 		// ui::actor_check's call-site rule: nothing after a sign-out.
 		const auto held = m_check();
@@ -272,39 +426,85 @@ namespace tasks
 		{
 			return;
 		}
-		// The group after this one on screen, or the one before when it was
-		// last: where focus goes once this group has gone.
-		std::optional<long long> next;
-		if(const auto at = std::ranges::find(m_group_ids, task_id); at != m_group_ids.end())
+		// Where focus may go, in order: this row, the rows after it, then
+		// the rows before it, nearest first. Taken before the rebuild.
+		std::vector<long long> candidates{id};
+		if(const auto at = std::ranges::find(m_row_ids, id); at != m_row_ids.end())
 		{
-			if(std::next(at) != m_group_ids.end())
+			candidates.insert(candidates.end(), std::next(at), m_row_ids.end());
+			for(auto before = at; before != m_row_ids.begin();)
 			{
-				next = *std::next(at);
-			}
-			else if(at != m_group_ids.begin())
-			{
-				next = *std::prev(at);
+				--before;
+				candidates.push_back(*before);
 			}
 		}
 
-		m_db.mark_task_viewed(m_viewer_id, task_id);
+		// False only when the row is not this member's or no longer exists
+		// (its task deleted); one already in that state is a quiet no-op.
+		const bool theirs = read ? m_db.mark_notification_read(m_viewer_id, id)
+		                         : m_db.mark_notification_unread(m_viewer_id, id);
 		rebuild();
 
-		// The pressed button went with its group; left there, focus would
-		// fall to <body>.
-		if(const auto found = next.has_value() ? m_mark_buttons.find(*next) : m_mark_buttons.end();
-		   found != m_mark_buttons.end())
+		std::string target = "notifications-heading";
+		for(const auto candidate: candidates)
 		{
-			found->second->setFocus(true);
+			if(std::ranges::contains(m_row_ids, candidate))
+			{
+				target = "notification-mark-" + std::to_string(candidate);
+				break;
+			}
+		}
+		focus(std::move(target));
+		if(theirs)
+		{
+			m_status.announce(read ? "Marked read." : "Marked unread.");
 		}
 		else
 		{
-			m_heading->setFocus(true);
+			m_status.announce("That notification is no longer there.");
 		}
-		m_status.announce("Marked read: " + title + ".");
 		if(m_on_read)
 		{
 			m_on_read();
 		}
+	}
+
+	void notifications_view::show_older()
+	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		const auto page = m_db.notifications_for(m_viewer_id, m_show_read, m_floor, page_size);
+		if(page.empty())
+		{
+			rebuild();
+			focus("notifications-heading");
+			return;
+		}
+		m_floor = page.back().id;
+		rebuild();
+		// The first row the press brought in, where reading carries on.
+		focus("notification-mark-" + std::to_string(page.front().id));
+	}
+
+	void notifications_view::save_show_read()
+	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_show_read = m_show_read_box->isChecked();
+		// This one preference only: set_prefs writes the whole row.
+		m_db.set_show_read_notifications(m_viewer_id, m_show_read);
+		// A different list: from the top of this page again.
+		m_floor = 0;
+		rebuild();
+		// The checkbox is outside the rebuild and keeps its focus.
+		m_status.announce("Saved.");
 	}
 } // namespace tasks

@@ -22,7 +22,7 @@ namespace tasks
 		// feature exists for).
 		//
 		// A second function rather than a reuse of notifications_view.cpp's
-		// own (anonymous-namespace) verb_phrase: that one is written for a
+		// own verb_phrase (notifications_view.hpp): that one is written for a
 		// screen that never repeats the title ("blocked this task."), so
 		// splicing its text straight into a template that appends its own
 		// " on \"title\"" produces "blocked this task on \"Wire the
@@ -43,6 +43,12 @@ namespace tasks
 			if(kind == "mentioned") return "mentioned you";
 			if(kind == "assignee_purged") return "removed a departed assignee";
 			if(kind == "attachment_removed") return "removed an attachment";
+			// Not the screen's "assigned you to" / "removed you from": the
+			// template appends " on \"title\"", and "assigned you to on
+			// \"Chassis mount\"" is not English. Same root words as the
+			// screen's (assign, remove) all the same.
+			if(kind == "assigned") return "assigned you";
+			if(kind == "unassigned") return "removed you as an assignee";
 			// Not "blocked" / "unblocked" bare -- "Ada blocked on \"Title\""
 			// reads as Ada herself being stuck, the opposite of what
 			// happened. "put a block" / "lifted the block" keep the same
@@ -55,7 +61,7 @@ namespace tasks
 			// Unreachable through the fixed set task_db writes today, but a
 			// raw token is still nothing to hand someone's inbox if that
 			// set ever grows a kind this chain has not caught up with --
-			// notifications_view::verb_phrase keeps the identical fallback
+			// tasks::verb_phrase keeps the identical fallback
 			// for the identical reason.
 			return "updated";
 		}

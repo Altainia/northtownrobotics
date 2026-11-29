@@ -175,3 +175,23 @@ TEST_CASE("a task type's no-JavaScript pages: new, edit and delete, and nothing 
 	CHECK(tasks::task_id_from_path("/tasks/settings/types/12") == 0);
 	CHECK_FALSE(tasks::board_filter_from("/tasks/settings/types/new").has_value());
 }
+
+TEST_CASE("the notifications list's older pages have one spelling")
+{
+	CHECK(tasks::notifications_before_path(42) == "/tasks/notifications/before/42");
+	CHECK(tasks::notifications_before_from("/tasks/notifications/before/42") == std::optional<long long>{42});
+	CHECK(tasks::notifications_before_from(tasks::notifications_before_path(7)) == std::optional<long long>{7});
+
+	for(const std::string path: {"/tasks/notifications/before/0", "/tasks/notifications/before/-1",
+	                             "/tasks/notifications/before/x", "/tasks/notifications/before/42/",
+	                             "/tasks/notifications/before/", "/tasks/notifications/before",
+	                             "/tasks/notifications", "/tasks/notifications/before/42x",
+	                             "/tasks/notifications/before//42"})
+	{
+		INFO(path);
+		CHECK_FALSE(tasks::notifications_before_from(path).has_value());
+	}
+	// Never mistaken for a task id or a named screen.
+	CHECK(tasks::task_id_from_path("/tasks/notifications/before/42") == 0);
+	CHECK(tasks::find_screen("/tasks/notifications/before/42") == nullptr);
+}

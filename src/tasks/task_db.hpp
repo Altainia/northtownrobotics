@@ -545,6 +545,12 @@ namespace tasks
 		// Materialises the row on first write.
 		void set_prefs(long long user_id, const user_prefs_entry& next);
 
+		// The notification list's "Show read notifications" alone, leaving
+		// every other preference as stored (set_prefs writes the whole row,
+		// and the list has none of the others on screen). Materialises the
+		// row with the defaults on first write.
+		void set_show_read_notifications(long long user_id, bool show);
+
 		// ── Part B: notifications (task_db_collab.cpp) ─────────────────────
 		//
 		// One task_notification row per recipient per thing that happened

@@ -244,7 +244,11 @@ namespace tasks
 			return shell;
 		}
 
-		if(info != nullptr && info->id == screen::notifications)
+		// The list, or (without JavaScript) one of its older pages,
+		// /tasks/notifications/before/<id>, which is the same screen in the
+		// sub-nav. Anything malformed under it falls through to the 404.
+		const auto notifications_before = notifications_before_from(path);
+		if((info != nullptr && info->id == screen::notifications) || notifications_before.has_value())
 		{
 			auto shell =
 			  std::make_unique<tasks_shell>(screen::notifications, "Notifications", perms.manage_settings, unread);
@@ -257,7 +261,8 @@ namespace tasks
 			// refresh_notifications: a mark here updates the bell's count and
 			// list in place, as the inbox's read marks do.
 			shell->body()->addNew<notifications_view>(ctx.tasks_store, ctx.session.user_id, ctx.users, ctx.formats,
-			                                          check, ctx.refresh_notifications);
+			                                          check, ctx.refresh_notifications,
+			                                          notifications_before.value_or(0));
 			return shell;
 		}
 

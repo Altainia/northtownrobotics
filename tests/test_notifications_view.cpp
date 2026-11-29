@@ -11,12 +11,15 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <algorithm>
 #include <vector>
 
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
 #include "display/date_format.hpp"
 #include "tasks/notifications_view.hpp"
+#include "tasks/task_db.hpp"
+#include "widgets/form_checkbox.hpp"
 #include "widgets/date_text.hpp"
 #include "zone_scope.hpp"
 #include "tasks_test_fixture.hpp"
@@ -75,17 +78,6 @@ namespace
 			}
 		}
 	}
-
-	// WDateTime is second resolution — set_watching seeds a read-mark at
-	// "now", and an event landing in the SAME second as the seed would be
-	// indistinguishable from history that predates it. Every test below that
-	// needs a freshly-watched task's own activity to actually show up as
-	// unread crosses this boundary first, matching
-	// tests/test_task_notifications.cpp's identical discipline.
-	void cross_a_second()
-	{
-		std::this_thread::sleep_for(std::chrono::milliseconds(1100));
-	}
 } // namespace
 
 TEST_CASE("nothing unread renders a real sentence, not an empty list", "[notifications_view]")
@@ -122,9 +114,7 @@ TEST_CASE("unread notifications render newest first", "[notifications_view]")
 	db.set_watching(99, first, true);
 	db.set_watching(99, second, true);
 
-	cross_a_second();
 	REQUIRE(db.post_comment(first, actor->user_id, "started on the chassis", {}) != 0);
-	cross_a_second();
 	REQUIRE(db.post_comment(second, actor->user_id, "started on the intake", {}) != 0);
 
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
@@ -153,7 +143,6 @@ TEST_CASE("Mark all as read empties the list", "[notifications_view]")
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
 	db.set_watching(99, id, true);
-	cross_a_second();
 	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
 	REQUIRE(db.unread_count(99) == 1);
 
@@ -198,86 +187,6 @@ TEST_CASE("group_by_task keeps one group per task, ordered by its newest item, i
 	CHECK(tasks::group_by_task({}).empty());
 }
 
-TEST_CASE("one Mark read per task, named for its task, clears only that task and refreshes the bell",
-          "[notifications_view]")
-{
-	// mark_read's watermark is per task, so a button per notification row
-	// cleared every row of that task at once: two buttons on two rows of
-	// one task did the same thing. One group per task, one button per group.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	temp_db        file{"notifications-mark-one"};
-	tasks::task_db db{file.path()};
-	auth::user_db  users{file.path()};
-
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
-	REQUIRE(actor.has_value());
-
-	const auto chassis = db.create_task(minimal_task("Chassis mount"), actor->user_id);
-	const auto intake  = db.create_task(minimal_task("Intake redesign"), actor->user_id);
-	db.set_watching(99, chassis, true);
-	db.set_watching(99, intake, true);
-	cross_a_second();
-	REQUIRE(db.post_comment(intake, actor->user_id, "parts ordered", {}) != 0);
-	cross_a_second();
-	REQUIRE(db.post_comment(chassis, actor->user_id, "started on this", {}) != 0);
-	REQUIRE(db.post_comment(chassis, actor->user_id, "and the brackets", {}) != 0);
-	REQUIRE(db.unread_count(99) == 3);
-
-	int refreshed = 0;
-	tasks::notifications_view view{db, 99, users, default_formats, live_actor(), [&refreshed] { ++refreshed; }};
-
-	// One button per task, not per row: three rows, two buttons.
-	std::vector<Wt::WPushButton*> buttons;
-	collect<Wt::WPushButton>(&view, buttons);
-	std::vector<Wt::WPushButton*> mark_buttons;
-	for(auto* const b: buttons)
-	{
-		if(b->hasStyleClass("notification-mark-read"))
-		{
-			mark_buttons.push_back(b);
-		}
-	}
-	CHECK(mark_buttons.size() == 2);
-
-	auto* const mark_chassis =
-	  dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notification-mark-read-" + std::to_string(chassis)));
-	REQUIRE(mark_chassis != nullptr);
-	// Short visible words; a name that starts with them and says which task.
-	CHECK(mark_chassis->text().toUTF8() == "Mark read");
-	CHECK(mark_chassis->attributeValue("aria-label").toUTF8() == "Mark read: Chassis mount");
-
-	// Both of chassis's rows sit in its own group.
-	auto* const group = find_by_id(&view, "notification-group-" + std::to_string(chassis));
-	REQUIRE(group != nullptr);
-	const auto group_html = render(*group);
-	CHECK(group_html.find("started on this") == std::string::npos); // sentences, not bodies
-	CHECK(group_html.find("Intake redesign") == std::string::npos);
-	std::size_t rows = 0;
-	for(auto at = group_html.find("notification-detail"); at != std::string::npos;
-	    at     = group_html.find("notification-detail", at + 1))
-	{
-		++rows;
-	}
-	CHECK(rows == 2);
-
-	mark_chassis->clicked().emit(Wt::WMouseEvent{});
-
-	CHECK(db.unread_count(99) == 1);
-	CHECK(refreshed == 1);
-	// Its group is gone (its title is now only in the announcement).
-	CHECK(find_by_id(&view, "notification-group-" + std::to_string(chassis)) == nullptr);
-	CHECK(find_by_id(&view, "notification-group-" + std::to_string(intake)) != nullptr);
-	CHECK(find_by_id(&view, "notifications-mark-all") != nullptr);
-
-	auto* const mark_all = dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notifications-mark-all"));
-	REQUIRE(mark_all != nullptr);
-	mark_all->clicked().emit(Wt::WMouseEvent{});
-	CHECK(db.unread_count(99) == 0);
-	CHECK(refreshed == 2);
-}
-
 TEST_CASE("a group's heading is its task's page link", "[notifications_view]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -291,7 +200,6 @@ TEST_CASE("a group's heading is its task's page link", "[notifications_view]")
 	REQUIRE(actor.has_value());
 	const auto id = db.create_task(minimal_task("<b>Chassis</b> mount"), actor->user_id);
 	db.set_watching(99, id, true);
-	cross_a_second();
 	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
 
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
@@ -323,7 +231,6 @@ TEST_CASE("each row links to /tasks/<id> as a real anchor", "[notifications_view
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
 	db.set_watching(99, id, true);
-	cross_a_second();
 	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
 
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
@@ -362,7 +269,6 @@ TEST_CASE("an actor id with no account renders 'a removed member'", "[notificati
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), author->user_id);
 	db.set_watching(admin->user_id, id, true);
-	cross_a_second();
 	REQUIRE(db.post_comment(id, author->user_id, "status update", {}) != 0);
 
 	REQUIRE(users.remove_user(author->user_id, admin->user_id) == auth::admin_error::none);
@@ -389,7 +295,6 @@ TEST_CASE("rows are <li> in a <ul> inside a <section> with an <h2>", "[notificat
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
 	db.set_watching(99, id, true);
-	cross_a_second();
 	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
 
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
@@ -416,7 +321,6 @@ TEST_CASE("each notification kind renders as a readable sentence, not its raw to
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
 	db.set_watching(99, id, true);
-	cross_a_second();
 
 	const auto           loaded = db.find_task(id);
 	tasks::update_fields fields;
@@ -449,10 +353,8 @@ TEST_CASE("an archive and a restore render as sentences, not raw kind tokens", "
 	const auto id = db.create_task(minimal_task("Retired jig"), actor->user_id);
 	db.set_watching(99, id, true);
 
-	cross_a_second();
 	const auto archived = db.archive_task(id, db.find_task(id).value().version, actor->user_id);
 	REQUIRE(archived.has_value());
-	cross_a_second();
 	REQUIRE(db.unarchive_task(id, archived->version, actor->user_id).has_value());
 
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
@@ -462,67 +364,6 @@ TEST_CASE("an archive and a restore render as sentences, not raw kind tokens", "
 	CHECK(html.find("restored this task from the archive") != std::string::npos);
 	// Never the raw stored token — the thing verb_phrase exists to prevent.
 	CHECK(html.find(">unarchived<") == std::string::npos);
-}
-
-TEST_CASE("after a Mark read focus moves to the next group's, the previous one's, then the heading, and says so",
-          "[notifications_view]")
-{
-	// The pressed button goes with its group; focus left on it would fall
-	// to <body>.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	temp_db        file{"notifications-focus"};
-	tasks::task_db db{file.path()};
-	auth::user_db  users{file.path()};
-
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
-	REQUIRE(actor.has_value());
-	const auto first  = db.create_task(minimal_task("Chassis mount"), actor->user_id);
-	const auto second = db.create_task(minimal_task("Intake redesign"), actor->user_id);
-	const auto third  = db.create_task(minimal_task("Wiring"), actor->user_id);
-	for(const auto id: {first, second, third})
-	{
-		db.set_watching(99, id, true);
-	}
-	cross_a_second();
-	// Newest first on screen: Wiring, Intake redesign, Chassis mount.
-	REQUIRE(db.post_comment(first, actor->user_id, "one", {}) != 0);
-	cross_a_second();
-	REQUIRE(db.post_comment(second, actor->user_id, "two", {}) != 0);
-	cross_a_second();
-	REQUIRE(db.post_comment(third, actor->user_id, "three", {}) != 0);
-
-	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
-	const auto button = [&](long long id) {
-		return dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notification-mark-read-" + std::to_string(id)));
-	};
-	const auto live = [&] {
-		auto* const region = find_by_id(&view, "notifications-live");
-		REQUIRE(region != nullptr);
-		return render(*region);
-	};
-
-	// The middle one: focus goes to the next group's button.
-	REQUIRE(button(second) != nullptr);
-	button(second)->clicked().emit(Wt::WMouseEvent{});
-	REQUIRE(button(first) != nullptr);
-	CHECK(app.focus() == button(first)->id());
-	CHECK(live().find("Marked read: Intake redesign.") != std::string::npos);
-
-	// The last one: there is no next, so the previous group's.
-	button(first)->clicked().emit(Wt::WMouseEvent{});
-	REQUIRE(button(third) != nullptr);
-	CHECK(app.focus() == button(third)->id());
-	CHECK(live().find("Marked read: Chassis mount.") != std::string::npos);
-
-	// The only one: the heading, which can take focus.
-	button(third)->clicked().emit(Wt::WMouseEvent{});
-	auto* const heading = find_by_id(&view, "notifications-heading");
-	REQUIRE(heading != nullptr);
-	CHECK(app.focus() == "notifications-heading");
-	CHECK(render(*heading).find(R"(tabindex="-1")") != std::string::npos);
-	CHECK(live().find("Marked read: Wiring.") != std::string::npos);
 }
 
 TEST_CASE("Mark all read focuses the heading and says All marked read.", "[notifications_view]")
@@ -538,14 +379,13 @@ TEST_CASE("Mark all read focuses the heading and says All marked read.", "[notif
 	REQUIRE(actor.has_value());
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
 	db.set_watching(99, id, true);
-	cross_a_second();
 	REQUIRE(db.post_comment(id, actor->user_id, "one", {}) != 0);
 
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
 	auto* const mark_all = dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notifications-mark-all"));
 	REQUIRE(mark_all != nullptr);
 	mark_all->clicked().emit(Wt::WMouseEvent{});
-	CHECK(app.focus() == "notifications-heading");
+	CHECK(view.focus_target_id() == "notifications-heading");
 	auto* const region = find_by_id(&view, "notifications-live");
 	REQUIRE(region != nullptr);
 	CHECK(render(*region).find("All marked read.") != std::string::npos);
@@ -565,7 +405,6 @@ TEST_CASE("a notification's time is in the reader's format and the team's zone",
 	REQUIRE(actor.has_value());
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
 	db.set_watching(99, id, true);
-	cross_a_second();
 	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
 	const auto unread = db.unread_for(99, 0);
 	REQUIRE(unread.size() == 1);
@@ -578,4 +417,537 @@ TEST_CASE("a notification's time is in the reader's format and the team's zone",
 	  ui::short_when(unread.front().occurred_at, formats, std::chrono::locate_zone("America/Chicago"));
 	REQUIRE(!expected.empty());
 	CHECK(html.find(" " + expected + "<") != std::string::npos);
+}
+
+// ── One notification at a time: per-row marks, read rows, the toggle, paging ──
+
+namespace
+{
+	// Every row the view shows, top to bottom: each row's <li> carries one of
+	// the two state classes, and nothing else does.
+	std::vector<Wt::WWidget*> shown_rows(Wt::WWidget* view)
+	{
+		std::vector<Wt::WContainerWidget*> all;
+		collect<Wt::WContainerWidget>(view, all);
+		std::vector<Wt::WWidget*> out;
+		for(auto* const c: all)
+		{
+			if(c->hasStyleClass("notification-unread") || c->hasStyleClass("notification-read"))
+			{
+				out.push_back(c);
+			}
+		}
+		return out;
+	}
+
+	Wt::WPushButton* mark_button(Wt::WWidget* view, long long id)
+	{
+		return dynamic_cast<Wt::WPushButton*>(find_by_id(view, "notification-mark-" + std::to_string(id)));
+	}
+
+	void press(Wt::WPushButton* button)
+	{
+		REQUIRE(button != nullptr);
+		button->clicked().emit(Wt::WMouseEvent{});
+	}
+
+	std::string live_text(Wt::WWidget* view)
+	{
+		auto* const region = find_by_id(view, "notifications-live");
+		REQUIRE(region != nullptr);
+		return render(*region);
+	}
+
+	tasks::update_fields retitled(const tasks::task_entry& task, const std::string& title)
+	{
+		tasks::update_fields f;
+		f.title        = title;
+		f.description  = task.description;
+		f.type_id      = task.type_id;
+		f.start_date   = task.start_date;
+		f.end_date     = task.end_date;
+		f.assignee_ids = task.assignee_ids;
+		return f;
+	}
+
+	// One task 99 watches, edited then moved by `actor`: two rows on it,
+	// newest (moved) first. Returns the task id.
+	long long edited_then_moved(tasks::task_db& db, long long actor, const std::string& title)
+	{
+		const auto id = db.create_task(minimal_task(title), actor);
+		db.set_watching(99, id, true);
+		const auto loaded = db.find_task(id);
+		auto       fields = retitled(*loaded, title);
+		fields.description = "Now with new rollers.";
+		REQUIRE(db.update_task(id, fields, loaded->version, actor).has_value());
+		REQUIRE(db.move_task(id, tasks::status::in_progress, 0, db.find_task(id)->version, actor).has_value());
+		return id;
+	}
+
+	// `count` comment notifications for 99 on one task, oldest first.
+	void comments_for_99(tasks::task_db& db, long long actor, int count)
+	{
+		const auto id = db.create_task(minimal_task("Chassis mount"), actor);
+		db.set_watching(99, id, true);
+		for(int i = 0; i < count; ++i)
+		{
+			REQUIRE(db.post_comment(id, actor, "note " + std::to_string(i), {}) != 0);
+		}
+	}
+} // namespace
+
+TEST_CASE("each row has its own mark button named for its row", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-row-buttons"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	edited_then_moved(db, actor->user_id, "Fix the intake roller");
+
+	const auto rows = db.notifications_for(99, false, 0, 0);
+	REQUIRE(rows.size() == 2);
+	REQUIRE(rows[0].kind == "moved");
+	REQUIRE(rows[1].kind == "edited");
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	CHECK(shown_rows(&view).size() == 2);
+
+	auto* const moved  = mark_button(&view, rows[0].id);
+	auto* const edited = mark_button(&view, rows[1].id);
+	REQUIRE(moved != nullptr);
+	REQUIRE(edited != nullptr);
+	CHECK(moved->text().toUTF8() == "Mark read");
+	CHECK(edited->attributeValue("aria-label").toUTF8() == "Mark read: Ana Ortiz edited Fix the intake roller");
+	CHECK(moved->attributeValue("aria-label").toUTF8() == "Mark read: Ana Ortiz moved Fix the intake roller");
+
+	// No per-task button any more: exactly one mark button per row.
+	std::vector<Wt::WPushButton*> buttons;
+	collect<Wt::WPushButton>(&view, buttons);
+	const auto marks = std::ranges::count_if(buttons, [](auto* b) { return b->hasStyleClass("notification-mark"); });
+	CHECK(marks == 2);
+	CHECK(render(view).find("notification-mark-read-") == std::string::npos);
+}
+
+TEST_CASE("marking one row leaves its sibling", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-row-sibling"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	edited_then_moved(db, actor->user_id, "Fix the intake roller");
+	const auto rows = db.notifications_for(99, false, 0, 0);
+	REQUIRE(rows.size() == 2);
+
+	int refreshed = 0;
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor(), [&refreshed] { ++refreshed; }};
+	press(mark_button(&view, rows[0].id));
+
+	CHECK(db.unread_count(99) == 1);
+	CHECK(refreshed == 1);
+	CHECK(find_by_id(&view, "notification-" + std::to_string(rows[0].id)) == nullptr);
+	auto* const sibling = find_by_id(&view, "notification-" + std::to_string(rows[1].id));
+	REQUIRE(sibling != nullptr);
+	CHECK(sibling->hasStyleClass("notification-unread"));
+	CHECK(live_text(&view).find("Marked read.") != std::string::npos);
+	// The pressed row has gone; focus goes to the next row's button.
+	CHECK(view.focus_target_id() == "notification-mark-" + std::to_string(rows[1].id));
+}
+
+TEST_CASE("focus after a mark: the next row's button, the previous one's, then the heading",
+          "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-row-focus"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	comments_for_99(db, actor->user_id, 3);
+	const auto rows = db.notifications_for(99, false, 0, 0); // newest first: a, b, c
+	REQUIRE(rows.size() == 3);
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	press(mark_button(&view, rows[1].id));
+	CHECK(view.focus_target_id() == "notification-mark-" + std::to_string(rows[2].id));
+	press(mark_button(&view, rows[2].id));
+	CHECK(view.focus_target_id() == "notification-mark-" + std::to_string(rows[0].id));
+	press(mark_button(&view, rows[0].id));
+	CHECK(view.focus_target_id() == "notifications-heading");
+}
+
+TEST_CASE("read rows are hidden by default and shown with the toggle", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-row-read-shown"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	edited_then_moved(db, actor->user_id, "Fix the intake roller");
+	const auto rows = db.notifications_for(99, false, 0, 0);
+	REQUIRE(rows.size() == 2);
+	const auto row_id = "notification-" + std::to_string(rows[0].id);
+
+	{
+		tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+		press(mark_button(&view, rows[0].id));
+		CHECK(find_by_id(&view, row_id) == nullptr);
+	}
+
+	auto prefs                    = db.prefs_for(99);
+	prefs.show_read_notifications = true;
+	db.set_prefs(99, prefs);
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	auto* const               row = find_by_id(&view, row_id);
+	REQUIRE(row != nullptr);
+	CHECK(row->hasStyleClass("notification-read"));
+	CHECK_FALSE(row->hasStyleClass("notification-unread"));
+	auto* const button = mark_button(&view, rows[0].id);
+	REQUIRE(button != nullptr);
+	CHECK(button->text().toUTF8() == "Mark unread");
+	CHECK(button->attributeValue("aria-label").toUTF8() == "Mark unread: Ana Ortiz moved Fix the intake roller");
+
+	// Mark unread: the row stays on screen, now unread, and keeps the focus.
+	press(button);
+	CHECK(db.unread_count(99) == 2);
+	auto* const again = find_by_id(&view, row_id);
+	REQUIRE(again != nullptr);
+	CHECK(again->hasStyleClass("notification-unread"));
+	CHECK(view.focus_target_id() == "notification-mark-" + std::to_string(rows[0].id));
+	CHECK(mark_button(&view, rows[0].id)->text().toUTF8() == "Mark read");
+	CHECK(live_text(&view).find("Marked unread.") != std::string::npos);
+}
+
+TEST_CASE("the toggle is saved for the member", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-toggle-saved"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	tasks::user_prefs_entry before;
+	before.watch_on_assign   = false;
+	before.watch_on_create   = false;
+	before.digest_at_minutes = 7 * 60;
+	db.set_prefs(99, before);
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	auto* const box = dynamic_cast<ui::form_checkbox*>(find_by_id(&view, "notifications-show-read"));
+	REQUIRE(box != nullptr);
+	CHECK_FALSE(box->isChecked());
+	CHECK(render(view).find("You have no unread notifications.") != std::string::npos);
+
+	box->setChecked(true);
+	box->changed().emit();
+
+	const auto after = db.prefs_for(99);
+	CHECK(after.show_read_notifications);
+	CHECK(after.watch_on_assign == false);
+	CHECK(after.watch_on_create == false);
+	CHECK(after.digest_at_minutes == 7 * 60);
+	CHECK(live_text(&view).find("Saved.") != std::string::npos);
+	// The list follows at once: toggle on, nothing at all.
+	CHECK(render(view).find("You have no notifications.") != std::string::npos);
+}
+
+TEST_CASE("set_show_read_notifications leaves the other preferences alone", "[notifications_view]")
+{
+	temp_db        file{"notifications-toggle-db"};
+	tasks::task_db db{file.path()};
+
+	// No row yet: materialised with the defaults.
+	db.set_show_read_notifications(99, true);
+	const auto fresh = db.prefs_for(99);
+	CHECK(fresh.show_read_notifications);
+	CHECK(fresh.watch_on_assign);
+	CHECK(fresh.watch_on_create);
+	CHECK(fresh.digest_at_minutes == -1);
+
+	tasks::user_prefs_entry chosen;
+	chosen.watch_on_assign         = false;
+	chosen.watch_on_create         = true;
+	chosen.digest_at_minutes       = 8 * 60 + 15;
+	chosen.show_read_notifications = true;
+	db.set_prefs(42, chosen);
+	db.set_show_read_notifications(42, false);
+	const auto after = db.prefs_for(42);
+	CHECK_FALSE(after.show_read_notifications);
+	CHECK_FALSE(after.watch_on_assign);
+	CHECK(after.watch_on_create);
+	CHECK(after.digest_at_minutes == 8 * 60 + 15);
+}
+
+TEST_CASE("an unread row says so in text", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-unread-text"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	comments_for_99(db, actor->user_id, 1);
+	const auto rows = db.notifications_for(99, false, 0, 0);
+	REQUIRE(rows.size() == 1);
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	auto* const               row = find_by_id(&view, "notification-" + std::to_string(rows[0].id));
+	REQUIRE(row != nullptr);
+	const auto html = render(*row);
+	INFO(html);
+	CHECK(html.find(R"(class="visually-hidden">Unread: <)") != std::string::npos);
+	// The dot is decoration: hidden from assistive technology.
+	CHECK(html.find(R"(aria-hidden="true" class="notification-dot")") != std::string::npos);
+
+	// A read row (toggle on) says nothing of the kind and has no dot.
+	db.mark_notification_read(99, rows[0].id);
+	db.set_show_read_notifications(99, true);
+	tasks::notifications_view read_view{db, 99, users, default_formats, live_actor()};
+	auto* const read_row = find_by_id(&read_view, "notification-" + std::to_string(rows[0].id));
+	REQUIRE(read_row != nullptr);
+	CHECK(render(*read_row).find("Unread:") == std::string::npos);
+	CHECK(render(*read_row).find("notification-dot") == std::string::npos);
+}
+
+TEST_CASE("empty states", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-empty-states"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+
+	SECTION("toggle on, no notifications at all")
+	{
+		db.set_show_read_notifications(99, true);
+		tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+		auto* const               empty = find_by_id(&view, "notifications-empty");
+		REQUIRE(empty != nullptr);
+		CHECK(render(*empty).find("You have no notifications.") != std::string::npos);
+	}
+
+	SECTION("toggle off, only read ones")
+	{
+		comments_for_99(db, actor->user_id, 1);
+		db.mark_all_read(99);
+		tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+		auto* const               empty = find_by_id(&view, "notifications-empty");
+		REQUIRE(empty != nullptr);
+		CHECK(render(*empty).find("You have no unread notifications.") != std::string::npos);
+		CHECK(find_by_id(&view, "notifications-mark-all") == nullptr);
+	}
+
+	SECTION("toggle on, only read ones: listed, and no Mark all as read")
+	{
+		comments_for_99(db, actor->user_id, 1);
+		db.mark_all_read(99);
+		db.set_show_read_notifications(99, true);
+		tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+		CHECK(find_by_id(&view, "notifications-empty") == nullptr);
+		CHECK(shown_rows(&view).size() == 1);
+		CHECK(find_by_id(&view, "notifications-mark-all") == nullptr);
+	}
+}
+
+TEST_CASE("fifty rows then Show older", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-paging"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	comments_for_99(db, actor->user_id, 60);
+	REQUIRE(db.unread_count(99) == 60);
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	CHECK(shown_rows(&view).size() == 50);
+	auto* const older = dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notifications-older"));
+	REQUIRE(older != nullptr);
+	CHECK(older->text().toUTF8() == "Show older notifications");
+
+	const auto all = db.notifications_for(99, false, 0, 0);
+	REQUIRE(all.size() == 60);
+	press(older);
+	CHECK(shown_rows(&view).size() == 60);
+	// Nothing older left to show.
+	CHECK(find_by_id(&view, "notifications-older") == nullptr);
+	// Focus on the first row the press brought in.
+	CHECK(view.focus_target_id() == "notification-mark-" + std::to_string(all[50].id));
+
+	// A mark rebuilds every row already loaded, never dropping back to 50.
+	press(mark_button(&view, all[10].id));
+	CHECK(shown_rows(&view).size() == 59);
+	CHECK(find_by_id(&view, "notification-" + std::to_string(all.back().id)) != nullptr);
+}
+
+TEST_CASE("without JavaScript, Show older is a page link below the oldest row shown", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	temp_db        file{"notifications-paging-nojs"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	comments_for_99(db, actor->user_id, 60);
+	const auto all = db.notifications_for(99, false, 0, 0);
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	auto* const older = dynamic_cast<Wt::WAnchor*>(find_by_id(&view, "notifications-older"));
+	REQUIRE(older != nullptr);
+	CHECK(older->link().type() == Wt::LinkType::Url);
+	CHECK(older->link().url() ==
+	      app.bookmarkUrl("/tasks/notifications/before/" + std::to_string(all[49].id)));
+	// The toggle's own Save, for a browser that cannot save on change.
+	CHECK(find_by_id(&view, "notifications-show-read-save") != nullptr);
+}
+
+TEST_CASE("marking an already-read row is a no-op that rebuilds", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-already-read"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	comments_for_99(db, actor->user_id, 2);
+	const auto rows = db.notifications_for(99, false, 0, 0);
+	REQUIRE(rows.size() == 2);
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	auto* const               button = mark_button(&view, rows[0].id);
+	// Marked behind the view's back: another tab, or the task page.
+	REQUIRE(db.mark_notification_read(99, rows[0].id));
+	REQUIRE_NOTHROW(press(button));
+	CHECK(find_by_id(&view, "notification-" + std::to_string(rows[0].id)) == nullptr);
+	auto* const summary = find_by_id(&view, "notifications-summary");
+	if(summary != nullptr)
+	{
+		CHECK_FALSE(summary->isVisible());
+	}
+	CHECK(db.unread_count(99) == 1);
+}
+
+TEST_CASE("a press after the sign-in ended writes nothing", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-signed-out"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	comments_for_99(db, actor->user_id, 1);
+	const auto rows = db.notifications_for(99, false, 0, 0);
+
+	tasks::notifications_view view{db, 99, users, default_formats, signed_out_actor()};
+	press(mark_button(&view, rows[0].id));
+	CHECK(db.unread_count(99) == 1);
+	auto* const box = dynamic_cast<ui::form_checkbox*>(find_by_id(&view, "notifications-show-read"));
+	REQUIRE(box != nullptr);
+	box->setChecked(true);
+	box->changed().emit();
+	CHECK_FALSE(db.prefs_for(99).show_read_notifications);
+}
+
+TEST_CASE("the new kinds have sentences", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-new-kinds"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+
+	auto f         = minimal_task("Fix the intake roller");
+	f.assignee_ids = {99};
+	const auto id  = db.create_task(f, actor->user_id);
+	auto fields    = retitled(*db.find_task(id), "Fix the intake roller");
+	fields.assignee_ids = {};
+	REQUIRE(db.update_task(id, fields, db.find_task(id)->version, actor->user_id).has_value());
+	db.set_watching(99, id, true);
+	const tasks::accepted_attachment accepted{"jpeg", "fake-bytes", "arm.jpg"};
+	const auto attachment = db.add_attachment(id, actor->user_id, accepted, "");
+	REQUIRE(attachment != 0);
+	REQUIRE(db.remove_attachment(attachment, actor->user_id, "", false, {}).row_removed);
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	const auto                html = render(view);
+	INFO(html);
+	CHECK(html.find("Ana Ortiz assigned you to this task.") != std::string::npos);
+	CHECK(html.find("Ana Ortiz removed you from this task.") != std::string::npos);
+	CHECK(html.find("Ana Ortiz removed an attachment from this task.") != std::string::npos);
+	// And the names say which task in place of "this task".
+	const auto rows = db.notifications_for(99, false, 0, 0);
+	const auto assigned =
+	  std::ranges::find(rows, std::string{"assigned"}, &tasks::notification_entry::kind);
+	REQUIRE(assigned != rows.end());
+	CHECK(mark_button(&view, assigned->id)->attributeValue("aria-label").toUTF8() ==
+	      "Mark read: Ana Ortiz assigned you to Fix the intake roller");
+}
+
+TEST_CASE("every kind the backfill can write has its own sentence", "[notifications_view]")
+{
+	for(const std::string kind: {"commented", "mentioned", "created", "edited", "moved", "archived", "unarchived",
+	                             "assignee_purged", "blocked", "unblocked", "blocker_added", "blocker_removed",
+	                             "assigned", "unassigned", "attachment_removed"})
+	{
+		INFO(kind);
+		const auto phrase = tasks::verb_phrase(kind);
+		CHECK(phrase != tasks::verb_phrase("no-such-kind"));
+		CHECK(phrase.find("this task") != std::string::npos);
+	}
+	CHECK(tasks::verb_phrase("no-such-kind") == "updated this task");
+}
+
+TEST_CASE("before_id starts the page below that id", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-before-id"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	comments_for_99(db, actor->user_id, 5);
+	const auto all = db.notifications_for(99, false, 0, 0);
+	REQUIRE(all.size() == 5);
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor(), {}, all[1].id};
+	const auto                rows = shown_rows(&view);
+	REQUIRE(rows.size() == 3);
+	CHECK(rows.front()->id() == "notification-" + std::to_string(all[2].id));
+	// A way back to the newest.
+	auto* const newest = dynamic_cast<Wt::WAnchor*>(find_by_id(&view, "notifications-newest"));
+	REQUIRE(newest != nullptr);
+	CHECK(newest->link().url() == app.bookmarkUrl("/tasks/notifications"));
 }

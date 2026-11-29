@@ -1763,13 +1763,28 @@ html:has(.task-save-bar) {
   padding: 0;
 }
 
-// One group per task: its title, its notifications, and its Mark read beside
-// them — to the side from 40rem, under them below, where a phone has no room.
-.notification-group {
+// "Show read notifications", and Mark all as read under it.
+.notifications-controls {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   gap: v.$space-xs v.$space-md;
+  margin-bottom: v.$space-sm;
+}
+
+.notifications-toggle {
+  display: flex;
+  align-items: center;
+  gap: v.$space-xs;
+}
+
+.notifications-newest {
+  display: inline-block;
+  margin-bottom: v.$space-sm;
+}
+
+// One group per task: its title, then its rows, each with its own mark.
+.notification-group {
   padding: v.$space-sm 0;
   border-bottom: 1px solid v.role(divider);
 }
@@ -1778,38 +1793,64 @@ html:has(.task-save-bar) {
   border-bottom: none;
 }
 
-@media (min-width: 40rem) {
-  .notification-group {
-    flex-direction: row;
-    justify-content: space-between;
-  }
-}
-
-.notification-group-main {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .notification-task-heading {
   margin: 0;
   font-size: 1rem;
-}
-
-.notification-rows li + li {
-  margin-top: v.$space-xs;
 }
 
 .notification-task-link {
   font-weight: 600;
 }
 
-.notification-detail {
-  color: v.role(text-muted);
-  margin: v.$space-xs 0 0;
+// A row: the dot (unread only), the sentence, and its button — to the side
+// from 40rem, under the sentence below, where a phone has no room.
+.notification-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: v.$space-xs v.$space-md;
+  margin-top: v.$space-xs;
+  // The dot's room on every row, so read and unread sentences line up.
+  padding-left: 1rem;
+  position: relative;
 }
 
-.notification-mark-read {
+.notification-detail {
+  flex: 1 1 16rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+// Unread: the dot and stronger text, and "Unread:" in words for a screen
+// reader — never colour alone.
+.notification-unread .notification-detail {
+  color: v.role(text);
+  font-weight: 600;
+}
+
+.notification-dot {
+  position: absolute;
+  left: 0.2rem;
+  top: 0.55em;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+// Read (listed only with the toggle on): quieter, no dot.
+.notification-read .notification-detail {
+  color: v.role(text-muted);
+}
+
+.notification-mark {
   flex: 0 0 auto;
+}
+
+.notifications-older {
+  display: inline-block;
+  margin-top: v.$space-sm;
 }
 
 // ── The archive screen (archive_view.cpp) ─────────────────────────────────

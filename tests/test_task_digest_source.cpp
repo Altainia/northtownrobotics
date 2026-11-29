@@ -16,6 +16,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #include <utility>
 
 #include "auth/user_db.hpp"
@@ -469,4 +470,36 @@ TEST_CASE("a recipient's digest is in their own Dates and times setting", "[task
 			CHECK_FALSE(r.formats.clock_24h);
 		}
 	}
+}
+
+TEST_CASE("an assignment and its removal reach the digest as English, not tokens", "[task_digest_source]")
+{
+	temp_db        file{"tasks-digest-source-assigned"};
+	auth::user_db  users{file.path()};
+	tasks::task_db board{file.path()};
+
+	const auto admin = make_admin(users);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	verify_address(users, ada, "ada@example.org");
+	tasks::user_prefs_entry prefs;
+	prefs.digest_at_minutes = 8 * 60;
+	board.set_prefs(ada, prefs);
+
+	auto create         = minimal_task("Chassis mount");
+	create.assignee_ids = {ada};
+	const auto id       = board.create_task(create, admin);
+	const auto task     = *board.find_task(id);
+	tasks::update_fields f;
+	f.title = task.title;
+	REQUIRE(board.update_task(id, f, task.version, admin).has_value());
+
+	const auto recipients = tasks::digest_recipients(board, users, always_due);
+	REQUIRE(recipients.size() == 1);
+	std::vector<std::string> kinds;
+	for(const auto& item: recipients[0].items)
+	{
+		kinds.push_back(item.kind);
+	}
+	// Newest first; each fits the digest's "<actor> <phrase> on "<title>"".
+	CHECK(kinds == std::vector<std::string>{"removed you as an assignee", "assigned you"});
 }

@@ -2,11 +2,11 @@
 
 #include <Wt/WContainerWidget.h>
 
+#include <Wt/WCheckBox.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <functional>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -18,7 +18,7 @@
 
 namespace tasks
 {
-	// One task's unread items, as the notifications screen lists them.
+	// The rows loaded for one task, as the notifications screen lists them.
 	struct notification_group
 	{
 		long long                       task_id{0};
@@ -26,24 +26,34 @@ namespace tasks
 		std::vector<notification_entry> entries; // newest first
 	};
 
-	// unread_for's newest-first list, one group per task: the groups in the
-	// order of each task's newest item, each group's items still newest
-	// first. Grouped because read state is per task (task_db::mark_read keeps
-	// one read time per task), so the only "mark read" that can exist is a
-	// task's — one button per row cleared every row of that task at once.
+	// A newest-first list of rows, one group per task: the groups in the
+	// order of each task's newest row, each group's rows still newest first.
+	// Grouping is only for reading (a task's title once, its rows under it);
+	// each row is still marked on its own. It is within the rows given, so a
+	// task may head a group on more than one page.
 	std::vector<notification_group> group_by_task(const std::vector<notification_entry>& newest_first);
 
-	// The notifications screen at /tasks/notifications: every unread thing on
-	// a task the viewer watches, grouped by task (group_by_task), newest
-	// first — task_db::unread_for's own contract — with a Mark read beside
-	// each group and a Mark-all-read button that clears the whole list.
+	// entry.kind as a verb phrase about "this task" ("edited this task"),
+	// never the raw stored token. Every kind task_db writes, the migration's
+	// backfill of old task_event types included, has its own; anything else
+	// is "updated this task". Public so a test can hold it to that.
+	std::string verb_phrase(const std::string& kind);
+
+	// The notifications screen at /tasks/notifications (and, without
+	// JavaScript, its older pages at /tasks/notifications/before/<id>): the
+	// viewer's stored notifications, newest first, grouped under their task
+	// (group_by_task). Each row has its own Mark read, or Mark unread on a
+	// read one; read rows are listed only when the member's "Show read
+	// notifications" (task_user_prefs, saved here) is on. Mark all as read
+	// is offered whenever anything is unread. 50 rows, then "Show older
+	// notifications".
 	//
-	// Read-only apart from that one write. Like timeline_view, this takes no
-	// permissions object: render_tasks_screen only reaches this after the
-	// route-level use_task_board check, and requires_manage is false in
-	// tasks_screens (every board user has notifications) — there is nothing
-	// here a viewer could do that needs gating beyond "this is your own
-	// list," which the viewer_id parameter itself already scopes.
+	// Writes only the viewer's own rows and that one preference. Like
+	// timeline_view, this takes no permissions object: render_tasks_screen
+	// only reaches this after the route-level use_task_board check, and
+	// requires_manage is false in tasks_screens — there is nothing here a
+	// viewer could do that needs gating beyond "this is your own list,"
+	// which viewer_id itself scopes (task_db refuses another member's row).
 	//
 	// auth::user_db& is taken and stored by REFERENCE, never through
 	// render_context — render_context is a stack local that dies when the
@@ -54,14 +64,20 @@ namespace tasks
 	class notifications_view: public Wt::WContainerWidget
 	{
 	public:
-		// `on_read` runs after either mark, so the bell's count and list
-		// follow (render_context::refresh_notifications); empty is a no-op.
+		// `on_read` runs after any mark, so the bell's count and list follow
+		// (render_context::refresh_notifications); empty is a no-op.
 		// `formats` is the reader's Dates and times (render_context::formats,
-		// northtown_app's live value). `check` is the sign-in re-check both
-		// marks run first (ui::actor_check's call-site rule).
+		// northtown_app's live value). `check` is the sign-in re-check every
+		// press runs first (ui::actor_check's call-site rule). `before_id`,
+		// when not 0, starts the list below that row id: the no-JavaScript
+		// older page.
 		notifications_view(task_db& db, long long viewer_id, auth::user_db& users,
 		                   const display::date_format& formats, ui::actor_check check,
-		                   std::function<void()> on_read = {});
+		                   std::function<void()> on_read = {}, long long before_id = 0);
+
+		// The element the last press sent focus to (by ui::focus_in_place),
+		// for tests: a row's mark button, or the heading.
+		const std::string& focus_target_id() const { return m_focus_target_id; }
 
 	private:
 		task_db&       m_db;
@@ -72,41 +88,42 @@ namespace tasks
 		const display::date_format& m_formats;
 		ui::actor_check       m_check;
 		std::function<void()> m_on_read;
+		// Where the page starts (0, the newest), and the oldest row id loaded
+		// (0 before the first load): a rebuild loads every row in between,
+		// so a mark never drops the list back to its first 50.
+		long long m_before_id{0};
+		long long m_floor{0};
+		bool      m_show_read{false};
 
 		// Built once (see the constructor): the heading, which takes focus
-		// when nothing is left to mark; the status region a mark announces
-		// through; and the body rebuild() replaces.
+		// when nothing is left to mark; the toggle; the status region a
+		// press announces through; and the body rebuild() replaces.
 		Wt::WText*            m_heading{nullptr};
+		Wt::WCheckBox*        m_show_read_box{nullptr};
 		status_region         m_status;
 		Wt::WContainerWidget* m_body{nullptr};
-		// The groups as rendered, top to bottom, and each one's Mark read:
-		// where focus goes after a mark.
-		std::vector<long long>                m_group_ids;
-		std::map<long long, Wt::WPushButton*> m_mark_buttons;
+		// The rows as rendered, top to bottom: where focus goes after a mark.
+		std::vector<long long> m_row_ids;
+		std::string            m_focus_target_id;
 
-		// Tears down the body and repopulates it: either the list or the
-		// empty-state sentence, and (only when there is
-		// something to clear) the Mark-all-read button — so the widget
-		// renders identically on a fresh request and after that button is
-		// pressed, exactly as comment_thread.cpp's rebuild() does.
+		// The rows from m_before_id down to m_floor (the first page when
+		// nothing is loaded yet, or when everything loaded has gone).
+		std::vector<notification_entry> load_rows();
+		// Tears down the body and repopulates it from load_rows(): the list
+		// or an empty-state sentence, Mark all as read when anything is
+		// unread, and Show older when there is more below.
 		void rebuild();
 		void mark_all_read();
-		// Marks one task's unread items read (mark_read's watermark is per
-		// task), rebuilds, moves focus to the next group's Mark read (the
-		// previous one's when it was last, else the heading), announces it
-		// and refreshes the bell. One group, one call.
-		// By value: the pressed button, and the closure that owns its title,
-		// are destroyed by rebuild() while this runs.
-		void mark_task_read(long long task_id, std::string title);
+		// Marks one row read or unread, rebuilds, and moves focus to that
+		// row's new button if it is still shown, else the next row's, else
+		// the previous one's, else the heading.
+		void mark(long long id, bool read);
+		void save_show_read();
+		void show_older();
+		void focus(std::string id);
 
-		// "a removed member" for an actor id that no longer resolves,
-		// matching comment_thread's own resolve_name and the tasks module's
-		// convention generally — NOT admin/history_view.cpp's fallback,
-		// which uses different wording for the same case.
+		// "a removed member" for an actor id that no longer resolves
+		// (auth::display_name_for), the tasks module's convention.
 		std::string resolve_name(long long actor_id) const;
-		// entry.kind rendered as a full sentence, never the raw stored
-		// token — task_db_collab.cpp's comment on notification_entry lists
-		// the fixed set this must cover.
-		std::string sentence_for(const notification_entry& entry) const;
 	};
 } // namespace tasks

@@ -482,3 +482,31 @@ TEST_CASE("the archive page archives with its reason, and a stale press asks aga
 	REQUIRE(fx.tasks_store.comments_for(id).size() == 1);
 	CHECK(fx.tasks_store.comments_for(id).front().body == "Superseded.");
 }
+
+TEST_CASE("an older page of notifications resolves under Notifications; a malformed one is the 404")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-notifications-before"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/notifications/before/42", fx.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	INFO(html);
+	CHECK(html.find("notifications-heading") != std::string::npos);
+	std::vector<Wt::WAnchor*> anchors;
+	collect_anchors(*widget, anchors);
+	const auto current = std::ranges::find_if(anchors, [](auto* a) {
+		return a->attributeValue("aria-current").toUTF8() == "page";
+	});
+	REQUIRE(current != anchors.end());
+	CHECK((*current)->id() == "tasks-tab-notifications");
+
+	CHECK(tasks::render_tasks_screen("/tasks/notifications/before/0", fx.context()) == nullptr);
+	CHECK(tasks::render_tasks_screen("/tasks/notifications/before/x", fx.context()) == nullptr);
+	CHECK(tasks::render_tasks_screen("/tasks/notifications/before/42/", fx.context()) == nullptr);
+}
