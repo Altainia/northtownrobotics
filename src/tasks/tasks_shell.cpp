@@ -3,7 +3,6 @@
 #include <algorithm>
 
 #include <Wt/WAnchor.h>
-#include <Wt/WDate.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
@@ -274,16 +273,41 @@ namespace tasks
 			return shell;
 		}
 
-		if(info != nullptr && info->id == screen::timeline)
+		// The timeline, in any of its views: /tasks/timeline[/mine |
+		// /unassigned | /person/<id>][/from/<date>][/days/<n>]
+		// (timeline_spec_from). Any other spelling under it is the 404.
+		if(const auto spec = timeline_spec_from(path); spec.has_value())
 		{
+			// A person view only for someone who holds use_task_board now,
+			// the select's own list: any other id (a parent, one that never
+			// existed or no longer resolves) is the 404, so the path cannot be
+			// walked through ids to read names that list withholds.
+			if(spec->filter.who == timeline_filter::person)
+			{
+				const auto holders =
+				  ctx.users.list_users_with_capability(ctx.session.user_id, auth::capability::use_task_board);
+				if(std::ranges::none_of(holders, [id = spec->filter.person_id](const auth::capability_holder& h) {
+					   return h.id == id;
+				   }))
+				{
+					return nullptr;
+				}
+			}
 			auto shell = std::make_unique<tasks_shell>(screen::timeline, "Timeline", perms.manage_settings, unread());
-			// Default window: the current week's start and 14 days — the
-			// spec's Open Questions explicitly leaves the number to
-			// implementation. week_start() is the same function the Today
-			// button uses, so the initial render and a later "Today" click
-			// can never disagree about what today's week is.
-			shell->body()->addNew<timeline_view>(ctx.tasks_store, week_start(Wt::WDate::currentDate()), 14, ctx.formats,
-			                                     check);
+			timeline_options options;
+			options.spec    = *spec;
+			options.formats = ctx.formats;
+			// Today, and the default window's Monday, in the team's zone.
+			options.zone      = attendance::team_zone().value_or(nullptr);
+			// For the quick look's editor, as the task page passes them.
+			options.media_dir = ctx.media_dir;
+			options.site_url  = ctx.site_url;
+			// The quick look marks its task read, as the task page does.
+			options.on_viewed = follow_marks(shell.get());
+			// ctx.users itself: the view keeps the reference, and ctx is the
+			// stack local that dies when this render returns.
+			shell->body()->addNew<timeline_view>(ctx.tasks_store, ctx.users, check, ctx.session.user_id,
+			                                     std::move(options));
 			return shell;
 		}
 

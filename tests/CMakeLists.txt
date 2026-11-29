@@ -1457,26 +1457,31 @@ target_link_libraries(test_settings_view PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_settings_view)
 
-# test_timeline_view — the read-only build-season timeline: a real table
-# (caption, scoped headers, bars as colspan'd cells carrying their span as
-# CSS custom properties), the window-overlap filter, and the undated-task
-# note that keeps this view from silently disagreeing with the board about
-# how much work exists.
-#
-# form_field.cpp is linked even though the brief's file list omits it:
-# timeline_view.cpp calls add_form_field() for the window-size select's
-# label, exactly as board_view.cpp and task_editor.cpp do for their own
-# controls, and the executable will not link without it.
+# test_timeline_view — the build-season timeline: a real table with explicit
+# roles (caption, scoped headers, a <tbody> per type, bars as colspan'd cells
+# carrying their span and real dates), the view drawn from its path (links,
+# no Apply), the person select's Show, today marked, the undated note, and the
+# quick look over it (so the task page's editor and its sources, as
+# test_quick_look links them).
 add_executable(test_timeline_view test_timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_layout.cpp
-  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
+  ${NTR_TASK_PAGE_SRC}
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
+  ${NTR_IMAGE_GUARD_SRC}
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_timeline_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_timeline_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+target_link_libraries(test_timeline_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
+  PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
 catch_discover_tests(test_timeline_view)
 
 # test_timeline_layout — the pure model behind the timeline: grouping by

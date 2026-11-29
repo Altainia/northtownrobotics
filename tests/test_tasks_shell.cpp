@@ -65,6 +65,49 @@ TEST_CASE("the timeline screen resolves at /tasks/timeline")
 	CHECK(widget != nullptr);
 }
 
+TEST_CASE("a timeline path names its view, and any other spelling is the 404")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-timeline-paths"};
+	fx.sign_in_as(auth::role::student, "viewer", "Viewer Vee");
+	const auto priya = fx.users.create_user("priya", "Priya Shah", auth::role::student, 0);
+	REQUIRE(priya.has_value());
+	const auto parent = fx.users.create_user("pat", "Pat Parent", auth::role::parent, 0);
+	REQUIRE(parent.has_value());
+
+	SECTION("a person who is not on the board is the 404")
+	{
+		CHECK(tasks::render_tasks_screen("/tasks/timeline/person/" + std::to_string(parent->user_id), fx.context()) ==
+		      nullptr);
+		CHECK(tasks::render_tasks_screen("/tasks/timeline/person/987654", fx.context()) == nullptr);
+	}
+	SECTION("a board user renders, named in the caption")
+	{
+		const auto widget =
+		  tasks::render_tasks_screen("/tasks/timeline/person/" + std::to_string(priya->user_id), fx.context());
+		REQUIRE(widget != nullptr);
+		const auto html = render(*widget);
+		CHECK(html.find("Priya Shah's tasks") != std::string::npos);
+		// The Timeline tab is current on every timeline path.
+		auto* const tab = dynamic_cast<Wt::WAnchor*>(widget->findById("tasks-tab-timeline"));
+		REQUIRE(tab != nullptr);
+		CHECK(tab->attributeValue("aria-current") == "page");
+	}
+	SECTION("the default spelled out is the 404")
+	{
+		CHECK(tasks::render_tasks_screen("/tasks/timeline/days/14", fx.context()) == nullptr);
+		CHECK(tasks::render_tasks_screen("/tasks/timeline/later", fx.context()) == nullptr);
+	}
+	SECTION("a window renders")
+	{
+		const auto widget = tasks::render_tasks_screen("/tasks/timeline/from/2026-11-23/days/30", fx.context());
+		REQUIRE(widget != nullptr);
+		CHECK(render(*widget).find("Timeline, November 23 to December 22, 2026") != std::string::npos);
+	}
+}
+
 TEST_CASE("the notifications screen resolves at /tasks/notifications")
 {
 	Wt::Test::WTestEnvironment env;

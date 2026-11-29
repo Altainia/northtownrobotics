@@ -1,17 +1,24 @@
 #include "timeline_view.hpp"
 
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WComboBox.h>
+#include <Wt/WEnvironment.h>
+#include <Wt/WEvent.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
-#include <algorithm>
-#include <ranges>
-#include <array>
 #include <chrono>
-#include <map>
+#include <memory>
 #include <string>
+#include <utility>
 
+#include "auth/capability.hpp"
+#include "auth/display_name.hpp"
+#include "tasks/task_editor.hpp"
 #include "widgets/date_text.hpp"
-#include "widgets/form_field.hpp"
+#include "widgets/modal_dialog.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/scroll_region.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -19,83 +26,255 @@ namespace tasks
 {
 	namespace
 	{
-		// The three window sizes the spec's Open Questions leaves to
-		// implementation, exposed through the combo box in this order.
-		constexpr std::array<int, 3> window_size_choices{7, 14, 30};
-
-		int index_for_window_days(int days)
+		Wt::WContainerWidget* add_tag(Wt::WContainerWidget* parent, const std::string& tag, const std::string& style)
 		{
-			if(const auto found = std::ranges::find(window_size_choices, days);
-			   found != window_size_choices.end())
+			auto* const element = parent->addNew<Wt::WContainerWidget>();
+			element->setHtmlTagName(tag);
+			if(!style.empty())
 			{
-				return static_cast<int>(std::ranges::distance(window_size_choices.begin(), found));
+				element->setStyleClass(style);
 			}
-			// A window_days that is not one of the three offered choices is
-			// only reachable through the constructor's raw int parameter
-			// (tests exercise it directly, e.g. with 7, which IS a choice).
-			// WComboBox::setCurrentIndex(-1) "works only if JavaScript is
-			// available" per its own doc, and this site does not require
-			// JavaScript, so an unmatched value falls back to the middle
-			// choice (14 days, index 1) rather than leaving nothing visibly
-			// selected. Pressing Apply without touching the combo would then
-			// snap the window to 14 days — a visible, recoverable surprise,
-			// not a broken control.
-			return 1;
+			return element;
+		}
+
+		// A link to one of the timeline's own views: a page link (no ?wtd=,
+		// works without JavaScript and in a new tab) that, on a plain click
+		// with JavaScript, changes the view in this session without moving
+		// the reader to the top; focus comes back to the pressed link by its
+		// id, or to Today when the update removed it.
+		Wt::WAnchor* add_view_link(Wt::WContainerWidget* parent, const timeline_spec& spec, const std::string& label,
+		                           const std::string& id, const std::string& style)
+		{
+			const auto  path = timeline_path(spec);
+			auto* const link = parent->addNew<Wt::WAnchor>(ui::page_link(path));
+			ui::set_plain_text(link, label);
+			link->setId(id);
+			link->setStyleClass(style);
+			ui::in_session(link, path, "timeline-today");
+			return link;
+		}
+
+		void mark_current(Wt::WAnchor* link)
+		{
+			link->addStyleClass("is-current");
+			link->setAttributeValue("aria-current", "page");
+		}
+
+		std::chrono::year_month_day day_of(const Wt::WDate& date) { return ui::calendar_day(date); }
+
+		std::string caption_suffix(const timeline_filter& filter, const std::string& person_name)
+		{
+			switch(filter.who)
+			{
+				case timeline_filter::mine: return ", your tasks";
+				case timeline_filter::unassigned: return ", unassigned tasks";
+				case timeline_filter::person: return ", " + person_name + "'s tasks";
+				case timeline_filter::all: break;
+			}
+			return {};
 		}
 	} // namespace
 
-	timeline_view::timeline_view(task_db& db, Wt::WDate window_start, int window_days,
-	                             display::date_format formats, ui::actor_check check):
+	timeline_view::timeline_view(task_db& db, auth::user_db& users, ui::actor_check check, long long viewer_id,
+	                             timeline_options options):
 	  m_db{db},
-	  m_window_start{std::move(window_start)},
-	  m_window_days{window_days},
-	  m_formats{formats},
-	  m_check{std::move(check)}
+	  m_users{users},
+	  m_check{std::move(check)},
+	  m_viewer_id{viewer_id},
+	  m_options{std::move(options)}
 	{
 		setStyleClass("timeline-view");
 
-		auto* const controls = addNew<Wt::WContainerWidget>();
-		controls->setStyleClass("timeline-controls");
-
-		auto* const previous = controls->addNew<Wt::WPushButton>("Previous");
-		previous->setStyleClass("button");
-		previous->clicked().connect(this, &timeline_view::go_previous);
-
-		auto* const today = controls->addNew<Wt::WPushButton>("Today");
-		today->setStyleClass("button");
-		today->clicked().connect(this, &timeline_view::go_today);
-
-		auto* const next = controls->addNew<Wt::WPushButton>("Next");
-		next->setStyleClass("button");
-		next->clicked().connect(this, &timeline_view::go_next);
-
-		auto size_control = std::make_unique<Wt::WComboBox>();
-		for(const auto days: window_size_choices)
+		// Today in the team's zone, never the server's local date: late in
+		// the team's evening the two are different days.
+		m_today = m_options.today.value_or(today_in(m_options.zone));
+		if(m_options.spec.from.has_value())
 		{
-			size_control->addItem(std::to_string(days) + " days");
+			const auto& from = *m_options.spec.from;
+			m_from = Wt::WDate{static_cast<int>(from.year()), static_cast<int>(static_cast<unsigned>(from.month())),
+			                   static_cast<int>(static_cast<unsigned>(from.day()))};
 		}
-		auto field =
-		  add_form_field(controls, "timeline-window-size", "Window size", std::move(size_control), false);
-		m_window_size = dynamic_cast<Wt::WComboBox*>(field.control);
-		m_window_size->setCurrentIndex(index_for_window_days(m_window_days));
+		else
+		{
+			m_from = week_start(m_today);
+		}
 
-		auto* const apply = controls->addNew<Wt::WPushButton>("Apply");
-		apply->setId("timeline-apply");
-		apply->setStyleClass("button button-primary");
-		// Deliberately NOT the combo's changed() event: WCAG 3.2.2 says a
-		// control's value must not by itself cause a context change, so
-		// picking "30 days" only stages a value — Apply is the only thing
-		// that reads it. Same reasoning as the board's move menu being a
-		// button rather than an onchange handler.
-		apply->clicked().connect(this, &timeline_view::apply_window_size);
+		// Whom the select offers, and whose name a person view's caption
+		// carries: the board's users as they stand now. render_tasks_screen
+		// answers the 404 for an id not among them; one constructed directly
+		// with such an id says "a removed member".
+		const auto board_users = m_users.list_users_with_capability(m_viewer_id, auth::capability::use_task_board);
+		if(m_options.spec.filter.who == timeline_filter::person)
+		{
+			m_person_name = std::string{auth::removed_member_name};
+			for(const auto& holder: board_users)
+			{
+				if(holder.id == m_options.spec.filter.person_id)
+				{
+					m_person_name = holder.display_name;
+				}
+			}
+		}
+
+		// A live region created once and never rebuilt, for the quick look's
+		// "… was archived." and "… is no longer on the timeline.".
+		m_status.attach(this, "timeline-summary");
+
+		build_controls(board_users);
 
 		m_region = addNew<Wt::WContainerWidget>();
 		m_region->setStyleClass("timeline-region");
 
-		rebuild();
+		// The quick look's popup, built once with the screen: a <dialog> is
+		// not a tag Wt can create in an Ajax update (DomElement.C), so it
+		// must not be rebuilt with the table.
+		m_dialog = addNew<ui::modal_dialog>("timeline-dialog", "Task");
+		m_dialog->set_wide(true);
+		m_quick_look = std::make_unique<quick_look>(
+		  *m_dialog,
+		  quick_look_deps{.db        = m_db,
+		                  .users     = m_users,
+		                  .check     = m_check,
+		                  .viewer_id = m_viewer_id,
+		                  .media_dir = m_options.media_dir,
+		                  .site_url  = m_options.site_url,
+		                  .formats   = m_options.formats,
+		                  .zone      = m_options.zone,
+		                  .on_viewed = m_options.on_viewed},
+		  quick_look_host{
+		    .where  = "timeline",
+		    .redraw = [this] { redraw(); },
+		    .link_for =
+		      [this](long long task_id) -> Wt::WWidget* {
+			      const auto found = m_name_links.find(task_id);
+			      return found == m_name_links.end() ? nullptr : found->second;
+		      },
+		    // A task whose dates or people moved it off this view has no name
+		    // to return to: Today, which every view has.
+		    .fallback_focus = [this]() -> const Wt::WWidget& { return *m_today_link; },
+		    .announce       = [this](const std::string& words) { m_status.announce(words); },
+		    .held           = {},
+		    // A task deleted outright is named as this view last drew it.
+		    .known_title =
+		      [this](long long task_id) -> std::optional<std::string> {
+			      const auto found = m_titles.find(task_id);
+			      return found == m_titles.end() ? std::nullopt : std::optional{found->second};
+		      },
+		    .focused = {},
+		  });
+
+		redraw();
 	}
 
-	void timeline_view::go_previous()
+	// Out of line: quick_look is complete here.
+	timeline_view::~timeline_view() = default;
+
+	void timeline_view::open_quick_look_for_test(long long task_id) { m_quick_look->open(task_id); }
+
+	task_editor* timeline_view::quick_look_for_test() const { return m_quick_look->editor(); }
+
+	void timeline_view::close_dialog_for_test() { m_dialog->browser_closed().emit(m_dialog->open_serial()); }
+
+	const std::string& timeline_view::focus_returned_to_for_test() const
+	{
+		return m_quick_look->focus_returned_to_for_test();
+	}
+
+	void timeline_view::build_controls(const std::vector<auth::capability_holder>& board_users)
+	{
+		const auto& spec     = m_options.spec;
+		auto* const controls = add_tag(this, "div", "timeline-controls");
+
+		// Previous / Today / Next: by the window's length from its first day;
+		// Today drops the date, so it is this week's Monday whenever followed.
+		auto* const steps = add_tag(controls, "div", "timeline-steps");
+		auto        moved = [&](int by) {
+			timeline_spec next = spec;
+			next.from          = day_of(m_from.addDays(by));
+			return next;
+		};
+		add_view_link(steps, moved(-spec.days), "Previous", "timeline-previous", "button button-secondary");
+		timeline_spec today = spec;
+		today.from.reset();
+		m_today_link = add_view_link(steps, today, "Today", "timeline-today", "button button-secondary");
+		add_view_link(steps, moved(spec.days), "Next", "timeline-next", "button button-secondary");
+
+		// The window's length: links, the current one marked. No Apply.
+		auto* const window = add_tag(controls, "div", "timeline-window");
+		window->setAttributeValue("role", "group");
+		window->setAttributeValue("aria-labelledby", "timeline-window-label");
+		ui::add_text(window, "Window", "timeline-controls-label")->setId("timeline-window-label");
+		auto* const sizes = add_tag(window, "ul", "timeline-chips");
+		for(const auto days: timeline_window_sizes)
+		{
+			timeline_spec sized = spec;
+			sized.days          = days;
+			auto* const item    = add_tag(sizes, "li", "");
+			auto* const link    = add_view_link(item, sized, std::to_string(days) + " days",
+			                                    "timeline-days-" + std::to_string(days), "timeline-chip");
+			if(days == spec.days)
+			{
+				mark_current(link);
+			}
+		}
+
+		// Whose tasks: chips keeping the window, then anyone else by name.
+		auto* const whose = add_tag(controls, "div", "timeline-whose");
+		whose->setAttributeValue("role", "group");
+		whose->setAttributeValue("aria-labelledby", "timeline-whose-label");
+		ui::add_text(whose, "Whose", "timeline-controls-label")->setId("timeline-whose-label");
+		auto* const chips = add_tag(whose, "ul", "timeline-chips");
+		const auto  chip  = [&](enum timeline_filter::who who, const std::string& label, const std::string& id) {
+			timeline_spec filtered = spec;
+			filtered.filter        = {who, 0};
+			auto* const item       = add_tag(chips, "li", "");
+			auto* const link       = add_view_link(item, filtered, label, "timeline-who-" + id, "timeline-chip");
+			if(who == spec.filter.who)
+			{
+				mark_current(link);
+			}
+		};
+		chip(timeline_filter::all, "Everyone", "all");
+		chip(timeline_filter::mine, "Mine", "mine");
+		chip(timeline_filter::unassigned, "Unassigned", "unassigned");
+
+		auto* const person_box = add_tag(whose, "div", "timeline-person");
+		auto* const select     = person_box->addNew<Wt::WComboBox>();
+		select->setId("timeline-person");
+		// Named by the group's own label: "Whose", then the choice.
+		select->setAttributeValue("aria-labelledby", "timeline-whose-label");
+		auto ids = std::make_shared<std::vector<long long>>();
+		select->addItem(Wt::WString::fromUTF8("Someone else…"));
+		ids->push_back(0);
+		for(const auto& holder: board_users)
+		{
+			select->addItem(Wt::WString::fromUTF8(holder.display_name));
+			ids->push_back(holder.id);
+			if(spec.filter.who == timeline_filter::person && spec.filter.person_id == holder.id)
+			{
+				select->setCurrentIndex(static_cast<int>(ids->size()) - 1);
+			}
+		}
+
+		// Show, for everyone, as the board's type filter has Apply: a select
+		// that navigated on change would redraw the timeline on every arrow
+		// key (Chrome and Firefox fire change per step), dropping a keyboard
+		// user's place (WCAG 3.2.2).
+		auto* const show = person_box->addNew<Wt::WPushButton>();
+		ui::set_plain_text(show, "Show");
+		show->setId("timeline-person-show");
+		show->setStyleClass("button button-secondary");
+		show->clicked().connect([this, select, ids] {
+			const auto index = select->currentIndex();
+			if(index <= 0 || static_cast<std::size_t>(index) >= ids->size())
+			{
+				return;
+			}
+			show_person((*ids)[static_cast<std::size_t>(index)]);
+		});
+	}
+
+	void timeline_view::show_person(long long person_id)
 	{
 		// ui::actor_check's call-site rule: nothing after a sign-out.
 		const auto held = m_check();
@@ -103,196 +282,189 @@ namespace tasks
 		{
 			return;
 		}
-		m_window_start = m_window_start.addDays(-m_window_days);
-		rebuild();
+		timeline_spec next = m_options.spec;
+		// Oneself is Mine: /person/<own id> is not a second spelling of it
+		// that the select would hand out.
+		next.filter = person_id == m_viewer_id ? timeline_filter{timeline_filter::mine, 0}
+		                                       : timeline_filter{timeline_filter::person, person_id};
+		const auto  path = timeline_path(next);
+		auto* const app  = Wt::WApplication::instance();
+		if(app->environment().ajax())
+		{
+			app->setInternalPath(path, true);
+		}
+		else
+		{
+			// A form post: a redirect, so the address bar (and a bookmark of
+			// it) names the view the timeline now shows.
+			app->redirect(app->bookmarkUrl(path));
+		}
 	}
 
-	void timeline_view::go_next()
-	{
-		// ui::actor_check's call-site rule: nothing after a sign-out.
-		const auto held = m_check();
-		if(!held)
-		{
-			return;
-		}
-		m_window_start = m_window_start.addDays(m_window_days);
-		rebuild();
-	}
-
-	void timeline_view::go_today()
-	{
-		// ui::actor_check's call-site rule: nothing after a sign-out.
-		const auto held = m_check();
-		if(!held)
-		{
-			return;
-		}
-		m_window_start = week_start(Wt::WDate::currentDate());
-		rebuild();
-	}
-
-	void timeline_view::apply_window_size()
-	{
-		// ui::actor_check's call-site rule: nothing after a sign-out.
-		const auto held = m_check();
-		if(!held)
-		{
-			return;
-		}
-		const auto index = m_window_size->currentIndex();
-		if(index >= 0 && static_cast<std::size_t>(index) < window_size_choices.size())
-		{
-			m_window_days = window_size_choices[static_cast<std::size_t>(index)];
-		}
-		rebuild();
-	}
-
-	void timeline_view::rebuild()
+	void timeline_view::redraw()
 	{
 		m_region->clear();
+		m_name_links.clear();
+		m_titles.clear();
+		// One new container, so everything below it is written as HTML in an
+		// Ajax update (the quick look's close redraws here).
+		auto* const region = m_region->addNew<Wt::WContainerWidget>();
 
-		// Inclusive: a 7-day window starting on window_start ends 6 days
-		// later, not 7 — the same "span is an inclusive day count" rule the
-		// bars themselves follow.
-		const auto window_end = m_window_start.addDays(m_window_days - 1);
+		const int  days       = m_options.spec.days;
+		const auto window_end = m_from.addDays(days - 1);
+		const auto layout     = layout_timeline(m_db.list_tasks(/*include_archived=*/false), m_db.list_types(), m_from,
+		                                        days, m_options.spec.filter, m_viewer_id, m_today);
 
-		// The first column header is the row-header column's own heading:
-		// every task row's th scope="row" lives under this, not under any of
-		// the day columns. The day columns are appended after, because their
-		// count and their labels both depend on the window.
+		// One column per day: wider than a phone at thirty days. It scrolls
+		// inside its own region, never the page (a <table>'s own overflow-x
+		// does nothing).
 		Wt::WContainerWidget* header_row = nullptr;
-		// One column per day: wider than a phone at any window, and than a
-		// laptop at thirty days. It scrolls inside its own region, never the
-		// page (a <table>'s own overflow-x does nothing).
-		auto* const           tbody      = ui::add_scrolling_table(m_region,
-                                                "Timeline, " + display::date_range(ui::calendar_day(m_window_start),
-                                                                                   ui::calendar_day(window_end), m_formats),
-                                                &header_row,
-                                                "timeline-table");
+		auto* const           first_body = ui::add_scrolling_table(
+          region,
+          "Timeline, " + display::date_range(day_of(m_from), day_of(window_end), m_options.formats) +
+            caption_suffix(m_options.spec.filter, m_person_name),
+          &header_row, "timeline-table");
+		auto* const table = dynamic_cast<Wt::WContainerWidget*>(first_body->parent());
+		// Each type is its own <tbody>; the empty one add_table made goes.
+		table->removeWidget(first_body);
 
-		ui::add_header_cell(header_row, "Task");
-		for(int day = 0; day < m_window_days; ++day)
+		// Explicit roles throughout: the narrow layout changes every
+		// element's display, and a browser then drops the implicit ones.
+		table->setAttributeValue("role", "table");
+		std::string style = "--days: " + std::to_string(days);
+		if(layout.today_column.has_value())
 		{
-			const auto date = ui::calendar_day(m_window_start.addDays(day));
-			// "Mon 30": the day of the month carries no order, so this is the
-			// same in every setting.
-			ui::add_header_cell(header_row,
-			                    display::short_weekday_name(std::chrono::weekday{std::chrono::sys_days{date}}) + " " +
-			                      std::to_string(static_cast<unsigned>(date.day())));
+			style += "; --today-column: " + std::to_string(*layout.today_column);
+		}
+		table->setAttributeValue("style", style);
+
+		dynamic_cast<Wt::WContainerWidget*>(header_row->parent())->setAttributeValue("role", "rowgroup");
+		header_row->setAttributeValue("role", "row");
+
+		auto* const task_head = add_tag(header_row, "th", "timeline-task-head");
+		task_head->setAttributeValue("scope", "col");
+		task_head->setAttributeValue("role", "columnheader");
+		ui::add_text(task_head, "Task");
+
+		for(int day = 0; day < days; ++day)
+		{
+			const auto  date = day_of(m_from.addDays(day));
+			auto* const cell = add_tag(header_row, "th", "timeline-day");
+			cell->setAttributeValue("scope", "col");
+			cell->setAttributeValue("role", "columnheader");
+			if(layout.today_column == day)
+			{
+				cell->addStyleClass("timeline-today");
+				ui::add_text(cell, "Today", "timeline-today-label");
+			}
+			// "Mon 30" wide, "M / 30" narrow: the weekday's first letter, the
+			// rest in a span the narrow layout hides. The day of the month
+			// carries no order, so this is the same in every setting.
+			const auto  name    = display::short_weekday_name(std::chrono::weekday{std::chrono::sys_days{date}});
+			auto* const weekday = add_tag(cell, "span", "timeline-weekday");
+			ui::add_text(weekday, name.substr(0, 1));
+			ui::add_text(weekday, name.substr(1), "timeline-weekday-rest");
+			ui::add_text(cell, " ");
+			ui::add_text(cell, std::to_string(static_cast<unsigned>(date.day())), "timeline-date");
 		}
 
-		std::map<long long, task_type_entry> types;
-		for(const auto& t: m_db.list_types())
+		for(const auto& group: layout.groups)
 		{
-			types.emplace(t.id, t);
-		}
+			auto* const body = add_tag(table, "tbody", "timeline-section");
+			body->setAttributeValue("role", "rowgroup");
 
-		auto all = m_db.list_tasks(/*include_archived=*/false);
-		// Chronological, not board sort_order: sort_order is a column
-		// position and has no meaning here, where every row is dated.
-		std::ranges::stable_sort(all, [](const task_entry& a, const task_entry& b) {
-			return a.start_date < b.start_date;
-		});
+			auto* const heading_row = add_tag(body, "tr", "timeline-group");
+			heading_row->setAttributeValue("role", "row");
+			auto* const heading = add_tag(heading_row, "th", "");
+			heading->setAttributeValue("scope", "rowgroup");
+			heading->setAttributeValue("role", "rowheader");
+			heading->setAttributeValue("colspan", std::to_string(days + 1));
+			// A type's name is person-typed.
+			ui::add_text(heading, group.name + " (" + std::to_string(group.rows.size()) + ")");
 
-		std::size_t undated = 0;
-		for(const auto& task: all)
-		{
-			// Both dates required, not just one: a task with only a start or
-			// only an end has nothing to draw a bar between, and showing a
-			// one-sided bar would invent a date the task was never given.
-			// Counted the same as fully undated — the note's job is "how
-			// much work this view cannot place," and a half-dated task is
-			// exactly that.
-			if(!task.start_date.isValid() || !task.end_date.isValid())
+			for(const auto& entry: group.rows)
 			{
-				++undated;
-				continue;
-			}
-			// Overlap test: skip anything that ends before the window opens
-			// or starts after it closes. This is the whole of what keeps a
-			// "Far future" task off a "this week" render.
-			if(task.end_date < m_window_start || task.start_date > window_end)
-			{
-				continue;
-			}
+				auto* const row = add_tag(body, "tr", "timeline-row");
+				row->setAttributeValue("role", "row");
 
-			const auto clamped_start = std::max(task.start_date, m_window_start);
-			const auto clamped_end   = std::min(task.end_date, window_end);
-			const int  bar_start     = m_window_start.daysTo(clamped_start);
-			const int  bar_span      = clamped_start.daysTo(clamped_end) + 1;
+				auto* const name = add_tag(row, "th", "timeline-name");
+				name->setAttributeValue("scope", "row");
+				name->setAttributeValue("role", "rowheader");
+				// A page link, never an InternalPath one (that carries this
+				// tab's ?wtd= without cookies, and a new tab is refused).
+				auto* const link = name->addNew<Wt::WAnchor>(ui::page_link(task_path(entry.task_id)));
+				ui::set_plain_text(link, entry.title);
+				link->setStyleClass("timeline-task-link");
+				m_name_links[entry.task_id] = link;
+				m_titles[entry.task_id]     = entry.title;
+				// With JavaScript, a plain click opens the quick look over the
+				// timeline (no page load, no history entry); a modified click
+				// follows the href, which in_session.js leaves alone, and the
+				// handler ignores it too. Without JavaScript the link is the
+				// task page. Not gated on environment().ajax(): progressive
+				// bootstrap renders plain HTML first.
+				ui::in_place(link);
+				link->clicked().connect([this, task_id = entry.task_id](const Wt::WMouseEvent& event) {
+					if(event.modifiers().empty())
+					{
+						m_quick_look->open(task_id);
+					}
+				});
 
-			auto* const row = ui::add_row(tbody);
-
-			// A task title is person-typed; add_row_header sets Plain before
-			// text, which is the ordering this branch has shipped wrong five
-			// times when it was written out by hand.
-			ui::add_row_header(row, task.title);
-
-			// Leading filler so the bar's colspan lands in the columns that
-			// actually match its dates — without it, a bar starting mid-window
-			// would render under the FIRST day column instead of its own.
-			if(bar_start > 0)
-			{
-				ui::add_data_cell(row)->setAttributeValue("colspan", std::to_string(bar_start));
-			}
-
-			auto* const bar = ui::add_data_cell(row, "timeline-bar");
-			bar->setAttributeValue("colspan", std::to_string(bar_span));
-
-			std::string color = std::string{default_bar_color};
-			std::string type_name;
-			if(const auto it = types.find(task.type_id); it != types.end())
-			{
-				// is_valid_type_color guards this render site the same way
-				// board_view.cpp's build_card guards --card-type-color: a
-				// colour containing `;` would terminate the custom-property
-				// declaration early and inject arbitrary CSS. create_type
-				// and update_type both refuse to write anything else now,
-				// but a row saved before that check existed could still be
-				// sitting in the database, so this falls back to the same
-				// neutral default rather than trust it.
-				if(is_valid_type_color(it->second.color))
+				// Leading filler, so the bar's colspan lands under its own days.
+				if(entry.start > 0)
 				{
-					color = it->second.color;
+					auto* const before = ui::add_data_cell(row, "timeline-gap");
+					before->setAttributeValue("role", "cell");
+					before->setAttributeValue("colspan", std::to_string(entry.start));
 				}
-				type_name = it->second.name;
-			}
-			// --bar-start and --bar-span duplicate what colspan already
-			// says structurally; CSS reads them to draw the bar itself
-			// (rounded ends, background) since a <td>'s box alone does not
-			// expose "which of my colspan-many columns is this" to a
-			// stylesheet. --bar-color is the type's colour, the third
-			// property the spec asks for.
-			bar->setAttributeValue("style", "--bar-start: " + std::to_string(bar_start) +
-			                                "; --bar-span: " + std::to_string(bar_span) +
-			                                "; --bar-color: " + color);
 
-			if(!type_name.empty())
-			{
-				// The type's NAME, as text, inside the bar — matching
-				// board_view's card ("The colour below only reinforces it")
-				// and the spec's own WCAG 1.4.1 rule that a task's type must
-				// be conveyed as text, not by colour alone. A task with no
-				// type draws an empty bar, same as a board card with no
-				// type shows no label at all.
-				ui::add_text(bar, type_name);
-			}
+				auto* const bar = ui::add_data_cell(row, "timeline-bar");
+				bar->setAttributeValue("role", "cell");
+				bar->setAttributeValue("colspan", std::to_string(entry.span));
+				if(entry.clipped_start)
+				{
+					bar->addStyleClass("is-clipped-start");
+				}
+				if(entry.clipped_end)
+				{
+					bar->addStyleClass("is-clipped-end");
+				}
+				// --bar-start and --bar-span repeat what colspan says, for the
+				// stylesheet; --bar-color is the type's, validated by
+				// layout_timeline (a stored color with a `;` would inject CSS).
+				bar->setAttributeValue("style", "--bar-start: " + std::to_string(entry.start) +
+				                                  "; --bar-span: " + std::to_string(entry.span) +
+				                                  "; --bar-color: " + group.color);
+				// The task's real dates, not the clipped ones, in words.
+				std::string words =
+				  display::date_range(day_of(entry.real_start), day_of(entry.real_end), m_options.formats);
+				if(entry.clipped_start)
+				{
+					words += ", starts before this window";
+				}
+				if(entry.clipped_end)
+				{
+					words += ", continues after this window";
+				}
+				ui::add_text(bar, words, "visually-hidden");
 
-			const int trailing = m_window_days - bar_start - bar_span;
-			if(trailing > 0)
-			{
-				ui::add_data_cell(row)->setAttributeValue("colspan", std::to_string(trailing));
+				const int trailing = days - entry.start - entry.span;
+				if(trailing > 0)
+				{
+					auto* const after = ui::add_data_cell(row, "timeline-gap");
+					after->setAttributeValue("role", "cell");
+					after->setAttributeValue("colspan", std::to_string(trailing));
+				}
 			}
 		}
 
-		if(undated > 0)
+		if(layout.undated > 0)
 		{
-			// A counted note, never a silent drop: altinf omits these
-			// entirely, so its timeline quietly disagrees with its board
-			// about how much work exists.
-			ui::add_paragraph(m_region,
-			                  undated == 1 ? "1 task has no dates and is not shown"
-			                               : std::to_string(undated) + " tasks have no dates and are not shown");
+			// A counted note, never a silent drop.
+			ui::add_paragraph(region, layout.undated == 1 ? "1 task has no dates and is not shown"
+			                                              : std::to_string(layout.undated) +
+			                                                  " tasks have no dates and are not shown");
 		}
 	}
 } // namespace tasks
