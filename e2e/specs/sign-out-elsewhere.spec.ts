@@ -89,7 +89,9 @@ async function claimElsewhere(browser: Browser, username: string, password: stri
   let claim = '';
   try {
     const id = await openManagePage(admin.page, username);
+    // The account is set up, so the new link asks first.
     await clickSettled(admin.page, `#new-claim-link-${id}`);
+    await clickSettled(admin.page, '#account-claim-confirm');
     await expect(manageStatus(admin.page)).toContainText(`New claim link for '${username}'`);
     claim = ((await admin.page.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
     expect(claim).toMatch(CLAIM_LINK);

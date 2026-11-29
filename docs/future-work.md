@@ -4,18 +4,6 @@ Things the partner has agreed should be built, deliberately left out of the work
 Each says where it came from and what it involves. Remove an entry when it ships; anything still
 here is not done.
 
-## Confirm before re-issuing a claim link for an account that has already been claimed
-
-**From:** the change-password design (`docs/superpowers/specs/2026-11-28-change-password-design.md`),
-2026-11-28. Manage's "New claim link (with QR code)" mints at once (`account_manage::mint_link`).
-Minting signs nobody out, but whoever redeems the link sets the password and signs every one of
-that account's sessions out, so a link minted on the wrong row is a takeover waiting for its
-holder.
-
-What it involves: when `has_usable_credential` is true, a confirmation naming the account ("Anyone
-with this link can set a new password for <name> and sign them out everywhere"), in the Manage
-popup with JavaScript and a page without; unclaimed accounts mint as now.
-
 ## A signed-out visitor following a link to a members-only page
 
 **From:** the change-password design, 2026-11-28. A member who bookmarks `/tasks/12`, or mails it
