@@ -2505,6 +2505,9 @@ test.describe('the timeline, as a coach', () => {
     await expect(nameLink(page, STUDENTS)).toBeVisible();
     await expect(nameLink(page, TYPED)).toHaveCount(0);
     await expect(page.locator('#timeline-person option:checked')).toHaveText(studentCredentials.username);
+    // The redraw replaced the button: focus is on its successor, not on
+    // whatever Wt.js's focus history held.
+    await expect(page.locator('#timeline-person-show')).toBeFocused();
   });
 
   test('without JavaScript, Next, a size, a chip and Show each load their view', async ({ browser }) => {

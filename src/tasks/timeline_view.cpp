@@ -292,6 +292,14 @@ namespace tasks
 		if(app->environment().ajax())
 		{
 			app->setInternalPath(path, true);
+			// The redraw removed the pressed Show: focus its successor, not
+			// whatever Wt.js's focus history holds. Not when handle_path found
+			// the sign-in ended and already sent the tab to /members (the
+			// path no longer being this one is how that shows here).
+			if(app->internalPath() == path)
+			{
+				ui::focus_in_place({"timeline-person-show", "timeline-today"});
+			}
 		}
 		else
 		{
