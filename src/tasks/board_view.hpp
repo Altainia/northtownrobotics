@@ -18,6 +18,7 @@
 #include "auth/capability.hpp"
 #include "display/date_format.hpp"
 #include "tasks/permissions.hpp"
+#include "tasks/quick_look.hpp"
 #include "tasks/task_db.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/actor_check.hpp"
@@ -126,7 +127,7 @@ namespace tasks
 		// As a plain click on a card's title.
 		void           open_quick_look_for_test(long long task_id) { open_quick_look(task_id); }
 		// The open quick look's editor; null when none is showing.
-		task_editor*   quick_look_for_test() const { return m_quick_look; }
+		task_editor*   quick_look_for_test() const { return m_quick_look->editor(); }
 		std::string    dialog_title_for_test() const;
 		// As the browser's close (Escape, Close, an outside click).
 		void           close_dialog_for_test();
@@ -198,14 +199,10 @@ namespace tasks
 		std::map<status, Wt::WPushButton*>    m_add_buttons;
 
 		// The quick look: a card's title, plainly clicked, opens its task's
-		// editor (popup mode) in m_dialog. Task id -> its card's title,
-		// rebuilt with the cards, so focus returns to the card in its new
-		// column. m_quick_look is the open editor, null otherwise; the title
-		// follows a save that renames, for the archive announcement.
+		// editor (popup mode) in m_dialog (tasks::quick_look, below). Task id
+		// -> its card's title, rebuilt with the cards, so focus returns to the
+		// card in its new column.
 		std::map<long long, Wt::WAnchor*> m_card_titles;
-		task_editor*                      m_quick_look{nullptr};
-		std::string                       m_quick_look_title;
-		std::optional<std::string>        m_archived_title;
 
 		std::chrono::year_month_day today() const;
 		std::optional<std::chrono::year_month_day> local_day(const Wt::WDateTime& at) const;
@@ -222,9 +219,6 @@ namespace tasks
 		                const std::map<long long, task_type_entry>& types);
 		void open_new_task(std::optional<status> column);
 		void open_quick_look(long long task_id);
-		// The quick look's close: retires the editor, redraws the board, and
-		// says where focus goes.
-		void quick_look_closed(long long task_id, Wt::WWidget* holder);
 		// Where focus goes when the control pressed is gone and no card
 		// stands in for it: "+ New task", else the live region.
 		const Wt::WWidget& focus_elsewhere() const;
@@ -235,11 +229,12 @@ namespace tasks
 		void build_move_menu(Wt::WContainerWidget* slot, Wt::WContainerWidget* item, long long task_id,
 		                     const std::string& task_title, status task_status);
 
-		// A closed quick look's editor, moved out of the dialog but not yet
-		// destroyed: the close may be running inside the editor's own
-		// handler (an archive calls popup_host::archived from its click),
-		// so it is released at the start of the next open, or with the
-		// board. Last, so it goes before anything it might reach.
-		std::unique_ptr<Wt::WWidget> m_retired_editor;
+		// The quick look over m_dialog, which it shares with New task. It
+		// holds a closed quick look's editor, moved out of the dialog but not
+		// yet destroyed: the close may be running inside the editor's own
+		// handler (an archive calls popup_host::archived from its click), so
+		// it is released at the next open, New task's, or with the board.
+		// Last, so it goes before anything it might reach.
+		std::unique_ptr<quick_look> m_quick_look;
 	};
 } // namespace tasks

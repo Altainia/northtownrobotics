@@ -1289,6 +1289,7 @@ catch_discover_tests(test_task_people)
 # assignee_picker.cpp and modal_dialog.cpp) and its libraries.
 add_executable(test_board_view test_board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/new_task_form.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
@@ -1306,6 +1307,30 @@ target_include_directories(test_board_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_board_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
   PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
 catch_discover_tests(test_board_view)
+
+# test_quick_look — a task's editor in a popup over a host's page (the board
+# today, the timeline next): opening marks it viewed, a vanished task does not
+# open, a close redraws the host and returns focus, and an archive from inside
+# retires the editor rather than destroying it. The editor's sources and
+# libraries as test_board_view links them.
+add_executable(test_quick_look test_quick_look.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
+  ${NTR_TASK_PAGE_SRC}
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
+  ${NTR_IMAGE_GUARD_SRC}
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_quick_look PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_quick_look PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
+  PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
+catch_discover_tests(test_quick_look)
 
 # test_assignee_picker — the task page's and the New task form's one
 # assignee picker: chips and "Add a person…" with JavaScript, a checkbox list
@@ -1532,6 +1557,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   # tasks_shell.cpp routes into all five screens; linking one without the
   # others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.

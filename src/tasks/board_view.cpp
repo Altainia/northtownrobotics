@@ -178,6 +178,36 @@ namespace tasks
 		// (DomElement.C), so it must not be rebuilt with the columns. See
 		// widgets/disclosure.hpp.
 		m_dialog = addNew<ui::modal_dialog>("board-dialog", "New task");
+		m_quick_look = std::make_unique<quick_look>(
+		  *m_dialog,
+		  quick_look_deps{.db        = m_db,
+		                  .users     = m_users,
+		                  .check     = m_check,
+		                  .viewer_id = m_viewer_id,
+		                  .media_dir = m_options.media_dir,
+		                  .site_url  = m_options.site_url,
+		                  .formats   = m_options.formats,
+		                  .zone      = m_options.zone,
+		                  .on_viewed = m_options.on_viewed},
+		  quick_look_host{
+		    .where  = "board",
+		    .redraw = [this] { rebuild(); },
+		    .link_for =
+		      [this](long long task_id) -> Wt::WWidget* {
+			      const auto found = m_card_titles.find(task_id);
+			      return found == m_card_titles.end() ? nullptr : found->second;
+		      },
+		    .fallback_focus = [this]() -> const Wt::WWidget& { return focus_elsewhere(); },
+		    .announce       = [this](const std::string& words) { m_status.announce(words); },
+		    .held           = [this](const auth::capability_set& held) { m_viewer_capabilities = held; },
+		    // A task deleted outright is named as this board last drew it.
+		    .known_title =
+		      [this](long long task_id) -> std::optional<std::string> {
+			      const auto known = m_rendered.find(task_id);
+			      return known == m_rendered.end() ? std::nullopt : std::optional{known->second.title};
+		      },
+		    .focused = [this](const std::string& id) { m_focus_target_id = id; },
+		  });
 
 		// A press outside the open "⋯" menu closes it, leaving focus where
 		// the press put it.
@@ -749,7 +779,7 @@ namespace tasks
 		{
 			m_dialog->close();
 		}
-		m_retired_editor.reset();
+		m_quick_look->release_retired();
 		m_opened_from = column;
 		m_dialog->set_title("New task");
 		m_dialog->set_wide(false);
@@ -776,137 +806,11 @@ namespace tasks
 
 	void board_view::open_quick_look(long long task_id)
 	{
-		// The editor is drawn from the server for the account as it now
-		// stands: the sign-in first (ui::actor_check's call-site rule), and
-		// the permissions derived fresh from what it holds and the settings.
-		const auto held = m_check();
-		if(!held)
+		m_quick_look->open(task_id);
+		// The dialog's content was replaced, the New task form with it.
+		if(m_quick_look->editor() != nullptr)
 		{
-			return;
-		}
-		m_viewer_capabilities = *held;
-		const auto fresh      = permissions_for(*held, m_db.settings());
-
-		const auto task = m_db.find_task(task_id);
-		if(!task.has_value() || task->is_archived)
-		{
-			// Archived (or gone) since this board was drawn: nothing to open,
-			// and the board catches up.
-			const auto known = m_rendered.find(task_id);
-			const auto title = task.has_value()          ? task->title
-			                   : known != m_rendered.end() ? known->second.title
-			                                               : std::string{"That task"};
-			rebuild();
-			m_status.announce(title + " is no longer on the board.");
-			// The title pressed went with the rebuild: focus goes where an
-			// archive's close sends it, in this update (no dialog closes to
-			// carry it).
-			const auto& target = focus_elsewhere();
-			m_focus_target_id  = target.id();
-			ui::focus_in_place({m_focus_target_id});
-			return;
-		}
-
-		// Opening it is viewing the task, as its page is: the viewer's
-		// notifications on it are read, then the bell and the sub-nav follow.
-		m_db.mark_task_viewed(m_viewer_id, task_id);
-		if(m_options.on_viewed)
-		{
-			m_options.on_viewed();
-		}
-
-		// As in open_new_task: end a use still showing, then release the
-		// editor a previous quick look left (not on the stack: this is a
-		// board press).
-		if(m_dialog->is_open())
-		{
-			m_dialog->close();
-		}
-		m_retired_editor.reset();
-		m_form = nullptr;
-		m_archived_title.reset();
-		m_quick_look_title = task->title;
-
-		m_dialog->set_title(task->title);
-		m_dialog->set_wide(true);
-		auto* const content = m_dialog->content();
-		content->clear();
-		// One new div, so everything below it is written as HTML (the editor
-		// holds disclosures and its own archive <dialog>).
-		auto* const holder = content->addNew<Wt::WContainerWidget>();
-		popup_host hooks{
-		  .title_changed =
-		    [this](const std::string& title) {
-			    m_quick_look_title = title;
-			    m_dialog->set_title(title);
-		    },
-		  // Called from inside the editor's own archive handler: closing runs
-		  // quick_look_closed, which retires the editor rather than
-		  // destroying it.
-		  .archived =
-		    [this] {
-			    m_archived_title = m_quick_look_title;
-			    m_dialog->close();
-		    },
-		};
-		auto* const editor = holder->addNew<task_editor>(
-		  m_db, task_id, fresh, *held, m_check, m_viewer_id, m_users, m_options.media_dir, m_options.site_url,
-		  m_options.formats, m_options.zone, editor_host::popup, std::move(hooks));
-		m_quick_look = editor;
-		// After each write: when nothing typed is left unused, a close
-		// request closes without asking.
-		editor->settled().connect([this, editor] {
-			if(!editor->has_unsaved_work())
-			{
-				m_dialog->mark_clean();
-			}
-		});
-		m_dialog->on_next_close([this, task_id, holder] { quick_look_closed(task_id, holder); });
-		m_dialog->open();
-		if(auto* const first = editor->first_control())
-		{
-			first->setFocus();
-		}
-	}
-
-	void board_view::quick_look_closed(long long task_id, Wt::WWidget* holder)
-	{
-		// Retire, never destroy: this may be running inside the editor's own
-		// archive handler (popup_host::archived). Moved out of the dialog, it
-		// is gone from the page; it is released at the next open, or with
-		// the board.
-		m_quick_look        = nullptr;
-		m_retired_editor    = m_dialog->content()->removeWidget(holder);
-		const auto archived = std::exchange(m_archived_title, std::nullopt);
-
-		// The board is redrawn from the database: the sign-in first
-		// (ui::actor_check's call-site rule), nothing after a sign-out.
-		const auto held = m_check();
-		if(!held)
-		{
-			return;
-		}
-		m_viewer_capabilities = *held;
-
-		// What the quick look changed (a status, a title, an archive) shows
-		// on the board, and m_rendered is what a later Move is checked
-		// against, so it must be the row as it now stands.
-		rebuild();
-
-		if(archived.has_value())
-		{
-			m_status.announce(*archived + " was archived.");
-			m_dialog->return_focus_to(focus_elsewhere());
-			return;
-		}
-		// The card in its new place; a card the filters now hide has none.
-		if(const auto found = m_card_titles.find(task_id); found != m_card_titles.end())
-		{
-			m_dialog->return_focus_to(*found->second);
-		}
-		else
-		{
-			m_dialog->return_focus_to(focus_elsewhere());
+			m_form = nullptr;
 		}
 	}
 
