@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -22,6 +23,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/external_links.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/status_region.hpp"
 
@@ -35,6 +37,25 @@ namespace tasks
 	class archive_form;
 	class assignee_picker;
 	class comment_thread;
+
+	// Where the editor is drawn: the task page at /tasks/<id>, or the
+	// board's quick look, a popup labelled by its own <h2>.
+	enum class editor_host
+	{
+		page,
+		popup
+	};
+
+	// What a popup host is told. Either may be empty (a test, the page).
+	struct popup_host
+	{
+		// A save changed the title: the popup's heading follows.
+		std::function<void(const std::string&)> title_changed;
+		// The task was archived from inside the popup. The host closes the
+		// popup, which may destroy this editor: the editor touches nothing
+		// of its own after calling it.
+		std::function<void()> archived;
+	};
 
 	// The task page at /tasks/<id> (layout overhaul, goal 3).
 	//
@@ -66,6 +87,14 @@ namespace tasks
 	//
 	// media_dir and site_url default to empty so the many test call sites
 	// that never upload or render an off-site link need no change.
+	//
+	// In popup mode (editor_host::popup, the board's quick look) the editor
+	// draws no breadcrumb and no <h1> (the dialog's <h2> is the heading) and
+	// offers "Open full page" instead; Activity and What changed are <h3>;
+	// every link to the site's own pages opens in a new tab, so the board
+	// and the popup stay put; a title save tells hooks.title_changed, and
+	// an archive closes its own popup and tells hooks.archived rather than
+	// rebuilding.
 	class task_editor: public Wt::WContainerWidget
 	{
 	public:
@@ -73,7 +102,12 @@ namespace tasks
 		           auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
 		           auth::user_db& users,
 		           std::filesystem::path media_dir = {}, std::string site_url = {},
-		           display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr);
+		           display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr,
+		           editor_host host = editor_host::page, popup_host hooks = {});
+
+		// What a host focuses first: Title when it may be edited, else the
+		// first enabled control; null when there is none.
+		Wt::WFormWidget* first_control() const;
 
 		// The Activity section's body, in the main column: the feed. Rebuilt
 		// with the page (an archive or unarchive), and redrawn after each of
@@ -177,6 +211,8 @@ namespace tasks
 		display::date_format  m_formats;
 		// The team's zone, for the feed's times (UTC when null).
 		const std::chrono::time_zone* m_zone{nullptr};
+		editor_host           m_host{editor_host::page};
+		popup_host            m_hooks;
 
 		// The row as this form last loaded it: construction, a successful
 		// write, or a stale refusal (adopt_current_state). NEVER re-read from
@@ -311,6 +347,13 @@ namespace tasks
 		// and the comment thread's own forms. Never called where it could
 		// discard typed text a person still wants.
 		void rebuild();
+		// "h2" on the page, "h3" in the popup (under the dialog's <h2>).
+		const char* section_heading_tag() const { return m_host == editor_host::popup ? "h3" : "h2"; }
+		// How links to the site's own pages open: in a new tab in the popup.
+		ui::own_links own_link_mode() const
+		{
+			return m_host == editor_host::popup ? ui::own_links::new_tab : ui::own_links::same_tab;
+		}
 		void build_main(Wt::WContainerWidget* parent, const task_entry& loaded, bool editable);
 		void build_description(Wt::WContainerWidget* parent, const task_entry& loaded, bool editable);
 		void build_save_bar(Wt::WContainerWidget* parent);
@@ -321,7 +364,9 @@ namespace tasks
 		void perform_add_blocker_checked(auth::capability_set held_caps);
 		void perform_remove_blocker_checked(long long blocker_id, auth::capability_set held_caps);
 		void toggle_watch_checked(auth::capability_set held_caps);
-		void toggle_archive_checked(bool archive, auth::capability_set held_caps);
+		// True when it handed the task to the popup host (hooks.archived):
+		// this editor may already be gone, so the caller returns at once.
+		[[nodiscard]] bool toggle_archive_checked(bool archive, auth::capability_set held_caps);
 		void update_preview();
 		// Redraws the feed after a write this page made (a move, a save, a
 		// stale refusal's adopt, a blocker), so its item shows at once.

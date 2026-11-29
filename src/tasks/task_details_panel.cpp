@@ -21,6 +21,7 @@
 #include "tasks/task_editor.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "text.hpp"
+#include "widgets/external_links.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
@@ -382,11 +383,23 @@ namespace tasks
 			// it: nothing announces a line through a title.
 			auto* const title = row->addNew<Wt::WAnchor>(ui::page_link(task_path(blocker.id)));
 			title->setStyleClass("task-editor-blocker-title");
+			// In the popup it opens in a new tab, so the board and the popup
+			// stay put; mark_new_tab's text follows the struck title (a
+			// WAnchor appends its own text after any child).
+			const bool new_tab = m_host == editor_host::popup;
 			if(blocker.satisfied())
 			{
 				auto* const struck = title->addNew<Wt::WText>();
 				struck->setHtmlTagName("s");
 				ui::set_plain_text(struck, blocker.title);
+				if(new_tab)
+				{
+					ui::mark_new_tab(title, "");
+				}
+			}
+			else if(new_tab)
+			{
+				ui::mark_new_tab(title, blocker.title);
 			}
 			else
 			{

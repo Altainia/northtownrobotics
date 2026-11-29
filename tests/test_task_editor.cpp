@@ -1831,3 +1831,229 @@ TEST_CASE("a blocker add refused for permission still settles, and a signed-out 
 	out->add_blocker_for_test(0);
 	CHECK(f.settled == 0);
 }
+
+// ── Popup mode (the board's quick look) ───────────────────────────────────
+
+namespace
+{
+	tasks::task_editor make_popup_editor(tasks::task_db& db, auth::user_db& users, long long id,
+	                                     tasks::popup_host hooks = {})
+	{
+		const auto held = auth::capabilities_for(auth::role::coach);
+		return tasks::task_editor{db,  id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1,
+		                          users, {}, {}, {}, nullptr, tasks::editor_host::popup, std::move(hooks)};
+	}
+
+	// The opening tag of the anchor inside the first element with `style`.
+	std::string anchor_inside_class(const std::string& html, const std::string& style)
+	{
+		const auto at = html.find(style);
+		if(at == std::string::npos)
+		{
+			return {};
+		}
+		const auto open = html.find("<a ", at);
+		if(open == std::string::npos)
+		{
+			return {};
+		}
+		return html.substr(open, html.find('>', open) - open + 1);
+	}
+} // namespace
+
+TEST_CASE("popup mode draws no h1 and no breadcrumb", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-heading"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	auto       editor = make_popup_editor(db, users, id);
+	const auto html   = render(editor);
+	CHECK(html.find("<h1") == std::string::npos);
+	CHECK(html.find("task-breadcrumb") == std::string::npos);
+	CHECK(editor.heading_text().empty());
+	CHECK(editor.breadcrumb_text().empty());
+	// The rest of the header is still there.
+	CHECK(editor.meta_text_for_test().find("To do") != std::string::npos);
+}
+
+TEST_CASE("popup mode offers Open full page in a new tab", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-full-page"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	auto       editor = make_popup_editor(db, users, id);
+	const auto html   = render(editor);
+	const auto tag    = tag_with_id(html, "task-open-full-page");
+	REQUIRE_FALSE(tag.empty());
+	INFO(tag);
+	CHECK(tag.find("<a") == 0);
+	// The test environment's bookmark URL is relative ("tasks/<id>"); a
+	// deployment's is "/tasks/<id>". Either way it names the task's page.
+	const auto href_at = tag.find("href=\"");
+	REQUIRE(href_at != std::string::npos);
+	const auto href = tag.substr(href_at + 6, tag.find('"', href_at + 6) - href_at - 6);
+	const auto want = "tasks/" + std::to_string(id);
+	CHECK(href.ends_with(want));
+	CHECK((href.size() == want.size() || href[href.size() - want.size() - 1] == '/'));
+	CHECK(tag.find("target=\"_blank\"") != std::string::npos);
+	CHECK(tag.find("wtd=") == std::string::npos);
+	CHECK(html.find("Open full page") != std::string::npos);
+
+	// Page mode has no such link: the page IS the full page.
+	auto page = make_coach_editor(db, users, id);
+	CHECK(tag_with_id(render(page), "task-open-full-page").empty());
+}
+
+TEST_CASE("popup mode's blocker links open in a new tab", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-blockers"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id    = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+	const auto     other = db.create_task(minimal_task("Wire the hub"), 1);
+	REQUIRE(db.add_blocker(id, other, 1).has_value());
+
+	auto       popup     = make_popup_editor(db, users, id);
+	const auto popup_tag = anchor_inside_class(render(popup), "task-editor-blocker\"");
+	REQUIRE_FALSE(popup_tag.empty());
+	CHECK(popup_tag.find("target=\"_blank\"") != std::string::npos);
+
+	auto       page     = make_coach_editor(db, users, id);
+	const auto page_tag = anchor_inside_class(render(page), "task-editor-blocker\"");
+	REQUIRE_FALSE(page_tag.empty());
+	CHECK(page_tag.find("target=\"_blank\"") == std::string::npos);
+}
+
+TEST_CASE("popup mode's Activity heading is h3", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-activity"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	auto popup = make_popup_editor(db, users, id);
+	CHECK(tag_with_id(render(popup), "task-activity-heading").find("<h3") == 0);
+	auto page = make_coach_editor(db, users, id);
+	CHECK(tag_with_id(render(page), "task-activity-heading").find("<h2") == 0);
+}
+
+TEST_CASE("a title save in popup mode tells the host", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-title"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	std::vector<std::string> titles;
+	tasks::popup_host        hooks;
+	hooks.title_changed = [&titles](const std::string& t) { titles.push_back(t); };
+	auto editor         = make_popup_editor(db, users, id, std::move(hooks));
+	editor.set_title_for_test("Renamed");
+	editor.save_for_test();
+	REQUIRE(titles.size() == 1);
+	CHECK(titles.front() == "Renamed");
+	CHECK(db.find_task(id)->title == "Renamed");
+}
+
+TEST_CASE("archiving in popup mode tells the host and does not rebuild", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-archive"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	int               archived = 0;
+	tasks::popup_host hooks;
+	hooks.archived = [&archived] { ++archived; };
+	auto editor    = make_popup_editor(db, users, id, std::move(hooks));
+	int  settled   = 0;
+	editor.settled().connect([&settled] { ++settled; });
+
+	editor.open_archive_for_test();
+	REQUIRE(editor.archive_dialog_open_for_test());
+	editor.press_archive_for_test();
+	CHECK(archived == 1);
+	CHECK(db.find_task(id)->is_archived);
+	CHECK_FALSE(editor.archive_dialog_open_for_test());
+	// Not rebuilt: the live task's "Archive this task…" is still what the
+	// menu holds, and no settle follows the hand-off to the host.
+	CHECK(editor.archive_button_text() == "Archive this task…");
+	CHECK(settled == 0);
+}
+
+TEST_CASE("popup mode's comment links to the site's own pages open in a new tab", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-comment-link"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id    = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+	const auto     other = db.create_task(minimal_task("Wire the hub"), 1);
+	const auto     body  = "See [the hub](/tasks/" + std::to_string(other) + ").";
+
+	auto popup = make_popup_editor(db, users, id);
+	popup.set_comment_body_for_test(body);
+	popup.post_comment_for_test();
+	const auto popup_html = render(popup);
+	const auto popup_link = popup_html.find("href=\"/tasks/" + std::to_string(other) + "\"");
+	REQUIRE(popup_link != std::string::npos);
+	CHECK(popup_html.substr(popup_link, popup_html.find('>', popup_link) - popup_link).find("_blank") !=
+	      std::string::npos);
+
+	auto       page      = make_coach_editor(db, users, id);
+	const auto page_html = render(page);
+	const auto page_link = page_html.find("href=\"/tasks/" + std::to_string(other) + "\"");
+	REQUIRE(page_link != std::string::npos);
+	CHECK(page_html.substr(page_link, page_html.find('>', page_link) - page_link).find("_blank") ==
+	      std::string::npos);
+}
+
+TEST_CASE("first_control is Title when editable, else the first enabled control", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-first-control"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	auto        editable = make_popup_editor(db, users, id);
+	auto* const title    = editable.first_control();
+	REQUIRE(title != nullptr);
+	CHECK(title->valueText().toUTF8() == "Vision pipeline tuning");
+
+	// An archived task's fields are disabled: the first control left is
+	// one a person can still press.
+	const auto loaded = db.find_task(id).value();
+	REQUIRE(db.archive_task(id, loaded.version, 1).has_value());
+	auto        frozen = make_popup_editor(db, users, id);
+	auto* const first  = frozen.first_control();
+	REQUIRE(first != nullptr);
+	CHECK(first->isEnabled());
+	CHECK(first->valueText().toUTF8() != "Vision pipeline tuning");
+}

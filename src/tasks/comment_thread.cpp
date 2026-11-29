@@ -57,7 +57,8 @@ namespace tasks
 	comment_thread::comment_thread(task_db& db, long long task_id,
 	                               auth::capability_set viewer_capabilities, ui::actor_check check,
 	                               long long viewer_id, auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
-	                               display::date_format formats, const std::chrono::time_zone* zone):
+	                               display::date_format formats, const std::chrono::time_zone* zone,
+	                               ui::own_links own):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_viewer_capabilities{viewer_capabilities},
@@ -66,6 +67,7 @@ namespace tasks
 	  m_users{users},
 	  m_media_dir{std::move(media_dir)},
 	  m_site_url{std::move(site_url)},
+	  m_own_links{own},
 	  m_formats{formats},
 	  m_zone{zone}
 	{
@@ -364,7 +366,7 @@ namespace tasks
 		// BEFORE setText — the one ordering rule applies to every WText
 		// here, not only the Plain ones.
 		body->setTextFormat(Wt::TextFormat::XHTML);
-		body->setText(ui::render_markdown(c.body, m_site_url));
+		body->setText(ui::render_markdown(c.body, m_site_url, m_own_links));
 
 		if(!c.mentioned_ids.empty())
 		{

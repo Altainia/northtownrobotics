@@ -17,6 +17,7 @@
 #include "tasks/attachment_guard.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/external_links.hpp"
 #include "widgets/form_field.hpp"
 
 namespace tasks
@@ -60,7 +61,8 @@ namespace tasks
 		comment_thread(task_db& db, long long task_id,
 		              auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
 		              auth::user_db& users, std::filesystem::path media_dir, std::string site_url = {},
-		              display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr);
+		              display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr,
+		              ui::own_links own = ui::own_links::same_tab);
 
 		// Redraws the list from the database, leaving the comment box and an
 		// open comment edit as they are typed: task_editor calls this after a
@@ -133,6 +135,9 @@ namespace tasks
 		// A plain value, copied at construction — see the class comment.
 		std::filesystem::path m_media_dir;
 		std::string           m_site_url; // for ui::render_markdown: which host is "ours"
+		// new_tab inside the board's quick look: a comment's link to one of
+		// this site's own pages must not navigate away from the popup.
+		ui::own_links         m_own_links{ui::own_links::same_tab};
 		// The reader's date order and clock, and the team's zone (UTC when
 		// null), for every time the list shows.
 		display::date_format  m_formats;
