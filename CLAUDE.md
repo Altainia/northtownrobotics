@@ -180,8 +180,8 @@ Closing it asks "Discard what you've entered?" only for unsaved work: the browse
 dirty on typing, the server cleans it when the editor's `settled()` fires and
 `has_unsaved_work()` (an unsaved field, `comment_thread::has_draft()`, a chosen file) is false.
 **Archiving from it closes the popup from inside the editor's own handler, so the closed quick
-look's editor is moved into `m_retired_editor`, never destroyed in the close**, and released at the
-next open. `dialog.js` gives an event to the innermost dialog holding its target (`mine()`), so the
+look's editor is moved into `tasks::quick_look::m_retired`, never destroyed in the close**, and
+released by the next `open()`, by `release_retired()` or by the quick look's destruction. `dialog.js` gives an event to the innermost dialog holding its target (`mine()`), so the
 archive confirmation inside it takes its own Escape and typing.
 Notifications one at a time (spec `2026-11-29-notifications-design.md`) are complete: each is a
 `task_notification` row per recipient, written in the activity's own transaction (`task_db::notify_locked`)
@@ -211,10 +211,10 @@ outlined in it. The window sizes, Previous, Today, Next and the chips are links 
 person select has a "Show" button for everyone, never navigating on change, and its no-JavaScript
 redirect is `makeAbsoluteUrl(ui::bookmark_url(...))`, because a relative one resolved against the deep
 page it was posted from and hit the 404. **`tasks::quick_look` (`quick_look.{hpp,cpp}`) is the quick
-look for both the board and the timeline**: the `m_retired_editor` rule, `on_viewed` and the
+look for both the board and the timeline**: the retired-editor rule (`quick_look::m_retired`), `on_viewed` and the
 close-and-ask behavior live there, and the host (`quick_look_host`) supplies the redraw, where focus
 returns and whether the page is "board" or "timeline". Today is the column for `today_in(zone)` in the
-team's zone, tinted by `--today-column` and headed "Today" in text, nothing when outside the window.
+team's zone, placed by `--today-column`, tinted with the `timeline-today` role and headed "Today" in text, nothing when outside the window.
 Below 48rem each task row becomes a grid, the name on its own line above its bar (7 and 14 days fit a
 390px phone; 30 scrolls inside its region); **every element carries an explicit `role`** (`table`,
 `rowgroup`, `row`, `columnheader`, `rowheader`, `cell`) because that restyle changes its `display` and
