@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <filesystem>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -1674,4 +1675,76 @@ TEST_CASE("a task save uses the capabilities the re-check returns, not those it 
 
 	CHECK(db.find_task(id)->title == "Original");
 	CHECK(editor.summary_text() == "You are no longer permitted to edit this task's details.");
+}
+
+// ── Unsaved work and settling ─────────────────────────────────────────────
+
+namespace
+{
+	struct settle_fixture
+	{
+		Wt::Test::WTestEnvironment env;
+		Wt::WApplication           app{env};
+		temp_db                    file{"editor-settle"};
+		tasks::task_db             db{file.path()};
+		auth::user_db              users{file.path()};
+		long long                  id{db.create_task(minimal_task("Wire the drivetrain"), 1)};
+		int                        settled{0};
+
+		std::unique_ptr<tasks::task_editor> make(ui::actor_check check)
+		{
+			const auto caps = auth::capabilities_for(auth::role::coach);
+			auto       e    = std::make_unique<tasks::task_editor>(
+              db, id, tasks::permissions_for(caps, db.settings()), caps, std::move(check), 1, users);
+			e->settled().connect([this] { ++settled; });
+			return e;
+		}
+	};
+} // namespace
+
+TEST_CASE("a fresh editor has no unsaved work")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	CHECK_FALSE(editor->has_unsaved_work());
+}
+
+TEST_CASE("a typed title is unsaved work until it is saved")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->set_title_for_test("New");
+	CHECK(editor->has_unsaved_work());
+	editor->save_for_test();
+	CHECK_FALSE(editor->has_unsaved_work());
+	CHECK(f.settled == 1);
+}
+
+TEST_CASE("a half-typed comment is unsaved work across a title save")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->set_comment_body_for_test("half a thought");
+	editor->set_title_for_test("New");
+	editor->save_for_test();
+	CHECK(editor->has_unsaved_work());
+	CHECK(f.settled >= 1);
+}
+
+TEST_CASE("a status change alone settles clean")
+{
+	settle_fixture f;
+	auto           editor = f.make(live_actor());
+	editor->set_status_for_test(tasks::status::in_progress);
+	CHECK(f.settled == 1);
+	CHECK_FALSE(editor->has_unsaved_work());
+}
+
+TEST_CASE("settled does not fire when the sign-in has ended")
+{
+	settle_fixture f;
+	auto           editor = f.make(signed_out_actor());
+	editor->set_title_for_test("New");
+	editor->save_for_test();
+	CHECK(f.settled == 0);
 }

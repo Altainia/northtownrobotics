@@ -216,6 +216,7 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		const settle_on_exit settle{m_settled};
 		m_status.clear();
 
 		// Move's own permission, re-derived at the press as the board's is.
@@ -460,6 +461,7 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		const settle_on_exit settle{m_settled};
 		// Every refusal goes to the summary (role="alert", shown, focused);
 		// the polite region is for a confirmation.
 		m_status.clear();
@@ -527,6 +529,7 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		const settle_on_exit settle{m_settled};
 		m_status.clear();
 
 		const auto fresh = permissions_for(*held, m_db.settings());

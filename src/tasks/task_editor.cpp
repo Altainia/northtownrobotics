@@ -251,6 +251,8 @@ namespace tasks
 		// members, never re-derived.
 		m_feed = m_activity_host->addNew<comment_thread>(m_db, m_task_id, m_viewer_capabilities, m_check, m_viewer_id,
 		                                                 m_users, m_media_dir, m_site_url, m_formats, m_zone);
+		// Owned by the feed's signal, so it goes when a rebuild replaces the feed.
+		m_feed->settled().connect(this, [this] { m_settled.emit(); });
 	}
 
 	void task_editor::refresh_activity()
@@ -416,6 +418,11 @@ namespace tasks
 		m_save->clicked().connect(this, &task_editor::save);
 	}
 
+	bool task_editor::has_unsaved_work() const
+	{
+		return !unsaved_fields().empty() || (m_feed != nullptr && m_feed->has_draft());
+	}
+
 	std::vector<std::string> task_editor::unsaved_fields() const
 	{
 		std::vector<std::string> out;
@@ -495,6 +502,7 @@ namespace tasks
 
 	void task_editor::discard()
 	{
+		const settle_on_exit settle{m_settled};
 		clear_field_error(m_title);
 		clear_field_error(m_start_date);
 		clear_field_error(m_end_date);
@@ -523,6 +531,14 @@ namespace tasks
 	std::string task_editor::title_value() const { return m_title.control->valueText().toUTF8(); }
 
 	std::string task_editor::description_value() const { return m_description->text().toUTF8(); }
+
+	void task_editor::set_comment_body_for_test(const std::string& body)
+	{
+		if(m_feed != nullptr)
+		{
+			m_feed->set_body_for_test(body);
+		}
+	}
 
 	void task_editor::set_title_for_test(const std::string& title)
 	{
@@ -748,6 +764,7 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		const settle_on_exit settle{m_settled};
 
 		clear_field_error(m_title);
 		clear_field_error(m_start_date);

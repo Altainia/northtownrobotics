@@ -87,6 +87,44 @@ namespace tasks
 		rebuild_feed();
 	}
 
+	bool comment_thread::has_draft() const
+	{
+		if(m_body_input != nullptr && !text::is_blank(m_body_input->text().toUTF8()))
+		{
+			return true;
+		}
+		if(m_editing_id.has_value() && m_edit_input != nullptr &&
+		   m_edit_input->text().toUTF8() != m_edit_stored_body)
+		{
+			return true;
+		}
+		return m_file_chosen;
+	}
+
+	void comment_thread::set_body_for_test(const std::string& body)
+	{
+		if(m_body_input != nullptr)
+		{
+			m_body_input->setText(Wt::WString::fromUTF8(body));
+		}
+	}
+
+	void comment_thread::open_edit_for_test(long long comment_id)
+	{
+		m_editing_id = comment_id;
+		m_pending_edit_body.reset();
+		m_pending_edit_error.reset();
+		rebuild_feed();
+	}
+
+	void comment_thread::set_edit_body_for_test(const std::string& body)
+	{
+		if(m_edit_input != nullptr)
+		{
+			m_edit_input->setText(Wt::WString::fromUTF8(body));
+		}
+	}
+
 	void comment_thread::perform_edit_for_test(long long comment_id, const std::string& body,
 	                                           std::optional<int> expected_version)
 	{
@@ -151,6 +189,7 @@ namespace tasks
 		m_body_input          = nullptr;
 		m_attachment_error    = nullptr;
 		m_attachment_upload   = nullptr;
+		m_file_chosen         = false;
 
 		// Read fresh on every rebuild, never cached from construction: this
 		// widget outlives the request that built it, and a task archived by
@@ -413,6 +452,7 @@ namespace tasks
 		                            std::make_unique<Wt::WTextArea>(), false);
 		auto* const input = dynamic_cast<Wt::WTextArea*>(field.control);
 		m_edit_input      = input;
+		m_edit_stored_body = c.body;
 		// A pending refusal (stale write, or a blank body) re-shows exactly
 		// what the member typed rather than reverting to the stored body —
 		// see m_pending_edit_body's own comment for why perform_edit leaves
@@ -454,6 +494,7 @@ namespace tasks
 			m_pending_edit_body.reset();
 			m_pending_edit_error.reset();
 			rebuild_focusing("comment-edit-" + std::to_string(comment_id), false);
+			m_settled.emit();
 		});
 	}
 
@@ -653,6 +694,7 @@ namespace tasks
 		// the file by the time this click reaches the server, and upload()
 		// is a no-op either way — uploaded() fires next regardless.
 		submit->clicked().connect([this] { m_attachment_upload->upload(); });
+		m_attachment_upload->changed().connect([this] { m_file_chosen = true; });
 		m_attachment_upload->uploaded().connect(this, &comment_thread::handle_attachment_uploaded);
 		m_attachment_upload->fileTooLarge().connect(
 		  [this](::int64_t)
@@ -672,10 +714,12 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		m_file_chosen         = false;
 		if(m_attachment_upload->empty())
 		{
 			m_attachment_error->setText("No file was received. Nothing was attached.");
 			m_attachment_error->show();
+			m_settled.emit();
 			return;
 		}
 
@@ -691,6 +735,7 @@ namespace tasks
 		{
 			m_attachment_error->setText(error);
 			m_attachment_error->show();
+			m_settled.emit();
 			return;
 		}
 
@@ -707,6 +752,7 @@ namespace tasks
 		{
 			m_body_input->setText(draft);
 		}
+		m_settled.emit();
 	}
 
 	std::string comment_thread::store_attachment(const std::string& client_filename, const std::string& bytes,
@@ -900,6 +946,7 @@ namespace tasks
 			// posted, exactly the failure shape task_editor::save() refuses
 			// for a blank title.
 			set_field_error(m_body_field, "A comment can't be empty.");
+			m_settled.emit();
 			return;
 		}
 
@@ -910,6 +957,7 @@ namespace tasks
 		// untouched. Focus goes to the new comment, so what is read next is
 		// what was just posted.
 		rebuild_focusing("comment-" + std::to_string(posted_id));
+		m_settled.emit();
 	}
 
 	void comment_thread::perform_edit(long long comment_id, const std::string& body, int expected_version)
@@ -938,6 +986,7 @@ namespace tasks
 			m_pending_edit_body.reset();
 			m_pending_edit_error.reset();
 			rebuild_focusing("comment-" + std::to_string(comment_id), false);
+			m_settled.emit();
 			return;
 		}
 
@@ -965,6 +1014,7 @@ namespace tasks
 					    : "Someone else edited this comment first. Your change was not saved — "
 					      "review what it says now and edit again if it still applies.";
 					rebuild_focusing("comment-edit-input-" + std::to_string(comment_id), false);
+					m_settled.emit();
 					return;
 				default:
 					// not_found (deleted out from under this edit) or
@@ -980,6 +1030,7 @@ namespace tasks
 		m_pending_edit_body.reset();
 		m_pending_edit_error.reset();
 		rebuild_focusing("comment-" + std::to_string(comment_id), false);
+		m_settled.emit();
 	}
 
 	void comment_thread::perform_delete(long long comment_id)
@@ -996,9 +1047,11 @@ namespace tasks
 		if(!current.has_value() || current->is_deleted || !may_moderate(current->author_id))
 		{
 			rebuild_focusing("comment-" + std::to_string(comment_id), false);
+			m_settled.emit();
 			return;
 		}
 		m_db.delete_comment(comment_id, m_viewer_id);
 		rebuild_focusing("comment-" + std::to_string(comment_id), false);
+		m_settled.emit();
 	}
 } // namespace tasks

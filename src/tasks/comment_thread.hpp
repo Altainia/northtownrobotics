@@ -68,6 +68,22 @@ namespace tasks
 		// recorded appears without a reload.
 		void refresh();
 
+		// Typed work that a save elsewhere would not cover: the new-comment box
+		// is not blank, an open edit differs from the stored body, or a file
+		// has been chosen and not yet attached. The popup that hosts the task
+		// page asks after each write so it can mark itself clean.
+		bool has_draft() const;
+
+		// Emitted at the end of every write this thread attempts (post, edit,
+		// cancelled edit, delete, attachment), refused or not; never after a
+		// sign-out.
+		Wt::Signal<>& settled() { return m_settled; }
+
+		void set_body_for_test(const std::string& body);
+		void post_for_test() { post(); }
+		void open_edit_for_test(long long comment_id);
+		void set_edit_body_for_test(const std::string& body);
+
 		// ── Test seams ────────────────────────────────────────────────────
 		// perform_edit/perform_delete are only ever reachable through a
 		// button this widget itself decided to render — which means an
@@ -128,6 +144,10 @@ namespace tasks
 		// (task_error::archived), which is what makes this a convenience
 		// rather than the guard.
 		bool m_archived{false};
+
+		Wt::Signal<> m_settled;
+		bool         m_file_chosen{false};
+		std::string  m_edit_stored_body; // the open edit's comment as stored when its form was built
 
 		// Set while a comment's inline edit form is open; cleared by a
 		// successful Save, by Cancel, or by a rebuild that no longer finds

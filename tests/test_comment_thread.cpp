@@ -2108,3 +2108,48 @@ TEST_CASE("posting a comment after the sign-in ended writes nothing and touches 
 	CHECK(find_by_id(&thread, "comment-body") == input);
 	CHECK(input->text().toUTF8() == "Never posted");
 }
+
+TEST_CASE("has_draft follows the new-comment box")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	removal_fixture            f;
+	tasks::comment_thread thread{f.db, f.task_a, auth::capabilities_for(auth::role::coach), live_actor(),
+	                             f.coach_id, f.users, f.media.path()};
+	int settled = 0;
+	thread.settled().connect([&settled] { ++settled; });
+
+	CHECK_FALSE(thread.has_draft());
+	thread.set_body_for_test("  ");
+	CHECK_FALSE(thread.has_draft());
+	thread.set_body_for_test("hi");
+	CHECK(thread.has_draft());
+
+	thread.post_for_test();
+	CHECK_FALSE(thread.has_draft());
+	CHECK(settled == 1);
+}
+
+TEST_CASE("has_draft sees an open edit that differs from the stored comment")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	removal_fixture            f;
+	const auto                 comment = f.db.post_comment(f.task_a, f.coach_id, "stored", {});
+	REQUIRE(comment != 0);
+	tasks::comment_thread thread{f.db, f.task_a, auth::capabilities_for(auth::role::coach), live_actor(),
+	                             f.coach_id, f.users, f.media.path()};
+	int settled = 0;
+	thread.settled().connect([&settled] { ++settled; });
+
+	thread.open_edit_for_test(comment);
+	CHECK_FALSE(thread.has_draft());
+	thread.set_edit_body_for_test("changed");
+	CHECK(thread.has_draft());
+	thread.set_edit_body_for_test("stored");
+	CHECK_FALSE(thread.has_draft());
+	thread.set_edit_body_for_test("changed");
+	thread.perform_edit_for_test(comment, "changed");
+	CHECK_FALSE(thread.has_draft());
+	CHECK(settled == 1);
+}

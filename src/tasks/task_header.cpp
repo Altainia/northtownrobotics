@@ -246,6 +246,7 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		const settle_on_exit settle{m_settled};
 		const bool currently_watching = m_db.watch_for(m_viewer_id, m_task_id).watching();
 		// The EXPLICIT path: set_watching stores `false` rather than deleting
 		// the row, which is what makes an opt-out survive the next auto-watch
@@ -353,6 +354,7 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		const settle_on_exit settle{m_settled};
 		const bool in_popup = m_dialog != nullptr && m_dialog->is_open() && m_archive_form != nullptr;
 		const auto report   = [this, in_popup](const std::string& message) {
 			m_status.report(message);

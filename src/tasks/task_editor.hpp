@@ -5,6 +5,7 @@
 #include <Wt/WDate.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
+#include <Wt/WSignal.h>
 #include <Wt/WText.h>
 #include <Wt/WTextArea.h>
 
@@ -87,6 +88,14 @@ namespace tasks
 		std::string description_value() const;
 		// Each of these also does what the field's own change does: the save
 		// bar's list of unsaved fields follows.
+		// Typed work no write has covered yet: a changed field, or a draft in the
+		// activity feed (comment box, open edit, chosen file). A popup hosting
+		// this editor asks after each write, via settled(), whether it may mark
+		// itself clean.
+		bool has_unsaved_work() const;
+		Wt::Signal<>& settled() { return m_settled; }
+
+		void        set_comment_body_for_test(const std::string& body);
 		void        set_title_for_test(const std::string& title);
 		// Text this build cannot parse must reach save() exactly as typed.
 		void        set_start_date_for_test(const std::string& text);
@@ -279,6 +288,18 @@ namespace tasks
 		Wt::WText*             m_preview{nullptr};
 		Wt::WContainerWidget*  m_activity_host{nullptr};
 		comment_thread*        m_feed{nullptr};
+		Wt::Signal<>           m_settled;
+		// Emits settled() when the handler that holds it returns, however it
+		// returns; made only after the sign-in check passed, so a handler that
+		// found the sign-in ended never emits.
+		struct settle_on_exit
+		{
+			Wt::Signal<>& signal;
+			explicit settle_on_exit(Wt::Signal<>& s): signal{s} {}
+			settle_on_exit(const settle_on_exit&)            = delete;
+			settle_on_exit& operator=(const settle_on_exit&) = delete;
+			~settle_on_exit() { signal.emit(); }
+		};
 		Wt::WContainerWidget*  m_conflict_detail{nullptr};
 		// Null when there is nothing a Save could do: neither edit_details
 		// nor any assignment toggle, or the task is archived. That IS
