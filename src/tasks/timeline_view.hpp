@@ -6,6 +6,7 @@
 
 #include "display/date_format.hpp"
 #include "tasks/task_db.hpp"
+#include "tasks/timeline_layout.hpp"
 #include "widgets/actor_check.hpp"
 
 namespace tasks
@@ -55,10 +56,4 @@ namespace tasks
 		void go_today();
 		void apply_window_size();
 	};
-
-	// Monday of the week containing `today`, in this codebase's ISO
-	// convention (WDate::dayOfWeek() is 1=Monday..7=Sunday). Shared between
-	// tasks_shell's default window and this view's own Today button so the
-	// two can never quietly disagree about what "the current week" means.
-	Wt::WDate week_start(const Wt::WDate& today);
 } // namespace tasks

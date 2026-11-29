@@ -1444,6 +1444,7 @@ catch_discover_tests(test_settings_view)
 # controls, and the executable will not link without it.
 add_executable(test_timeline_view test_timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/timeline_layout.cpp
   ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
@@ -1452,6 +1453,14 @@ add_executable(test_timeline_view test_timeline_view.cpp
 target_include_directories(test_timeline_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_timeline_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_timeline_view)
+
+# test_timeline_layout — the pure model behind the timeline: grouping by
+# type, clamping to the window, the person filter, today's column.
+add_executable(test_timeline_layout test_timeline_layout.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/timeline_layout.cpp)
+target_include_directories(test_timeline_layout PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_timeline_layout PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_timeline_layout)
 
 # test_notifications_view — the /tasks/notifications screen: newest-first
 # ordering (unread_for's own contract), the empty-state sentence, Mark all
@@ -1530,6 +1539,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/timeline_layout.cpp
   # Task 10: the fourth screen, /tasks/notifications.
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp

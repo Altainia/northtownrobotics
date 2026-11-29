@@ -23,13 +23,6 @@ namespace tasks
 		// implementation, exposed through the combo box in this order.
 		constexpr std::array<int, 3> window_size_choices{7, 14, 30};
 
-		// A neutral fallback so every bar still draws something when its
-		// task has no type (type_id 0, or a type deleted out from under it —
-		// task_editor's combo shows a synthetic entry for exactly that race,
-		// but the timeline has no equivalent slot to show it in, so the bar
-		// just falls back to this rather than an empty --bar-color).
-		constexpr std::string_view default_bar_color = "#94a3b8";
-
 		int index_for_window_days(int days)
 		{
 			if(const auto found = std::ranges::find(window_size_choices, days);
@@ -50,8 +43,6 @@ namespace tasks
 			return 1;
 		}
 	} // namespace
-
-	Wt::WDate week_start(const Wt::WDate& today) { return today.addDays(-(today.dayOfWeek() - 1)); }
 
 	timeline_view::timeline_view(task_db& db, Wt::WDate window_start, int window_days,
 	                             display::date_format formats, ui::actor_check check):
