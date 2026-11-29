@@ -12,8 +12,8 @@ namespace tasks
 		const auto local = zone != nullptr ? chr::local_days{chr::floor<chr::days>(zone->to_local(now).time_since_epoch())}
 		                                   : chr::local_days{chr::floor<chr::days>(now.time_since_epoch())};
 		const chr::year_month_day ymd{local};
-		return Wt::WDate{static_cast<int>(ymd.year()), static_cast<unsigned>(ymd.month()),
-		                 static_cast<unsigned>(ymd.day())};
+		return Wt::WDate{static_cast<int>(ymd.year()), static_cast<int>(static_cast<unsigned>(ymd.month())),
+		                 static_cast<int>(static_cast<unsigned>(ymd.day()))};
 	}
 
 	Wt::WDate today_in(const std::chrono::time_zone* zone)
