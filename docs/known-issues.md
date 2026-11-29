@@ -3878,9 +3878,11 @@ Spec `docs/superpowers/specs/2026-11-28-claim-link-confirm-design.md`.
   JavaScript too, as Delete's is). "Make a new link" is secondary, not destructive: nothing is
   deleted, and the account's password keeps working until the link is redeemed. An account not yet
   set up mints at once, and so does the confirmation page for one, so a stale screen or a typed
-  address never strands anyone on a page with nothing to confirm. The check runs again at the press,
-  but "set up" can change between the confirmation and "Make a new link" without a second question:
-  the second mint is an ordinary re-issue, replacing the link the first one made.
+  address never strands anyone on a page with nothing to confirm. The check runs again at every
+  press, so a Manage left open on a new account while its holder claims it asks before the next
+  link rather than minting it (`mint_link` goes through `show_claim_confirm`). The other direction
+  is not asked twice: an account confirmed for and then found unclaimed at "Make a new link" just
+  mints, an ordinary re-issue replacing the link the first one made.
 
 ## Note for the `altinf` project
 

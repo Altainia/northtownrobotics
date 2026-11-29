@@ -606,7 +606,11 @@ namespace admin
 
 	void account_manage::mint_link()
 	{
-		perform_mint();
+		// The button was built for an account not yet set up, but its holder
+		// may have claimed it since (a coach pressing again while the student
+		// signs in on their phone). show_claim_confirm asks the question
+		// afresh, and mints at once only when the answer is still "not set up".
+		show_claim_confirm();
 	}
 
 	void account_manage::show_claim_confirm()

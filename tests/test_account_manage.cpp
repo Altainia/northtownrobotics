@@ -444,6 +444,22 @@ TEST_CASE("a claimed account asks first, naming whom, and only the confirmation 
 	      "New claim link for 'ada'. Copy it below — it is shown once, and it replaces any earlier link.");
 }
 
+TEST_CASE("a button built before the account was set up still asks once it is")
+{
+	// Manage left open on a new account while its holder claims it on their
+	// phone: the press re-checks, so the takeover link is never one click.
+	manage_fixture f;
+	REQUIRE(find_by_id<Wt::WPushButton>(*f.widget, "new-claim-link-" + std::to_string(f.member_id)) != nullptr);
+	claim(f.db, f.member_id);
+	const auto before = f.db.claim_token_count();
+
+	f.mint_a_claim_link();
+	CHECK(f.db.claim_token_count() == before);
+	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") == nullptr);
+	CHECK(f.title == "Make a new claim link?");
+	CHECK(text_of(*f.widget, "account-claim-confirm-text") == claim_confirm_sentence);
+}
+
 TEST_CASE("a claim confirmation pressed after the actor is demoted mints nothing")
 {
 	Wt::Test::WTestEnvironment env;
