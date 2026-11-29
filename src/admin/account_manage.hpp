@@ -105,6 +105,10 @@ namespace admin
 
 		// The confirmation, in place of the sections: popup or page alike.
 		void show_delete_confirm();
+		// Before a new claim link for an account already set up: what the
+		// link can do, and who to. Not set up, it mints at once; one's own
+		// account, it shows the sections (which offer no link) instead.
+		void show_claim_confirm();
 
 		long long user_id() const { return m_user_id; }
 
@@ -132,6 +136,7 @@ namespace admin
 		void save_number(const std::string& typed);
 		void toggle_grant(bool granted);
 		void mint_link();
+		void perform_mint();
 		void perform_delete();
 
 		// Rebuilds the sections from the database after an action, puts

@@ -556,15 +556,44 @@ namespace admin
 			ui::set_plain_text(record, "Attendance record");
 		}
 
-		// The password-reset path, and the only one a coach has: nobody
-		// changes a password from inside the site, so a member who forgets
-		// theirs is re-issued a claim link. Offered on every account,
-		// including the viewer's own: mint_claim_token grants nothing the
-		// account does not already have, so there is none where it can only
-		// fail.
-		auto* const reclaim = add_button(links, "New claim link (with QR code)", "new-claim-link-" + id,
-		                                 "button button-secondary new-claim-link");
-		reclaim->clicked().connect([this] { mint_link(); });
+		// The password-reset path for someone else: a new account's first
+		// password, and a member who cannot reset theirs by email. Never on
+		// the viewer's own account — they are signed in, and set their own
+		// password from My account (mint_claim_token refuses it too). On an
+		// account already set up the link is a takeover in the wrong hands,
+		// so the press asks first, naming whom; one not yet set up mints at
+		// once, as it always has.
+		if(user.id == m_deps.session.user_id)
+		{
+			auto* const note = add_div(links, "account-claim-own-note");
+			note->setId("account-claim-own-note");
+			ui::add_text(note, "To change your own password, use ");
+			auto* const mine = note->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::members_path}));
+			mine->setId("account-claim-own-link");
+			ui::set_plain_text(mine, "My account");
+			ui::add_text(note, ".");
+		}
+		else if(!m_deps.users.has_usable_credential(user.id))
+		{
+			auto* const reclaim = add_button(links, "New claim link (with QR code)", "new-claim-link-" + id,
+			                                 "button button-secondary new-claim-link");
+			reclaim->clicked().connect([this] { mint_link(); });
+		}
+		else if(m_mode == account_mode::page)
+		{
+			// Without a popup the confirmation is a page of its own.
+			auto* const reclaim = links->addNew<Wt::WAnchor>(ui::page_link(
+			  std::string{paths::accounts_path} + "/" + std::to_string(user.id) + "/claim-link"));
+			ui::set_plain_text(reclaim, "New claim link…");
+			reclaim->setId("new-claim-link-" + id);
+			reclaim->setStyleClass("button button-secondary new-claim-link");
+		}
+		else
+		{
+			auto* const reclaim =
+			  add_button(links, "New claim link…", "new-claim-link-" + id, "button button-secondary new-claim-link");
+			reclaim->clicked().connect([this] { show_claim_confirm(); });
+		}
 
 		if(!m_last_claim_path.empty())
 		{
@@ -576,6 +605,80 @@ namespace admin
 	}
 
 	void account_manage::mint_link()
+	{
+		perform_mint();
+	}
+
+	void account_manage::show_claim_confirm()
+	{
+		const auto user = m_deps.users.find_user_by_id(m_user_id);
+		if(!user.has_value())
+		{
+			account_vanished();
+			return;
+		}
+		if(user->id == m_deps.session.user_id)
+		{
+			// The sections, which offer no link here and say where to go.
+			refresh();
+			return;
+		}
+		if(!m_deps.users.has_usable_credential(user->id))
+		{
+			// Nothing to take over yet: the same as the button on such a row.
+			perform_mint();
+			return;
+		}
+		m_status.clear();
+		m_body->clear();
+
+		if(m_on.retitle)
+		{
+			m_on.retitle("Make a new claim link?");
+		}
+		if(m_heading != nullptr)
+		{
+			ui::set_plain_text(m_heading, "Make a new claim link?");
+		}
+
+		// Names who, and what the link can do, so the wrong row is caught
+		// here rather than by its holder.
+		ui::add_paragraph(m_body,
+		                  "Anyone with this link can set a new password for " + account_name(*user) + " (" +
+		                    user->username +
+		                    ") and sign them out everywhere. Their current password keeps working until then.",
+		                  "account-claim-confirm-text")
+		  ->setId("account-claim-confirm-text");
+
+		// The way back first. Secondary, not destructive: nothing is deleted.
+		auto* const actions = add_div(m_body, "account-manage-actions");
+		Wt::WPushButton* cancel = nullptr;
+		if(m_mode == account_mode::popup)
+		{
+			cancel = add_button(actions, "Cancel", "account-claim-cancel", "button button-secondary");
+			cancel->clicked().connect([this] {
+				m_status.clear();
+				refresh("new-claim-link-" + std::to_string(m_user_id));
+			});
+		}
+		else
+		{
+			auto* const back = actions->addNew<Wt::WAnchor>(
+			  ui::page_link(std::string{paths::accounts_path} + "/" + std::to_string(m_user_id)));
+			ui::set_plain_text(back, "Cancel");
+			back->setId("account-claim-cancel");
+			back->setStyleClass("button button-secondary");
+		}
+		auto* const confirm = add_button(actions, "Make a new link", "account-claim-confirm", "button button-secondary");
+		confirm->clicked().connect([this] { perform_mint(); });
+
+		if(cancel != nullptr)
+		{
+			cancel->setFocus();
+		}
+	}
+
+	void account_manage::perform_mint()
 	{
 		// The sign-in first, as every admin write: signed out, the tab is
 		// already on /members and nothing below may run.

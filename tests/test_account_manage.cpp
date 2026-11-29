@@ -359,14 +359,154 @@ TEST_CASE("a role change attempted by an actor demoted mid-session is refused an
 
 // ── Claim link and QR ──────────────────────────────────────────────────────
 
-TEST_CASE("every account offers a new claim link, the viewer's own included")
+namespace
 {
-	// An admin who forgets their password needs this exactly as much as a
-	// member does, and mint_claim_token grants nothing the account lacks.
+	// Gives the account a password, as its holder redeeming a claim link does.
+	void claim(auth::user_db& db, long long id)
+	{
+		const auto token = db.mint_claim_token(id, 0);
+		REQUIRE(token.has_value());
+		REQUIRE(db.redeem_claim(*token, "a-perfectly-fine-passphrase").error == auth::claim_error::none);
+	}
+
+	const std::string claim_confirm_sentence =
+	  "Anyone with this link can set a new password for Ada Quill (ada) and sign them out everywhere. "
+	  "Their current password keeps working until then.";
+} // namespace
+
+TEST_CASE("no claim link for the viewer's own account, pointing to My account")
+{
+	// Whoever is looking at their own row is signed in, and sets their own
+	// password from My account; a link for oneself has no use.
 	manage_fixture f;
-	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "new-claim-link-" + std::to_string(f.member_id)) != nullptr);
 	f.open(f.coach_id);
-	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "new-claim-link-" + std::to_string(f.coach_id)) != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "new-claim-link-" + std::to_string(f.coach_id)) == nullptr);
+	// A sentence with a link inside it: "To change your own password, use
+	// My account." — its parts, in order.
+	auto* const note = find_by_id<Wt::WContainerWidget>(*f.widget, "account-claim-own-note");
+	REQUIRE(note != nullptr);
+	REQUIRE(note->count() == 3);
+	CHECK(dynamic_cast<Wt::WText*>(note->widget(0))->text().toUTF8() == "To change your own password, use ");
+	auto* const link = dynamic_cast<Wt::WAnchor*>(note->widget(1));
+	REQUIRE(link != nullptr);
+	CHECK(link->id() == "account-claim-own-link");
+	CHECK(link->text().toUTF8() == "My account");
+	CHECK(link->link().url().ends_with("members"));
+	CHECK(dynamic_cast<Wt::WText*>(note->widget(2))->text().toUTF8() == ".");
+}
+
+TEST_CASE("an account not yet set up mints a claim link at once")
+{
+	manage_fixture f;
+	f.mint_a_claim_link();
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-confirm") == nullptr);
+	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") != nullptr);
+	CHECK(manage_success(*f.widget) ==
+	      "New claim link for 'ada'. Copy it below — it is shown once, and it replaces any earlier link.");
+}
+
+TEST_CASE("a claimed account asks first, naming whom, and only the confirmation mints")
+{
+	manage_fixture f;
+	claim(f.db, f.member_id);
+	f.open(f.member_id);
+	const auto before = f.db.claim_token_count();
+
+	auto* const opener = find_by_id<Wt::WPushButton>(*f.widget, "new-claim-link-" + std::to_string(f.member_id));
+	REQUIRE(opener != nullptr);
+	CHECK(opener->text().toUTF8() == "New claim link…");
+
+	f.mint_a_claim_link();
+	CHECK(f.db.claim_token_count() == before);
+	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") == nullptr);
+	CHECK(f.title == "Make a new claim link?");
+	CHECK(text_of(*f.widget, "account-claim-confirm-text") == claim_confirm_sentence);
+
+	const auto html = render(*f.widget);
+	CHECK(html.find("id=\"account-claim-cancel\"") < html.find("id=\"account-claim-confirm\""));
+	auto* const confirm = find_by_id<Wt::WPushButton>(*f.widget, "account-claim-confirm");
+	REQUIRE(confirm != nullptr);
+	CHECK(confirm->hasStyleClass("button-secondary"));
+	CHECK_FALSE(confirm->hasStyleClass("button-destructive"));
+
+	click(*f.widget, "account-claim-cancel");
+	CHECK(f.db.claim_token_count() == before);
+	CHECK(f.title == "Ada Quill");
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "new-claim-link-" + std::to_string(f.member_id)) != nullptr);
+	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") == nullptr);
+
+	f.mint_a_claim_link();
+	click(*f.widget, "account-claim-confirm");
+	CHECK(f.db.claim_token_count() == before + 1);
+	CHECK(f.title == "Ada Quill");
+	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") != nullptr);
+	CHECK(manage_success(*f.widget) ==
+	      "New claim link for 'ada'. Copy it below — it is shown once, and it replaces any earlier link.");
+}
+
+TEST_CASE("a claim confirmation pressed after the actor is demoted mints nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	auth::user_db              db{":memory:"};
+	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
+	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, 0)->user_id;
+	claim(db, keeper_id);
+	auth::session_data session;
+	REQUIRE(sign_in_for_test(db, mallory, session));
+
+	admin::account_manage widget{deps_for(db, session), keeper_id, admin::account_mode::popup};
+	click(widget, "new-claim-link-" + std::to_string(keeper_id));
+	REQUIRE(find_by_id<Wt::WPushButton>(widget, "account-claim-confirm") != nullptr);
+	REQUIRE(db.change_role(mallory, auth::role::mentor, keeper_id) == auth::admin_error::none);
+	const auto before = db.claim_token_count();
+
+	click(widget, "account-claim-confirm");
+	CHECK(db.claim_token_count() == before);
+	CHECK(find_by_id<Wt::WText>(widget, "claim-link") == nullptr);
+	CHECK(manage_failure(widget) == "You no longer have permission to manage users.");
+}
+
+TEST_CASE("the claim confirmation is never offered on one's own account")
+{
+	// /admin/accounts/<own id>/claim-link, typed or forged.
+	manage_fixture f;
+	f.open(f.coach_id, admin::account_mode::page);
+	const auto before = f.db.claim_token_count();
+	f.widget->show_claim_confirm();
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-confirm") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-own-note") != nullptr);
+	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") == nullptr);
+	CHECK(f.db.claim_token_count() == before);
+}
+
+TEST_CASE("the claim confirmation page for an account not yet set up mints at once")
+{
+	manage_fixture f;
+	f.open(f.member_id, admin::account_mode::page);
+	f.widget->show_claim_confirm();
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-confirm") == nullptr);
+	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") != nullptr);
+}
+
+TEST_CASE("the page form links a claimed account's new claim link to a page that asks")
+{
+	manage_fixture f;
+	claim(f.db, f.member_id);
+	f.open(f.member_id, admin::account_mode::page);
+	auto* const link = find_by_id<Wt::WAnchor>(*f.widget, "new-claim-link-" + std::to_string(f.member_id));
+	REQUIRE(link != nullptr);
+	CHECK(link->link().url().ends_with("admin/accounts/" + std::to_string(f.member_id) + "/claim-link"));
+
+	f.widget->show_claim_confirm();
+	CHECK(text_of(*f.widget, "account-manage-heading") == "Make a new claim link?");
+	CHECK(text_of(*f.widget, "account-claim-confirm-text") == claim_confirm_sentence);
+	auto* const cancel = find_by_id<Wt::WAnchor>(*f.widget, "account-claim-cancel");
+	REQUIRE(cancel != nullptr);
+	CHECK(cancel->link().url().ends_with("admin/accounts/" + std::to_string(f.member_id)));
+	click(*f.widget, "account-claim-confirm");
+	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") != nullptr);
+	CHECK(text_of(*f.widget, "account-manage-heading") == "Ada Quill");
 }
 
 TEST_CASE("minting a new claim link surfaces a working link and invalidates the old one")
