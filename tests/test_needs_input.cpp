@@ -6,6 +6,7 @@
 
 #include "admin/content_export.hpp"
 #include "admin/needs_input.hpp"
+#include "content/needs_input.hpp"
 #include "content/content_db.hpp"
 
 // admin::find_needs_input: where each NEEDS-INPUT marker is, for the
@@ -180,4 +181,19 @@ TEST_CASE("find_needs_input finds nothing in clean content", "[needs_input]")
 	const auto      page = f.add_page("home", "Home", "The team.", true);
 	f.add_section(page, 1, "Welcome.");
 	CHECK(admin::find_needs_input(f.content).empty());
+}
+
+TEST_CASE("is_shown_text hides a body that is a marker, and nothing else", "[needs_input]")
+{
+	CHECK_FALSE(content::is_shown_text(""));
+	CHECK_FALSE(content::is_shown_text("  \n"));
+	CHECK_FALSE(content::is_shown_text("NEEDS-INPUT: awards are not published"));
+	// The admin editors keep a body verbatim, leading whitespace and all.
+	CHECK_FALSE(content::is_shown_text("\n  NEEDS-INPUT: x"));
+	// A marker later in real prose leaves the prose: hiding it would hide text.
+	CHECK(content::is_shown_text("Real prose. NEEDS-INPUT: a later gap"));
+	// Case-sensitive, as the admin count is.
+	CHECK(content::is_shown_text("needs-input"));
+	CHECK(content::is_needs_input("\tNEEDS-INPUT"));
+	STATIC_CHECK(admin::needs_input_marker == content::needs_input_marker);
 }

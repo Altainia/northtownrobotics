@@ -5,14 +5,16 @@
 #include <vector>
 
 #include "content/content_db.hpp"
+#include "content/needs_input.hpp"
 
 namespace admin
 {
 	// The marker the recreation uses for something the live site does not
-	// publish. Spelled once, here, because README.md and docs/known-issues.md
-	// both carry a `grep -rn` count of it and the overview's number has to be
-	// the same number.
-	inline constexpr std::string_view needs_input_marker = "NEEDS-INPUT";
+	// publish. Spelled once, in content/needs_input.hpp, because README.md and
+	// docs/known-issues.md both carry a `grep -rn` count of it, the overview's
+	// number has to be the same number, and the public renderers hide exactly
+	// that spelling.
+	inline constexpr std::string_view needs_input_marker = content::needs_input_marker;
 
 	// Occurrences of the marker in `text`, not lines containing it.
 	//
