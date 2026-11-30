@@ -454,13 +454,20 @@ target_include_directories(test_alumni_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_alumni_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_alumni_section)
 
-# test_staff_section — tier 2 staff roster, published-only filtering, mailto
-# links, and the coach's photo (asset_image.cpp, as test_alumni_section has it)
+# test_button — the one helper that writes a button's kind classes
+add_executable(test_button test_button.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp)
+target_include_directories(test_button PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_button PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_button)
+
 add_executable(test_section_heading test_section_heading.cpp)
 target_include_directories(test_section_heading PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_section_heading PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_section_heading)
 
+# test_staff_section — tier 2 staff roster, published-only filtering, mailto
+# links, and the coach's photo (asset_image.cpp, as test_alumni_section has it)
 add_executable(test_staff_section test_staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
