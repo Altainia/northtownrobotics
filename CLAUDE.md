@@ -762,7 +762,10 @@ text-decoration on a selector whose subject is a class a call site added to a bu
 itself; size and layout stay with the hook). A `::before`/`::after` of a hook is a drawing: it may
 draw a border in `currentColor` and nothing else of those. It also fails on any class added to a
 control a family helper built (`add_family_button`, `add_menu_item`, `add_icon_button`,
-`add_container_button`, `style_as_family`, `style_as_filter_chip`, `mute_icon_button`). The hooks are collected from C++ by a
+`add_container_button`, `style_as_family`, `style_as_filter_chip`, `mute_icon_button`, or a file's own
+wrapper returning what one built, such as `image_picker.cpp`'s `add_tab`), whether by
+`addStyleClass`, `setStyleClass` or `setAttributeValue("class", …)`; a wrapper declared in a header
+and called from another file is not followed. The hooks are collected from C++ by a
 static approximation documented in the test, which follows a hook handed in as a parameter to the
 literals that function's calls pass, and fails when it cannot.
 

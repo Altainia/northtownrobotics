@@ -105,6 +105,22 @@ test('pages render without JavaScript', async ({ browser }) => {
   await context.close();
 });
 
+test('without JavaScript a phone gets the menu open and no Menu button', async ({ browser }) => {
+  // The Menu button is inert until nav.js runs, which is what removes its
+  // hidden attribute; _layout.scss shows it on a phone only as
+  // #nav-toggle:not([hidden]). Drop that guard and a dead, focusable button
+  // appears on every no-JS phone page.
+  const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+
+  await page.goto('/');
+  await expect(page.locator('#nav-toggle')).toBeAttached();
+  await expect(page.locator('#nav-toggle')).toBeHidden();
+  await expect(page.locator('nav[aria-label="Main"] a').first()).toBeVisible();
+
+  await context.close();
+});
+
 test('the contact form submits without JavaScript', async ({ browser }) => {
   // The nested-<form> bug that broke submission with JS enabled was fixed by
   // removing a setHtmlTagName("form") call. That fix is architecturally sound,
