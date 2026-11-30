@@ -19,6 +19,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/task_editor.hpp"
 #include "tasks/tasks_routes.hpp"
+#include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/icons.hpp"
@@ -103,9 +104,8 @@ namespace tasks
 
 		auto* const actions = add_tag(head, "div", "task-page-actions");
 
-		m_watch = actions->addNew<Wt::WPushButton>();
-		m_watch->setId("watch-toggle");
-		m_watch->setStyleClass("button button-secondary task-watch");
+		m_watch = ui::add_button(actions, "", ui::button_kind::secondary, "watch-toggle");
+		m_watch->addStyleClass("task-watch");
 		m_watch->clicked().connect(this, &task_editor::toggle_watch);
 		update_watch_button();
 
@@ -126,10 +126,8 @@ namespace tasks
 			                                   if(m_loaded_archived)
 			                                   {
 				                                   m_archive_text = "Unarchive this task";
-				                                   auto* const button = slot->addNew<Wt::WPushButton>();
-				                                   ui::set_plain_text(button, m_archive_text);
-				                                   button->setId("archive-toggle");
-				                                   button->setStyleClass("button button-secondary");
+				                                   auto* const button =
+				                                     ui::add_button(slot, m_archive_text, ui::button_kind::secondary, "archive-toggle");
 				                                   button->clicked().connect(this, [this] { toggle_archive(false); });
 				                                   m_archive = button;
 				                                   return;
@@ -139,7 +137,7 @@ namespace tasks
 			                                     ui::page_link(archive_task_path(m_task_id)));
 			                                   ui::set_plain_text(link, m_archive_text);
 			                                   link->setId("archive-toggle");
-			                                   link->setStyleClass("button button-secondary");
+			                                   ui::style_as_button(link, ui::button_kind::secondary);
 			                                   m_archive = link;
 		                                   })
 		  ->setStyleClass("task-more-slot");
@@ -160,9 +158,8 @@ namespace tasks
 		m_more_menu->hide();
 
 		auto* const item   = add_tag(m_more_menu, "li", "");
-		auto* const button = item->addNew<Wt::WPushButton>();
-		button->setId("archive-toggle");
-		button->setStyleClass("task-more-choice");
+		auto* const button = ui::add_menu_item(item, {}, "archive-toggle");
+		button->addStyleClass("task-more-choice");
 		if(m_loaded_archived)
 		{
 			// Restoring loses nothing and needs no reason: it acts at once.

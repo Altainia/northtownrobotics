@@ -8,6 +8,7 @@
 
 #include "auth/password_rules.hpp"
 #include "paths.hpp"
+#include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -88,8 +89,8 @@ void claim_page::build_form(long long user_id)
 
 	const auto password = add_password_field(form, "claim-password", "New password", "new-password", true);
 
-	auto* const submit = form->addNew<Wt::WPushButton>("Set password");
-	submit->setStyleClass("button button-primary claim-submit");
+	auto* const submit = ui::add_button(form, "Set password", ui::button_kind::primary);
+	submit->addStyleClass("claim-submit");
 
 	submit->clicked().connect([this, summary, password] {
 		clear_field_error(password);

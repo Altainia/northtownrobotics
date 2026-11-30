@@ -2,6 +2,7 @@
 
 #include <Wt/WAnchor.h>
 
+#include "widgets/button.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -60,7 +61,7 @@ namespace admin
 			action->setStyleClass("worklist-action");
 			// A page link: it works without JavaScript and in a new tab.
 			auto* const edit = action->addNew<Wt::WAnchor>(ui::page_link(hit.editor_path));
-			edit->setStyleClass("button");
+			ui::style_as_button(edit, ui::button_kind::secondary);
 			add_text(edit, "Edit");
 			// The visible word starts the accessible name (WCAG 2.5.3); the
 			// rest tells the list's Edit links apart.

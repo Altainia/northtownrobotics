@@ -14,6 +14,7 @@
 #include "media/media_store.hpp"
 #include "paths.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -29,13 +30,11 @@ namespace admin
 		Wt::WPushButton* add_tab(Wt::WContainerWidget* list, const char* id, const char* panel_id,
 		                         const std::string& label)
 		{
-			auto* const tab = list->addNew<Wt::WPushButton>();
-			tab->setId(id);
-			tab->setStyleClass("picker-tab");
+			auto* const tab = ui::add_family_button(list, label, ui::button_family::tab_underline, id);
+			tab->addStyleClass("picker-tab");
 			tab->setAttributeValue("type", "button");
 			tab->setAttributeValue("role", "tab");
 			tab->setAttributeValue("aria-controls", panel_id);
-			ui::set_plain_text(tab, label);
 			return tab;
 		}
 
@@ -83,13 +82,11 @@ namespace admin
 		}
 
 		Wt::WPushButton* add_step_button(Wt::WContainerWidget* parent, const char* id, const std::string& label,
-		                                 bool primary)
+		                                 ui::button_kind kind)
 		{
-			auto* const button = parent->addNew<Wt::WPushButton>();
-			button->setId(id);
-			button->setStyleClass(primary ? "button button-primary" : "button");
+			auto* const button =
+			  ui::add_button(parent, label, kind, id);
 			button->setAttributeValue("type", "button");
-			ui::set_plain_text(button, label);
 			return button;
 		}
 	} // namespace
@@ -271,11 +268,9 @@ namespace admin
 			auto* const item  = grid->addNew<Wt::WContainerWidget>();
 			item->setHtmlTagName("li");
 
-			auto* const button = item->addNew<Wt::WContainerWidget>();
-			button->setHtmlTagName("button");
+			auto* const button = ui::add_container_button(item, ui::button_family::tile);
 			button->setId("picker-tile-" + std::to_string(i));
-			button->setStyleClass("picker-tile");
-			button->setAttributeValue("type", "button");
+			button->addStyleClass("picker-tile");
 			button->setAttributeValue("aria-pressed", "false");
 
 			if(media::is_pending_path(asset.path))
@@ -306,9 +301,7 @@ namespace admin
 		// so it is reached after the tiles and never scrolled out of sight.
 		m_use_row = panel->addNew<Wt::WContainerWidget>();
 		m_use_row->setStyleClass("picker-use-row");
-		m_use = m_use_row->addNew<Wt::WPushButton>();
-		m_use->setId("picker-use");
-		m_use->setStyleClass("button button-primary");
+		m_use = ui::add_button(m_use_row, "", ui::button_kind::primary, "picker-use");
 		m_use->setAttributeValue("type", "button");
 		m_use->clicked().connect(this, [this] { use(); });
 		m_use_row->hide();
@@ -365,11 +358,9 @@ namespace admin
 			auto* const item = grid->addNew<Wt::WContainerWidget>();
 			item->setHtmlTagName("li");
 
-			auto* const button = item->addNew<Wt::WContainerWidget>();
-			button->setHtmlTagName("button");
+			auto* const button = ui::add_container_button(item, ui::button_family::tile);
 			button->setId("picker-unlisted-" + std::to_string(i));
-			button->setStyleClass("picker-tile");
-			button->setAttributeValue("type", "button");
+			button->addStyleClass("picker-tile");
 			button->setAttributeValue("aria-pressed", "false");
 			// Empty alt: the file has no alt text yet, and its name is the
 			// tile's text right beneath, so a screen reader hears it once.
@@ -602,8 +593,8 @@ namespace admin
 
 		auto* const row    = form->addNew<Wt::WContainerWidget>();
 		row->setStyleClass("review-actions");
-		auto* const submit = add_step_button(row, "picker-adopt-submit", "Add and use", true);
-		auto* const back   = add_step_button(row, "picker-adopt-back", "Back", false);
+		auto* const submit = add_step_button(row, "picker-adopt-submit", "Add and use", ui::button_kind::primary);
+		auto* const back   = add_step_button(row, "picker-adopt-back", "Back", ui::button_kind::secondary);
 		submit->clicked().connect(this, [this] { submit_adopt(); });
 		back->clicked().connect(this, [this] { close_adopt(); });
 		m_chooser->focus_target()->setFocus();
@@ -811,12 +802,10 @@ namespace admin
 		auto slot = std::make_unique<ui::scripted_slot>(
 		  [&dialog, ctx, control, title, announce](Wt::WContainerWidget* const host)
 		  {
-			  auto* const button = host->addNew<Wt::WPushButton>();
-			  button->setId(control->id() + "-choose");
-			  button->setStyleClass("button picker-open");
+			  auto* const button = ui::add_button(host, "Choose image…", ui::button_kind::secondary, control->id() + "-choose");
+			  button->addStyleClass("picker-open");
 			  button->setAttributeValue("type", "button");
 			  button->setAttributeValue("aria-haspopup", "dialog");
-			  ui::set_plain_text(button, "Choose image…");
 			  // The visible words first (WCAG 2.5.3), then which field, so
 			  // the four on a page of sections are told apart.
 			  button->setAttributeValue("aria-label", "Choose image: " + title);

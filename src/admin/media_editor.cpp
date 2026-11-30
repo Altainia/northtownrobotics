@@ -32,6 +32,7 @@
 #include "media/upload_guard.hpp"
 #include "paths.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scripted_slot.hpp"
 
@@ -477,14 +478,10 @@ namespace admin
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
 
-				auto* const save_button = actions->addNew<Wt::WPushButton>("Save");
-				save_button->setId("asset-save-" + key);
-				save_button->setStyleClass("button button-primary");
+				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "asset-save-" + key);
 				save_button->clicked().connect([this, key] { save_asset(key); });
 
-				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
-				delete_button->setId("asset-delete-" + key);
-				delete_button->setStyleClass("button button-destructive");
+				auto* const delete_button = ui::add_button(actions, "Delete", ui::button_kind::destructive, "asset-delete-" + key);
 				delete_button->clicked().connect([this, key] { delete_asset(key); });
 			}
 		}
@@ -532,9 +529,7 @@ namespace admin
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
 
-				auto* const save_button = actions->addNew<Wt::WPushButton>("Save");
-				save_button->setId("item-save-" + suffix);
-				save_button->setStyleClass("button button-primary");
+				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "item-save-" + suffix);
 				// Album, year and ordinal have no error target, so they are
 				// captured by pointer straight into the handler rather than
 				// routed through a member map the way the alt/credit/caption
@@ -546,9 +541,7 @@ namespace admin
 				  [this, asset_key, album, album_control, year_control, ordinal_control]
 				  { save_item(asset_key, album, album_control, year_control, ordinal_control); });
 
-				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
-				delete_button->setId("item-delete-" + suffix);
-				delete_button->setStyleClass("button button-destructive");
+				auto* const delete_button = ui::add_button(actions, "Delete", ui::button_kind::destructive, "item-delete-" + suffix);
 				delete_button->clicked().connect([this, asset_key, album] { delete_item(asset_key, album); });
 			}
 		}

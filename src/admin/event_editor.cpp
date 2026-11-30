@@ -18,6 +18,7 @@
 #include "admin/revision_db.hpp"
 #include "admin/revocation.hpp"
 #include "paths.hpp"
+#include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
 
@@ -127,9 +128,7 @@ namespace admin
 			              "Every event, newest first — past events included, so a date typed wrongly can still be "
 			              "corrected after the date it named has passed.");
 
-			auto* const create = m_body->addNew<Wt::WPushButton>("New event");
-			create->setId("new-event");
-			create->setStyleClass("button button-primary");
+			auto* const create = ui::add_button(m_body, "New event", ui::button_kind::primary, "new-event");
 			create->clicked().connect([this] { create_event(); });
 
 			auto* const rows = ui::add_scrolling_table(m_body, "All events", {"Title", "Starts", "Ends", "Season", "Kind"});
@@ -296,9 +295,7 @@ namespace admin
 			auto* const actions = m_body->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
 
-			auto* const save_button = actions->addNew<Wt::WPushButton>("Save");
-			save_button->setId("save-event");
-			save_button->setStyleClass("button button-primary");
+			auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "save-event");
 			save_button->clicked().connect([this] { save(); });
 
 			// Not offered at all to a session that may no longer edit this
@@ -312,9 +309,7 @@ namespace admin
 				return;
 			}
 
-			auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete event");
-			delete_button->setId("delete-event");
-			delete_button->setStyleClass("button button-destructive");
+			auto* const delete_button = ui::add_button(actions, "Delete event", ui::button_kind::destructive, "delete-event");
 			delete_button->clicked().connect([this] { remove_event(); });
 		}
 

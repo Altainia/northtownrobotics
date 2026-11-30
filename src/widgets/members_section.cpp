@@ -1,5 +1,7 @@
 #include "members_section.hpp"
 
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
 #include <Wt/WCheckBox.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WLabel.h>
@@ -9,23 +11,20 @@
 
 #include <algorithm>
 #include <array>
-#include <ranges>
 #include <chrono>
 #include <cstddef>
 #include <iostream>
 #include <iterator>
+#include <ranges>
 #include <thread>
 #include <utility>
 #include <vector>
-
-#include <Wt/WAnchor.h>
-#include <Wt/WApplication.h>
 
 #include "display/date_format.hpp"
 #include "form_field.hpp"
 #include "mail/reset_mail.hpp"
 #include "paths.hpp"
-
+#include "widgets/button.hpp"
 #include "widgets/change_password_form.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/icons.hpp"
@@ -138,9 +137,9 @@ namespace
 		card->addNew<ui::scripted_slot>(
 		  [](Wt::WContainerWidget* slot) { ui::add_paragraph(slot, "Saved as you change it.", "field-help card-saved-note"); },
 		  [button_id, button_class, save](Wt::WContainerWidget* slot) {
-			  auto* const button = slot->addNew<Wt::WPushButton>("Save");
-			  button->setId(button_id);
-			  button->setStyleClass("button " + button_class + " script-needed");
+			  auto* const button = ui::add_button(slot, "Save", ui::button_kind::secondary, button_id);
+			  button->addStyleClass(button_class);
+			  button->addStyleClass("script-needed");
 			  button->clicked().connect(save);
 		  });
 	}
@@ -299,8 +298,7 @@ void members_section::build_signin_form()
 	// to the error summary afterwards, so this never steals it back.
 	username.control->setFocus(true);
 
-	auto* const submit = form->addNew<Wt::WPushButton>("Sign in");
-	submit->setStyleClass("button button-primary");
+	auto* const submit = ui::add_button(form, "Sign in", ui::button_kind::primary);
 	// formnovalidate, and it is load-bearing on exactly one path.
 	//
 	// Wt's progressive-bootstrap fallback wraps the ENTIRE page body in one
@@ -466,9 +464,7 @@ void members_section::build_reset_form()
 	  add_form_field(form, "reset-username", "Username", std::make_unique<Wt::WLineEdit>(), true);
 	username.control->setAttributeValue("autocomplete", "username");
 
-	auto* const submit = form->addNew<Wt::WPushButton>("Email me a link");
-	submit->setId("reset-request");
-	submit->setStyleClass("button");
+	auto* const submit = ui::add_button(form, "Email me a link", ui::button_kind::secondary, "reset-request");
 	// The other half of the pair — see build_signin_form's own comment above
 	// for the mechanism. Without this, a no-JS visitor pressing this button
 	// is refused by the browser over the empty sign-in fields, which have
@@ -712,17 +708,19 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 	{
 		auto* const site =
 		  actions->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::admin_path}), "Site admin");
-		site->setStyleClass("button button-secondary account-site-admin");
+		ui::style_as_button(site, ui::button_kind::secondary);
+		site->addStyleClass("account-site-admin");
 	}
 	else if(auth::can(m_session.capabilities, auth::capability::manage_users))
 	{
 		auto* const manage =
 		  actions->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::accounts_path}), "Manage accounts");
-		manage->setStyleClass("button button-secondary account-manage");
+		ui::style_as_button(manage, ui::button_kind::secondary);
+		manage->addStyleClass("account-manage");
 	}
 
-	auto* const sign_out = actions->addNew<Wt::WPushButton>("Sign out");
-	sign_out->setStyleClass("button account-sign-out");
+	auto* const sign_out = ui::add_button(actions, "Sign out", ui::button_kind::secondary);
+	sign_out->addStyleClass("account-sign-out");
 	sign_out->clicked().connect([this] {
 		// The re-check first, as every press: a tab whose sign-in another
 		// browser (or a password change in a sibling tab) already ended must
@@ -774,20 +772,20 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	if(password_set)
 	{
 		password_row->addNew<ui::scripted_slot>(
-		  [this](Wt::WContainerWidget* slot) {
-			  auto* const open = slot->addNew<Wt::WPushButton>();
-			  ui::set_plain_text(open, "Change password…");
-			  open->setId("change-password-open");
-			  open->setStyleClass("button button-secondary change-password-open");
-			  open->clicked().connect(this, &members_section::open_change_password);
-		  },
-		  [](Wt::WContainerWidget* slot) {
-			  auto* const link =
-			    slot->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::change_password_path}));
-			  ui::set_plain_text(link, "Change password…");
-			  link->setId("change-password-link");
-			  link->setStyleClass("button button-secondary change-password-open script-needed");
-		  })
+		              [this](Wt::WContainerWidget* slot) {
+			              auto* const open =
+			                ui::add_button(slot, "Change password…", ui::button_kind::secondary, "change-password-open");
+			              open->addStyleClass("change-password-open");
+			              open->clicked().connect(this, &members_section::open_change_password);
+		              },
+		              [](Wt::WContainerWidget* slot) {
+			              auto* const link =
+			                slot->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::change_password_path}));
+			              ui::set_plain_text(link, "Change password…");
+			              link->setId("change-password-link");
+			              ui::style_as_button(link, ui::button_kind::secondary);
+			              link->addStyleClass("change-password-open script-needed");
+		              })
 		  ->setStyleClass("change-password-slot");
 	}
 
@@ -796,8 +794,8 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	// no -- so no button renders, and the call site does not have to know why.
 	if(m_users.can_remove_credential(m_session.user_id))
 	{
-		auto* const remove = password_row->addNew<Wt::WPushButton>("Remove password");
-		remove->setStyleClass("button remove-credential");
+		auto* const remove = ui::add_button(password_row, "Remove password", ui::button_kind::destructive);
+		remove->addStyleClass("remove-credential");
 	}
 
 	build_email_panel(card);
@@ -1194,9 +1192,8 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 	field.control->setValueText(Wt::WString::fromUTF8(state.address));
 	field.control->setAttributeValue("autocomplete", "email");
 
-	auto* const save = section->addNew<Wt::WPushButton>("Save and send a confirmation link");
-	save->setId("email-save");
-	save->setStyleClass("button button-primary");
+	auto* const save =
+	  ui::add_button(section, "Save and send a confirmation link", ui::button_kind::primary, "email-save");
 	save->clicked().connect([this, summary, field] {
 		// ui::actor_check's call-site rule: nothing after a sign-out.
 		if(!m_check())
@@ -1294,9 +1291,7 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 
 	if(!state.address.empty())
 	{
-		auto* const remove = section->addNew<Wt::WPushButton>("Remove my address");
-		remove->setId("email-remove");
-		remove->setStyleClass("button");
+		auto* const remove = ui::add_button(section, "Remove my address", ui::button_kind::destructive, "email-remove");
 		remove->clicked().connect([this] {
 			// ui::actor_check's call-site rule: nothing after a sign-out.
 			if(!m_check())

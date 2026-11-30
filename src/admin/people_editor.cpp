@@ -21,6 +21,7 @@
 #include "admin/revocation.hpp"
 #include "media/media_store.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -552,9 +553,7 @@ namespace admin
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
 
-				auto* const save_button = actions->addNew<Wt::WPushButton>("Save");
-				save_button->setId("staff-save-" + index_text);
-				save_button->setStyleClass("button button-primary");
+				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "staff-save-" + index_text);
 				auto* const role_control    = role_field.control;
 				auto* const email_control   = email_field.control;
 				auto* const ordinal_control = ordinal_field.control;
@@ -571,9 +570,8 @@ namespace admin
 				// and label follow the row's current state, so "Unpublish"
 				// only ever appears on a published row and vice versa.
 				const auto  next_published   = !person.published;
-				auto* const publish_button   = actions->addNew<Wt::WPushButton>(person.published ? "Unpublish" : "Publish");
-				publish_button->setId((person.published ? "staff-unpublish-" : "staff-publish-") + index_text);
-				publish_button->setStyleClass("button");
+				auto* const publish_button   = ui::add_button(actions, person.published ? "Unpublish" : "Publish", ui::button_kind::secondary,
+				                                              (person.published ? "staff-unpublish-" : "staff-publish-") + index_text);
 				publish_button->clicked().connect(
 				  [this, index = i, identity_name, identity_role, next_published]
 				  { set_staff_published(index, identity_name, identity_role, next_published); });
@@ -588,9 +586,7 @@ namespace admin
 					continue;
 				}
 
-				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
-				delete_button->setId("staff-delete-" + index_text);
-				delete_button->setStyleClass("button button-destructive");
+				auto* const delete_button = ui::add_button(actions, "Delete", ui::button_kind::destructive, "staff-delete-" + index_text);
 				const auto offered_key = photo_box != nullptr ? person.asset_key : std::string{};
 				delete_button->clicked().connect(
 				  [this, index = i, identity_name, identity_role, photo_box, offered_key]
@@ -650,9 +646,7 @@ namespace admin
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
 
-				auto* const save_button = actions->addNew<Wt::WPushButton>("Save");
-				save_button->setId("alumni-save-" + index_text);
-				save_button->setStyleClass("button button-primary");
+				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "alumni-save-" + index_text);
 				auto* const year_control  = year_field.control;
 				auto* const role_control  = role_field.control;
 				auto* const note_control  = note_field.control;
@@ -666,9 +660,7 @@ namespace admin
 				  });
 
 				const auto  next_published = !person.published;
-				auto* const publish_button = actions->addNew<Wt::WPushButton>(person.published ? "Unpublish" : "Publish");
-				publish_button->setId((person.published ? "alumni-unpublish-" : "alumni-publish-") + index_text);
-				publish_button->setStyleClass("button");
+				auto* const publish_button = ui::add_button(actions, person.published ? "Unpublish" : "Publish", ui::button_kind::secondary, (person.published ? "alumni-unpublish-" : "alumni-publish-") + index_text);
 				publish_button->clicked().connect(
 				  [this, index = i, identity_name, identity_grad_year, next_published]
 				  { set_alumni_published(index, identity_name, identity_grad_year, next_published); });
@@ -683,9 +675,7 @@ namespace admin
 					continue;
 				}
 
-				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
-				delete_button->setId("alumni-delete-" + index_text);
-				delete_button->setStyleClass("button button-destructive");
+				auto* const delete_button = ui::add_button(actions, "Delete", ui::button_kind::destructive, "alumni-delete-" + index_text);
 				const auto offered_key = photo_box != nullptr ? person.asset_key : std::string{};
 				delete_button->clicked().connect(
 				  [this, index = i, identity_name, identity_grad_year, photo_box, offered_key]

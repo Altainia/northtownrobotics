@@ -112,14 +112,6 @@
   border-bottom: 1px solid v.role(divider);
 }
 
-// A secondary action: same hit area and focus treatment as the primary
-// button, distinguished by fill rather than by colour alone.
-.button-secondary {
-  background: v.role(raised);
-  color: v.role(link);
-  border: 2px solid v.role(brand);
-}
-
 // The one string on the page that cannot be recovered if it is missed, so it
 // is given weight and allowed to wrap rather than being truncated.
 .claim-link {

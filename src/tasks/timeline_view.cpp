@@ -16,6 +16,7 @@
 #include "auth/capability.hpp"
 #include "auth/display_name.hpp"
 #include "tasks/task_editor.hpp"
+#include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
@@ -49,15 +50,23 @@ namespace tasks
 			auto* const link = parent->addNew<Wt::WAnchor>(ui::page_link(path));
 			ui::set_plain_text(link, label);
 			link->setId(id);
-			link->setStyleClass(style);
+			if(!style.empty())
+			{
+				link->setStyleClass(style);
+			}
 			ui::in_session(link, path, "timeline-today");
 			return link;
 		}
 
-		void mark_current(Wt::WAnchor* link)
+		// A chip: the one in force is marked, for sight and for a screen
+		// reader both.
+		void style_chip(Wt::WAnchor* link, bool current)
 		{
-			link->addStyleClass("is-current");
-			link->setAttributeValue("aria-current", "page");
+			ui::style_as_filter_chip(link, current);
+			if(current)
+			{
+				link->setAttributeValue("aria-current", "page");
+			}
 		}
 
 		std::chrono::year_month_day day_of(const Wt::WDate& date) { return ui::calendar_day(date); }
@@ -193,11 +202,14 @@ namespace tasks
 			next.from          = day_of(m_from.addDays(by));
 			return next;
 		};
-		add_view_link(steps, moved(-spec.days), "Previous", "timeline-previous", "button button-secondary");
+		ui::style_as_button(add_view_link(steps, moved(-spec.days), "Previous", "timeline-previous", ""),
+		                    ui::button_kind::secondary);
 		timeline_spec today = spec;
 		today.from.reset();
-		m_today_link = add_view_link(steps, today, "Today", "timeline-today", "button button-secondary");
-		add_view_link(steps, moved(spec.days), "Next", "timeline-next", "button button-secondary");
+		m_today_link = add_view_link(steps, today, "Today", "timeline-today", "");
+		ui::style_as_button(m_today_link, ui::button_kind::secondary);
+		ui::style_as_button(add_view_link(steps, moved(spec.days), "Next", "timeline-next", ""),
+		                    ui::button_kind::secondary);
 
 		// The window's length: links, the current one marked. No Apply.
 		auto* const window = add_tag(controls, "div", "timeline-window");
@@ -212,10 +224,7 @@ namespace tasks
 			auto* const item    = add_tag(sizes, "li", "");
 			auto* const link    = add_view_link(item, sized, std::to_string(days) + " days",
 			                                    "timeline-days-" + std::to_string(days), "timeline-chip");
-			if(days == spec.days)
-			{
-				mark_current(link);
-			}
+			style_chip(link, days == spec.days);
 		}
 
 		// Whose tasks: chips keeping the window, then anyone else by name.
@@ -229,10 +238,7 @@ namespace tasks
 			filtered.filter        = {who, 0};
 			auto* const item       = add_tag(chips, "li", "");
 			auto* const link       = add_view_link(item, filtered, label, "timeline-who-" + id, "timeline-chip");
-			if(who == spec.filter.who)
-			{
-				mark_current(link);
-			}
+			style_chip(link, who == spec.filter.who);
 		};
 		chip(timeline_filter::all, "Everyone", "all");
 		chip(timeline_filter::mine, "Mine", "mine");
@@ -260,10 +266,7 @@ namespace tasks
 		// that navigated on change would redraw the timeline on every arrow
 		// key (Chrome and Firefox fire change per step), dropping a keyboard
 		// user's place (WCAG 3.2.2).
-		auto* const show = person_box->addNew<Wt::WPushButton>();
-		ui::set_plain_text(show, "Show");
-		show->setId("timeline-person-show");
-		show->setStyleClass("button button-secondary");
+		auto* const show = ui::add_button(person_box, "Show", ui::button_kind::secondary, "timeline-person-show");
 		show->clicked().connect([this, select, ids] {
 			const auto index = select->currentIndex();
 			if(index <= 0 || static_cast<std::size_t>(index) >= ids->size())

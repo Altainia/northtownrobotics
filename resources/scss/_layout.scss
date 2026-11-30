@@ -61,9 +61,9 @@
 // ($pair-focus-header / $pair-dark-focus-header). Named one by one, not
 // `.site-header :focus-visible`: the member area inside the header has its own
 // band, and the global ring is the one paired against that
-// ($pair-focus-member).
-.site-brand:focus-visible,
-.nav-toggle:focus-visible {
+// ($pair-focus-member). The Menu button's is in _buttons.scss, with its
+// look (the header toggle family).
+.site-brand:focus-visible {
   outline-color: v.role(header-text);
 }
 
@@ -108,15 +108,10 @@
   padding: v.$space-xs 0;
 }
 
+// The Menu button: hidden on a wide screen. Its look is the header toggle
+// family (_buttons.scss).
 .nav-toggle {
   display: none;
-  font: inherit;
-  padding: v.$space-xs v.$space-sm;
-  background: v.role(raised);
-  color: v.role(link);
-  border: 2px solid v.role(border);
-  border-radius: 4px;
-  cursor: pointer;
 }
 
 .site-main {

@@ -21,6 +21,7 @@
 #include "attendance/team_clock.hpp"
 #include "paths.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
@@ -137,10 +138,7 @@ namespace admin
 				heading_actions()
 				  ->addNew<ui::scripted_slot>(
 				    [this](Wt::WContainerWidget* slot) {
-					    auto* const create = slot->addNew<Wt::WPushButton>();
-					    ui::set_plain_text(create, "+ Create account");
-					    create->setId("accounts-create");
-					    create->setStyleClass("button button-primary");
+					    auto* const create = ui::add_button(slot, "+ Create account", ui::button_kind::primary, "accounts-create");
 					    create->clicked().connect([this] { open_create(); });
 				    },
 				    [](Wt::WContainerWidget* slot) {
@@ -148,7 +146,7 @@ namespace admin
 					      ui::page_link(std::string{paths::accounts_path} + "/new"));
 					    ui::set_plain_text(create, "+ Create account");
 					    create->setId("accounts-create");
-					    create->setStyleClass("button button-primary");
+					    ui::style_as_button(create, ui::button_kind::primary);
 				    })
 				  ->setStyleClass("accounts-create-slot");
 
@@ -217,10 +215,7 @@ namespace admin
 				// filtered.
 				find->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
 				                                [this](Wt::WContainerWidget* slot) {
-					                                auto* const go = slot->addNew<Wt::WPushButton>();
-					                                ui::set_plain_text(go, "Search");
-					                                go->setId("accounts-search-submit");
-					                                go->setStyleClass("button button-secondary");
+					                                auto* const go = ui::add_button(slot, "Search", ui::button_kind::secondary, "accounts-search-submit");
 					                                go->clicked().connect([this] { search_submitted(); });
 				                                })
 				  ->setStyleClass("accounts-search-slot");
@@ -251,9 +246,9 @@ namespace admin
 					link->setStyleClass("accounts-chip");
 					ui::add_text(link, label + " ");
 					ui::add_text(link, std::to_string(count), "accounts-chip-count");
+					ui::style_as_filter_chip(link, r == m_filter.role);
 					if(r == m_filter.role)
 					{
-						link->addStyleClass("is-current");
 						link->setAttributeValue("aria-current", "page");
 					}
 				};
@@ -357,10 +352,8 @@ namespace admin
 				actions
 				  ->addNew<ui::scripted_slot>(
 				    [this, target, button_id, name_label](Wt::WContainerWidget* slot) {
-					    auto* const manage = slot->addNew<Wt::WPushButton>();
-					    ui::set_plain_text(manage, "Manage");
-					    manage->setId(button_id);
-					    manage->setStyleClass("button button-secondary account-manage-button");
+					    auto* const manage = ui::add_button(slot, "Manage", ui::button_kind::secondary, button_id);
+					    manage->addStyleClass("account-manage-button");
 					    manage->setAttributeValue("aria-label", name_label);
 					    manage->clicked().connect([this, target] { open_manage(target); });
 					    m_manage_buttons[target] = manage;
@@ -370,7 +363,8 @@ namespace admin
 					      ui::page_link(std::string{paths::accounts_path} + "/" + std::to_string(target)));
 					    ui::set_plain_text(manage, "Manage");
 					    manage->setId(button_id);
-					    manage->setStyleClass("button button-secondary account-manage-button");
+					    ui::style_as_button(manage, ui::button_kind::secondary);
+					    manage->addStyleClass("account-manage-button");
 					    manage->setAttributeValue("aria-label", name_label);
 				    })
 				  ->setStyleClass("account-manage-slot");

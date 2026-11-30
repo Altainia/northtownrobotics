@@ -188,6 +188,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${NTR_MEDIA_SRC}
   ${NTR_AUTH_SRC}
   ${NTR_TASK_DB_SRC}
@@ -323,6 +324,7 @@ catch_discover_tests(test_nav_model)
 # value, with nothing shadowed.
 add_executable(test_site_shell test_site_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/theme_switch.cpp)
 target_include_directories(test_site_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_site_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
@@ -334,7 +336,8 @@ catch_discover_tests(test_site_shell)
 # the marker theme.js owns, and the site footer holding it.
 add_executable(test_theme_switch test_theme_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/theme_switch.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp)
+  ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp)
 target_include_directories(test_theme_switch PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_theme_switch PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
 catch_discover_tests(test_theme_switch)
@@ -343,6 +346,7 @@ catch_discover_tests(test_theme_switch)
 # open/closed state it keeps with dialog.js. Header-only helpers plus its own
 # translation unit.
 add_executable(test_modal_dialog test_modal_dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp)
 target_include_directories(test_modal_dialog PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_modal_dialog PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
@@ -393,6 +397,11 @@ if(NODE_EXECUTABLE)
   add_test(
     NAME    scss_no_raw_colour
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_no_raw_colour.mjs
+  )
+  # Every button goes through ui::add_button and lives in _buttons.scss.
+  add_test(
+    NAME    button_system
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_button_system.mjs
   )
 else()
   message(STATUS "Node.js not found — skipping the CSS contrast gate")
@@ -454,13 +463,20 @@ target_include_directories(test_alumni_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_alumni_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_alumni_section)
 
-# test_staff_section — tier 2 staff roster, published-only filtering, mailto
-# links, and the coach's photo (asset_image.cpp, as test_alumni_section has it)
+# test_button — the one helper that writes a button's kind classes
+add_executable(test_button test_button.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp)
+target_include_directories(test_button PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_button PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_button)
+
 add_executable(test_section_heading test_section_heading.cpp)
 target_include_directories(test_section_heading PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_section_heading PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_section_heading)
 
+# test_staff_section — tier 2 staff roster, published-only filtering, mailto
+# links, and the coach's photo (asset_image.cpp, as test_alumni_section has it)
 add_executable(test_staff_section test_staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
@@ -574,6 +590,7 @@ catch_discover_tests(test_status_region)
 
 # test_contact_form_section — widget-level accessibility properties
 add_executable(test_contact_form_section test_contact_form_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
@@ -621,6 +638,7 @@ catch_discover_tests(test_user_db)
 # bug in this widget is an authorization bug, so it is pinned at unit level
 # rather than left to the e2e suite.
 add_executable(test_members_section test_members_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   # The Signing in card's Change password popup and its form, and the notice
   # the form queues.
@@ -656,6 +674,7 @@ catch_discover_tests(test_members_section)
 # date formatter (in ${NTR_AUTH_SRC}) for "link created <date>".
 add_executable(test_account_manage test_account_manage.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/account_manage.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   # The record link is attendance::record_path.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   # The number field writes through attendance_db.
@@ -683,6 +702,7 @@ catch_discover_tests(test_accounts_view)
 # one <h1>. The e2e axe sweep can only reach a live token, so the states that
 # only appear after a rebuild are pinned here.
 add_executable(test_claim_page test_claim_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/claim_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_AUTH_SRC}
@@ -1297,6 +1317,7 @@ catch_discover_tests(test_task_people)
 # links test_task_editor's sources (${NTR_TASK_PAGE_SRC} carries
 # assignee_picker.cpp and modal_dialog.cpp) and its libraries.
 add_executable(test_board_view test_board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/new_task_form.cpp
@@ -1323,6 +1344,7 @@ catch_discover_tests(test_board_view)
 # retires the editor rather than destroying it. The editor's sources and
 # libraries as test_board_view links them.
 add_executable(test_quick_look test_quick_look.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
@@ -1345,7 +1367,8 @@ catch_discover_tests(test_quick_look)
 # assignee picker: chips and "Add a person…" with JavaScript, a checkbox list
 # in a closed disclosure without.
 add_executable(test_assignee_picker test_assignee_picker.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp)
+  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp)
 target_include_directories(test_assignee_picker PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_assignee_picker PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_assignee_picker)
@@ -1361,6 +1384,7 @@ catch_discover_tests(test_assignee_picker)
 # through nothing at all rather than exercising list_users_with_capability
 # and find_user_by_id the way tasks_shell.cpp wires them in production.
 add_executable(test_task_editor test_task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
@@ -1393,6 +1417,7 @@ catch_discover_tests(test_task_editor)
 # as its last child, so every source and every library reason test_task_editor
 # gives applies unchanged here.
 add_executable(test_blockers_section test_blockers_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
@@ -1417,6 +1442,7 @@ catch_discover_tests(test_blockers_section)
 # be real so list_users_with_capability and find_user_by_id are actually
 # exercised rather than resolving through nothing.
 add_executable(test_comment_thread test_comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
@@ -1453,6 +1479,7 @@ catch_discover_tests(test_comment_thread)
 # that branch. See "a settings change under a real account renders its
 # display name" in test_settings_view.cpp.
 add_executable(test_settings_view test_settings_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
@@ -1473,6 +1500,7 @@ catch_discover_tests(test_settings_view)
 # quick look over it (so the task page's editor and its sources, as
 # test_quick_look links them).
 add_executable(test_timeline_view test_timeline_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_layout.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
@@ -1512,6 +1540,7 @@ catch_discover_tests(test_timeline_layout)
 # display name (and to "a removed member" when it does not resolve), and
 # without a REAL user_db behind it that branch is never actually exercised.
 add_executable(test_notifications_view test_notifications_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
@@ -1562,6 +1591,7 @@ catch_discover_tests(test_notification_badge)
 # (the exact dangling-capture site Task 10's Critical came from) is never
 # actually exercised.
 add_executable(test_tasks_shell test_tasks_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/tasks_shell.cpp
   # The board's New task popup and the /tasks/new page (its picker and
   # popup come with ${NTR_TASK_PAGE_SRC} below); the board reads the team's
@@ -1848,6 +1878,7 @@ catch_discover_tests(test_reset_mail)
 # names its field and changes nothing; a success keeps this browser's sign-in,
 # ends the others, and queues the notice only for a confirmed address.
 add_executable(test_change_password_form test_change_password_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp

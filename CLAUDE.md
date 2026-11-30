@@ -67,7 +67,8 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-11-29-public-page-gaps-design.md` — public pages show only what is
   there: no NEEDS-INPUT marker, no frame for a missing image, no empty gallery, no heading repeating
   its page title, and why the e2e image gate reads the server's log
-- `docs/superpowers/specs/2026-11-29-button-system-design.md` — one button system (planned, not built)
+- `docs/superpowers/specs/2026-11-29-button-system-design.md` — one button system: three kinds, a
+  size, and the control families, and the gate that keeps it so
 - `docs/superpowers/specs/2026-11-29-timeline-design.md` — the timeline: grouped by type, filtered by
   person, the window and the filter in the address, today marked, names opening the quick look, and
   one restyled table with explicit roles rather than a second phone list
@@ -408,7 +409,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Twenty-five headers (and two stylesheet entries, last) hold rules that used to exist, or would
+Twenty-six headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -417,17 +418,18 @@ gets written (`resolve_within` had two older copies, in `media_resource` and
 every copy shared. The sixteenth and seventeenth, `date_format` and `disclosure` (the attendance
 display follow-up), were written once for the attendance screens so that the tasks, admin, mail
 and schedule dates do not grow their own. The eighteenth to twentieth, `page_link`, `initials` and
-`assignee_picker`, and the `.button-destructive` rule, came with the layout overhaul: `page_link`
+`assignee_picker`, came with the layout overhaul: `page_link`
 after the board's own links shipped carrying `?wtd=`, `initials` when a second screen (My account)
-wanted the board's badge letters, and the picker and the button so that the task page and the New
-task form, and every new confirming delete, ask and look the same. The twenty-first,
+wanted the board's badge letters, and the picker so that the task page and the New task form ask
+the same question. The twenty-first,
 `outside_press`, was factored out of the notification bell when the board's "⋯" menu needed the
 same close. The twenty-second, `scroll_region`, replaced five scrolling boxes that each had a
 different subset of what one needs. The twenty-third, `actor_check`, came with the change-password
 work, when the task board, the bell, the attendance sort and My account each needed the admin
 editors' sign-in re-check at a press. The twenty-fourth and twenty-fifth, `content/needs_input.hpp`
 and `section_heading`, came with the public pages' gap fixes, so that every public renderer asks
-the same two questions. Adding another copy of any of these is the specific mistake they exist to prevent.
+the same two questions. The twenty-sixth, `button`, with `_buttons.scss`, came with the button
+system, when about a hundred and ten hand-built buttons had drifted into a dozen looks. Adding another copy of any of these is the specific mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -458,8 +460,8 @@ controls are built only through these helpers** — a hand-rolled one is the cop
 **XHTML, never UnsafeXHTML**: `tests/test_icons.cpp` renders every drawing through Wt's filter and
 checks each path, rect and circle attribute survives, which is what makes the safe format
 sufficient. **No `title` attribute**: it never shows on keyboard focus and cannot be dismissed, so
-the name is a `.visually-hidden` span, the tooltip an `aria-hidden` span that CSS (`_icons.scss`)
-shows on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on Escape without
+the name is a `.visually-hidden` span, the tooltip an `aria-hidden` span that CSS shows (`_icons.scss`, and for an icon button `_buttons.scss`)
+on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on Escape without
 moving focus. A label or count passed in is text and is HTML-encoded there; a `WPushButton` is not a
 container, so `set_plain_text` has nothing to attach to.
 
@@ -732,14 +734,31 @@ the box), and pin the hidden names inside to that frame's corner instead.
 any page that scrolls sideways or any box that scrolls outside a named region; a new signed-in
 route goes in its list.
 
-**`.button-destructive` (`resources/scss/_forms.scss`) — every button that deletes.**
-Red words and a red 2px outline on the raised fill, never a red slab, so it is never the most
-prominent control near it; `$pair-danger-raised` holds in both palettes, the fill being the
-dialog's raised one too. It is on every delete, remove and revoke on the site, and on the button
-that opens its confirmation: board settings, Accounts, the admin editors, the inbox, attachment
-review, the terminals screen and a comment's Delete. The older `.button-danger` (ink words, a
-heavy ink border) is gone. **A new destructive button takes `.button-destructive`** rather than a
-second style or a new red.
+**`src/widgets/button.hpp` and `resources/scss/_buttons.scss` — every button.** A button is built
+with `ui::add_button(parent, label, kind, id, size)` (or `make_button`, `style_as_button` for a link
+drawn as one). **Three kinds**: `primary` (ink on brand, the one action a screen is for),
+`secondary` (raised fill, link text, brand outline, the default for the rest) and `destructive` (red
+words and a red 2px outline on the raised fill, never a red slab; `$pair-danger-raised` holds in
+both palettes). Every delete, remove and revoke is destructive, and so is the button that opens its
+confirmation and the one that confirms. `button_size::small` is the compact size for a row of
+actions. A bare `.button` has no colours of its own, so a button without a kind is unstyled by
+design. **The families are looks that are not button kinds** and keep their own shapes: filter chips
+(`style_as_filter_chip`, a link), menu items (`add_menu_item`), tabs (`tab_underline`,
+`tab_folder`), toggles (`toggle`, `toggle_header`), text buttons (`text_danger`), `add_link`,
+`option` and `tile` (all `button_family`, through `add_family_button` or `style_as_family`; `tile`,
+a picture and its words, through `add_container_button`, the one place a container gets the
+`<button>` tag), and icon buttons (`icons.hpp`, `mute_icon_button` for the quiet look). A caller's
+own class (`accounts-chip`, an e2e hook) survives, because the helpers add classes and never replace
+them. **A new button goes through `ui::add_button`**; never `new WPushButton`, never
+`setHtmlTagName("button")`, never a class name in a string. `tests/js/test_button_system.mjs` (ctest
+`button_system`) fails the build on a kind or family class written outside `button.cpp` (`icons.hpp`
+for `icon-button*`), a `WPushButton` constructed outside those two, the button tag outside
+`button.cpp`, a stylesheet selector for any of them outside `_buttons.scss`, and a component
+stylesheet painting a button through its hook class (color, background, border, padding, font or
+text-decoration on a selector whose subject is a class a call site added to a button; size and
+layout stay with the hook). The hooks are collected from C++ by a static approximation documented in
+the test. The old per-screen class names that still sit beside the family classes are in
+`docs/future-work.md`.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a

@@ -1,7 +1,5 @@
 #include "contact_form_section.hpp"
 
-#include "form_field.hpp"
-
 #include <Wt/WContainerWidget.h>
 #include <Wt/WDateTime.h>
 #include <Wt/WFormWidget.h>
@@ -11,6 +9,9 @@
 #include <Wt/WTextArea.h>
 
 #include <chrono>
+
+#include "form_field.hpp"
+#include "widgets/button.hpp"
 
 namespace
 {
@@ -73,8 +74,7 @@ std::unique_ptr<Wt::WWidget> make_contact_form_section(const section_entry&   se
 	honeypot->setAttributeValue("tabindex", "-1");
 	honeypot->setAttributeValue("autocomplete", "off");
 
-	auto* const submit = form->addNew<Wt::WPushButton>("Send message");
-	submit->setStyleClass("button button-primary");
+	auto* const submit = ui::add_button(form, "Send message", ui::button_kind::primary);
 
 	// Announced politely on success, so the confirmation is not missed.
 	auto* const live = add_live_region(form);

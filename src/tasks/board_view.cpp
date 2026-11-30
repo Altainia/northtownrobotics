@@ -23,6 +23,7 @@
 #include "auth/user_db.hpp"
 #include "tasks/new_task_form.hpp"
 #include "tasks/task_editor.hpp"
+#include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/icons.hpp"
@@ -302,21 +303,20 @@ namespace tasks
 		// With JavaScript, a button that opens the popup; without, a link to
 		// the same form as a page. Never both, never a dead button.
 		parent->addNew<ui::scripted_slot>(
-		  [this](Wt::WContainerWidget* slot) {
-			  auto* const press = slot->addNew<Wt::WPushButton>();
-			  ui::set_plain_text(press, "+ New task");
-			  press->setId("board-new-task");
-			  press->setStyleClass("button button-primary board-new-task");
-			  press->clicked().connect([this] { open_new_task(std::nullopt); });
-			  m_new_task_button = press;
-		  },
-		  [](Wt::WContainerWidget* slot) {
-			  auto* const link =
-			    slot->addNew<Wt::WAnchor>(ui::page_link(new_task_path(std::nullopt)));
-			  ui::set_plain_text(link, "+ New task");
-			  link->setId("board-new-task");
-			  link->setStyleClass("button button-primary board-new-task");
-		  })
+		        [this](Wt::WContainerWidget* slot) {
+			        auto* const press = ui::add_button(slot, "+ New task", ui::button_kind::primary, "board-new-task");
+			        press->addStyleClass("board-new-task");
+			        press->clicked().connect([this] { open_new_task(std::nullopt); });
+			        m_new_task_button = press;
+		        },
+		        [](Wt::WContainerWidget* slot) {
+			        auto* const link =
+			          slot->addNew<Wt::WAnchor>(ui::page_link(new_task_path(std::nullopt)));
+			        ui::set_plain_text(link, "+ New task");
+			        link->setId("board-new-task");
+			        ui::style_as_button(link, ui::button_kind::primary);
+			        link->addStyleClass("board-new-task");
+		        })
 		  ->setStyleClass("board-new-task-slot");
 	}
 
@@ -337,9 +337,9 @@ namespace tasks
 			auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(path));
 			ui::set_plain_text(link, label);
 			link->setStyleClass("board-filter-chip");
+			ui::style_as_filter_chip(link, who == current.who);
 			if(who == current.who)
 			{
-				link->addStyleClass("is-current");
 				link->setAttributeValue("aria-current", "page");
 			}
 		};
@@ -401,10 +401,7 @@ namespace tasks
 				app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
 			}
 		};
-		auto* const go = type_box->addNew<Wt::WPushButton>();
-		ui::set_plain_text(go, "Apply");
-		go->setId("board-type-apply");
-		go->setStyleClass("button button-secondary");
+		auto* const go = ui::add_button(type_box, "Apply", ui::button_kind::secondary, "board-type-apply");
 		go->clicked().connect(apply);
 	}
 
@@ -493,21 +490,20 @@ namespace tasks
 		const auto id    = "board-add-" + std::string{to_string(column)};
 		const auto label = "+ Add to " + std::string{status_label(column)};
 		section->addNew<ui::scripted_slot>(
-		  [this, column, id, label](Wt::WContainerWidget* slot) {
-			  auto* const press = slot->addNew<Wt::WPushButton>();
-			  ui::set_plain_text(press, label);
-			  press->setId(id);
-			  press->setStyleClass("board-add");
-			  press->clicked().connect([this, column] { open_new_task(column); });
-			  m_add_buttons[column] = press;
-		  },
-		  [column, id, label](Wt::WContainerWidget* slot) {
-			  auto* const link =
-			    slot->addNew<Wt::WAnchor>(ui::page_link(new_task_path(column)));
-			  ui::set_plain_text(link, label);
-			  link->setId(id);
-			  link->setStyleClass("board-add");
-		  })
+		         [this, column, id, label](Wt::WContainerWidget* slot) {
+			         auto* const press = ui::add_family_button(slot, label, ui::button_family::add_link, id);
+			         press->addStyleClass("board-add");
+			         press->clicked().connect([this, column] { open_new_task(column); });
+			         m_add_buttons[column] = press;
+		         },
+		         [column, id, label](Wt::WContainerWidget* slot) {
+			         auto* const link =
+			           slot->addNew<Wt::WAnchor>(ui::page_link(new_task_path(column)));
+			         ui::set_plain_text(link, label);
+			         link->setId(id);
+			         link->setStyleClass("board-add");
+			         ui::style_as_family(link, ui::button_family::add_link);
+		         })
 		  ->setStyleClass("board-add-slot");
 	}
 
@@ -662,6 +658,7 @@ namespace tasks
 		// says only "Move"; the card says which.
 		auto* const move = ui::add_icon_button(slot, ui::icon::ellipsis, "Move " + task_title, "Move");
 		move->addStyleClass("card-move");
+		ui::mute_icon_button(move);
 		move->setAttributeValue("aria-expanded", "false");
 		m_move_button_ids[task_id] = move->id();
 		m_move_buttons[task_id]    = move;
@@ -677,8 +674,8 @@ namespace tasks
 				continue;
 			}
 			auto* const entry  = add_tag(menu, "li", "");
-			auto* const choice = entry->addNew<Wt::WPushButton>(std::string{status_label(destination)});
-			choice->setStyleClass("card-move-choice");
+			auto* const choice = ui::add_menu_item(entry, status_label(destination));
+			choice->addStyleClass("card-move-choice");
 			choice->clicked().connect([this, task_id, destination] { perform_move(task_id, destination); });
 		}
 		move->setAttributeValue("aria-controls", menu->id());

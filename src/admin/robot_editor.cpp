@@ -20,6 +20,7 @@
 #include "admin/revision_db.hpp"
 #include "admin/revocation.hpp"
 #include "paths.hpp"
+#include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scroll_region.hpp"
@@ -148,9 +149,7 @@ namespace admin
 			              "Every robot the site has a page for, newest first. Robots have no draft state: a robot "
 			              "exists on the public site from the moment it is created.");
 
-			auto* const create = m_body->addNew<Wt::WPushButton>("New robot");
-			create->setId("new-robot");
-			create->setStyleClass("button button-primary");
+			auto* const create = ui::add_button(m_body, "New robot", ui::button_kind::primary, "new-robot");
 			create->clicked().connect([this] { create_robot(); });
 
 			auto* const rows = ui::add_scrolling_table(m_body, "All robots", {"Name", "Year", "Slug", "Season"});
@@ -328,9 +327,7 @@ namespace admin
 			auto* const actions = m_body->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
 
-			auto* const save_button = actions->addNew<Wt::WPushButton>("Save");
-			save_button->setId("save-robot");
-			save_button->setStyleClass("button button-primary");
+			auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "save-robot");
 			save_button->clicked().connect([this] { save(); });
 
 			// Not offered at all to a session that may no longer edit this
@@ -344,9 +341,7 @@ namespace admin
 				return;
 			}
 
-			auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete robot");
-			delete_button->setId("delete-robot");
-			delete_button->setStyleClass("button button-destructive");
+			auto* const delete_button = ui::add_button(actions, "Delete robot", ui::button_kind::destructive, "delete-robot");
 			delete_button->clicked().connect([this] { remove_robot(); });
 		}
 

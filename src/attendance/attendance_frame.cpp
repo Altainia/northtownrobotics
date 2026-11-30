@@ -6,9 +6,9 @@
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 
-
 #include "auth/display_name.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
@@ -157,9 +157,7 @@ namespace attendance
 		const auto from = date_field("range-from", "From", range.first);
 		const auto to   = date_field("range-to", "To", range.last);
 
-		auto* const show = form->addNew<Wt::WPushButton>("Show");
-		show->setId("range-show");
-		show->setStyleClass("button button-primary");
+		auto* const show = ui::add_button(form, "Show", ui::button_kind::primary, "range-show");
 		// The page is one form without JavaScript: no other field's browser
 		// validation may stop this press.
 		show->setAttributeValue("formnovalidate", "formnovalidate");

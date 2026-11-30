@@ -21,6 +21,7 @@
 #include "tasks/task_editor.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -69,10 +70,8 @@ namespace tasks
 		// collapsed; from 64rem up the panel is always open beside the main
 		// column and this is hidden. A server round trip, so it works the
 		// same with JavaScript off.
-		m_details_toggle = side->addNew<Wt::WPushButton>();
-		ui::set_plain_text(m_details_toggle, "Details");
-		m_details_toggle->setId("task-details-toggle");
-		m_details_toggle->setStyleClass("task-details-toggle");
+		m_details_toggle = ui::add_family_button(side, "Details", ui::button_family::toggle, "task-details-toggle");
+		m_details_toggle->addStyleClass("task-details-toggle");
 		m_details_toggle->setAttributeValue("aria-expanded", "false");
 		m_details_toggle->setAttributeValue("aria-controls", "task-details-body");
 		m_details_toggle->clicked().connect(this, &task_editor::toggle_details);
@@ -174,10 +173,7 @@ namespace tasks
 		// beside it sends it. Never both.
 		parent->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
 		                                  [this](Wt::WContainerWidget* slot) {
-			                                  auto* const apply = slot->addNew<Wt::WPushButton>();
-			                                  ui::set_plain_text(apply, "Move");
-			                                  apply->setId("task-status-apply");
-			                                  apply->setStyleClass("button button-secondary");
+			                                  auto* const apply = ui::add_button(slot, "Move", ui::button_kind::secondary, "task-status-apply");
 			                                  apply->setAttributeValue("formnovalidate", "formnovalidate");
 			                                  apply->clicked().connect(this, &task_editor::change_status);
 		                                  })
@@ -417,9 +413,9 @@ namespace tasks
 			{
 				continue;
 			}
-			auto* const remove = row->addNew<Wt::WPushButton>("Remove");
+			auto* const remove = ui::add_button(row, "Remove", ui::button_kind::destructive, {}, ui::button_size::small);
 			remove->setObjectName("task-editor-blocker-remove-" + std::to_string(blocker.id));
-			remove->setStyleClass("task-editor-blocker-remove");
+			remove->addStyleClass("task-editor-blocker-remove");
 			// WHICH blocker: "Remove" repeated down the list is a set of
 			// identical controls to anyone navigating by control.
 			remove->setAttributeValue("aria-label", Wt::WString::fromUTF8("Remove blocker " + blocker.title));
@@ -457,9 +453,7 @@ namespace tasks
 			m_blocker_picker->addItem(Wt::WString::fromUTF8(candidate.title));
 		}
 
-		auto* const submit = add_row->addNew<Wt::WPushButton>("Add blocker");
-		submit->setId("blocker-add-submit");
-		submit->setStyleClass("button button-secondary");
+		auto* const submit = ui::add_button(add_row, "Add blocker", ui::button_kind::secondary, "blocker-add-submit");
 		submit->clicked().connect(this, &task_editor::perform_add_blocker);
 
 		// Disabled, never omitted, for the freeze; also with nothing to add.

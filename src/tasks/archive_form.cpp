@@ -13,6 +13,7 @@
 #include "auth/user_db.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/tasks_routes.hpp"
+#include "widgets/button.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -48,10 +49,7 @@ namespace tasks
 		auto* const actions = addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("archive-form-actions");
 
-		m_confirm = actions->addNew<Wt::WPushButton>();
-		ui::set_plain_text(m_confirm, "Archive task");
-		m_confirm->setId("archive-confirm");
-		m_confirm->setStyleClass("button");
+		m_confirm = ui::add_button(actions, "Archive task", ui::button_kind::secondary, "archive-confirm");
 		m_confirm->clicked().connect([on_confirm = std::move(on_confirm)] {
 			if(on_confirm)
 			{
@@ -63,10 +61,7 @@ namespace tasks
 		{
 			// A close request, as the dialog's own Close is: it asks first
 			// when a reason has been typed (dialog.js).
-			auto* const cancel = actions->addNew<Wt::WPushButton>();
-			ui::set_plain_text(cancel, "Cancel");
-			cancel->setId("archive-cancel");
-			cancel->setStyleClass("button button-secondary");
+			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "archive-cancel");
 			cancel->setAttributeValue("type", "button");
 			cancel->setAttributeValue("data-dialog-action", "request-close");
 		}

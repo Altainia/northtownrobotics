@@ -1,13 +1,13 @@
 #include "site_shell.hpp"
 
-#include "build_version.hpp"
-#include "theme_switch.hpp"
-
 #include <Wt/WApplication.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
+#include "build_version.hpp"
+#include "theme_switch.hpp"
+#include "widgets/button.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace
@@ -45,8 +45,8 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 
 	// The toggle is inert without JavaScript; resources/js/nav.js marks the nav
 	// collapsible on load, so the menu is visible by default when JS is absent.
-	auto* const toggle = header->addNew<Wt::WPushButton>("Menu");
-	toggle->setStyleClass("nav-toggle");
+	auto* const toggle = ui::add_family_button(header, "Menu", ui::button_family::toggle_header);
+	toggle->addStyleClass("nav-toggle");
 	toggle->setAttributeValue("aria-expanded", "false");
 	toggle->setAttributeValue("aria-controls", "site-nav");
 	toggle->setAttributeValue("hidden", "hidden");
