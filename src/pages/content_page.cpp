@@ -6,7 +6,7 @@
 #include "widgets/section_renderers.hpp"
 #include "widgets/ui_text.hpp"
 
-content_page::content_page(const page_entry& page, const render_context& ctx, bool show_unpublished_banner)
+content_page::content_page(const page_entry& page, const render_context& ctx, std::string_view admin_notice)
 {
 	// The class the stylesheet centers the title by, in the same column as
 	// the sections (_sections.scss).
@@ -14,13 +14,9 @@ content_page::content_page(const page_entry& page, const render_context& ctx, bo
 
 	// Before the h1: a p, not a heading, or a banner promoted to a heading
 	// would put an h2 above the page's only h1 and break heading order.
-	if(show_unpublished_banner)
+	if(!admin_notice.empty())
 	{
-		auto* const banner =
-		  addNew<Wt::WText>("Not published — only administrators can see this page.", Wt::TextFormat::Plain);
-		banner->setInline(false);
-		banner->setHtmlTagName("p");
-		banner->setStyleClass("draft-banner");
+		ui::add_tagged(this, "p", admin_notice, "draft-banner");
 	}
 
 	// Exactly one h1 per page, and it is the page title.

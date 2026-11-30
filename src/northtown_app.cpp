@@ -544,7 +544,7 @@ void northtown_app::show_page(const page_entry& page)
 	// tells them it is not published.
 	setInternalPathValid(true);
 	m_shell->set_active(page.slug);
-	m_shell->content()->addNew<content_page>(page, make_render_context(), !page.published);
+	m_shell->content()->addNew<content_page>(page, make_render_context(), content::why_hidden_from_visitors(page));
 }
 
 contact::rate_limiter& northtown_app::shared_login_ip_limiter()

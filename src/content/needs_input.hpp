@@ -35,6 +35,28 @@ namespace content
 	// also leaves out a page whose nav label is not shown text (nav::build).
 	inline bool is_for_visitors(const page_entry& page) { return page.published && !is_needs_input(page.title); }
 
+	// The banner an administrator previewing the page reads, saying why a
+	// visitor cannot see it; empty when a visitor can. Text, not a color: a
+	// coach who cannot tell a hidden page from a live one fixes the wrong thing.
+	inline std::string_view why_hidden_from_visitors(const page_entry& page)
+	{
+		const bool marked = is_needs_input(page.title);
+		if(!page.published && marked)
+		{
+			return "Not published, and its title is still marked NEEDS-INPUT — only administrators can see this page.";
+		}
+		if(!page.published)
+		{
+			return "Not published — only administrators can see this page.";
+		}
+		if(marked)
+		{
+			return "Its title is still marked NEEDS-INPUT, so visitors get “page not found” — only administrators "
+			       "can see this page.";
+		}
+		return {};
+	}
+
 	// A robot's name is its page's h1 and identity: one named with a marker is
 	// the ordinary 404.
 	inline bool is_for_visitors(const robot_entry& robot) { return !is_needs_input(robot.name); }

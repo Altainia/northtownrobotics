@@ -14,6 +14,7 @@
 #include "admin_test_fixture.hpp"
 #include "png_fixtures.hpp"
 #include "content/page.hpp"
+#include "content/needs_input.hpp"
 #include "pages/content_page.hpp"
 #include "temp_path.hpp"
 
@@ -261,7 +262,7 @@ TEST_CASE("an unpublished page previewed by an administrator says so")
 	page.id        = fixture.content.add_page(page);
 
 	std::stringstream banner_out;
-	content_page      with_banner{page, ctx, true};
+	content_page      with_banner{page, ctx, content::why_hidden_from_visitors(page)};
 	with_banner.htmlText(banner_out);
 
 	// The banner is text, not a colour or a border. A previewing coach who
@@ -269,7 +270,7 @@ TEST_CASE("an unpublished page previewed by an administrator says so")
 	CHECK(banner_out.str().find("Not published") != std::string::npos);
 
 	std::stringstream plain_out;
-	content_page      without_banner{page, ctx, false};
+	content_page      without_banner{page, ctx};
 	without_banner.htmlText(plain_out);
 	CHECK(plain_out.str().find("Not published") == std::string::npos);
 
@@ -334,7 +335,7 @@ namespace
 		fixture.content.add_section(placed);
 
 		auto         ctx = fixture.context();
-		content_page view{page, ctx, false};
+		content_page view{page, ctx};
 		return render(view);
 	}
 } // namespace

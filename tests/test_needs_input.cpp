@@ -218,3 +218,24 @@ TEST_CASE("a page titled with a marker, or a robot named with one, is not for vi
 	robot.name = "\nNEEDS-INPUT: no name";
 	CHECK_FALSE(content::is_for_visitors(robot));
 }
+
+TEST_CASE("an administrator previewing a page visitors cannot see is told why", "[needs_input]")
+{
+	page_entry page;
+	page.title     = "FRC";
+	page.published = true;
+	CHECK(content::why_hidden_from_visitors(page).empty());
+
+	page.published = false;
+	CHECK(content::why_hidden_from_visitors(page) == "Not published — only administrators can see this page.");
+
+	page.published = true;
+	page.title     = "NEEDS-INPUT: no title";
+	CHECK(content::why_hidden_from_visitors(page) ==
+	      "Its title is still marked NEEDS-INPUT, so visitors get “page not found” — only administrators can "
+	      "see this page.");
+
+	page.published = false;
+	CHECK(content::why_hidden_from_visitors(page) ==
+	      "Not published, and its title is still marked NEEDS-INPUT — only administrators can see this page.");
+}
