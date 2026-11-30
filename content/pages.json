@@ -114,7 +114,7 @@
       "sections": [
         {
           "type": "cards",
-          "heading": "Resources",
+          "heading": "",
           "body": "- **FIRST Robotics**\n\n  [https://www.firstinspires.org/](https://www.firstinspires.org/)\n\n- **Blue Alliance (FRC)**\n\n  [https://www.thebluealliance.com/](https://www.thebluealliance.com/)\n\n- **Orange Alliance (FTC)**\n\n  [https://theorangealliance.org/home](https://theorangealliance.org/home)",
           "asset_key": "resources.hero"
         }
@@ -128,7 +128,7 @@
       "published": true,
       "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
       "sections": [
-        {"type": "sponsors", "heading": "Our Sponsors"}
+        {"type": "sponsors", "heading": ""}
       ]
     },
     {
@@ -141,7 +141,7 @@
       "sections": [
         {
           "type": "upcoming",
-          "heading": "Upcoming Events"
+          "heading": ""
         }
       ]
     },
@@ -155,7 +155,7 @@
       "sections": [
         {
           "type": "schedule",
-          "heading": "Season Schedule"
+          "heading": ""
         }
       ]
     },
@@ -183,7 +183,7 @@
       "sections": [
         {
           "type": "alumni",
-          "heading": "Team Alumni"
+          "heading": ""
         }
       ]
     },
