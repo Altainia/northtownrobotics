@@ -2360,7 +2360,7 @@ const states: PageState[] = [
     session: 'coach',
     reach: async (page) => {
       await openRobotPicker(page);
-      await clickSettled(page, page.locator('.picker-tile', { hasText: 'fixture.svg' }));
+      await clickSettled(page, page.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
       await expect(page.locator('#picker-use')).toHaveText('Use fixture.svg');
     },
     present: [
@@ -2370,8 +2370,8 @@ const states: PageState[] = [
       '#picker-tab-add[role="tab"][aria-selected="false"][tabindex="-1"]',
       '#picker-panel-choose[role="tabpanel"][aria-labelledby="picker-tab-choose"]',
       'label[for="picker-search"]',
-      '.picker-tile[aria-pressed="true"] img[alt]',
-      '.picker-tile[aria-pressed="false"]',
+      '.picker-grid > li > button[aria-pressed="true"] img[alt]',
+      '.picker-grid > li > button[aria-pressed="false"]',
       '#picker-use',
     ],
   },
@@ -2442,7 +2442,7 @@ const states: PageState[] = [
       plantReviewFile('picker-group', scheme);
       await openRobotPicker(page);
       await expect(
-        page.locator('#picker-unlisted .picker-tile', { hasText: reviewFile('picker-group', scheme) }),
+        page.locator('#picker-unlisted .picker-grid > li > button', { hasText: reviewFile('picker-group', scheme) }),
       ).toBeVisible();
     },
     present: [
@@ -2450,7 +2450,7 @@ const states: PageState[] = [
       '#picker-unlisted[role="group"][aria-labelledby="picker-unlisted-heading"]',
       '#picker-unlisted-heading',
       '#picker-unlisted-help',
-      '#picker-unlisted .picker-tile[aria-pressed="false"] img.picker-thumb[alt=""]',
+      '#picker-unlisted .picker-grid > li > button[aria-pressed="false"] img.picker-thumb[alt=""]',
     ],
     cleanup: (scheme) => removeReviewFile('picker-group', scheme),
   },
@@ -2464,7 +2464,7 @@ const states: PageState[] = [
       await openRobotPicker(page);
       await clickSettled(
         page,
-        page.locator('#picker-unlisted .picker-tile', { hasText: reviewFile('picker-adopt', scheme) }),
+        page.locator('#picker-unlisted .picker-grid > li > button', { hasText: reviewFile('picker-adopt', scheme) }),
       );
       await expect(page.locator('#picker-adopt')).toBeVisible();
     },
@@ -2493,7 +2493,7 @@ const states: PageState[] = [
       await openRobotPicker(page);
       await clickSettled(
         page,
-        page.locator('#picker-unlisted .picker-tile', { hasText: reviewFile('picker-adopt-errors', scheme) }),
+        page.locator('#picker-unlisted .picker-grid > li > button', { hasText: reviewFile('picker-adopt-errors', scheme) }),
       );
       await expect(page.locator('#picker-adopt')).toBeVisible();
       await setForm(page, [['#picker-adopt-key-select', { option: 'Another key…' }]]);
@@ -2544,7 +2544,7 @@ const states: PageState[] = [
       await clickSettled(page, section.locator('[id$="-album-add"]'));
       const dialog = page.locator('dialog#picker-dialog[open]');
       await expect(dialog).toBeVisible();
-      await clickSettled(page, dialog.locator('.picker-tile', { hasText: 'fixture.svg' }));
+      await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
       await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
       await expect(page.locator('#album-step-add')).toBeVisible();
     },
@@ -2574,7 +2574,7 @@ const states: PageState[] = [
       await expect(dialog).toBeVisible();
       await clickSettled(
         page,
-        dialog.locator('#picker-unlisted .picker-tile', { hasText: reviewFile('album-adopt', scheme) }),
+        dialog.locator('#picker-unlisted .picker-grid > li > button', { hasText: reviewFile('album-adopt', scheme) }),
       );
       await expect(page.locator('#picker-adopt')).toBeVisible();
       await submitForm(
@@ -2659,7 +2659,7 @@ const states: PageState[] = [
       await clickSettled(page, '#picker-tab-choose');
       await page.locator('#picker-search').fill('fixture.svg');
       await waitForDomQuiet(page);
-      await clickSettled(page, dialog.locator('.picker-tile', { hasText: 'fixture.svg' }));
+      await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
       await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
       await expect(page.locator('#repoint-confirm')).toBeVisible();
       await waitForDomQuiet(page);
@@ -2704,7 +2704,7 @@ const states: PageState[] = [
         .evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(overflow).toBeLessThanOrEqual(0);
     },
-    present: [PICKER_DIALOG, '#picker-tab-choose', '#picker-tab-add', '.picker-tile'],
+    present: [PICKER_DIALOG, '#picker-tab-choose', '#picker-tab-add', '.picker-grid > li > button'],
   },
   {
     // A coach card's "Email <name>" link keyboard-focused: its ring is drawn

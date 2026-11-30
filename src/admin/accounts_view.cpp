@@ -244,7 +244,6 @@ namespace admin
 					// A plain click narrows the table in place, keeping the
 					// page where it is; a page load would put it at the top.
 					ui::in_session(link, path);
-					link->setStyleClass("accounts-chip");
 					ui::add_text(link, label + " ");
 					ui::add_text(link, std::to_string(count), "accounts-chip-count");
 					ui::style_as_filter_chip(link, r == m_filter.role);

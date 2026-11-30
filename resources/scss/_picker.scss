@@ -18,7 +18,7 @@
   border-bottom: 1px solid v.role(border);
 }
 
-// Each tab (.picker-tab) is the underlined tab family (_buttons.scss).
+// Each tab ([role="tab"] in the picker's tab list) is the underlined tab family (_buttons.scss).
 
 // Never display:none, even empty: a live region that only appears with its
 // text is one some screen readers never announce.
@@ -41,7 +41,7 @@
 
 // The tile's look (fill, border, padding, the picked border) is the tile
 // family's, .tile-button in _buttons.scss; this is its layout in the grid.
-.picker-tile {
+.picker-grid > li > button {
   box-sizing: border-box;
   width: 100%;
   height: 100%;
@@ -99,7 +99,7 @@
 }
 
 // "Files not in the image list yet": below the image list's grid and its Use
-// row, set off by a rule, its tiles the same .picker-tile markup.
+// row, set off by a rule, its tiles the same .picker-grid markup.
 .picker-unlisted {
   margin-top: v.$space-lg;
   padding-top: v.$space-md;

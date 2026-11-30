@@ -145,8 +145,8 @@ const FAMILY_BUILDER = /^(add_family_button|add_menu_item|add_icon_button|add_co
 // Each is deleted here as its screen stops adding it; a name left here after
 // that fails too, so this list can only shrink.
 const PENDING_FAMILY_HOOKS = new Set([
-  'accounts-chip',
-  'picker-tab', 'picker-tile',
+
+
   'nav-toggle',
   'password-toggle', 'notification-toggle',
 ]);

@@ -257,7 +257,7 @@ a.button {
 
 // The image picker's tile (ui::add_container_button with
 // button_family::tile): a picture and its key on the dialog's raised fill.
-// Its grid layout is .picker-tile's, in _picker.scss.
+// Its grid layout is in _picker.scss (.picker-grid > li > button).
 .tile-button {
   @include button-base;
   padding: v.$space-xs;
