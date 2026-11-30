@@ -7,6 +7,7 @@
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -187,4 +188,35 @@ TEST_CASE("every sponsor logo sits on its own plaque")
 	REQUIRE(plaque != nullptr);
 	CHECK(plaque->hasStyleClass("sponsor-logo-plaque"));
 	CHECK(plaque->count() == 1);
+}
+
+TEST_CASE("a sponsor whose logo key names nothing has no plaque, and keeps its name")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	media_db   media{":memory:"};
+
+	sponsor_entry gone;
+	gone.name           = "Gone Logo Co";
+	gone.tier           = "Business";
+	gone.logo_asset_key = "sponsor.gone";
+	db.add_sponsor(gone);
+
+	const auto widget = make_sponsors_section(heading_section(), db, media, "https://northtownrobotics.com");
+
+	std::vector<Wt::WWidget*> plaques;
+	std::vector<Wt::WWidget*> names;
+	std::function<void(Wt::WWidget*)> walk = [&](Wt::WWidget* w) {
+		if(w->hasStyleClass("sponsor-logo-plaque")) plaques.push_back(w);
+		if(w->hasStyleClass("sponsor-name")) names.push_back(w);
+		if(auto* const c = dynamic_cast<Wt::WContainerWidget*>(w))
+		{
+			for(int i = 0; i < c->count(); ++i) walk(c->widget(i));
+		}
+	};
+	walk(widget.get());
+	CHECK(plaques.empty());
+	CHECK(names.size() == 1);
 }

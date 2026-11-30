@@ -18,9 +18,12 @@ struct resolved_image
 
 // Look up an asset key in the media store. Assets live outside the build, so a
 // key can legitimately be unresolved at runtime; that is reported rather than
-// thrown, and the caller renders a placeholder.
+// thrown, and the caller renders nothing.
 resolved_image resolve_image(media_db& media, const std::string& asset_key);
 
-// An <img> when the key resolves, otherwise an accessible placeholder that
-// announces the missing image instead of rendering a broken one.
+// An <img> when the key resolves, otherwise nullptr: a public page shows only
+// what is there, so a missing image is no frame and no announcement. Every
+// caller skips a null. The unresolved key is written to stderr ("media:
+// unresolved asset key '<key>'"), which the e2e suite fails on, and the admin
+// "Missing" worklist is where the team sees the gap.
 std::unique_ptr<Wt::WWidget> make_asset_image(media_db& media, const std::string& asset_key);

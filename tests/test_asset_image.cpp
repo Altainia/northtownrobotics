@@ -61,9 +61,8 @@ TEST_CASE("an empty asset key resolves to an unresolved image")
 }
 
 // The tests above cover resolve_image, which is pure data. The two below cover
-// make_asset_image, which builds the actual widget — and that is where the
-// accessibility contract lives. Without these, the placeholder could stop
-// announcing itself and nothing would notice.
+// make_asset_image, which builds the actual widget: an <img> with its alt
+// text for a key that resolves, and nothing for one that does not.
 //
 // Wt widgets cannot be constructed outside an application context; doing so
 // segfaults. Wt::Test::WTestEnvironment provides that context, which is what
@@ -88,26 +87,17 @@ TEST_CASE("a resolved key produces an <img> carrying the manifest's alt text")
 	REQUIRE(img->attributeValue("loading") == "lazy");
 }
 
-TEST_CASE("an unresolved key produces a placeholder that announces itself")
+TEST_CASE("an unresolved key produces nothing at all")
 {
-	// A missing image must never be a silently invisible gap: a sighted user
-	// sees a dashed box, and a screen reader user hears that an image is
-	// missing rather than encountering nothing at all.
+	// A public page shows only what is there: no dashed frame, no announced
+	// "Image not available". The admin "Missing" worklist is where the gap
+	// shows, and the stderr line is what the e2e suite fails on.
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
 	media::scan(db, make_media_dir());
 
-	const auto  widget = make_asset_image(db, "logo.absent");
-	auto* const box    = dynamic_cast<Wt::WContainerWidget*>(widget.get());
-
-	REQUIRE(box != nullptr);
-	// Not a bare <img> with a broken src.
-	REQUIRE(dynamic_cast<Wt::WImage*>(widget.get()) == nullptr);
-
-	REQUIRE(box->attributeValue("role") == "img");
-	REQUIRE_FALSE(box->attributeValue("aria-label").empty());
-	// And the same text is present as a child for assistive technology.
-	REQUIRE(box->count() == 1);
+	CHECK(make_asset_image(db, "logo.absent") == nullptr);
+	CHECK(make_asset_image(db, "") == nullptr);
 }

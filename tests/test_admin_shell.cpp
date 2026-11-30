@@ -358,6 +358,9 @@ TEST_CASE("a section with body text and exactly one image is laid out side by si
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// A split needs an image that resolves: a key naming nothing renders no
+	// image, so there would be nothing to set beside the words.
+	fixture.media.upsert_asset({.key = "frc.about.photo", .path = "img/about.jpg", .alt_text = "The team at work"});
 
 	section_entry split;
 	split.type      = "text";
@@ -367,6 +370,11 @@ TEST_CASE("a section with body text and exactly one image is laid out side by si
 	const auto with_image = section_classes(render_one_section(fixture, split), "section-text");
 	INFO(with_image);
 	CHECK(has_class(with_image, "section-split"));
+
+	// An image key that names nothing: one column.
+	auto missing      = split;
+	missing.asset_key = "frc.about.gone";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, missing), "section-text"), "section-split"));
 
 	// No image: one column.
 	auto text_only      = split;

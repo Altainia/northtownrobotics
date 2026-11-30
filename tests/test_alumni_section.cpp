@@ -74,3 +74,23 @@ TEST_CASE("the alumni section renders its empty state with the heading intact")
 	collect_headings(widget.get(), headings);
 	REQUIRE(headings == std::vector<std::string>{"h2=Team Alumni"});
 }
+
+TEST_CASE("an alumnus whose photo key names nothing starts at the name")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	db.upsert_alumni({.name = "Shown Grad", .grad_year = 2020, .asset_key = "alumni.gone", .published = true});
+
+	const auto  widget  = make_alumni_section(heading_section(), db);
+	auto* const section = dynamic_cast<Wt::WContainerWidget*>(widget.get());
+	REQUIRE(section != nullptr);
+	auto* const grid = dynamic_cast<Wt::WContainerWidget*>(section->widget(1));
+	REQUIRE(grid != nullptr);
+	auto* const card = dynamic_cast<Wt::WContainerWidget*>(grid->widget(0));
+	REQUIRE(card != nullptr);
+	auto* const name = dynamic_cast<Wt::WText*>(card->widget(0));
+	REQUIRE(name != nullptr);
+	CHECK(name->text().toUTF8() == "Shown Grad");
+}

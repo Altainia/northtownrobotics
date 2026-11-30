@@ -44,7 +44,7 @@ $reading-width: 35rem;
 }
 
 // An image under a text section's words, in the same column.
-.section-text:not(.section-split) > :is(img, .asset-placeholder) {
+.section-text:not(.section-split) > img {
   display: block;
 }
 
@@ -75,7 +75,7 @@ $reading-width: 35rem;
   margin-bottom: 0;
 }
 
-.section-split-media :is(img, .asset-placeholder) {
+.section-split-media img {
   display: block;
   width: 100%;
   height: auto;
@@ -199,15 +199,6 @@ $reading-width: 35rem;
   font-size: 0.9375rem;
 }
 
-// Rendered when an asset key has no file in the media store. Visible and
-// announced, so a gap is obvious rather than silent.
-.asset-placeholder {
-  display: block;
-  min-height: 8rem;
-  border: 2px dashed v.role(brand);
-  background: v.role(surface);
-}
-
 .event-list {
   list-style: none;
   margin: 0 0 v.$space-lg;
@@ -299,10 +290,6 @@ $reading-width: 35rem;
   object-position: top;
 }
 
-.staff-card .asset-placeholder.staff-photo {
-  min-height: 0;
-}
-
 .staff-photo-none {
   background: v.role(divider);
 }
@@ -389,13 +376,6 @@ $reading-width: 35rem;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-}
-
-.sponsor-logo-plaque .asset-placeholder {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  background: v.role(plaque);
 }
 
 // The title already has the section's top padding above it; the first

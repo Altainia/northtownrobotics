@@ -81,7 +81,10 @@ robot_page::robot_page(const robot_entry& robot, media_db& media, const std::str
 
 	if(!robot.hero_asset_key.empty())
 	{
-		addWidget(make_asset_image(media, robot.hero_asset_key));
+		if(auto hero = make_asset_image(media, robot.hero_asset_key))
+		{
+			addWidget(std::move(hero));
+		}
 	}
 
 	add_prose(this, "About", robot.description, site_url);
@@ -102,9 +105,14 @@ robot_page::robot_page(const robot_entry& robot, media_db& media, const std::str
 
 		for(const auto& item: album)
 		{
+			auto image = make_asset_image(media, item.asset_key);
+			if(!image)
+			{
+				continue;
+			}
 			auto* const figure = grid->addNew<Wt::WContainerWidget>();
 			figure->setHtmlTagName("figure");
-			figure->addWidget(make_asset_image(media, item.asset_key));
+			figure->addWidget(std::move(image));
 
 			if(!item.caption.empty())
 			{

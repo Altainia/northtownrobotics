@@ -41,8 +41,12 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 
 	// An empty frame is only worth drawing beside a photo: with no photo in
 	// the section there is no row of names to line up, only blank blocks.
-	const bool any_photo =
-	  std::ranges::any_of(people, [](const staff_entry& person) { return !person.asset_key.empty(); });
+	// A key that names nothing counts as no key: only a photo that resolves
+	// makes a row worth levelling.
+	const auto resolves = [&media](const staff_entry& person) {
+		return !person.asset_key.empty() && resolve_image(media, person.asset_key).resolved;
+	};
+	const bool any_photo = std::ranges::any_of(people, resolves);
 
 	for(const auto& person: people)
 	{
@@ -52,14 +56,14 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 		// Before the name, in one 4:5 frame whatever shape was uploaded
 		// (.staff-photo: object-fit cover, cropped from the top, where faces
 		// are), so the names and roles of a row of cards line up. A key naming
-		// nothing listed renders the accessible placeholder, in that frame.
-		// No key renders an empty frame, hidden from assistive technology
-		// because it shows nothing, but only when another coach in the section
-		// has a photo: it is there only to keep the row level. With no photo
-		// anywhere, the card starts at the name, as it always did.
-		if(!person.asset_key.empty())
+		// nothing is treated as no key (make_asset_image logs it and returns
+		// null). No photo renders an empty frame, hidden from assistive
+		// technology because it shows nothing, but only when another coach in
+		// the section has a photo that resolves: it is there only to keep the
+		// row level. With no photo anywhere, the card starts at the name.
+		auto photo = person.asset_key.empty() ? nullptr : make_asset_image(media, person.asset_key);
+		if(photo)
 		{
-			auto photo = make_asset_image(media, person.asset_key);
 			photo->addStyleClass("staff-photo");
 			card->addWidget(std::move(photo));
 		}

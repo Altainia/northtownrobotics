@@ -40,13 +40,7 @@ std::unique_ptr<Wt::WWidget> make_asset_image(media_db& media, const std::string
 	if(!image.resolved)
 	{
 		std::cerr << "media: unresolved asset key '" << asset_key << "'\n";
-
-		auto placeholder = std::make_unique<Wt::WContainerWidget>();
-		placeholder->setStyleClass("asset-placeholder");
-		placeholder->setAttributeValue("role", "img");
-		placeholder->setAttributeValue("aria-label", image.alt);
-		placeholder->addNew<Wt::WText>(image.alt)->setStyleClass("visually-hidden");
-		return placeholder;
+		return nullptr;
 	}
 
 	auto img = std::make_unique<Wt::WImage>(Wt::WLink{image.src}, image.alt);

@@ -291,7 +291,7 @@ TEST_CASE("every staff photo carries the frame class, whatever its shape", "[sta
 	CHECK(image->hasStyleClass("staff-photo"));
 }
 
-TEST_CASE("a staff photo key naming nothing keeps the placeholder, in the same frame", "[staff_section]")
+TEST_CASE("a staff photo key naming nothing is treated as no key", "[staff_section]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -302,8 +302,15 @@ TEST_CASE("a staff photo key naming nothing keeps the placeholder, in the same f
 	const auto  widget = make_staff_section(heading_section(), db);
 	auto* const card   = first_card(widget.get());
 	REQUIRE(card != nullptr);
-	CHECK(card->widget(0)->hasStyleClass("asset-placeholder"));
-	CHECK(card->widget(0)->hasStyleClass("staff-photo"));
+	// No photo resolves anywhere in the section, so the card starts at the
+	// name, exactly as a coach with no key does.
+	auto* const name = dynamic_cast<Wt::WText*>(card->widget(0));
+	REQUIRE(name != nullptr);
+	CHECK(name->text().toUTF8() == "A. Coach");
+	for(int i = 0; i < card->count(); ++i)
+	{
+		CHECK_FALSE(card->widget(i)->hasStyleClass("staff-photo"));
+	}
 }
 
 namespace
@@ -410,6 +417,44 @@ TEST_CASE("when some coaches have a photo, a coach without one holds an empty fr
 	for(int i = 0; i < card->count(); ++i)
 	{
 		CHECK(dynamic_cast<Wt::WImage*>(card->widget(i)) == nullptr);
-		CHECK_FALSE(card->widget(i)->hasStyleClass("asset-placeholder"));
+	}
+}
+
+TEST_CASE("a coach whose photo does not resolve beside one whose does holds the empty frame", "[staff_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .alt_text = "Coach A", .width = 300, .height = 300});
+	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.a"});
+	db.upsert_staff({.name = "B. Coach", .role = "", .email = "", .ordinal = 2, .published = true, .asset_key = "staff.gone"});
+
+	const auto  widget = make_staff_section(heading_section(), db);
+	auto* const card   = nth_card(widget.get(), 1);
+	REQUIRE(card != nullptr);
+	auto* const frame = card->widget(0);
+	CHECK(frame->hasStyleClass("staff-photo-none"));
+	CHECK(frame->attributeValue("aria-hidden") == "true");
+}
+
+TEST_CASE("when every coach's photo key names nothing, no card holds a frame", "[staff_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.gone-a"});
+	db.upsert_staff({.name = "B. Coach", .role = "", .email = "", .ordinal = 2, .published = true, .asset_key = "staff.gone-b"});
+
+	const auto widget = make_staff_section(heading_section(), db);
+	for(int n = 0; n < 2; ++n)
+	{
+		auto* const card = nth_card(widget.get(), n);
+		REQUIRE(card != nullptr);
+		for(int i = 0; i < card->count(); ++i)
+		{
+			CHECK_FALSE(card->widget(i)->hasStyleClass("staff-photo"));
+		}
 	}
 }
