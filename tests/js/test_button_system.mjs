@@ -20,7 +20,7 @@ const scssDir = resolve(root, 'resources/scss');
 const KIND = /^(button|button-primary|button-secondary|button-destructive|button-small)$/;
 // Whole tokens only: `board-filter-chip` is a layout class, not `filter-chip`.
 // `is-current` and `is-selected` are state classes used outside the families.
-const FAMILY = /^(filter-chip|menu-item|add-link-button|option-button|tab-button(-[\w-]*)?|toggle-button(-[\w-]*)?|text-button(-[\w-]*)?|icon-button(-[\w-]*)?)$/;
+const FAMILY = /^(filter-chip|menu-item|add-link-button|option-button|tile-button|tab-button(-[\w-]*)?|toggle-button(-[\w-]*)?|text-button(-[\w-]*)?|icon-button(-[\w-]*)?)$/;
 const ICON_FAMILY = /^icon-button(-[\w-]*)?$/;
 
 // The one file that writes every class name, and the one that may also write
@@ -116,7 +116,7 @@ const STYLED = /\b(?:ui::)?(?:style_as_button|style_as_family|style_as_filter_ch
 const CHAINED = new RegExp(`(?:${BUILDERS})\\s*\\([^;]*?\\)\\s*->\\s*(?:add|set)StyleClass\\(\\s*"([^"]*)"`, 'g');
 const HOOK_WINDOW = 12;
 const hooks = new Map(); // class -> first place it was seen
-const KIND_OR_FAMILY = (t) => KIND.test(t) || FAMILY.test(t) || t === 'tile-button' || /^is-/.test(t) || t === 'script-needed';
+const KIND_OR_FAMILY = (t) => KIND.test(t) || FAMILY.test(t) || /^is-/.test(t) || t === 'script-needed';
 
 function addHooks(value, where) {
   for (const t of value.split(/\s+/).filter(Boolean)) {
@@ -191,7 +191,7 @@ for (const file of sources) {
 
 // Part 3: stylesheet.
 const SELECTOR = new RegExp(
-  '(?<![\\w-])\\.(button(-[\\w-]*)?|filter-chip|menu-item|add-link-button|option-button|' +
+  '(?<![\\w-])\\.(button(-[\\w-]*)?|filter-chip|menu-item|add-link-button|option-button|tile-button|' +
     '(tab|toggle|text|icon)-button(-[\\w-]*)?)(?![\\w-])',
 );
 const scssFiles = readdirSync(scssDir).filter((f) => f.endsWith('.scss') && f !== '_buttons.scss');
