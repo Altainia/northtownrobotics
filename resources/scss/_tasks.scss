@@ -422,18 +422,14 @@
   position: relative;
 }
 
-// Every column but the card's own: the pale fill and its own text (the
-// member-area pair) inside a dashed outline in link purple, which holds 3:1 on
-// that fill (ui-link-pale; the brand fill's purple is 2.5:1 on it in light).
+// Every column but the card's own: a dashed outline in link-surface, on the
+// column's own surface fill, which it keeps (the link-surface pair, 4.5:1, so
+// well past the 3:1 an outline needs). The fill is never repainted: every
+// other thing drawn straight on it — the heading and its count, "+ Add to
+// <column>" — is measured against surface and nothing else.
 .board-column.is-drop-target {
-  outline: 2px dashed v.role(link);
+  outline: 2px dashed v.role(link-surface);
   outline-offset: -2px;
-  background: v.role(pale);
-  color: v.role(member-text);
-}
-
-.board-column.is-drop-target h2 {
-  color: v.role(member-text);
 }
 
 // Link text on the raised fill (link-raised), a dashed brand border on it

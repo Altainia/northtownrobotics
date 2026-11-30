@@ -278,9 +278,6 @@ $pair-ui-border-raised: contrast.ensure-contrast($size-large, false, $ink, $whit
 $pair-body-pale:       contrast.ensure-contrast($size-body, false, $ink, $purple-pale);
 $pair-focus-raised:    contrast.ensure-contrast($size-large, false, $ink, $white);
 $pair-focus-member:    contrast.ensure-contrast($size-large, false, $ink, $purple-pale);
-// The board's drop target: its dashed outline (WCAG 1.4.11, so 3:1) on the
-// pale fill a column takes while a card is dragged over the board.
-$pair-ui-link-pale:    contrast.ensure-contrast($size-large, false, $brand-ink, $purple-pale);
 // The header (header-bg): its text and links, and the ring of the controls
 // drawn straight onto it (the home link, the nav links, the Menu button).
 $pair-header:          contrast.ensure-contrast($size-body, false, $ink, $brand-purple);
@@ -349,7 +346,6 @@ $pair-dark-ui-border-raised: contrast.ensure-contrast($size-large, false, $dark-
 $pair-dark-body-pale:       contrast.ensure-contrast($size-body, false, $dark-text, $dark-pale);
 $pair-dark-focus-raised:    contrast.ensure-contrast($size-large, false, $dark-focus, $dark-raised);
 $pair-dark-focus-member:    contrast.ensure-contrast($size-large, false, $dark-focus, $dark-pale);
-$pair-dark-ui-link-pale:    contrast.ensure-contrast($size-large, false, $dark-link, $dark-pale);
 // The header's text is also the ring of the controls on it, in both palettes:
 // the page ring (#cbb9f5 dark, ink light) is one more colour to measure there.
 $pair-dark-header:          contrast.ensure-contrast($size-body, false, $dark-header-text, $dark-header);
@@ -403,7 +399,7 @@ $roles-light: (
   'page-bg':      $bg-body,            // the page itself
   'text':         shared-fg('text', $pair-body, $pair-body-surface, $pair-body-raised, $pair-body-pale), // body text on page-bg, surface, raised and pale
   'text-muted':   shared-fg('text-muted', $pair-muted, $pair-muted-raised, $pair-muted-surface), // secondary text on page-bg, raised and surface
-  'link':         shared-fg('link', $pair-link, $pair-link-raised, $pair-ui-link-pale), // links on page-bg or raised; the drop target's outline on pale
+  'link':         shared-fg('link', $pair-link, $pair-link-raised), // links on page-bg or raised
   'link-surface': $text-link-surface,  // links on surface
   'surface':      $surface,            // cards, panels, sub-navs
   'surface-text': $text-body-surface,  // text on surface
@@ -464,7 +460,7 @@ $roles-dark: (
   'page-bg':      list.nth($pair-dark-body, 2),
   'text':         shared-fg('dark text', $pair-dark-body, $pair-dark-body-surface, $pair-dark-body-raised, $pair-dark-body-pale),
   'text-muted':   shared-fg('dark text-muted', $pair-dark-muted, $pair-dark-muted-raised, $pair-dark-muted-surface),
-  'link':         shared-fg('dark link', $pair-dark-link, $pair-dark-link-raised, $pair-dark-ui-link-pale),
+  'link':         shared-fg('dark link', $pair-dark-link, $pair-dark-link-raised),
   'link-surface': list.nth($pair-dark-link-surface, 1),
   'surface':      list.nth($pair-dark-body-surface, 2),
   'surface-text': list.nth($pair-dark-body-surface, 1),
@@ -591,7 +587,6 @@ $contrast-pairs: (
   'body-pale':         $pair-body-pale,
   'focus-raised':      $pair-focus-raised,
   'focus-member':      $pair-focus-member,
-  'ui-link-pale':      $pair-ui-link-pale,
   'header':            $pair-header,
   'focus-header':      $pair-focus-header,
   'ui-header-edge':    $pair-ui-header-edge,
@@ -639,7 +634,6 @@ $contrast-pairs: (
   'dark-body-pale':    $pair-dark-body-pale,
   'dark-focus-raised': $pair-dark-focus-raised,
   'dark-focus-member': $pair-dark-focus-member,
-  'dark-ui-link-pale': $pair-dark-ui-link-pale,
   'dark-header':       $pair-dark-header,
   'dark-focus-header': $pair-dark-focus-header,
   'dark-ui-header-edge': $pair-dark-ui-header-edge,
