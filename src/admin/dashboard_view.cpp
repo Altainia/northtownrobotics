@@ -40,6 +40,7 @@
 #include "media/media_store.hpp"
 #include "paths.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -732,10 +733,7 @@ namespace admin
 			auto* const slot = row.item->addNew<ui::scripted_slot>(
 			  [&row, label, subject, button_id, action = std::move(action)](Wt::WContainerWidget* const parent)
 			  {
-				  auto* const button = parent->addNew<Wt::WPushButton>();
-				  button->setId(button_id);
-				  button->setStyleClass("button");
-				  ui::set_plain_text(button, label);
+				  auto* const button = ui::add_button(parent, label, ui::button_kind::secondary, button_id);
 				  // The visible words first (WCAG 2.5.3), then what they act
 				  // on, so a list of the same button is told apart.
 				  button->setAttributeValue("aria-label", label + " " + subject);
@@ -898,11 +896,9 @@ namespace admin
 			const auto add_step_button = [](Wt::WContainerWidget* parent, const std::string& id,
 			                                const std::string& label, bool primary)
 			{
-				auto* const button = parent->addNew<Wt::WPushButton>();
-				button->setId(id);
-				button->setStyleClass(primary ? "button button-primary" : "button");
+				auto* const button =
+				  ui::add_button(parent, label, primary ? ui::button_kind::primary : ui::button_kind::secondary, id);
 				button->setAttributeValue("type", "button");
-				set_plain_text(button, label);
 				return button;
 			};
 
@@ -1409,10 +1405,7 @@ namespace admin
 
 			// A button, not a link and not a form: every mutation on this site
 			// is a button, and the flow works with JavaScript disabled.
-			auto* const export_button = section->addNew<Wt::WPushButton>();
-			set_plain_text(export_button, "Export the text");
-			export_button->setId("export-content");
-			export_button->setStyleClass("button");
+			auto* const export_button = ui::add_button(section, "Export the text", ui::button_kind::secondary, "export-content");
 			export_button->clicked().connect([this] { export_now(); });
 		}
 

@@ -14,6 +14,7 @@
 #include "attendance/team_clock.hpp"
 #include "display/date_format.hpp"
 #include "paths.hpp"
+#include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
@@ -264,10 +265,8 @@ namespace admin
 			auto* const actions = m_host->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
 
-			auto* const toggle =
-			  actions->addNew<Wt::WPushButton>(m_entry.handled ? "Mark as unhandled" : "Mark as handled");
-			toggle->setId("inbox-mark-handled");
-			toggle->setStyleClass("button button-primary");
+			auto* const toggle = ui::add_button(actions, m_entry.handled ? "Mark as unhandled" : "Mark as handled",
+			                                    ui::button_kind::primary, "inbox-mark-handled");
 			const bool next = !m_entry.handled;
 			toggle->clicked().connect([this, next] { mark(next); });
 
@@ -283,9 +282,7 @@ namespace admin
 				return;
 			}
 
-			auto* const destroy = actions->addNew<Wt::WPushButton>("Delete this message permanently");
-			destroy->setId("inbox-delete");
-			destroy->setStyleClass("button button-destructive");
+			auto* const destroy = ui::add_button(actions, "Delete this message permanently", ui::button_kind::destructive, "inbox-delete");
 			destroy->clicked().connect([this] { remove(); });
 		}
 

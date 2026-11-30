@@ -25,6 +25,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/task.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 
@@ -493,9 +494,7 @@ namespace admin
 			auto* const actions = row->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
 
-			auto* const remove = actions->addNew<Wt::WPushButton>("Remove");
-			remove->setId("attachment-remove-" + id_text);
-			remove->setStyleClass("button button-destructive");
+			auto* const remove = ui::add_button(actions, "Remove", ui::button_kind::destructive, "attachment-remove-" + id_text);
 			// Opens the confirm step and nothing else. This press must never
 			// reach remove_attachment — see the header's rule about the undo
 			// that does not exist.
@@ -565,14 +564,10 @@ namespace admin
 			auto* const actions = box->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
 
-			auto* const confirm = actions->addNew<Wt::WPushButton>("Confirm removal");
-			confirm->setId("attachment-remove-confirm-" + id_text);
-			confirm->setStyleClass("button button-destructive");
+			auto* const confirm = ui::add_button(actions, "Confirm removal", ui::button_kind::destructive, "attachment-remove-confirm-" + id_text);
 			confirm->clicked().connect([this, id = entry.id] { remove_now(id); });
 
-			auto* const cancel = actions->addNew<Wt::WPushButton>("Cancel");
-			cancel->setId("attachment-remove-cancel-" + id_text);
-			cancel->setStyleClass("button");
+			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "attachment-remove-cancel-" + id_text);
 			cancel->clicked().connect(
 			  [this]
 			  {

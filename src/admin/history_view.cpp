@@ -15,6 +15,7 @@
 #include "attendance/team_clock.hpp"
 #include "display/date_format.hpp"
 #include "paths.hpp"
+#include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
@@ -400,9 +401,7 @@ namespace admin
 				// in one), so it submits with JavaScript disabled — and this
 				// screen adds no <form> of its own, because HTML5 forbids
 				// nesting one inside another.
-				auto* const button = action->addNew<Wt::WPushButton>(restoring ? "Restore" : "Revert");
-				button->setId("revert-" + std::to_string(revision.id));
-				button->setStyleClass("button button-secondary");
+				auto* const button = ui::add_button(action, restoring ? "Restore" : "Revert", ui::button_kind::secondary, "revert-" + std::to_string(revision.id));
 				// Every button on the screen would otherwise be named
 				// "Revert", so a screen-reader user tabbing the table hears
 				// nothing that says which change they are about to undo. The

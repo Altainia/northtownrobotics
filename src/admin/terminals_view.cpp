@@ -21,6 +21,7 @@
 #include "display/date_format.hpp"
 #include "paths.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/ui_text.hpp"
 #include "widgets/scroll_region.hpp"
@@ -185,9 +186,7 @@ namespace admin
 			// and an empty required field would stop every Revoke button
 			// below from submitting. Checked here instead.
 			m_name = add_form_field(form, "terminal-name", "Terminal name, such as Front door", std::move(edit), false);
-			auto* const submit = form->addNew<Wt::WPushButton>("Register terminal");
-			submit->setId("terminal-register");
-			submit->setStyleClass("button button-primary");
+			auto* const submit = ui::add_button(form, "Register terminal", ui::button_kind::primary, "terminal-register");
 			submit->clicked().connect([this] { register_now(); });
 
 			const auto terminals = m_store.terminals();
@@ -237,24 +236,19 @@ namespace admin
 					              "delete-warning");
 					// The name in the visible label rather than only an
 					// aria-label, so what is read out is what is seen.
-					auto* const confirm = action->addNew<Wt::WPushButton>();
-					set_plain_text(confirm, "Revoke " + terminal.name + " now");
-					confirm->setId("terminal-revoke-confirm");
-					confirm->setStyleClass("button button-destructive");
+					auto* const confirm = ui::add_button(action, "Revoke " + terminal.name + " now", ui::button_kind::destructive, "terminal-revoke-confirm");
 					confirm->clicked().connect(
 					  [this, id = terminal.id, name = terminal.name] { revoke_now(id, name); });
-					auto* const cancel = action->addNew<Wt::WPushButton>("Cancel");
-					cancel->setId("terminal-revoke-cancel");
-					cancel->setStyleClass("button button-secondary");
+					auto* const cancel = ui::add_button(action, "Cancel", ui::button_kind::secondary, "terminal-revoke-cancel");
 					cancel->clicked().connect([this] {
 						m_confirming.reset();
 						build();
 					});
 					continue;
 				}
-				auto* const revoke = action->addNew<Wt::WPushButton>("Revoke");
-				revoke->setId("terminal-revoke-" + std::to_string(terminal.id));
-				revoke->setStyleClass("button button-secondary terminal-revoke");
+				auto* const revoke =
+				  ui::add_button(action, "Revoke", ui::button_kind::destructive, "terminal-revoke-" + std::to_string(terminal.id));
+				revoke->addStyleClass("terminal-revoke");
 				revoke->setAttributeValue("aria-label", Wt::WString::fromUTF8("Revoke " + terminal.name));
 				revoke->clicked().connect([this, id = terminal.id] {
 					m_confirming = id;

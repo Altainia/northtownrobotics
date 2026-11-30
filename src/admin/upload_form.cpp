@@ -11,6 +11,7 @@
 #include "admin/media_editor.hpp"
 #include "build_version.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
@@ -168,9 +169,7 @@ namespace admin
 		}
 		file_group->doJavaScript("ntrUploadPreview.bind('" + file_group->id() + "','" + preview->id() + "');");
 
-		auto* const submit = form_host->addNew<Wt::WPushButton>("Upload");
-		submit->setId(id_prefix + "-submit");
-		submit->setStyleClass("button button-primary");
+		auto* const submit = ui::add_button(form_host, "Upload", ui::button_kind::primary, id_prefix + "-submit");
 
 		// upload() only actually starts an asynchronous upload when
 		// JavaScript is present (canUpload()); without it, the browser's

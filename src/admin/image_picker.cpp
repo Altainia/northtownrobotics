@@ -14,6 +14,7 @@
 #include "media/media_store.hpp"
 #include "paths.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -85,11 +86,9 @@ namespace admin
 		Wt::WPushButton* add_step_button(Wt::WContainerWidget* parent, const char* id, const std::string& label,
 		                                 bool primary)
 		{
-			auto* const button = parent->addNew<Wt::WPushButton>();
-			button->setId(id);
-			button->setStyleClass(primary ? "button button-primary" : "button");
+			auto* const button =
+			  ui::add_button(parent, label, primary ? ui::button_kind::primary : ui::button_kind::secondary, id);
 			button->setAttributeValue("type", "button");
-			ui::set_plain_text(button, label);
 			return button;
 		}
 	} // namespace
@@ -306,9 +305,7 @@ namespace admin
 		// so it is reached after the tiles and never scrolled out of sight.
 		m_use_row = panel->addNew<Wt::WContainerWidget>();
 		m_use_row->setStyleClass("picker-use-row");
-		m_use = m_use_row->addNew<Wt::WPushButton>();
-		m_use->setId("picker-use");
-		m_use->setStyleClass("button button-primary");
+		m_use = ui::add_button(m_use_row, "", ui::button_kind::primary, "picker-use");
 		m_use->setAttributeValue("type", "button");
 		m_use->clicked().connect(this, [this] { use(); });
 		m_use_row->hide();
@@ -811,12 +808,10 @@ namespace admin
 		auto slot = std::make_unique<ui::scripted_slot>(
 		  [&dialog, ctx, control, title, announce](Wt::WContainerWidget* const host)
 		  {
-			  auto* const button = host->addNew<Wt::WPushButton>();
-			  button->setId(control->id() + "-choose");
-			  button->setStyleClass("button picker-open");
+			  auto* const button = ui::add_button(host, "Choose image…", ui::button_kind::secondary, control->id() + "-choose");
+			  button->addStyleClass("picker-open");
 			  button->setAttributeValue("type", "button");
 			  button->setAttributeValue("aria-haspopup", "dialog");
-			  ui::set_plain_text(button, "Choose image…");
 			  // The visible words first (WCAG 2.5.3), then which field, so
 			  // the four on a page of sections are told apart.
 			  button->setAttributeValue("aria-label", "Choose image: " + title);

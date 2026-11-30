@@ -22,6 +22,7 @@
 #include "admin/revocation.hpp"
 #include "content/section_types.hpp"
 #include "paths.hpp"
+#include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scroll_region.hpp"
@@ -139,9 +140,7 @@ namespace admin
 			              "Every sponsor, including any whose tier the site cannot show. Sponsors have no draft "
 			              "state: a sponsor is on the public site from the moment it is created.");
 
-			auto* const create = m_body->addNew<Wt::WPushButton>("New sponsor");
-			create->setId("new-sponsor");
-			create->setStyleClass("button button-primary");
+			auto* const create = ui::add_button(m_body, "New sponsor", ui::button_kind::primary, "new-sponsor");
 			create->clicked().connect([this] { create_sponsor(); });
 
 			auto* const rows = ui::add_scrolling_table(m_body, "All sponsors", {"Name", "Tier", "Order", "On the site"});
@@ -333,9 +332,7 @@ namespace admin
 			auto* const actions = m_body->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
 
-			auto* const save_button = actions->addNew<Wt::WPushButton>("Save");
-			save_button->setId("save-sponsor");
-			save_button->setStyleClass("button button-primary");
+			auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "save-sponsor");
 			save_button->clicked().connect([this] { save(); });
 
 			// Not offered at all to a session that may no longer edit this
@@ -349,9 +346,7 @@ namespace admin
 				return;
 			}
 
-			auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete sponsor");
-			delete_button->setId("delete-sponsor");
-			delete_button->setStyleClass("button button-destructive");
+			auto* const delete_button = ui::add_button(actions, "Delete sponsor", ui::button_kind::destructive, "delete-sponsor");
 			delete_button->clicked().connect([this] { remove_sponsor(); });
 		}
 

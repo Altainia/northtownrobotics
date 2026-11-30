@@ -188,6 +188,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${NTR_MEDIA_SRC}
   ${NTR_AUTH_SRC}
   ${NTR_TASK_DB_SRC}
@@ -663,6 +664,7 @@ catch_discover_tests(test_members_section)
 # date formatter (in ${NTR_AUTH_SRC}) for "link created <date>".
 add_executable(test_account_manage test_account_manage.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/account_manage.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   # The record link is attendance::record_path.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   # The number field writes through attendance_db.

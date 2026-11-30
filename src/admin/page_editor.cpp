@@ -29,6 +29,7 @@
 #include "admin/revocation.hpp"
 #include "content/section_types.hpp"
 #include "paths.hpp"
+#include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "media/media_store.hpp"
@@ -190,9 +191,7 @@ namespace admin
 			intro->setInline(false);
 			set_plain_text(intro, "Every page on the site. Draft pages are visible only to signed-in administrators.");
 
-			auto* const create = m_body->addNew<Wt::WPushButton>("New page");
-			create->setId("new-page");
-			create->setStyleClass("button button-primary");
+			auto* const create = ui::add_button(m_body, "New page", ui::button_kind::primary, "new-page");
 			create->clicked().connect([this] { create_page(); });
 
 			auto* const rows = ui::add_scrolling_table(m_body, "All pages", {"Slug", "Title", "Navigation order", "State"});
@@ -403,9 +402,7 @@ namespace admin
 			auto* const actions = parent->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
 
-			auto* const save_button = actions->addNew<Wt::WPushButton>("Save");
-			save_button->setId("save-page");
-			save_button->setStyleClass("button button-primary");
+			auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "save-page");
 			save_button->clicked().connect([this] { save(); });
 
 			// Not offered at all to a session that may no longer edit this
@@ -418,9 +415,7 @@ namespace admin
 				return;
 			}
 
-			auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete page");
-			delete_button->setId("delete-page");
-			delete_button->setStyleClass("button button-destructive");
+			auto* const delete_button = ui::add_button(actions, "Delete page", ui::button_kind::destructive, "delete-page");
 			delete_button->clicked().connect([this] { remove_page(); });
 		}
 
@@ -588,9 +583,7 @@ namespace admin
 					continue;
 				}
 
-				auto* const remove = block->addNew<Wt::WPushButton>("Delete section");
-				remove->setId(prefix + "-delete");
-				remove->setStyleClass("button button-destructive");
+				auto* const remove = ui::add_button(block, "Delete section", ui::button_kind::destructive, prefix + "-delete");
 				// Every section's button would otherwise share one accessible
 				// name, and a screen-reader user tabbing the page hears nothing
 				// that says which section they are about to delete.
@@ -603,9 +596,7 @@ namespace admin
 
 			auto* const add_block = parent->addNew<Wt::WContainerWidget>();
 			add_block->setStyleClass("admin-actions");
-			auto* const add = add_block->addNew<Wt::WPushButton>("Add section");
-			add->setId("add-section");
-			add->setStyleClass("button button-secondary");
+			auto* const add = ui::add_button(add_block, "Add section", ui::button_kind::secondary, "add-section");
 			add->clicked().connect([this] { add_section(); });
 		}
 
@@ -645,12 +636,9 @@ namespace admin
 				actions->addNew<ui::scripted_slot>(
 				  [this, prefix, album_field, list, ordinal](Wt::WContainerWidget* const host)
 				  {
-					  auto* const add = host->addNew<Wt::WPushButton>();
-					  add->setId(prefix + "-album-add");
-					  add->setStyleClass("button");
+					  auto* const add = ui::add_button(host, "Add image to this album", ui::button_kind::secondary, prefix + "-album-add");
 					  add->setAttributeValue("type", "button");
 					  add->setAttributeValue("aria-haspopup", "dialog");
-					  set_plain_text(add, "Add image to this album");
 					  // The visible words first (WCAG 2.5.3), then which section:
 					  // a page of galleries has one of these per section.
 					  add->setAttributeValue("aria-label",
@@ -858,18 +846,12 @@ namespace admin
 			auto* const actions = host->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
 
-			auto* const back = actions->addNew<Wt::WPushButton>();
-			back->setId("album-step-back");
-			back->setStyleClass("button");
+			auto* const back = ui::add_button(actions, "Back", ui::button_kind::secondary, "album-step-back");
 			back->setAttributeValue("type", "button");
-			set_plain_text(back, "Back");
 			back->clicked().connect(step.back);
 
-			auto* const add = actions->addNew<Wt::WPushButton>();
-			add->setId("album-step-add");
-			add->setStyleClass("button button-primary");
+			auto* const add = ui::add_button(actions, "Add to album", ui::button_kind::primary, "album-step-add");
 			add->setAttributeValue("type", "button");
-			set_plain_text(add, "Add to album");
 			add->clicked().connect(
 			  [this, step, key, album_field, caption, added_to, rebuilt]
 			  {

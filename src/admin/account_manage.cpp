@@ -20,6 +20,7 @@
 #include "paths.hpp"
 #include "qr/qr.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
@@ -36,16 +37,6 @@ namespace admin
 				div->setStyleClass(style);
 			}
 			return div;
-		}
-
-		Wt::WPushButton* add_button(Wt::WContainerWidget* parent, const std::string& label, const std::string& id,
-		                            const std::string& style)
-		{
-			auto* const button = parent->addNew<Wt::WPushButton>();
-			ui::set_plain_text(button, label);
-			button->setId(id);
-			button->setStyleClass(style);
-			return button;
 		}
 
 		std::string list_path()
@@ -318,7 +309,8 @@ namespace admin
 		}
 		picker->setCurrentIndex(role_index(user.user_role));
 
-		auto* const apply = add_button(row, "Change role", "apply-role-" + id, "button button-secondary apply-role");
+		auto* const apply = ui::add_button(row, "Change role", ui::button_kind::secondary, "apply-role-" + id);
+		apply->addStyleClass("apply-role");
 		apply->clicked().connect([this, picker] { change_role(picker->currentIndex()); });
 	}
 
@@ -409,7 +401,8 @@ namespace admin
 		// sentence instead.
 
 		auto* const save =
-		  add_button(row, "Save number", "attendance-number-save-" + id, "button button-secondary attendance-number-save");
+		  ui::add_button(row, "Save number", ui::button_kind::secondary, "attendance-number-save-" + id);
+		save->addStyleClass("attendance-number-save");
 		save->clicked().connect([this, edit] { save_number(text::trim_copy(edit->valueText().toUTF8())); });
 	}
 
@@ -494,8 +487,9 @@ namespace admin
 
 		const bool granted = !user.attendance_editor;
 		auto* const toggle =
-		  add_button(row, granted ? "Allow attendance editing" : "Remove attendance editing",
-		             "attendance-editor-" + id, "button button-secondary attendance-editor");
+		  ui::add_button(row, granted ? "Allow attendance editing" : "Remove attendance editing",
+		                 ui::button_kind::secondary, "attendance-editor-" + id);
+		toggle->addStyleClass("attendance-editor");
 		toggle->clicked().connect([this, granted] { toggle_grant(granted); });
 	}
 
@@ -575,8 +569,9 @@ namespace admin
 		}
 		else if(!m_deps.users.has_usable_credential(user.id))
 		{
-			auto* const reclaim = add_button(links, "New claim link (with QR code)", "new-claim-link-" + id,
-			                                 "button button-secondary new-claim-link");
+			auto* const reclaim =
+			  ui::add_button(links, "New claim link (with QR code)", ui::button_kind::secondary, "new-claim-link-" + id);
+			reclaim->addStyleClass("new-claim-link");
 			reclaim->clicked().connect([this] { mint_link(); });
 		}
 		else if(m_mode == account_mode::page)
@@ -586,12 +581,14 @@ namespace admin
 			  std::string{paths::accounts_path} + "/" + std::to_string(user.id) + "/claim-link"));
 			ui::set_plain_text(reclaim, "New claim link…");
 			reclaim->setId("new-claim-link-" + id);
-			reclaim->setStyleClass("button button-secondary new-claim-link");
+			ui::style_as_button(reclaim, ui::button_kind::secondary);
+			reclaim->addStyleClass("new-claim-link");
 		}
 		else
 		{
 			auto* const reclaim =
-			  add_button(links, "New claim link…", "new-claim-link-" + id, "button button-secondary new-claim-link");
+			  ui::add_button(links, "New claim link…", ui::button_kind::secondary, "new-claim-link-" + id);
+			reclaim->addStyleClass("new-claim-link");
 			reclaim->clicked().connect([this] { show_claim_confirm(); });
 		}
 
@@ -668,7 +665,7 @@ namespace admin
 		Wt::WPushButton* cancel = nullptr;
 		if(m_mode == account_mode::popup)
 		{
-			cancel = add_button(actions, "Cancel", "account-claim-cancel", "button button-secondary");
+			cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "account-claim-cancel");
 			cancel->clicked().connect([this] {
 				m_status.clear();
 				refresh("new-claim-link-" + std::to_string(m_user_id));
@@ -680,9 +677,9 @@ namespace admin
 			  ui::page_link(std::string{paths::accounts_path} + "/" + std::to_string(m_user_id)));
 			ui::set_plain_text(back, "Cancel");
 			back->setId("account-claim-cancel");
-			back->setStyleClass("button button-secondary");
+			ui::style_as_button(back, ui::button_kind::secondary);
 		}
-		auto* const confirm = add_button(actions, "Make a new link", "account-claim-confirm", "button button-secondary");
+		auto* const confirm = ui::add_button(actions, "Make a new link", ui::button_kind::secondary, "account-claim-confirm");
 		confirm->clicked().connect([this] { perform_mint(); });
 
 		if(cancel != nullptr)
@@ -776,10 +773,10 @@ namespace admin
 			  ui::page_link(std::string{paths::accounts_path} + "/" + std::to_string(user.id) + "/delete"));
 			ui::set_plain_text(link, "Delete account…");
 			link->setId(id);
-			link->setStyleClass("button button-destructive");
+			ui::style_as_button(link, ui::button_kind::destructive);
 			return;
 		}
-		auto* const remove = add_button(zone, "Delete account…", id, "button button-destructive");
+		auto* const remove = ui::add_button(zone, "Delete account…", ui::button_kind::destructive, id);
 		remove->clicked().connect([this] { show_delete_confirm(); });
 	}
 
@@ -817,7 +814,7 @@ namespace admin
 		auto* const actions = add_div(m_body, "account-manage-actions");
 		if(m_mode == account_mode::popup)
 		{
-			auto* const cancel = add_button(actions, "Cancel", "account-delete-cancel", "button button-secondary");
+			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "account-delete-cancel");
 			cancel->clicked().connect([this] {
 				m_status.clear();
 				refresh("delete-user-" + std::to_string(m_user_id));
@@ -829,9 +826,9 @@ namespace admin
 			  ui::page_link(std::string{paths::accounts_path} + "/" + std::to_string(m_user_id)));
 			ui::set_plain_text(back, "Cancel");
 			back->setId("account-delete-cancel");
-			back->setStyleClass("button button-secondary");
+			ui::style_as_button(back, ui::button_kind::secondary);
 		}
-		auto* const confirm = add_button(actions, "Delete account", "account-delete-confirm", "button button-destructive");
+		auto* const confirm = ui::add_button(actions, "Delete account", ui::button_kind::destructive, "account-delete-confirm");
 		confirm->clicked().connect([this] { perform_delete(); });
 
 		if(m_mode == account_mode::popup)
@@ -977,7 +974,8 @@ namespace admin
 		}
 		m_role = add_form_field(form, "new-user-role", "Role", std::move(picker), true);
 
-		auto* const submit = add_button(form, "Create account", "new-user-submit", "button button-primary create-user-submit");
+		auto* const submit = ui::add_button(form, "Create account", ui::button_kind::primary, "new-user-submit");
+		submit->addStyleClass("create-user-submit");
 		submit->clicked().connect(this, &account_create::submit);
 
 		if(!m_last_claim_path.empty())
