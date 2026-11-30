@@ -98,7 +98,6 @@ namespace
 			// name is gone, so the accessible name and the tooltip carry it.
 			auto* const toggle = ui::add_icon_button(this, ui::icon::eye, "Show password");
 			toggle->setId(m_field_id + "-toggle");
-			toggle->addStyleClass("password-toggle");
 			toggle->setAttributeValue("aria-controls", m_field_id);
 			toggle->clicked().connect([edit = m_edit, toggle] {
 				const bool show = !edit->isTextVisible();

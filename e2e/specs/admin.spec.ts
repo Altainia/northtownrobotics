@@ -2023,7 +2023,7 @@ test.describe('the editing cycle', () => {
     await expect(dialog).toBeVisible();
     await page.locator('#picker-search').fill(key);
     await waitForDomQuiet(page);
-    const tile = dialog.locator('.picker-tile', { hasText: key });
+    const tile = dialog.locator('.picker-grid > li > button', { hasText: key });
     await clickSettled(page, tile);
     await expect(tile).toHaveAttribute('aria-pressed', 'true');
     await clickSettled(page, dialog.getByRole('button', { name: `Use ${key}` }));
@@ -2653,7 +2653,7 @@ test.describe('the editing cycle', () => {
       const dialog = page.locator('dialog#picker-dialog[open]');
       await expect(dialog).toBeVisible();
       await expect(page.locator('#picker-unlisted-heading')).toHaveText('Files not in the image list yet');
-      const tile = dialog.locator('#picker-unlisted .picker-tile', { hasText: file });
+      const tile = dialog.locator('#picker-unlisted .picker-grid > li > button', { hasText: file });
       await clickSettled(page, tile);
       await expect(page.locator('#picker-adopt')).toBeVisible();
       await expect(page.locator('#picker-panel-choose')).toBeHidden();
@@ -2723,7 +2723,7 @@ test.describe('the editing cycle', () => {
       const dialog = page.locator('dialog#review-dialog[open]');
       await expect(dialog).toBeVisible();
       await clickSettled(page, '#picker-tab-choose');
-      await clickSettled(page, dialog.locator('#picker-unlisted .picker-tile', { hasText: file }));
+      await clickSettled(page, dialog.locator('#picker-unlisted .picker-grid > li > button', { hasText: file }));
       // The missing key is selected: this file is what it is waiting for.
       const select = page.locator('#picker-adopt-key-select');
       await expect(select.locator('option:checked')).toContainText(key);
@@ -2909,7 +2909,7 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#picker-tab-choose');
       await page.locator('#picker-search').fill(chosen);
       await waitForDomQuiet(page);
-      const tile = dialog.locator('.picker-tile', { hasText: chosen });
+      const tile = dialog.locator('.picker-grid > li > button', { hasText: chosen });
       await clickSettled(page, tile);
       await clickSettled(page, dialog.getByRole('button', { name: `Use ${chosen}` }));
 
@@ -3015,7 +3015,7 @@ test.describe('the editing cycle', () => {
         await expect(page.getByRole('dialog', { name: `Add an image to ${album}` })).toBeVisible();
         await page.locator('#picker-search').fill(key);
         await waitForDomQuiet(page);
-        const tile = dialog.locator('.picker-tile').filter({
+        const tile = dialog.locator('.picker-grid > li > button').filter({
           has: page.locator('.picker-tile-key', { hasText: /^logo\.site$/ }),
         });
         await clickSettled(page, tile);

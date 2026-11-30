@@ -70,7 +70,6 @@ namespace tasks
 		// column and this is hidden. A server round trip, so it works the
 		// same with JavaScript off.
 		m_details_toggle = ui::add_family_button(side, "Details", ui::button_family::toggle, "task-details-toggle");
-		m_details_toggle->addStyleClass("task-details-toggle");
 		m_details_toggle->setAttributeValue("aria-expanded", "false");
 		m_details_toggle->setAttributeValue("aria-controls", "task-details-body");
 		m_details_toggle->clicked().connect(this, &task_editor::toggle_details);

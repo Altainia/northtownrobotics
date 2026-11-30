@@ -147,7 +147,6 @@ namespace tasks
 		auto* const more = add_tag(parent, "div", "task-more");
 		m_more           = ui::add_icon_button(more, ui::icon::ellipsis, "More actions");
 		m_more->setId("task-more");
-		m_more->addStyleClass("task-more-button");
 		m_more->setAttributeValue("aria-expanded", "false");
 		m_more->setAttributeValue("aria-controls", "task-more-menu");
 		m_more->clicked().connect(this, &task_editor::toggle_more);
@@ -158,7 +157,6 @@ namespace tasks
 
 		auto* const item   = add_tag(m_more_menu, "li", "");
 		auto* const button = ui::add_menu_item(item, {}, "archive-toggle");
-		button->addStyleClass("task-more-choice");
 		if(m_loaded_archived)
 		{
 			// Restoring loses nothing and needs no reason: it acts at once.

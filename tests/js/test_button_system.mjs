@@ -4,7 +4,7 @@ import { dirname, resolve, relative, join } from 'node:path';
 import assert from 'node:assert/strict';
 
 // Every button is built through ui::add_button (src/widgets/button.hpp) and
-// every button rule lives in _buttons.scss. Four parts keep it so:
+// every button rule lives in _buttons.scss. Five parts keep it so:
 //   1. no C++ string literal outside button.cpp names a kind or family class,
 //      as a class list, in a format string or in markup's class attribute;
 //   2. no WPushButton is constructed outside button.cpp and icons.hpp, and no
@@ -14,6 +14,8 @@ import assert from 'node:assert/strict';
 //      (the layout or test class a call site adds) or the button element:
 //      color, fill, border, padding, font or text-decoration. Layout and size
 //      stay with the hook; a pseudo-element of a hook may draw in currentColor.
+//   5. a family control (chip, menu item, tab, tile, toggle, option, add link,
+//      text or icon button) is given no class of its own at all.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
 const srcDir = resolve(root, 'src');
@@ -130,18 +132,27 @@ function walk(dir, ext, out = []) {
 // name reused for a non-button that close is counted too, which only makes the
 // gate stricter.
 const BUILDERS = 'add_button|make_button|add_family_button|add_menu_item|add_icon_button|add_icon_link|add_container_button';
-const ASSIGNED = new RegExp(`\\b(\\w+)\\s*=\\s*(?:ui::)?(?:${BUILDERS})\\s*\\(`, 'g');
-const STYLED = /\b(?:ui::)?(?:style_as_button|style_as_family|style_as_filter_chip|mute_icon_button)\s*\(\s*(?:&\s*)?(\w+)(?:\.get\(\))?/g;
-const CHAINED = new RegExp(`(?:${BUILDERS})\\s*\\([^;]*?\\)\\s*->\\s*(?:add|set)StyleClass\\(\\s*"([^"]*)"`, 'g');
+const ASSIGNED = new RegExp(`\\b(\\w+)\\s*=\\s*(?:ui::)?(${BUILDERS})\\s*\\(`, 'g');
+const STYLED = /\b(?:ui::)?(style_as_button|style_as_family|style_as_filter_chip|mute_icon_button)\s*\(\s*(?:&\s*)?(\w+)(?:\.get\(\))?/g;
+const CHAINED = new RegExp(`(${BUILDERS})\\s*\\([^;]*?\\)\\s*->\\s*(?:add|set)StyleClass\\(\\s*"([^"]*)"`, 'g');
+
+// Part 5: a family control (a filter chip, menu item, tab, tile, toggle,
+// option, add link, text button or icon button) carries no class of its own.
+// Its family class says what it looks like; a test finds it by id, by role and
+// name, or by its container, and a layout rule by its id or its container. A
+// plain-kind button (add_button, make_button, style_as_button) and an icon
+// link may still carry a hook class.
+const FAMILY_BUILDER = /^(add_family_button|add_menu_item|add_icon_button|add_container_button|style_as_family|style_as_filter_chip|mute_icon_button)$/;
 const HOOK_WINDOW = 12;
 const hooks = new Map(); // class -> first place it was seen
 const failures = [];
 const KIND_OR_FAMILY = (t) => KIND.test(t) || FAMILY.test(t) || /^is-/.test(t) || t === 'script-needed';
 
-function addHooks(value, where) {
+function addHooks(value, where, family = false) {
   for (const t of value.split(/\s+/).filter(Boolean)) {
     if (KIND_OR_FAMILY(t) || !/^[a-z][a-z0-9_-]*$/.test(t)) continue;
     if (!hooks.has(t)) hooks.set(t, where);
+    if (family) failures.push(`${where} class "${t}" on a family control; select it by id, role or container instead`);
   }
 }
 
@@ -149,15 +160,14 @@ function collectHooks(rel, text) {
   const lines = text.split('\n');
   const lineAt = (idx) => text.slice(0, idx).split('\n').length;
   const vars = [];
-  for (const re of [ASSIGNED, STYLED]) {
-    for (const m of text.matchAll(re)) vars.push({ name: m[1], line: lineAt(m.index) });
-  }
-  for (const { name, line } of vars) {
+  for (const m of text.matchAll(ASSIGNED)) vars.push({ name: m[1], line: lineAt(m.index), family: FAMILY_BUILDER.test(m[2]) });
+  for (const m of text.matchAll(STYLED)) vars.push({ name: m[2], line: lineAt(m.index), family: FAMILY_BUILDER.test(m[1]) });
+  for (const { name, line, family } of vars) {
     const from = Math.max(0, line - 1 - HOOK_WINDOW);
     const to = Math.min(lines.length, line + HOOK_WINDOW);
     const near = lines.slice(from, to).join('\n');
     const re = new RegExp(`\\b${name}\\s*(?:->|\\.)\\s*(?:add|set)StyleClass\\(\\s*"([^"]*)"`, 'g');
-    for (const m of near.matchAll(re)) addHooks(m[1], `${rel}:${line}`);
+    for (const m of near.matchAll(re)) addHooks(m[1], `${rel}:${line}`, family);
     // A hook handed in by the caller (members_section's add_card_save): the
     // literal each call in this file passes in that parameter's place.
     const viaParam = new RegExp(`\\b${name}\\s*(?:->|\\.)\\s*(?:add|set)StyleClass\\(\\s*([a-z_]\\w*)\\s*\\)`, 'g');
@@ -166,10 +176,10 @@ function collectHooks(rel, text) {
       if (traced.length === 0) {
         failures.push(`${rel}:${line} a hook class passed in as "${m[1]}" that no call in this file gives as a literal`);
       }
-      for (const value of traced) addHooks(value, `${rel}:${line} via ${m[1]}`);
+      for (const value of traced) addHooks(value, `${rel}:${line} via ${m[1]}`, family);
     }
   }
-  for (const m of text.matchAll(CHAINED)) addHooks(m[1], `${rel}:${lineAt(m.index)}`);
+  for (const m of text.matchAll(CHAINED)) addHooks(m[2], `${rel}:${lineAt(m.index)}`, FAMILY_BUILDER.test(m[1]));
 }
 
 function splitArgs(inner) {

@@ -293,9 +293,12 @@ TEST_CASE("a member who may not move sees no move control")
 
 	std::vector<Wt::WPushButton*> buttons;
 	collect<Wt::WPushButton>(&board, buttons);
+	// No "⋯": no button is named "Move <title>", and the board's only menu
+	// items are its move menus' destinations.
 	for(auto* const b: buttons)
 	{
-		CHECK(b->styleClass().toUTF8().find("card-move") == std::string::npos);
+		CHECK(b->text().toUTF8().find(">Move ") == std::string::npos);
+		CHECK_FALSE(b->hasStyleClass("menu-item"));
 	}
 }
 
@@ -759,7 +762,10 @@ TEST_CASE("Move is an icon button named for its card")
 	auto* const move = button_with_id(board, board.move_button_id_for(id));
 	REQUIRE(move != nullptr);
 	CHECK(move->hasStyleClass("icon-button"));
-	CHECK(move->hasStyleClass("card-move"));
+	// The stylesheet and the e2e suite find it as .card-move-slot > button.
+	const auto* const slot = dynamic_cast<const Wt::WWebWidget*>(move->parent());
+	REQUIRE(slot != nullptr);
+	CHECK(slot->hasStyleClass("card-move-slot"));
 	CHECK(move->text().toUTF8().find(R"(<span class="visually-hidden">Move Chassis mount</span>)") !=
 	      std::string::npos);
 	CHECK(move->text().toUTF8().find("<svg") != std::string::npos);
@@ -830,8 +836,8 @@ TEST_CASE("without JavaScript, a card offers Move… as a link to its task page,
 	collect<Wt::WPushButton>(&board, buttons);
 	for(auto* const b: buttons)
 	{
-		CHECK_FALSE(b->hasStyleClass("card-move"));
-		CHECK_FALSE(b->hasStyleClass("card-move-choice"));
+		CHECK(b->text().toUTF8().find(">Move ") == std::string::npos);
+		CHECK_FALSE(b->hasStyleClass("menu-item"));
 	}
 	CHECK(board.move_button_id_for(id).empty());
 	CHECK(find_descendant_with_class(&board, "card-move-menu") == nullptr);

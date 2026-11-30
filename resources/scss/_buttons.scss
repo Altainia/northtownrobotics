@@ -85,9 +85,10 @@ a.button {
 // Controls that are not button kinds, each built by its helper in
 // src/widgets/button.{hpp,cpp} (ui::add_icon_button in icons.hpp for the icon
 // button) and each keeping its own shape. A family's look is here and nowhere
-// else; the class a control carried before (board-filter-chip, picker-tab...)
-// stays on it as a layout and test hook, and its layout stays in its own
-// partial under that name.
+// else. A family control carries no class of its own (test_button_system.mjs
+// fails one): its layout lives in its own partial under its id or its
+// container (.picker-grid > li > button), and a test finds it the same way or
+// by its role and name.
 
 // A filter chip: a link drawn as a pill (the board's and the timeline's
 // filters, Accounts' roles). The one in force is .is-current (and
@@ -257,7 +258,7 @@ a.button {
 
 // The image picker's tile (ui::add_container_button with
 // button_family::tile): a picture and its key on the dialog's raised fill.
-// Its grid layout is .picker-tile's, in _picker.scss.
+// Its grid layout is in _picker.scss (.picker-grid > li > button).
 .tile-button {
   @include button-base;
   padding: v.$space-xs;

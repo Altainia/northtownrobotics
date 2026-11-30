@@ -31,7 +31,6 @@ namespace admin
 		                         const std::string& label)
 		{
 			auto* const tab = ui::add_family_button(list, label, ui::button_family::tab_underline, id);
-			tab->addStyleClass("picker-tab");
 			tab->setAttributeValue("role", "tab");
 			tab->setAttributeValue("aria-controls", panel_id);
 			return tab;
@@ -261,7 +260,6 @@ namespace admin
 
 			auto* const button = ui::add_container_button(item, ui::button_family::tile);
 			button->setId("picker-tile-" + std::to_string(i));
-			button->addStyleClass("picker-tile");
 			button->setAttributeValue("aria-pressed", "false");
 
 			if(media::is_pending_path(asset.path))
@@ -350,7 +348,6 @@ namespace admin
 
 			auto* const button = ui::add_container_button(item, ui::button_family::tile);
 			button->setId("picker-unlisted-" + std::to_string(i));
-			button->addStyleClass("picker-tile");
 			button->setAttributeValue("aria-pressed", "false");
 			// Empty alt: the file has no alt text yet, and its name is the
 			// tile's text right beneath, so a screen reader hears it once.

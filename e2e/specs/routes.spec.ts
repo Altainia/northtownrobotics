@@ -149,7 +149,7 @@ test('the mobile nav opens and closes by keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
 
-  const toggle = page.locator('.nav-toggle');
+  const toggle = page.locator('#nav-toggle');
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 

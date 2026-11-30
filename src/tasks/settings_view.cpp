@@ -664,7 +664,6 @@ namespace tasks
 			actions->addNew<ui::scripted_slot>(
 			         [this, id, del_id, del_name](Wt::WContainerWidget* slot) {
 				         auto* const remove = ui::add_family_button(slot, "Delete…", ui::button_family::text_danger, del_id);
-				         remove->addStyleClass("tasks-settings-delete");
 				         remove->setAttributeValue("aria-label", del_name);
 				         remove->clicked().connect([this, id] { open_delete(id); });
 			         },
@@ -672,7 +671,6 @@ namespace tasks
 				         auto* const remove = slot->addNew<Wt::WAnchor>(ui::page_link(delete_type_path(id)));
 				         ui::set_plain_text(remove, "Delete…");
 				         remove->setId(del_id);
-				         remove->setStyleClass("tasks-settings-delete");
 				         ui::style_as_family(remove, ui::button_family::text_danger);
 				         remove->setAttributeValue("aria-label", del_name);
 			         })

@@ -110,7 +110,7 @@
 
 // The Menu button: hidden on a wide screen. Its look is the header toggle
 // family (_buttons.scss).
-.nav-toggle {
+#nav-toggle {
   display: none;
 }
 
@@ -194,7 +194,7 @@
   // so without this guard the toggle becomes visible and focusable on a narrow
   // viewport even when JavaScript never ran to activate it — a dead control
   // that does nothing when pressed.
-  .nav-toggle:not([hidden]) {
+  #nav-toggle:not([hidden]) {
     display: block;
     margin-left: auto;
   }
