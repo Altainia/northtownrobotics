@@ -344,6 +344,7 @@ catch_discover_tests(test_theme_switch)
 # open/closed state it keeps with dialog.js. Header-only helpers plus its own
 # translation unit.
 add_executable(test_modal_dialog test_modal_dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp)
 target_include_directories(test_modal_dialog PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_modal_dialog PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
@@ -582,6 +583,7 @@ catch_discover_tests(test_status_region)
 
 # test_contact_form_section — widget-level accessibility properties
 add_executable(test_contact_form_section test_contact_form_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
@@ -629,6 +631,7 @@ catch_discover_tests(test_user_db)
 # bug in this widget is an authorization bug, so it is pinned at unit level
 # rather than left to the e2e suite.
 add_executable(test_members_section test_members_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   # The Signing in card's Change password popup and its form, and the notice
   # the form queues.
@@ -692,6 +695,7 @@ catch_discover_tests(test_accounts_view)
 # one <h1>. The e2e axe sweep can only reach a live token, so the states that
 # only appear after a rebuild are pinned here.
 add_executable(test_claim_page test_claim_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/claim_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_AUTH_SRC}
@@ -1866,6 +1870,7 @@ catch_discover_tests(test_reset_mail)
 # names its field and changes nothing; a success keeps this browser's sign-in,
 # ends the others, and queues the notice only for a confirmed address.
 add_executable(test_change_password_form test_change_password_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp

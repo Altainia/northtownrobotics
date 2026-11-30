@@ -18,17 +18,18 @@
 #include "attendance/attendance_db.hpp"
 #include "attendance/correct_day.hpp"
 #include "attendance/year_calendar.hpp"
-#include "build_version.hpp"
 #include "auth/capability.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
+#include "build_version.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
-#include "widgets/ui_text.hpp"
 #include "widgets/scroll_region.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace attendance
 {
@@ -385,23 +386,23 @@ namespace attendance
 				// The scripted half may run later, on the Ajax upgrade, so it
 				// records its button itself rather than through a local.
 				section->addNew<ui::scripted_slot>(
-				  [this, day, id](Wt::WContainerWidget* slot) {
-					  auto* const press = slot->addNew<Wt::WPushButton>();
-					  ui::set_plain_text(press, "Correct this day");
-					  press->setId(id);
-					  press->setStyleClass("button button-secondary record-correct");
-					  press->setAttributeValue("aria-describedby", day_anchor(day) + "-heading");
-					  press->clicked().connect([this, day] { open_correction(day); });
-					  m_correct_buttons[day] = press;
-				  },
-				  [this, day, id](Wt::WContainerWidget* slot) {
-					  auto* const link =
-					    slot->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, day_page_path(m_student, day)});
-					  ui::set_plain_text(link, "Correct this day");
-					  link->setId(id);
-					  link->setStyleClass("button button-secondary record-correct");
-					  link->setAttributeValue("aria-describedby", day_anchor(day) + "-heading");
-				  })->setStyleClass("record-correct-slot");
+				         [this, day, id](Wt::WContainerWidget* slot) {
+					         auto* const press = ui::add_button(slot, "Correct this day", ui::button_kind::secondary, id);
+					         press->addStyleClass("record-correct");
+					         press->setAttributeValue("aria-describedby", day_anchor(day) + "-heading");
+					         press->clicked().connect([this, day] { open_correction(day); });
+					         m_correct_buttons[day] = press;
+				         },
+				         [this, day, id](Wt::WContainerWidget* slot) {
+					         auto* const link =
+					           slot->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, day_page_path(m_student, day)});
+					         ui::set_plain_text(link, "Correct this day");
+					         link->setId(id);
+					         ui::style_as_button(link, ui::button_kind::secondary);
+					         link->addStyleClass("record-correct");
+					         link->setAttributeValue("aria-describedby", day_anchor(day) + "-heading");
+				         })
+				  ->setStyleClass("record-correct-slot");
 			}
 
 			// The day's visits on one line, and its hours: "5:57 pm to 7:59 pm"
@@ -455,10 +456,7 @@ namespace attendance
 				              "For a day not listed above, such as one a student came in and never signed in at all.");
 				section->addNew<ui::scripted_slot>(
 				  [this](Wt::WContainerWidget* slot) {
-					  auto* const press = slot->addNew<Wt::WPushButton>();
-					  ui::set_plain_text(press, "Choose the day");
-					  press->setId("add-missing-day");
-					  press->setStyleClass("button button-secondary");
+					  auto* const press = ui::add_button(slot, "Choose the day", ui::button_kind::secondary, "add-missing-day");
 					  press->clicked().connect([this] { open_correction(std::nullopt); });
 					  m_add_missing = press;
 				  },
@@ -467,7 +465,7 @@ namespace attendance
 					    Wt::WLink{Wt::LinkType::InternalPath, day_page_path(m_student, std::nullopt)});
 					  ui::set_plain_text(link, "Choose the day");
 					  link->setId("add-missing-day");
-					  link->setStyleClass("button button-secondary");
+					  ui::style_as_button(link, ui::button_kind::secondary);
 				  });
 			}
 

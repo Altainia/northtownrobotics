@@ -18,6 +18,7 @@
 #include "attendance/student_record_view.hpp"
 #include "auth/user_db.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -79,13 +80,9 @@ namespace attendance
 			return box;
 		}
 
-		Wt::WPushButton* add_button(Wt::WContainerWidget* parent, const std::string& id, const std::string& label,
-		                            const std::string& style)
+		Wt::WPushButton* add_form_button(Wt::WContainerWidget* parent, const std::string& id, const std::string& label, ui::button_kind kind)
 		{
-			auto* const button = parent->addNew<Wt::WPushButton>();
-			ui::set_plain_text(button, label);
-			button->setId(id);
-			button->setStyleClass(style);
+			auto* const button = ui::add_button(parent, label, kind, id);
 			// The page is one form without JavaScript: no other field's
 			// browser validation (a required reason) may stop this press.
 			button->setAttributeValue("formnovalidate", "formnovalidate");
@@ -202,7 +199,7 @@ namespace attendance
 			}
 			else
 			{
-				add_button(ask, "correct-continue", "Continue", "button button-primary")->clicked().connect([this] {
+				add_form_button(ask, "correct-continue", "Continue", ui::button_kind::primary)->clicked().connect([this] {
 					choose_date(true);
 				});
 			}
@@ -328,7 +325,7 @@ namespace attendance
 			row_form row{.entry = e.id, .at = e.at};
 			if(m_mode == correct_day_mode::popup)
 			{
-				row.open = add_button(said, "correct-void-open-" + id, "Set aside…", "button button-secondary");
+				row.open = add_form_button(said, "correct-void-open-" + id, "Set aside…", ui::button_kind::secondary);
 				row.open->setAttributeValue("aria-describedby", "correct-entry-" + id + "-text");
 				row.open->setAttributeValue("aria-expanded", "false");
 				row.open->setAttributeValue("aria-controls", "correct-void-" + id);
@@ -345,7 +342,7 @@ namespace attendance
 			                            "Why set aside the " + time + " " + noun_for(e.kind) + "?",
 			                            line("", "", max_reason_field), true);
 			auto* const actions = add_tag(row.panel, "div", "correct-void-actions");
-			auto* const save    = add_button(actions, "correct-void-save-" + id, "Set aside", "button button-primary");
+			auto* const save    = add_form_button(actions, "correct-void-save-" + id, "Set aside", ui::button_kind::primary);
 			save->setAttributeValue("aria-describedby", "correct-entry-" + id + "-text");
 			save->clicked().connect([this, entry = e.id] {
 				for(const auto& r: m_rows)
@@ -359,7 +356,7 @@ namespace attendance
 			});
 			if(m_mode == correct_day_mode::popup)
 			{
-				add_button(actions, "correct-void-cancel-" + id, "Cancel", "button button-secondary")
+				add_form_button(actions, "correct-void-cancel-" + id, "Cancel", ui::button_kind::secondary)
 				  ->clicked()
 				  .connect([this] { open_row(0); });
 				row.panel->hide();
@@ -438,7 +435,7 @@ namespace attendance
 		}
 
 		auto* const actions = add_tag(section, "div", "correct-add-actions");
-		add_button(actions, "correct-add", "Add", "button button-primary")->clicked().connect([this] { add_now(); });
+		add_form_button(actions, "correct-add", "Add", ui::button_kind::primary)->clicked().connect([this] { add_now(); });
 
 		if(m_mode == correct_day_mode::page)
 		{
@@ -452,7 +449,7 @@ namespace attendance
 			m_warning->setId("correct-add-warning");
 			m_warning->hide();
 			auto* const confirm_row = add_tag(m_preview_box, "div", "correct-add-actions");
-			m_confirm = add_button(confirm_row, "correct-add-confirm", "Confirm", "button button-primary");
+			m_confirm               = add_form_button(confirm_row, "correct-add-confirm", "Confirm", ui::button_kind::primary);
 			m_confirm->setAttributeValue("aria-describedby", "correct-add-after correct-add-warning");
 			m_confirm->clicked().connect([this] { confirm_now(); });
 			m_preview_box->hide();

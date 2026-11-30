@@ -1,12 +1,13 @@
 #include "modal_dialog.hpp"
 
-#include <string>
-
 #include <Wt/WApplication.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WWebWidget.h>
 
+#include <string>
+
 #include "build_version.hpp"
+#include "widgets/button.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -72,18 +73,13 @@ namespace ui
 		question->setAttributeValue("aria-live", "polite");
 		auto* const actions = strip->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("modal-dialog-confirm-actions");
-		const auto add_strip_button = [actions](const std::string& button_id, const std::string& label,
-		                                        const std::string& style, const std::string& action)
-		{
-			auto* const button = actions->addNew<Wt::WPushButton>();
-			button->setId(button_id);
-			button->setStyleClass(style);
+		const auto add_strip_button = [actions](const std::string& button_id, const std::string& label, button_kind kind, const std::string& action) {
+			auto* const button = add_button(actions, label, kind, button_id);
 			button->setAttributeValue("type", "button");
-			set_plain_text(button, label);
 			button->setAttributeValue("data-dialog-action", action);
 		};
-		add_strip_button(id + "-keep", "Keep editing", "button button-primary", "keep");
-		add_strip_button(id + "-discard", "Discard", "button", "discard");
+		add_strip_button(id + "-keep", "Keep editing", button_kind::primary, "keep");
+		add_strip_button(id + "-discard", "Discard", button_kind::secondary, "discard");
 
 		m_content = addNew<Wt::WContainerWidget>();
 		m_content->setStyleClass("modal-dialog-body");

@@ -15,6 +15,7 @@
 #include "display/date_format.hpp"
 #include "mail/password_changed_mail.hpp"
 #include "paths.hpp"
+#include "widgets/button.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -75,10 +76,8 @@ namespace ui
 		auto* const actions = addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("change-password-actions");
 
-		auto* const submit_button = actions->addNew<Wt::WPushButton>();
-		set_plain_text(submit_button, "Change password");
-		submit_button->setId("change-password-submit");
-		submit_button->setStyleClass("button button-primary");
+		auto* const submit_button =
+		  add_button(actions, "Change password", button_kind::primary, "change-password-submit");
 		// Without JavaScript the click is a native submit of the page-wide
 		// Wt form, which the browser refuses while a `required` field is
 		// empty; the handler refuses an empty field itself (see the sign-in
@@ -90,10 +89,7 @@ namespace ui
 		{
 			// A close request, as the dialog's own Close is: with a password
 			// typed it asks "Discard what you've entered?" first (dialog.js).
-			auto* const cancel = actions->addNew<Wt::WPushButton>();
-			set_plain_text(cancel, "Cancel");
-			cancel->setId("change-password-cancel");
-			cancel->setStyleClass("button button-secondary");
+			auto* const cancel = add_button(actions, "Cancel", button_kind::secondary, "change-password-cancel");
 			cancel->setAttributeValue("type", "button");
 			cancel->setAttributeValue("data-dialog-action", "request-close");
 		}
@@ -102,7 +98,7 @@ namespace ui
 			auto* const back = actions->addNew<Wt::WAnchor>(page_link(std::string{paths::members_path}));
 			set_plain_text(back, "Cancel");
 			back->setId("change-password-back");
-			back->setStyleClass("button button-secondary");
+			style_as_button(back, button_kind::secondary);
 		}
 
 		// Enter in the last field submits, as on the sign-in form.
