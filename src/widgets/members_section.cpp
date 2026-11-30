@@ -202,8 +202,34 @@ members_section::members_section(const section_entry&                    section
 		heading->setHtmlTagName("h2");
 	}
 
+	// The browser's call back, a moment after a removal's update has put the
+	// rebuilt card's status region on the page (focus_after_removal).
+	m_email_removed.connect([this] {
+		if(m_session.logged_in)
+		{
+			m_signin_status.announce("Email removed.");
+		}
+	});
+
 	m_body = addNew<Wt::WContainerWidget>();
 	rebuild();
+}
+
+void members_section::focus_after_removal()
+{
+	// rebuild() made the card's live region anew, and text written into a
+	// live region in the update that creates it is often not spoken. With
+	// JavaScript the browser asks for the announcement once that update has
+	// landed; without, the page this post returns simply shows it.
+	if(Wt::WApplication::instance()->environment().ajax())
+	{
+		doJavaScript("setTimeout(function(){" + m_email_removed.createCall({}) + "},100);");
+	}
+	else
+	{
+		m_signin_status.announce("Email removed.");
+	}
+	ui::focus_in_place({"email-address"});
 }
 
 void members_section::bind_page_heading(Wt::WText* heading, std::string signed_out_title)
@@ -1288,19 +1314,100 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 		rebuild();
 	});
 
-	if(!state.address.empty())
+	// A question asked of another account (signed out and back in on this
+	// tab) or about another address (changed since, here or elsewhere) is
+	// not this card's question.
+	if(m_remove_asked.has_value() &&
+	   (m_remove_asked->user_id != m_session.user_id || m_remove_asked->address != state.address))
 	{
-		auto* const remove = ui::add_button(section, "Remove my address", ui::button_kind::destructive, "email-remove");
+		m_remove_asked.reset();
+	}
+	if(state.address.empty())
+	{
+		return;
+	}
+	if(!m_remove_asked.has_value())
+	{
+		auto* const remove = ui::add_button(section, "Remove my email", ui::button_kind::destructive, "email-remove");
 		remove->clicked().connect([this] {
 			// ui::actor_check's call-site rule: nothing after a sign-out.
 			if(!m_check())
 			{
 				return;
 			}
-			m_users.remove_email(m_session.user_id, m_session.user_id);
+			m_remove_asked = remove_question{.at      = m_now(),
+			                                  .user_id = m_session.user_id,
+			                                  .address = m_users.email_for(m_session.user_id).address};
 			rebuild();
+			// Never on Remove email: a held Enter or Space then presses Keep
+			// it, which asks again, and so on, never confirming.
+			ui::focus_in_place({"email-remove-keep"});
 		});
+		return;
 	}
+	build_email_remove_question(section, state);
+}
+
+void members_section::build_email_remove_question(Wt::WContainerWidget* section, const auth::email_state& state)
+{
+	// In place of the button, the way deleting a comment asks: the question
+	// takes the button's spot and the two buttons follow it, so a second
+	// click where the button was lands on words, never on Remove email.
+	auto* const ask = section->addNew<Wt::WContainerWidget>();
+	ask->setId("email-remove-ask");
+	ask->setStyleClass("email-remove-ask");
+	ask->setAttributeValue("role", "group");
+	ask->setAttributeValue("aria-labelledby", "email-remove-question");
+
+	const std::string consequence =
+	  state.verified ? "Password reset links and task summary emails stop. To use it again you would add it and "
+	                   "confirm it by mail again."
+	                 : "The confirmation link we sent will stop working.";
+	ui::add_paragraph(ask, "Remove " + state.address + " from your account? " + consequence, "email-remove-question")
+	  ->setId("email-remove-question");
+
+	// The safe answer first, and the one focus lands on.
+	auto* const keep = ui::add_button(ask, "Keep it", ui::button_kind::secondary, "email-remove-keep");
+	keep->clicked().connect([this] {
+		if(!m_check())
+		{
+			return;
+		}
+		m_remove_asked.reset();
+		rebuild();
+		ui::focus_in_place({"email-remove"});
+	});
+
+	auto* const confirm = ui::add_button(ask, "Remove email", ui::button_kind::destructive, "email-remove-confirm");
+	confirm->clicked().connect([this] {
+		if(!m_check())
+		{
+			return;
+		}
+		// Within a second of asking, the press is the tail of the one that
+		// asked (a double or triple click, a key held down): ignored.
+		if(!m_remove_asked.has_value() || m_now() - m_remove_asked->at < std::chrono::milliseconds{1000})
+		{
+			return;
+		}
+		// Never an address the question did not name: changed in another tab
+		// since, it asks again about the new one, guard and all.
+		const auto current = m_users.email_for(m_session.user_id).address;
+		if(current != m_remove_asked->address)
+		{
+			m_remove_asked = current.empty() ? std::nullopt
+			                                 : std::optional{remove_question{.at      = m_now(),
+			                                                                 .user_id = m_session.user_id,
+			                                                                 .address = current}};
+			rebuild();
+			ui::focus_in_place({current.empty() ? "email-address" : "email-remove-keep"});
+			return;
+		}
+		m_users.remove_email(m_session.user_id, m_session.user_id);
+		m_remove_asked.reset();
+		rebuild();
+		focus_after_removal();
+	});
 }
 
 std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&                    section,

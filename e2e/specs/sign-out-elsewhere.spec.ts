@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 import {
@@ -9,7 +9,8 @@ import {
 } from '../playwright.config';
 import { CLAIM_LINK, createAccount, deleteAccountIfPresent, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
-import { clickSettled, gotoSettled, markUnscripted, reloadSettled, submitForm } from '../wt-helpers';
+import { freshMembers, newContext } from '../fresh-member';
+import { clickSettled, gotoSettled, reloadSettled, submitForm } from '../wt-helpers';
 
 // A tab whose sign-in has been ended somewhere else (a claim link redeemed, a
 // reset, a Sign out in another tab) is signed out at its next navigation:
@@ -48,39 +49,10 @@ async function signInHere(page: Page, who: { username: string; password: string 
   );
 }
 
-async function adminPage(browser: Browser) {
-  const context = await browser.newContext({ storageState: signOutAdminStateFile });
-  return { context, page: await context.newPage() };
-}
-
-async function newContext(browser: Browser, javaScriptEnabled = true): Promise<BrowserContext> {
-  const context = await browser.newContext({ javaScriptEnabled });
-  if (!javaScriptEnabled) markUnscripted(context);
-  return context;
-}
-
 // Every account freshMember made, deleted once the file is done (afterAll).
-const created: string[] = [];
-
-// A student (who holds use_task_board), or an account of `role`, created and
-// claimed for this test alone, by a context that is then closed.
-async function freshMember(browser: Browser, name: string, role = 'Student') {
-  const username = `${PREFIX}${name}-${Date.now().toString(36)}`;
-  created.push(username);
-  const admin = await adminPage(browser);
-  try {
-    const claim = await createAccount(admin.page, username, `Member ${name}`, role);
-    const claimer = await newContext(browser);
-    try {
-      await claimAccount(await claimer.newPage(), claim, FIRST_PASSWORD);
-    } finally {
-      await claimer.close();
-    }
-  } finally {
-    await admin.context.close();
-  }
-  return { username, password: FIRST_PASSWORD };
-}
+const members = freshMembers({ prefix: PREFIX, adminStateFile: signOutAdminStateFile, password: FIRST_PASSWORD });
+const adminPage = members.adminPage;
+const freshMember = members.create;
 
 // The admin mints a new claim link for the account, and a browser of its own
 // redeems it with a new password: the account's every sign-in ends.
@@ -194,20 +166,10 @@ async function expectOnlyPasswordSignsIn(browser: Browser, username: string, old
 
 test.describe('sign out elsewhere', () => {
   test.afterAll(async ({ browser }) => {
-    if (created.length === 0) {
-      return;
-    }
     // A few seconds per account through Manage's delete, and this file makes
     // over a dozen: the default hook timeout is not enough.
-    test.setTimeout(30_000 + created.length * 8_000);
-    const admin = await adminPage(browser);
-    try {
-      for (const username of created) {
-        await deleteAccountIfPresent(admin.page, username);
-      }
-    } finally {
-      await admin.context.close();
-    }
+    test.setTimeout(30_000 + members.count() * 8_000);
+    await members.deleteAll(browser);
   });
 
   test('the sign-out admin claims the account and signs in', async ({ page }) => {
@@ -264,7 +226,7 @@ test.describe('sign out elsewhere', () => {
 
   test('redeeming a link in a browser signed in as someone else signs that tab out', async ({ browser }) => {
     const username = `${PREFIX}other-${Date.now().toString(36)}`;
-    created.push(username);
+    members.track(username);
     // Its own sign-in: the claim below ends it (an explicit Sign out), and the
     // file's shared admin state must survive.
     const admin = { context: await newContext(browser), page: undefined as unknown as Page };
