@@ -517,7 +517,9 @@ void northtown_app::handle_path(const std::string& path)
 	// banner instead, because an editor who cannot look at a page before
 	// publishing it is editing blind.
 	const bool may_preview = auth::can(m_session.capabilities, auth::capability::administer_site);
-	if(!page->published && !may_preview)
+	// A page titled with a NEEDS-INPUT marker is treated the same way: its
+	// title would be the h1 a visitor reads (content::is_for_visitors).
+	if(!content::is_for_visitors(*page) && !may_preview)
 	{
 		show_not_found();
 		return;
@@ -843,7 +845,7 @@ bool northtown_app::try_robot_path(const std::string& path)
 	const auto robot = m_content->find_robot(slug);
 	// A robot whose name is a NEEDS-INPUT marker is the ordinary 404: its name
 	// identifies the page, and a visitor never sees the site's bookkeeping.
-	if(!robot.has_value() || content::is_needs_input(robot->name))
+	if(!robot.has_value() || !content::is_for_visitors(*robot))
 	{
 		show_not_found();
 		return true;

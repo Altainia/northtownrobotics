@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "content/needs_input.hpp"
 #include "content/page.hpp"
 
 struct nav_item
@@ -23,7 +24,10 @@ namespace nav
 		std::vector<page_entry> visible;
 		for(const auto& p: pages)
 		{
-			if(p.published && !p.nav_label.empty())
+			// A page visitors cannot reach (unpublished, or titled with a
+			// NEEDS-INPUT marker) is not offered, nor one whose label is a
+			// marker: the menu would print it.
+			if(content::is_for_visitors(p) && content::is_shown_text(p.nav_label))
 			{
 				visible.push_back(p);
 			}

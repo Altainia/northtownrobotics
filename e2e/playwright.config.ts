@@ -50,7 +50,7 @@ export const claimLinkFile = path.join(TEST_DIR, 'admin-claim.txt');
 // webServer command): serial-after-all/unresolved-assets.spec.ts fails the run
 // on any "media: unresolved asset key" line in it, because a missing image now
 // renders nothing at all on a public page and would otherwise be invisible.
-// Read it when the server misbehaves: nothing it prints reaches the terminal.
+// The same lines still reach the terminal (the command tees them).
 export const serverStderrLog = path.join(TEST_DIR, 'server-stderr.log');
 
 // A SECOND bootstrap administrator, used by admin.spec.ts alone.
@@ -293,7 +293,8 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${SIGN_OUT_ADMIN_USERNAME} > ${TEST_DIR}/sign-out-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${QUICK_LOOK_ADMIN_USERNAME} > ${TEST_DIR}/quick-look-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${NOTIFICATIONS_ADMIN_USERNAME} > ${TEST_DIR}/notifications-admin-claim.txt &&`,
-      BINARY,
+      // In braces so the redirections below apply to the server alone.
+      `{ ${BINARY}`,
       `--approot ${TEST_DIR}`,
       // "/wt-resources" has to be in this allow-list: it's where CMake now
       // copies Wt's own bundled resources (themes, transition CSS —
@@ -313,8 +314,12 @@ export default defineConfig({
       `--http-address 127.0.0.1`,
       `--http-port ${PORT}`,
       `--config ${WT_CONFIG}`,
-      // stderr to a file: see serverStderrLog above.
-      `2>> ${TEST_DIR}/server-stderr.log`,
+      // stderr to a file (serverStderrLog above) AND to the terminal, as it
+      // was before: the server's stderr goes down the pipe to tee, which
+      // appends it to the file and writes it back to stderr; its stdout
+      // keeps the shell's (fd 3). POSIX sh, no bash process substitution.
+      // Playwright kills the whole process group, tee with it.
+      `2>&1 1>&3 | tee -a ${TEST_DIR}/server-stderr.log 1>&2; } 3>&1`,
     ].join(' '),
     // MAIL IS CONFIGURED FOR THE WHOLE SUITE, and that is a coverage decision
     // rather than a convenience.

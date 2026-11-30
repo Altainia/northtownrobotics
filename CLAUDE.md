@@ -236,8 +236,8 @@ through `/admin/media/people`. An asset with empty alt text is refused at startu
 accessibility gate, not a warning. A key that names nothing renders **nothing** on a public page (no
 frame, no announcement): `make_asset_image` returns null and logs `media: unresolved asset key
 '<key>'` to stderr, the e2e suite fails on that line (`e2e/serial-after-all/unresolved-assets.spec.ts`,
-reading the server's stderr from `/tmp/northtown-e2e/server-stderr.log`; keys starting `e2e-` are a
-spec's own and skipped), and the admin "Missing" worklist is where the team sees the gap.
+reading the server's stderr from `/tmp/northtown-e2e/server-stderr.log`, which the webServer command
+tees there and to the terminal; keys starting `e2e-` are a spec's own and skipped), and the admin "Missing" worklist is where the team sees the gap.
 `media/backups/` exists once the CMS has saved at least once: it
 holds a timestamped copy of the manifest from before each write, and a takedown (deleting a person)
 purges the whole directory, not only the backups that mention them — see `docs/known-issues.md` for
@@ -679,13 +679,15 @@ within a frame.
 **`src/content/needs_input.hpp` — text a visitor may see.** `content::is_shown_text(text)`: not
 blank, and not a NEEDS-INPUT marker (`is_needs_input`: the text, trimmed, starts with
 `content::needs_input_marker`, which `admin::needs_input_marker` aliases so the overview's count is
-the same spelling). **Every field a section, robot page or list prints asks it first** (a page's
-title and nav label do not, yet: no page is titled with a marker): a body, heading, caption,
+the same spelling). **Every field a public page prints asks it first**: a body, heading, caption,
 season, an event's location and description, a sponsor's url, a person's role, note or email is
-dropped alone; a field that identifies its item (an event's title, a sponsor's or a person's name, a
-robot's name) drops the whole item, and a robot named with one is the 404. A marker later in real
+dropped alone; a field that identifies its item (an event's title, a sponsor's or a person's name)
+drops the whole item. A page titled with a marker, or a robot named with one, is the ordinary 404
+(`content::is_for_visitors`; an administrator still previews such a page), and `nav::build` leaves
+out a page whose title or nav label is one. A marker later in real
 prose is not one, because hiding that body would hide real text. `e2e/specs/no-needs-input.spec.ts`
-sweeps every published route for the text.
+sweeps every published route's whole document (`textContent`, hidden elements included) and its
+`<title>` for the text.
 
 **`src/widgets/section_heading.hpp` — a public section's heading and the levels under it.**
 `ui::add_section_heading(container, section)` draws the `h2` when the heading is shown text and says
