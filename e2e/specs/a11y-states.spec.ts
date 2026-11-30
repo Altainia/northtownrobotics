@@ -1243,6 +1243,41 @@ const states: PageState[] = [
     ],
   },
   {
+    // "Remove my email"'s question, asked in place: it exists only after the
+    // coach has an address and has pressed the button. The address is the
+    // coach's own and is taken off again in undo(), so every other state sees
+    // the coach with none, as before.
+    name: '/members signed in, asking before removing the email address',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+      await expect(page.locator('.account-panel')).toBeVisible();
+      await submitForm(page, [['#email-address', 'a11y-coach@example.invalid']], '#email-save');
+      // The save's own update first: a press on the button it replaces is lost.
+      await expect(page.locator('#email-status')).toContainText('not confirmed');
+      await clickSettled(page, '#email-remove');
+    },
+    present: [
+      '#email-remove-ask[role="group"][aria-labelledby="email-remove-question"]',
+      '#email-remove-question',
+      '#email-remove-keep',
+      '#email-remove-confirm',
+    ],
+    undo: async (page) => {
+      // Each step waits for its own update: a count taken straight after a
+      // press reads the page from before it, and would skip the removal.
+      await clickSettled(page, '#email-remove-keep');
+      await expect(page.locator('#email-remove')).toBeVisible();
+      await clickSettled(page, '#email-remove');
+      await expect(page.locator('#email-remove-confirm')).toBeVisible();
+      // Past the second within which Remove email is ignored.
+      await page.waitForTimeout(1100);
+      await clickSettled(page, '#email-remove-confirm');
+      await expect(page.locator('#email-remove')).toHaveCount(0);
+      await expect(page.locator('#email-address')).toHaveValue('');
+    },
+  },
+  {
     // The Dates and times section with its "Saved." showing: the status
     // region is empty until a save, so a scan of the plain signed-in page
     // never sees it. It saves the defaults, which leaves the coach's setting

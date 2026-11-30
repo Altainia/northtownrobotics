@@ -222,6 +222,16 @@ export const notificationsAdminCredentials = {
 };
 export const notificationsAdminClaimLinkFile = path.join(TEST_DIR, 'notifications-admin-claim.txt');
 export const notificationsAdminStateFile = path.join(TEST_DIR, 'notifications-admin-storage-state.json');
+// remove-email.spec.ts's own: it creates a fresh member per test, which needs
+// manage_users, and every other bootstrap admin's single-use link is claimed by
+// another file, in another worker.
+const REMOVE_EMAIL_ADMIN_USERNAME = 'e2e-remove-email-admin';
+export const removeEmailAdminCredentials = {
+  username: REMOVE_EMAIL_ADMIN_USERNAME,
+  password: 'e2e-remove-email-passphrase',
+};
+export const removeEmailAdminClaimLinkFile = path.join(TEST_DIR, 'remove-email-admin-claim.txt');
+export const removeEmailAdminStateFile = path.join(TEST_DIR, 'remove-email-admin-storage-state.json');
 // The server's database, which that spec reads the mail outbox from: the
 // links a confirmation and a reset send exist nowhere else.
 export const serverDatabaseFile = path.join(TEST_DIR, 'northtown.db');
@@ -293,6 +303,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${SIGN_OUT_ADMIN_USERNAME} > ${TEST_DIR}/sign-out-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${QUICK_LOOK_ADMIN_USERNAME} > ${TEST_DIR}/quick-look-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${NOTIFICATIONS_ADMIN_USERNAME} > ${TEST_DIR}/notifications-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${REMOVE_EMAIL_ADMIN_USERNAME} > ${TEST_DIR}/remove-email-admin-claim.txt &&`,
       // In braces so the redirections below apply to the server alone.
       `{ ${BINARY}`,
       `--approot ${TEST_DIR}`,
