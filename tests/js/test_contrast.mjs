@@ -54,6 +54,8 @@ const LIGHT_PAIRS = [
   'focus-surface',
   'focus-raised',
   'focus-member',
+  // The board's drop target outline (link) on the pale fill it is drawn on.
+  'ui-link-pale',
   'focus-header',
   'focus-footer',
   'focus-site-footer',

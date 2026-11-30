@@ -423,9 +423,10 @@
 }
 
 // Every column but the card's own: the pale fill and its own text (the
-// member-area pair) inside a dashed brand outline.
+// member-area pair) inside a dashed outline in link purple, which holds 3:1 on
+// that fill (ui-link-pale; the brand fill's purple is 2.5:1 on it in light).
 .board-column.is-drop-target {
-  outline: 2px dashed v.role(brand);
+  outline: 2px dashed v.role(link);
   outline-offset: -2px;
   background: v.role(pale);
   color: v.role(member-text);
@@ -455,7 +456,7 @@
   pointer-events: none;
 }
 
-// The column under the pointer.
+// The column under the pointer: the same colours, drawn solid.
 .board-column.is-drop-over {
   outline-style: solid;
 }
@@ -464,11 +465,17 @@
   border-style: solid;
 }
 
-// Where the lifted card was, until the drop's rebuild replaces it.
+// Where the lifted card was, until the drop's rebuild replaces it. Its
+// contents fade, never the card itself: an opacity on the card would fade its
+// outline too, below the 3:1 the border role holds on the column's surface
+// fill (ui-border-surface), which is what the outline is drawn on.
 .board-card.is-drag-origin {
-  opacity: 0.55;
   outline: 2px dashed v.role(border);
   outline-offset: 2px;
+}
+
+.board-card.is-drag-origin > * {
+  opacity: 0.55;
 }
 
 // The copy that follows the pointer: a clone of the card's markup, outside

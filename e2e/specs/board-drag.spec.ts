@@ -264,9 +264,13 @@ for (const how of ARRIVALS) {
       const title = uniqueTitle('stays put');
       await createTask(page, title);
       await reachBoard(page, how);
-      // A first drag, unmeasured, so the live region already holds a sentence:
-      // its first words push the columns down, which is the region's own
-      // layout (a menu move does the same) and not what this test is about.
+      // A warm-up drag, deliberately unmeasured. The board's live region is
+      // empty on arrival, and the first sentence written into it pushes every
+      // column down (about 57px; a "⋯" menu move does the same, and Chrome's
+      // scroll anchoring then shifts scrollY to keep the cards in place). That
+      // is the region's own layout, not the drag's. This test measures whether
+      // a drop scrolls the page, so the region is given its first sentence
+      // here and the measured drop below only replaces it.
       await mouseDrag(page, edgeOf(page, title), column(page, 'In progress'));
       await expect(liveRegion(page)).toHaveText(`${title} moved to In progress.`);
       await waitForDomQuiet(page);
