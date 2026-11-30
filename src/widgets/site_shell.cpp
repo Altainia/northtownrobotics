@@ -116,6 +116,8 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// ui::in_session's click handler (page_link.hpp), with the page for the
 	// same reason.
 	app->require("/js/in_session.js?v=" BUILD_VERSION);
+	// Dragging a task board card between columns (board_view's ntrBoardDrop).
+	app->require("/js/board_drag.js?v=" BUILD_VERSION);
 }
 
 void site_shell::show_member_area(bool shown)
