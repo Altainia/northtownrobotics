@@ -2,16 +2,19 @@
 // (docs/superpowers/specs/2026-11-30-board-drag-design.md).
 //
 // A primary-button press on a card (mouse or pen) that then moves more than
-// DRAG_THRESHOLD pixels lifts it: the card is faded where it was
-// (.is-drag-origin), a copy follows the pointer (body > .board-drag-copy,
-// aria-hidden and inert, every id stripped), and every column but the card's
+// DRAG_THRESHOLD pixels lifts it: the card is outlined where it was
+// (.is-drag-origin, a dashed outline, never faded), a copy follows the
+// pointer (body > .board-drag-copy, aria-hidden and inert, every id
+// stripped), and every column but the card's
 // own is marked .is-drop-target, the one under the pointer .is-drop-over.
 // Less movement than that was a click: the title, the "⋯" and the tooltips
 // behave as they always have. Letting go over another column calls
 // window.ntrBoardDrop(taskId, status), and the server moves the card through
 // perform_move, announces it and focuses its "⋯" in place; letting go
-// anywhere else, Escape, a pointercancel, the window losing focus or the page
-// being hidden puts everything back and sends nothing.
+// anywhere else, or within TOUCH_SLOP pixels of where the card lifted,
+// Escape, the window losing focus or the page being hidden puts everything
+// back and sends nothing, and so does a pointercancel for a mouse or pen drag
+// or a touchcancel for a touch one.
 //
 // Only a board marked data-drag="on" (the viewer may move cards) is touched,
 // and nothing happens until window.ntrBoardDrop exists: board_view defines it
@@ -33,7 +36,14 @@
 // of the top of the window, or of its bottom (the bar's top, on a phone),
 // scrolls the window. After a drop on a phone, the board's live region is
 // watched, and its new sentence repeated in a strip at the bottom of the
-// screen (body > .board-drop-strip) when the region is out of sight.
+// screen (body > .board-drop-strip, never a pointer target) when the region
+// is out of sight; a new lift stops that watch and removes any strip, so no
+// strip is ever drawn over a lifted card's bar.
+//
+// Nothing under the pointer is a target until it has moved more than
+// TOUCH_SLOP pixels from where the card lifted: the bar appears under a
+// finger held low on the screen, and a hold let go without moving is put
+// down, never dropped on whatever the bar placed beneath it.
 //
 // The pieces: lift(card, x, y), moveTo(x, y), targetAt(x, y) returning
 // {status, element} or null, finish(drop), and the `ended` flag that swallows
@@ -136,12 +146,16 @@
       copy: copy,
       dx: x - box.left,
       dy: y - box.top,
+      liftX: x,
+      liftY: y,
+      travelled: false,
       over: null,
       pointerId: source && source.pointerId,
       touchId: source && source.touchId,
       bar: isPhone() ? buildBar(board, card.getAttribute('data-status')) : null,
     };
-    if (drag.bar) removeStrip();
+    stopWatching();
+    removeStrip();
     card.classList.add('is-drag-origin');
     columns(board).forEach(function (column) {
       if (column.getAttribute('data-status') !== drag.status) column.classList.add('is-drop-target');
@@ -191,7 +205,7 @@
   // card's own column, anything outside its board and a board Wt has since
   // replaced are not targets.
   function targetAt(x, y) {
-    if (!drag || !drag.board.isConnected) return null;
+    if (!drag || !drag.board.isConnected || !drag.travelled) return null;
     var hit = document.elementFromPoint(x, y);
     if (drag.bar && hit && drag.bar.contains(hit)) {
       // The cancel zone, the "(now)" entry and the heading are no target.
@@ -207,6 +221,11 @@
 
   function moveTo(x, y) {
     if (!drag) return;
+    if (!drag.travelled) {
+      var fromX = x - drag.liftX;
+      var fromY = y - drag.liftY;
+      drag.travelled = fromX * fromX + fromY * fromY > TOUCH_SLOP * TOUCH_SLOP;
+    }
     drag.copy.style.left = x - drag.dx + 'px';
     drag.copy.style.top = y - drag.dy + 'px';
     var target = targetAt(x, y);
@@ -221,8 +240,8 @@
   }
 
   // Ends the drag. With `drop` true and a target under the pointer, the move
-  // is sent and the card stays faded until the server's rebuild replaces it;
-  // otherwise everything is put back.
+  // is sent and the card keeps its .is-drag-origin outline until the server's
+  // rebuild replaces it; otherwise everything is put back.
   function finish(drop) {
     if (!drag) return;
     var target = drop ? targetAt(drag.x, drag.y) : null;
@@ -240,8 +259,11 @@
 
     if (target && typeof window.ntrBoardDrop === 'function') {
       // A mouse press on the title focused it, and the rebuild is about to
-      // remove it: Wt.js would then focus whatever it last saw focused, at
-      // the top of the page, before the server's focus_in_place arrives.
+      // remove it. Blurring it here does not stop Wt.js's focus fallback
+      // (Wt.js keeps its last focus across a blur); what keeps the page in
+      // place is the server's ui::focus_in_place in that same update, which
+      // perform_move sends after every drop, moved or refused. The blur only
+      // keeps a title the person is not looking at from showing a focus ring.
       var active = document.activeElement;
       if (active && active !== document.body && current.board.contains(active) && active.blur) active.blur();
       var region = current.bar ? current.board.querySelector(':scope > [role="status"]') : null;
@@ -268,6 +290,15 @@
   // replaced it.
   var strip = null;
   var stripTimer = 0;
+  // The pending watch for the last drop's sentence: {observer, giveUp}.
+  var watching = null;
+
+  function stopWatching() {
+    if (!watching) return;
+    watching.observer.disconnect();
+    window.clearTimeout(watching.giveUp);
+    watching = null;
+  }
 
   function liveRegion() {
     return document.querySelector('.board > [role="status"]');
@@ -290,8 +321,8 @@
   }
 
   function watchOutcome(said) {
+    stopWatching();
     if (typeof MutationObserver !== 'function') return;
-    var giveUp = 0;
     var observer = new MutationObserver(function (records) {
       var region = liveRegion();
       if (!region) return;
@@ -301,15 +332,14 @@
       });
       if (!touched && text === said) return;
       if (!text || !text.trim()) return;
-      observer.disconnect();
-      window.clearTimeout(giveUp);
+      stopWatching();
+      // Belt and braces: a lift stops the watch, so no card is held here.
+      if (drag) return;
       var box = region.getBoundingClientRect();
       if (box.bottom <= 0 || box.top >= window.innerHeight) showStrip(text);
     });
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-    giveUp = window.setTimeout(function () {
-      observer.disconnect();
-    }, STRIP_WAIT_MS);
+    watching = { observer: observer, giveUp: window.setTimeout(stopWatching, STRIP_WAIT_MS) };
   }
 
   // ── Touch ───────────────────────────────────────────────────────────────

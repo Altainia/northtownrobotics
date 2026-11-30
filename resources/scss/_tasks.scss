@@ -461,10 +461,11 @@
   border-style: solid;
 }
 
-// Where the lifted card was, until the drop's rebuild replaces it. Its
-// contents fade, never the card itself: an opacity on the card would fade its
-// outline too, below the 3:1 the border role holds on the column's surface
-// fill (ui-border-surface), which is what the outline is drawn on.
+// Where the lifted card was, until the drop's rebuild replaces it: a dashed
+// outline, and nothing faded. An opacity on the card would fade the outline
+// below the 3:1 the border role holds on the column's surface fill
+// (ui-border-surface), which is what the outline is drawn on, and one on its
+// contents faded the text below 4.5:1 (below).
 .board-card.is-drag-origin {
   outline: 2px dashed v.role(border);
   outline-offset: 2px;
@@ -500,6 +501,7 @@
 
 html.board-drag-active,
 html.board-drag-active * {
+  -webkit-user-select: none;
   user-select: none;
   cursor: grabbing;
 }
@@ -578,8 +580,11 @@ html.board-drag-active * {
   border: 2px solid v.role(footer-text);
 }
 
+// Never a pointer target: shown by one drop's outcome, it must not take the
+// pointer from the bar of a card lifted while it is up.
 .board-drop-strip {
   font-weight: 600;
+  pointer-events: none;
 }
 
 @media (max-width: v.$bp-mobile) {

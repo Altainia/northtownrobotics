@@ -259,7 +259,7 @@ for (const how of ARRIVALS) {
       await expect(page.locator('#board-dialog')).toBeHidden();
     });
 
-    test("the page stays put and focus is on the moved card's ⋯", async ({ page }) => {
+    test("the page stays put and focus is on the moved card's ⋯", async ({ page, browser }) => {
       await page.setViewportSize({ width: 1280, height: 500 });
       const title = uniqueTitle('stays put');
       await createTask(page, title);
@@ -305,6 +305,34 @@ for (const how of ARRIVALS) {
       const focused = page.locator(':focus');
       await expect(focused).toHaveAccessibleName(`Move ${title}`);
       await expect(column(page, 'Review').locator('.board-card', { hasText: title }).locator(':focus')).toHaveCount(1);
+
+      // A refused drop keeps the page in place too. The card is moved to Done
+      // in another browser first, so this board's drop is stale: the refusal
+      // rebuilds the board under the pressed title, and without a focus of
+      // its own Wt.js focuses the last thing it saw focused, at the top.
+      const other = await browser.newContext({ storageState: dragCoachStateFile });
+      const otherPage = await other.newPage();
+      await gotoSettled(otherPage, '/tasks');
+      await mouseDrag(otherPage, edgeOf(otherPage, title), column(otherPage, 'Done'));
+      await expect(liveRegion(otherPage)).toHaveText(`${title} moved to Done.`);
+      await other.close();
+
+      await letScrollSettle(page);
+      let heldStale = 0;
+      await mouseDrag(page, cardTitle(page, title), column(page, 'In progress'), async () => {
+        await letScrollSettle(page);
+        heldStale = await page.evaluate(() => window.scrollY);
+        await watchScroll(page);
+      });
+      await expect(liveRegion(page)).toHaveText(
+        `${title} was not moved: someone else moved it to Done. The board has been updated.`,
+      );
+      await waitForDomQuiet(page);
+      await letScrollSettle(page);
+
+      expect(await furthestScroll(page), 'furthest the page moved after a refused drop').toBeLessThan(2);
+      expect(Math.abs((await page.evaluate(() => window.scrollY)) - heldStale)).toBeLessThan(2);
+      await expect(page.locator(':focus')).toHaveAccessibleName(`Move ${title}`);
     });
 
     test('two drags back to back both land', async ({ page }) => {
@@ -614,7 +642,119 @@ test.describe('on a phone', () => {
     const strip = page.locator('body > .board-drop-strip[aria-hidden="true"]');
     await expect(strip).toBeVisible();
     await expect(strip).toHaveText(`${title} moved to Done.`);
+    // Never a pointer target: a strip over a later lift's bar must not take its drops.
+    await expect(strip).toHaveCSS('pointer-events', 'none');
     await expect(strip).toHaveCount(0, { timeout: 6_000 });
     expect(await furthestScroll(page), 'furthest the page moved').toBeLessThan(2);
+  });
+
+  // The bar appears under a finger held low on the screen: letting go there
+  // without moving is a hold put down, never a drop on the entry beneath.
+  test('a hold released without moving, where the bar appears, moves nothing', async ({ page }) => {
+    const title = uniqueTitle('phone still');
+    await createTask(page, title);
+    await gotoSettled(page, '/tasks');
+    const before = await liveRegion(page).textContent();
+
+    // Where the bar's Review entry lies, from a lift put back with touchcancel.
+    let from = await placeCard(page, title);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    await page.waitForTimeout(600);
+    const review = await page.locator('.board-drop-bar-target[data-status="review"]').boundingBox();
+    expect(review, 'no bar on the measuring lift').toBeTruthy();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await expect(page.locator('.board-drop-bar')).toHaveCount(0);
+
+    // Room above the board, so the card can be scrolled down to the bar.
+    await page.evaluate(() => {
+      document.body.style.paddingTop = '900px';
+    });
+    from = await placeCard(page, title, review!.y + review!.height / 2 - 8);
+
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    await page.waitForTimeout(600);
+    await expect(page.locator('.board-drop-bar')).toBeVisible();
+    const under = await page.evaluate(({ x, y }) => {
+      const hit = document.elementFromPoint(x, y);
+      const entry = hit && hit.closest('.board-drop-bar-target');
+      return entry ? entry.getAttribute('data-status') : null;
+    }, from);
+    expect(under, 'the finger is not over a bar entry, so this proves nothing').toBe('review');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+    await waitForDomQuiet(page);
+
+    await expect(page.locator('.board-drop-bar')).toHaveCount(0);
+    await expect(page.locator('.board-drag-copy')).toHaveCount(0);
+    await expect(page.locator('.is-drag-origin')).toHaveCount(0);
+    await expect(liveRegion(page)).toHaveText(before ?? '');
+    await expect(column(page, 'To do').locator('.board-card', { hasText: title })).toBeVisible();
+    await expect(page.locator('#board-dialog')).toBeHidden();
+  });
+});
+
+// ── At phone width with a mouse: the bar without a touch ─────────────────────
+
+// Pressed on `grip`, lifted, carried to the bar's entry for `status`, let go.
+async function mouseBarDrop(page: Page, grip: Grip, status: string, release = true) {
+  await press(grip);
+  await page.mouse.down();
+  const here = await pointerAt(grip);
+  await page.mouse.move(here.x + 12, here.y + 12, { steps: 3 });
+  const entry = page.locator(`.board-drop-bar-target[data-status="${status}"]`);
+  await expect(entry).toBeVisible();
+  const end = await centre(entry);
+  await page.mouse.move(end.x, end.y, { steps: 10 });
+  if (release) await page.mouse.up();
+}
+
+test.describe('at phone width with a mouse', () => {
+  test.use({ storageState: dragCoachStateFile, viewport: { width: 390, height: 844 } });
+
+  // The outcome watcher of one drop runs for a while after it: its strip must
+  // never be drawn over the bar of a card lifted before the answer came.
+  test('a lift before the last drop is answered shows no strip over its bar', async ({ page }) => {
+    const first = uniqueTitle('mouse first');
+    const second = uniqueTitle('mouse second');
+    await createTask(page, first);
+    await createTask(page, second);
+    await gotoSettled(page, '/tasks');
+    // Both to Review, the third stacked column, well below the live region.
+    await mouseBarDrop(page, edgeOf(page, first), 'review');
+    await expect(liveRegion(page)).toHaveText(`${first} moved to Review.`);
+    await waitForDomQuiet(page);
+    await mouseBarDrop(page, edgeOf(page, second), 'review');
+    await expect(liveRegion(page)).toHaveText(`${second} moved to Review.`);
+    await expect(page.locator('.board-drop-strip')).toHaveCount(0, { timeout: 6_000 });
+    await waitForDomQuiet(page);
+
+    await placeCard(page, first, 300);
+    const region = await liveRegion(page).boundingBox();
+    expect(region!.y + region!.height, 'the live region is still in sight').toBeLessThan(0);
+    await expect(card(page, second)).toBeInViewport();
+
+    // The first drop's answer held back until the second card is lifted.
+    const firstId = await card(page, first).getAttribute('data-task-id');
+    let holdNext = true;
+    await page.route('**/*', async (route) => {
+      const body = route.request().postData() ?? '';
+      if (holdNext && body.includes('&name=boardDrop&') && body.includes(`&a0=${firstId}&`)) {
+        holdNext = false;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      await route.continue();
+    });
+    await mouseBarDrop(page, edgeOf(page, first), 'done');
+    await mouseBarDrop(page, edgeOf(page, second), 'in_progress', false);
+    await expect(liveRegion(page)).toHaveText(`${first} moved to Done.`);
+    await page.waitForTimeout(200);
+    await expect(page.locator('.board-drop-bar')).toBeVisible();
+    // Counted once, never retried: a strip removes itself after a few seconds,
+    // so a retrying assertion would wait it out and pass.
+    expect(await page.locator('.board-drop-strip').count(), 'a strip over the lifted card\'s bar').toBe(0);
+    await page.mouse.up();
+    await page.unroute('**/*');
+    await expect(liveRegion(page)).toHaveText(`${second} moved to In progress.`);
   });
 });

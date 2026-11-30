@@ -4068,5 +4068,17 @@ quick look.
   `task_db::renumber_column_locked` used to write each through `modify()`, so anyone with one of
   them open had their next save, archive or move refused as "someone else changed it" because
   a teammate dropped an unrelated card in. Only the moved task's version advances now.
-- **Without JavaScript or without `move_cards` there is no drag**: the board root carries
-  `data-drag="off"` and the move menu and Status select are the whole interaction.
+- **Without JavaScript or without `move_cards` there is no drag.** Without JavaScript the script
+  never runs (a coach's board still carries `data-drag="on"`, which nothing reads); without
+  `move_cards` the board root carries `data-drag="off"`. Either way the move menu (or the "Move…"
+  link) and the Status select are the whole interaction.
+- **A hold let go where it lifted is put down, never dropped.** On a phone the drop bar appears
+  under a finger held low on the screen; nothing counts as a target until the pointer has moved
+  more than 8 px (`TOUCH_SLOP`) from where the card lifted, so releasing without moving cancels.
+- **Every drop, moved or refused, ends with `ui::focus_in_place`** (the card's "⋯", or the New task
+  button / live region when the card is gone or hidden). A refusal's rebuild removes the title the
+  press focused, and the script's blur does not stop Wt.js's focus fallback (Wt.js keeps its last
+  focus across a blur), which would otherwise focus a tab or chip at the top and jump the page.
+- **A new lift stops the last drop's outcome watch and removes its strip**, and the strip is
+  `pointer-events: none`: a strip drawn over a later lift's bar turned that bar's drops into
+  cancels.
