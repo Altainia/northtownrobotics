@@ -642,7 +642,7 @@
   gap: 2px;
 }
 
-// Each tab (.task-description-tab) is the folder tab family (_buttons.scss).
+// Each tab in .task-description-tabs is the folder tab family (_buttons.scss).
 
 // The rendered CommonMark preview: a description can carry a link, so this
 // needs real link styling, not just body text.
@@ -680,13 +680,13 @@
 }
 
 // "Details": only on a phone, where the panel starts collapsed.
-.task-details-toggle {
+#task-details-toggle {
   display: none;
 }
 
 @media (max-width: v.$bp-mobile) {
   // Its look is the toggle family (_buttons.scss).
-  .task-details-toggle {
+  #task-details-toggle {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -694,7 +694,7 @@
   }
 
   // A chevron drawn with borders in the text color, turned when open.
-  .task-details-toggle::after {
+  #task-details-toggle::after {
     content: '';
     width: 0.5rem;
     height: 0.5rem;
@@ -704,7 +704,7 @@
     transform: rotate(45deg);
   }
 
-  .task-details-toggle[aria-expanded='true']::after {
+  #task-details-toggle[aria-expanded='true']::after {
     transform: rotate(-135deg);
   }
 
@@ -856,7 +856,7 @@
   border-radius: 999px;
 }
 
-.assignee-chip:not(:has(.assignee-chip-remove)) {
+.assignee-chip:not(:has(button)) {
   padding: v.$space-xs v.$space-sm;
 }
 
@@ -928,7 +928,7 @@
 }
 
 // Each match is the option family (_buttons.scss), across the list.
-.assignee-match {
+.assignee-matches > li > button {
   width: 100%;
 }
 
@@ -1103,7 +1103,7 @@ html:has(.task-save-bar) {
   margin-top: v.$space-sm;
 }
 
-// .timeline-chip is the filter chip family (_buttons.scss), and the person
+// The links in .timeline-chips are the filter chip family (_buttons.scss), and the person
 // select shares the board's type select rules above.
 
 // A real <table>, one column per day: it scrolls inside the region
@@ -1526,7 +1526,7 @@ html:has(.task-save-bar) {
   margin-left: v.$space-sm;
 }
 
-// Delete… (.tasks-settings-delete) is quieter than Edit beside it:
+// Delete… ([id^="tasks-settings-delete-"]) is quieter than Edit beside it:
 // the danger text family (_buttons.scss), underlined words in the danger role.
 
 // The type's own chip (board_view.cpp's .card-type), set a little heavier.

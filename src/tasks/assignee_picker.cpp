@@ -194,7 +194,6 @@ namespace tasks
 			if(option != nullptr && option->may_change)
 			{
 				auto* const remove = ui::add_icon_button(chip, ui::icon::close, "Remove " + name);
-				remove->addStyleClass("assignee-chip-remove");
 				remove->setId(m_id + "-remove-" + std::to_string(id));
 				remove->clicked().connect(this, [this, id] { this->remove(id); });
 			}
@@ -232,7 +231,6 @@ namespace tasks
 			auto* const item   = add_tag(m_matches, "li", "");
 			auto* const button =
 			  ui::add_family_button(item, option.name, ui::button_family::option, m_id + "-add-" + std::to_string(option.id));
-			button->addStyleClass("assignee-match");
 			button->setAttributeValue("type", "button");
 			button->setAttributeValue("aria-label", Wt::WString::fromUTF8("Add " + option.name));
 			const auto id = option.id;

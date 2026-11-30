@@ -43,16 +43,12 @@ namespace tasks
 		// the reader to the top; focus comes back to the pressed link by its
 		// id, or to Today when the update removed it.
 		Wt::WAnchor* add_view_link(Wt::WContainerWidget* parent, const timeline_spec& spec, const std::string& label,
-		                           const std::string& id, const std::string& style)
+		                           const std::string& id)
 		{
 			const auto  path = timeline_path(spec);
 			auto* const link = parent->addNew<Wt::WAnchor>(ui::page_link(path));
 			ui::set_plain_text(link, label);
 			link->setId(id);
-			if(!style.empty())
-			{
-				link->setStyleClass(style);
-			}
 			ui::in_session(link, path, "timeline-today");
 			return link;
 		}
@@ -201,13 +197,13 @@ namespace tasks
 			next.from          = day_of(m_from.addDays(by));
 			return next;
 		};
-		ui::style_as_button(add_view_link(steps, moved(-spec.days), "Previous", "timeline-previous", ""),
+		ui::style_as_button(add_view_link(steps, moved(-spec.days), "Previous", "timeline-previous"),
 		                    ui::button_kind::secondary);
 		timeline_spec today = spec;
 		today.from.reset();
-		m_today_link = add_view_link(steps, today, "Today", "timeline-today", "");
+		m_today_link = add_view_link(steps, today, "Today", "timeline-today");
 		ui::style_as_button(m_today_link, ui::button_kind::secondary);
-		ui::style_as_button(add_view_link(steps, moved(spec.days), "Next", "timeline-next", ""),
+		ui::style_as_button(add_view_link(steps, moved(spec.days), "Next", "timeline-next"),
 		                    ui::button_kind::secondary);
 
 		// The window's length: links, the current one marked. No Apply.
@@ -222,7 +218,7 @@ namespace tasks
 			sized.days          = days;
 			auto* const item    = add_tag(sizes, "li", "");
 			auto* const link    = add_view_link(item, sized, std::to_string(days) + " days",
-			                                    "timeline-days-" + std::to_string(days), "timeline-chip");
+			                                    "timeline-days-" + std::to_string(days));
 			style_chip(link, days == spec.days);
 		}
 
@@ -236,7 +232,7 @@ namespace tasks
 			timeline_spec filtered = spec;
 			filtered.filter        = {who, 0};
 			auto* const item       = add_tag(chips, "li", "");
-			auto* const link       = add_view_link(item, filtered, label, "timeline-who-" + id, "timeline-chip");
+			auto* const link       = add_view_link(item, filtered, label, "timeline-who-" + id);
 			style_chip(link, who == spec.filter.who);
 		};
 		chip(timeline_filter::all, "Everyone", "all");

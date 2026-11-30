@@ -145,10 +145,10 @@ const FAMILY_BUILDER = /^(add_family_button|add_menu_item|add_icon_button|add_co
 // Each is deleted here as its screen stops adding it; a name left here after
 // that fails too, so this list can only shrink.
 const PENDING_FAMILY_HOOKS = new Set([
-  'accounts-chip', 'timeline-chip', 'task-more-choice',
-  'picker-tab', 'task-description-tab', 'picker-tile', 'tasks-settings-delete', 'assignee-match',
-  'task-details-toggle', 'nav-toggle', 'assignee-chip-remove',
-  'password-toggle', 'notification-toggle', 'task-more-button',
+  'accounts-chip',
+  'picker-tab', 'picker-tile',
+  'nav-toggle',
+  'password-toggle', 'notification-toggle',
 ]);
 const pendingSeen = new Set();
 const HOOK_WINDOW = 12;

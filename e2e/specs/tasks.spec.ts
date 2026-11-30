@@ -1001,7 +1001,9 @@ test.describe('the board, signed in as a coach', () => {
       await expect(renamed).toContainText('E2E Plain Renamed');
       await expect(renamed.locator('.settings-type-chip')).toHaveAttribute('style', /--card-type-color: #654321/);
 
-      // Delete… is a page that asks first.
+      // Delete… is a page that asks first, and its no-JS link still carries
+      // its family class once its own is gone.
+      await expect(page.locator(`a#tasks-settings-delete-${id}`)).toHaveClass(/(^|\s)text-button-danger(\s|$)/);
       await page.locator(`a#tasks-settings-delete-${id}`).click();
       await expect(page.locator('h1')).toHaveText('Delete this type?');
       await expect(page.locator('#type-delete-sentence')).toContainText('“E2E Plain Renamed”');
@@ -1462,7 +1464,7 @@ test.describe('the board, signed in as a coach', () => {
       const first = matches.locator('button').first();
       const at = (await first.boundingBox())!;
       const hit = await page.evaluate(
-        ([x, y]) => document.elementFromPoint(x, y)?.closest('.assignee-match')?.id ?? '',
+        ([x, y]) => document.elementFromPoint(x, y)?.closest('.assignee-matches > li > button')?.id ?? '',
         [at.x + at.width / 2, at.y + at.height / 2],
       );
       expect(hit).toBe(await first.getAttribute('id'));
