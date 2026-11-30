@@ -1,19 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { publishedRoutes } from '../routes';
 
-test('no page references an unresolved asset', async ({ page }) => {
-  // Assets are absent at build time by design, so this is the hard gate that
-  // replaces a build-time asset check.
-  const unresolved: string[] = [];
-
-  for (const route of publishedRoutes) {
-    await page.goto(route.path);
-    const count = await page.locator('.asset-placeholder').count();
-    if (count > 0) unresolved.push(`${route.path} (${count})`);
-  }
-
-  expect(unresolved, `pages rendering placeholder images: ${unresolved.join(', ')}`).toEqual([]);
-});
+// An unresolved key renders nothing at all on a public page, so it cannot be
+// counted here; serial-after-all/unresolved-assets.spec.ts finds it in the
+// server's log instead.
 
 test('every image has non-empty alt text', async ({ page }) => {
   const offenders: string[] = [];

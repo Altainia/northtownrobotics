@@ -46,6 +46,12 @@ const ADMIN_USERNAME = 'e2e-admin';
 const ADMIN_PASSWORD = 'e2e-test-passphrase';
 export const adminCredentials = { username: ADMIN_USERNAME, password: ADMIN_PASSWORD };
 export const claimLinkFile = path.join(TEST_DIR, 'admin-claim.txt');
+// The server's stderr, written here rather than to the console (see the
+// webServer command): serial-after-all/unresolved-assets.spec.ts fails the run
+// on any "media: unresolved asset key" line in it, because a missing image now
+// renders nothing at all on a public page and would otherwise be invisible.
+// Read it when the server misbehaves: nothing it prints reaches the terminal.
+export const serverStderrLog = path.join(TEST_DIR, 'server-stderr.log');
 
 // A SECOND bootstrap administrator, used by admin.spec.ts alone.
 //
@@ -307,6 +313,8 @@ export default defineConfig({
       `--http-address 127.0.0.1`,
       `--http-port ${PORT}`,
       `--config ${WT_CONFIG}`,
+      // stderr to a file: see serverStderrLog above.
+      `2>> ${TEST_DIR}/server-stderr.log`,
     ].join(' '),
     // MAIL IS CONFIGURED FOR THE WHOLE SUITE, and that is a coverage decision
     // rather than a convenience.

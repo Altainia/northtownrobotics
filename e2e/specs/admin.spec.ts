@@ -999,7 +999,8 @@ test.describe('the editing cycle', () => {
 
     // Ids are keyed on the stable row id, never the ordinal, so they have to be
     // read off the DOM rather than guessed — which is exactly the property that
-    // keeps them pointing at the same section after a reorder.
+    // keeps them pointing at the same section after a reorder. Each section
+    // gets a body: a heading with nothing under it is not rendered publicly.
     const ordinalIds = await ordinals.evaluateAll((nodes) => nodes.map((n) => n.id));
     expect(ordinalIds).toHaveLength(2);
     const [first, second] = ordinalIds.map((id) => id.replace(/-ordinal$/, ''));
@@ -1008,7 +1009,9 @@ test.describe('the editing cycle', () => {
       page,
       [
         [`#${first}-heading`, 'Alpha Section'],
+        [`#${first}-body`, 'Alpha words.'],
         [`#${second}-heading`, 'Beta Section'],
+        [`#${second}-body`, 'Beta words.'],
       ],
       '#save-page',
     );

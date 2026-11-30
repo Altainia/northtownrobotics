@@ -64,6 +64,10 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-11-29-notifications-design.md` — notifications one at a time: a stored
   row per recipient, viewing a task marking its rows read, read ones kept and shown on request, and
   why the per-task watermark was retired rather than given exceptions
+- `docs/superpowers/specs/2026-11-29-public-page-gaps-design.md` — public pages show only what is
+  there: no NEEDS-INPUT marker, no frame for a missing image, no empty gallery, no heading repeating
+  its page title, and why the e2e image gate reads the server's log
+- `docs/superpowers/specs/2026-11-29-button-system-design.md` — one button system (planned, not built)
 - `docs/superpowers/specs/2026-11-29-timeline-design.md` — the timeline: grouped by type, filtered by
   person, the window and the filter in the address, today marked, names opening the quick look, and
   one restyled table with explicit roles rather than a second phone list
@@ -229,7 +233,12 @@ staff contacts, and alumni entries. Nothing renders images until you run
 site, upload through `/admin/media` (JPEG, PNG, WebP or SVG, 8 MB and an SVG 1 MB, alt text
 required, every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
 through `/admin/media/people`. An asset with empty alt text is refused at startup — that is the
-accessibility gate, not a warning. `media/backups/` exists once the CMS has saved at least once: it
+accessibility gate, not a warning. A key that names nothing renders **nothing** on a public page (no
+frame, no announcement): `make_asset_image` returns null and logs `media: unresolved asset key
+'<key>'` to stderr, the e2e suite fails on that line (`e2e/serial-after-all/unresolved-assets.spec.ts`,
+reading the server's stderr from `/tmp/northtown-e2e/server-stderr.log`; keys starting `e2e-` are a
+spec's own and skipped), and the admin "Missing" worklist is where the team sees the gap.
+`media/backups/` exists once the CMS has saved at least once: it
 holds a timestamped copy of the manifest from before each write, and a takedown (deleting a person)
 purges the whole directory, not only the backups that mention them — see `docs/known-issues.md` for
 the tradeoff.
@@ -399,7 +408,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Twenty-three headers (and two stylesheet entries, last) hold rules that used to exist, or would
+Twenty-five headers (and two stylesheet entries, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -416,7 +425,9 @@ task form, and every new confirming delete, ask and look the same. The twenty-fi
 same close. The twenty-second, `scroll_region`, replaced five scrolling boxes that each had a
 different subset of what one needs. The twenty-third, `actor_check`, came with the change-password
 work, when the task board, the bell, the attendance sort and My account each needed the admin
-editors' sign-in re-check at a press. Adding another copy of any of these is the specific mistake they exist to prevent.
+editors' sign-in re-check at a press. The twenty-fourth and twenty-fifth, `content/needs_input.hpp`
+and `section_heading`, came with the public pages' gap fixes, so that every public renderer asks
+the same two questions. Adding another copy of any of these is the specific mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -664,6 +675,24 @@ and the handler ignores a modified click (`WMouseEvent::modifiers()`), so Ctrl-c
 history still on the page (a link at the top pressed to get there), and `setFocus` arrives after
 that jump. Measure a jump in a test with `e2e/scroll-watch.ts`, which also catches one put back
 within a frame.
+
+**`src/content/needs_input.hpp` — text a visitor may see.** `content::is_shown_text(text)`: not
+blank, and not a NEEDS-INPUT marker (`is_needs_input`: the text, trimmed, starts with
+`content::needs_input_marker`, which `admin::needs_input_marker` aliases so the overview's count is
+the same spelling). **Every field a public page prints asks it first**: a body, heading, caption,
+season, an event's location and description, a sponsor's url, a person's role, note or email is
+dropped alone; a field that identifies its item (an event's title, a sponsor's or a person's name, a
+robot's name) drops the whole item, and a robot named with one is the 404. A marker later in real
+prose is not one, because hiding that body would hide real text. `e2e/specs/no-needs-input.spec.ts`
+sweeps every published route for the text.
+
+**`src/widgets/section_heading.hpp` — a public section's heading and the levels under it.**
+`ui::add_section_heading(container, section)` draws the `h2` when the heading is shown text and says
+whether it did; `ui::child_heading_tag(has_heading, depth)` is the tag `depth` levels below it, one
+higher when there is no heading, so a section with its heading cleared (Sponsors, Upcoming Events,
+Resources, Schedule, Alumni, whose page title is the same words) never leaves its tiers, event titles
+or names a level too deep. A hero, text or cards section with nothing shown under its heading, and a
+gallery with no photo that resolves, is not rendered at all (`render_section` returns null).
 
 **`src/widgets/initials.hpp` — the letters in a person's badge.** `ui::initials_of(name)`, pure
 and header-only: the first letter of each of the first two words that have one, upper case.
