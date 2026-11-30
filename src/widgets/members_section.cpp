@@ -202,8 +202,34 @@ members_section::members_section(const section_entry&                    section
 		heading->setHtmlTagName("h2");
 	}
 
+	// The browser's call back, a moment after a removal's update has put the
+	// rebuilt card's status region on the page (focus_after_removal).
+	m_email_removed.connect([this] {
+		if(m_session.logged_in)
+		{
+			m_signin_status.announce("Email removed.");
+		}
+	});
+
 	m_body = addNew<Wt::WContainerWidget>();
 	rebuild();
+}
+
+void members_section::focus_after_removal()
+{
+	// rebuild() made the card's live region anew, and text written into a
+	// live region in the update that creates it is often not spoken. With
+	// JavaScript the browser asks for the announcement once that update has
+	// landed; without, the page this post returns simply shows it.
+	if(Wt::WApplication::instance()->environment().ajax())
+	{
+		doJavaScript("setTimeout(function(){" + m_email_removed.createCall({}) + "},100);");
+	}
+	else
+	{
+		m_signin_status.announce("Email removed.");
+	}
+	ui::focus_in_place({"email-address"});
 }
 
 void members_section::bind_page_heading(Wt::WText* heading, std::string signed_out_title)
@@ -1288,13 +1314,19 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 		rebuild();
 	});
 
+	// A question asked of another account (signed out and back in on this
+	// tab) or about another address (changed since, here or elsewhere) is
+	// not this card's question.
+	if(m_remove_asked.has_value() &&
+	   (m_remove_asked->user_id != m_session.user_id || m_remove_asked->address != state.address))
+	{
+		m_remove_asked.reset();
+	}
 	if(state.address.empty())
 	{
-		// Nothing to ask about: a later address starts with the button.
-		m_remove_asked_at.reset();
 		return;
 	}
-	if(!m_remove_asked_at.has_value())
+	if(!m_remove_asked.has_value())
 	{
 		auto* const remove = ui::add_button(section, "Remove my email", ui::button_kind::destructive, "email-remove");
 		remove->clicked().connect([this] {
@@ -1303,7 +1335,9 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 			{
 				return;
 			}
-			m_remove_asked_at = m_now();
+			m_remove_asked = remove_question{.at      = m_now(),
+			                                  .user_id = m_session.user_id,
+			                                  .address = m_users.email_for(m_session.user_id).address};
 			rebuild();
 			// Never on Remove email: a held Enter or Space then presses Keep
 			// it, which asks again, and so on, never confirming.
@@ -1339,7 +1373,7 @@ void members_section::build_email_remove_question(Wt::WContainerWidget* section,
 		{
 			return;
 		}
-		m_remove_asked_at.reset();
+		m_remove_asked.reset();
 		rebuild();
 		ui::focus_in_place({"email-remove"});
 	});
@@ -1352,15 +1386,27 @@ void members_section::build_email_remove_question(Wt::WContainerWidget* section,
 		}
 		// Within a second of asking, the press is the tail of the one that
 		// asked (a double or triple click, a key held down): ignored.
-		if(!m_remove_asked_at.has_value() || m_now() - *m_remove_asked_at < std::chrono::milliseconds{1000})
+		if(!m_remove_asked.has_value() || m_now() - m_remove_asked->at < std::chrono::milliseconds{1000})
 		{
 			return;
 		}
+		// Never an address the question did not name: changed in another tab
+		// since, it asks again about the new one, guard and all.
+		const auto current = m_users.email_for(m_session.user_id).address;
+		if(current != m_remove_asked->address)
+		{
+			m_remove_asked = current.empty() ? std::nullopt
+			                                 : std::optional{remove_question{.at      = m_now(),
+			                                                                 .user_id = m_session.user_id,
+			                                                                 .address = current}};
+			rebuild();
+			ui::focus_in_place({current.empty() ? "email-address" : "email-remove-keep"});
+			return;
+		}
 		m_users.remove_email(m_session.user_id, m_session.user_id);
-		m_remove_asked_at.reset();
+		m_remove_asked.reset();
 		rebuild();
-		m_signin_status.announce("Email removed.");
-		ui::focus_in_place({"email-address"});
+		focus_after_removal();
 	});
 }
 

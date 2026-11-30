@@ -2,6 +2,7 @@
 
 #include <Wt/WApplication.h>
 #include <Wt/WComboBox.h>
+#include <Wt/WJavaScript.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WText.h>
 #include <Wt/WWidget.h>
@@ -76,6 +77,10 @@ public:
 	// Replaces the removal guard's clock (members_clock::now) for a unit test.
 	void set_clock_for_test(std::function<members_clock::time_point()> now) { m_now = std::move(now); }
 
+	// What the browser emits, a moment after a removal's update lands, to
+	// have "Email removed." announced into the card's rebuilt status region.
+	Wt::JSignal<>& email_removed_signal_for_test() { return m_email_removed; }
+
 	// The heading's text for this session: "My account" signed in.
 	static constexpr const char* signed_in_title = "My account";
 
@@ -98,6 +103,10 @@ private:
 	// "Remove my email"'s question, Keep it and Remove email, in the
 	// button's place in the email card.
 	void build_email_remove_question(Wt::WContainerWidget* section, const auth::email_state& state);
+
+	// After a removal's rebuild: "Email removed." where it will be spoken, and
+	// the focus on the Email address field.
+	void focus_after_removal();
 
 	// Refills m_password_dialog with a change_password_form and opens it.
 	void open_change_password();
@@ -168,11 +177,21 @@ private:
 	// THIS instance's own failed attempt, or mail being unconfigured at all,
 	// downgrades the message to "ask a coach".
 	bool                                     m_email_notification_failed{false};
-	// When "Remove my email" asked its question; empty while the card shows
-	// the button. A Remove email pressed within a second of it is ignored,
-	// so a double click or a held key on the button cannot confirm.
-	std::optional<members_clock::time_point>     m_remove_asked_at;
+	// "Remove my email"'s open question: when it was asked, and of which
+	// account and which address. Empty while the card shows the button. It is
+	// shown only to that account about that address, so a Sign out and
+	// another member's sign-in on the tab, or an address changed since, drop
+	// it. A Remove email pressed within a second of `at` is ignored, so a
+	// double click or a held key on the button cannot confirm.
+	struct remove_question
+	{
+		members_clock::time_point at;
+		long long                 user_id{0};
+		std::string               address;
+	};
+	std::optional<remove_question>             m_remove_asked;
 	std::function<members_clock::time_point()> m_now{[] { return members_clock::now(); }};
+	Wt::JSignal<>                              m_email_removed{this, "emailRemoved"};
 	// Called after a Dates and times save, once m_session.prefs holds the new
 	// choice: the application recomputes its date_format from it and redraws
 	// the bell. Empty in most tests.

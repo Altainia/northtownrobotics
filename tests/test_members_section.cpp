@@ -2243,6 +2243,90 @@ TEST_CASE("Remove email after another tab already removed the address")
 	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
 }
 
+TEST_CASE("an open removal question does not carry over to the next account signed in on the tab")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 bob = make_signed_up_user(f.db, "bob", auth::role::student, "a-fine-passphrase");
+	REQUIRE(f.db.set_email(bob, "bob@example.org", bob) == auth::email_error::none);
+	const auto widget = f.render();
+
+	// Ada asks, then signs out without answering; Bob signs in on that tab.
+	click(widget.get(), "email-remove");
+	REQUIRE(find_by_id(widget.get(), "email-remove-ask") != nullptr);
+	click(widget.get(), "account-sign-out");
+	type_into(widget.get(), "signin-username", "bob");
+	type_into(widget.get(), "signin-password", "a-fine-passphrase");
+	click(widget.get(), "button-primary");
+	REQUIRE(f.session.logged_in);
+	REQUIRE(f.session.user_id == bob);
+
+	CHECK(find_by_id(widget.get(), "email-remove") != nullptr);
+	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
+}
+
+TEST_CASE("Remove email asks again when another tab changed the address it named")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 widget = f.render();
+
+	click(widget.get(), "email-remove");
+	REQUIRE(f.db.set_email(f.user_id, "ada.new@example.org", f.user_id) == auth::email_error::none);
+	f.t += std::chrono::milliseconds{1000};
+	click(widget.get(), "email-remove-confirm");
+
+	// Never removes an address it did not name: it asks about the new one.
+	CHECK(f.address() == "ada.new@example.org");
+	CHECK(question_text(widget.get()).find("ada.new@example.org") != std::string::npos);
+	f.t += std::chrono::milliseconds{999};
+	click(widget.get(), "email-remove-confirm");
+	CHECK(f.address() == "ada.new@example.org");
+}
+
+TEST_CASE("Email removed. is announced in an update after the card is rebuilt")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 widget = f.render();
+	auto* const                section = dynamic_cast<members_section*>(widget.get());
+	REQUIRE(section != nullptr);
+
+	click(widget.get(), "email-remove");
+	f.t += std::chrono::milliseconds{1000};
+	click(widget.get(), "email-remove-confirm");
+	REQUIRE(f.address().empty());
+
+	// The rebuild made a new live region: text written into it in the same
+	// update is often not spoken, so it is empty until the browser asks.
+	auto* const live = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-card-status"));
+	REQUIRE(live != nullptr);
+	CHECK(live->text().toUTF8().empty());
+
+	section->email_removed_signal_for_test().emit();
+	CHECK(live->text().toUTF8() == "Email removed.");
+}
+
+TEST_CASE("without JavaScript Email removed. is on the page the removal returns")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication     app{env};
+	email_remove_fixture f{"ada@example.org"};
+	const auto           widget = f.render();
+
+	click(widget.get(), "email-remove");
+	f.t += std::chrono::milliseconds{1000};
+	click(widget.get(), "email-remove-confirm");
+
+	auto* const live = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-card-status"));
+	REQUIRE(live != nullptr);
+	CHECK(live->text().toUTF8() == "Email removed.");
+}
+
 TEST_CASE("a signed-out visitor is offered no email panel at all")
 {
 	Wt::Test::WTestEnvironment env;
