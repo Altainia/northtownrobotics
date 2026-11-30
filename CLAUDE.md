@@ -747,9 +747,11 @@ design. **The families are looks that are not button kinds** and keep their own 
 `tab_folder`), toggles (`toggle`, `toggle_header`), text buttons (`text_danger`), `add_link`,
 `option` and `tile` (all `button_family`, through `add_family_button` or `style_as_family`; `tile`,
 a picture and its words, through `add_container_button`, the one place a container gets the
-`<button>` tag), and icon buttons (`icons.hpp`, `mute_icon_button` for the quiet look). A caller's
-own class (`accounts-chip`, an e2e hook) survives, because the helpers add classes and never replace
-them. **A new button goes through `ui::add_button`**; never `new WPushButton`, never
+`<button>` tag), and icon buttons (`icons.hpp`, `mute_icon_button` for the quiet look). **A family
+control carries no class of its own**: its layout rule selects it by its id or its container
+(`.picker-grid > li > button`, never a family class, which only `_buttons.scss` may name), and a test
+finds it the same way or by its role and name. A plain-kind button may still carry a hook class.
+**A new button goes through `ui::add_button`**; never `new WPushButton`, never
 `setHtmlTagName("button")`, never a class name in a string. `tests/js/test_button_system.mjs` (ctest
 `button_system`) fails the build on a kind or family class written outside `button.cpp` (`icons.hpp`
 for `icon-button*`; a class list, a format string's text and a `class="…"` inside markup are all
@@ -758,10 +760,11 @@ stylesheet selector for any of them outside `_buttons.scss`, and a component sty
 button through its hook class or the `button` element (color, background, border, padding, font or
 text-decoration on a selector whose subject is a class a call site added to a button, or `button`
 itself; size and layout stay with the hook). A `::before`/`::after` of a hook is a drawing: it may
-draw a border in `currentColor` and nothing else of those. The hooks are collected from C++ by a
+draw a border in `currentColor` and nothing else of those. It also fails on any class added to a
+control a family helper built (`add_family_button`, `add_menu_item`, `add_icon_button`,
+`add_container_button`, `style_as_family`, `style_as_filter_chip`, `mute_icon_button`). The hooks are collected from C++ by a
 static approximation documented in the test, which follows a hook handed in as a parameter to the
-literals that function's calls pass, and fails when it cannot. The old per-screen class names that still sit beside the family classes are in
-`docs/future-work.md`.
+literals that function's calls pass, and fails when it cannot.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a
