@@ -4,12 +4,13 @@
 
 #include "content/seed_loader.hpp"
 #include "paths.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
 	std::filesystem::path make_content_dir(const std::string& name)
 	{
-		const auto dir = std::filesystem::temp_directory_path() / ("ntr-content-" + name);
+		const auto dir = test_support::unique_temp_path("ntr-content-" + name);
 		std::filesystem::remove_all(dir);
 		std::filesystem::create_directories(dir);
 		return dir;

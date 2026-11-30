@@ -31,6 +31,7 @@
 #include "media/manifest_writer.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/render_context.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -150,9 +151,7 @@ namespace
 		auth::session_data     session;
 
 		explicit editor_fixture(const std::string& stem = "admin-test"):
-		  db_path{std::filesystem::temp_directory_path()
-		          / (stem + "-" + std::to_string(::getpid()) + "-" + std::to_string(next_serial())
-		             + ".sqlite3")},
+		  db_path{test_support::unique_temp_path(stem).string() + ".sqlite3"},
 		  // Beside the database file and named after it, so a leaked directory
 		  // is traceable to the test that leaked it.
 		  media_root{db_path.string() + "-media"},
@@ -340,10 +339,5 @@ namespace
 		// Distinguishes two fixtures built in one process. Without it, a test
 		// file with two live fixtures would have both wrappers opening the same
 		// file, and the second's inserts would land in the first's tables.
-		static int next_serial()
-		{
-			static std::atomic<int> counter{0};
-			return counter.fetch_add(1);
-		}
 	};
 } // namespace

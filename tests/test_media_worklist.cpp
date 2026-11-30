@@ -18,6 +18,7 @@
 #include "media/manifest_document.hpp"
 #include "media/media_store.hpp"
 #include "text.hpp"
+#include "temp_path.hpp"
 
 // The dashboard's three image worklists, as pure computations. The dashboard's
 // own rendering of them is pinned in test_admin_shell.cpp.
@@ -65,7 +66,7 @@ namespace
 		std::filesystem::path root;
 
 		temp_media_dir():
-		  root{std::filesystem::temp_directory_path() / ("worklist-test-" + std::to_string(::getpid()) + "-" + std::to_string(next_serial()))}
+		  root{test_support::unique_temp_path("worklist-test")}
 		{
 			std::filesystem::remove_all(root);
 			std::filesystem::create_directories(root / "img");
@@ -87,12 +88,6 @@ namespace
 			out << bytes;
 		}
 
-	private:
-		static int next_serial()
-		{
-			static std::atomic<int> counter{0};
-			return counter.fetch_add(1);
-		}
 	};
 } // namespace
 

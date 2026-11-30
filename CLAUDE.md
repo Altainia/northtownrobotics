@@ -799,6 +799,14 @@ Widgets *can* be unit-tested despite needing an application context — use
 project shipped tests that passed against broken code; when adding one, delete the code it
 covers and confirm the test fails before trusting it.
 
+**A test's scratch file or directory is named by `test_support::unique_temp_path(stem)`**
+(`tests/temp_path.hpp`), never a fixed name under `temp_directory_path()`. ctest runs each
+`TEST_CASE` as its own process, concurrently, so a fixed name is shared by every case that picks it
+and one case's `remove_all` deletes the tree another is reading: two seed-loader cases sharing
+`ntr-content-partial` failed 3 runs in 30 under `ctest -j16`, presenting as a regression in whatever
+branch was being tested. The helper adds the pid and a serial, and removes what it handed out when
+the process exits.
+
 **`touch` a source file after restoring it, before rebuilding.** Restoring a mutated file
 with an older mtime makes `make` skip the rebuild, so a clean `git status` can still be
 running the mutated binary — which produces false "KILLED" and false "survived" readings

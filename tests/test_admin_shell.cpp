@@ -15,6 +15,7 @@
 #include "png_fixtures.hpp"
 #include "content/page.hpp"
 #include "pages/content_page.hpp"
+#include "temp_path.hpp"
 
 TEST_CASE("every admin screen has a distinct path under the admin prefix")
 {
@@ -1007,7 +1008,7 @@ TEST_CASE("the dashboard's export button writes fixtures under the app root")
 {
 	Wt::Test::WTestEnvironment env;
 
-	const auto approot = std::filesystem::temp_directory_path() / "ntr-dashboard-export";
+	const auto approot = test_support::unique_temp_path("ntr-dashboard-export");
 	std::filesystem::remove_all(approot);
 	std::filesystem::create_directories(approot);
 	env.setAppRoot(approot.string());
@@ -1051,7 +1052,7 @@ TEST_CASE("the dashboard says so when an export fails, rather than claiming one 
 	// A file where the content directory should be, so create_directories and
 	// every write under it fail. Reachable in earnest: --approot pointed at a
 	// path that is not a directory.
-	const auto approot = std::filesystem::temp_directory_path() / "ntr-dashboard-export-blocked";
+	const auto approot = test_support::unique_temp_path("ntr-dashboard-export-blocked");
 	std::filesystem::remove_all(approot);
 	std::filesystem::create_directories(approot);
 	{
@@ -1084,7 +1085,7 @@ TEST_CASE("a refused export names every offending collection, not just the first
 {
 	Wt::Test::WTestEnvironment env;
 
-	const auto approot = std::filesystem::temp_directory_path() / "ntr-dashboard-export-multi";
+	const auto approot = test_support::unique_temp_path("ntr-dashboard-export-multi");
 	std::filesystem::remove_all(approot);
 	std::filesystem::create_directories(approot / "content");
 

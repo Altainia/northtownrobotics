@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "media/manifest_document.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -17,8 +18,7 @@ namespace
 		std::filesystem::path path;
 
 		explicit temp_media_dir(const std::string& stem):
-		  path{std::filesystem::temp_directory_path()
-		       / (stem + "-" + std::to_string(::getpid()) + "-" + std::to_string(next_serial()))}
+		  path{test_support::unique_temp_path(stem)}
 		{
 			std::filesystem::create_directories(path / "img");
 		}
@@ -38,12 +38,6 @@ namespace
 			out << "not really an image, but a real file";
 		}
 
-	private:
-		static int next_serial()
-		{
-			static int counter = 0;
-			return counter++;
-		}
 	};
 } // namespace
 

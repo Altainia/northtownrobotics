@@ -11,12 +11,13 @@
 
 #include "admin/content_export.hpp"
 #include "content/seed_loader.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
 	std::filesystem::path make_dir(const std::string& name)
 	{
-		const auto dir = std::filesystem::temp_directory_path() / ("ntr-export-" + name);
+		const auto dir = test_support::unique_temp_path("ntr-export-" + name);
 		std::filesystem::remove_all(dir);
 		std::filesystem::create_directories(dir);
 		return dir;

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "text.hpp"
+#include "temp_path.hpp"
 
 // src/text.hpp — the utilities that used to exist two to eight times each, in
 // nine files, in three spellings.
@@ -129,7 +130,7 @@ TEST_CASE("slugify lowercases, collapses runs, and trims the edges", "[text]")
 
 TEST_CASE("read_file tells a missing file apart from an empty one", "[text]")
 {
-	const auto dir = std::filesystem::temp_directory_path() / "ntr-text-test";
+	const auto dir = test_support::unique_temp_path("ntr-text-test");
 	std::filesystem::create_directories(dir);
 
 	const auto missing = dir / "not-here.txt";

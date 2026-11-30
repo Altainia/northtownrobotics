@@ -13,6 +13,7 @@
 #include <string>
 
 #include "content/content_db.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -423,7 +424,7 @@ TEST_CASE("an ordinary content_db call does not read as an open scope")
 // instead, so it waits for the other writer like any other.
 TEST_CASE("a transaction_scope opened while another session holds the write lock waits for it")
 {
-	const auto path = std::filesystem::temp_directory_path() / "ntr-test-content-scope-lock.db";
+	const auto path = test_support::unique_temp_path("ntr-test-content-scope-lock");
 	std::filesystem::remove(path);
 
 	long long section_id = 0;

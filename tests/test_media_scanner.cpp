@@ -6,13 +6,14 @@
 
 #include "content/content_db.hpp"
 #include "media/media_scanner.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
 	// Each test gets its own directory so parallel CTest runs cannot collide.
 	std::filesystem::path make_media_dir(const std::string& name)
 	{
-		const auto dir = std::filesystem::temp_directory_path() / ("ntr-media-" + name);
+		const auto dir = test_support::unique_temp_path("ntr-media-" + name);
 		std::filesystem::remove_all(dir);
 		std::filesystem::create_directories(dir / "img");
 		return dir;

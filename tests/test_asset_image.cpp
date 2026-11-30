@@ -9,12 +9,13 @@
 
 #include "media/media_scanner.hpp"
 #include "widgets/asset_image.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
 	std::filesystem::path make_media_dir()
 	{
-		const auto dir = std::filesystem::temp_directory_path() / "ntr-asset-image";
+		const auto dir = test_support::unique_temp_path("ntr-asset-image");
 		std::filesystem::remove_all(dir);
 		std::filesystem::create_directories(dir / "img");
 

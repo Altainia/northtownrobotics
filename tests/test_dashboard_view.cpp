@@ -15,6 +15,7 @@
 #include "auth/display_name.hpp"
 #include "auth/role.hpp"
 #include "display/date_format.hpp"
+#include "temp_path.hpp"
 
 // The /admin overview (layout overhaul spec §7): its tiles, Recent changes,
 // and Export; and the two worklist pages that have no review popups, Needs
@@ -247,7 +248,7 @@ TEST_CASE("Recent changes shows the last five with names, the reader's times and
 TEST_CASE("Export's copy names no server path", "[dashboard]")
 {
 	Wt::Test::WTestEnvironment env;
-	const auto approot = std::filesystem::temp_directory_path() / "ntr-dashboard-export-copy";
+	const auto approot = test_support::unique_temp_path("ntr-dashboard-export-copy");
 	std::filesystem::create_directories(approot);
 	env.setAppRoot(approot.string());
 	Wt::WApplication app{env};

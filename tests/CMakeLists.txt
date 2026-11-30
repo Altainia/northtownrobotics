@@ -220,6 +220,10 @@ catch_discover_tests(test_paths)
 # rather than folding these checks into test_paths: paths.hpp now forwards
 # slugify here, and the point of the split is that text.hpp knows nothing
 # about URL paths.
+add_executable(test_temp_path test_temp_path.cpp)
+target_link_libraries(test_temp_path PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_temp_path)
+
 add_executable(test_text test_text.cpp)
 target_include_directories(test_text PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_text PRIVATE Catch2::Catch2WithMain)

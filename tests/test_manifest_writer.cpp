@@ -9,6 +9,7 @@
 
 #include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -20,8 +21,7 @@ namespace
 		media::manifest_writer writer;
 
 		explicit writer_fixture(const std::string& stem):
-		  root{std::filesystem::temp_directory_path()
-		       / (stem + "-" + std::to_string(::getpid()) + "-" + std::to_string(next_serial()))},
+		  root{test_support::unique_temp_path(stem)},
 		  db_path{root / "northtown.db"},
 		  db{(std::filesystem::create_directories(root / "img"), db_path.string())},
 		  writer{db, root}
@@ -68,12 +68,6 @@ namespace
 			return document;
 		}
 
-	private:
-		static int next_serial()
-		{
-			static int counter = 0;
-			return counter++;
-		}
 	};
 } // namespace
 
