@@ -1,6 +1,8 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WComboBox.h>
 #include <catch2/catch_test_macros.hpp>
+#include <sstream>
+#include <iostream>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -485,6 +487,41 @@ TEST_CASE("a section with nothing under its heading is not rendered", "[content_
 	cards.heading = "Resources";
 	cards.body    = "NEEDS-INPUT: no list";
 	CHECK(section_classes(render_one_section(fixture, cards), "section-cards").empty());
+}
+
+TEST_CASE("a section's missing image is looked up and logged once per render", "[content_page]")
+{
+	// One lookup, so the split decision and the image drawn can never disagree
+	// (two reads of the media store, with an admin's delete between them,
+	// handed Wt a null widget), and one stderr line per missing key.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	for(const auto* type: {"text", "hero"})
+	{
+		section_entry section;
+		section.type      = type;
+		section.heading   = "About";
+		section.body      = "Real words.";
+		section.asset_key = "once.gone";
+
+		std::stringstream captured;
+		auto* const       old = std::cerr.rdbuf(captured.rdbuf());
+		const auto        html = render_one_section(fixture, section);
+		std::cerr.rdbuf(old);
+
+		INFO(type);
+		CHECK(html.find("Real words.") != std::string::npos);
+		const auto log  = captured.str();
+		std::size_t lines = 0;
+		for(auto at = log.find("unresolved asset key 'once.gone'"); at != std::string::npos;
+		    at = log.find("unresolved asset key 'once.gone'", at + 1))
+		{
+			++lines;
+		}
+		CHECK(lines == 1);
+	}
 }
 
 TEST_CASE("a gallery is rendered only when one of its photos resolves", "[content_page]")

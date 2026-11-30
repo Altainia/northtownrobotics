@@ -37,62 +37,51 @@ namespace
 		body->setStyleClass("prose");
 	}
 
-	// Body text and exactly one image: the section's own image (asset_key)
-	// and no image inside its body. Such a section is laid out side by side
-	// on a wide screen, text 7/12 and image 5/12, stacked below 64rem
+	// The section's own image, looked up ONCE: the split decision, the
+	// "nothing here" decision and the image drawn all use this one result, so
+	// they can never disagree (two reads of the media store with an admin's
+	// delete between them handed Wt a null widget). Null for no key or a key
+	// that names nothing; make_asset_image logs the latter, which is the line
+	// the e2e suite fails on.
+	std::unique_ptr<Wt::WWidget> section_image(const section_entry& section, media_db& media)
+	{
+		return section.asset_key.empty() ? nullptr : make_asset_image(media, section.asset_key);
+	}
+
+	// Body text and exactly one image: the section's own image (asset_key),
+	// drawn, and no image inside its body. Such a section is laid out side by
+	// side on a wide screen, text 7/12 and image 5/12, stacked below 64rem
 	// (_sections.scss, .section-split). Decided here rather than with :has()
 	// in the stylesheet, because only the server can count the images a
 	// Markdown body draws. A gallery or cards section never asks: an album is
 	// many images, and cards are a grid.
-	// Whether the section's image will draw. An unresolved key is logged here
-	// as make_asset_image logs it, because a section that is dropped for having
-	// nothing else never reaches make_asset_image, and the e2e suite fails on
-	// that log line.
-	bool resolves(media_db& media, const std::string& key)
+	bool is_split(const section_entry& section, const std::unique_ptr<Wt::WWidget>& image)
 	{
-		if(key.empty())
-		{
-			return false;
-		}
-		if(!resolve_image(media, key).resolved)
-		{
-			std::cerr << "media: unresolved asset key '" << key << "'\n";
-			return false;
-		}
-		return true;
+		return image != nullptr && content::is_shown_text(section.body) && content::count_images(section.body) == 0;
 	}
 
-	// The section's own image, when its key resolves; nothing otherwise
-	// (make_asset_image logs the key and returns null).
-	void add_image(Wt::WContainerWidget* parent, media_db& media, const std::string& key)
+	// A heading on its own is not content: a hero, text or cards section with
+	// no body a visitor may see and no image that draws is not rendered.
+	bool has_nothing(const section_entry& section, const std::unique_ptr<Wt::WWidget>& image)
 	{
-		if(key.empty())
-		{
-			return;
-		}
-		if(auto image = make_asset_image(media, key))
+		return image == nullptr && !content::is_shown_text(section.body);
+	}
+
+	void add_image(Wt::WContainerWidget* parent, std::unique_ptr<Wt::WWidget> image)
+	{
+		if(image)
 		{
 			parent->addWidget(std::move(image));
 		}
 	}
 
-	bool is_split(const section_entry& section, media_db& media)
-	{
-		return resolves(media, section.asset_key) && content::is_shown_text(section.body) &&
-		       content::count_images(section.body) == 0;
-	}
-
-	// A heading on its own is not content: a hero, text or cards section with
-	// no body a visitor may see and no image that resolves is not rendered.
-	bool has_nothing(const section_entry& section, media_db& media)
-	{
-		return !content::is_shown_text(section.body) && !resolves(media, section.asset_key);
-	}
-
 	// The side-by-side layout: the heading and body in one column, the image
 	// in the other, in that order whatever order the type's single-column
 	// layout uses, so the text leads on a narrow screen too.
-	void add_split(Wt::WContainerWidget* container, const section_entry& section, media_db& media, const std::string& site_url)
+	void add_split(Wt::WContainerWidget*        container,
+	               const section_entry&         section,
+	               std::unique_ptr<Wt::WWidget> image,
+	               const std::string&           site_url)
 	{
 		container->addStyleClass("section-split");
 		auto* const words = container->addNew<Wt::WContainerWidget>();
@@ -102,25 +91,26 @@ namespace
 
 		auto* const picture = container->addNew<Wt::WContainerWidget>();
 		picture->setStyleClass("section-split-media");
-		picture->addWidget(make_asset_image(media, section.asset_key));
+		picture->addWidget(std::move(image));
 	}
 
 	std::unique_ptr<Wt::WWidget> render_hero(const section_entry& section, media_db& media, const std::string& site_url)
 	{
-		auto container = std::make_unique<Wt::WContainerWidget>();
-		container->setHtmlTagName("section");
-		container->setStyleClass("section section-hero");
-		if(has_nothing(section, media))
+		auto image = section_image(section, media);
+		if(has_nothing(section, image))
 		{
 			return nullptr;
 		}
+		auto container = std::make_unique<Wt::WContainerWidget>();
+		container->setHtmlTagName("section");
+		container->setStyleClass("section section-hero");
 
-		if(is_split(section, media))
+		if(is_split(section, image))
 		{
-			add_split(container.get(), section, media, site_url);
+			add_split(container.get(), section, std::move(image), site_url);
 			return container;
 		}
-		add_image(container.get(), media, section.asset_key);
+		add_image(container.get(), std::move(image));
 		ui::add_section_heading(container.get(), section);
 		add_body(container.get(), section.body, site_url);
 		return container;
@@ -128,22 +118,23 @@ namespace
 
 	std::unique_ptr<Wt::WWidget> render_text(const section_entry& section, media_db& media, const std::string& site_url)
 	{
-		auto container = std::make_unique<Wt::WContainerWidget>();
-		container->setHtmlTagName("section");
-		container->setStyleClass("section section-text");
-		if(has_nothing(section, media))
+		auto image = section_image(section, media);
+		if(has_nothing(section, image))
 		{
 			return nullptr;
 		}
+		auto container = std::make_unique<Wt::WContainerWidget>();
+		container->setHtmlTagName("section");
+		container->setStyleClass("section section-text");
 
-		if(is_split(section, media))
+		if(is_split(section, image))
 		{
-			add_split(container.get(), section, media, site_url);
+			add_split(container.get(), section, std::move(image), site_url);
 			return container;
 		}
 		ui::add_section_heading(container.get(), section);
 		add_body(container.get(), section.body, site_url);
-		add_image(container.get(), media, section.asset_key);
+		add_image(container.get(), std::move(image));
 		return container;
 	}
 
@@ -155,7 +146,8 @@ namespace
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
 		container->setStyleClass("section section-cards");
-		if(has_nothing(section, media))
+		auto image = section_image(section, media);
+		if(has_nothing(section, image))
 		{
 			return nullptr;
 		}
@@ -177,7 +169,7 @@ namespace
 			body->setInline(false);
 		}
 
-		add_image(container.get(), media, section.asset_key);
+		add_image(container.get(), std::move(image));
 		return container;
 	}
 

@@ -679,7 +679,8 @@ within a frame.
 **`src/content/needs_input.hpp` — text a visitor may see.** `content::is_shown_text(text)`: not
 blank, and not a NEEDS-INPUT marker (`is_needs_input`: the text, trimmed, starts with
 `content::needs_input_marker`, which `admin::needs_input_marker` aliases so the overview's count is
-the same spelling). **Every field a public page prints asks it first**: a body, heading, caption,
+the same spelling). **Every field a section, robot page or list prints asks it first** (a page's
+title and nav label do not, yet: no page is titled with a marker): a body, heading, caption,
 season, an event's location and description, a sponsor's url, a person's role, note or email is
 dropped alone; a field that identifies its item (an event's title, a sponsor's or a person's name, a
 robot's name) drops the whole item, and a robot named with one is the 404. A marker later in real
@@ -692,7 +693,9 @@ whether it did; `ui::child_heading_tag(has_heading, depth)` is the tag `depth` l
 higher when there is no heading, so a section with its heading cleared (Sponsors, Upcoming Events,
 Resources, Schedule, Alumni, whose page title is the same words) never leaves its tiers, event titles
 or names a level too deep. A hero, text or cards section with nothing shown under its heading, and a
-gallery with no photo that resolves, is not rendered at all (`render_section` returns null).
+gallery with no photo that resolves and no body, is not rendered at all (`render_section` returns
+null). A section's own image is looked up once per render (`section_image`), and every decision about
+it uses that one result: two lookups with an admin's delete between them handed Wt a null widget.
 
 **`src/widgets/initials.hpp` — the letters in a person's badge.** `ui::initials_of(name)`, pure
 and header-only: the first letter of each of the first two words that have one, upper case.
