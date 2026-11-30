@@ -75,7 +75,8 @@ const LIGHT_PAIRS = [
   // ...and against the header's own fill: the Menu button's border and the
   // member area's leading edge.
   'ui-border-header',
-  // The brand outline of .button-secondary and .card-move on their raised fill.
+  // The brand outline of .button-secondary and the board's muted "⋯" icon
+  // button on their raised fill.
   'ui-brand-raised',
   // The student record's calendar squares against the page: steps 2 to 4 by
   // their fill (step 2 also the here-now outline), a forgotten sign-out by

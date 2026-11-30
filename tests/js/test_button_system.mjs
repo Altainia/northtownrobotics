@@ -128,9 +128,14 @@ function walk(dir, ext, out = []) {
 // widget is a button when a variable is assigned from one of the builders
 // (or passed to a style_as_* / mute_icon_button call), and its hooks are the
 // class literals added to that same variable within HOOK_WINDOW lines either
-// side, plus any added by a call chained onto the builder itself. A variable
-// name reused for a non-button that close is counted too, which only makes the
-// gate stricter.
+// side (by add/setStyleClass, or by setAttributeValue("class", ...)), plus any
+// added by a call chained onto the builder itself. A variable name reused for a
+// non-button that close is counted too, which only makes the gate stricter.
+//
+// A file's own wrapper around a family builder (image_picker's add_tab, which
+// returns what add_family_button made) counts as a family builder in that
+// file. A wrapper declared in a header and called from another file is not
+// followed: give it no class there either.
 const BUILDERS = 'add_button|make_button|add_family_button|add_menu_item|add_icon_button|add_icon_link|add_container_button';
 const ASSIGNED = new RegExp(`\\b(\\w+)\\s*=\\s*(?:ui::)?(${BUILDERS})\\s*\\(`, 'g');
 const STYLED = /\b(?:ui::)?(style_as_button|style_as_family|style_as_filter_chip|mute_icon_button)\s*\(\s*(?:&\s*)?(\w+)(?:\.get\(\))?/g;
@@ -156,17 +161,50 @@ function addHooks(value, where, family = false) {
   }
 }
 
+// A function or lambda header: the name a body that follows belongs to. Not a
+// call, an assignment or a control statement.
+const HEADER = /^\s*(?:[\w:<>,]+[\s*&]+)+?(\w+)\s*\([^;=]*$|^\s*(?:const\s+)?auto(?:\s+const)?\s+(\w+)\s*=\s*\[/;
+const NOT_A_NAME = /^(if|for|while|switch|return|catch|sizeof)$/;
+
+// This file's wrappers around a family builder: a function whose body returns
+// a family builder's result directly, or a variable assigned from one.
+function familyWrappers(lines) {
+  const wrappers = new Set();
+  let current = null;
+  const familyVars = new Set();
+  for (const line of lines) {
+    const h = line.match(HEADER);
+    const name = h && (h[1] ?? h[2]);
+    if (name && !NOT_A_NAME.test(name)) {
+      current = name;
+      familyVars.clear();
+    }
+    if (!current) continue;
+    for (const m of line.matchAll(ASSIGNED)) if (FAMILY_BUILDER.test(m[2])) familyVars.add(m[1]);
+    const r = line.match(/\breturn\s+(?:ui::)?(\w+)\s*(\(|;)/);
+    if (r && ((r[2] === '(' && FAMILY_BUILDER.test(r[1])) || (r[2] === ';' && familyVars.has(r[1])))) wrappers.add(current);
+  }
+  return wrappers;
+}
+
 function collectHooks(rel, text) {
   const lines = text.split('\n');
   const lineAt = (idx) => text.slice(0, idx).split('\n').length;
   const vars = [];
   for (const m of text.matchAll(ASSIGNED)) vars.push({ name: m[1], line: lineAt(m.index), family: FAMILY_BUILDER.test(m[2]) });
+  const wrappers = [...familyWrappers(lines)];
+  if (wrappers.length > 0) {
+    const via = new RegExp(`\\b(\\w+)\\s*=\\s*(${wrappers.join('|')})\\s*\\(`, 'g');
+    for (const m of text.matchAll(via)) vars.push({ name: m[1], line: lineAt(m.index), family: true });
+    const chained = new RegExp(`\\b(?:${wrappers.join('|')})\\s*\\([^;]*?\\)\\s*->\\s*(?:add|set)StyleClass\\(\\s*"([^"]*)"`, 'g');
+    for (const m of text.matchAll(chained)) addHooks(m[1], `${rel}:${lineAt(m.index)}`, true);
+  }
   for (const m of text.matchAll(STYLED)) vars.push({ name: m[2], line: lineAt(m.index), family: FAMILY_BUILDER.test(m[1]) });
   for (const { name, line, family } of vars) {
     const from = Math.max(0, line - 1 - HOOK_WINDOW);
     const to = Math.min(lines.length, line + HOOK_WINDOW);
     const near = lines.slice(from, to).join('\n');
-    const re = new RegExp(`\\b${name}\\s*(?:->|\\.)\\s*(?:add|set)StyleClass\\(\\s*"([^"]*)"`, 'g');
+    const re = new RegExp(`\\b${name}\\s*(?:->|\\.)\\s*(?:(?:add|set)StyleClass\\(|setAttributeValue\\(\\s*"class"\\s*,)\\s*"([^"]*)"`, 'g');
     for (const m of near.matchAll(re)) addHooks(m[1], `${rel}:${line}`, family);
     // A hook handed in by the caller (members_section's add_card_save): the
     // literal each call in this file passes in that parameter's place.

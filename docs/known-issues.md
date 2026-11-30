@@ -3073,7 +3073,7 @@ the feed already leans on.
 `.icon-tooltip`'s `max-width` bounds its *size* at 320px, never its *position*: a tooltip
 centred on a control near the edge still leaves the viewport. Two contexts each carry their
 own rule — `.notification-badge` makes the member area the containing block (`_tasks.scss`), and
-`.password-toggle` right-aligns to the control (`_forms.scss`) — and each has its own 320px
+`.password-toggle-slot` right-aligns the eye's tooltip to the control (`_forms.scss`) — and each has its own 320px
 bounding-box test in `members.spec.ts`. (A third, `.staff-card`'s, went with the coach card's
 envelope tooltip in the layout overhaul; its 320px test in `a11y-states.spec.ts` now measures an
 external link's tooltip on `/resources`, which has no containment rule of its own and passes on
