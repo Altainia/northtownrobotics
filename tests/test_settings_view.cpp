@@ -231,7 +231,7 @@ TEST_CASE("the permissions card: the five toggles in the spec's words, and Save 
 	CHECK(html.find("Coaches and admins can always do all of these.") != std::string::npos);
 	for(const auto* const text: {
 	      "Move tasks between columns",
-	      "Use ⋯ on any card, or Status on the task, to move it.",
+	      "Drag a card to another column, or use ⋯ on it or Status on the task.",
 	      "Take an unassigned task",
 	      "Add themselves to a task nobody holds yet.",
 	      "Join an assigned task",

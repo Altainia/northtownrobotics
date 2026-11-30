@@ -1111,10 +1111,34 @@ namespace tasks
 		  std::max(0, std::min(target_index, static_cast<int>(ordered.size())));
 		ordered.insert(ordered.begin() + clamped, moved);
 
+		// The moved task's own write goes through Dbo and bumps its version:
+		// it changed. Every OTHER task in the column only shifts place, and
+		// its sort_order is written with a plain update that leaves its
+		// version alone. Through modify() it bumped every one of them, so
+		// anyone with one of those tasks open (the task page, the quick
+		// look) had their next save, archive or move refused as "someone
+		// else changed it" because a teammate dropped an unrelated card into
+		// the same column. Only rows whose place actually changes are
+		// written. Each is then reread(): Dbo knows nothing of the plain
+		// update, and while anything in this session still holds the row it
+		// would serve the old sort_order from its cache. Today nothing does
+		// once this function returns (the session drops a row with its last
+		// ptr), so this guards the next caller that keeps one.
 		int next = 0;
 		for(auto& row: ordered)
 		{
-			row.modify()->sort_order = next++;
+			const int place = next++;
+			if(row.id() == moved_id)
+			{
+				row.modify()->sort_order = place;
+				continue;
+			}
+			if(row->sort_order == place)
+			{
+				continue;
+			}
+			m_dbo.execute("update \"task\" set \"sort_order\" = ? where \"id\" = ?").bind(place).bind(row.id());
+			row.reread();
 		}
 	}
 

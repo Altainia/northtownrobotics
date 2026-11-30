@@ -11,6 +11,7 @@
 #include <Wt/WText.h>
 
 #include <algorithm>
+#include <charconv>
 #include <format>
 #include <memory>
 #include <ranges>
@@ -213,7 +214,48 @@ namespace tasks
 		// the press put it.
 		m_move_outside.pressed().connect([this] { close_move_menu(false); });
 
+		m_drop.connect(this, &board_view::on_drop);
+		if(Wt::WApplication::instance()->environment().ajax())
+		{
+			define_drop_function();
+		}
+
 		rebuild();
+	}
+
+	// A JSlot's function would be defined when its widget first renders, and a
+	// page load renders plain HTML before upgrading to Ajax, so it would never
+	// reach the browser. doJavaScript runs once the session does scripts.
+	void board_view::define_drop_function()
+	{
+		Wt::WApplication::instance()->doJavaScript("window.ntrBoardDrop=function(t,s){" +
+		                                           m_drop.createCall({"t", "s"}) + "};");
+	}
+
+	void board_view::enableAjax()
+	{
+		Wt::WContainerWidget::enableAjax();
+		define_drop_function();
+	}
+
+	void board_view::on_drop(const std::string& task_id, const std::string& status_text)
+	{
+		long long id = 0;
+		const auto [end, error] = std::from_chars(task_id.data(), task_id.data() + task_id.size(), id);
+		if(error != std::errc{} || end != task_id.data() + task_id.size())
+		{
+			return;
+		}
+		const auto destination = status_from_string(status_text);
+		if(!destination.has_value())
+		{
+			return;
+		}
+		if(const auto known = m_rendered.find(id); known != m_rendered.end() && known->second.task_status == *destination)
+		{
+			return;
+		}
+		perform_move(id, *destination, move_origin::drag);
 	}
 
 	std::string board_view::live_message() const { return m_status.live()->text().toUTF8(); }
@@ -418,6 +460,12 @@ namespace tasks
 		m_rendered.clear();
 		m_names.clear();
 
+		// Whether a card may be lifted, for the drag script and its styles:
+		// always present, "on" or "off", set on every rebuild because a
+		// refused press can change it. Wt cannot remove an attribute, and a
+		// bare [data-drag] selector would match an "off", so the value says it.
+		setAttributeValue("data-drag", m_permissions.move_cards ? "on" : "off");
+
 		const auto all = m_db.list_tasks(/*include_archived=*/false);
 		for(const auto& t: all)
 		{
@@ -464,6 +512,10 @@ namespace tasks
 		auto* const section = m_columns->addNew<Wt::WContainerWidget>();
 		section->setHtmlTagName("section");
 		section->setStyleClass("board-column");
+		// What the drag script reads: which column this is, and the words it
+		// shows over it.
+		section->setAttributeValue("data-status", std::string{to_string(column)});
+		section->setAttributeValue("data-drop-label", std::string{status_label(column)});
 
 		// The count is in the heading, not a separate badge: a screen-reader
 		// user navigating by heading learns how much is in the column without
@@ -507,6 +559,8 @@ namespace tasks
 	                            const std::map<long long, task_type_entry>& types)
 	{
 		auto* const item = add_tag(list, "li", "board-card");
+		item->setAttributeValue("data-task-id", std::to_string(task.id));
+		item->setAttributeValue("data-status", std::string{to_string(task.task_status)});
 		auto* const head = add_tag(item, "div", "card-head");
 
 		// A real link, not a click handler on a div: it works with JS off and
@@ -847,7 +901,7 @@ namespace tasks
 		m_status.announce(task.has_value() && !matches(*task) ? "Created. The current filters hide it." : "Created.");
 	}
 
-	void board_view::perform_move(long long task_id, status destination)
+	void board_view::perform_move(long long task_id, status destination, move_origin origin)
 	{
 		// ui::actor_check's call-site rule: nothing after a sign-out.
 		const auto held = m_check();
@@ -864,8 +918,10 @@ namespace tasks
 		const auto fresh = permissions_for(*held, m_db.settings());
 		if(!fresh.move_cards)
 		{
+			m_permissions = fresh;
 			m_status.announce("You are no longer permitted to move cards.");
 			rebuild();
+			focus_after_drop(task_id, origin);
 			return;
 		}
 
@@ -877,6 +933,7 @@ namespace tasks
 		{
 			m_status.announce("That task no longer exists. The board has been updated.");
 			rebuild();
+			focus_after_drop(task_id, origin);
 			return;
 		}
 		const auto before = before_it->second;
@@ -909,6 +966,7 @@ namespace tasks
 				m_status.announce(before.title + " could not be moved. The board has been updated.");
 			}
 			rebuild();
+			focus_after_drop(task_id, origin);
 			return;
 		}
 
@@ -920,10 +978,43 @@ namespace tasks
 		// widget on a move, so the pointer is looked up from the NEW map,
 		// never one remembered from before the rebuild — a remembered
 		// pointer would dangle.
-		if(const auto it = m_move_buttons.find(task_id); it != m_move_buttons.end())
+		if(origin == move_origin::menu)
 		{
-			m_focus_target_id = m_move_button_ids.at(task_id);
-			it->second->setFocus(true);
+			if(const auto it = m_move_buttons.find(task_id); it != m_move_buttons.end())
+			{
+				m_focus_target_id = m_move_button_ids.at(task_id);
+				it->second->setFocus(true);
+			}
+			return;
 		}
+		focus_after_drop(task_id, origin);
+	}
+
+	// After a drop, moved or refused: the card's "⋯" if the rebuilt board
+	// still shows it, else focus_elsewhere(), always through
+	// ui::focus_in_place. The rebuild removed whatever the press had focused,
+	// and without a focus in this same update Wt.js focuses the last element
+	// it saw focused (a tab or chip at the top of the page) with a scroll;
+	// setFocus would scroll to the card. A drag must leave the page where the
+	// person put it. Never reached after a sign-out (perform_move returns
+	// before anything else).
+	void board_view::focus_after_drop(long long task_id, move_origin origin)
+	{
+		if(origin != move_origin::drag)
+		{
+			return;
+		}
+		if(const auto it = m_move_button_ids.find(task_id); it != m_move_button_ids.end())
+		{
+			m_focus_target_id = it->second;
+		}
+		else
+		{
+			// A filter hides the card, it is gone, or the viewer may no
+			// longer move cards: the live region holds the words just
+			// announced, or the New task button stands in.
+			m_focus_target_id = focus_elsewhere().id();
+		}
+		ui::focus_in_place({m_focus_target_id});
 	}
 } // namespace tasks

@@ -5,6 +5,7 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <memory>
+#include <vector>
 
 #include "db/migrator.hpp"
 #include "tasks/task_db.hpp"
@@ -333,4 +334,113 @@ TEST_CASE("finished_at is each task's LAST move into Done, and nothing for one n
 	// second of which left Done, and the map holds the third's time.
 	const auto events = db.events_for(moved_twice);
 	CHECK(finished.at(moved_twice) == events.back().occurred_at);
+}
+
+// A move renumbers its destination column. The tasks already there only shift
+// place, and a shift is not a change: someone with one of them open must not
+// have their next save refused as "someone else changed it" because a
+// teammate dropped an unrelated card into the same column.
+namespace
+{
+	std::vector<long long> column_order(tasks::task_db& db, tasks::status column)
+	{
+		std::vector<long long> ids;
+		for(const auto& task: db.list_tasks(/*include_archived=*/false))
+		{
+			if(task.task_status == column)
+			{
+				ids.push_back(task.id);
+			}
+		}
+		return ids;
+	}
+} // namespace
+
+TEST_CASE("a move into a column leaves the version of the tasks already there unchanged")
+{
+	temp_db        file{"tasks-renumber-version"};
+	tasks::task_db db{file.path()};
+
+	auto in_progress   = minimal_task("Already in progress");
+	in_progress.status = tasks::status::in_progress;
+	const auto b       = db.create_task(in_progress, 1);
+	const auto a       = db.create_task(minimal_task("Moving in"), 1);
+
+	const auto b_before = db.find_task(b).value();
+	const auto a_before = db.find_task(a).value();
+
+	REQUIRE(db.move_task(a, tasks::status::in_progress, 0, a_before.version, 2).has_value());
+
+	CHECK(db.find_task(b).value().version == b_before.version);
+}
+
+TEST_CASE("a save on a task read before another was moved into its column still succeeds")
+{
+	temp_db        file{"tasks-renumber-save"};
+	tasks::task_db db{file.path()};
+
+	auto in_progress   = minimal_task("Open in someone's editor");
+	in_progress.status = tasks::status::in_progress;
+	const auto b       = db.create_task(in_progress, 1);
+	const auto a       = db.create_task(minimal_task("Dragged in"), 1);
+
+	const auto b_loaded = db.find_task(b).value();
+	REQUIRE(db.move_task(a, tasks::status::in_progress, 0, db.find_task(a).value().version, 2).has_value());
+
+	tasks::update_fields edit;
+	edit.title       = "Renamed after the move";
+	const auto saved = db.update_task(b, edit, b_loaded.version, 3);
+	REQUIRE(saved.has_value());
+	CHECK(db.find_task(b).value().title == "Renamed after the move");
+}
+
+TEST_CASE("a move to the top puts the moved task first and keeps the others' order")
+{
+	temp_db        file{"tasks-renumber-order"};
+	tasks::task_db db{file.path()};
+
+	auto in_progress   = minimal_task("First already there");
+	in_progress.status = tasks::status::in_progress;
+	db.create_task(in_progress, 1);
+	in_progress.title = "Second already there";
+	db.create_task(in_progress, 1);
+	in_progress.title = "Third already there";
+	db.create_task(in_progress, 1);
+	const auto before = column_order(db, tasks::status::in_progress);
+	REQUIRE(before.size() == 3);
+
+	const auto moved = db.create_task(minimal_task("Dropped on top"), 1);
+	REQUIRE(db.move_task(moved, tasks::status::in_progress, 0, db.find_task(moved).value().version, 2).has_value());
+
+	std::vector<long long> expected{moved};
+	expected.insert(expected.end(), before.begin(), before.end());
+	CHECK(column_order(db, tasks::status::in_progress) == expected);
+
+	// What this session reads back is the new place, not a copy it cached
+	// before the column was renumbered without a version bump.
+	for(std::size_t place = 0; place < expected.size(); ++place)
+	{
+		CHECK(db.find_task(expected[place]).value().sort_order == static_cast<int>(place));
+	}
+}
+
+TEST_CASE("the moved task's own version still increments, and a stale move of it is refused")
+{
+	temp_db        file{"tasks-renumber-moved"};
+	tasks::task_db db{file.path()};
+
+	auto in_progress   = minimal_task("Already in progress");
+	in_progress.status = tasks::status::in_progress;
+	db.create_task(in_progress, 1);
+	const auto a      = db.create_task(minimal_task("Moving in"), 1);
+	const auto loaded = db.find_task(a).value();
+
+	const auto moved = db.move_task(a, tasks::status::in_progress, 0, loaded.version, 2);
+	REQUIRE(moved.has_value());
+	CHECK(moved->version > loaded.version);
+	CHECK(db.find_task(a).value().version == moved->version);
+
+	const auto stale = db.move_task(a, tasks::status::done, 0, loaded.version, 3);
+	REQUIRE_FALSE(stale.has_value());
+	CHECK(stale.error() == tasks::task_error::stale);
 }

@@ -488,6 +488,8 @@ Two conditions travel with it, and hold whenever it is built:
   that a move announces itself and puts focus back on the moved card's Move button in its new
   column. A drop that bypasses that path silently regresses the one thing axe cannot see.
 
+Built since: see `2026-11-30-board-drag-design.md`.
+
 Recorded here so that whoever picks it up inherits the constraints rather than rediscovering
 them.
 

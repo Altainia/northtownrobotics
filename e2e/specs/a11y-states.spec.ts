@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
@@ -104,6 +104,9 @@ const A11Y_BELL_STUDENT_PASSWORD = 'northtown-a11y-bell-student';
 // grant on /members): a coach session would scan a page without them.
 type Session = 'signed out' | 'coach' | 'admin';
 
+// The finger the phone mid-drag state keeps down between reach() and undo().
+let heldFinger: CDPSession | null = null;
+
 // Every scan in this file runs in both colour schemes.
 type Scheme = 'light' | 'dark';
 
@@ -156,6 +159,12 @@ interface PageState {
    * Omitted, the context runs scripts, as every other state's does.
    */
   scripted?: boolean;
+  /**
+   * true for a state a finger reaches: openFor builds a 390 x 844 context
+   * with touch, as a phone has (the drop bar below 48rem is drawn only
+   * there, and a long press needs touch events).
+   */
+  phone?: boolean;
 }
 
 // The stray files the orphan state below plants under <mediaDir>/tasks/, and
@@ -2009,6 +2018,73 @@ const states: PageState[] = [
     present: ['.card-move-slot > button[aria-expanded="true"]', '.card-move-menu li', '.card-move-menu button'],
   },
   {
+    // A card held mid-drag with a mouse: the lifted copy, the origin's ghost,
+    // every column a drop target and the one under the pointer marked. None
+    // of it exists until the press has moved past the lift threshold. Let go
+    // with Escape afterwards, so the card stays where it was.
+    name: 'the task board mid-drag (desktop)',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks');
+      const card = page.locator('.board-card').first();
+      await expect(card).toBeVisible();
+      const home = await card.getAttribute('data-status');
+      const other = page.locator(`.board-column:not([data-status="${home}"])`).first();
+      const from = await card.boundingBox();
+      const to = await other.boundingBox();
+      expect(from && to, 'no card or no other column').toBeTruthy();
+      await page.mouse.move(from!.x + 6, from!.y + 6);
+      await page.mouse.down();
+      await page.mouse.move(from!.x + 20, from!.y + 20, { steps: 3 });
+      await page.mouse.move(to!.x + to!.width / 2, Math.max(to!.y, 0) + 60, { steps: 10 });
+    },
+    present: ['.board-column.is-drop-target', '.board-column.is-drop-over', '.board-drag-copy', '.board-card.is-drag-origin'],
+    undo: async (page) => {
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+    },
+  },
+  {
+    // The same on a phone: a long press lifts, and the drop bar names every
+    // column at the bottom of the window. The finger stays down (a CDP
+    // session kept for undo) and ends over "Drop here to cancel".
+    name: 'the task board mid-drag, with the drop bar (phone)',
+    session: 'coach',
+    phone: true,
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks');
+      const card = page.locator('.board-card').first();
+      await card.scrollIntoViewIfNeeded();
+      const box = await card.boundingBox();
+      expect(box, 'no card').toBeTruthy();
+      heldFinger = await page.context().newCDPSession(page);
+      const at = { x: box!.x + 8, y: box!.y + 8 };
+      await heldFinger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+      await page.waitForTimeout(600);
+      for (let step = 1; step <= 4; step += 1) {
+        await heldFinger.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: at.x + step * 3, y: at.y + step * 3 }],
+        });
+      }
+    },
+    present: ['.board-drop-bar', '.board-drop-bar-target.is-current', '.board-drop-bar-cancel'],
+    undo: async (page) => {
+      const finger = heldFinger;
+      heldFinger = null;
+      if (!finger) return;
+      const cancel = await page.locator('.board-drop-bar-cancel').boundingBox();
+      if (cancel) {
+        await finger.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: cancel.x + cancel.width / 2, y: cancel.y + cancel.height / 2 }],
+        });
+      }
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await finger.detach();
+    },
+  },
+  {
     // A filter nothing matches: its sentence and the link back to All. A type
     // id that names no type, so nothing else in this file can make it match.
     name: 'the task board with a filter nothing matches',
@@ -3524,7 +3600,7 @@ test.describe('accessibility, by page state', () => {
 
       for (const state of states) {
         test(`${state.name} has no accessibility violations (${scheme})`, async ({ browser }) => {
-          const { context, page } = await openFor(browser, state.session, scheme, state.scripted ?? true);
+          const { context, page } = await openFor(browser, state.session, scheme, state.scripted ?? true, state.phone ?? false);
 
           try {
             await runState(state, page, scheme);
@@ -3607,7 +3683,7 @@ async function scanUnscripted(page: Page, state: PageState, scheme: Scheme) {
   }
 }
 
-async function openFor(browser: Browser, session: Session, scheme: Scheme = 'light', scripted = true) {
+async function openFor(browser: Browser, session: Session, scheme: Scheme = 'light', scripted = true, phone = false) {
   // The state file is written by the fixture test above, at the END of its
   // work. When that test fails, all six coach states fail here instead — and
   // they used to fail with an ENOENT raised from inside browser.newContext(),
@@ -3631,6 +3707,7 @@ async function openFor(browser: Browser, session: Session, scheme: Scheme = 'lig
   const context = await browser.newContext({
     colorScheme: scheme,
     javaScriptEnabled: scripted,
+    ...(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {}),
     ...(session === 'coach' ? { storageState: a11yCoachStateFile } : {}),
     ...(session === 'admin' ? { storageState: a11yAdminStateFile } : {}),
   });

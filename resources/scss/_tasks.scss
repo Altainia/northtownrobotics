@@ -409,6 +409,184 @@
 // The menus' entries (the buttons in .card-move-menu and .task-more-menu)
 // are the menu item family (_buttons.scss).
 
+// ── Dragging a card between columns (resources/js/board_drag.js) ────────────
+//
+// The script only toggles classes and appends the copy to <body>; every
+// "Drop in <column>" zone is drawn here from data-drop-label, so nothing is
+// inserted into Wt's containers.
+
+// Holds the "Drop in …" zone, which lies over the heading rather than in the
+// flow: a zone that pushed the cards down would move stacked columns under
+// the pointer mid-drag.
+.board-column {
+  position: relative;
+}
+
+// Every column but the card's own: a dashed outline in link-surface, on the
+// column's own surface fill, which it keeps (the link-surface pair, 4.5:1, so
+// well past the 3:1 an outline needs). The fill is never repainted: every
+// other thing drawn straight on it — the heading and its count, "+ Add to
+// <column>" — is measured against surface and nothing else.
+.board-column.is-drop-target {
+  outline: 2px dashed v.role(link-surface);
+  outline-offset: -2px;
+}
+
+// Link text on the raised fill (link-raised), a dashed brand border on it
+// (ui-brand-raised).
+.board-column.is-drop-target::before {
+  content: "Drop in " attr(data-drop-label);
+  position: absolute;
+  z-index: 1;
+  inset-inline: v.$space-sm;
+  top: v.$space-sm;
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 v.$space-sm;
+  background: v.role(raised);
+  color: v.role(link);
+  border: 2px dashed v.role(brand);
+  border-radius: 6px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+// The column under the pointer: the same colours, drawn solid.
+.board-column.is-drop-over {
+  outline-style: solid;
+}
+
+.board-column.is-drop-over::before {
+  border-style: solid;
+}
+
+// Where the lifted card was, until the drop's rebuild replaces it: a dashed
+// outline, and nothing faded. An opacity on the card would fade the outline
+// below the 3:1 the border role holds on the column's surface fill
+// (ui-border-surface), which is what the outline is drawn on, and one on its
+// contents faded the text below 4.5:1 (below).
+.board-card.is-drag-origin {
+  outline: 2px dashed v.role(border);
+  outline-offset: 2px;
+}
+
+// Not dimmed: text at half opacity measured 2.1:1 (axe, mid-drag state), so
+// the dashed outline alone says "this is where it came from".
+
+// The copy that follows the pointer: a clone of the card's markup, outside
+// the board, so it repeats the card's own look.
+.board-drag-copy {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+  margin: 0;
+  padding: v.$space-sm v.$space-sm v.$space-sm v.$space-md;
+  list-style: none;
+  background: v.role(raised);
+  color: v.role(text);
+  border: 1px solid v.role(divider);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px v.role(shadow);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .board-drag-copy {
+    transform: rotate(-2deg);
+  }
+}
+
+html.board-drag-active,
+html.board-drag-active * {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grabbing;
+}
+
+// iOS's link preview on a long press would take the hold that lifts a card.
+.board[data-drag="on"] .card-title {
+  -webkit-touch-callout: none;
+}
+
+// The drop bar (below 48rem, appended to <body> by the script on a lift) and
+// the outcome strip that takes its place after a drop. Both are the ink fill
+// with footer-text on it (the footer pair); the bar's targets are link text
+// on the raised fill (link-raised) inside a brand border (ui-brand-raised).
+// The "(now)" entry is not a target: footer-text on the ink fill again, its
+// border dashed. The cancel zone is outlined in footer-text on the ink fill
+// (focus-footer, measured at 3:1 for a border).
+.board-drop-bar,
+.board-drop-strip {
+  position: fixed;
+  z-index: 1001;
+  inset-inline: 0;
+  bottom: 0;
+  padding: v.$space-sm v.$space-md calc(#{v.$space-sm} + env(safe-area-inset-bottom));
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+  box-shadow: 0 -4px 16px v.role(shadow);
+}
+
+.board-drop-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: v.$space-sm;
+}
+
+.board-drop-bar-heading,
+.board-drop-bar-cancel {
+  grid-column: 1 / -1;
+}
+
+.board-drop-bar-heading {
+  font-weight: 600;
+}
+
+.board-drop-bar-target,
+.board-drop-bar-cancel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.25rem;
+  padding: 0 v.$space-sm;
+  border-radius: 6px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.board-drop-bar-target {
+  background: v.role(raised);
+  color: v.role(link);
+  border: 2px dashed v.role(brand);
+}
+
+.board-drop-bar-target.is-drop-over {
+  border-style: solid;
+  outline: 2px solid v.role(footer-text);
+  outline-offset: 2px;
+}
+
+.board-drop-bar-target.is-current {
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+  border-color: v.role(footer-text);
+  font-weight: 400;
+}
+
+.board-drop-bar-cancel {
+  border: 2px solid v.role(footer-text);
+}
+
+// Never a pointer target: shown by one drop's outcome, it must not take the
+// pointer from the bar of a card lifted while it is up.
+.board-drop-strip {
+  font-weight: 600;
+  pointer-events: none;
+}
+
 @media (max-width: v.$bp-mobile) {
   .board-columns {
     grid-template-columns: 1fr;
