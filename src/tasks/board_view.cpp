@@ -11,6 +11,7 @@
 #include <Wt/WText.h>
 
 #include <algorithm>
+#include <charconv>
 #include <format>
 #include <memory>
 #include <ranges>
@@ -213,7 +214,48 @@ namespace tasks
 		// the press put it.
 		m_move_outside.pressed().connect([this] { close_move_menu(false); });
 
+		m_drop.connect(this, &board_view::on_drop);
+		if(Wt::WApplication::instance()->environment().ajax())
+		{
+			define_drop_function();
+		}
+
 		rebuild();
+	}
+
+	// A JSlot's function would be defined when its widget first renders, and a
+	// page load renders plain HTML before upgrading to Ajax, so it would never
+	// reach the browser. doJavaScript runs once the session does scripts.
+	void board_view::define_drop_function()
+	{
+		Wt::WApplication::instance()->doJavaScript("window.ntrBoardDrop=function(t,s){" +
+		                                           m_drop.createCall({"t", "s"}) + "};");
+	}
+
+	void board_view::enableAjax()
+	{
+		Wt::WContainerWidget::enableAjax();
+		define_drop_function();
+	}
+
+	void board_view::on_drop(const std::string& task_id, const std::string& status_text)
+	{
+		long long id = 0;
+		const auto [end, error] = std::from_chars(task_id.data(), task_id.data() + task_id.size(), id);
+		if(error != std::errc{} || end != task_id.data() + task_id.size())
+		{
+			return;
+		}
+		const auto destination = status_from_string(status_text);
+		if(!destination.has_value())
+		{
+			return;
+		}
+		if(const auto known = m_rendered.find(id); known != m_rendered.end() && known->second.task_status == *destination)
+		{
+			return;
+		}
+		perform_move(id, *destination, move_origin::drag);
 	}
 
 	std::string board_view::live_message() const { return m_status.live()->text().toUTF8(); }
@@ -418,6 +460,21 @@ namespace tasks
 		m_rendered.clear();
 		m_names.clear();
 
+		// Whether a card may be lifted, for the drag script: data-drag is
+		// present, empty, while moving is allowed. Wt can set an attribute
+		// but never remove one, so a board that LOSES the right (a refused
+		// press rebuilds it) says "off" instead, and the script tests for the
+		// empty value. A board that never had it never gets the attribute.
+		if(m_permissions.move_cards)
+		{
+			setAttributeValue("data-drag", "");
+			m_drag_marked = true;
+		}
+		else if(m_drag_marked)
+		{
+			setAttributeValue("data-drag", "off");
+		}
+
 		const auto all = m_db.list_tasks(/*include_archived=*/false);
 		for(const auto& t: all)
 		{
@@ -464,6 +521,10 @@ namespace tasks
 		auto* const section = m_columns->addNew<Wt::WContainerWidget>();
 		section->setHtmlTagName("section");
 		section->setStyleClass("board-column");
+		// What the drag script reads: which column this is, and the words it
+		// shows over it.
+		section->setAttributeValue("data-status", std::string{to_string(column)});
+		section->setAttributeValue("data-drop-label", std::string{status_label(column)});
 
 		// The count is in the heading, not a separate badge: a screen-reader
 		// user navigating by heading learns how much is in the column without
@@ -507,6 +568,8 @@ namespace tasks
 	                            const std::map<long long, task_type_entry>& types)
 	{
 		auto* const item = add_tag(list, "li", "board-card");
+		item->setAttributeValue("data-task-id", std::to_string(task.id));
+		item->setAttributeValue("data-status", std::string{to_string(task.task_status)});
 		auto* const head = add_tag(item, "div", "card-head");
 
 		// A real link, not a click handler on a div: it works with JS off and
@@ -847,7 +910,7 @@ namespace tasks
 		m_status.announce(task.has_value() && !matches(*task) ? "Created. The current filters hide it." : "Created.");
 	}
 
-	void board_view::perform_move(long long task_id, status destination)
+	void board_view::perform_move(long long task_id, status destination, move_origin origin)
 	{
 		// ui::actor_check's call-site rule: nothing after a sign-out.
 		const auto held = m_check();
@@ -864,6 +927,7 @@ namespace tasks
 		const auto fresh = permissions_for(*held, m_db.settings());
 		if(!fresh.move_cards)
 		{
+			m_permissions = fresh;
 			m_status.announce("You are no longer permitted to move cards.");
 			rebuild();
 			return;
@@ -923,7 +987,22 @@ namespace tasks
 		if(const auto it = m_move_buttons.find(task_id); it != m_move_buttons.end())
 		{
 			m_focus_target_id = m_move_button_ids.at(task_id);
-			it->second->setFocus(true);
+			if(origin == move_origin::menu)
+			{
+				it->second->setFocus(true);
+			}
+			else
+			{
+				// setFocus scrolls the moved card into view; a drag must leave
+				// the page where the person put it.
+				ui::focus_in_place({m_focus_target_id});
+			}
+		}
+		else if(origin == move_origin::drag)
+		{
+			// A filter hides the card in its new column: the live region
+			// holds the words just announced.
+			ui::focus_in_place({focus_elsewhere().id()});
 		}
 	}
 } // namespace tasks

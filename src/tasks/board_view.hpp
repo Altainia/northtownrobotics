@@ -93,6 +93,11 @@ namespace tasks
 		std::function<void()>        on_viewed;
 	};
 
+	// Where a move came from. A menu press focuses with setFocus (which
+	// scrolls: the pressed control is gone and the page has been looked at);
+	// a drag must not move the page, so it focuses in place.
+	enum class move_origin { menu, drag };
+
 	class board_view: public Wt::WContainerWidget
 	{
 	public:
@@ -124,6 +129,8 @@ namespace tasks
 		Wt::JSignal<>& move_outside_press_for_test() { return m_move_outside.pressed(); }
 		bool           move_outside_armed_for_test() const { return m_move_outside.armed(); }
 		new_task_form* new_task_form_for_test() const { return m_form; }
+		// As the browser's drop signal (card id and column, both strings).
+		void           drop_for_test(const std::string& task_id, const std::string& status) { on_drop(task_id, status); }
 		// As a plain click on a card's title.
 		void           open_quick_look_for_test(long long task_id) { open_quick_look(task_id); }
 		// The open quick look's editor; null when none is showing.
@@ -148,6 +155,8 @@ namespace tasks
 		Wt::WContainerWidget* m_no_match{nullptr};
 		Wt::WContainerWidget* m_columns{nullptr};
 		std::string           m_focus_target_id;
+		bool                  m_drag_marked{false};
+		Wt::JSignal<std::string, std::string> m_drop{this, "boardDrop"};
 		// Every task as it stood at the last render, keyed by id. This is
 		// what perform_move's version guard checks against — NOT a fresh
 		// find_task() read taken at click time, which would always match the
@@ -223,7 +232,13 @@ namespace tasks
 		// stands in for it: "+ New task", else the live region.
 		const Wt::WWidget& focus_elsewhere() const;
 		void created(long long id, bool open);
-		void perform_move(long long task_id, status destination);
+		void perform_move(long long task_id, status destination, move_origin origin = move_origin::menu);
+		// The browser's drop: window.ntrBoardDrop(taskId, status). Anything
+		// that is not a card of this board and one of the four columns, or
+		// that names the card's own column, is ignored without a word.
+		void on_drop(const std::string& task_id, const std::string& status);
+		void define_drop_function();
+		void enableAjax() override;
 		// The card's "⋯" and its menu, for a scripted visitor only (built
 		// through ui::scripted_slot by build_card).
 		void build_move_menu(Wt::WContainerWidget* slot, Wt::WContainerWidget* item, long long task_id,
