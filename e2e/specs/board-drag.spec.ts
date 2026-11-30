@@ -576,6 +576,23 @@ test.describe('on a phone', () => {
     await expect(page.locator('.board-drop-bar')).toHaveCount(0);
   });
 
+  test('a lifted card and the drop bar do not make the page scroll sideways', async ({ page }) => {
+    const title = uniqueTitle('phone sideways');
+    await createTask(page, title);
+    await gotoSettled(page, '/tasks');
+    const from = await placeCard(page, title);
+    await touchDrag(page, from, { x: from.x + 40, y: from.y + 40 }, 600, async () => {
+      await expect(page.locator('body > .board-drag-copy')).toHaveCount(1);
+      await expect(page.locator('.board-drop-bar')).toBeVisible();
+      const widths = await page.evaluate(() => ({
+        page: document.documentElement.scrollWidth,
+        window: window.innerWidth,
+      }));
+      expect(widths.page, JSON.stringify(widths)).toBeLessThanOrEqual(widths.window);
+    });
+    await expect(page.locator('.board-drop-bar')).toHaveCount(0);
+  });
+
   test('after a bar drop while scrolled down, the strip shows the sentence and then goes', async ({ page }) => {
     const title = uniqueTitle('phone strip');
     await createTask(page, title);

@@ -72,6 +72,8 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-11-29-timeline-design.md` — the timeline: grouped by type, filtered by
   person, the window and the filter in the address, today marked, names opening the quick look, and
   one restyled table with explicit roles rather than a second phone list
+- `docs/superpowers/specs/2026-11-30-board-drag-design.md` — dragging a board card to another column
+  (mouse, pen, touch long press), the phone's drop bar, and why a drop is `perform_move`
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -225,6 +227,27 @@ Below 48rem each task row becomes a grid, the name on its own line above its bar
 `rowgroup`, `row`, `columnheader`, `rowheader`, `cell`) because that restyle changes its `display` and
 would otherwise cost the table its semantics. The control groups shrink so the person select, as wide
 as the longest display name, cannot push the page sideways.
+
+Board drag (spec `2026-11-30-board-drag-design.md`) is complete: a card can be dragged to another
+column with a mouse or pen (lifted after 6px) or a touch long press (450ms), all in
+`resources/js/board_drag.js`. The script finds cards by `data-task-id` / `data-status` and columns
+by `data-status` / `data-drop-label`, and reports a drop by calling `window.ntrBoardDrop(taskId,
+status)`, which `board_view` defines in its constructor and again in `enableAjax()` (the `boardDrop`
+`JSignal`; a board built after the upgrade and one built before both have it). The board root
+always carries `data-drag="on"` or `"off"`, never no attribute, because Wt cannot remove one.
+**A drop is `perform_move(..., move_origin::drag)`**, the same path as the "⋯" menu and Status, so
+it announces itself in the live region and refocuses the moved card's "⋯" with `ui::focus_in_place`
+(no scroll; the menu keeps `setFocus`). Below 48rem a lifted card shows a drop bar (`body >
+.board-drop-bar`, a heading, one `.board-drop-bar-target[data-status]` per column with
+`.is-current` marking the origin, and `.board-drop-bar-cancel`) and, after a drop, an outcome strip
+(`body > .board-drop-strip`), both built in `document.body` by the script so no Wt update touches
+them. Classes: `html.board-drag-active`, `.board-card.is-drag-origin`, `.board-column.is-drop-target`
+and `.is-drop-over`, `body > .board-drag-copy`. **A drop-target column keeps its surface fill**
+(a dashed link-surface outline and a CSS "Drop in <label>" zone), because the mockup's pale fill
+could not hold contrast. A touch drag ends on `touchcancel` and ignores `pointercancel`. Moving a
+card no longer bumps the versions of the other tasks in its destination column
+(`task_db::renumber_column_locked`). The suite is Chromium-only: a real phone's long press is a
+hand check before release (`docs/known-issues.md`).
 
 ## Project-specific hazards
 

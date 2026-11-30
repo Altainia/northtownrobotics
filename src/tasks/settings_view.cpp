@@ -45,7 +45,7 @@ namespace tasks
 
 		constexpr std::array<toggle_spec, 5> toggle_specs{{
 		  {"allow_member_move_columns", "Move tasks between columns",
-		   "Use ⋯ on any card, or Status on the task, to move it.", "Members may move tasks between columns",
+		   "Drag a card to another column, or use ⋯ on it or Status on the task.", "Members may move tasks between columns",
 		   &settings_entry::allow_member_move_columns},
 		  {"allow_self_assign_unassigned", "Take an unassigned task", "Add themselves to a task nobody holds yet.",
 		   "Members may take an unassigned task", &settings_entry::allow_self_assign_unassigned},

@@ -470,9 +470,8 @@
   outline-offset: 2px;
 }
 
-.board-card.is-drag-origin > * {
-  opacity: 0.55;
-}
+// Not dimmed: text at half opacity measured 2.1:1 (axe, mid-drag state), so
+// the dashed outline alone says "this is where it came from".
 
 // The copy that follows the pointer: a clone of the card's markup, outside
 // the board, so it repeats the card's own look.

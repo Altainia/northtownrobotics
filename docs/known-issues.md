@@ -713,8 +713,9 @@ onto this sub-project. *(Since specced and being built as sub-project 13; see
 spec's own split. `task_comment`, `task_comment_event`, `task_read_mark` and `task_attachment`
 are named in the spec's data model but created by Part B's plan, not this one (`task_read_mark`
 has since been retired, by tasks migration version 6: see [Notifications](#notifications)); moving a card
-today is the Move button and its menu (keyboard-operable, with focus that follows the card —
-see the e2e suite's `tasks.spec.ts`), not a pointer drag.
+was the Move button and its menu (keyboard-operable, with focus that follows the card —
+see the e2e suite's `tasks.spec.ts`); a pointer drag has since been added over it (see
+[Board drag](#board-drag-and-drop)).
 
 **A contended move or save is refused, not merged.** Every task carries a version number
 (`task_record`'s Dbo version column); `move_task` and `update_task` both check it before
@@ -1331,14 +1332,10 @@ that never historically existed, invisible today only because the end state is r
 sub-project 4 Part A note above for what landed. The axe fixtures now populate an archived task
 too, created through the editor's own Archive button rather than a direct database write.
 
-**Drag-and-drop is deferred, not abandoned**, per the design spec's own Part B amendment table:
-"Still wanted, and the only Part B item nothing else depends on — so it is the one that can
-move." Two conditions attach to whenever it lands: the move menu stays canonical rather than
-being replaced by a pointer-only path (drag-and-drop is additive, an enhancement layered over
-the existing keyboard-operable Move button and its menu, never a substitute for it), and any
-drop interaction must preserve the same live-region announcement and focus restoration the move
-menu already provides — see `board_view.cpp`'s `perform_move` for the behaviour a drag path
-would need to match.
+**Drag-and-drop shipped** (spec `2026-11-30-board-drag-design.md`; see
+[Board drag](#board-drag-and-drop) below). Both conditions the deferral attached held: the move menu
+stays canonical, and a drop goes through `perform_move`, so it makes the same live-region
+announcement and puts focus back on the moved card's "⋯".
 
 ---
 
@@ -4047,3 +4044,29 @@ its observer looks. **Refocus a rebuilt control through it, never `setFocus`.**
 Tests that measure a jump read the position on `scroll` events alone missed this: a jump put back
 within a frame fires one. `e2e/scroll-watch.ts` also samples after every `focus()` call and every
 frame, and a document load reads as `Infinity`.
+
+---
+
+## Board drag and drop
+
+**The suite runs Chromium only, so a real phone's long press is checked by hand before release.**
+The e2e specs emulate touch (`hasTouch`, DevTools `Input.dispatchTouchEvent`, which exercises
+`board_drag.js`'s non-passive `touchmove`), but there is no WebKit project (adding one is a browser
+install and every existing spec to re-prove). On a real iPhone (Safari) and an Android phone
+(Chrome), before each release: a 450 ms hold on a card lifts it with no text selection and no
+callout (`-webkit-touch-callout`), the page does not scroll while it is held, the drop bar's
+entries and "Drop here to cancel" work, a quick swipe still scrolls, and a title tap still opens the
+quick look.
+
+- **A drop-target column keeps its surface fill.** The design mockup tinted it pale; that could not
+  hold 3:1 against the outline, so the column keeps its fill and gets a dashed link-surface outline
+  and a "Drop in <label>" zone drawn in CSS.
+- **A touch drag ends on `touchcancel` and ignores `pointercancel`** (the browser sends
+  `pointercancel` when it takes a touch for scrolling, which would end a lifted card), a deliberate
+  deviation from the spec's list of ending events.
+- **Moving a card no longer bumps the versions of the other tasks in its destination column.**
+  `task_db::renumber_column_locked` used to write each through `modify()`, so anyone with one of
+  them open had their next save, archive or move refused as "someone else changed it" because
+  a teammate dropped an unrelated card in. Only the moved task's version advances now.
+- **Without JavaScript or without `move_cards` there is no drag**: the board root carries
+  `data-drag="off"` and the move menu and Status select are the whole interaction.

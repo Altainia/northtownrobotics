@@ -881,7 +881,7 @@ test.describe('the board, signed in as a coach', () => {
     await expect(perms.getByRole('heading', { name: 'What members may do' })).toBeVisible();
     await expect(perms).toContainText('Coaches and admins can always do all of these.');
     await expect(perms.getByLabel('Move tasks between columns')).toHaveAccessibleDescription(
-      'Use ⋯ on any card, or Status on the task, to move it.',
+      'Drag a card to another column, or use ⋯ on it or Status on the task.',
     );
     await expect(perms.locator('#tasks-settings-save')).toHaveText('Save permissions');
     await expect(page.locator('body')).not.toContainText(/colour/i);
