@@ -460,20 +460,11 @@ namespace tasks
 		m_rendered.clear();
 		m_names.clear();
 
-		// Whether a card may be lifted, for the drag script: data-drag is
-		// present, empty, while moving is allowed. Wt can set an attribute
-		// but never remove one, so a board that LOSES the right (a refused
-		// press rebuilds it) says "off" instead, and the script tests for the
-		// empty value. A board that never had it never gets the attribute.
-		if(m_permissions.move_cards)
-		{
-			setAttributeValue("data-drag", "");
-			m_drag_marked = true;
-		}
-		else if(m_drag_marked)
-		{
-			setAttributeValue("data-drag", "off");
-		}
+		// Whether a card may be lifted, for the drag script and its styles:
+		// always present, "on" or "off", set on every rebuild because a
+		// refused press can change it. Wt cannot remove an attribute, and a
+		// bare [data-drag] selector would match an "off", so the value says it.
+		setAttributeValue("data-drag", m_permissions.move_cards ? "on" : "off");
 
 		const auto all = m_db.list_tasks(/*include_archived=*/false);
 		for(const auto& t: all)

@@ -155,7 +155,6 @@ namespace tasks
 		Wt::WContainerWidget* m_no_match{nullptr};
 		Wt::WContainerWidget* m_columns{nullptr};
 		std::string           m_focus_target_id;
-		bool                  m_drag_marked{false};
 		Wt::JSignal<std::string, std::string> m_drop{this, "boardDrop"};
 		// Every task as it stood at the last render, keyed by id. This is
 		// what perform_move's version guard checks against — NOT a fresh

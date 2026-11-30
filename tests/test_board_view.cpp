@@ -1920,9 +1920,9 @@ TEST_CASE("a drop by a viewer no longer permitted is refused")
 
 	CHECK(board.live_message() == "You are no longer permitted to move cards.");
 	CHECK(db.find_task(id)->task_status == tasks::status::todo);
-	// The refusal's rebuild takes dragging away from the board (Wt cannot
-	// remove an attribute, so it reads "off", never the empty value).
-	CHECK(render(board).find("data-drag=\"\"") == std::string::npos);
+	// The refusal's rebuild takes dragging away from the board.
+	CHECK(render(board).find("data-drag=\"off\"") != std::string::npos);
+	CHECK(render(board).find("data-drag=\"on\"") == std::string::npos);
 }
 
 TEST_CASE("after a drop, focus goes to the moved card's move button without setFocus")
@@ -1965,7 +1965,7 @@ TEST_CASE("cards and columns carry the drag data, and the board says whether dra
 	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 
 	const auto html = render(board);
-	CHECK(html.find("data-drag=\"\"") != std::string::npos);
+	CHECK(html.find("data-drag=\"on\"") != std::string::npos);
 	CHECK(html.find("data-task-id=\"" + std::to_string(id) + "\"") != std::string::npos);
 	CHECK(html.find("data-status=\"todo\"") != std::string::npos);
 	for(const auto column: tasks::all_statuses)
@@ -1980,5 +1980,7 @@ TEST_CASE("cards and columns carry the drag data, and the board says whether dra
 	REQUIRE(db.update_settings(settings, 1) == 1);
 	tasks::board_view student{db, users, student_permissions(db), auth::capabilities_for(auth::role::student),
 	                          fixed_actor(auth::capabilities_for(auth::role::student)), 9};
-	CHECK(render(student).find("data-drag") == std::string::npos);
+	const auto restricted = render(student);
+	CHECK(restricted.find("data-drag=\"off\"") != std::string::npos);
+	CHECK(restricted.find("data-drag=\"on\"") == std::string::npos);
 }
