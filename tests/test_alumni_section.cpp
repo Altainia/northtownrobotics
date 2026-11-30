@@ -4,6 +4,7 @@
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -93,4 +94,26 @@ TEST_CASE("an alumnus whose photo key names nothing starts at the name")
 	auto* const name = dynamic_cast<Wt::WText*>(card->widget(0));
 	REQUIRE(name != nullptr);
 	CHECK(name->text().toUTF8() == "Shown Grad");
+}
+
+TEST_CASE("with no section heading, alumni names are h2, and a marker note is not printed")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	db.upsert_alumni({.name = "Shown Grad", .grad_year = 2020, .note = "NEEDS-INPUT: note", .published = true});
+	db.upsert_alumni({.name = "NEEDS-INPUT: name", .grad_year = 2021, .published = true});
+
+	section_entry section;
+	section.type      = "alumni";
+	const auto widget = make_alumni_section(section, db);
+
+	std::vector<std::string> headings;
+	collect_headings(widget.get(), headings);
+	CHECK(headings == std::vector<std::string>{"h2=Shown Grad"});
+
+	std::stringstream html;
+	widget->htmlText(html);
+	CHECK(html.str().find("NEEDS-INPUT") == std::string::npos);
 }

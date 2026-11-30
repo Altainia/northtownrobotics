@@ -8,6 +8,8 @@
 #include <algorithm>
 
 #include "asset_image.hpp"
+#include "content/needs_input.hpp"
+#include "widgets/section_heading.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -17,15 +19,13 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 	container->setHtmlTagName("section");
 	container->setStyleClass("section section-staff");
 
-	if(!section.heading.empty())
-	{
-		auto* const heading = container->addNew<Wt::WText>(section.heading);
-		heading->setInline(false);
-		heading->setHtmlTagName("h2");
-	}
+	const bool has_heading = ui::add_section_heading(container.get(), section);
 
 	// published_only: an entry is shown only with that person's consent.
-	const auto people = media.load_staff(true);
+	// A person's name identifies them: one whose name is blank or a marker
+	// is not listed.
+	auto people = media.load_staff(true);
+	std::erase_if(people, [](const staff_entry& person) { return !content::is_shown_text(person.name); });
 	if(people.empty())
 	{
 		auto* const empty = container->addNew<Wt::WText>("Our coaching staff list is being put together. Check back soon.");
@@ -74,14 +74,14 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 			frame->setAttributeValue("aria-hidden", "true");
 		}
 
-		ui::add_heading(card, "h3", person.name);
+		ui::add_heading(card, ui::child_heading_tag(has_heading), person.name);
 
-		if(!person.role.empty())
+		if(content::is_shown_text(person.role))
 		{
 			ui::add_block(card, person.role, "staff-role");
 		}
 
-		if(!person.email.empty())
+		if(content::is_shown_text(person.email))
 		{
 			// Words a person can read and tap, with the envelope beside them;
 			// the address is the link's target and never its text, because a

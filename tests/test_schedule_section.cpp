@@ -7,6 +7,7 @@
 #include <Wt/WTime.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -153,4 +154,89 @@ TEST_CASE("an event's date is in the reader's order, as the editor entered it")
 	CHECK(html.find("datetime=\"2099-12-05\"") != std::string::npos);
 	CHECK(html.find("December 6") == std::string::npos);
 	CHECK(html.find("6 December") == std::string::npos);
+}
+
+namespace
+{
+	std::vector<std::string> headings_without_section_heading(const std::string& type, content_db& db)
+	{
+		section_entry section;
+		section.type = type;
+
+		const auto               widget = make_schedule_section(section, db, display::date_format{});
+		std::vector<std::string> out;
+		collect_headings(widget.get(), out);
+		return out;
+	}
+
+	void add_event(content_db& db, const char* title, int day, const char* location = "")
+	{
+		event_entry e;
+		e.title     = title;
+		e.starts_at = Wt::WDateTime{Wt::WDate{2099, 3, day}, Wt::WTime{9, 0}};
+		e.ends_at   = e.starts_at.addSecs(3600);
+		e.location  = location;
+		e.season    = 2099;
+		e.kind      = "competition";
+		db.add_event(e);
+	}
+
+	std::string text_of(Wt::WWidget* widget)
+	{
+		std::stringstream out;
+		widget->htmlText(out);
+		return out.str();
+	}
+} // namespace
+
+TEST_CASE("with no section heading, event titles and seasons move up a level")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_events(db);
+
+	const auto upcoming = headings_without_section_heading("upcoming", db);
+	REQUIRE_FALSE(upcoming.empty());
+	CHECK(std::ranges::all_of(upcoming, [](const std::string& h) { return h.starts_with("h2="); }));
+
+	const auto schedule = headings_without_section_heading("schedule", db);
+	CHECK(schedule == std::vector<std::string>{"h2=2099 Season", "h3=Kickoff", "h3=Regional", "h2=2098 Season",
+	                                           "h3=Old Regional"});
+}
+
+TEST_CASE("an event titled with a marker is not listed, and its season goes with it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	add_event(db, "NEEDS-INPUT: no title on the live page", 14);
+
+	CHECK(headings_without_section_heading("schedule", db).empty());
+
+	section_entry upcoming;
+	upcoming.type     = "upcoming";
+	const auto widget = make_schedule_section(upcoming, db, display::date_format{});
+	const auto html   = text_of(widget.get());
+	CHECK(html.find("NEEDS-INPUT") == std::string::npos);
+	CHECK(html.find("No upcoming events are scheduled right now.") != std::string::npos);
+}
+
+TEST_CASE("an event's marker location is not printed, and the event still is")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	add_event(db, "Regional", 14, "NEEDS-INPUT: venue not published");
+
+	section_entry upcoming;
+	upcoming.type     = "upcoming";
+	const auto widget = make_schedule_section(upcoming, db, display::date_format{});
+	const auto html   = text_of(widget.get());
+	CHECK(html.find("Regional") != std::string::npos);
+	CHECK(html.find("event-location") == std::string::npos);
+	CHECK(html.find("NEEDS-INPUT") == std::string::npos);
 }

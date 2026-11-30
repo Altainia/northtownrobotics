@@ -458,3 +458,26 @@ TEST_CASE("when every coach's photo key names nothing, no card holds a frame", "
 		}
 	}
 }
+
+TEST_CASE("with no section heading, coaches' names are h2, and a marker role is not printed", "[staff_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	db.upsert_staff({.name = "A. Coach", .role = "NEEDS-INPUT: role", .email = "", .ordinal = 1, .published = true});
+	db.upsert_staff({.name = "NEEDS-INPUT: name", .role = "Mentor", .email = "", .ordinal = 2, .published = true});
+
+	section_entry section;
+	section.type      = "staff";
+	const auto widget = make_staff_section(section, db);
+
+	std::vector<std::string> headings;
+	collect_headings(widget.get(), headings);
+	CHECK(headings == std::vector<std::string>{"h2=A. Coach"});
+
+	auto* const card = nth_card(widget.get(), 0);
+	REQUIRE(card != nullptr);
+	CHECK(card->count() == 1);
+	CHECK(nth_card(widget.get(), 1) == nullptr);
+}

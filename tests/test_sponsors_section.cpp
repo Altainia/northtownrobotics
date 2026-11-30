@@ -220,3 +220,43 @@ TEST_CASE("a sponsor whose logo key names nothing has no plaque, and keeps its n
 	CHECK(plaques.empty());
 	CHECK(names.size() == 1);
 }
+
+TEST_CASE("with no section heading, the tiers are h2")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	media_db   media{":memory:"};
+
+	section_entry section;
+	section.type      = "sponsors";
+	const auto widget = make_sponsors_section(section, db, media, "https://northtownrobotics.com");
+
+	std::vector<std::string> got;
+	collect_content(widget.get(), got);
+	CHECK(got.front() == "h2:Business");
+}
+
+TEST_CASE("a sponsor named with a marker is not listed")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	media_db   media{":memory:"};
+	sponsor_entry gap;
+	gap.name = "NEEDS-INPUT: name not published";
+	gap.tier = "Business";
+	gap.url  = "https://example.org/";
+	db.add_sponsor(gap);
+
+	const auto widget = make_sponsors_section(heading_section(), db, media, "https://northtownrobotics.com");
+
+	std::vector<std::string> got;
+	collect_content(widget.get(), got);
+	CHECK(std::ranges::none_of(got, [](const std::string& line) { return line.find("NEEDS-INPUT") != std::string::npos; }));
+	CHECK(std::ranges::none_of(got, [](const std::string& line) { return line == "href=https://example.org/"; }));
+	// The tier is left with nobody, so it says so.
+	CHECK(got.at(2) == "div:No sponsors listed yet.");
+}

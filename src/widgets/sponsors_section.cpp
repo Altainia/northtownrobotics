@@ -5,16 +5,21 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include <string>
+#include <vector>
+
 #include "asset_image.hpp"
+#include "content/needs_input.hpp"
 #include "content/section_types.hpp"
 #include "external_links.hpp"
+#include "widgets/section_heading.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace
 {
-	bool has_real_link(const std::string& url)
-	{
-		return !url.empty() && !url.starts_with("NEEDS-INPUT");
-	}
+	// A url that is blank or a NEEDS-INPUT marker is no link: the sponsor's
+	// name is drawn as text instead.
+	bool has_real_link(const std::string& url) { return content::is_shown_text(url); }
 } // namespace
 
 std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content, media_db& media,
@@ -24,23 +29,18 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 	container->setHtmlTagName("section");
 	container->setStyleClass("section section-sponsors");
 
-	if(!section.heading.empty())
-	{
-		auto* const heading = container->addNew<Wt::WText>(section.heading);
-		heading->setInline(false);
-		heading->setHtmlTagName("h2");
-	}
+	const bool has_heading = ui::add_section_heading(container.get(), section);
 
 	// The tiers, in display order, from the one list the admin editor's tier
 	// picker also reads. A Sponsor whose tier matches none of these renders
 	// nowhere, so the two must not be able to disagree.
 	for(const auto tier: content::sponsor_tiers)
 	{
-		auto* const tier_heading = container->addNew<Wt::WText>(std::string{tier});
-		tier_heading->setInline(false);
-		tier_heading->setHtmlTagName("h3");
+		ui::add_heading(container.get(), ui::child_heading_tag(has_heading), tier);
 
-		const auto tier_sponsors = content.load_sponsors_by_tier(std::string{tier});
+		// A sponsor's name identifies it: one named with a marker is not listed.
+		auto tier_sponsors = content.load_sponsors_by_tier(std::string{tier});
+		std::erase_if(tier_sponsors, [](const sponsor_entry& sponsor) { return !content::is_shown_text(sponsor.name); });
 		if(tier_sponsors.empty())
 		{
 			auto* const empty = container->addNew<Wt::WText>("No sponsors listed yet.");
