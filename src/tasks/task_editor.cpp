@@ -19,6 +19,7 @@
 #include "tasks/assignee_picker.hpp"
 #include "tasks/comment_thread.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -378,10 +379,7 @@ namespace tasks
 			              m_unsaved = ui::add_text(slot, "", "task-unsaved");
 			              m_unsaved->setId("task-unsaved");
 
-			              m_discard = slot->addNew<Wt::WPushButton>();
-			              ui::set_plain_text(m_discard, "Discard");
-			              m_discard->setId("task-discard");
-			              m_discard->setStyleClass("button button-secondary");
+			              m_discard = ui::add_button(slot, "Discard", ui::button_kind::secondary, "task-discard");
 			              m_discard->setAttributeValue("type", "button");
 			              m_discard->clicked().connect(this, &task_editor::ask_discard);
 
@@ -394,20 +392,16 @@ namespace tasks
 			              m_discard_confirm->setAttributeValue("aria-labelledby", "task-discard-question");
 			              m_discard_question = ui::add_text(m_discard_confirm, "", "task-discard-question");
 			              m_discard_question->setId("task-discard-question");
-			              auto* const keep = m_discard_confirm->addNew<Wt::WPushButton>();
-			              ui::set_plain_text(keep, "Keep editing");
-			              keep->setId("task-discard-keep");
-			              keep->setStyleClass("button button-secondary");
+			              auto* const keep =
+			                ui::add_button(m_discard_confirm, "Keep editing", ui::button_kind::secondary, "task-discard-keep");
 			              keep->setAttributeValue("type", "button");
 			              keep->clicked().connect(this, [this] {
 				              m_discard_confirm->hide();
 				              refresh_unsaved();
 				              m_discard->setFocus(true);
 			              });
-			              auto* const yes = m_discard_confirm->addNew<Wt::WPushButton>();
-			              ui::set_plain_text(yes, "Discard changes");
-			              yes->setId("task-discard-yes");
-			              yes->setStyleClass("button");
+			              auto* const yes =
+			                ui::add_button(m_discard_confirm, "Discard changes", ui::button_kind::secondary, "task-discard-yes");
 			              yes->setAttributeValue("type", "button");
 			              yes->clicked().connect(this, &task_editor::discard);
 			              m_discard_confirm->hide();
@@ -416,10 +410,7 @@ namespace tasks
 		              [](Wt::WContainerWidget*) {})
 		  ->setStyleClass("task-save-bar-status");
 
-		m_save = m_save_bar->addNew<Wt::WPushButton>();
-		ui::set_plain_text(m_save, "Save changes");
-		m_save->setId("save-task");
-		m_save->setStyleClass("button button-primary");
+		m_save = ui::add_button(m_save_bar, "Save changes", ui::button_kind::primary, "save-task");
 		m_save->clicked().connect(this, &task_editor::save);
 	}
 

@@ -1306,6 +1306,7 @@ catch_discover_tests(test_task_people)
 # links test_task_editor's sources (${NTR_TASK_PAGE_SRC} carries
 # assignee_picker.cpp and modal_dialog.cpp) and its libraries.
 add_executable(test_board_view test_board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/new_task_form.cpp
@@ -1332,6 +1333,7 @@ catch_discover_tests(test_board_view)
 # retires the editor rather than destroying it. The editor's sources and
 # libraries as test_board_view links them.
 add_executable(test_quick_look test_quick_look.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
@@ -1370,6 +1372,7 @@ catch_discover_tests(test_assignee_picker)
 # through nothing at all rather than exercising list_users_with_capability
 # and find_user_by_id the way tasks_shell.cpp wires them in production.
 add_executable(test_task_editor test_task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
@@ -1402,6 +1405,7 @@ catch_discover_tests(test_task_editor)
 # as its last child, so every source and every library reason test_task_editor
 # gives applies unchanged here.
 add_executable(test_blockers_section test_blockers_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
@@ -1426,6 +1430,7 @@ catch_discover_tests(test_blockers_section)
 # be real so list_users_with_capability and find_user_by_id are actually
 # exercised rather than resolving through nothing.
 add_executable(test_comment_thread test_comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
@@ -1462,6 +1467,7 @@ catch_discover_tests(test_comment_thread)
 # that branch. See "a settings change under a real account renders its
 # display name" in test_settings_view.cpp.
 add_executable(test_settings_view test_settings_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
@@ -1482,6 +1488,7 @@ catch_discover_tests(test_settings_view)
 # quick look over it (so the task page's editor and its sources, as
 # test_quick_look links them).
 add_executable(test_timeline_view test_timeline_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_layout.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
@@ -1521,6 +1528,7 @@ catch_discover_tests(test_timeline_layout)
 # display name (and to "a removed member" when it does not resolve), and
 # without a REAL user_db behind it that branch is never actually exercised.
 add_executable(test_notifications_view test_notifications_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
@@ -1571,6 +1579,7 @@ catch_discover_tests(test_notification_badge)
 # (the exact dangling-capture site Task 10's Critical came from) is never
 # actually exercised.
 add_executable(test_tasks_shell test_tasks_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/tasks_shell.cpp
   # The board's New task popup and the /tasks/new page (its picker and
   # popup come with ${NTR_TASK_PAGE_SRC} below); the board reads the team's

@@ -16,6 +16,7 @@
 #include "auth/capability.hpp"
 #include "auth/display_name.hpp"
 #include "tasks/task_editor.hpp"
+#include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
@@ -49,7 +50,10 @@ namespace tasks
 			auto* const link = parent->addNew<Wt::WAnchor>(ui::page_link(path));
 			ui::set_plain_text(link, label);
 			link->setId(id);
-			link->setStyleClass(style);
+			if(!style.empty())
+			{
+				link->setStyleClass(style);
+			}
 			ui::in_session(link, path, "timeline-today");
 			return link;
 		}
@@ -193,11 +197,14 @@ namespace tasks
 			next.from          = day_of(m_from.addDays(by));
 			return next;
 		};
-		add_view_link(steps, moved(-spec.days), "Previous", "timeline-previous", "button button-secondary");
+		ui::style_as_button(add_view_link(steps, moved(-spec.days), "Previous", "timeline-previous", ""),
+		                    ui::button_kind::secondary);
 		timeline_spec today = spec;
 		today.from.reset();
-		m_today_link = add_view_link(steps, today, "Today", "timeline-today", "button button-secondary");
-		add_view_link(steps, moved(spec.days), "Next", "timeline-next", "button button-secondary");
+		m_today_link = add_view_link(steps, today, "Today", "timeline-today", "");
+		ui::style_as_button(m_today_link, ui::button_kind::secondary);
+		ui::style_as_button(add_view_link(steps, moved(spec.days), "Next", "timeline-next", ""),
+		                    ui::button_kind::secondary);
 
 		// The window's length: links, the current one marked. No Apply.
 		auto* const window = add_tag(controls, "div", "timeline-window");
@@ -260,10 +267,7 @@ namespace tasks
 		// that navigated on change would redraw the timeline on every arrow
 		// key (Chrome and Firefox fire change per step), dropping a keyboard
 		// user's place (WCAG 3.2.2).
-		auto* const show = person_box->addNew<Wt::WPushButton>();
-		ui::set_plain_text(show, "Show");
-		show->setId("timeline-person-show");
-		show->setStyleClass("button button-secondary");
+		auto* const show = ui::add_button(person_box, "Show", ui::button_kind::secondary, "timeline-person-show");
 		show->clicked().connect([this, select, ids] {
 			const auto index = select->currentIndex();
 			if(index <= 0 || static_cast<std::size_t>(index) >= ids->size())

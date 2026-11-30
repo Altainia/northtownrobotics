@@ -17,6 +17,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -210,10 +211,7 @@ namespace tasks
 			auto* const actions = add_div(parent, "type-form-actions");
 			if(mode == type_form_mode::popup)
 			{
-				auto* const cancel = actions->addNew<Wt::WPushButton>();
-				ui::set_plain_text(cancel, "Cancel");
-				cancel->setId("type-delete-cancel");
-				cancel->setStyleClass("button button-secondary");
+				auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "type-delete-cancel");
 				cancel->setAttributeValue("type", "button");
 				cancel->setAttributeValue("data-dialog-action", "request-close");
 			}
@@ -221,10 +219,7 @@ namespace tasks
 			{
 				add_back_link(actions, "type-delete-back");
 			}
-			auto* const confirm = actions->addNew<Wt::WPushButton>();
-			ui::set_plain_text(confirm, "Delete type");
-			confirm->setId("type-delete-confirm");
-			confirm->setStyleClass("button button-destructive");
+			auto* const confirm = ui::add_button(actions, "Delete type", ui::button_kind::destructive, "type-delete-confirm");
 			return confirm;
 		}
 	} // namespace
@@ -384,10 +379,7 @@ namespace tasks
 		}
 
 		auto* const actions = add_div(this, "type-form-actions");
-		auto* const save    = actions->addNew<Wt::WPushButton>();
-		ui::set_plain_text(save, is_new ? "Add type" : "Save type");
-		save->setId("type-form-save");
-		save->setStyleClass("button button-primary");
+		auto* const save    = ui::add_button(actions, is_new ? "Add type" : "Save type", ui::button_kind::primary, "type-form-save");
 		// Without JavaScript the page is one form: the browser's own
 		// required-field check would stop the press before the server could
 		// say what is missing in the site's words.
@@ -403,10 +395,7 @@ namespace tasks
 		{
 			// A close request, as the dialog's own Close is: it asks first
 			// when something has been typed (dialog.js).
-			auto* const cancel = actions->addNew<Wt::WPushButton>();
-			ui::set_plain_text(cancel, "Cancel");
-			cancel->setId("type-form-cancel");
-			cancel->setStyleClass("button button-secondary");
+			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "type-form-cancel");
 			cancel->setAttributeValue("type", "button");
 			cancel->setAttributeValue("data-dialog-action", "request-close");
 		}
@@ -579,10 +568,7 @@ namespace tasks
 		}
 
 		auto* const foot = add_div(perms.section, "settings-card-foot");
-		m_save           = foot->addNew<Wt::WPushButton>();
-		ui::set_plain_text(m_save, "Save permissions");
-		m_save->setId("tasks-settings-save");
-		m_save->setStyleClass("button button-primary");
+		m_save           = ui::add_button(foot, "Save permissions", ui::button_kind::primary, "tasks-settings-save");
 		m_save->clicked().connect(this, &settings_view::save);
 	}
 
@@ -595,10 +581,7 @@ namespace tasks
 		types.head
 		  ->addNew<ui::scripted_slot>(
 		    [this](Wt::WContainerWidget* slot) {
-			    auto* const add = slot->addNew<Wt::WPushButton>();
-			    ui::set_plain_text(add, "+ Add a type");
-			    add->setId("tasks-settings-add-type");
-			    add->setStyleClass("button button-secondary");
+			    auto* const add = ui::add_button(slot, "+ Add a type", ui::button_kind::secondary, "tasks-settings-add-type");
 			    add->clicked().connect([this] { open_type_form(std::nullopt); });
 			    m_add_button = add;
 		    },
@@ -606,7 +589,7 @@ namespace tasks
 			    auto* const add = slot->addNew<Wt::WAnchor>(ui::page_link(new_type_path()));
 			    ui::set_plain_text(add, "+ Add a type");
 			    add->setId("tasks-settings-add-type");
-			    add->setStyleClass("button button-secondary");
+			    ui::style_as_button(add, ui::button_kind::secondary);
 		    })
 		  ->setStyleClass("tasks-settings-add-slot");
 
@@ -661,22 +644,21 @@ namespace tasks
 			const auto del_name  = Wt::WString::fromUTF8("Delete… " + type.name);
 
 			actions->addNew<ui::scripted_slot>(
-			  [this, id, edit_id, edit_name](Wt::WContainerWidget* slot) {
-				  auto* const edit = slot->addNew<Wt::WPushButton>();
-				  ui::set_plain_text(edit, "Edit");
-				  edit->setId(edit_id);
-				  edit->setStyleClass("button button-secondary tasks-settings-edit");
-				  edit->setAttributeValue("aria-label", edit_name);
-				  edit->clicked().connect([this, id] { open_type_form(id); });
-				  m_edit_buttons[id] = edit;
-			  },
-			  [id, edit_id, edit_name](Wt::WContainerWidget* slot) {
-				  auto* const edit = slot->addNew<Wt::WAnchor>(ui::page_link(edit_type_path(id)));
-				  ui::set_plain_text(edit, "Edit");
-				  edit->setId(edit_id);
-				  edit->setStyleClass("button button-secondary tasks-settings-edit");
-				  edit->setAttributeValue("aria-label", edit_name);
-			  })
+			         [this, id, edit_id, edit_name](Wt::WContainerWidget* slot) {
+				         auto* const edit = ui::add_button(slot, "Edit", ui::button_kind::secondary, edit_id, ui::button_size::small);
+				         edit->addStyleClass("tasks-settings-edit");
+				         edit->setAttributeValue("aria-label", edit_name);
+				         edit->clicked().connect([this, id] { open_type_form(id); });
+				         m_edit_buttons[id] = edit;
+			         },
+			         [id, edit_id, edit_name](Wt::WContainerWidget* slot) {
+				         auto* const edit = slot->addNew<Wt::WAnchor>(ui::page_link(edit_type_path(id)));
+				         ui::set_plain_text(edit, "Edit");
+				         edit->setId(edit_id);
+				         ui::style_as_button(edit, ui::button_kind::secondary, ui::button_size::small);
+				         edit->addStyleClass("tasks-settings-edit");
+				         edit->setAttributeValue("aria-label", edit_name);
+			         })
 			  ->setStyleClass("tasks-settings-action-slot");
 
 			actions->addNew<ui::scripted_slot>(

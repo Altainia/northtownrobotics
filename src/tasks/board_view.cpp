@@ -23,6 +23,7 @@
 #include "auth/user_db.hpp"
 #include "tasks/new_task_form.hpp"
 #include "tasks/task_editor.hpp"
+#include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/icons.hpp"
@@ -302,21 +303,20 @@ namespace tasks
 		// With JavaScript, a button that opens the popup; without, a link to
 		// the same form as a page. Never both, never a dead button.
 		parent->addNew<ui::scripted_slot>(
-		  [this](Wt::WContainerWidget* slot) {
-			  auto* const press = slot->addNew<Wt::WPushButton>();
-			  ui::set_plain_text(press, "+ New task");
-			  press->setId("board-new-task");
-			  press->setStyleClass("button button-primary board-new-task");
-			  press->clicked().connect([this] { open_new_task(std::nullopt); });
-			  m_new_task_button = press;
-		  },
-		  [](Wt::WContainerWidget* slot) {
-			  auto* const link =
-			    slot->addNew<Wt::WAnchor>(ui::page_link(new_task_path(std::nullopt)));
-			  ui::set_plain_text(link, "+ New task");
-			  link->setId("board-new-task");
-			  link->setStyleClass("button button-primary board-new-task");
-		  })
+		        [this](Wt::WContainerWidget* slot) {
+			        auto* const press = ui::add_button(slot, "+ New task", ui::button_kind::primary, "board-new-task");
+			        press->addStyleClass("board-new-task");
+			        press->clicked().connect([this] { open_new_task(std::nullopt); });
+			        m_new_task_button = press;
+		        },
+		        [](Wt::WContainerWidget* slot) {
+			        auto* const link =
+			          slot->addNew<Wt::WAnchor>(ui::page_link(new_task_path(std::nullopt)));
+			        ui::set_plain_text(link, "+ New task");
+			        link->setId("board-new-task");
+			        ui::style_as_button(link, ui::button_kind::primary);
+			        link->addStyleClass("board-new-task");
+		        })
 		  ->setStyleClass("board-new-task-slot");
 	}
 
@@ -401,10 +401,7 @@ namespace tasks
 				app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
 			}
 		};
-		auto* const go = type_box->addNew<Wt::WPushButton>();
-		ui::set_plain_text(go, "Apply");
-		go->setId("board-type-apply");
-		go->setStyleClass("button button-secondary");
+		auto* const go = ui::add_button(type_box, "Apply", ui::button_kind::secondary, "board-type-apply");
 		go->clicked().connect(apply);
 	}
 

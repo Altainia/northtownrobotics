@@ -1637,12 +1637,6 @@ html:has(.task-save-bar) {
   margin-left: v.$space-sm;
 }
 
-.tasks-settings-edit {
-  // sizing moves to .button-small in Task 4
-  padding: 2px v.$space-md;
-  font-size: 0.875rem;
-}
-
 // Delete… is quieter than Edit beside it: underlined words in the danger
 // role, no box. The word says Delete; the color only reinforces it.
 .tasks-settings-delete {
@@ -1789,12 +1783,6 @@ html:has(.task-save-bar) {
   align-items: center;
   gap: v.$space-sm;
   margin-top: v.$space-xs;
-}
-
-.activity-action {
-  // sizing moves to .button-small in Task 4
-  padding: 2px v.$space-sm;
-  font-size: 0.875rem;
 }
 
 .comment-actions .activity-delete {

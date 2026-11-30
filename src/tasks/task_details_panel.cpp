@@ -21,6 +21,7 @@
 #include "tasks/task_editor.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -174,10 +175,7 @@ namespace tasks
 		// beside it sends it. Never both.
 		parent->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
 		                                  [this](Wt::WContainerWidget* slot) {
-			                                  auto* const apply = slot->addNew<Wt::WPushButton>();
-			                                  ui::set_plain_text(apply, "Move");
-			                                  apply->setId("task-status-apply");
-			                                  apply->setStyleClass("button button-secondary");
+			                                  auto* const apply = ui::add_button(slot, "Move", ui::button_kind::secondary, "task-status-apply");
 			                                  apply->setAttributeValue("formnovalidate", "formnovalidate");
 			                                  apply->clicked().connect(this, &task_editor::change_status);
 		                                  })
@@ -457,9 +455,7 @@ namespace tasks
 			m_blocker_picker->addItem(Wt::WString::fromUTF8(candidate.title));
 		}
 
-		auto* const submit = add_row->addNew<Wt::WPushButton>("Add blocker");
-		submit->setId("blocker-add-submit");
-		submit->setStyleClass("button button-secondary");
+		auto* const submit = ui::add_button(add_row, "Add blocker", ui::button_kind::secondary, "blocker-add-submit");
 		submit->clicked().connect(this, &task_editor::perform_add_blocker);
 
 		// Disabled, never omitted, for the freeze; also with nothing to add.

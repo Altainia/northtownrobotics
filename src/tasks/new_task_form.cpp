@@ -20,6 +20,7 @@
 #include "tasks/task_db.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -61,16 +62,12 @@ namespace tasks
 			return text.empty() ? Wt::WDate{} : Wt::WDate::fromString(Wt::WString::fromUTF8(text), "yyyy-MM-dd");
 		}
 
-		Wt::WPushButton* add_button(Wt::WContainerWidget* parent, const std::string& id, const std::string& label,
-		                            const std::string& style)
+		// Without JavaScript the page is one form: the browser's own
+		// required-field check would stop this press before the server
+		// could say what is missing in the site's own words.
+		Wt::WPushButton* add_form_button(Wt::WContainerWidget* parent, const std::string& id, const std::string& label, ui::button_kind kind)
 		{
-			auto* const button = parent->addNew<Wt::WPushButton>();
-			ui::set_plain_text(button, label);
-			button->setId(id);
-			button->setStyleClass(style);
-			// Without JavaScript the page is one form: the browser's own
-			// required-field check would stop this press before the server
-			// could say what is missing in the site's own words.
+			auto* const button = ui::add_button(parent, label, kind, id);
 			button->setAttributeValue("formnovalidate", "formnovalidate");
 			return button;
 		}
@@ -135,10 +132,10 @@ namespace tasks
 		m_assignees->addStyleClass("new-task-assignees");
 
 		auto* const actions = add_tag(this, "div", "new-task-actions");
-		add_button(actions, "task-create-open", "Create and open", "button button-secondary")
+		add_form_button(actions, "task-create-open", "Create and open", ui::button_kind::secondary)
 		  ->clicked()
 		  .connect([this] { create(true); });
-		add_button(actions, "task-create", "Create", "button button-primary")->clicked().connect([this] {
+		add_form_button(actions, "task-create", "Create", ui::button_kind::primary)->clicked().connect([this] {
 			create(false);
 		});
 	}

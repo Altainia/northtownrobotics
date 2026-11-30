@@ -15,10 +15,9 @@
 #include <utility>
 
 #include "tasks/activity_feed.hpp"
-#include "widgets/external_links.hpp"
-
 #include "text.hpp"
-
+#include "widgets/button.hpp"
+#include "widgets/external_links.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -395,9 +394,8 @@ namespace tasks
 		actions->setStyleClass("comment-actions");
 
 		const long long comment_id = c.id;
-		auto* const     edit_btn   = actions->addNew<Wt::WPushButton>("Edit");
-		edit_btn->setId("comment-edit-" + std::to_string(c.id));
-		edit_btn->setStyleClass("button activity-action");
+		auto* const     edit_btn   = ui::add_button(actions, "Edit", ui::button_kind::secondary, "comment-edit-" + std::to_string(c.id), ui::button_size::small);
+		edit_btn->addStyleClass("activity-action");
 		edit_btn->clicked().connect([this, comment_id] {
 			m_editing_id = comment_id;
 			m_confirming_delete_id.reset();
@@ -408,9 +406,8 @@ namespace tasks
 			rebuild_focusing("comment-edit-input-" + std::to_string(comment_id), false);
 		});
 
-		auto* const delete_btn = actions->addNew<Wt::WPushButton>("Delete");
-		delete_btn->setId("comment-delete-" + std::to_string(c.id));
-		delete_btn->setStyleClass("button button-destructive activity-action activity-delete");
+		auto* const delete_btn = ui::add_button(actions, "Delete", ui::button_kind::destructive, "comment-delete-" + std::to_string(c.id), ui::button_size::small);
+		delete_btn->addStyleClass("activity-action activity-delete");
 		delete_btn->clicked().connect([this, comment_id] {
 			m_confirming_delete_id = comment_id;
 			rebuild_focusing("comment-delete-cancel-" + std::to_string(comment_id), false);
@@ -434,17 +431,15 @@ namespace tasks
 
 		const long long comment_id = c.id;
 		// The safe answer first, and the one focus lands on.
-		auto* const keep = confirm->addNew<Wt::WPushButton>("Keep comment");
-		keep->setId("comment-delete-cancel-" + std::to_string(c.id));
-		keep->setStyleClass("button activity-action");
+		auto* const keep = ui::add_button(confirm, "Keep comment", ui::button_kind::secondary, "comment-delete-cancel-" + std::to_string(c.id), ui::button_size::small);
+		keep->addStyleClass("activity-action");
 		keep->clicked().connect([this, comment_id] {
 			m_confirming_delete_id.reset();
 			rebuild_focusing("comment-delete-" + std::to_string(comment_id), false);
 		});
 
-		auto* const destroy = confirm->addNew<Wt::WPushButton>("Delete comment");
-		destroy->setId("comment-delete-confirm-" + std::to_string(c.id));
-		destroy->setStyleClass("button button-destructive activity-action activity-delete");
+		auto* const destroy = ui::add_button(confirm, "Delete comment", ui::button_kind::destructive, "comment-delete-confirm-" + std::to_string(c.id), ui::button_size::small);
+		destroy->addStyleClass("activity-action activity-delete");
 		destroy->clicked().connect([this, comment_id] { perform_delete(comment_id); });
 	}
 
@@ -470,9 +465,8 @@ namespace tasks
 
 		auto* const actions = item->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("comment-actions");
-		auto* const save_btn = actions->addNew<Wt::WPushButton>("Save edit");
-		save_btn->setId("comment-save-" + std::to_string(c.id));
-		save_btn->setStyleClass("button button-primary");
+		auto* const save_btn =
+		  ui::add_button(actions, "Save edit", ui::button_kind::primary, "comment-save-" + std::to_string(c.id));
 		const long long comment_id = c.id;
 		// c.version is captured HERE, when the form is (re)built showing
 		// this comment's CURRENT state -- not re-derived inside
@@ -488,9 +482,8 @@ namespace tasks
 			perform_edit(comment_id, input->text().toUTF8(), expected_version);
 		});
 
-		auto* const cancel_btn = actions->addNew<Wt::WPushButton>("Cancel");
-		cancel_btn->setId("comment-cancel-" + std::to_string(c.id));
-		cancel_btn->setStyleClass("button activity-action");
+		auto* const cancel_btn = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "comment-cancel-" + std::to_string(c.id), ui::button_size::small);
+		cancel_btn->addStyleClass("activity-action");
 		cancel_btn->clicked().connect([this, comment_id] { cancel_edit(comment_id); });
 	}
 
@@ -689,9 +682,7 @@ namespace tasks
 		  "obs.observe(container,{childList:true,subtree:true});"
 		  "})();");
 
-		auto* const submit = form->addNew<Wt::WPushButton>("Add attachment");
-		submit->setId("attachment-submit");
-		submit->setStyleClass("button button-primary");
+		auto* const submit = ui::add_button(form, "Add attachment", ui::button_kind::primary, "attachment-submit");
 
 		// Mirrors media_editor's identical wiring: upload() only actually
 		// starts an async upload when JavaScript is present; without it,
@@ -924,9 +915,7 @@ namespace tasks
 
 		auto* const actions = form->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("comment-box-actions");
-		auto* const post_btn = actions->addNew<Wt::WPushButton>("Post comment");
-		post_btn->setId("comment-post");
-		post_btn->setStyleClass("button button-primary");
+		auto* const post_btn = ui::add_button(actions, "Post comment", ui::button_kind::primary, "comment-post");
 		post_btn->clicked().connect(this, &comment_thread::post);
 	}
 

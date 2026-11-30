@@ -14,6 +14,7 @@
 
 #include "attendance/team_clock.hpp"
 #include "tasks/tasks_routes.hpp"
+#include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/page_link.hpp"
@@ -186,9 +187,9 @@ namespace tasks
 		toggle_label->setBuddy(m_show_read_box);
 		controls->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
 		                                    [this](Wt::WContainerWidget* slot) {
-			                                    auto* const save = slot->addNew<Wt::WPushButton>("Save");
-			                                    save->setId("notifications-show-read-save");
-			                                    save->setStyleClass("button script-needed");
+			                                    auto* const save =
+			                                      ui::add_button(slot, "Save", ui::button_kind::secondary, "notifications-show-read-save");
+			                                    save->addStyleClass("script-needed");
 			                                    save->clicked().connect(this, &notifications_view::save_show_read);
 		                                    });
 
@@ -275,9 +276,8 @@ namespace tasks
 		if(unread > 0)
 		{
 			// Whenever anything is unread, loaded or not.
-			auto* const mark_all = m_body->addNew<Wt::WPushButton>("Mark all as read");
-			mark_all->setId("notifications-mark-all");
-			mark_all->setStyleClass("button");
+			auto* const mark_all =
+			  ui::add_button(m_body, "Mark all as read", ui::button_kind::secondary, "notifications-mark-all");
 			mark_all->clicked().connect(this, &notifications_view::mark_all_read);
 		}
 
@@ -362,14 +362,12 @@ namespace tasks
 				// which row (WCAG 2.5.3) — its time too, since two comments by
 				// one person on one task would otherwise share a name.
 				const auto* const verb   = entry.read ? "Mark unread" : "Mark read";
-				auto* const       button = row->addNew<Wt::WPushButton>();
-				ui::set_plain_text(button, verb);
+				auto* const       button = ui::add_button(row, verb, ui::button_kind::secondary, "notification-mark-" + std::to_string(entry.id));
 				button->setAttributeValue(
 				  "aria-label",
 				  Wt::WString::fromUTF8(
 				    std::format("{}: {} {}, {}", verb, name, naming_the_task(phrase, group.task_title), when)));
-				button->setStyleClass("button notification-mark");
-				button->setId("notification-mark-" + std::to_string(entry.id));
+				button->addStyleClass("notification-mark");
 				const long long id   = entry.id;
 				const bool      read = !entry.read;
 				button->clicked().connect([this, id, read] { mark(id, read); });
@@ -384,9 +382,8 @@ namespace tasks
 			const auto floor = m_floor;
 			m_body->addNew<ui::scripted_slot>(
 			  [this](Wt::WContainerWidget* slot) {
-				  auto* const older = slot->addNew<Wt::WPushButton>("Show older notifications");
-				  older->setId("notifications-older");
-				  older->setStyleClass("button notifications-older");
+				  auto* const older = ui::add_button(slot, "Show older notifications", ui::button_kind::secondary, "notifications-older");
+				  older->addStyleClass("notifications-older");
 				  older->clicked().connect(this, &notifications_view::show_older);
 			  },
 			  [floor](Wt::WContainerWidget* slot) {
