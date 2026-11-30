@@ -1,6 +1,5 @@
 #include "history_view.hpp"
 
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <iostream>
@@ -401,7 +400,9 @@ namespace admin
 				// in one), so it submits with JavaScript disabled — and this
 				// screen adds no <form> of its own, because HTML5 forbids
 				// nesting one inside another.
-				auto* const button = ui::add_button(action, restoring ? "Restore" : "Revert", ui::button_kind::secondary, "revert-" + std::to_string(revision.id));
+				auto* const button = ui::add_button(action, restoring ? "Restore" : "Revert",
+				                                    ui::button_kind::secondary,
+				                                    "revert-" + std::to_string(revision.id));
 				// Every button on the screen would otherwise be named
 				// "Revert", so a screen-reader user tabbing the table hears
 				// nothing that says which change they are about to undo. The

@@ -3,7 +3,6 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WEnvironment.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WTextArea.h>
 
 #include <memory>

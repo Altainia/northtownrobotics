@@ -8,7 +8,6 @@
 #include <Wt/WFormWidget.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLink.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <algorithm>

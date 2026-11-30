@@ -3,7 +3,6 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLink.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <algorithm>
@@ -362,7 +361,8 @@ namespace tasks
 				// which row (WCAG 2.5.3) — its time too, since two comments by
 				// one person on one task would otherwise share a name.
 				const auto* const verb   = entry.read ? "Mark unread" : "Mark read";
-				auto* const       button = ui::add_button(row, verb, ui::button_kind::secondary, "notification-mark-" + std::to_string(entry.id));
+				auto* const       button = ui::add_button(row, verb, ui::button_kind::secondary,
+				                                          "notification-mark-" + std::to_string(entry.id));
 				button->setAttributeValue(
 				  "aria-label",
 				  Wt::WString::fromUTF8(

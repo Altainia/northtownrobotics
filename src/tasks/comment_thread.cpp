@@ -5,7 +5,6 @@
 #include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <cstdio>
@@ -394,7 +393,8 @@ namespace tasks
 		actions->setStyleClass("comment-actions");
 
 		const long long comment_id = c.id;
-		auto* const     edit_btn   = ui::add_button(actions, "Edit", ui::button_kind::secondary, "comment-edit-" + std::to_string(c.id), ui::button_size::small);
+		auto* const     edit_btn   = ui::add_button(actions, "Edit", ui::button_kind::secondary,
+		                                            "comment-edit-" + std::to_string(c.id), ui::button_size::small);
 		edit_btn->addStyleClass("activity-action");
 		edit_btn->clicked().connect([this, comment_id] {
 			m_editing_id = comment_id;
@@ -406,7 +406,8 @@ namespace tasks
 			rebuild_focusing("comment-edit-input-" + std::to_string(comment_id), false);
 		});
 
-		auto* const delete_btn = ui::add_button(actions, "Delete", ui::button_kind::destructive, "comment-delete-" + std::to_string(c.id), ui::button_size::small);
+		auto* const delete_btn = ui::add_button(actions, "Delete", ui::button_kind::destructive,
+		                                        "comment-delete-" + std::to_string(c.id), ui::button_size::small);
 		delete_btn->addStyleClass("activity-action activity-delete");
 		delete_btn->clicked().connect([this, comment_id] {
 			m_confirming_delete_id = comment_id;
@@ -431,14 +432,17 @@ namespace tasks
 
 		const long long comment_id = c.id;
 		// The safe answer first, and the one focus lands on.
-		auto* const keep = ui::add_button(confirm, "Keep comment", ui::button_kind::secondary, "comment-delete-cancel-" + std::to_string(c.id), ui::button_size::small);
+		auto* const keep = ui::add_button(confirm, "Keep comment", ui::button_kind::secondary,
+		                                  "comment-delete-cancel-" + std::to_string(c.id), ui::button_size::small);
 		keep->addStyleClass("activity-action");
 		keep->clicked().connect([this, comment_id] {
 			m_confirming_delete_id.reset();
 			rebuild_focusing("comment-delete-" + std::to_string(comment_id), false);
 		});
 
-		auto* const destroy = ui::add_button(confirm, "Delete comment", ui::button_kind::destructive, "comment-delete-confirm-" + std::to_string(c.id), ui::button_size::small);
+		auto* const destroy = ui::add_button(confirm, "Delete comment", ui::button_kind::destructive,
+		                                     "comment-delete-confirm-" + std::to_string(c.id),
+		                                     ui::button_size::small);
 		destroy->addStyleClass("activity-action activity-delete");
 		destroy->clicked().connect([this, comment_id] { perform_delete(comment_id); });
 	}
@@ -482,7 +486,8 @@ namespace tasks
 			perform_edit(comment_id, input->text().toUTF8(), expected_version);
 		});
 
-		auto* const cancel_btn = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "comment-cancel-" + std::to_string(c.id), ui::button_size::small);
+		auto* const cancel_btn = ui::add_button(actions, "Cancel", ui::button_kind::secondary,
+		                                        "comment-cancel-" + std::to_string(c.id), ui::button_size::small);
 		cancel_btn->addStyleClass("activity-action");
 		cancel_btn->clicked().connect([this, comment_id] { cancel_edit(comment_id); });
 	}

@@ -32,7 +32,6 @@ namespace admin
 		{
 			auto* const tab = ui::add_family_button(list, label, ui::button_family::tab_underline, id);
 			tab->addStyleClass("picker-tab");
-			tab->setAttributeValue("type", "button");
 			tab->setAttributeValue("role", "tab");
 			tab->setAttributeValue("aria-controls", panel_id);
 			return tab;
@@ -81,14 +80,6 @@ namespace admin
 			return trimmed;
 		}
 
-		Wt::WPushButton* add_step_button(Wt::WContainerWidget* parent, const char* id, const std::string& label,
-		                                 ui::button_kind kind)
-		{
-			auto* const button =
-			  ui::add_button(parent, label, kind, id);
-			button->setAttributeValue("type", "button");
-			return button;
-		}
 	} // namespace
 
 	image_picker::image_picker(ui::modal_dialog&                           dialog,
@@ -302,7 +293,6 @@ namespace admin
 		m_use_row = panel->addNew<Wt::WContainerWidget>();
 		m_use_row->setStyleClass("picker-use-row");
 		m_use = ui::add_button(m_use_row, "", ui::button_kind::primary, "picker-use");
-		m_use->setAttributeValue("type", "button");
 		m_use->clicked().connect(this, [this] { use(); });
 		m_use_row->hide();
 
@@ -593,8 +583,8 @@ namespace admin
 
 		auto* const row    = form->addNew<Wt::WContainerWidget>();
 		row->setStyleClass("review-actions");
-		auto* const submit = add_step_button(row, "picker-adopt-submit", "Add and use", ui::button_kind::primary);
-		auto* const back   = add_step_button(row, "picker-adopt-back", "Back", ui::button_kind::secondary);
+		auto* const submit = ui::add_button(row, "Add and use", ui::button_kind::primary, "picker-adopt-submit");
+		auto* const back   = ui::add_button(row, "Back", ui::button_kind::secondary, "picker-adopt-back");
 		submit->clicked().connect(this, [this] { submit_adopt(); });
 		back->clicked().connect(this, [this] { close_adopt(); });
 		m_chooser->focus_target()->setFocus();
@@ -804,7 +794,6 @@ namespace admin
 		  {
 			  auto* const button = ui::add_button(host, "Choose image…", ui::button_kind::secondary, control->id() + "-choose");
 			  button->addStyleClass("picker-open");
-			  button->setAttributeValue("type", "button");
 			  button->setAttributeValue("aria-haspopup", "dialog");
 			  // The visible words first (WCAG 2.5.3), then which field, so
 			  // the four on a page of sections are told apart.

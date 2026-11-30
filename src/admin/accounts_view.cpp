@@ -5,7 +5,6 @@
 #include <Wt/WEnvironment.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
-#include <Wt/WPushButton.h>
 
 #include <algorithm>
 #include <charconv>
@@ -215,7 +214,9 @@ namespace admin
 				// filtered.
 				find->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
 				                                [this](Wt::WContainerWidget* slot) {
-					                                auto* const go = ui::add_button(slot, "Search", ui::button_kind::secondary, "accounts-search-submit");
+					                                auto* const go = ui::add_button(slot, "Search",
+					                                                                ui::button_kind::secondary,
+					                                                                "accounts-search-submit");
 					                                go->clicked().connect([this] { search_submitted(); });
 				                                })
 				  ->setStyleClass("accounts-search-slot");

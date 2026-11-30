@@ -65,7 +65,8 @@ namespace tasks
 		// Without JavaScript the page is one form: the browser's own
 		// required-field check would stop this press before the server
 		// could say what is missing in the site's own words.
-		Wt::WPushButton* add_form_button(Wt::WContainerWidget* parent, const std::string& id, const std::string& label, ui::button_kind kind)
+		Wt::WPushButton* add_form_button(Wt::WContainerWidget* parent, const std::string& id,
+		                                 const std::string& label, ui::button_kind kind)
 		{
 			auto* const button = ui::add_button(parent, label, kind, id);
 			button->setAttributeValue("formnovalidate", "formnovalidate");

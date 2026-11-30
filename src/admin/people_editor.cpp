@@ -3,7 +3,6 @@
 #include <Wt/WCheckBox.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <algorithm>
@@ -660,7 +659,9 @@ namespace admin
 				  });
 
 				const auto  next_published = !person.published;
-				auto* const publish_button = ui::add_button(actions, person.published ? "Unpublish" : "Publish", ui::button_kind::secondary, (person.published ? "alumni-unpublish-" : "alumni-publish-") + index_text);
+				auto* const publish_button = ui::add_button(actions, person.published ? "Unpublish" : "Publish",
+				                                            ui::button_kind::secondary,
+				                                            (person.published ? "alumni-unpublish-" : "alumni-publish-") + index_text);
 				publish_button->clicked().connect(
 				  [this, index = i, identity_name, identity_grad_year, next_published]
 				  { set_alumni_published(index, identity_name, identity_grad_year, next_published); });

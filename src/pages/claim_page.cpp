@@ -1,6 +1,5 @@
 #include "claim_page.hpp"
 
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <memory>

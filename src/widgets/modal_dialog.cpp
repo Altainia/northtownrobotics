@@ -1,7 +1,6 @@
 #include "modal_dialog.hpp"
 
 #include <Wt/WApplication.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WWebWidget.h>
 
 #include <string>
@@ -73,7 +72,8 @@ namespace ui
 		question->setAttributeValue("aria-live", "polite");
 		auto* const actions = strip->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("modal-dialog-confirm-actions");
-		const auto add_strip_button = [actions](const std::string& button_id, const std::string& label, button_kind kind, const std::string& action) {
+		const auto add_strip_button = [actions](const std::string& button_id, const std::string& label,
+		                                        button_kind kind, const std::string& action) {
 			auto* const button = add_button(actions, label, kind, button_id);
 			button->setAttributeValue("type", "button");
 			button->setAttributeValue("data-dialog-action", action);

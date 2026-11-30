@@ -80,7 +80,8 @@ namespace attendance
 			return box;
 		}
 
-		Wt::WPushButton* add_form_button(Wt::WContainerWidget* parent, const std::string& id, const std::string& label, ui::button_kind kind)
+		Wt::WPushButton* add_form_button(Wt::WContainerWidget* parent, const std::string& id,
+		                                 const std::string& label, ui::button_kind kind)
 		{
 			auto* const button = ui::add_button(parent, label, kind, id);
 			// The page is one form without JavaScript: no other field's

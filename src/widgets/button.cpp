@@ -2,7 +2,9 @@
 
 #include <Wt/WString.h>
 
+#include <algorithm>
 #include <utility>
+#include <vector>
 
 #include "widgets/ui_text.hpp"
 
@@ -24,35 +26,34 @@ namespace ui
 
 	std::string_view button_classes(button_kind kind, button_size size)
 	{
-		// Each class name is written once: kind_class. The six combinations
-		// (three kinds, two sizes) are built from it on first use; each row is
-		// indexed by its kind through row_of, so the table never depends on
-		// the enum's order.
-		static constexpr auto make = [](button_kind k, bool small) {
-			std::string out{"button "};
-			out += kind_class(k);
-			if(small)
+		// Each class name is written once, in kind_class. The six combinations
+		// (three kinds, two sizes) are built from it on first use and found by
+		// their kind and size, so the table never depends on the enum's order.
+		struct entry
+		{
+			button_kind kind;
+			button_size size;
+			std::string classes;
+		};
+		static const auto table = [] {
+			std::vector<entry> out;
+			for(const auto k : {button_kind::primary, button_kind::secondary, button_kind::destructive})
 			{
-				out += " button-small";
+				for(const auto z : {button_size::normal, button_size::small})
+				{
+					std::string classes{"button "};
+					classes += kind_class(k);
+					if(z == button_size::small)
+					{
+						classes += " button-small";
+					}
+					out.push_back({k, z, std::move(classes)});
+				}
 			}
 			return out;
-		};
-		static constexpr auto row_of = [](button_kind k) -> std::size_t {
-			switch(k)
-			{
-			case button_kind::primary:
-				return 0;
-			case button_kind::secondary:
-				return 1;
-			case button_kind::destructive:
-				return 2;
-			}
-			std::unreachable();
-		};
-		static const std::string table[3][2] = {{make(button_kind::primary, false), make(button_kind::primary, true)},
-		                                        {make(button_kind::secondary, false), make(button_kind::secondary, true)},
-		                                        {make(button_kind::destructive, false), make(button_kind::destructive, true)}};
-		return table[row_of(kind)][size == button_size::small ? 1 : 0];
+		}();
+		const auto found = std::ranges::find_if(table, [&](const entry& e) { return e.kind == kind && e.size == size; });
+		return found->classes;
 	}
 
 	void style_as_button(Wt::WInteractWidget* widget, button_kind kind, button_size size)
@@ -116,7 +117,8 @@ namespace ui
 		return button;
 	}
 
-	Wt::WPushButton* add_family_button(Wt::WContainerWidget* parent, std::string_view label, button_family family, std::string_view id)
+	Wt::WPushButton* add_family_button(Wt::WContainerWidget* parent, std::string_view label, button_family family,
+	                                   std::string_view id)
 	{
 		auto* const button = parent->addNew<Wt::WPushButton>();
 		set_plain_text(button, label);
