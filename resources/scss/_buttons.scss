@@ -1,0 +1,79 @@
+@use 'variables' as v;
+
+// Every button kind lives here. A family (tabs, toggles, text buttons...)
+// keeps its own shape and includes button-base for what all buttons share;
+// the focus ring stays the global :focus-visible rule in _base.scss.
+@mixin button-base {
+  font: inherit;
+  cursor: pointer;
+  // A long label ("Save and send a confirmation link") wraps rather than
+  // pushing the page wider than a 320px viewport.
+  max-width: 100%;
+  white-space: normal;
+  min-height: 24px;
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+}
+
+// A plain .button (Cancel, Edit, Revert, Mark read, Add blocker...) used to
+// take the browser's own button colours, and under a dark color-scheme those
+// are a flat #6b6b6b slab that matches nothing else on the site. Its default
+// is the secondary look (raised fill, link text, brand outline) until every
+// button carries a kind; the kinds below override all three.
+.button {
+  @include button-base;
+  padding: v.$space-sm v.$space-lg;
+  background: v.role(raised);
+  color: v.role(link);
+  border: 2px solid v.role(brand);
+  border-radius: 4px;
+}
+
+// A link drawn as a button (Site admin, a no-JavaScript "+ New task", a
+// confirming page's Delete): it looks like the buttons beside it, so never
+// underlined, hovered and focused included, and laid out as a box.
+a.button,
+a.button:hover,
+a.button:focus,
+a.button:focus-visible {
+  text-decoration: none;
+}
+
+a.button {
+  display: inline-block;
+}
+
+// Ink on purple, never white on purple: white is 3.54:1 and fails AA.
+.button-primary {
+  background: v.role(brand);
+  color: v.role(on-purple);
+  border-color: v.role(border);
+}
+
+// A secondary action: same hit area and focus treatment as the primary
+// button, distinguished by fill rather than by colour alone.
+.button-secondary {
+  background: v.role(raised);
+  color: v.role(link);
+  border: 2px solid v.role(brand);
+}
+
+// Every button that deletes, removes or revokes, and the one that opens its
+// confirmation: red words and a red outline on the raised fill, never a red
+// slab, so it is never the loudest control near it. $pair-danger-raised in
+// both palettes; the word carries it too.
+.button-destructive {
+  background: v.role(raised);
+  color: v.role(danger);
+  border: 2px solid v.role(danger);
+  font-weight: 700;
+}
+
+// The compact size: a row of actions inside a list or a feed.
+.button-small {
+  padding: 2px v.$space-sm;
+  font-size: 0.875rem;
+}

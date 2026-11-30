@@ -1638,6 +1638,7 @@ html:has(.task-save-bar) {
 }
 
 .tasks-settings-edit {
+  // sizing moves to .button-small in Task 4
   padding: 2px v.$space-md;
   font-size: 0.875rem;
 }
@@ -1791,6 +1792,7 @@ html:has(.task-save-bar) {
 }
 
 .activity-action {
+  // sizing moves to .button-small in Task 4
   padding: 2px v.$space-sm;
   font-size: 0.875rem;
 }
