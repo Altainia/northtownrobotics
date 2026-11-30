@@ -259,7 +259,7 @@ $pair-focus-timeline-today: contrast.ensure-contrast($size-large, false, $ink, $
 $pair-focus:         contrast.ensure-contrast($size-large, false, $ink, $white);
 $pair-focus-surface: contrast.ensure-contrast($size-large, false, $ink, $surface);
 $pair-ui-border:     contrast.ensure-contrast($size-large, false, $ink, $white);
-// A plain .button's border, which sits on its own surface fill.
+// A button's border (the primary kind's, and a field's), which sits on a surface fill.
 $pair-ui-border-surface: contrast.ensure-contrast($size-large, false, $ink, $surface);
 // The other fills the same colours are drawn on. Each must leave its text or
 // ring colour UNMOVED (shared-fg below stops the build if it moved), so one

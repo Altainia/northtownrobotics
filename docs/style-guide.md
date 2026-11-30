@@ -224,7 +224,7 @@ when focused (§7) — the mobile nav disclosure additionally needs correct
 `aria-expanded`/`aria-controls` and must be fully operable by keyboard, since it doesn't
 exist as static markup once collapsed.
 
-**Buttons.** The live site's solid purple buttons ("JOIN THE TEAM", "FIND OUT MORE",
+**Buttons.** The site has three kinds (`src/widgets/button.hpp`, `_buttons.scss`): *primary* (ink on a brand fill), *secondary* (raised fill, link text, brand outline) and *destructive* (red words and outline on the raised fill), plus a small size and the control families (chips, tabs, toggles, menu items), each defined once. The live site's solid purple buttons ("JOIN THE TEAM", "FIND OUT MORE",
 "LEARN MORE" in the reference screenshots) use white label text on `#957acc` — the same
 3.54:1 failure as the nav, since button labels are body-size text, not large text. A
 solid purple button must use `--pair-on-purple-fg` / `--pair-on-purple-bg` (ink text on

@@ -18,17 +18,13 @@
   }
 }
 
-// A plain .button (Cancel, Edit, Revert, Mark read, Add blocker...) used to
-// take the browser's own button colours, and under a dark color-scheme those
-// are a flat #6b6b6b slab that matches nothing else on the site. Its default
-// is the secondary look (raised fill, link text, brand outline) until every
-// button carries a kind; the kinds below override all three.
+// The shape every button kind shares. Colour, fill and the outline belong to
+// the kind (primary, secondary, destructive); a button with none of them has
+// none of those, which is why every button is built through ui::add_button.
 .button {
   @include button-base;
   padding: v.$space-sm v.$space-lg;
-  background: v.role(raised);
-  color: v.role(link);
-  border: 2px solid v.role(brand);
+  border: 2px solid transparent;
   border-radius: 4px;
 }
 
@@ -50,7 +46,7 @@ a.button {
 .button-primary {
   background: v.role(brand);
   color: v.role(on-purple);
-  border-color: v.role(border);
+  border: 2px solid v.role(border);
 }
 
 // A secondary action: same hit area and focus treatment as the primary
@@ -132,13 +128,6 @@ a.button {
 .menu-item:hover,
 .menu-item:focus-visible {
   background: v.role(surface);
-}
-
-// A link without JavaScript, a button with: the same look.
-a.menu-item {
-  display: flex;
-  align-items: center;
-  text-decoration: none;
 }
 
 // A tab. Two shapes: the image picker's, a bar under the selected one, and

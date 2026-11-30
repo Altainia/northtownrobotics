@@ -1,8 +1,10 @@
 #include "widgets/button.hpp"
 
-#include "widgets/ui_text.hpp"
-
 #include <Wt/WString.h>
+
+#include <utility>
+
+#include "widgets/ui_text.hpp"
 
 namespace ui
 {
@@ -16,7 +18,7 @@ namespace ui
 				case button_kind::secondary: return "button-secondary";
 				case button_kind::destructive: return "button-destructive";
 			}
-			return "button-secondary";
+			std::unreachable();
 		}
 
 		constexpr button_kind all_kinds[] = {button_kind::primary, button_kind::secondary, button_kind::destructive};
@@ -24,16 +26,21 @@ namespace ui
 
 	std::string_view button_classes(button_kind kind, button_size size)
 	{
-		switch(kind)
-		{
-			case button_kind::primary:
-				return size == button_size::small ? "button button-primary button-small" : "button button-primary";
-			case button_kind::secondary:
-				return size == button_size::small ? "button button-secondary button-small" : "button button-secondary";
-			case button_kind::destructive:
-				return size == button_size::small ? "button button-destructive button-small" : "button button-destructive";
-		}
-		return "button button-secondary";
+		// Each class name is written once: kind_class. These are the four
+		// combinations, built from it at compile time.
+		static constexpr auto make = [](button_kind k, bool small) {
+			std::string out{"button "};
+			out += kind_class(k);
+			if(small)
+			{
+				out += " button-small";
+			}
+			return out;
+		};
+		static const std::string table[3][2] = {{make(button_kind::primary, false), make(button_kind::primary, true)},
+		                                        {make(button_kind::secondary, false), make(button_kind::secondary, true)},
+		                                        {make(button_kind::destructive, false), make(button_kind::destructive, true)}};
+		return table[static_cast<int>(kind)][size == button_size::small ? 1 : 0];
 	}
 
 	void style_as_button(Wt::WInteractWidget* widget, button_kind kind, button_size size)
@@ -84,8 +91,6 @@ namespace ui
 			return "toggle-button";
 		case button_family::toggle_header:
 			return "toggle-button toggle-button-header";
-		case button_family::text:
-			return "text-button";
 		case button_family::text_danger:
 			return "text-button text-button-danger";
 		case button_family::add_link:
@@ -93,7 +98,7 @@ namespace ui
 		case button_family::option:
 			return "option-button";
 		}
-		return "text-button";
+		std::unreachable();
 	}
 
 	void style_as_family(Wt::WInteractWidget* widget, button_family family)
@@ -132,11 +137,6 @@ namespace ui
 		}
 		button->addStyleClass("menu-item");
 		return button;
-	}
-
-	void style_as_menu_item(Wt::WAnchor* anchor)
-	{
-		anchor->addStyleClass("menu-item");
 	}
 
 	void mute_icon_button(Wt::WPushButton* button)

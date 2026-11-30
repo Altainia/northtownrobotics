@@ -112,12 +112,6 @@ TEST_CASE("add_menu_item gives a menu item", "[button][family]")
 	CHECK(item->text().toUTF8() == "Done");
 	CHECK(item->textFormat() == Wt::TextFormat::Plain);
 	CHECK(item->id() == "move-done");
-
-	auto* link = container.addNew<Wt::WAnchor>();
-	link->setStyleClass("task-more-choice");
-	ui::style_as_menu_item(link);
-	CHECK(link->hasStyleClass("menu-item"));
-	CHECK(link->hasStyleClass("task-more-choice"));
 }
 
 TEST_CASE("add_family_button gives each family its classes", "[button][family]")
@@ -136,7 +130,6 @@ TEST_CASE("add_family_button gives each family its classes", "[button][family]")
 	CHECK(ui::family_classes(ui::button_family::tab_folder) == "tab-button tab-button-folder");
 	CHECK(ui::family_classes(ui::button_family::toggle) == "toggle-button");
 	CHECK(ui::family_classes(ui::button_family::toggle_header) == "toggle-button toggle-button-header");
-	CHECK(ui::family_classes(ui::button_family::text) == "text-button");
 	CHECK(ui::family_classes(ui::button_family::text_danger) == "text-button text-button-danger");
 	CHECK(ui::family_classes(ui::button_family::add_link) == "add-link-button");
 	CHECK(ui::family_classes(ui::button_family::option) == "option-button");

@@ -54,8 +54,7 @@ namespace ui
 		tab_folder,    // Write / Preview: the selected tab joins the panel below
 		toggle,        // the task page's "Details" on a phone
 		toggle_header, // the header's Menu, with its outline
-		text,          // words, underlined, no box
-		text_danger,   // ...in the danger role (Board settings' Delete…)
+		text_danger,   // words, underlined, no box, in the danger role (Board settings' Delete…)
 		add_link,      // "+ Add to <column>": a link's look on a column
 		option         // one match in a list of choices (an assignee)
 	};
@@ -66,7 +65,6 @@ namespace ui
 
 	// An entry in a small menu (a card's move menu, the task page's "⋯").
 	Wt::WPushButton* add_menu_item(Wt::WContainerWidget* parent, std::string_view label, std::string_view id = {});
-	void             style_as_menu_item(Wt::WAnchor* anchor);
 
 	// A button of one family, with a plain-text label. An empty id sets none.
 	Wt::WPushButton* add_family_button(Wt::WContainerWidget* parent, std::string_view label, button_family family, std::string_view id = {});
