@@ -452,6 +452,11 @@ catch_discover_tests(test_alumni_section)
 
 # test_staff_section — tier 2 staff roster, published-only filtering, mailto
 # links, and the coach's photo (asset_image.cpp, as test_alumni_section has it)
+add_executable(test_section_heading test_section_heading.cpp)
+target_include_directories(test_section_heading PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_section_heading PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_section_heading)
+
 add_executable(test_staff_section test_staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
