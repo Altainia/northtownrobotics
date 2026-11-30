@@ -3,6 +3,12 @@
 // Every button kind lives here. A family (tabs, toggles, text buttons...)
 // keeps its own shape and includes button-base for what all buttons share;
 // the focus ring stays the global :focus-visible rule in _base.scss.
+// Every <button> takes the page's font, whatever builds it: a browser's own
+// is smaller and another family (13.33px Arial in Chromium).
+button {
+  font: inherit;
+}
+
 @mixin button-base {
   font: inherit;
   cursor: pointer;
