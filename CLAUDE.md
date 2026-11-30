@@ -752,12 +752,15 @@ own class (`accounts-chip`, an e2e hook) survives, because the helpers add class
 them. **A new button goes through `ui::add_button`**; never `new WPushButton`, never
 `setHtmlTagName("button")`, never a class name in a string. `tests/js/test_button_system.mjs` (ctest
 `button_system`) fails the build on a kind or family class written outside `button.cpp` (`icons.hpp`
-for `icon-button*`), a `WPushButton` constructed outside those two, the button tag outside
-`button.cpp`, a stylesheet selector for any of them outside `_buttons.scss`, and a component
-stylesheet painting a button through its hook class (color, background, border, padding, font or
-text-decoration on a selector whose subject is a class a call site added to a button; size and
-layout stay with the hook). The hooks are collected from C++ by a static approximation documented in
-the test. The old per-screen class names that still sit beside the family classes are in
+for `icon-button*`; a class list, a format string's text and a `class="…"` inside markup are all
+read), a `WPushButton` constructed outside those two, the button tag outside `button.cpp`, a
+stylesheet selector for any of them outside `_buttons.scss`, and a component stylesheet painting a
+button through its hook class or the `button` element (color, background, border, padding, font or
+text-decoration on a selector whose subject is a class a call site added to a button, or `button`
+itself; size and layout stay with the hook). A `::before`/`::after` of a hook is a drawing: it may
+draw a border in `currentColor` and nothing else of those. The hooks are collected from C++ by a
+static approximation documented in the test, which follows a hook handed in as a parameter to the
+literals that function's calls pass, and fails when it cannot. The old per-screen class names that still sit beside the family classes are in
 `docs/future-work.md`.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a

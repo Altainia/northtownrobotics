@@ -4,7 +4,6 @@
 #include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <cstdio>
@@ -564,7 +563,8 @@ namespace admin
 			auto* const actions = box->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
 
-			auto* const confirm = ui::add_button(actions, "Confirm removal", ui::button_kind::destructive, "attachment-remove-confirm-" + id_text);
+			auto* const confirm = ui::add_button(actions, "Confirm removal", ui::button_kind::destructive,
+			                                     "attachment-remove-confirm-" + id_text);
 			confirm->clicked().connect([this, id = entry.id] { remove_now(id); });
 
 			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "attachment-remove-cancel-" + id_text);

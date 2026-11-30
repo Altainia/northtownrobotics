@@ -3,7 +3,6 @@
 #include <Wt/WApplication.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <algorithm>

@@ -3,7 +3,6 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <chrono>

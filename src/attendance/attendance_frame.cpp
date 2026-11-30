@@ -4,7 +4,6 @@
 #include <Wt/WApplication.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
-#include <Wt/WPushButton.h>
 
 #include "auth/display_name.hpp"
 #include "text.hpp"

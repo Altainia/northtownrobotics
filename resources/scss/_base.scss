@@ -48,9 +48,9 @@ img {
 // Form controls take the page's font. A browser's own is smaller and another
 // family (13.33px Arial in Chromium), so a control outside a .field — the
 // board's Type select — looked out of place beside the text and buttons.
+// The button element's own reset is in _buttons.scss.
 select,
 input,
-button,
 textarea {
   font: inherit;
 }

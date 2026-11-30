@@ -5,13 +5,15 @@ import assert from 'node:assert/strict';
 
 // Every button is built through ui::add_button (src/widgets/button.hpp) and
 // every button rule lives in _buttons.scss. Four parts keep it so:
-//   1. no C++ string literal outside button.cpp names a kind or family class;
+//   1. no C++ string literal outside button.cpp names a kind or family class,
+//      as a class list, in a format string or in markup's class attribute;
 //   2. no WPushButton is constructed outside button.cpp and icons.hpp, and no
 //      widget is given the button tag outside button.cpp;
 //   3. no stylesheet but _buttons.scss has a selector naming one;
 //   4. no stylesheet but _buttons.scss paints a button through its hook class
-//      (the layout or test class a call site adds): color, fill, border,
-//      padding, font or text-decoration. Layout and size stay with the hook.
+//      (the layout or test class a call site adds) or the button element:
+//      color, fill, border, padding, font or text-decoration. Layout and size
+//      stay with the hook; a pseudo-element of a hook may draw in currentColor.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
 const srcDir = resolve(root, 'src');
@@ -94,6 +96,23 @@ function scanCpp(text) {
   return { code, literals };
 }
 
+// The class names a literal may carry. A class list is lower-case words and
+// hyphens, once any std::format placeholder ("button {}") is set aside; a
+// sentence ("Press the button again to...") has a capital or punctuation
+// somewhere, so a literal with any other kind of token is prose. Markup in a
+// literal (`<button class="button ...">`) carries its classes in its class
+// attributes, which are read whatever surrounds them.
+const PLACEHOLDER = /\{[^{}]*\}/g;
+const CLASS_ATTR = /\bclass\s*=\s*(["'])(.*?)\1/g;
+function classTokens(value) {
+  const split = (v) => v.replace(PLACEHOLDER, ' ').split(/[\s"'<>=;]+/).filter(Boolean);
+  const out = [];
+  const whole = split(value);
+  if (whole.every((t) => /^[a-z][a-z0-9_-]*$/.test(t))) out.push(...whole);
+  for (const m of value.matchAll(CLASS_ATTR)) out.push(...split(m[2]));
+  return out;
+}
+
 function walk(dir, ext, out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
@@ -116,6 +135,7 @@ const STYLED = /\b(?:ui::)?(?:style_as_button|style_as_family|style_as_filter_ch
 const CHAINED = new RegExp(`(?:${BUILDERS})\\s*\\([^;]*?\\)\\s*->\\s*(?:add|set)StyleClass\\(\\s*"([^"]*)"`, 'g');
 const HOOK_WINDOW = 12;
 const hooks = new Map(); // class -> first place it was seen
+const failures = [];
 const KIND_OR_FAMILY = (t) => KIND.test(t) || FAMILY.test(t) || /^is-/.test(t) || t === 'script-needed';
 
 function addHooks(value, where) {
@@ -138,11 +158,62 @@ function collectHooks(rel, text) {
     const near = lines.slice(from, to).join('\n');
     const re = new RegExp(`\\b${name}\\s*(?:->|\\.)\\s*(?:add|set)StyleClass\\(\\s*"([^"]*)"`, 'g');
     for (const m of near.matchAll(re)) addHooks(m[1], `${rel}:${line}`);
+    // A hook handed in by the caller (members_section's add_card_save): the
+    // literal each call in this file passes in that parameter's place.
+    const viaParam = new RegExp(`\\b${name}\\s*(?:->|\\.)\\s*(?:add|set)StyleClass\\(\\s*([a-z_]\\w*)\\s*\\)`, 'g');
+    for (const m of near.matchAll(viaParam)) {
+      const traced = paramLiterals(text, m[1], from > 0 ? lines.slice(0, from).join('\n').length + 1 + m.index : m.index);
+      if (traced.length === 0) {
+        failures.push(`${rel}:${line} a hook class passed in as "${m[1]}" that no call in this file gives as a literal`);
+      }
+      for (const value of traced) addHooks(value, `${rel}:${line} via ${m[1]}`);
+    }
   }
   for (const m of text.matchAll(CHAINED)) addHooks(m[1], `${rel}:${lineAt(m.index)}`);
 }
 
-const failures = [];
+function splitArgs(inner) {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  let quoted = false;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch === '"' && inner[i - 1] !== '\\') quoted = !quoted;
+    if (!quoted) {
+      if ('([{'.includes(ch)) depth++;
+      else if (')]}'.includes(ch)) depth--;
+      else if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; continue; }
+    }
+    cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+// The string literals passed for parameter `param` of the function whose
+// definition encloses offset `at`: the nearest definition before it whose
+// parameter list names `param`, then every other call of that name in the
+// file. A lambda's own parameter list does not name it, so a capture is
+// traced to the function the lambda sits in.
+function paramLiterals(text, param, at) {
+  const before = text.slice(0, at);
+  const def = new RegExp(`\\b(\\w+)\\s*\\(((?:[^()]|\\([^()]*\\))*\\b${param}\\b(?:[^()]|\\([^()]*\\))*)\\)\\s*(?:const\\s*)?\\{`, 'g');
+  let found = null;
+  for (const m of before.matchAll(def)) if (!/^(if|while|for|switch|catch)$/.test(m[1])) found = m;
+  if (!found) return [];
+  const [, fn, params] = found;
+  const index = splitArgs(params).findIndex((p) => new RegExp(`\\b${param}$`).test(p));
+  if (index < 0) return [];
+  const out = [];
+  for (const call of text.matchAll(new RegExp(`\\b${fn}\\s*\\(((?:[^()]|\\([^()]*\\))*)\\)(?!\\s*(?:const\\s*)?\\{)`, 'g'))) {
+    const arg = splitArgs(call[1])[index] ?? '';
+    const lit = /^"([^"]*)"$/.exec(arg);
+    if (lit) out.push(lit[1]);
+  }
+  return out;
+}
+
 const sources = walk(srcDir, ['.cpp', '.hpp']);
 assert.ok(sources.length >= 100, `expected the sources, found ${sources.length}`);
 const CONSTRUCT = [/WPushButton\s*>\s*\(/, /new\s+(Wt::)?WPushButton\b/];
@@ -162,12 +233,7 @@ for (const file of sources) {
         failures.push(`${rel}:${line} the button tag outside button.cpp (use ui::add_container_button): ${(lines[line - 1] ?? '').trim()}`);
         continue;
       }
-      const tokens = value.split(/[\s"'<>=;]+/).filter(Boolean);
-      // A class list is lower-case words and hyphens. A sentence ("Press the
-      // button again to...") has a capital or punctuation somewhere, so a
-      // literal with any other kind of token is prose, not a class string.
-      if (!tokens.every((t) => /^[a-z][a-z0-9_-]*$/.test(t))) continue;
-      for (const token of tokens) {
+      for (const token of classTokens(value)) {
         const isKind = KIND.test(token);
         const isFamily = FAMILY.test(token);
         if (!isKind && !isFamily) continue;
@@ -207,10 +273,10 @@ for (const file of scssFiles) {
 // Part 4: a hook class painted outside _buttons.scss. Rules are read with
 // their nesting resolved (& joined to its parent, any other nested selector a
 // descendant); a rule counts when a hook class is in its subject, the last
-// compound of a selector, outside :has() and :not(), and the subject is not a
-// pseudo-element (a chevron drawn in ::after is a drawing, not the button's
-// own border). Only the rule's own
-// declarations are read, not its nested blocks'.
+// compound of a selector, outside :has() and :not(); a pseudo-element of one is
+// held to pseudoPaints. A rule whose subject is the `button` element is a
+// button rule too. Only the rule's own declarations are read, not its nested
+// blocks'.
 const PAINT = /^(color|background(-[\w-]+)?|border(-[\w-]+)?|padding(-[\w-]+)?|font(-[\w-]+)?|text-decoration(-[\w-]+)?)$/;
 assert.ok(hooks.size >= 20, `expected the hook classes, found ${hooks.size}`);
 
@@ -238,11 +304,26 @@ function resolveSelectors(parents, own) {
   return out;
 }
 
-function subjectHooks(selector) {
+// What a selector's subject is: the hook classes in it, whether it is a
+// pseudo-element of one, and whether it is the `button` element itself.
+function subjectOf(selector) {
   const compounds = splitTop(selector.replace(/\s*([>+~])\s*/g, ' '), /\s/);
   const subject = (compounds.at(-1) ?? '').replace(/:(has|not)\([^)]*\)/g, '');
-  if (subject.includes('::')) return [];
-  return [...subject.matchAll(/\.([\w-]+)/g)].map((m) => m[1]).filter((c) => hooks.has(c));
+  return {
+    named: [...subject.replace(/::.*$/, '').matchAll(/\.([\w-]+)/g)].map((m) => m[1]).filter((c) => hooks.has(c)),
+    pseudo: subject.includes('::') || /:(before|after)\b/.test(subject),
+    element: /^button(?![\w-])/.test(subject),
+  };
+}
+
+// A pseudo-element on a button is a drawing (a chevron, a badge), not the
+// button's own look, and may draw a border in the button's own text colour.
+// It may not lay a fill or a colour of its own over the button, and a border
+// in any other colour is a repaint.
+function pseudoPaints(prop, value) {
+  if (/^(color|background(-[\w-]+)?)$/.test(prop)) return true;
+  if (!/^border(-[\w-]+)?$/.test(prop) || /-(width|style|radius)$/.test(prop)) return false;
+  return !/currentColor/i.test(value) && !/^(none|0)$/.test(value);
 }
 
 function* rules(text) {
@@ -272,8 +353,8 @@ function* rules(text) {
       bufLine = line;
     } else if (ch === ';' || ch === '}') {
       const stmt = buf.trim();
-      const m = /^([a-z-]+)\s*:/.exec(stmt);
-      if (m) stack.at(-1).decls.push({ prop: m[1], line: bufLine + (buf.match(/^\s*/)[0].split('\n').length - 1) });
+      const m = /^([a-z-]+)\s*:([\s\S]*)$/.exec(stmt);
+      if (m) stack.at(-1).decls.push({ prop: m[1], value: m[2].trim(), line: bufLine + (buf.match(/^\s*/)[0].split('\n').length - 1) });
       buf = '';
       bufLine = line;
       if (ch === '}') {
@@ -289,13 +370,18 @@ function* rules(text) {
 
 for (const file of scssFiles) {
   for (const { selectors, decls } of rules(strip(readFileSync(resolve(scssDir, file), 'utf8')))) {
-    const named = [...new Set(selectors.flatMap(subjectHooks))];
-    if (named.length === 0) continue;
-    for (const { prop, line } of decls) {
-      if (PAINT.test(prop)) {
-        failures.push(
-          `resources/scss/${file}:${line} ${prop} on button hook .${named[0]} (from ${hooks.get(named[0])}) outside _buttons.scss`,
-        );
+    for (const selector of selectors) {
+      const { named, pseudo, element } = subjectOf(selector);
+      for (const { prop, value, line } of decls) {
+        if (element && PAINT.test(prop)) {
+          failures.push(`resources/scss/${file}:${line} ${prop} on the button element (${selector}) outside _buttons.scss`);
+        }
+        if (named.length === 0) continue;
+        if (pseudo ? pseudoPaints(prop, value) : PAINT.test(prop)) {
+          failures.push(
+            `resources/scss/${file}:${line} ${prop} on button hook .${named[0]} (from ${hooks.get(named[0])}) outside _buttons.scss`,
+          );
+        }
       }
     }
   }

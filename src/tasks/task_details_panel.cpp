@@ -5,7 +5,6 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WLineEdit.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <algorithm>
@@ -173,7 +172,9 @@ namespace tasks
 		// beside it sends it. Never both.
 		parent->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
 		                                  [this](Wt::WContainerWidget* slot) {
-			                                  auto* const apply = ui::add_button(slot, "Move", ui::button_kind::secondary, "task-status-apply");
+			                                  auto* const apply = ui::add_button(slot, "Move",
+			                                                                     ui::button_kind::secondary,
+			                                                                     "task-status-apply");
 			                                  apply->setAttributeValue("formnovalidate", "formnovalidate");
 			                                  apply->clicked().connect(this, &task_editor::change_status);
 		                                  })

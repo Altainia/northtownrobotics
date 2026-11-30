@@ -4,7 +4,6 @@
 #include <Wt/WDateTime.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 #include <Wt/WTextArea.h>
 

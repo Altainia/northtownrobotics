@@ -7,7 +7,6 @@
 #include <Wt/WApplication.h>
 #include <Wt/WEnvironment.h>
 #include <Wt/WEvent.h>
-#include <Wt/WPushButton.h>
 
 #include <chrono>
 #include <map>

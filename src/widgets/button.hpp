@@ -65,7 +65,8 @@ namespace ui
 	Wt::WPushButton* add_menu_item(Wt::WContainerWidget* parent, std::string_view label, std::string_view id = {});
 
 	// A button of one family, with a plain-text label. An empty id sets none.
-	Wt::WPushButton* add_family_button(Wt::WContainerWidget* parent, std::string_view label, button_family family, std::string_view id = {});
+	Wt::WPushButton* add_family_button(Wt::WContainerWidget* parent, std::string_view label, button_family family,
+	                                   std::string_view id = {});
 
 	// A <button type="button"> that holds other widgets (a picture and its
 	// words), for a family whose control is more than a label: the image

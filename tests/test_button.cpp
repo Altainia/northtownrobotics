@@ -9,12 +9,14 @@
 #include "widgets/button.hpp"
 
 // ui::add_button and friends: the one place a button's kind classes are spelled.
-TEST_CASE("each kind writes its two classes", "[button]")
+TEST_CASE("each kind and size writes its classes", "[button]")
 {
 	CHECK(ui::button_classes(ui::button_kind::primary) == "button button-primary");
 	CHECK(ui::button_classes(ui::button_kind::secondary) == "button button-secondary");
 	CHECK(ui::button_classes(ui::button_kind::destructive) == "button button-destructive");
+	CHECK(ui::button_classes(ui::button_kind::primary, ui::button_size::small) == "button button-primary button-small");
 	CHECK(ui::button_classes(ui::button_kind::secondary, ui::button_size::small) == "button button-secondary button-small");
+	CHECK(ui::button_classes(ui::button_kind::destructive, ui::button_size::small) == "button button-destructive button-small");
 }
 
 TEST_CASE("add_button sets the label, the id and the kind", "[button]")

@@ -5,7 +5,6 @@
 #include <Wt/WComboBox.h>
 #include <Wt/WEnvironment.h>
 #include <Wt/WEvent.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <chrono>

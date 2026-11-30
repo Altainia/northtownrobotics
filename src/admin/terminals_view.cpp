@@ -1,7 +1,6 @@
 #include "admin/terminals_view.hpp"
 
 #include <Wt/WLineEdit.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <chrono>
@@ -236,7 +235,8 @@ namespace admin
 					              "delete-warning");
 					// The name in the visible label rather than only an
 					// aria-label, so what is read out is what is seen.
-					auto* const confirm = ui::add_button(action, "Revoke " + terminal.name + " now", ui::button_kind::destructive, "terminal-revoke-confirm");
+					auto* const confirm = ui::add_button(action, "Revoke " + terminal.name + " now",
+					                                     ui::button_kind::destructive, "terminal-revoke-confirm");
 					confirm->clicked().connect(
 					  [this, id = terminal.id, name = terminal.name] { revoke_now(id, name); });
 					auto* const cancel = ui::add_button(action, "Cancel", ui::button_kind::secondary, "terminal-revoke-cancel");

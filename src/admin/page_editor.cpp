@@ -8,7 +8,6 @@
 #include <Wt/WImage.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
-#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 #include <Wt/WTextArea.h>
 
@@ -637,7 +636,6 @@ namespace admin
 				  [this, prefix, album_field, list, ordinal](Wt::WContainerWidget* const host)
 				  {
 					  auto* const add = ui::add_button(host, "Add image to this album", ui::button_kind::secondary, prefix + "-album-add");
-					  add->setAttributeValue("type", "button");
 					  add->setAttributeValue("aria-haspopup", "dialog");
 					  // The visible words first (WCAG 2.5.3), then which section:
 					  // a page of galleries has one of these per section.
@@ -847,11 +845,9 @@ namespace admin
 			actions->setStyleClass("admin-actions");
 
 			auto* const back = ui::add_button(actions, "Back", ui::button_kind::secondary, "album-step-back");
-			back->setAttributeValue("type", "button");
 			back->clicked().connect(step.back);
 
 			auto* const add = ui::add_button(actions, "Add to album", ui::button_kind::primary, "album-step-add");
-			add->setAttributeValue("type", "button");
 			add->clicked().connect(
 			  [this, step, key, album_field, caption, added_to, rebuilt]
 			  {

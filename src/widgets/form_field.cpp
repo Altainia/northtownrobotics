@@ -4,7 +4,6 @@
 #include <Wt/WEnvironment.h>
 #include <Wt/WLabel.h>
 #include <Wt/WPasswordEdit.h>
-#include <Wt/WPushButton.h>
 
 #include "widgets/icons.hpp"
 
