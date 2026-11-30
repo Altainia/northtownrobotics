@@ -78,3 +78,86 @@ TEST_CASE("a label is text, never markup", "[button]")
 	auto* button = ui::add_button(&container, "<b>x</b>", ui::button_kind::primary);
 	CHECK(button->textFormat() == Wt::TextFormat::Plain);
 }
+
+// The control families: a chip, a menu item, a tab... each a look of its own,
+// defined once in _buttons.scss and spelled only in button.cpp.
+TEST_CASE("style_as_filter_chip marks the current chip", "[button][family]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       container;
+
+	auto* current = container.addNew<Wt::WAnchor>();
+	ui::style_as_filter_chip(current, true);
+	CHECK(current->hasStyleClass("filter-chip"));
+	CHECK(current->hasStyleClass("is-current"));
+
+	auto* other = container.addNew<Wt::WAnchor>();
+	other->setStyleClass("accounts-chip");
+	ui::style_as_filter_chip(other, false);
+	CHECK(other->hasStyleClass("filter-chip"));
+	CHECK_FALSE(other->hasStyleClass("is-current"));
+	CHECK(other->hasStyleClass("accounts-chip"));
+}
+
+TEST_CASE("add_menu_item gives a menu item", "[button][family]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       container;
+
+	auto* item = ui::add_menu_item(&container, "Done", "move-done");
+	CHECK(item->hasStyleClass("menu-item"));
+	CHECK_FALSE(item->hasStyleClass("button"));
+	CHECK(item->text().toUTF8() == "Done");
+	CHECK(item->textFormat() == Wt::TextFormat::Plain);
+	CHECK(item->id() == "move-done");
+
+	auto* link = container.addNew<Wt::WAnchor>();
+	link->setStyleClass("task-more-choice");
+	ui::style_as_menu_item(link);
+	CHECK(link->hasStyleClass("menu-item"));
+	CHECK(link->hasStyleClass("task-more-choice"));
+}
+
+TEST_CASE("add_family_button gives each family its classes", "[button][family]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       container;
+
+	auto* add = ui::add_family_button(&container, "Add", ui::button_family::add_link, "board-add-todo");
+	CHECK(add->hasStyleClass("add-link-button"));
+	CHECK(add->text().toUTF8() == "Add");
+	CHECK(add->id() == "board-add-todo");
+	CHECK_FALSE(add->hasStyleClass("button"));
+
+	CHECK(ui::family_classes(ui::button_family::tab_underline) == "tab-button tab-button-underline");
+	CHECK(ui::family_classes(ui::button_family::tab_folder) == "tab-button tab-button-folder");
+	CHECK(ui::family_classes(ui::button_family::toggle) == "toggle-button");
+	CHECK(ui::family_classes(ui::button_family::toggle_header) == "toggle-button toggle-button-header");
+	CHECK(ui::family_classes(ui::button_family::text) == "text-button");
+	CHECK(ui::family_classes(ui::button_family::text_danger) == "text-button text-button-danger");
+	CHECK(ui::family_classes(ui::button_family::add_link) == "add-link-button");
+	CHECK(ui::family_classes(ui::button_family::option) == "option-button");
+
+	auto* link = container.addNew<Wt::WAnchor>();
+	link->setStyleClass("tasks-settings-delete");
+	ui::style_as_family(link, ui::button_family::text_danger);
+	CHECK(link->hasStyleClass("text-button"));
+	CHECK(link->hasStyleClass("text-button-danger"));
+	CHECK(link->hasStyleClass("tasks-settings-delete"));
+}
+
+TEST_CASE("mute_icon_button adds the muted modifier", "[button][family]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       container;
+
+	auto* button = container.addNew<Wt::WPushButton>();
+	button->setStyleClass("icon-button");
+	ui::mute_icon_button(button);
+	CHECK(button->hasStyleClass("icon-button"));
+	CHECK(button->hasStyleClass("icon-button-muted"));
+}

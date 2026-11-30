@@ -58,10 +58,15 @@ namespace tasks
 			return link;
 		}
 
-		void mark_current(Wt::WAnchor* link)
+		// A chip: the one in force is marked, for sight and for a screen
+		// reader both.
+		void style_chip(Wt::WAnchor* link, bool current)
 		{
-			link->addStyleClass("is-current");
-			link->setAttributeValue("aria-current", "page");
+			ui::style_as_filter_chip(link, current);
+			if(current)
+			{
+				link->setAttributeValue("aria-current", "page");
+			}
 		}
 
 		std::chrono::year_month_day day_of(const Wt::WDate& date) { return ui::calendar_day(date); }
@@ -219,10 +224,7 @@ namespace tasks
 			auto* const item    = add_tag(sizes, "li", "");
 			auto* const link    = add_view_link(item, sized, std::to_string(days) + " days",
 			                                    "timeline-days-" + std::to_string(days), "timeline-chip");
-			if(days == spec.days)
-			{
-				mark_current(link);
-			}
+			style_chip(link, days == spec.days);
 		}
 
 		// Whose tasks: chips keeping the window, then anyone else by name.
@@ -236,10 +238,7 @@ namespace tasks
 			filtered.filter        = {who, 0};
 			auto* const item       = add_tag(chips, "li", "");
 			auto* const link       = add_view_link(item, filtered, label, "timeline-who-" + id, "timeline-chip");
-			if(who == spec.filter.who)
-			{
-				mark_current(link);
-			}
+			style_chip(link, who == spec.filter.who);
 		};
 		chip(timeline_filter::all, "Everyone", "all");
 		chip(timeline_filter::mine, "Mine", "mine");

@@ -12,6 +12,7 @@
 
 #include "build_version.hpp"
 #include "text.hpp"
+#include "widgets/button.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/icons.hpp"
@@ -230,10 +231,9 @@ namespace tasks
 			}
 			m_match_ids.push_back(option.id);
 			auto* const item   = add_tag(m_matches, "li", "");
-			auto* const button = item->addNew<Wt::WPushButton>();
-			ui::set_plain_text(button, option.name);
-			button->setId(m_id + "-add-" + std::to_string(option.id));
-			button->setStyleClass("assignee-match");
+			auto* const button =
+			  ui::add_family_button(item, option.name, ui::button_family::option, m_id + "-add-" + std::to_string(option.id));
+			button->addStyleClass("assignee-match");
 			button->setAttributeValue("type", "button");
 			button->setAttributeValue("aria-label", Wt::WString::fromUTF8("Add " + option.name));
 			const auto id = option.id;

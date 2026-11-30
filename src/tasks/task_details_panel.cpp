@@ -70,10 +70,8 @@ namespace tasks
 		// collapsed; from 64rem up the panel is always open beside the main
 		// column and this is hidden. A server round trip, so it works the
 		// same with JavaScript off.
-		m_details_toggle = side->addNew<Wt::WPushButton>();
-		ui::set_plain_text(m_details_toggle, "Details");
-		m_details_toggle->setId("task-details-toggle");
-		m_details_toggle->setStyleClass("task-details-toggle");
+		m_details_toggle = ui::add_family_button(side, "Details", ui::button_family::toggle, "task-details-toggle");
+		m_details_toggle->addStyleClass("task-details-toggle");
 		m_details_toggle->setAttributeValue("aria-expanded", "false");
 		m_details_toggle->setAttributeValue("aria-controls", "task-details-body");
 		m_details_toggle->clicked().connect(this, &task_editor::toggle_details);
@@ -415,9 +413,9 @@ namespace tasks
 			{
 				continue;
 			}
-			auto* const remove = row->addNew<Wt::WPushButton>("Remove");
+			auto* const remove = ui::add_button(row, "Remove", ui::button_kind::destructive, {}, ui::button_size::small);
 			remove->setObjectName("task-editor-blocker-remove-" + std::to_string(blocker.id));
-			remove->setStyleClass("task-editor-blocker-remove");
+			remove->addStyleClass("task-editor-blocker-remove");
 			// WHICH blocker: "Remove" repeated down the list is a set of
 			// identical controls to anyone navigating by control.
 			remove->setAttributeValue("aria-label", Wt::WString::fromUTF8("Remove blocker " + blocker.title));

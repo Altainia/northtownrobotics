@@ -71,4 +71,76 @@ namespace ui
 	{
 		return parent->addWidget(make_button(label, kind, id, size));
 	}
+
+	std::string_view family_classes(button_family family)
+	{
+		switch(family)
+		{
+		case button_family::tab_underline:
+			return "tab-button tab-button-underline";
+		case button_family::tab_folder:
+			return "tab-button tab-button-folder";
+		case button_family::toggle:
+			return "toggle-button";
+		case button_family::toggle_header:
+			return "toggle-button toggle-button-header";
+		case button_family::text:
+			return "text-button";
+		case button_family::text_danger:
+			return "text-button text-button-danger";
+		case button_family::add_link:
+			return "add-link-button";
+		case button_family::option:
+			return "option-button";
+		}
+		return "text-button";
+	}
+
+	void style_as_family(Wt::WInteractWidget* widget, button_family family)
+	{
+		widget->addStyleClass(Wt::WString::fromUTF8(std::string{family_classes(family)}));
+	}
+
+	Wt::WPushButton* add_family_button(Wt::WContainerWidget* parent, std::string_view label, button_family family, std::string_view id)
+	{
+		auto* const button = parent->addNew<Wt::WPushButton>();
+		set_plain_text(button, label);
+		if(!id.empty())
+		{
+			button->setId(std::string{id});
+		}
+		style_as_family(button, family);
+		return button;
+	}
+
+	void style_as_filter_chip(Wt::WAnchor* anchor, bool current)
+	{
+		anchor->addStyleClass("filter-chip");
+		if(current)
+		{
+			anchor->addStyleClass("is-current");
+		}
+	}
+
+	Wt::WPushButton* add_menu_item(Wt::WContainerWidget* parent, std::string_view label, std::string_view id)
+	{
+		auto* const button = parent->addNew<Wt::WPushButton>();
+		set_plain_text(button, label);
+		if(!id.empty())
+		{
+			button->setId(std::string{id});
+		}
+		button->addStyleClass("menu-item");
+		return button;
+	}
+
+	void style_as_menu_item(Wt::WAnchor* anchor)
+	{
+		anchor->addStyleClass("menu-item");
+	}
+
+	void mute_icon_button(Wt::WPushButton* button)
+	{
+		button->addStyleClass("icon-button-muted");
+	}
 } // namespace ui

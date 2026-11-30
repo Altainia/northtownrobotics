@@ -246,9 +246,9 @@ namespace admin
 					link->setStyleClass("accounts-chip");
 					ui::add_text(link, label + " ");
 					ui::add_text(link, std::to_string(count), "accounts-chip-count");
+					ui::style_as_filter_chip(link, r == m_filter.role);
 					if(r == m_filter.role)
 					{
-						link->addStyleClass("is-current");
 						link->setAttributeValue("aria-current", "page");
 					}
 				};

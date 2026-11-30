@@ -18,23 +18,7 @@
   border-bottom: 1px solid v.role(border);
 }
 
-.picker-tab {
-  font: inherit;
-  min-height: 44px;
-  padding: v.$space-sm v.$space-md;
-  background: v.role(raised);
-  color: v.role(text);
-  border: 0;
-  border-bottom: 4px solid transparent;
-  cursor: pointer;
-  max-width: 100%;
-  white-space: normal;
-}
-
-.picker-tab[aria-selected='true'] {
-  border-bottom-color: v.role(brand);
-  font-weight: 700;
-}
+// Each tab (.picker-tab) is the underlined tab family (_buttons.scss).
 
 // Never display:none, even empty: a live region that only appears with its
 // text is one some screen readers never announce.

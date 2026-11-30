@@ -345,27 +345,9 @@
   list-style: none;
 }
 
+// A role chip: the filter chip family (_buttons.scss), its count set apart.
 .accounts-chip {
-  display: inline-flex;
-  align-items: center;
   gap: v.$space-xs;
-  min-height: 44px;
-  padding: 0 v.$space-md;
-  border: 1px solid v.role(border);
-  border-radius: 999px;
-  background: v.role(raised);
-  color: v.role(link);
-  text-decoration: none;
-}
-
-.accounts-chip:hover {
-  text-decoration: underline;
-}
-
-.accounts-chip.is-current {
-  background: v.role(footer-bg);
-  color: v.role(footer-text);
-  font-weight: 700;
 }
 
 .accounts-chip-count {

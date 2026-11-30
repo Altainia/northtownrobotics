@@ -17,8 +17,8 @@
   vertical-align: middle;
 }
 
+// (The icon button's own rules, its drawing's included, are _buttons.scss's.)
 .icon svg,
-.icon-button svg,
 .icon-link svg {
   display: block;
   width: 1.25rem;
@@ -26,9 +26,10 @@
   flex: none;
 }
 
-// 44 by 44 minimum: WCAG 2.5.8 needs 24, and 44 is what the site's text
-// buttons already give a finger. position: relative anchors the tooltip.
-.icon-button,
+// An icon-only link: the icon button's 44 by 44 box (_buttons.scss), in the
+// link color. WCAG 2.5.8 needs 24, and 44 is what the
+// site's text buttons already give a finger. position: relative anchors the
+// tooltip.
 .icon-link {
   position: relative;
   display: inline-flex;
@@ -38,18 +39,14 @@
   min-height: 44px;
   padding: 0;
   // Transparent rather than none: forced-colors repaints a border it can see,
-  // so the button keeps an outline in Windows high contrast.
+  // so the link keeps an outline in Windows high contrast.
   border: 2px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.icon-link {
   color: v.role(link);
+  font: inherit;
   text-decoration: none;
+  cursor: pointer;
 }
 
 // Hidden until the control is hovered or keyboard-focused. tooltip.js sets
@@ -85,7 +82,6 @@
   pointer-events: none;
 }
 
-.icon-button:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .icon-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .external-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .tooltip-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,

@@ -115,33 +115,8 @@
   list-style: none;
 }
 
-// The timeline's chips (timeline_view.cpp) are the same links: aria-current
-// the signal (the window sizes) or .is-current (whose).
-.board-filter-chip,
-.timeline-chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 v.$space-md;
-  border: 1px solid v.role(border);
-  border-radius: 999px;
-  background: v.role(raised);
-  color: v.role(link);
-  text-decoration: none;
-}
-
-.board-filter-chip:hover,
-.timeline-chip:hover {
-  text-decoration: underline;
-}
-
-.board-filter-chip.is-current,
-.timeline-chip.is-current,
-.timeline-chip[aria-current='page'] {
-  background: v.role(footer-bg);
-  color: v.role(footer-text);
-  font-weight: 700;
-}
+// The chips themselves (.board-filter-chip here, .timeline-chip on the
+// timeline) are the filter chip family (_buttons.scss).
 
 .board-type-filter {
   display: flex;
@@ -212,26 +187,12 @@
   padding: 0;
 }
 
-// "+ Add to <column>", at the column's foot: quiet, a link's colour on the
-// column's surface.
+// "+ Add to <column>", at the column's foot, across it. Its look is
+// the add-link family (_buttons.scss).
 .board-add {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
   width: 100%;
-  padding: 0 v.$space-sm;
-  font: inherit;
-  text-align: left;
-  text-decoration: none;
-  background: transparent;
-  color: v.role(link-surface);
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.board-add:hover {
-  text-decoration: underline;
 }
 
 // position: relative so .card-move-menu, absolutely positioned below, sits
@@ -412,15 +373,10 @@
   color: v.role(link);
 }
 
-// "⋯": an icon button (_icons.scss gives the 44px target and the tooltip).
+// "⋯": a muted icon button (_buttons.scss gives the 44px target and the
+// outline, _icons.scss the tooltip).
 .card-move {
   flex: none;
-  color: v.role(text-muted);
-}
-
-.card-move:hover,
-.card-move[aria-expanded='true'] {
-  border-color: v.role(border);
 }
 
 // Absolutely positioned against .board-card, not the column: the menu must
@@ -450,26 +406,8 @@
   margin: 0;
 }
 
-.card-move-choice,
-.task-more-choice {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  font: inherit;
-  text-align: left;
-  padding: v.$space-xs v.$space-md;
-  background: v.role(raised);
-  color: v.role(text);
-  border: none;
-  cursor: pointer;
-}
-
-.card-move-choice:hover,
-.card-move-choice:focus-visible,
-.task-more-choice:hover,
-.task-more-choice:focus-visible {
-  background: v.role(surface);
-}
+// The menus' entries (.card-move-choice, .task-more-choice) are
+// the menu item family (_buttons.scss).
 
 @media (max-width: v.$bp-mobile) {
   .board-columns {
@@ -636,10 +574,6 @@
   position: relative;
 }
 
-.task-more-button {
-  border-color: v.role(border);
-}
-
 .task-more-menu {
   position: absolute;
   z-index: 20;
@@ -653,13 +587,6 @@
   border: 2px solid v.role(border);
   border-radius: 4px;
   box-shadow: 0 2px 8px v.role(shadow);
-}
-
-// A link without JavaScript, a button with: the same look.
-a.task-more-choice {
-  display: flex;
-  align-items: center;
-  text-decoration: none;
 }
 
 // One column, the side panel first; two from 64rem, the panel on the right.
@@ -715,24 +642,7 @@ a.task-more-choice {
   gap: 2px;
 }
 
-.task-description-tab {
-  min-height: 44px;
-  padding: v.$space-xs v.$space-md;
-  font: inherit;
-  color: v.role(text-muted);
-  background: transparent;
-  border: 2px solid transparent;
-  border-bottom: none;
-  border-radius: 4px 4px 0 0;
-  cursor: pointer;
-}
-
-.task-description-tab.is-selected {
-  color: v.role(text);
-  background: v.role(raised);
-  border-color: v.role(border);
-  font-weight: 600;
-}
+// Each tab (.task-description-tab) is the folder tab family (_buttons.scss).
 
 // The rendered CommonMark preview: a description can carry a link, so this
 // needs real link styling, not just body text.
@@ -775,19 +685,12 @@ a.task-more-choice {
 }
 
 @media (max-width: v.$bp-mobile) {
+  // Its look is the toggle family (_buttons.scss).
   .task-details-toggle {
     display: flex;
     align-items: center;
     justify-content: space-between;
     width: 100%;
-    min-height: 44px;
-    padding: 0;
-    font: inherit;
-    font-weight: 700;
-    color: inherit;
-    background: transparent;
-    border: none;
-    cursor: pointer;
   }
 
   // A chevron drawn with borders in the text color, turned when open.
@@ -903,10 +806,9 @@ a.task-more-choice {
   color: v.role(text-muted);
 }
 
+// A small destructive button (ui::add_button), at the row's end.
 .task-editor-blocker-remove {
   margin-left: auto;
-  font: inherit;
-  font-size: 0.875rem;
 }
 
 .task-editor-blocker-add {
@@ -1025,22 +927,9 @@ a.task-more-choice {
   display: none;
 }
 
+// Each match is the option family (_buttons.scss), across the list.
 .assignee-match {
   width: 100%;
-  min-height: 44px;
-  padding: v.$space-xs v.$space-sm;
-  font: inherit;
-  text-align: left;
-  color: v.role(text);
-  background: v.role(raised);
-  border: 1px solid v.role(divider);
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.assignee-match:hover,
-.assignee-match:focus-visible {
-  background: v.role(surface);
 }
 
 // ── The save bar ───────────────────────────────────────────────────────────
@@ -1214,8 +1103,8 @@ html:has(.task-save-bar) {
   margin-top: v.$space-sm;
 }
 
-// .timeline-chip and the person select share the board's filter chip and
-// type select rules above.
+// .timeline-chip is the filter chip family (_buttons.scss), and the person
+// select shares the board's type select rules above.
 
 // A real <table>, one column per day: it scrolls inside the region
 // ui::add_scrolling_table puts it in, never the page. Fixed layout, so the
@@ -1637,18 +1526,8 @@ html:has(.task-save-bar) {
   margin-left: v.$space-sm;
 }
 
-// Delete… is quieter than Edit beside it: underlined words in the danger
-// role, no box. The word says Delete; the color only reinforces it.
-.tasks-settings-delete {
-  padding: 2px v.$space-xs;
-  border: 0;
-  background: none;
-  color: v.role(danger);
-  font: inherit;
-  font-size: 0.875rem;
-  text-decoration: underline;
-  cursor: pointer;
-}
+// Delete… (.tasks-settings-delete) is quieter than Edit beside it:
+// the danger text family (_buttons.scss), underlined words in the danger role.
 
 // The type's own chip (board_view.cpp's .card-type), set a little heavier.
 // The name is the signal; the coach's color is the left border only.
@@ -1898,7 +1777,7 @@ html:has(.task-save-bar) {
 // out than the area itself, which is inside the viewport wherever the
 // header's wrapping happens to put it.
 .notification-badge,
-.notification-badge .icon-button {
+.notification-badge .notification-toggle {
   position: static;
 }
 

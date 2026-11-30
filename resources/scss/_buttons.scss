@@ -77,3 +77,224 @@ a.button {
   padding: 2px v.$space-sm;
   font-size: 0.875rem;
 }
+
+// ── The families ───────────────────────────────────────────────────────────
+//
+// Controls that are not button kinds, each built by its helper in
+// src/widgets/button.{hpp,cpp} (ui::add_icon_button in icons.hpp for the icon
+// button) and each keeping its own shape. A family's look is here and nowhere
+// else; the class a control carried before (board-filter-chip, picker-tab...)
+// stays on it as a layout and test hook, and its layout stays in its own
+// partial under that name.
+
+// A filter chip: a link drawn as a pill (the board's and the timeline's
+// filters, Accounts' roles). The one in force is .is-current (and
+// aria-current="page"): the footer's ink fill, in bold.
+.filter-chip {
+  @include button-base;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 v.$space-md;
+  border: 1px solid v.role(border);
+  border-radius: 999px;
+  background: v.role(raised);
+  color: v.role(link);
+  text-decoration: none;
+}
+
+.filter-chip:hover {
+  text-decoration: underline;
+}
+
+.filter-chip.is-current,
+.filter-chip[aria-current='page'] {
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+  font-weight: 700;
+}
+
+// An entry in a small menu (a card's move menu, the task page's "⋯"): the
+// menu's full width, no box of its own, the surface fill under the pointer or
+// the focus.
+.menu-item {
+  @include button-base;
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  padding: v.$space-xs v.$space-md;
+  background: v.role(raised);
+  color: v.role(text);
+  border: none;
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: v.role(surface);
+}
+
+// A link without JavaScript, a button with: the same look.
+a.menu-item {
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+// A tab. Two shapes: the image picker's, a bar under the selected one, and
+// the task description's Write / Preview, whose selected tab is a folder tab
+// joining the panel below it.
+.tab-button {
+  @include button-base;
+  min-height: 44px;
+}
+
+// On the dialog's raised fill (_picker.scss names the pairs it relies on).
+.tab-button-underline {
+  padding: v.$space-sm v.$space-md;
+  background: v.role(raised);
+  color: v.role(text);
+  border: 0;
+  border-bottom: 4px solid transparent;
+}
+
+.tab-button-underline[aria-selected='true'] {
+  border-bottom-color: v.role(brand);
+  font-weight: 700;
+}
+
+.tab-button-folder {
+  padding: v.$space-xs v.$space-md;
+  color: v.role(text-muted);
+  background: transparent;
+  border: 2px solid transparent;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+}
+
+.tab-button-folder.is-selected {
+  color: v.role(text);
+  background: v.role(raised);
+  border-color: v.role(border);
+  font-weight: 600;
+}
+
+// A button that shows or hides a section (the task page's "Details" on a
+// phone): bold words in the text around it, no box.
+.toggle-button {
+  @include button-base;
+  min-height: 44px;
+  padding: 0;
+  font-weight: 700;
+  color: inherit;
+  background: transparent;
+  border: none;
+}
+
+// The header's Menu: an outlined box on the header's fill, at the weight and
+// height of the words in it. Its ring is in header-text, measured against
+// header-bg ($pair-focus-header / $pair-dark-focus-header), like the home
+// link's beside it (_layout.scss).
+.toggle-button-header {
+  min-height: 24px;
+  font-weight: inherit;
+  padding: v.$space-xs v.$space-sm;
+  background: v.role(raised);
+  color: v.role(link);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+}
+
+.toggle-button-header:focus-visible {
+  outline-color: v.role(header-text);
+}
+
+// Words, underlined, no box: quieter than a button beside it.
+.text-button {
+  @include button-base;
+  padding: 2px v.$space-xs;
+  border: 0;
+  background: none;
+  font-size: 0.875rem;
+  text-decoration: underline;
+}
+
+// Board settings' Delete…: the danger role. The word says Delete; the color
+// only reinforces it.
+.text-button-danger {
+  color: v.role(danger);
+}
+
+// "+ Add to <column>", at the column's foot: quiet, a link's color on the
+// column's surface.
+.add-link-button {
+  @include button-base;
+  min-height: 44px;
+  padding: 0 v.$space-sm;
+  text-align: left;
+  text-decoration: none;
+  background: transparent;
+  color: v.role(link-surface);
+  border: none;
+  border-radius: 4px;
+}
+
+.add-link-button:hover {
+  text-decoration: underline;
+}
+
+// One choice in a list of matches (the assignee picker's "Add a person…").
+.option-button {
+  @include button-base;
+  min-height: 44px;
+  padding: v.$space-xs v.$space-sm;
+  text-align: left;
+  color: v.role(text);
+  background: v.role(raised);
+  border: 1px solid v.role(divider);
+  border-radius: 4px;
+}
+
+.option-button:hover,
+.option-button:focus-visible {
+  background: v.role(surface);
+}
+
+// An icon-only control (ui::add_icon_button, src/widgets/icons.hpp; its
+// tooltip is _icons.scss's). 44 by 44 minimum: WCAG 2.5.8 needs 24, and 44 is
+// what the site's text buttons already give a finger. position: relative
+// anchors the tooltip.
+.icon-button {
+  @include button-base;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  // Transparent rather than none: forced-colors repaints a border it can see,
+  // so the button keeps an outline in Windows high contrast.
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+
+// The <svg> carries width/height="24" as its no-stylesheet size.
+.icon-button svg {
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
+.icon-button:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip {
+  display: block;
+}
+
+// A card's "⋯" (ui::mute_icon_button): an outline only when hovered or open.
+.icon-button-muted:hover,
+.icon-button-muted[aria-expanded='true'] {
+  border-color: v.role(border);
+}

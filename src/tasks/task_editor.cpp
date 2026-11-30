@@ -286,10 +286,8 @@ namespace tasks
 		tabs->setAttributeValue("role", "tablist");
 		tabs->setAttributeValue("aria-label", "Description");
 		const auto add_tab = [tabs](const std::string& id, const std::string& panel, const std::string& text) {
-			auto* const tab = tabs->addNew<Wt::WPushButton>();
-			ui::set_plain_text(tab, text);
-			tab->setId(id);
-			tab->setStyleClass("task-description-tab");
+			auto* const tab = ui::add_family_button(tabs, text, ui::button_family::tab_folder, id);
+			tab->addStyleClass("task-description-tab");
 			tab->setAttributeValue("role", "tab");
 			tab->setAttributeValue("aria-controls", panel);
 			return tab;

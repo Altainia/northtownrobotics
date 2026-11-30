@@ -30,13 +30,11 @@ namespace admin
 		Wt::WPushButton* add_tab(Wt::WContainerWidget* list, const char* id, const char* panel_id,
 		                         const std::string& label)
 		{
-			auto* const tab = list->addNew<Wt::WPushButton>();
-			tab->setId(id);
-			tab->setStyleClass("picker-tab");
+			auto* const tab = ui::add_family_button(list, label, ui::button_family::tab_underline, id);
+			tab->addStyleClass("picker-tab");
 			tab->setAttributeValue("type", "button");
 			tab->setAttributeValue("role", "tab");
 			tab->setAttributeValue("aria-controls", panel_id);
-			ui::set_plain_text(tab, label);
 			return tab;
 		}
 

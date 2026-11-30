@@ -158,9 +158,8 @@ namespace tasks
 		m_more_menu->hide();
 
 		auto* const item   = add_tag(m_more_menu, "li", "");
-		auto* const button = item->addNew<Wt::WPushButton>();
-		button->setId("archive-toggle");
-		button->setStyleClass("task-more-choice");
+		auto* const button = ui::add_menu_item(item, {}, "archive-toggle");
+		button->addStyleClass("task-more-choice");
 		if(m_loaded_archived)
 		{
 			// Restoring loses nothing and needs no reason: it acts at once.
