@@ -206,7 +206,7 @@ label.field form > span:has(> iframe) {
   height: 0;
 }
 
-.password-toggle-slot .password-toggle {
+.password-toggle-slot > button {
   position: absolute;
   right: 0;
   bottom: 0;
@@ -215,7 +215,7 @@ label.field form > span:has(> iframe) {
 
 // The eye sits at the input's right edge, so a tooltip centred on it can leave
 // the viewport at 320px. Right-align it to the control instead.
-.password-toggle .icon-tooltip {
+.password-toggle-slot .icon-tooltip {
   left: auto;
   right: 0;
   transform: none;

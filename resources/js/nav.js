@@ -15,7 +15,7 @@
   document.documentElement.setAttribute('data-scripted', 'true');
 
   function init() {
-    var toggle = document.querySelector('.nav-toggle');
+    var toggle = document.getElementById('nav-toggle');
     var nav = document.getElementById('site-nav');
     if (!toggle || !nav) return;
 

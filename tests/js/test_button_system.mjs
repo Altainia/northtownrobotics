@@ -4,7 +4,7 @@ import { dirname, resolve, relative, join } from 'node:path';
 import assert from 'node:assert/strict';
 
 // Every button is built through ui::add_button (src/widgets/button.hpp) and
-// every button rule lives in _buttons.scss. Four parts keep it so:
+// every button rule lives in _buttons.scss. Five parts keep it so:
 //   1. no C++ string literal outside button.cpp names a kind or family class,
 //      as a class list, in a format string or in markup's class attribute;
 //   2. no WPushButton is constructed outside button.cpp and icons.hpp, and no
@@ -14,6 +14,8 @@ import assert from 'node:assert/strict';
 //      (the layout or test class a call site adds) or the button element:
 //      color, fill, border, padding, font or text-decoration. Layout and size
 //      stay with the hook; a pseudo-element of a hook may draw in currentColor.
+//   5. a family control (chip, menu item, tab, tile, toggle, option, add link,
+//      text or icon button) is given no class of its own at all.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
 const srcDir = resolve(root, 'src');
@@ -141,16 +143,6 @@ const CHAINED = new RegExp(`(${BUILDERS})\\s*\\([^;]*?\\)\\s*->\\s*(?:add|set)St
 // plain-kind button (add_button, make_button, style_as_button) and an icon
 // link may still carry a hook class.
 const FAMILY_BUILDER = /^(add_family_button|add_menu_item|add_icon_button|add_container_button|style_as_family|style_as_filter_chip|mute_icon_button)$/;
-// Names still being retired (docs/superpowers/plans/2026-11-30-retire-hook-classes.md).
-// Each is deleted here as its screen stops adding it; a name left here after
-// that fails too, so this list can only shrink.
-const PENDING_FAMILY_HOOKS = new Set([
-
-
-  'nav-toggle',
-  'password-toggle', 'notification-toggle',
-]);
-const pendingSeen = new Set();
 const HOOK_WINDOW = 12;
 const hooks = new Map(); // class -> first place it was seen
 const failures = [];
@@ -160,9 +152,7 @@ function addHooks(value, where, family = false) {
   for (const t of value.split(/\s+/).filter(Boolean)) {
     if (KIND_OR_FAMILY(t) || !/^[a-z][a-z0-9_-]*$/.test(t)) continue;
     if (!hooks.has(t)) hooks.set(t, where);
-    if (!family) continue;
-    if (PENDING_FAMILY_HOOKS.has(t)) pendingSeen.add(t);
-    else failures.push(`${where} class "${t}" on a family control; select it by id, role or container instead`);
+    if (family) failures.push(`${where} class "${t}" on a family control; select it by id, role or container instead`);
   }
 }
 
@@ -409,8 +399,5 @@ for (const file of scssFiles) {
 
 // SHOW_HOOKS=1 prints the hook classes collected, to check the approximation.
 if (process.env.SHOW_HOOKS) console.log([...hooks.keys()].sort().join(" "));
-for (const t of PENDING_FAMILY_HOOKS) {
-  if (!pendingSeen.has(t)) failures.push(`"${t}" is no longer on any family control; delete it from PENDING_FAMILY_HOOKS`);
-}
 assert.deepEqual(failures, [], `the button system has leaked:\n${failures.join('\n')}`);
 console.log(`button_system: ${sources.length} sources, ${hooks.size} hook classes and ${scssFiles.length} partials clean`);

@@ -128,7 +128,7 @@ test.describe('Auto under a light device', () => {
 test.describe('the header ring on a dark device', () => {
   test.use({ colorScheme: 'dark', viewport: { width: 390, height: 844 } });
 
-  for (const control of ['.site-brand', '.nav-toggle']) {
+  for (const control of ['.site-brand', '#nav-toggle']) {
     test(`${control} rings in the header pair's colour, not the page's`, async ({ page }) => {
       await gotoSettled(page, '/');
       const el = page.locator(control);

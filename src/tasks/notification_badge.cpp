@@ -74,7 +74,6 @@ namespace tasks
 		// the bell. apply_unread() rebuilds all three together.
 		m_toggle = ui::add_icon_button(this, ui::icon::bell, notification_badge_name(0, 0));
 		m_toggle->setId("notification-toggle");
-		m_toggle->addStyleClass("notification-toggle");
 		m_toggle->setAttributeValue("aria-expanded", "false");
 
 		m_panel = addNew<Wt::WContainerWidget>();

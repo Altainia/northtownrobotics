@@ -1777,7 +1777,7 @@ html:has(.task-save-bar) {
 // out than the area itself, which is inside the viewport wherever the
 // header's wrapping happens to put it.
 .notification-badge,
-.notification-badge .notification-toggle {
+#notification-toggle {
   position: static;
 }
 
