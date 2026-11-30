@@ -2036,40 +2036,211 @@ TEST_CASE("a malformed address is refused without spending the email limiter's b
 	CHECK(db.email_for(created->user_id).address == "ada@example.org");
 }
 
-TEST_CASE("removing an address clears it")
+namespace
+{
+	// A signed-in member with an address, on a mail-configured site, and the
+	// members_section's removal clock under the test's control.
+	struct email_remove_fixture
+	{
+		auth::user_db         db{":memory:"};
+		contact::rate_limiter ip_limiter{100};
+		contact::rate_limiter username_limiter{10};
+		contact::rate_limiter email_limiter{5};
+		contact::rate_limiter reset_limiter{5};
+		tasks::task_db        tasks_store{":memory:"};
+		mail::config          mail_cfg = configured_unreachable_mail_cfg();
+		mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+		auth::session_data    session;
+		long long             user_id{0};
+		std::string           raw_token;
+		members_clock::time_point t{};
+
+		explicit email_remove_fixture(const std::string& address, bool confirmed = false)
+		{
+			const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
+			REQUIRE(created.has_value());
+			user_id = created->user_id;
+			REQUIRE(db.set_email(user_id, address, user_id) == auth::email_error::none);
+			if(confirmed)
+			{
+				const auto token = db.mint_verification_token(user_id, user_id, address);
+				REQUIRE(token.has_value());
+				REQUIRE(db.redeem_verification(*token));
+			}
+			session.logged_in    = true;
+			session.user_id      = user_id;
+			session.username     = "ada";
+			session.display_name = "Ada";
+			session.user_role    = auth::role::student;
+			raw_token            = db.create_session_token(session);
+		}
+
+		std::unique_ptr<Wt::WWidget> render()
+		{
+			auto widget = make_members_section(members_gate_section(), db, session, ip_limiter, username_limiter,
+			                                   email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {},
+			                                   [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+			auto* const section = dynamic_cast<members_section*>(widget.get());
+			REQUIRE(section != nullptr);
+			section->set_clock_for_test([this] { return t; });
+			return widget;
+		}
+
+		std::string address() { return db.email_for(user_id).address; }
+	};
+
+	std::string question_text(Wt::WWidget* root)
+	{
+		auto* const question = dynamic_cast<Wt::WText*>(find_by_id(root, "email-remove-question"));
+		REQUIRE(question != nullptr);
+		CHECK(question->textFormat() == Wt::TextFormat::Plain);
+		return question->text().toUTF8();
+	}
+}
+
+TEST_CASE("the first press of Remove my email asks and removes nothing")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 widget = f.render();
 
-	auth::user_db         db{":memory:"};
-	contact::rate_limiter ip_limiter{100};
-	contact::rate_limiter username_limiter{10};
-	contact::rate_limiter email_limiter{5};
-	contact::rate_limiter reset_limiter{5};
-	tasks::task_db        tasks_store{":memory:"};
-	mail::config          mail_cfg = configured_unreachable_mail_cfg();
-	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-
-	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
-	REQUIRE(created.has_value());
-	REQUIRE(db.set_email(created->user_id, "ada@example.org", created->user_id) == auth::email_error::none);
-
-	auth::session_data session;
-	session.logged_in    = true;
-	session.user_id      = created->user_id;
-	session.username     = "ada";
-	session.display_name = "Ada";
-	session.user_role    = auth::role::student;
-	// A real sign-in behind it: every card save re-checks it.
-	db.create_session_token(session);
-
-	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
-	                                         username_limiter, email_limiter, reset_limiter, "203.0.113.10",
-	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+	auto* const remove = dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "email-remove"));
+	REQUIRE(remove != nullptr);
+	CHECK(remove->text().toUTF8() == "Remove my email");
 
 	click(widget.get(), "email-remove");
 
-	CHECK(db.email_for(created->user_id).address.empty());
+	CHECK(f.address() == "ada@example.org");
+	CHECK(question_text(widget.get()).find("ada@example.org") != std::string::npos);
+	CHECK(find_by_id(widget.get(), "email-remove-keep") != nullptr);
+	CHECK(find_by_id(widget.get(), "email-remove-confirm") != nullptr);
+	CHECK(find_by_id(widget.get(), "email-remove") == nullptr);
+	auto* const group = dynamic_cast<Wt::WWebWidget*>(find_by_id(widget.get(), "email-remove-ask"));
+	REQUIRE(group != nullptr);
+	CHECK(group->attributeValue("role") == "group");
+	CHECK(group->attributeValue("aria-labelledby") == "email-remove-question");
+}
+
+TEST_CASE("Keep it puts Remove my email back and keeps the address")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 widget = f.render();
+
+	click(widget.get(), "email-remove");
+	click(widget.get(), "email-remove-keep");
+
+	CHECK(f.address() == "ada@example.org");
+	CHECK(find_by_id(widget.get(), "email-remove") != nullptr);
+	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
+}
+
+TEST_CASE("Remove email a second after asking removes the address")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 widget = f.render();
+
+	click(widget.get(), "email-remove");
+	f.t += std::chrono::milliseconds{1000};
+	click(widget.get(), "email-remove-confirm");
+
+	CHECK(f.address().empty());
+	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
+	CHECK(find_by_id(widget.get(), "email-remove") == nullptr);
+}
+
+TEST_CASE("Remove email pressed inside the guard is ignored")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 widget = f.render();
+
+	click(widget.get(), "email-remove");
+	f.t += std::chrono::milliseconds{999};
+	click(widget.get(), "email-remove-confirm");
+
+	CHECK(f.address() == "ada@example.org");
+	CHECK(find_by_id(widget.get(), "email-remove-confirm") != nullptr);
+
+	f.t += std::chrono::milliseconds{1};
+	click(widget.get(), "email-remove-confirm");
+	CHECK(f.address().empty());
+}
+
+TEST_CASE("removing a confirmed address warns about resets and summaries")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org", true};
+	const auto                 widget = f.render();
+
+	click(widget.get(), "email-remove");
+
+	CHECK(question_text(widget.get()) ==
+	      "Remove ada@example.org from your account? Password reset links and task summary emails stop. "
+	      "To use it again you would add it and confirm it by mail again.");
+}
+
+TEST_CASE("removing an unconfirmed address warns about its link")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 widget = f.render();
+
+	click(widget.get(), "email-remove");
+
+	CHECK(question_text(widget.get()) ==
+	      "Remove ada@example.org from your account? The confirmation link we sent will stop working.");
+}
+
+TEST_CASE("the removal question shows the address as text")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"a&b@example.org"};
+	const auto                 widget = f.render();
+
+	click(widget.get(), "email-remove");
+
+	CHECK(question_text(widget.get()).starts_with("Remove a&b@example.org from your account?"));
+}
+
+TEST_CASE("Remove email re-checks the sign-in before removing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 widget = f.render();
+
+	click(widget.get(), "email-remove");
+	f.t += std::chrono::milliseconds{1000};
+	f.db.delete_session_token(f.raw_token);
+	click(widget.get(), "email-remove-confirm");
+
+	CHECK(f.address() == "ada@example.org");
+}
+
+TEST_CASE("Remove email after another tab already removed the address")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 widget = f.render();
+
+	click(widget.get(), "email-remove");
+	REQUIRE(f.db.remove_email(f.user_id, f.user_id) == auth::email_error::none);
+	f.t += std::chrono::milliseconds{1000};
+	click(widget.get(), "email-remove-confirm");
+
+	CHECK(f.address().empty());
+	CHECK(find_by_id(widget.get(), "email-remove") == nullptr);
+	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
 }
 
 TEST_CASE("a signed-out visitor is offered no email panel at all")

@@ -6,8 +6,10 @@
 #include <Wt/WText.h>
 #include <Wt/WWidget.h>
 
+#include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,6 +38,10 @@
 // struct is a stack temporary owned by the page controller and is gone by the
 // time any click handler here runs. The references below outlive the widget;
 // source_ip and the callbacks are copied.
+// The clock "Remove my email" is guarded by: steady, so a wall-clock step
+// can neither shorten nor stretch the second a confirm must wait.
+using members_clock = std::chrono::steady_clock;
+
 class members_section: public Wt::WContainerWidget
 {
 public:
@@ -67,6 +73,9 @@ public:
 	// ask), nothing outside this widget changes.
 	void bind_page_heading(Wt::WText* heading, std::string signed_out_title);
 
+	// Replaces the removal guard's clock (members_clock::now) for a unit test.
+	void set_clock_for_test(std::function<members_clock::time_point()> now) { m_now = std::move(now); }
+
 	// The heading's text for this session: "My account" signed in.
 	static constexpr const char* signed_in_title = "My account";
 
@@ -86,6 +95,10 @@ private:
 	// "Signing in": whether a password is set, Change password…, then the
 	// email controls.
 	void build_signin_card(Wt::WContainerWidget* panel);
+	// "Remove my email"'s question, Keep it and Remove email, in the
+	// button's place in the email card.
+	void build_email_remove_question(Wt::WContainerWidget* section, const auth::email_state& state);
+
 	// Refills m_password_dialog with a change_password_form and opens it.
 	void open_change_password();
 	void update_page_heading();
@@ -155,6 +168,11 @@ private:
 	// THIS instance's own failed attempt, or mail being unconfigured at all,
 	// downgrades the message to "ask a coach".
 	bool                                     m_email_notification_failed{false};
+	// When "Remove my email" asked its question; empty while the card shows
+	// the button. A Remove email pressed within a second of it is ignored,
+	// so a double click or a held key on the button cannot confirm.
+	std::optional<members_clock::time_point>     m_remove_asked_at;
+	std::function<members_clock::time_point()> m_now{[] { return members_clock::now(); }};
 	// Called after a Dates and times save, once m_session.prefs holds the new
 	// choice: the application recomputes its date_format from it and redraws
 	// the bell. Empty in most tests.
