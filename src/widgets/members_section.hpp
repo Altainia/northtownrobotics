@@ -24,6 +24,10 @@
 #include "widgets/modal_dialog.hpp"
 #include "widgets/status_region.hpp"
 
+// The clock "Remove my email" is guarded by: steady, so a wall-clock step
+// can neither shorten nor stretch the second a confirm must wait.
+using members_clock = std::chrono::steady_clock;
+
 // The /members gate. Renders the sign-in form when signed out, and "My
 // account" when signed in: a header card (initials, name, who they are, Sign
 // out, "Site admin" for administer_site, or "Manage accounts" for a
@@ -39,10 +43,6 @@
 // struct is a stack temporary owned by the page controller and is gone by the
 // time any click handler here runs. The references below outlive the widget;
 // source_ip and the callbacks are copied.
-// The clock "Remove my email" is guarded by: steady, so a wall-clock step
-// can neither shorten nor stretch the second a confirm must wait.
-using members_clock = std::chrono::steady_clock;
-
 class members_section: public Wt::WContainerWidget
 {
 public:
@@ -103,6 +103,10 @@ private:
 	// "Remove my email"'s question, Keep it and Remove email, in the
 	// button's place in the email card.
 	void build_email_remove_question(Wt::WContainerWidget* section, const auth::email_state& state);
+
+	// Before a rebuild the removal question causes: what the Email address
+	// field holds, if it is not the saved address, to be put back after it.
+	void keep_email_draft();
 
 	// After a removal's rebuild: "Email removed." where it will be spoken, and
 	// the focus on the Email address field.
@@ -190,6 +194,11 @@ private:
 		std::string               address;
 	};
 	std::optional<remove_question>             m_remove_asked;
+	// The Email address field, while the card that holds it exists, and what
+	// was typed into it but not saved, carried across a rebuild the removal
+	// question's buttons cause (keep_email_draft).
+	Wt::WFormWidget*                           m_email_input{nullptr};
+	std::optional<std::string>                 m_email_draft;
 	std::function<members_clock::time_point()> m_now{[] { return members_clock::now(); }};
 	Wt::JSignal<>                              m_email_removed{this, "emailRemoved"};
 	// Called after a Dates and times save, once m_session.prefs holds the new

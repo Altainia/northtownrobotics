@@ -2243,6 +2243,47 @@ TEST_CASE("Remove email after another tab already removed the address")
 	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
 }
 
+TEST_CASE("an address typed but not saved survives Remove my email, Keep it and Remove email")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 widget = f.render();
+	const auto field_text = [&] {
+		auto* const field = dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "email-address"));
+		REQUIRE(field != nullptr);
+		return field->text().toUTF8();
+	};
+
+	type_into(widget.get(), "email-address", "ada.draft@example.org");
+	click(widget.get(), "email-remove");
+	CHECK(field_text() == "ada.draft@example.org");
+	click(widget.get(), "email-remove-keep");
+	CHECK(field_text() == "ada.draft@example.org");
+
+	click(widget.get(), "email-remove");
+	f.t += std::chrono::milliseconds{1000};
+	click(widget.get(), "email-remove-confirm");
+	CHECK(f.address().empty());
+	CHECK(field_text() == "ada.draft@example.org");
+}
+
+TEST_CASE("the saved address, untouched, leaves the field empty once removed")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 widget = f.render();
+
+	click(widget.get(), "email-remove");
+	f.t += std::chrono::milliseconds{1000};
+	click(widget.get(), "email-remove-confirm");
+
+	auto* const field = dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "email-address"));
+	REQUIRE(field != nullptr);
+	CHECK(field->text().toUTF8().empty());
+}
+
 TEST_CASE("an open removal question does not carry over to the next account signed in on the tab")
 {
 	Wt::Test::WTestEnvironment env;

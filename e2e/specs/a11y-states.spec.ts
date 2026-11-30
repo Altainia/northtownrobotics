@@ -1264,10 +1264,13 @@ const states: PageState[] = [
       '#email-remove-confirm',
     ],
     undo: async (page) => {
-      // Each step waits for its own update: a count taken straight after a
-      // press reads the page from before it, and would skip the removal.
-      await clickSettled(page, '#email-remove-keep');
-      await expect(page.locator('#email-remove')).toBeVisible();
+      // From a fresh load, whatever reach() got as far as: a new session has
+      // no question open, so there is the button (an address was saved) or
+      // nothing to undo. Each step waits for its own update: a count taken
+      // straight after a press reads the page from before it.
+      await gotoSettled(page, '/members');
+      await expect(page.locator('#email-address')).toBeVisible();
+      if ((await page.locator('#email-remove').count()) === 0) return;
       await clickSettled(page, '#email-remove');
       await expect(page.locator('#email-remove-confirm')).toBeVisible();
       // Past the second within which Remove email is ignored.

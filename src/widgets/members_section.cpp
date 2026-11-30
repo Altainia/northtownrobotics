@@ -215,6 +215,19 @@ members_section::members_section(const section_entry&                    section
 	rebuild();
 }
 
+void members_section::keep_email_draft()
+{
+	if(m_email_input == nullptr)
+	{
+		return;
+	}
+	const auto typed = m_email_input->valueText().toUTF8();
+	if(typed != m_users.email_for(m_session.user_id).address)
+	{
+		m_email_draft = typed;
+	}
+}
+
 void members_section::focus_after_removal()
 {
 	// rebuild() made the card's live region anew, and text written into a
@@ -275,6 +288,7 @@ void members_section::rebuild()
 	// body.
 	m_digest_select   = nullptr;
 	m_password_dialog = nullptr;
+	m_email_input     = nullptr;
 	m_digest_offered.clear();
 	m_body->clear();
 	update_page_heading();
@@ -1214,7 +1228,9 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 
 	const auto field =
 	  add_form_field(section, "email-address", "Email address", std::make_unique<Wt::WLineEdit>(), false);
-	field.control->setValueText(Wt::WString::fromUTF8(state.address));
+	field.control->setValueText(Wt::WString::fromUTF8(m_email_draft.value_or(state.address)));
+	m_email_draft.reset();
+	m_email_input = field.control;
 	field.control->setAttributeValue("autocomplete", "email");
 
 	auto* const save =
@@ -1338,6 +1354,7 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 			m_remove_asked = remove_question{.at      = m_now(),
 			                                  .user_id = m_session.user_id,
 			                                  .address = m_users.email_for(m_session.user_id).address};
+			keep_email_draft();
 			rebuild();
 			// Never on Remove email: a held Enter or Space then presses Keep
 			// it, which asks again, and so on, never confirming.
@@ -1374,6 +1391,7 @@ void members_section::build_email_remove_question(Wt::WContainerWidget* section,
 			return;
 		}
 		m_remove_asked.reset();
+		keep_email_draft();
 		rebuild();
 		ui::focus_in_place({"email-remove"});
 	});
@@ -1399,10 +1417,12 @@ void members_section::build_email_remove_question(Wt::WContainerWidget* section,
 			                                 : std::optional{remove_question{.at      = m_now(),
 			                                                                 .user_id = m_session.user_id,
 			                                                                 .address = current}};
+			keep_email_draft();
 			rebuild();
 			ui::focus_in_place({current.empty() ? "email-address" : "email-remove-keep"});
 			return;
 		}
+		keep_email_draft();
 		m_users.remove_email(m_session.user_id, m_session.user_id);
 		m_remove_asked.reset();
 		rebuild();
