@@ -894,10 +894,10 @@ namespace admin
 			auto* const host = step.host;
 
 			const auto add_step_button = [](Wt::WContainerWidget* parent, const std::string& id,
-			                                const std::string& label, bool primary)
+			                                const std::string& label, ui::button_kind kind)
 			{
 				auto* const button =
-				  ui::add_button(parent, label, primary ? ui::button_kind::primary : ui::button_kind::secondary, id);
+				  ui::add_button(parent, label, kind, id);
 				button->setAttributeValue("type", "button");
 				return button;
 			};
@@ -908,7 +908,7 @@ namespace admin
 			if(loaded.parse_failed)
 			{
 				auto* const row  = add_button_row(host);
-				auto* const back = add_step_button(row, "repoint-back", "Choose a different image", false);
+				auto* const back = add_step_button(row, "repoint-back", "Choose a different image", ui::button_kind::secondary);
 				back->clicked().connect(step.back);
 				step.report("The image list (media/manifest.json) could not be read, so nothing can be changed. Open "
 				            "Media to see what is wrong with it.");
@@ -955,7 +955,7 @@ namespace admin
 				                           ", and gallery entries are not changed here: change them on Media.")
 				  ->setId("repoint-question");
 				auto* const row  = add_button_row(group);
-				auto* const back = add_step_button(row, "repoint-back", "Choose a different image", false);
+				auto* const back = add_step_button(row, "repoint-back", "Choose a different image", ui::button_kind::secondary);
 				back->clicked().connect(step.back);
 				back->setFocus();
 				return;
@@ -991,8 +991,8 @@ namespace admin
 			                               : ""));
 
 			auto* const row     = add_button_row(group);
-			auto* const confirm = add_step_button(row, "repoint-confirm", "Use " + chosen_key + " for all of these", true);
-			auto* const back    = add_step_button(row, "repoint-back", "Choose a different image", false);
+			auto* const confirm = add_step_button(row, "repoint-confirm", "Use " + chosen_key + " for all of these", ui::button_kind::primary);
+			auto* const back    = add_step_button(row, "repoint-back", "Choose a different image", ui::button_kind::secondary);
 			back->clicked().connect(step.back);
 			confirm->clicked().connect(
 			  [this, step, shown, chosen_key, result]

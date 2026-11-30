@@ -30,10 +30,10 @@ namespace admin
 		Wt::WPushButton* add_step_button(Wt::WContainerWidget* parent,
 		                                 const std::string&    id,
 		                                 const std::string&    label,
-		                                 bool                  primary = false)
+		                                 ui::button_kind       kind = ui::button_kind::secondary)
 		{
 			auto* const button =
-			  ui::add_button(parent, label, primary ? ui::button_kind::primary : ui::button_kind::secondary, id);
+			  ui::add_button(parent, label, kind, id);
 			button->setAttributeValue("type", "button");
 			return button;
 		}
@@ -279,12 +279,12 @@ namespace admin
 					  ->setId("review-only-delete");
 				}
 				auto* const row    = add_button_row(m_actions);
-				auto* const remove = add_step_button(row, "review-delete", "Delete file");
+				auto* const remove = add_step_button(row, "review-delete", "Delete file", ui::button_kind::destructive);
 				remove->clicked().connect(handler([](unlisted_review& r) { r.show_delete_confirmation(); }));
 				Wt::WPushButton* adopt = nullptr;
 				if(m_adoption.refusal.empty())
 				{
-					adopt = add_step_button(row, "review-adopt", "Add to image list", true);
+					adopt = add_step_button(row, "review-adopt", "Add to image list", ui::button_kind::primary);
 					adopt->clicked().connect(handler([](unlisted_review& r) { r.show_adopt_form(); }));
 				}
 				if(focus_id != nullptr)
@@ -298,7 +298,7 @@ namespace admin
 				m_actions->clear();
 				auto* const row =
 				  add_confirmation(m_actions, "Delete " + m_file.relative_path + " from the server? There is no undo.");
-				auto* const confirm = add_step_button(row, "review-confirm", "Delete permanently", true);
+				auto* const confirm = add_step_button(row, "review-confirm", "Delete permanently", ui::button_kind::destructive);
 				auto* const cancel  = add_step_button(row, "review-cancel", "Cancel");
 				confirm->clicked().connect(handler(
 				  [](unlisted_review& r)
@@ -340,7 +340,7 @@ namespace admin
 				m_credit_field.control->setValueText(Wt::WString::fromUTF8(m_credit));
 
 				auto* const row  = add_button_row(form);
-				auto* const next = add_step_button(row, "review-adopt-continue", "Continue", true);
+				auto* const next = add_step_button(row, "review-adopt-continue", "Continue", ui::button_kind::primary);
 				auto* const back = add_step_button(row, "review-cancel", "Cancel");
 				next->clicked().connect(handler([](unlisted_review& r) { r.continue_adopt(); }));
 				back->clicked().connect(handler(
@@ -374,7 +374,7 @@ namespace admin
 				auto* const row = add_confirmation(m_actions, "Add " + m_file.relative_path +
 				                                                " to the image list as \"" + m_key +
 				                                                "\"? It is rewritten without its camera details.");
-				auto* const confirm = add_step_button(row, "review-confirm", "Add to image list", true);
+				auto* const confirm = add_step_button(row, "review-confirm", "Add to image list", ui::button_kind::primary);
 				auto* const back    = add_step_button(row, "review-cancel", "Back");
 				confirm->clicked().connect(handler(
 				  [](unlisted_review& r)
@@ -456,7 +456,7 @@ namespace admin
 			{
 				m_actions->clear();
 				auto* const row    = add_button_row(m_actions);
-				auto* const remove = add_step_button(row, "review-remove", "Remove image");
+				auto* const remove = add_step_button(row, "review-remove", "Remove image", ui::button_kind::destructive);
 				remove->clicked().connect(handler([](unused_review& r) { r.show_remove_confirmation(); }));
 				if(focus)
 				{
@@ -470,7 +470,7 @@ namespace admin
 				auto* const row = add_confirmation(m_actions, "Remove \"" + m_asset.key +
 				                                                "\" from the image list and delete its file? There "
 				                                                "is no undo.");
-				auto* const confirm = add_step_button(row, "review-confirm", "Remove permanently", true);
+				auto* const confirm = add_step_button(row, "review-confirm", "Remove permanently", ui::button_kind::destructive);
 				auto* const cancel  = add_step_button(row, "review-cancel", "Cancel");
 				confirm->clicked().connect(handler(
 				  [](unused_review& r)

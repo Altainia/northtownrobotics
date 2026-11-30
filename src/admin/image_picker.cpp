@@ -84,10 +84,10 @@ namespace admin
 		}
 
 		Wt::WPushButton* add_step_button(Wt::WContainerWidget* parent, const char* id, const std::string& label,
-		                                 bool primary)
+		                                 ui::button_kind kind)
 		{
 			auto* const button =
-			  ui::add_button(parent, label, primary ? ui::button_kind::primary : ui::button_kind::secondary, id);
+			  ui::add_button(parent, label, kind, id);
 			button->setAttributeValue("type", "button");
 			return button;
 		}
@@ -599,8 +599,8 @@ namespace admin
 
 		auto* const row    = form->addNew<Wt::WContainerWidget>();
 		row->setStyleClass("review-actions");
-		auto* const submit = add_step_button(row, "picker-adopt-submit", "Add and use", true);
-		auto* const back   = add_step_button(row, "picker-adopt-back", "Back", false);
+		auto* const submit = add_step_button(row, "picker-adopt-submit", "Add and use", ui::button_kind::primary);
+		auto* const back   = add_step_button(row, "picker-adopt-back", "Back", ui::button_kind::secondary);
 		submit->clicked().connect(this, [this] { submit_adopt(); });
 		back->clicked().connect(this, [this] { close_adopt(); });
 		m_chooser->focus_target()->setFocus();
