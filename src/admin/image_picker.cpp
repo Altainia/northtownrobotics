@@ -268,11 +268,9 @@ namespace admin
 			auto* const item  = grid->addNew<Wt::WContainerWidget>();
 			item->setHtmlTagName("li");
 
-			auto* const button = item->addNew<Wt::WContainerWidget>();
-			button->setHtmlTagName("button");
+			auto* const button = ui::add_container_button(item, ui::button_family::tile);
 			button->setId("picker-tile-" + std::to_string(i));
-			button->setStyleClass("picker-tile");
-			button->setAttributeValue("type", "button");
+			button->addStyleClass("picker-tile");
 			button->setAttributeValue("aria-pressed", "false");
 
 			if(media::is_pending_path(asset.path))
@@ -360,11 +358,9 @@ namespace admin
 			auto* const item = grid->addNew<Wt::WContainerWidget>();
 			item->setHtmlTagName("li");
 
-			auto* const button = item->addNew<Wt::WContainerWidget>();
-			button->setHtmlTagName("button");
+			auto* const button = ui::add_container_button(item, ui::button_family::tile);
 			button->setId("picker-unlisted-" + std::to_string(i));
-			button->setStyleClass("picker-tile");
-			button->setAttributeValue("type", "button");
+			button->addStyleClass("picker-tile");
 			button->setAttributeValue("aria-pressed", "false");
 			// Empty alt: the file has no alt text yet, and its name is the
 			// tile's text right beneath, so a screen reader hears it once.

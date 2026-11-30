@@ -20,14 +20,14 @@ namespace ui
 			}
 			std::unreachable();
 		}
-
-		constexpr button_kind all_kinds[] = {button_kind::primary, button_kind::secondary, button_kind::destructive};
 	} // namespace
 
 	std::string_view button_classes(button_kind kind, button_size size)
 	{
-		// Each class name is written once: kind_class. These are the four
-		// combinations, built from it at compile time.
+		// Each class name is written once: kind_class. The six combinations
+		// (three kinds, two sizes) are built from it on first use; each row is
+		// indexed by its kind through row_of, so the table never depends on
+		// the enum's order.
 		static constexpr auto make = [](button_kind k, bool small) {
 			std::string out{"button "};
 			out += kind_class(k);
@@ -37,28 +37,27 @@ namespace ui
 			}
 			return out;
 		};
+		static constexpr auto row_of = [](button_kind k) -> std::size_t {
+			switch(k)
+			{
+			case button_kind::primary:
+				return 0;
+			case button_kind::secondary:
+				return 1;
+			case button_kind::destructive:
+				return 2;
+			}
+			std::unreachable();
+		};
 		static const std::string table[3][2] = {{make(button_kind::primary, false), make(button_kind::primary, true)},
 		                                        {make(button_kind::secondary, false), make(button_kind::secondary, true)},
 		                                        {make(button_kind::destructive, false), make(button_kind::destructive, true)}};
-		return table[static_cast<int>(kind)][size == button_size::small ? 1 : 0];
+		return table[row_of(kind)][size == button_size::small ? 1 : 0];
 	}
 
 	void style_as_button(Wt::WInteractWidget* widget, button_kind kind, button_size size)
 	{
 		widget->addStyleClass(Wt::WString::fromUTF8(std::string{button_classes(kind, size)}));
-	}
-
-	void set_button_kind(Wt::WInteractWidget* widget, button_kind kind)
-	{
-		for(const auto other : all_kinds)
-		{
-			if(other != kind)
-			{
-				widget->removeStyleClass(Wt::WString::fromUTF8(std::string{kind_class(other)}));
-			}
-		}
-		widget->addStyleClass("button");
-		widget->addStyleClass(Wt::WString::fromUTF8(std::string{kind_class(kind)}));
 	}
 
 	std::unique_ptr<Wt::WPushButton> make_button(std::string_view label, button_kind kind, std::string_view id, button_size size)
@@ -97,6 +96,8 @@ namespace ui
 			return "add-link-button";
 		case button_family::option:
 			return "option-button";
+		case button_family::tile:
+			return "tile-button";
 		}
 		std::unreachable();
 	}
@@ -104,6 +105,15 @@ namespace ui
 	void style_as_family(Wt::WInteractWidget* widget, button_family family)
 	{
 		widget->addStyleClass(Wt::WString::fromUTF8(std::string{family_classes(family)}));
+	}
+
+	Wt::WContainerWidget* add_container_button(Wt::WContainerWidget* parent, button_family family)
+	{
+		auto* const button = parent->addNew<Wt::WContainerWidget>();
+		button->setHtmlTagName("button");
+		button->setAttributeValue("type", "button");
+		style_as_family(button, family);
+		return button;
 	}
 
 	Wt::WPushButton* add_family_button(Wt::WContainerWidget* parent, std::string_view label, button_family family, std::string_view id)

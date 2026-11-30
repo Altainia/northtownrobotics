@@ -249,6 +249,24 @@ a.button {
   background: v.role(surface);
 }
 
+// The image picker's tile (ui::add_container_button with
+// button_family::tile): a picture and its key on the dialog's raised fill.
+// Its grid layout is .picker-tile's, in _picker.scss.
+.tile-button {
+  @include button-base;
+  padding: v.$space-xs;
+  background: v.role(raised);
+  color: v.role(text);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+}
+
+// Picked: a border twice as thick, in the accent, not only a color change.
+.tile-button[aria-pressed='true'] {
+  border: 4px solid v.role(brand);
+  padding: calc(#{v.$space-xs} - 2px);
+}
+
 // An icon-only control (ui::add_icon_button, src/widgets/icons.hpp; its
 // tooltip is _icons.scss's). 44 by 44 minimum: WCAG 2.5.8 needs 24, and 44 is
 // what the site's text buttons already give a finger. position: relative

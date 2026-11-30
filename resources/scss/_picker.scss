@@ -39,8 +39,9 @@
   min-width: 0;
 }
 
+// The tile's look (fill, border, padding, the picked border) is the tile
+// family's, .tile-button in _buttons.scss; this is its layout in the grid.
 .picker-tile {
-  font: inherit;
   box-sizing: border-box;
   width: 100%;
   height: 100%;
@@ -48,23 +49,10 @@
   flex-direction: column;
   align-items: stretch;
   gap: v.$space-xs;
-  padding: v.$space-xs;
-  background: v.role(raised);
-  color: v.role(text);
-  border: 2px solid v.role(border);
-  border-radius: 4px;
-  cursor: pointer;
   text-align: left;
-  // A button's own white-space would keep a long key on one line, running
-  // out of a 320px dialog; min-width: 0 lets the grid track hold it.
+  // min-width: 0 lets the grid track hold a long key rather than run out of
+  // a 320px dialog (button-base's white-space: normal wraps it).
   min-width: 0;
-  white-space: normal;
-}
-
-// Picked: a border twice as thick, in the accent, not only a colour change.
-.picker-tile[aria-pressed='true'] {
-  border: 4px solid v.role(brand);
-  padding: calc(#{v.$space-xs} - 2px);
 }
 
 // A fixed square, so a grid of them lines up and a slow image does not shift

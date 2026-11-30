@@ -37,9 +37,6 @@ namespace ui
 	// For a WAnchor drawn as a button, or a button built elsewhere.
 	void style_as_button(Wt::WInteractWidget* widget, button_kind kind, button_size size = button_size::normal);
 
-	// Removes the other kinds' classes and adds this one.
-	void set_button_kind(Wt::WInteractWidget* widget, button_kind kind);
-
 	// "button button-primary", plus " button-small" when small. Used only inside
 	// button.cpp; exposed for the test.
 	std::string_view button_classes(button_kind kind, button_size size = button_size::normal);
@@ -56,7 +53,8 @@ namespace ui
 		toggle_header, // the header's Menu, with its outline
 		text_danger,   // words, underlined, no box, in the danger role (Board settings' Delete…)
 		add_link,      // "+ Add to <column>": a link's look on a column
-		option         // one match in a list of choices (an assignee)
+		option,        // one match in a list of choices (an assignee)
+		tile           // a picture and its words, pressed to pick (the image picker)
 	};
 
 	// A filter chip (the board's, the timeline's, Accounts' roles): a link,
@@ -68,6 +66,11 @@ namespace ui
 
 	// A button of one family, with a plain-text label. An empty id sets none.
 	Wt::WPushButton* add_family_button(Wt::WContainerWidget* parent, std::string_view label, button_family family, std::string_view id = {});
+
+	// A <button type="button"> that holds other widgets (a picture and its
+	// words), for a family whose control is more than a label: the image
+	// picker's tiles. The only place a container is given the button tag.
+	Wt::WContainerWidget* add_container_button(Wt::WContainerWidget* parent, button_family family);
 
 	// For a link drawn as a family's control (a no-JavaScript fallback).
 	void style_as_family(Wt::WInteractWidget* widget, button_family family);

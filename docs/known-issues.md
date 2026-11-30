@@ -3209,11 +3209,16 @@ box). A very tall, narrow logo will look small in a 9rem plaque. Only the sponso
 the class; any later screen that shows a logo should reuse it. The QR code deliberately does
 not: it stays its own black-on-white square.
 
-**A plain `.button` now has a fill of its own.** Before, a `.button` without a variant took the
-browser's button colours, which under a dark `color-scheme` are a flat #6b6b6b slab unlike
-anything else here. It is now `surface` with `surface-text` and the ordinary border (a new
-`ui-border-surface` pair, both palettes). In light this moves the fill from the browser's
-#efefef to #f7f7f7, the one visible light change of the theme work besides the sponsor grid.
+**Every button carries a kind; a bare `.button` has no colours.** Before the theme work, a
+`.button` without a variant took the browser's button colours, which under a dark `color-scheme`
+are a flat #6b6b6b slab unlike anything else here; the theme work gave it a `surface` fill of its
+own. The button system (spec `2026-11-29-button-system-design.md`) retired that: `.button` is now
+only the shape every kind shares, and every button is built through `ui::add_button` with a kind
+(`primary`, `secondary` or `destructive`), so the plain look is gone and the former plain buttons
+are `secondary`. A `.button` with no kind would get the browser's colours again, which is why
+`button_system` fails the build on a class name written outside `button.cpp`. The
+`ui-border-surface` pair stays: a field's or a primary button's edge on the `surface` fill still
+needs it.
 
 **In dark, the header is a deep purple and the footer has a fill and a rule of its own.** The
 header used to stay the brand purple (#957acc) in dark, a bright band over a near-black page,

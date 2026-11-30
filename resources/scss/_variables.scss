@@ -89,7 +89,7 @@ $timeline-today-tint: #f3effa; // the timeline's column for today, top to bottom
 //                                         edge)                          3.59:1
 //                                         on raised    (measured)        4.32:1
 //                                         on surface   (dark-ui-border-surface,
-//                                         a plain .button)              4.85:1
+//                                         a field's edge on surface)     4.85:1
 //   divider         #ded7f0    #3b3846    decorative hairlines only
 //   focus           #161616    #cbb9f5    on page-bg   (dark-focus)      10.10:1
 //                                         on surface   (dark-focus-surface) 9.14:1
@@ -271,7 +271,7 @@ $pair-link-raised:     contrast.ensure-contrast($size-body, false, $brand-ink, $
 // staff card.
 $pair-muted-surface:   contrast.ensure-contrast($size-body, false, $muted, $surface);
 // A control's border (WCAG 1.4.11, so 3:1) on the raised fill it is drawn on:
-// the brand outline of .button-secondary and .card-move, and the strong border
+// the brand outline of .button-secondary, and the strong border
 // of a field, the Menu button, the move menu, the notification panel.
 $pair-ui-brand-raised:  contrast.ensure-contrast($size-large, false, $brand-purple, $white);
 $pair-ui-border-raised: contrast.ensure-contrast($size-large, false, $ink, $white);

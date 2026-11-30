@@ -54,21 +54,6 @@ TEST_CASE("a caller's class survives", "[button]")
 	CHECK(anchor->hasStyleClass("button-primary"));
 }
 
-TEST_CASE("set_button_kind swaps the kind and nothing else", "[button]")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	Wt::WContainerWidget       container;
-
-	auto* button = ui::add_button(&container, "x", ui::button_kind::secondary);
-	button->addStyleClass("custom");
-	ui::set_button_kind(button, ui::button_kind::primary);
-	CHECK(button->hasStyleClass("button-primary"));
-	CHECK_FALSE(button->hasStyleClass("button-secondary"));
-	CHECK(button->hasStyleClass("button"));
-	CHECK(button->hasStyleClass("custom"));
-}
-
 TEST_CASE("a label is text, never markup", "[button]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -133,6 +118,7 @@ TEST_CASE("add_family_button gives each family its classes", "[button][family]")
 	CHECK(ui::family_classes(ui::button_family::text_danger) == "text-button text-button-danger");
 	CHECK(ui::family_classes(ui::button_family::add_link) == "add-link-button");
 	CHECK(ui::family_classes(ui::button_family::option) == "option-button");
+	CHECK(ui::family_classes(ui::button_family::tile) == "tile-button");
 
 	auto* link = container.addNew<Wt::WAnchor>();
 	link->setStyleClass("tasks-settings-delete");
@@ -140,6 +126,21 @@ TEST_CASE("add_family_button gives each family its classes", "[button][family]")
 	CHECK(link->hasStyleClass("text-button"));
 	CHECK(link->hasStyleClass("text-button-danger"));
 	CHECK(link->hasStyleClass("tasks-settings-delete"));
+}
+
+TEST_CASE("add_container_button gives a button tag holding children", "[button][family]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       container;
+
+	auto* tile = ui::add_container_button(&container, ui::button_family::tile);
+	tile->addStyleClass("picker-tile");
+	CHECK(tile->htmlTagName() == "button");
+	CHECK(tile->attributeValue("type") == "button");
+	CHECK(tile->hasStyleClass("tile-button"));
+	CHECK(tile->hasStyleClass("picker-tile"));
+	CHECK_FALSE(tile->hasStyleClass("button"));
 }
 
 TEST_CASE("mute_icon_button adds the muted modifier", "[button][family]")

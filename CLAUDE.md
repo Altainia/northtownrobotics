@@ -67,7 +67,8 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-11-29-public-page-gaps-design.md` — public pages show only what is
   there: no NEEDS-INPUT marker, no frame for a missing image, no empty gallery, no heading repeating
   its page title, and why the e2e image gate reads the server's log
-- `docs/superpowers/specs/2026-11-29-button-system-design.md` — one button system: three kinds, a size, and the control families, and the gate that keeps it so
+- `docs/superpowers/specs/2026-11-29-button-system-design.md` — one button system: three kinds, a
+  size, and the control families, and the gate that keeps it so
 - `docs/superpowers/specs/2026-11-29-timeline-design.md` — the timeline: grouped by type, filtered by
   person, the window and the filter in the address, today marked, names opening the quick look, and
   one restyled table with explicit roles rather than a second phone list
@@ -419,8 +420,8 @@ display follow-up), were written once for the attendance screens so that the tas
 and schedule dates do not grow their own. The eighteenth to twentieth, `page_link`, `initials` and
 `assignee_picker`, came with the layout overhaul: `page_link`
 after the board's own links shipped carrying `?wtd=`, `initials` when a second screen (My account)
-wanted the board's badge letters, and the picker and the button so that the task page and the New
-task form ask and look the same. The twenty-first,
+wanted the board's badge letters, and the picker so that the task page and the New task form ask
+the same question. The twenty-first,
 `outside_press`, was factored out of the notification bell when the board's "⋯" menu needed the
 same close. The twenty-second, `scroll_region`, replaced five scrolling boxes that each had a
 different subset of what one needs. The twenty-third, `actor_check`, came with the change-password
@@ -428,7 +429,7 @@ work, when the task board, the bell, the attendance sort and My account each nee
 editors' sign-in re-check at a press. The twenty-fourth and twenty-fifth, `content/needs_input.hpp`
 and `section_heading`, came with the public pages' gap fixes, so that every public renderer asks
 the same two questions. The twenty-sixth, `button`, with `_buttons.scss`, came with the button
-system, when four hundred hand-built buttons had drifted into a dozen looks. Adding another copy of any of these is the specific mistake they exist to prevent.
+system, when about a hundred and ten hand-built buttons had drifted into a dozen looks. Adding another copy of any of these is the specific mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -735,23 +736,29 @@ route goes in its list.
 
 **`src/widgets/button.hpp` and `resources/scss/_buttons.scss` — every button.** A button is built
 with `ui::add_button(parent, label, kind, id, size)` (or `make_button`, `style_as_button` for a link
-drawn as one, `set_button_kind` to change it). **Three kinds**: `primary` (ink on brand, the one
-action a screen is for), `secondary` (raised fill, link text, brand outline, the default for the rest)
-and `destructive` (red words and a red 2px outline on the raised fill, never a red slab;
-`$pair-danger-raised` holds in both palettes). Every delete, remove and revoke is destructive, and so
-is the button that opens its confirmation and the one that confirms. `button_size::small` is the
-compact size for a row of actions. A bare `.button` has no colours of its own, so a button without a
-kind is unstyled by design. **The families are looks that are not button kinds** and keep their own
-shapes: filter chips (`style_as_filter_chip`, a link), menu items (`add_menu_item`), tabs
-(`tab_underline`, `tab_folder`), toggles (`toggle`, `toggle_header`), text buttons (`text_danger`),
-`add_link` and `option` (all `button_family`, through `add_family_button` or `style_as_family`), and
-icon buttons (`icons.hpp`, `mute_icon_button` for the quiet look). A caller's own class
-(`accounts-chip`, an e2e hook) survives, because the helpers add classes and never replace them.
-**A new button goes through `ui::add_button`**; never `new WPushButton`, never a class name in a
-string. `tests/js/test_button_system.mjs` (ctest `button_system`) fails the build on a kind or family
-class written outside `button.cpp` (`icons.hpp` for `icon-button*`), a `WPushButton` constructed
-outside those two, and a stylesheet selector for any of them outside `_buttons.scss`. The old
-per-screen class names that still sit beside the family classes are in `docs/future-work.md`.
+drawn as one). **Three kinds**: `primary` (ink on brand, the one action a screen is for),
+`secondary` (raised fill, link text, brand outline, the default for the rest) and `destructive` (red
+words and a red 2px outline on the raised fill, never a red slab; `$pair-danger-raised` holds in
+both palettes). Every delete, remove and revoke is destructive, and so is the button that opens its
+confirmation and the one that confirms. `button_size::small` is the compact size for a row of
+actions. A bare `.button` has no colours of its own, so a button without a kind is unstyled by
+design. **The families are looks that are not button kinds** and keep their own shapes: filter chips
+(`style_as_filter_chip`, a link), menu items (`add_menu_item`), tabs (`tab_underline`,
+`tab_folder`), toggles (`toggle`, `toggle_header`), text buttons (`text_danger`), `add_link`,
+`option` and `tile` (all `button_family`, through `add_family_button` or `style_as_family`; `tile`,
+a picture and its words, through `add_container_button`, the one place a container gets the
+`<button>` tag), and icon buttons (`icons.hpp`, `mute_icon_button` for the quiet look). A caller's
+own class (`accounts-chip`, an e2e hook) survives, because the helpers add classes and never replace
+them. **A new button goes through `ui::add_button`**; never `new WPushButton`, never
+`setHtmlTagName("button")`, never a class name in a string. `tests/js/test_button_system.mjs` (ctest
+`button_system`) fails the build on a kind or family class written outside `button.cpp` (`icons.hpp`
+for `icon-button*`), a `WPushButton` constructed outside those two, the button tag outside
+`button.cpp`, a stylesheet selector for any of them outside `_buttons.scss`, and a component
+stylesheet painting a button through its hook class (color, background, border, padding, font or
+text-decoration on a selector whose subject is a class a call site added to a button; size and
+layout stay with the hook). The hooks are collected from C++ by a static approximation documented in
+the test. The old per-screen class names that still sit beside the family classes are in
+`docs/future-work.md`.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a
