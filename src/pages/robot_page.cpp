@@ -2,17 +2,22 @@
 
 #include <Wt/WText.h>
 
+#include <memory>
 #include <utility>
+#include <vector>
 
+#include "content/needs_input.hpp"
 #include "widgets/asset_image.hpp"
 #include "widgets/external_links.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace
 {
 	void add_prose(Wt::WContainerWidget* parent, const std::string& heading, const std::string& markdown,
 	              const std::string& site_url)
 	{
-		if(markdown.empty())
+		// Blank or a NEEDS-INPUT marker: no heading and no body.
+		if(!content::is_shown_text(markdown))
 		{
 			return;
 		}
@@ -72,7 +77,7 @@ robot_page::robot_page(const robot_entry& robot, media_db& media, const std::str
 	heading->setInline(false);
 	heading->setHtmlTagName("h1");
 
-	if(!robot.season.empty())
+	if(content::is_shown_text(robot.season))
 	{
 		auto* const season = addNew<Wt::WText>(robot.season);
 		season->setInline(false);
@@ -93,33 +98,36 @@ robot_page::robot_page(const robot_entry& robot, media_db& media, const std::str
 
 	// Gallery images come from media_item rows in the album named for the
 	// robot's slug, so no image reference lives in tier 1.
-	const auto album = media.load_album(robot.slug);
-	if(!album.empty())
+	std::vector<std::pair<std::unique_ptr<Wt::WWidget>, std::string>> photos;
+	for(const auto& item: media.load_album(robot.slug))
 	{
-		auto* const gallery_heading = addNew<Wt::WText>("Gallery");
-		gallery_heading->setInline(false);
-		gallery_heading->setHtmlTagName("h2");
-
-		auto* const grid = addNew<Wt::WContainerWidget>();
-		grid->setStyleClass("gallery-grid");
-
-		for(const auto& item: album)
+		if(auto image = make_asset_image(media, item.asset_key))
 		{
-			auto image = make_asset_image(media, item.asset_key);
-			if(!image)
-			{
-				continue;
-			}
-			auto* const figure = grid->addNew<Wt::WContainerWidget>();
-			figure->setHtmlTagName("figure");
-			figure->addWidget(std::move(image));
+			photos.emplace_back(std::move(image), item.caption);
+		}
+	}
+	// Only photos that resolve, and no "Gallery" heading over none.
+	if(photos.empty())
+	{
+		return;
+	}
 
-			if(!item.caption.empty())
-			{
-				auto* const caption = figure->addNew<Wt::WText>(item.caption);
-				caption->setInline(false);
-				caption->setHtmlTagName("figcaption");
-			}
+	auto* const gallery_heading = addNew<Wt::WText>("Gallery");
+	gallery_heading->setInline(false);
+	gallery_heading->setHtmlTagName("h2");
+
+	auto* const grid = addNew<Wt::WContainerWidget>();
+	grid->setStyleClass("gallery-grid");
+
+	for(auto& [image, caption]: photos)
+	{
+		auto* const figure = grid->addNew<Wt::WContainerWidget>();
+		figure->setHtmlTagName("figure");
+		figure->addWidget(std::move(image));
+
+		if(content::is_shown_text(caption))
+		{
+			ui::add_tagged(figure, "figcaption", caption);
 		}
 	}
 }

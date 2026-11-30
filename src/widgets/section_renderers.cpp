@@ -4,6 +4,8 @@
 #include <Wt/WText.h>
 
 #include <iostream>
+#include <utility>
+#include <vector>
 
 #include "alumni_section.hpp"
 #include "asset_image.hpp"
@@ -16,25 +18,17 @@
 #include "sponsors_section.hpp"
 #include "staff_section.hpp"
 #include "text.hpp"
+#include "widgets/ui_text.hpp"
+#include "widgets/section_heading.hpp"
+#include "content/needs_input.hpp"
 
 namespace
 {
-	// Headings inside a section are h2: the page title owns the single h1, and
-	// heading levels must not skip.
-	void add_heading(Wt::WContainerWidget* parent, const std::string& text)
-	{
-		if(text.empty())
-		{
-			return;
-		}
-		auto* const heading = parent->addNew<Wt::WText>(text);
-		heading->setInline(false);
-		heading->setHtmlTagName("h2");
-	}
-
+	// A body that is blank or a NEEDS-INPUT marker is no body: a visitor
+	// never sees the site's bookkeeping (content::is_shown_text).
 	void add_body(Wt::WContainerWidget* parent, const std::string& markdown, const std::string& site_url)
 	{
-		if(markdown.empty())
+		if(!content::is_shown_text(markdown))
 		{
 			return;
 		}
@@ -50,9 +44,22 @@ namespace
 	// in the stylesheet, because only the server can count the images a
 	// Markdown body draws. A gallery or cards section never asks: an album is
 	// many images, and cards are a grid.
+	// Whether the section's image will draw. An unresolved key is logged here
+	// as make_asset_image logs it, because a section that is dropped for having
+	// nothing else never reaches make_asset_image, and the e2e suite fails on
+	// that log line.
 	bool resolves(media_db& media, const std::string& key)
 	{
-		return !key.empty() && resolve_image(media, key).resolved;
+		if(key.empty())
+		{
+			return false;
+		}
+		if(!resolve_image(media, key).resolved)
+		{
+			std::cerr << "media: unresolved asset key '" << key << "'\n";
+			return false;
+		}
+		return true;
 	}
 
 	// The section's own image, when its key resolves; nothing otherwise
@@ -71,8 +78,15 @@ namespace
 
 	bool is_split(const section_entry& section, media_db& media)
 	{
-		return resolves(media, section.asset_key) && !text::is_blank(section.body) &&
+		return resolves(media, section.asset_key) && content::is_shown_text(section.body) &&
 		       content::count_images(section.body) == 0;
+	}
+
+	// A heading on its own is not content: a hero, text or cards section with
+	// no body a visitor may see and no image that resolves is not rendered.
+	bool has_nothing(const section_entry& section, media_db& media)
+	{
+		return !content::is_shown_text(section.body) && !resolves(media, section.asset_key);
 	}
 
 	// The side-by-side layout: the heading and body in one column, the image
@@ -83,7 +97,7 @@ namespace
 		container->addStyleClass("section-split");
 		auto* const words = container->addNew<Wt::WContainerWidget>();
 		words->setStyleClass("section-split-text");
-		add_heading(words, section.heading);
+		ui::add_section_heading(words, section);
 		add_body(words, section.body, site_url);
 
 		auto* const picture = container->addNew<Wt::WContainerWidget>();
@@ -96,6 +110,10 @@ namespace
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
 		container->setStyleClass("section section-hero");
+		if(has_nothing(section, media))
+		{
+			return nullptr;
+		}
 
 		if(is_split(section, media))
 		{
@@ -103,7 +121,7 @@ namespace
 			return container;
 		}
 		add_image(container.get(), media, section.asset_key);
-		add_heading(container.get(), section.heading);
+		ui::add_section_heading(container.get(), section);
 		add_body(container.get(), section.body, site_url);
 		return container;
 	}
@@ -113,13 +131,17 @@ namespace
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
 		container->setStyleClass("section section-text");
+		if(has_nothing(section, media))
+		{
+			return nullptr;
+		}
 
 		if(is_split(section, media))
 		{
 			add_split(container.get(), section, media, site_url);
 			return container;
 		}
-		add_heading(container.get(), section.heading);
+		ui::add_section_heading(container.get(), section);
 		add_body(container.get(), section.body, site_url);
 		add_image(container.get(), media, section.asset_key);
 		return container;
@@ -133,6 +155,10 @@ namespace
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
 		container->setStyleClass("section section-cards");
+		if(has_nothing(section, media))
+		{
+			return nullptr;
+		}
 		// A body that is only a list of links ("Our robots": each item a
 		// robot's name and year) is a compact list of links, not a grid of
 		// tall cards. The same markup either way; the class is the layout.
@@ -141,12 +167,15 @@ namespace
 			container->addStyleClass("section-links");
 		}
 
-		add_heading(container.get(), section.heading);
+		ui::add_section_heading(container.get(), section);
 
-		auto* const grid = container->addNew<Wt::WContainerWidget>();
-		grid->setStyleClass("card-grid");
-		auto* const body = grid->addNew<Wt::WText>(ui::render_markdown(section.body, site_url), Wt::TextFormat::XHTML);
-		body->setInline(false);
+		if(content::is_shown_text(section.body))
+		{
+			auto* const grid = container->addNew<Wt::WContainerWidget>();
+			grid->setStyleClass("card-grid");
+			auto* const body = grid->addNew<Wt::WText>(ui::render_markdown(section.body, site_url), Wt::TextFormat::XHTML);
+			body->setInline(false);
+		}
 
 		add_image(container.get(), media, section.asset_key);
 		return container;
@@ -156,32 +185,45 @@ namespace
 	// from media_item rows, so no image reference lives in tier 1.
 	std::unique_ptr<Wt::WWidget> render_gallery(const section_entry& section, media_db& media, const std::string& site_url)
 	{
+		// Only the photos that resolve: a figure with no image is not drawn,
+		// caption and all, and a gallery with none and no body is not drawn
+		// at all — the Media page's empty years reappear with their first photo.
+		std::vector<std::pair<std::unique_ptr<Wt::WWidget>, std::string>> photos;
+		for(const auto& item: media.load_album(section.asset_key))
+		{
+			if(auto image = make_asset_image(media, item.asset_key))
+			{
+				photos.emplace_back(std::move(image), item.caption);
+			}
+		}
+		if(photos.empty() && !content::is_shown_text(section.body))
+		{
+			return nullptr;
+		}
+
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
 		container->setStyleClass("section section-gallery");
 
-		add_heading(container.get(), section.heading);
+		ui::add_section_heading(container.get(), section);
 		add_body(container.get(), section.body, site_url);
 
+		if(photos.empty())
+		{
+			return container;
+		}
 		auto* const grid = container->addNew<Wt::WContainerWidget>();
 		grid->setStyleClass("gallery-grid");
 
-		for(const auto& item: media.load_album(section.asset_key))
+		for(auto& [image, caption]: photos)
 		{
-			auto image = make_asset_image(media, item.asset_key);
-			if(!image)
-			{
-				continue;
-			}
 			auto* const figure = grid->addNew<Wt::WContainerWidget>();
 			figure->setHtmlTagName("figure");
 			figure->addWidget(std::move(image));
 
-			if(!item.caption.empty())
+			if(content::is_shown_text(caption))
 			{
-				auto* const caption = figure->addNew<Wt::WText>(item.caption);
-				caption->setInline(false);
-				caption->setHtmlTagName("figcaption");
+				ui::add_tagged(figure, "figcaption", caption);
 			}
 		}
 		return container;

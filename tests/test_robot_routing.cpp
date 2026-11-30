@@ -3,6 +3,11 @@
 #include <string>
 #include <vector>
 
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+
+#include <sstream>
+
 #include "pages/robot_page.hpp"
 
 TEST_CASE("retired GoDaddy robot paths map to their modern slugs")
@@ -55,4 +60,55 @@ TEST_CASE("the mounted redirect table and the lookup agree, because they are one
 	{
 		REQUIRE(robots::legacy_redirect(legacy) == modern);
 	}
+}
+
+namespace
+{
+	std::string render(Wt::WWidget& widget)
+	{
+		std::stringstream out;
+		widget.htmlText(out);
+		return out.str();
+	}
+
+	robot_entry gap_robot()
+	{
+		robot_entry robot;
+		robot.year        = 2017;
+		robot.name        = "Dennis Copperbottom";
+		robot.slug        = "dennis-copperbottom-2017";
+		robot.season      = "NEEDS-INPUT: no season";
+		robot.description = "NEEDS-INPUT: the live page has no content";
+		robot.specs       = "  NEEDS-INPUT: robot specifications are not published";
+		robot.awards      = "NEEDS-INPUT: awards are not published";
+		return robot;
+	}
+} // namespace
+
+TEST_CASE("a robot page draws no section whose text is a marker")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	media_db                   media{":memory:"};
+
+	robot_page page{gap_robot(), media, "https://northtownrobotics.com"};
+	const auto html = render(page);
+	CHECK(html.find("NEEDS-INPUT") == std::string::npos);
+	CHECK(html.find(">About<") == std::string::npos);
+	CHECK(html.find(">Specifications<") == std::string::npos);
+	CHECK(html.find(">Awards<") == std::string::npos);
+	CHECK(html.find("robot-season") == std::string::npos);
+	// The page is still the robot's.
+	CHECK(html.find("Dennis Copperbottom (2017)") != std::string::npos);
+}
+
+TEST_CASE("a robot page's gallery heading needs a photo that resolves")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	media_db                   media{":memory:"};
+	media.upsert_media_item({.year = 2017, .album = "dennis-copperbottom-2017", .caption = "", .asset_key = "robot.gone"});
+
+	robot_page page{gap_robot(), media, "https://northtownrobotics.com"};
+	CHECK(render(page).find(">Gallery<") == std::string::npos);
 }

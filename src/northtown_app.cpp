@@ -16,6 +16,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/revocation.hpp"
 #include "attendance/attendance_routes.hpp"
+#include "content/needs_input.hpp"
 #include "attendance/attendance_view.hpp"
 #include "attendance/correct_day.hpp"
 #include "attendance/student_record_view.hpp"
@@ -840,7 +841,9 @@ bool northtown_app::try_robot_path(const std::string& path)
 
 	const auto slug  = path.substr(paths::robot_prefix.size());
 	const auto robot = m_content->find_robot(slug);
-	if(!robot.has_value())
+	// A robot whose name is a NEEDS-INPUT marker is the ordinary 404: its name
+	// identifies the page, and a visitor never sees the site's bookkeeping.
+	if(!robot.has_value() || content::is_needs_input(robot->name))
 	{
 		show_not_found();
 		return true;

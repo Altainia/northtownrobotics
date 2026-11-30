@@ -435,6 +435,97 @@ TEST_CASE("a cards section that is only a list of links is a compact link list",
 	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, resources), "section-cards"), "section-links"));
 }
 
+// ── Public sections show only what is there ─────────────────────────────────
+
+TEST_CASE("a section with nothing under its heading is not rendered", "[content_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.media.upsert_asset({.key = "gap.photo", .path = "img/gap.jpg", .alt_text = "A photo"});
+
+	section_entry marker;
+	marker.type    = "text";
+	marker.heading = "About";
+	marker.body    = "NEEDS-INPUT: no text on the live page";
+	const auto marker_html = render_one_section(fixture, marker);
+	CHECK(section_classes(marker_html, "section-text").empty());
+	CHECK(marker_html.find("NEEDS-INPUT") == std::string::npos);
+
+	// A marker body beside a real image: the image alone, one column.
+	auto with_image      = marker;
+	with_image.asset_key = "gap.photo";
+	const auto image_html = render_one_section(fixture, with_image);
+	const auto classes    = section_classes(image_html, "section-text");
+	CHECK_FALSE(classes.empty());
+	CHECK_FALSE(has_class(classes, "section-split"));
+	CHECK(image_html.find("NEEDS-INPUT") == std::string::npos);
+	CHECK(image_html.find("img/gap.jpg") != std::string::npos);
+
+	// A marker heading over a real body: the body, no h2.
+	section_entry heading_marker;
+	heading_marker.type    = "text";
+	heading_marker.heading = "NEEDS-INPUT: no heading";
+	heading_marker.body    = "Real words.";
+	const auto heading_html = render_one_section(fixture, heading_marker);
+	CHECK(heading_html.find("Real words.") != std::string::npos);
+	CHECK(heading_html.find("NEEDS-INPUT") == std::string::npos);
+
+	// A heading and a missing image: nothing.
+	section_entry hero;
+	hero.type      = "hero";
+	hero.heading   = "Welcome";
+	hero.asset_key = "gap.gone";
+	CHECK(section_classes(render_one_section(fixture, hero), "section-hero").empty());
+
+	// Cards whose body is a marker: no cards, and with no image no section.
+	section_entry cards;
+	cards.type    = "cards";
+	cards.heading = "Resources";
+	cards.body    = "NEEDS-INPUT: no list";
+	CHECK(section_classes(render_one_section(fixture, cards), "section-cards").empty());
+}
+
+TEST_CASE("a gallery is rendered only when one of its photos resolves", "[content_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.media.upsert_asset({.key = "album.shown", .path = "img/shown.jpg", .alt_text = "A robot"});
+	fixture.media.upsert_media_item({.year = 2024, .album = "only-missing", .caption = "Gone", .asset_key = "album.gone"});
+	fixture.media.upsert_media_item({.year = 2024, .album = "one-shown", .caption = "NEEDS-INPUT: caption", .asset_key = "album.shown"});
+	fixture.media.upsert_media_item({.year = 2024, .album = "one-shown", .caption = "Gone too", .asset_key = "album.gone"});
+
+	section_entry empty;
+	empty.type      = "gallery";
+	empty.heading   = "2023";
+	empty.asset_key = "no-such-album";
+	CHECK(section_classes(render_one_section(fixture, empty), "section-gallery").empty());
+
+	auto missing      = empty;
+	missing.heading   = "2024";
+	missing.asset_key = "only-missing";
+	CHECK(section_classes(render_one_section(fixture, missing), "section-gallery").empty());
+
+	auto shown      = empty;
+	shown.heading   = "2025";
+	shown.asset_key = "one-shown";
+	const auto html = render_one_section(fixture, shown);
+	CHECK_FALSE(section_classes(html, "section-gallery").empty());
+	// One figure: the photo that resolves, its marker caption dropped, and the
+	// missing photo's figure and caption gone with it.
+	std::size_t figures = 0;
+	for(auto at = html.find("<figure"); at != std::string::npos; at = html.find("<figure", at + 1))
+	{
+		++figures;
+	}
+	CHECK(figures == 1);
+	CHECK(html.find("figcaption") == std::string::npos);
+	CHECK(html.find("Gone too") == std::string::npos);
+}
+
 // ── The dashboard ────────────────────────────────────────────────────────────
 
 namespace
