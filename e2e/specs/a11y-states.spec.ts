@@ -1623,7 +1623,7 @@ const states: PageState[] = [
     scripted: false,
     reach: async (page) => {
       await gotoSettled(page, '/tasks');
-      await expect(page.locator('button.card-move')).toHaveCount(0);
+      await expect(page.locator('.card-move-slot > button')).toHaveCount(0);
     },
     present: ['.board-card a.card-title', '.board-card a.card-move-link[aria-label^="Move… "]'],
   },
@@ -1930,10 +1930,10 @@ const states: PageState[] = [
     },
     present: [
       '.board-filters[role="group"][aria-labelledby="board-filters-label"]',
-      '.board-filter-chip[aria-current="page"]',
+      '.board-filter-chips a[aria-current="page"]',
       'label[for="board-type-filter"]',
       '.board-card',
-      '.board-add',
+      '[id^="board-add-"]',
     ],
   },
   {
@@ -1965,10 +1965,10 @@ const states: PageState[] = [
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/tasks');
-      await clickSettled(page, page.locator('.board-card').first().locator('.card-move'));
+      await clickSettled(page, page.locator('.board-card').first().locator('.card-move-slot > button'));
       await expect(page.locator('.card-move-menu li').first()).toBeVisible();
     },
-    present: ['.card-move[aria-expanded="true"]', '.card-move-menu li', '.card-move-choice'],
+    present: ['.card-move-slot > button[aria-expanded="true"]', '.card-move-menu li', '.card-move-menu button'],
   },
   {
     // A filter nothing matches: its sentence and the link back to All. A type
@@ -1979,7 +1979,7 @@ const states: PageState[] = [
       await gotoSettled(page, '/tasks/mine/type/999999');
       await expect(page.locator('.board-no-match-text')).toBeVisible();
     },
-    present: ['.board-no-match-text', '.board-no-match-link', '.board-filter-chip[aria-current="page"]'],
+    present: ['.board-no-match-text', '.board-no-match-link', '.board-filter-chips a[aria-current="page"]'],
   },
   {
     // A comment in the task page's Activity with its EDIT form open: a

@@ -348,8 +348,8 @@ test.describe('the board, signed in as a coach', () => {
     async function moveTo(title: string, destinationLabel: string) {
       await gotoSettled(page, '/tasks');
       const card = page.locator('.board-card', { hasText: title });
-      await clickSettled(page, card.locator('.card-move'));
-      await clickSettled(page, card.locator('.card-move-choice', { hasText: destinationLabel }));
+      await clickSettled(page, card.locator('.card-move-slot > button'));
+      await clickSettled(page, card.locator('.card-move-menu button', { hasText: destinationLabel }));
       // Every caller follows a move with a hard navigation; wait for the
       // move's own announcement (board_view.cpp's perform_move) first — same
       // race as the add-type step above.
@@ -1021,12 +1021,12 @@ test.describe('the board, signed in as a coach', () => {
     await gotoSettled(page, '/tasks');
     // After a page load the upgrade replaces each card's "Move…" link with
     // the "⋯" (progressive bootstrap renders plain HTML first).
-    await expect(page.locator('.board-card').first().locator('.card-move')).toBeVisible();
+    await expect(page.locator('.board-card').first().locator('.card-move-slot > button')).toBeVisible();
     await expect(page.locator('a.card-move-link')).toHaveCount(0);
 
     const card = page.locator('.board-card').first();
     const title = await card.locator('.card-title').innerText();
-    const move = card.locator('.card-move');
+    const move = card.locator('.card-move-slot > button');
 
     // Reached by keyboard, not by click. axe cannot see any of this.
     await move.focus();
@@ -1036,7 +1036,7 @@ test.describe('the board, signed in as a coach', () => {
     await page.keyboard.press('Enter');
     await expect(move).toHaveAttribute('aria-expanded', 'true');
 
-    const choice = page.locator('.card-move-choice').first();
+    const choice = page.locator('.card-move-menu button').first();
     const destination = await choice.innerText();
     await choice.focus();
     await page.keyboard.press('Enter');
@@ -1047,14 +1047,14 @@ test.describe('the board, signed in as a coach', () => {
     // ...and focus is on the SAME card's move button, in its new column —
     // not at the top of the document, which is where an unrestored focus
     // lands after Wt rebuilds the board.
-    const moved = page.locator('.board-card', { hasText: title }).locator('.card-move');
+    const moved = page.locator('.board-card', { hasText: title }).locator('.card-move-slot > button');
     await expect(moved).toBeFocused();
   });
 
   test('the move menu closes on Escape and returns focus', async ({ page }) => {
     await gotoSettled(page, '/tasks');
 
-    const move = page.locator('.board-card').first().locator('.card-move');
+    const move = page.locator('.board-card').first().locator('.card-move-slot > button');
     await move.focus();
     await page.keyboard.press('Enter');
     await expect(move).toHaveAttribute('aria-expanded', 'true');
@@ -1081,8 +1081,8 @@ test.describe('the board, signed in as a coach', () => {
     expect(found, 'a column with two cards').toBe(true);
     const upperCard = column.locator('.board-card').nth(0);
     const lowerCard = column.locator('.board-card').nth(1);
-    const upper = upperCard.locator('.card-move');
-    const lower = lowerCard.locator('.card-move');
+    const upper = upperCard.locator('.card-move-slot > button');
+    const lower = lowerCard.locator('.card-move-slot > button');
     await expect(upper).toBeVisible();
 
     // A press outside closes it, and focus stays where the press put it.
@@ -1102,7 +1102,7 @@ test.describe('the board, signed in as a coach', () => {
     const reached = await page.evaluate(
       ([x, y]) => {
         const hit = document.elementFromPoint(x, y);
-        return hit?.closest('.card-move')?.id ?? hit?.className ?? '';
+        return hit?.closest('.card-move-slot > button')?.id ?? hit?.className ?? '';
       },
       [box.x + box.width / 2, box.y + box.height / 2],
     );
@@ -1879,13 +1879,13 @@ test.describe('the board, signed in as a coach', () => {
     page,
   }) => {
     await gotoSettled(page, '/tasks/mine');
-    await expect(page.locator('.board-filter-chip[aria-current="page"]')).toHaveText('Mine');
+    await expect(page.locator('.board-filter-chips a[aria-current="page"]')).toHaveText('Mine');
     await expect(page.locator('.board-card', { hasText: 'Dated and assigned' })).toBeVisible();
     await expect(page.locator('.board-card', { hasText: 'Undated, unassigned' })).toHaveCount(0);
 
-    await clickSettled(page, page.locator('.board-filter-chip', { hasText: 'Unassigned' }));
+    await clickSettled(page, page.locator('.board-filter-chips a', { hasText: 'Unassigned' }));
     await expect(page).toHaveURL(/\/tasks\/unassigned$/);
-    await expect(page.locator('.board-filter-chip[aria-current="page"]')).toHaveText('Unassigned');
+    await expect(page.locator('.board-filter-chips a[aria-current="page"]')).toHaveText('Unassigned');
     await expect(page.locator('.board-card', { hasText: 'Undated, unassigned' })).toBeVisible();
     await expect(page.locator('.board-card', { hasText: 'Dated and assigned' })).toHaveCount(0);
 
@@ -1898,7 +1898,7 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('.board-no-match-text')).toHaveText('No tasks match these filters.');
     await clickSettled(page, page.locator('.board-no-match-link'));
     await expect(page).toHaveURL(/\/tasks$/);
-    await expect(page.locator('.board-filter-chip[aria-current="page"]')).toHaveText('All');
+    await expect(page.locator('.board-filter-chips a[aria-current="page"]')).toHaveText('All');
     await expect(page.locator('.board-card', { hasText: 'Dated and assigned' })).toBeVisible();
   });
 
@@ -1948,8 +1948,10 @@ test.describe('the board, signed in as a coach', () => {
       // Page links: no ?wtd= session id, so they open in a new tab too.
       await expect(page.locator('a#board-new-task')).toHaveAttribute('href', /(^|\/)tasks\/new$/);
       await expect(page.locator('a#board-add-done')).toHaveAttribute('href', /(^|\/)tasks\/new\/done$/);
+      // The no-JS link still carries its family class once its own is gone.
+      await expect(page.locator('a#board-add-done')).toHaveClass(/(^|\s)add-link-button(\s|$)/);
       for (const href of await page
-        .locator('a#board-new-task, a.board-add, a.board-filter-chip, a.card-title, a.card-move-link')
+        .locator('a#board-new-task, a[id^="board-add-"], .board-filter-chips a, a.card-title, a.card-move-link')
         .evaluateAll((links) => links.map((a) => a.getAttribute('href') ?? ''))) {
         expect(href).not.toContain('wtd=');
       }
@@ -1991,7 +1993,7 @@ test.describe('the board, signed in as a coach', () => {
 
       // No "⋯" that cannot work: "Move…", a page link to the task, whose
       // Status select moves it without JavaScript.
-      await expect(page.locator('button.card-move, .card-move-menu')).toHaveCount(0);
+      await expect(page.locator('.card-move-slot > button, .card-move-menu')).toHaveCount(0);
       const moveLink = created.locator('a.card-move-link');
       await expect(moveLink).toHaveText('Move…');
       await expect(moveLink).toHaveAccessibleName('Move… Created without JavaScript');
@@ -2563,7 +2565,7 @@ test.describe('a student', () => {
   test('sees no create controls, and /tasks/new is the ordinary 404', async ({ page }) => {
     await gotoSettled(page, '/tasks');
     await expect(page.locator('#board-new-task')).toHaveCount(0);
-    await expect(page.locator('.board-add')).toHaveCount(0);
+    await expect(page.locator('[id^="board-add-"]')).toHaveCount(0);
     await gotoSettled(page, '/tasks/new');
     await expect(page.locator('h1')).toHaveText('Page not found');
   });
@@ -2582,7 +2584,7 @@ test.describe('a student', () => {
     // leaving desktop with no keyboard path at all. This is the same
     // control the coach's keyboard tests above exercise — this assertion is
     // only that it EXISTS here too, not a repeat of the interaction.
-    await expect(page.locator('.card-move').first()).toBeVisible();
+    await expect(page.locator('.card-move-slot > button').first()).toBeVisible();
 
     await scanBothSchemes(page, 'the board is accessible on a phone-sized viewport');
   });
@@ -2907,8 +2909,8 @@ test.describe('blocking a task, as a coach', () => {
   async function moveToDone(page: Page, title: string) {
     await gotoSettled(page, '/tasks');
     const card = page.locator('.board-card', { hasText: title });
-    await clickSettled(page, card.locator('.card-move'));
-    await clickSettled(page, card.locator('.card-move-choice', { hasText: 'Done' }));
+    await clickSettled(page, card.locator('.card-move-slot > button'));
+    await clickSettled(page, card.locator('.card-move-menu button', { hasText: 'Done' }));
     await expect(page.locator('[role="status"]')).toContainText('moved to Done');
   }
 
