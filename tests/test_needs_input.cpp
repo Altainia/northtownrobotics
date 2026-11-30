@@ -197,3 +197,24 @@ TEST_CASE("is_shown_text hides a body that is a marker, and nothing else", "[nee
 	CHECK(content::is_needs_input("\tNEEDS-INPUT"));
 	STATIC_CHECK(admin::needs_input_marker == content::needs_input_marker);
 }
+
+TEST_CASE("a page titled with a marker, or a robot named with one, is not for visitors", "[needs_input]")
+{
+	page_entry page;
+	page.title     = "FRC";
+	page.published = true;
+	CHECK(content::is_for_visitors(page));
+
+	page.published = false;
+	CHECK_FALSE(content::is_for_visitors(page));
+
+	page.published = true;
+	page.title     = "NEEDS-INPUT: no title";
+	CHECK_FALSE(content::is_for_visitors(page));
+
+	robot_entry robot;
+	robot.name = "Tim";
+	CHECK(content::is_for_visitors(robot));
+	robot.name = "\nNEEDS-INPUT: no name";
+	CHECK_FALSE(content::is_for_visitors(robot));
+}

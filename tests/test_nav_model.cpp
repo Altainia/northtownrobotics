@@ -50,3 +50,16 @@ TEST_CASE("nav is empty when nothing is published")
 	const std::vector<page_entry> pages{make_page("home", "Home", 1, false)};
 	REQUIRE(nav::build(pages).empty());
 }
+
+TEST_CASE("a page whose title or nav label is a NEEDS-INPUT marker stays out of the nav")
+{
+	auto titled      = make_page("frc", "FRC", 2, true);
+	titled.title     = "NEEDS-INPUT: no title on the live page";
+	auto labelled    = make_page("ftc", "FTC", 3, true);
+	labelled.nav_label = "  NEEDS-INPUT: no label";
+	const std::vector<page_entry> pages{make_page("home", "Home", 1, true), titled, labelled};
+
+	const auto items = nav::build(pages);
+	REQUIRE(items.size() == 1);
+	CHECK(items[0].slug == "home");
+}
