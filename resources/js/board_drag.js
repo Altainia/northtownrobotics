@@ -21,14 +21,38 @@
 // "Drop in …" zones are drawn by CSS (_tasks.scss) from data attributes, so
 // nothing is inserted into Wt's containers.
 //
-// The pieces touch (Task 3) builds on: lift(card, x, y), moveTo(x, y),
-// targetAt(x, y) returning {status, element} or null, finish(drop), and the
-// `ended` flag that swallows the click following a drag.
+// Touch: a hold of HOLD_MS without moving more than TOUCH_SLOP pixels lifts
+// the card (moving sooner is a scroll, and nothing lifts). Once lifted, the
+// non-passive touchmove listener prevents the default, so the page stops
+// scrolling under the finger, and the long press's contextmenu is prevented.
+// Below 48rem ($bp-mobile) a lift also appends a drop bar to <body>
+// (body > .board-drop-bar, aria-hidden, plain elements: a pointer target
+// only, the keyboard paths being the menu and the Status select): the four
+// columns' names, the card's own marked "(now)" and not a target, and "Drop
+// here to cancel". While a card is lifted, a pointer within EDGE_BAND pixels
+// of the top of the window, or of its bottom (the bar's top, on a phone),
+// scrolls the window. After a drop on a phone, the board's live region is
+// watched, and its new sentence repeated in a strip at the bottom of the
+// screen (body > .board-drop-strip) when the region is out of sight.
+//
+// The pieces: lift(card, x, y), moveTo(x, y), targetAt(x, y) returning
+// {status, element} or null, finish(drop), and the `ended` flag that swallows
+// the click following a drag. A drag follows only the pointer (drag.pointerId)
+// or the touch (drag.touchId) that lifted it.
 (function () {
   var DRAG_THRESHOLD = 6;
+  var HOLD_MS = 450;
+  var TOUCH_SLOP = 8;
+  var EDGE_BAND = 48;
+  var EDGE_SPEED = 16;
+  var STRIP_WAIT_MS = 2000;
+  var STRIP_SHOW_MS = 4000;
+  var PHONE = '(max-width: 48rem)';
 
-  // The press that may become a drag: {card, board, id, x, y}.
+  // The mouse or pen press that may become a drag: {card, x, y, pointerId}.
   var armed = null;
+  // The touch that may become a drag: {card, id, x, y, timer}.
+  var held = null;
   // The card lifted, while a drag is under way.
   var drag = null;
   // True between the end of a lift and the click that follows it.
@@ -54,7 +78,42 @@
     return Array.prototype.slice.call(board.querySelectorAll('.board-column[data-status]'));
   }
 
-  function lift(card, x, y) {
+  function isPhone() {
+    return !!(window.matchMedia && window.matchMedia(PHONE).matches);
+  }
+
+  function addPart(parent, className, text) {
+    var part = document.createElement('div');
+    part.className = className;
+    part.textContent = text;
+    parent.appendChild(part);
+    return part;
+  }
+
+  // The drop bar: a heading, the board's columns in its order (the card's own
+  // marked "(now)" and not a target), and the cancel zone.
+  function buildBar(board, own) {
+    var bar = document.createElement('div');
+    bar.className = 'board-drop-bar';
+    bar.setAttribute('aria-hidden', 'true');
+    addPart(bar, 'board-drop-bar-heading', 'Drop on a column to move it');
+    columns(board).forEach(function (column) {
+      var status = column.getAttribute('data-status');
+      var label = column.getAttribute('data-drop-label') || status;
+      var current = status === own;
+      var target = addPart(
+        bar,
+        'board-drop-bar-target' + (current ? ' is-current' : ''),
+        current ? label + ' (now)' : label
+      );
+      target.setAttribute('data-status', status);
+    });
+    addPart(bar, 'board-drop-bar-cancel', 'Drop here to cancel');
+    document.body.appendChild(bar);
+    return bar;
+  }
+
+  function lift(card, x, y, source) {
     var board = boardOf(card);
     if (!board) return false;
     var box = card.getBoundingClientRect();
@@ -78,7 +137,11 @@
       dx: x - box.left,
       dy: y - box.top,
       over: null,
+      pointerId: source && source.pointerId,
+      touchId: source && source.touchId,
+      bar: isPhone() ? buildBar(board, card.getAttribute('data-status')) : null,
     };
+    if (drag.bar) removeStrip();
     card.classList.add('is-drag-origin');
     columns(board).forEach(function (column) {
       if (column.getAttribute('data-status') !== drag.status) column.classList.add('is-drop-target');
@@ -87,7 +150,41 @@
     var selection = window.getSelection && window.getSelection();
     if (selection) selection.removeAllRanges();
     moveTo(x, y);
+    scrollFrame = window.requestAnimationFrame(autoScroll);
     return true;
+  }
+
+  // How far to scroll the window this frame with the pointer at y: up to
+  // EDGE_SPEED pixels, scaled by how deep it is in the band at the top of the
+  // window or the one above its bottom (the bar's top edge, on a phone). The
+  // bar itself is a target, not a band.
+  function scrollStep(y) {
+    if (y < EDGE_BAND) return -Math.ceil((EDGE_SPEED * Math.min(EDGE_BAND, EDGE_BAND - y)) / EDGE_BAND);
+    var bottom = drag.bar ? drag.bar.getBoundingClientRect().top : window.innerHeight;
+    if (y > bottom - EDGE_BAND && y < bottom) {
+      return Math.ceil((EDGE_SPEED * (y - (bottom - EDGE_BAND))) / EDGE_BAND);
+    }
+    return 0;
+  }
+
+  var scrollFrame = 0;
+
+  function autoScroll() {
+    scrollFrame = 0;
+    if (!drag) return;
+    // A touch's events go to the element it began on: once Wt has replaced
+    // the card, its touchend never reaches the document.
+    if (drag.touchId !== undefined && !drag.card.isConnected) {
+      cancel();
+      return;
+    }
+    var step = scrollStep(drag.y);
+    if (step) {
+      var before = window.scrollY;
+      window.scrollBy(0, step);
+      if (window.scrollY !== before) moveTo(drag.x, drag.y);
+    }
+    scrollFrame = window.requestAnimationFrame(autoScroll);
   }
 
   // The column under (x, y) that would take the lifted card, or null: the
@@ -96,6 +193,11 @@
   function targetAt(x, y) {
     if (!drag || !drag.board.isConnected) return null;
     var hit = document.elementFromPoint(x, y);
+    if (drag.bar && hit && drag.bar.contains(hit)) {
+      // The cancel zone, the "(now)" entry and the heading are no target.
+      var entry = hit.closest('.board-drop-bar-target:not(.is-current)');
+      return entry ? { status: entry.getAttribute('data-status'), element: entry } : null;
+    }
     var column = hit && hit.closest ? hit.closest('.board-column[data-status]') : null;
     if (!column || column.closest('.board') !== drag.board) return null;
     var status = column.getAttribute('data-status');
@@ -126,7 +228,10 @@
     var target = drop ? targetAt(drag.x, drag.y) : null;
     var current = drag;
     drag = null;
+    if (scrollFrame) window.cancelAnimationFrame(scrollFrame);
+    scrollFrame = 0;
     if (current.copy.parentNode) current.copy.parentNode.removeChild(current.copy);
+    if (current.bar && current.bar.parentNode) current.bar.parentNode.removeChild(current.bar);
     columns(current.board).forEach(function (column) {
       column.classList.remove('is-drop-target', 'is-drop-over');
     });
@@ -139,7 +244,10 @@
       // the top of the page, before the server's focus_in_place arrives.
       var active = document.activeElement;
       if (active && active !== document.body && current.board.contains(active) && active.blur) active.blur();
+      var region = current.bar ? current.board.querySelector(':scope > [role="status"]') : null;
+      var said = region ? region.textContent : null;
       window.ntrBoardDrop(current.taskId, target.status);
+      if (current.bar) watchOutcome(said);
     } else {
       current.card.classList.remove('is-drag-origin');
     }
@@ -147,8 +255,170 @@
 
   function cancel() {
     armed = null;
+    disarmTouch();
     finish(false);
   }
+
+  // ── The outcome on a phone ──────────────────────────────────────────────
+  //
+  // The board's live region sits above the columns, out of sight once a
+  // phone user has scrolled down to drag. The server's sentence, whatever it
+  // is, is repeated in a strip where the bar was when the region cannot be
+  // seen. The region is looked up afresh on every change: a rebuild may have
+  // replaced it.
+  var strip = null;
+  var stripTimer = 0;
+
+  function liveRegion() {
+    return document.querySelector('.board > [role="status"]');
+  }
+
+  function removeStrip() {
+    window.clearTimeout(stripTimer);
+    if (strip && strip.parentNode) strip.parentNode.removeChild(strip);
+    strip = null;
+  }
+
+  function showStrip(text) {
+    removeStrip();
+    strip = document.createElement('div');
+    strip.className = 'board-drop-strip';
+    strip.setAttribute('aria-hidden', 'true');
+    strip.textContent = text;
+    document.body.appendChild(strip);
+    stripTimer = window.setTimeout(removeStrip, STRIP_SHOW_MS);
+  }
+
+  function watchOutcome(said) {
+    if (typeof MutationObserver !== 'function') return;
+    var giveUp = 0;
+    var observer = new MutationObserver(function (records) {
+      var region = liveRegion();
+      if (!region) return;
+      var text = region.textContent;
+      var touched = records.some(function (record) {
+        return region === record.target || region.contains(record.target);
+      });
+      if (!touched && text === said) return;
+      if (!text || !text.trim()) return;
+      observer.disconnect();
+      window.clearTimeout(giveUp);
+      var box = region.getBoundingClientRect();
+      if (box.bottom <= 0 || box.top >= window.innerHeight) showStrip(text);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    giveUp = window.setTimeout(function () {
+      observer.disconnect();
+    }, STRIP_WAIT_MS);
+  }
+
+  // ── Touch ───────────────────────────────────────────────────────────────
+
+  function disarmTouch() {
+    if (held) window.clearTimeout(held.timer);
+    held = null;
+  }
+
+  function touchById(list, id) {
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i].identifier === id) return list[i];
+    }
+    return null;
+  }
+
+  // The card a press on `node` may lift, or null.
+  function liftableCard(node) {
+    if (typeof window.ntrBoardDrop !== 'function') return null;
+    var target = node && node.closest ? node : node && node.parentElement;
+    if (!target) return null;
+    var card = target.closest('li.board-card[data-task-id][data-status]');
+    if (!card || !boardOf(card)) return null;
+    if (target.closest('.card-move-slot, .card-move-menu, dialog[open]')) return null;
+    return card;
+  }
+
+  document.addEventListener(
+    'touchstart',
+    function (event) {
+      if (drag) finish(false);
+      disarmTouch();
+      if (event.touches.length !== 1) return;
+      ended = false;
+      window.clearTimeout(endedTimer);
+      var card = liftableCard(event.target);
+      if (!card) return;
+      var touch = event.changedTouches[0];
+      held = { card: card, id: touch.identifier, x: touch.clientX, y: touch.clientY };
+      held.timer = window.setTimeout(function () {
+        var press = held;
+        held = null;
+        if (!press || !press.card.isConnected) return;
+        if (!lift(press.card, press.x, press.y, { touchId: press.id })) return;
+        if (navigator.vibrate) {
+          try {
+            navigator.vibrate(10);
+          } catch (e) {
+            // Refused without a user activation; the lift is what matters.
+          }
+        }
+      }, HOLD_MS);
+    },
+    { capture: true, passive: true }
+  );
+
+  // Non-passive, so a lifted card's moves can stop the page scrolling; the
+  // default is prevented only while a card is lifted.
+  document.addEventListener(
+    'touchmove',
+    function (event) {
+      if (drag && drag.touchId !== undefined) {
+        var moved = touchById(event.changedTouches, drag.touchId);
+        if (event.cancelable) event.preventDefault();
+        if (moved) moveTo(moved.clientX, moved.clientY);
+        return;
+      }
+      if (!held) return;
+      var touch = touchById(event.changedTouches, held.id);
+      if (!touch) return;
+      var dx = touch.clientX - held.x;
+      var dy = touch.clientY - held.y;
+      if (dx * dx + dy * dy > TOUCH_SLOP * TOUCH_SLOP) disarmTouch();
+    },
+    { capture: true, passive: false }
+  );
+
+  document.addEventListener(
+    'touchend',
+    function (event) {
+      if (held && touchById(event.changedTouches, held.id)) disarmTouch();
+      if (!drag || drag.touchId === undefined) return;
+      var lifted = touchById(event.changedTouches, drag.touchId);
+      if (!lifted) return;
+      if (event.cancelable) event.preventDefault();
+      moveTo(lifted.clientX, lifted.clientY);
+      finish(true);
+    },
+    true
+  );
+
+  document.addEventListener(
+    'touchcancel',
+    function () {
+      if (held || (drag && drag.touchId !== undefined)) cancel();
+    },
+    true
+  );
+
+  // The long press's own menu, on a card about to lift or lifted.
+  document.addEventListener(
+    'contextmenu',
+    function (event) {
+      if (!held && !drag) return;
+      var target = event.target && event.target.closest ? event.target : null;
+      if (target && target.closest('li.board-card')) event.preventDefault();
+    },
+    true
+  );
 
   document.addEventListener(
     'pointerdown',
@@ -159,12 +429,8 @@
       armed = null;
       if (event.button !== 0 || !event.isPrimary || event.pointerType === 'touch') return;
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      if (typeof window.ntrBoardDrop !== 'function') return;
-      var target = event.target && event.target.closest ? event.target : null;
-      if (!target) return;
-      var card = target.closest('li.board-card[data-task-id][data-status]');
-      if (!card || !boardOf(card)) return;
-      if (target.closest('.card-move-slot, .card-move-menu, dialog[open]')) return;
+      var card = liftableCard(event.target);
+      if (!card) return;
       armed = { card: card, x: event.clientX, y: event.clientY, pointerId: event.pointerId };
     },
     true
@@ -172,7 +438,7 @@
 
   document.addEventListener('pointermove', function (event) {
     if (drag) {
-      moveTo(event.clientX, event.clientY);
+      if (event.pointerId === drag.pointerId) moveTo(event.clientX, event.clientY);
       return;
     }
     if (!armed || event.pointerId !== armed.pointerId) return;
@@ -185,17 +451,22 @@
     if (dx * dx + dy * dy <= DRAG_THRESHOLD * DRAG_THRESHOLD) return;
     var card = armed.card;
     armed = null;
-    lift(card, event.clientX, event.clientY);
+    lift(card, event.clientX, event.clientY, { pointerId: event.pointerId });
   });
 
   document.addEventListener('pointerup', function (event) {
     armed = null;
-    if (!drag) return;
+    if (!drag || event.pointerId !== drag.pointerId) return;
     moveTo(event.clientX, event.clientY);
     finish(true);
   });
 
-  document.addEventListener('pointercancel', cancel);
+  // A touch's pointer is cancelled whenever the browser takes the gesture
+  // for a scroll; a touch drag ends on touchcancel instead.
+  document.addEventListener('pointercancel', function (event) {
+    if (armed && event.pointerId === armed.pointerId) armed = null;
+    if (drag && event.pointerId === drag.pointerId) cancel();
+  });
   window.addEventListener('blur', cancel);
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) cancel();

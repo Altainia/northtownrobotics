@@ -376,6 +376,20 @@ for (const how of ARRIVALS) {
       await expect(page.locator('html.board-drag-active')).toHaveCount(0);
     });
 
+    test('the bar never appears at 1280px', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      const title = uniqueTitle('no bar');
+      await createTask(page, title);
+      await reachBoard(page, how);
+      await mouseDrag(page, edgeOf(page, title), column(page, 'Review'), async () => {
+        await expect(page.locator('body > .board-drag-copy')).toHaveCount(1);
+        await expect(page.locator('.board-drop-bar')).toHaveCount(0);
+      });
+      await expect(liveRegion(page)).toHaveText(`${title} moved to Review.`);
+      await expect(page.locator('.board-drop-bar')).toHaveCount(0);
+      await expect(page.locator('.board-drop-strip')).toHaveCount(0);
+    });
+
     test('on /tasks/unassigned a dragged card moves and is announced', async ({ page }) => {
       const title = uniqueTitle('unassigned');
       await createTask(page, title);
@@ -387,3 +401,203 @@ for (const how of ARRIVALS) {
     });
   });
 }
+
+// ── On a phone: a long press lifts, a drop bar at the bottom ─────────────────
+
+type Point = { x: number; y: number };
+
+// The bar covers the bottom of the window while a card is held: the part of
+// a target a finger can reach is what lies above it.
+async function reachableCentre(page: Page, target: Locator): Promise<Point> {
+  const box = await target.boundingBox();
+  expect(box, 'nothing to drag to').toBeTruthy();
+  const view = page.viewportSize()!;
+  const bars = page.locator('.board-drop-bar');
+  const bar = (await bars.count()) > 0 ? await bars.boundingBox() : null;
+  const floor = Math.min(view.height, bar ? bar.y - 60 : view.height - 60);
+  const top = Math.max(box!.y, 60);
+  const bottom = Math.min(box!.y + box!.height, floor);
+  expect(bottom - top, 'the target is outside the reachable window').toBeGreaterThan(10);
+  return { x: box!.x + box!.width / 2, y: (top + bottom) / 2 };
+}
+
+// A finger: down on `from`, held `holdMs`, ten moves to `to` (resolved once
+// the hold is over, so a bar entry can be named), `during` while still down,
+// then up. Sent through the DevTools protocol, so the browser's own gesture
+// handling (scrolling, the non-passive touchmove) runs as it would for a
+// person. A Locator `to` in the drop bar is pressed at its centre; one that is
+// a column outside the window is scrolled to while the card is held, as
+// auto-scroll would, and pressed at the part of it above the bar.
+async function touchDrag(
+  page: Page,
+  from: Point,
+  to: Locator | Point,
+  holdMs = 600,
+  during?: () => Promise<void>,
+) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y }] });
+  if (holdMs > 0) await page.waitForTimeout(holdMs);
+  let end: Point;
+  if ('x' in to) {
+    end = to;
+  } else if (await to.evaluate((element) => element.closest('.board-drop-bar') !== null)) {
+    end = await centre(to);
+  } else {
+    const box = await to.boundingBox();
+    const view = page.viewportSize()!;
+    if (!box || box.y > view.height - 260 || box.y + box.height < 60) {
+      await to.evaluate((element) => {
+        const top = element.getBoundingClientRect().top;
+        window.scrollBy(0, top - 120);
+      });
+    }
+    end = await reachableCentre(page, to);
+  }
+  for (let step = 1; step <= 10; step += 1) {
+    const x = from.x + ((end.x - from.x) * step) / 10;
+    const y = from.y + ((end.y - from.y) * step) / 10;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+  }
+  if (during) await during();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+// The card scrolled to `at` px below the top of the window, with room below
+// the board to scroll into; its edge (clear of the title and "⋯") returned.
+async function placeCard(page: Page, title: string, at = 200): Promise<Point> {
+  await page.evaluate(() => {
+    document.body.style.paddingBottom = '1200px';
+  });
+  await card(page, title).evaluate((element, offset) => {
+    window.scrollBy(0, element.getBoundingClientRect().top - offset);
+  }, at);
+  await letScrollSettle(page);
+  const box = await card(page, title).boundingBox();
+  expect(box, 'no card').toBeTruthy();
+  return { x: box!.x + 8, y: box!.y + 8 };
+}
+
+test.describe('on a phone', () => {
+  test.use({ storageState: dragCoachStateFile, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('hold, then drop on a stacked column', async ({ page }) => {
+    const title = uniqueTitle('phone column');
+    await createTask(page, title);
+    await gotoSettled(page, '/tasks');
+    const from = await placeCard(page, title);
+    await touchDrag(page, from, column(page, 'In progress'), 600, async () => {
+      await expect(page.locator('body > .board-drag-copy')).toHaveCount(1);
+      await expect(column(page, 'In progress')).toHaveClass(/is-drop-over/);
+    });
+    await expect(liveRegion(page)).toHaveText(`${title} moved to In progress.`);
+    await expect(column(page, 'In progress').locator('.board-card', { hasText: title })).toBeVisible();
+    await expect(page.locator('.board-drop-bar')).toHaveCount(0);
+    await expect(page.locator('.board-drag-copy')).toHaveCount(0);
+  });
+
+  test('hold, then drop on a bar entry', async ({ page }) => {
+    const title = uniqueTitle('phone bar');
+    await createTask(page, title);
+    await gotoSettled(page, '/tasks');
+    const from = await placeCard(page, title);
+    const done = page.locator('.board-drop-bar-target[data-status="done"]');
+    await touchDrag(page, from, done, 600, async () => {
+      await expect(page.locator('body > .board-drop-bar[aria-hidden="true"]')).toBeVisible();
+      await expect(page.locator('.board-drop-bar-heading')).toHaveText('Drop on a column to move it');
+      await expect(page.locator('.board-drop-bar-target')).toHaveCount(4);
+      await expect(page.locator('.board-drop-bar-target.is-current')).toHaveText('To do (now)');
+      await expect(page.locator('.board-drop-bar-cancel')).toHaveText('Drop here to cancel');
+      await expect(done).toHaveClass(/is-drop-over/);
+    });
+    await expect(liveRegion(page)).toHaveText(`${title} moved to Done.`);
+    await expect(column(page, 'Done').locator('.board-card', { hasText: title })).toHaveCount(1);
+    await expect(page.locator('.board-drop-bar')).toHaveCount(0);
+  });
+
+  test('"Drop here to cancel" and the "(now)" entry move nothing', async ({ page }) => {
+    const title = uniqueTitle('phone cancel');
+    await createTask(page, title);
+    await gotoSettled(page, '/tasks');
+    const before = await liveRegion(page).textContent();
+    let from = await placeCard(page, title);
+    await touchDrag(page, from, page.locator('.board-drop-bar-cancel'));
+    await waitForDomQuiet(page);
+    await expect(page.locator('.board-drop-bar')).toHaveCount(0);
+    from = await placeCard(page, title);
+    await touchDrag(page, from, page.locator('.board-drop-bar-target.is-current'));
+    await waitForDomQuiet(page);
+    await expect(page.locator('.board-drop-bar')).toHaveCount(0);
+    await expect(liveRegion(page)).toHaveText(before ?? '');
+    await expect(column(page, 'To do').locator('.board-card', { hasText: title })).toBeVisible();
+    await expect(page.locator('.is-drag-origin')).toHaveCount(0);
+    await expect(page.locator('.board-drag-copy')).toHaveCount(0);
+    await expect(page.locator('#board-dialog')).toBeHidden();
+  });
+
+  test('a quick swipe scrolls and lifts nothing', async ({ page }) => {
+    const title = uniqueTitle('phone swipe');
+    await createTask(page, title);
+    await gotoSettled(page, '/tasks');
+    const from = await placeCard(page, title, 500);
+    const scrolled = await page.evaluate(() => window.scrollY);
+    const before = await liveRegion(page).textContent();
+    await touchDrag(page, from, { x: from.x, y: from.y - 300 }, 0, async () => {
+      await expect(page.locator('.board-drag-copy')).toHaveCount(0);
+    });
+    await letScrollSettle(page);
+    expect(await page.evaluate(() => window.scrollY)).not.toBe(scrolled);
+    await expect(page.locator('.board-drag-copy')).toHaveCount(0);
+    await expect(page.locator('.board-drop-bar')).toHaveCount(0);
+    await expect(liveRegion(page)).toHaveText(before ?? '');
+  });
+
+  test('holding a lifted card at the bottom edge scrolls the page', async ({ page }) => {
+    const title = uniqueTitle('phone edge');
+    await createTask(page, title);
+    await gotoSettled(page, '/tasks');
+    const from = await placeCard(page, title);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    await page.waitForTimeout(600);
+    await expect(page.locator('.board-drop-bar')).toBeVisible();
+    const bar = (await page.locator('.board-drop-bar').boundingBox())!;
+    const start = await page.evaluate(() => window.scrollY);
+    for (let step = 1; step <= 10; step += 1) {
+      const y = from.y + ((bar.y - 10 - from.y) * step) / 10;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x, y }] });
+    }
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(start);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await cdp.detach();
+    await expect(page.locator('.board-drag-copy')).toHaveCount(0);
+    await expect(page.locator('.board-drop-bar')).toHaveCount(0);
+  });
+
+  test('after a bar drop while scrolled down, the strip shows the sentence and then goes', async ({ page }) => {
+    const title = uniqueTitle('phone strip');
+    await createTask(page, title);
+    await gotoSettled(page, '/tasks');
+    // Moved to Review first, the third stacked column, well below the board's
+    // live region.
+    let from = await placeCard(page, title);
+    await touchDrag(page, from, page.locator('.board-drop-bar-target[data-status="review"]'));
+    await expect(liveRegion(page)).toHaveText(`${title} moved to Review.`);
+    await expect(page.locator('.board-drop-strip')).toHaveCount(0, { timeout: 6_000 });
+    await waitForDomQuiet(page);
+
+    from = await placeCard(page, title, 300);
+    const region = await liveRegion(page).boundingBox();
+    expect(region!.y + region!.height, 'the live region is still in sight').toBeLessThan(0);
+    await touchDrag(page, from, page.locator('.board-drop-bar-target[data-status="done"]'));
+    await watchScroll(page);
+    await expect(liveRegion(page)).toHaveText(`${title} moved to Done.`);
+    const strip = page.locator('body > .board-drop-strip[aria-hidden="true"]');
+    await expect(strip).toBeVisible();
+    await expect(strip).toHaveText(`${title} moved to Done.`);
+    await expect(strip).toHaveCount(0, { timeout: 6_000 });
+    expect(await furthestScroll(page), 'furthest the page moved').toBeLessThan(2);
+  });
+});

@@ -510,6 +510,79 @@ html.board-drag-active * {
   -webkit-touch-callout: none;
 }
 
+// The drop bar (below 48rem, appended to <body> by the script on a lift) and
+// the outcome strip that takes its place after a drop. Both are the ink fill
+// with footer-text on it (the footer pair); the bar's targets are link text
+// on the raised fill (link-raised) inside a brand border (ui-brand-raised).
+// The "(now)" entry is not a target: footer-text on the ink fill again, its
+// border dashed. The cancel zone is outlined in footer-text on the ink fill
+// (focus-footer, measured at 3:1 for a border).
+.board-drop-bar,
+.board-drop-strip {
+  position: fixed;
+  z-index: 1001;
+  inset-inline: 0;
+  bottom: 0;
+  padding: v.$space-sm v.$space-md calc(#{v.$space-sm} + env(safe-area-inset-bottom));
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+  box-shadow: 0 -4px 16px v.role(shadow);
+}
+
+.board-drop-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: v.$space-sm;
+}
+
+.board-drop-bar-heading,
+.board-drop-bar-cancel {
+  grid-column: 1 / -1;
+}
+
+.board-drop-bar-heading {
+  font-weight: 600;
+}
+
+.board-drop-bar-target,
+.board-drop-bar-cancel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.25rem;
+  padding: 0 v.$space-sm;
+  border-radius: 6px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.board-drop-bar-target {
+  background: v.role(raised);
+  color: v.role(link);
+  border: 2px dashed v.role(brand);
+}
+
+.board-drop-bar-target.is-drop-over {
+  border-style: solid;
+  outline: 2px solid v.role(footer-text);
+  outline-offset: 2px;
+}
+
+.board-drop-bar-target.is-current {
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+  border-color: v.role(footer-text);
+  font-weight: 400;
+}
+
+.board-drop-bar-cancel {
+  border: 2px solid v.role(footer-text);
+}
+
+.board-drop-strip {
+  font-weight: 600;
+}
+
 @media (max-width: v.$bp-mobile) {
   .board-columns {
     grid-template-columns: 1fr;
