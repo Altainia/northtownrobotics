@@ -921,6 +921,7 @@ namespace tasks
 			m_permissions = fresh;
 			m_status.announce("You are no longer permitted to move cards.");
 			rebuild();
+			focus_after_drop(task_id, origin);
 			return;
 		}
 
@@ -932,6 +933,7 @@ namespace tasks
 		{
 			m_status.announce("That task no longer exists. The board has been updated.");
 			rebuild();
+			focus_after_drop(task_id, origin);
 			return;
 		}
 		const auto before = before_it->second;
@@ -964,6 +966,7 @@ namespace tasks
 				m_status.announce(before.title + " could not be moved. The board has been updated.");
 			}
 			rebuild();
+			focus_after_drop(task_id, origin);
 			return;
 		}
 
@@ -975,25 +978,43 @@ namespace tasks
 		// widget on a move, so the pointer is looked up from the NEW map,
 		// never one remembered from before the rebuild — a remembered
 		// pointer would dangle.
-		if(const auto it = m_move_buttons.find(task_id); it != m_move_buttons.end())
+		if(origin == move_origin::menu)
 		{
-			m_focus_target_id = m_move_button_ids.at(task_id);
-			if(origin == move_origin::menu)
+			if(const auto it = m_move_buttons.find(task_id); it != m_move_buttons.end())
 			{
+				m_focus_target_id = m_move_button_ids.at(task_id);
 				it->second->setFocus(true);
 			}
-			else
-			{
-				// setFocus scrolls the moved card into view; a drag must leave
-				// the page where the person put it.
-				ui::focus_in_place({m_focus_target_id});
-			}
+			return;
 		}
-		else if(origin == move_origin::drag)
+		focus_after_drop(task_id, origin);
+	}
+
+	// After a drop, moved or refused: the card's "⋯" if the rebuilt board
+	// still shows it, else focus_elsewhere(), always through
+	// ui::focus_in_place. The rebuild removed whatever the press had focused,
+	// and without a focus in this same update Wt.js focuses the last element
+	// it saw focused (a tab or chip at the top of the page) with a scroll;
+	// setFocus would scroll to the card. A drag must leave the page where the
+	// person put it. Never reached after a sign-out (perform_move returns
+	// before anything else).
+	void board_view::focus_after_drop(long long task_id, move_origin origin)
+	{
+		if(origin != move_origin::drag)
 		{
-			// A filter hides the card in its new column: the live region
-			// holds the words just announced.
-			ui::focus_in_place({focus_elsewhere().id()});
+			return;
 		}
+		if(const auto it = m_move_button_ids.find(task_id); it != m_move_button_ids.end())
+		{
+			m_focus_target_id = it->second;
+		}
+		else
+		{
+			// A filter hides the card, it is gone, or the viewer may no
+			// longer move cards: the live region holds the words just
+			// announced, or the New task button stands in.
+			m_focus_target_id = focus_elsewhere().id();
+		}
+		ui::focus_in_place({m_focus_target_id});
 	}
 } // namespace tasks

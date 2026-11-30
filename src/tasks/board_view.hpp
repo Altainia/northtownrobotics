@@ -131,6 +131,7 @@ namespace tasks
 		new_task_form* new_task_form_for_test() const { return m_form; }
 		// As the browser's drop signal (card id and column, both strings).
 		void           drop_for_test(const std::string& task_id, const std::string& status) { on_drop(task_id, status); }
+		std::string    focus_elsewhere_id_for_test() const { return focus_elsewhere().id(); }
 		// As a plain click on a card's title.
 		void           open_quick_look_for_test(long long task_id) { open_quick_look(task_id); }
 		// The open quick look's editor; null when none is showing.
@@ -232,6 +233,7 @@ namespace tasks
 		const Wt::WWidget& focus_elsewhere() const;
 		void created(long long id, bool open);
 		void perform_move(long long task_id, status destination, move_origin origin = move_origin::menu);
+		void focus_after_drop(long long task_id, move_origin origin);
 		// The browser's drop: window.ntrBoardDrop(taskId, status). Anything
 		// that is not a card of this board and one of the four columns, or
 		// that names the card's own column, is ignored without a word.

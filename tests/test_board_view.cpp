@@ -1984,3 +1984,112 @@ TEST_CASE("cards and columns carry the drag data, and the board says whether dra
 	CHECK(restricted.find("data-drag=\"off\"") != std::string::npos);
 	CHECK(restricted.find("data-drag=\"on\"") == std::string::npos);
 }
+
+// A refused drop rebuilds the board, removing the element the press had
+// focused; without a focus of its own in that same update, Wt.js focuses the
+// last element it saw focused (a tab or chip at the top) and the page jumps.
+TEST_CASE("a refused drop focuses in place: the card's move button when it is still there")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-drop-stale-focus"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+
+	REQUIRE(db.move_task(id, tasks::status::review, 0, db.find_task(id)->version, 1));
+	board.drop_for_test(std::to_string(id), "done");
+
+	REQUIRE(board.live_message().starts_with("Chassis mount was not moved"));
+	CHECK_FALSE(board.move_button_id_for(id).empty());
+	CHECK(board.focus_target_id() == board.move_button_id_for(id));
+	CHECK(app.focus().empty());
+}
+
+TEST_CASE("a drop on a task that is archived or was not on the board focuses in place")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-drop-gone-focus"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+
+	SECTION("archived since the board was drawn")
+	{
+		REQUIRE(db.archive_task(id, db.find_task(id)->version, 1).has_value());
+		board.drop_for_test(std::to_string(id), "done");
+		// Archiving bumps the version: refused as stale, and the card is no
+		// longer on the board to take focus.
+		CHECK(board.live_message() ==
+		      "Chassis mount was not moved: someone else changed it while you were looking. The board has been "
+		      "updated.");
+		CHECK(board.move_button_id_for(id).empty());
+		CHECK_FALSE(board.focus_elsewhere_id_for_test().empty());
+		CHECK(board.focus_target_id() == board.focus_elsewhere_id_for_test());
+		CHECK(app.focus().empty());
+	}
+	SECTION("never on this board: the rebuild shows it, and its move button takes focus")
+	{
+		const auto later = db.create_task(minimal_task("Later"), 1);
+		board.drop_for_test(std::to_string(later), "done");
+		CHECK(board.live_message() == "That task no longer exists. The board has been updated.");
+		CHECK_FALSE(board.move_button_id_for(later).empty());
+		CHECK(board.focus_target_id() == board.move_button_id_for(later));
+		CHECK(app.focus().empty());
+	}
+}
+
+TEST_CASE("a drop by a viewer no longer permitted focuses the board's fallback in place")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-drop-refused-focus"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Wire the drivetrain"), 1);
+
+	tasks::board_view board{db, users, student_permissions(db), auth::capabilities_for(auth::role::student),
+	                        fixed_actor(auth::capabilities_for(auth::role::student)), 9};
+
+	auto settings                      = db.settings();
+	settings.allow_member_move_columns = false;
+	REQUIRE(db.update_settings(settings, 1) == 1);
+
+	board.drop_for_test(std::to_string(id), "in_progress");
+
+	REQUIRE(board.live_message() == "You are no longer permitted to move cards.");
+	CHECK_FALSE(board.focus_elsewhere_id_for_test().empty());
+	CHECK(board.focus_target_id() == board.focus_elsewhere_id_for_test());
+	CHECK(app.focus().empty());
+}
+
+TEST_CASE("a drop after the sign-in ended focuses nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-drop-signed-out-focus"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        signed_out_actor(), 1};
+
+	board.drop_for_test(std::to_string(id), "done");
+
+	CHECK(board.live_message().empty());
+	CHECK(board.focus_target_id().empty());
+	CHECK(app.focus().empty());
+	CHECK(db.find_task(id)->task_status == tasks::status::todo);
+}
