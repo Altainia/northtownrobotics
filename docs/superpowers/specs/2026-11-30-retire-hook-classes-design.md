@@ -39,7 +39,8 @@ renaming an old class to another class on the same element, which keeps two name
 
 1. **Name each control for what it is (chosen).** E2e selects by id where the control has one, by
    role and accessible name where it is one of a labelled set, and by the family class scoped to
-   its container where it is one of a list. Layout rules move to selectors on the container.
+   its container where it is one of a list. Layout rules move to the control's id or to the
+   container's class with a structural selector.
    The button gate is extended so the duplicates cannot come back.
 2. **Rename each old class after its layout job** (`accounts-chip` → `role-filter-item`).
    Mechanical, but every element keeps two names; rejected.
@@ -52,8 +53,9 @@ renaming an old class to another class on the same element, which keeps two name
   removed `setStyleClass` was the only thing setting a class on a no-JavaScript variant
   (`board-add`'s link, `tasks-settings-delete`'s form button), the family helper call beside it
   already sets the family class; check it still does once the line is gone.
-- **E2e.** Each reference to an old name (about 130, with `card-move` and `notification-toggle`
-  the largest) becomes, in this order of preference: the element's id or a prefix of its
+- **E2e.** Each class selector naming an old name (about 47: `picker-tile` 16, `card-move` 14,
+  `board-filter-chip` 7, `card-move-choice` 4, `board-add` 3, `nav-toggle` 2, `assignee-match` 1;
+  the other names appear in e2e only as ids, which stay) becomes, in this order of preference: the element's id or a prefix of its
   per-row id (`[id^="…"]`); `getByRole(…, { name })` for a member of a labelled set (the "Mine"
   chip, "Move <title>"); the family class inside its container (`#board-filters .filter-chip`).
   A selector must still pick out exactly what it picked before. Where an assertion checked the old
@@ -62,18 +64,21 @@ renaming an old class to another class on the same element, which keeps two name
   `.board-add`, `.card-move`, `.assignee-match`, `.task-details-toggle` and its `::after`,
   `.notification-badge .notification-toggle`, `.assignee-chip:not(:has(.assignee-chip-remove))`,
   `_picker.scss`'s `.picker-tile`, `_forms.scss`'s `.password-toggle .icon-tooltip`,
-  `_layout.scss`'s `.nav-toggle`) is rewritten as the container's class plus the family class
-  (`.picker-grid .tile`), or, where the container is not specific enough, the parent's layout
-  class with a child combinator. No new class is added to a family element. Comments naming an
-  old class are updated. The compiled CSS for every affected element must match before and after
-  in what it applies; the contrast gate and the button gate stay green.
+  `_layout.scss`'s `.nav-toggle`) is rewritten against the control's id where it has a unique one
+  (`#task-details-toggle`, `#notification-toggle`, `#nav-toggle`; `_members.scss` already selects
+  `#task-pref-digest-at`), or else the container's class with a child combinator and an element
+  (`.picker-grid > li > button`, `.accounts-chips a`). **A family class may not appear in these
+  selectors**: the button gate's part 3 already fails any stylesheet but `_buttons.scss` that names
+  one. No new class is added to a family element. Comments naming an old class are updated. Every
+  affected element's computed style must be the same before and after; the contrast gate and the
+  button gate stay green.
 - **JS.** `resources/js/nav.js` finds the menu button by an id given in `site_shell.cpp`
   (`nav-toggle`), not by class.
 - **The gate.** `tests/js/test_button_system.mjs` gains a rule: an element built by a family
   helper (`add_family_button`, `style_as_family`, `style_as_filter_chip`, `add_menu_item`,
   `add_container_button`, `add_icon_button`, `mute_icon_button`) receives no further
   `addStyleClass` / `setStyleClass`. It fails on each old name today, which is how the change is
-  shown to be complete. The gate's `hooks.size >= 20` floor is lowered to fit what remains.
+  shown to be complete. The gate's `hooks.size >= 20` floor stays: about 26 hooks remain.
 - **Docs.** Remove the entry from `docs/future-work.md`; update CLAUDE.md's button paragraph,
   which says "A caller's own class (`accounts-chip`, an e2e hook) survives", to say a family
   control carries no class of its own and is found by id, role or container.
@@ -81,12 +86,12 @@ renaming an old class to another class on the same element, which keeps two name
 ## Verification
 
 `ctest --test-dir build` (button gate, contrast gate) and the full `cd e2e && npm test`, both
-palettes. A screenshot comparison of the affected screens (accounts, board, timeline, task page,
-picker, settings, notifications, a password field, the phone menu) before and after, at 390 and
-1280, shows no difference.
+palettes. A computed-style snapshot of every element that carried an old name, on the affected
+screens (accounts, board, timeline, task page, picker, settings, a password field, the bell, the
+phone menu) at 390 and 1280, taken before and after, shows no difference.
 
 ## Left to the builder
 
 Which of the three e2e selector forms each reference uses, within the order above; the exact
-container selectors in SCSS; whether a family helper call needs an id it lacks today to make a
+id or structural selectors in SCSS; whether a family helper call needs an id it lacks today to make a
 selector possible (adding an id is allowed).
