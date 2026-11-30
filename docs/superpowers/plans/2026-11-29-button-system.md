@@ -239,7 +239,7 @@ The gate, in three parts:
 - [ ] **Step 3: Remove `.button`'s default colours.** Each kind now sets its own. Build and run `ctest --test-dir build -j8`; expect PASS, including `button_system`.
 - [ ] **Step 4: Update the docs.**
   - `CLAUDE.md`: replace the `.button-destructive` shared-utilities entry with one for `src/widgets/button.hpp` and `_buttons.scss`. It covers the kinds, `button-small`, the families table in brief, "a new button goes through `ui::add_button`", and the gate's name. Update the header count.
-  - `docs/future-work.md`: remove the button-system bullet, and the section if it is empty.
+  - `docs/future-work.md`: remove the button-system bullet, and its section if that leaves it empty. Keep the "Retire the old control class names kept as hooks" entry, which this work creates, not ships.
   - `docs/style-guide.md`'s Buttons section: name the three kinds.
 - [ ] **Step 5: Run `cd e2e && npm test`.** Expect PASS.
 - [ ] **Step 6: Commit** with the message `test(buttons): the button system's build gate`.
