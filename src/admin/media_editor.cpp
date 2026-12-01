@@ -355,7 +355,7 @@ namespace admin
 			}
 
 			auto* const people_link = m_host->addNew<Wt::WAnchor>(
-			  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/media/people"});
+			  ui::page_link(std::string{paths::admin_path} + "/media/people"));
 			people_link->setId("media-people-link");
 			set_plain_text(people_link, "Staff and alumni — the people on the site");
 
@@ -368,7 +368,7 @@ namespace admin
 			attachments_line->setHtmlTagName("p");
 
 			auto* const attachments_link = attachments_line->addNew<Wt::WAnchor>(
-			  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/media/tasks"});
+			  ui::page_link(std::string{paths::admin_path} + "/media/tasks"));
 			attachments_link->setId("media-attachments-link");
 			set_plain_text(attachments_link, "Task attachments — every file attached to the board");
 

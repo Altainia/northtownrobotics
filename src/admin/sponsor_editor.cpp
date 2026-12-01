@@ -26,6 +26,7 @@
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scroll_region.hpp"
+#include "widgets/page_link.hpp"
 
 namespace admin
 {
@@ -154,7 +155,7 @@ namespace admin
 				name_cell->setHtmlTagName("td");
 
 				auto* const link =
-				  name_cell->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, editor_path(sponsor.id)});
+				  name_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(sponsor.id)));
 				// Format before text: a sponsor name is person-typed.
 				set_plain_text(link, sponsor.name);
 				// The visible text stays inside the accessible name, as WCAG

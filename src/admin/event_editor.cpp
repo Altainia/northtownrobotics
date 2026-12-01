@@ -20,6 +20,7 @@
 #include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
+#include "widgets/page_link.hpp"
 
 namespace admin
 {
@@ -145,7 +146,7 @@ namespace admin
 				title_cell->setHtmlTagName("td");
 
 				auto* const link =
-				  title_cell->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, editor_path(event.id)});
+				  title_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(event.id)));
 				// Format before text: an event title is person-typed.
 				set_plain_text(link, event.title);
 				// The visible text stays inside the accessible name, as WCAG

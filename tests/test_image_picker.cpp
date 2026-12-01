@@ -1567,7 +1567,7 @@ TEST_CASE("a saved gallery section shows its album's photos in ordinal order, wi
 	auto* const link = find_by_id<Wt::WAnchor>(*ed.editor, ed.prefix + "-album-edit-link");
 	REQUIRE(link != nullptr);
 	CHECK(link->text().toUTF8() == "Edit captions and order");
-	CHECK(link->link().internalPath() == "/admin/media");
+	CHECK(link->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/media"));
 	CHECK(find_by_id<Wt::WPushButton>(*ed.editor, ed.prefix + "-album-add") != nullptr);
 
 	SECTION("the list follows the album field's value")

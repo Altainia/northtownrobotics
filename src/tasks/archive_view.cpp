@@ -9,6 +9,7 @@
 
 #include "text.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/page_link.hpp"
 
 namespace tasks
 {
@@ -55,7 +56,7 @@ namespace tasks
 			// and it is middle-clickable, the rule board_view's cards and
 			// notifications_view's rows both follow.
 			auto* const link = item->addNew<Wt::WAnchor>(
-			  Wt::WLink(Wt::LinkType::InternalPath, "/tasks/" + std::to_string(task.id)));
+			  ui::page_link("/tasks/" + std::to_string(task.id)));
 			// Format before text: a task title is person-typed, and
 			// WAnchor's default TextFormat is XHTML, which would render
 			// markup in a title as markup rather than literal text.

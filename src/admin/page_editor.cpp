@@ -35,6 +35,7 @@
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/scroll_region.hpp"
+#include "widgets/page_link.hpp"
 
 namespace admin
 {
@@ -208,7 +209,7 @@ namespace admin
 				slug_cell->setHtmlTagName("td");
 
 				auto* const link =
-				  slug_cell->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, editor_path(page.slug)});
+				  slug_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(page.slug)));
 				// Format before text: a slug is derived from person-typed text.
 				set_plain_text(link, page.slug);
 				// Every row's link would otherwise be named by its slug alone,
@@ -657,7 +658,7 @@ namespace admin
 			}
 
 			auto* const edit = actions->addNew<Wt::WAnchor>(
-			  Wt::WLink{Wt::LinkType::InternalPath, std::string{path_for(screen::media)}});
+			  ui::page_link(std::string{path_for(screen::media)}));
 			edit->setId(prefix + "-album-edit-link");
 			set_plain_text(edit, "Edit captions and order");
 		}

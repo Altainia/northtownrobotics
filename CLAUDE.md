@@ -675,7 +675,9 @@ without JavaScript, and never carries this tab's `?wtd=` (see the `bookmarkUrl` 
 `InternalPath` link does carry it in a session without cookies, which is what the board's filter
 chips and "+ Add" links shipped with. The admin tabs, the board's links (card titles and the no-JavaScript
 "Move…" included), the task sub-nav, the notification list's task links, the task page's
-breadcrumb and blockers, the settings and Accounts no-JS links and the worklist tiles use it. **Use
+breadcrumb and blockers, the settings and Accounts no-JS links, the worklist tiles, the bell's rows,
+`/tasks/archive`, `/admin/media/tasks`, the inbox, the admin list screens' row links and the
+attendance table's and record's links use it. **Use
 it for any in-app link a person may open, share or follow without scripts**; an `InternalPath`
 link is for a navigation that must stay inside this session's Ajax update (the member area's Admin
 link, which `admin.spec.ts`'s mid-session demotion test relies on). A link that appends a
