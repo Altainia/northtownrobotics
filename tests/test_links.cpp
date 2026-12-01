@@ -99,6 +99,28 @@ TEST_CASE("extra slashes after the scheme are repaired, as a browser does", "[li
 	CHECK_FALSE(links::is_external("https:///", site));
 }
 
+TEST_CASE("another scheme goes to its host with or without slashes, as a browser does", "[links]")
+{
+	// WHATWG: a special scheme other than the page's reads its authority
+	// whatever slashes follow, so on an https page http:evil.org is
+	// http://evil.org/ (review #28). The page's own scheme still needs two.
+	CHECK(links::is_external("http:evil.org", site));
+	CHECK(links::is_external("http:/evil.org", site));
+	CHECK(links::is_external("HTTP:evil.org/x", site));
+	CHECK_FALSE(links::is_external("https:evil.org", site));
+	CHECK_FALSE(links::is_external("http:northtownrobotics.com/frc", site));
+	CHECK(links::is_external("https:evil.org", "http://localhost:9000"));
+	CHECK_FALSE(links::is_external("http:evil.org", "http://localhost:9000"));
+}
+
+TEST_CASE("a tab or newline inside a link is removed before it is read", "[links]")
+{
+	CHECK(links::is_external("ht\ttps://evil.org", site));
+	CHECK(links::is_external("https://evil\n.org/", site));
+	CHECK(links::is_external("\thttps:/\r/evil.org", site));
+	CHECK_FALSE(links::is_external("https://north\ttownrobotics.com/frc", site));
+}
+
 TEST_CASE("is_own_page: a page of this site, which a person may follow", "[links]")
 {
 	constexpr std::string_view site = "https://northtownrobotics.com";

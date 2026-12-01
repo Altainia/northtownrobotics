@@ -47,21 +47,43 @@ namespace links
 		// whitespace is malformed and yields nothing. An IPv6 literal splits
 		// at its first colon and yields "[", which matches no site host and so
 		// reads as external — the safe direction for a real address.
-		inline constexpr std::optional<std::string_view> host_of(std::string_view url)
+		//   * A tab, CR or LF anywhere is removed first, as a browser does:
+		//     "ht\ttps://evil.org" goes to evil.org.
+		//   * A scheme other than the page's own (`page_scheme`, "http" or
+		//     "https") goes straight to the authority, with any number of
+		//     slashes or none (WHATWG's special-authority-ignore-slashes), so
+		//     "http:evil.org" on an https page goes to evil.org. Only the
+		//     page's own scheme needs the two slashes; "https:evil.org" on an
+		//     https page is a path. An unknown page scheme reads every scheme
+		//     as another one: the safe direction, external.
+		inline std::optional<std::string> host_of(std::string_view raw, std::string_view page_scheme)
 		{
-			url = text::trim(url);
+			std::string cleaned;
+			cleaned.reserve(raw.size());
+			for(const char c: raw)
+			{
+				if(c != '\t' && c != '\n' && c != '\r')
+				{
+					cleaned.push_back(c);
+				}
+			}
+			const auto url = text::trim(std::string_view{cleaned});
 
 			std::string_view rest = url;
+			std::string_view scheme;
 			if(text::istarts_with(url, "https:"))
 			{
-				rest = url.substr(6);
+				scheme = "https";
+				rest   = url.substr(6);
 			}
 			else if(text::istarts_with(url, "http:"))
 			{
-				rest = url.substr(5);
+				scheme = "http";
+				rest   = url.substr(5);
 			}
 
-			if(rest.size() < 2 || !is_slash(rest[0]) || !is_slash(rest[1]))
+			const bool slashes_optional = !scheme.empty() && !text::iequals(scheme, page_scheme);
+			if(!slashes_optional && (rest.size() < 2 || !is_slash(rest[0]) || !is_slash(rest[1])))
 			{
 				return std::nullopt;
 			}
@@ -93,7 +115,22 @@ namespace links
 					return std::nullopt;
 				}
 			}
-			return host;
+			return std::string{host};
+		}
+
+		// "https" or "http" from the site's own address, or empty.
+		inline std::string_view scheme_of(std::string_view site_url)
+		{
+			site_url = text::trim(site_url);
+			if(text::istarts_with(site_url, "https:"))
+			{
+				return "https";
+			}
+			if(text::istarts_with(site_url, "http:"))
+			{
+				return "http";
+			}
+			return {};
 		}
 	} // namespace detail
 
@@ -108,14 +145,15 @@ namespace links
 	// "https:///evil.org" are both external. `site_url` is the
 	// already-resolved NORTHTOWN_SITE_URL (site_url::resolve); when it names
 	// no host, every well-formed http(s) link is external.
-	inline constexpr bool is_external(std::string_view url, std::string_view site_url)
+	inline bool is_external(std::string_view url, std::string_view site_url)
 	{
-		const auto host = detail::host_of(url);
+		const auto scheme = detail::scheme_of(site_url);
+		const auto host   = detail::host_of(url, scheme);
 		if(!host)
 		{
 			return false;
 		}
-		const auto own = detail::host_of(text::trim(site_url));
+		const auto own = detail::host_of(text::trim(site_url), scheme);
 		return !own || !text::iequals(*host, *own);
 	}
 	// True when `url` is a page of this site a person may follow: not
@@ -123,7 +161,7 @@ namespace links
 	// path) or http/https (any case). mailto:, tel:, javascript: and any
 	// other scheme are not pages. Used to open a link in a new tab from
 	// inside a popup, where leaving in the same tab would lose the popup.
-	inline constexpr bool is_own_page(std::string_view url, std::string_view site_url)
+	inline bool is_own_page(std::string_view url, std::string_view site_url)
 	{
 		url = text::trim(url);
 		if(url.empty() || url.front() == '#' || is_external(url, site_url))
@@ -146,10 +184,10 @@ namespace links
 	// What a field that holds another site's address must hold before it is
 	// drawn as a link: an href passes through Wt as written, so a javascript:
 	// one would run on this site's origin when clicked.
-	inline constexpr bool is_web_address(std::string_view url)
+	inline bool is_web_address(std::string_view url)
 	{
 		url = text::trim(url);
-		return (text::istarts_with(url, "https:") || text::istarts_with(url, "http:")) && detail::host_of(url).has_value();
+		return (text::istarts_with(url, "https:") || text::istarts_with(url, "http:")) && detail::host_of(url, detail::scheme_of(url)).has_value();
 	}
 
 	// What a typed website field stores: "" for nothing typed (no website), a
