@@ -46,7 +46,7 @@ TEST_CASE("every claimed prefix contributes exactly one reserved slug")
 	// nothing declared is missed. The old hand-written set drifted out of
 	// sync with paths::media_prefix once already, and a literal is how it
 	// drifted.
-	CHECK(reserved.size() == paths::claimed_prefixes.size());
+	CHECK(reserved.size() == paths::claimed_prefixes.size() + paths::legacy_robot_paths.size());
 
 	for(const auto claimed: paths::claimed_prefixes)
 	{
@@ -83,6 +83,16 @@ TEST_CASE("admin paths agree with the admin prefix")
 	std::string_view sv{paths::admin_prefix};
 	CHECK(paths::take_segment(sv) == "admin");
 	CHECK(paths::admin_path == "/admin");
+}
+
+TEST_CASE("a retired robot path is reserved, so no page is shadowed by its redirect")
+{
+	// main() mounts a 301 at each; a page slugged "tim-16" was saved, listed
+	// in the navigation and never reachable (review #29).
+	const auto reserved = paths::reserved_slugs();
+	CHECK(reserved.contains("tim-16"));
+	CHECK(reserved.contains("unnamed-robot-25-1"));
+	CHECK_FALSE(reserved.contains("tim-2016"));
 }
 
 TEST_CASE("the tasks prefix reserves its slug")
