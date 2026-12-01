@@ -172,3 +172,22 @@ TEST_CASE("only coach and admin may hold the attendance-editor grant")
 	CHECK_FALSE(auth::may_hold_attendance_grant(auth::role::student));
 	CHECK_FALSE(auth::may_hold_attendance_grant(auth::role::parent));
 }
+
+TEST_CASE("capabilities_for never returns upload_photos or draft_content for any role")
+{
+	for(const auto r: auth::all_roles)
+	{
+		INFO("role: " << auth::role_label(r));
+		CHECK_FALSE(auth::can(auth::capabilities_for(r), auth::capability::upload_photos));
+		CHECK_FALSE(auth::can(auth::capabilities_for(r), auth::capability::draft_content));
+	}
+}
+
+TEST_CASE("only student, mentor and parent may hold the content grants")
+{
+	CHECK(auth::may_hold_content_grant(auth::role::student));
+	CHECK(auth::may_hold_content_grant(auth::role::mentor));
+	CHECK(auth::may_hold_content_grant(auth::role::parent));
+	CHECK_FALSE(auth::may_hold_content_grant(auth::role::coach));
+	CHECK_FALSE(auth::may_hold_content_grant(auth::role::admin));
+}

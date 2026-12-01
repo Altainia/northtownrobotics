@@ -266,6 +266,7 @@ namespace admin
 		build_role(controls, *user);
 		build_number(controls, *user);
 		build_grant(controls, *user);
+		build_content_grants(controls, *user);
 
 		build_links(m_body, *user);
 		build_delete(m_body, *user);
@@ -523,6 +524,76 @@ namespace admin
 		// admin, or the account is no longer a coach or admin. The rebuild
 		// shows which.
 		m_status.report("You cannot change attendance editing for '" + m_label + "'.");
+		refresh();
+	}
+
+	void account_manage::build_content_grants(Wt::WContainerWidget* parent, const auth::user_entry& user)
+	{
+		// The upload_photos and draft_content grants (drafts spec §1): for a
+		// viewer holding manage_users, on an account whose role may hold them
+		// (a control that can only fail is worse than none). The press
+		// re-checks; this only decides what is drawn. Drafting includes
+		// photos, so while it is granted the photo row has no button.
+		if(!auth::can(m_deps.session.capabilities, auth::capability::manage_users) ||
+		   !auth::may_hold_content_grant(user.user_role))
+		{
+			return;
+		}
+
+		const auto id = std::to_string(user.id);
+
+		auto* const drafting_row = add_div(parent, "account-manage-row");
+		ui::add_text(drafting_row, user.content_drafter ? "Can draft site content" : "Cannot draft site content",
+		             "account-manage-grant-state")
+		  ->setId("content-drafter-state-" + id);
+		const bool grant_drafting = !user.content_drafter;
+		ui::add_button(drafting_row, grant_drafting ? "Allow drafting site content" : "Remove drafting site content",
+		               ui::button_kind::secondary, "content-drafter-" + id)
+		  ->clicked()
+		  .connect([this, grant_drafting] { toggle_content_grant(true, grant_drafting); });
+
+		auto* const photo_row = add_div(parent, "account-manage-row");
+		const char* photo_text = user.content_drafter  ? "Included with drafting"
+		                         : user.photo_uploader ? "Can upload photos"
+		                                               : "Cannot upload photos";
+		ui::add_text(photo_row, photo_text, "account-manage-grant-state")->setId("photo-uploader-state-" + id);
+		if(!user.content_drafter)
+		{
+			const bool grant_photos = !user.photo_uploader;
+			ui::add_button(photo_row, grant_photos ? "Allow uploading photos" : "Remove uploading photos",
+			               ui::button_kind::secondary, "photo-uploader-" + id)
+			  ->clicked()
+			  .connect([this, grant_photos] { toggle_content_grant(false, grant_photos); });
+		}
+	}
+
+	void account_manage::toggle_content_grant(bool drafting, bool granted)
+	{
+		// The sign-in first, as every admin write.
+		if(refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
+		const auto by = auth::actor::user(m_deps.session.user_id);
+		const bool ok = drafting ? m_deps.users.set_content_drafter(by, m_user_id, granted)
+		                         : m_deps.users.set_photo_uploader(by, m_user_id, granted);
+		const std::string focus =
+		  std::string{drafting ? "content-drafter-" : "photo-uploader-"} + std::to_string(m_user_id);
+		if(ok)
+		{
+			const std::string what = drafting ? "draft site content" : "upload photos";
+			m_status.announce(granted ? "'" + m_label + "' can now " + what + "."
+			                          : "'" + m_label + "' can no longer " + what + ".");
+			refresh(focus);
+			return;
+		}
+		if(!m_deps.users.find_user_by_id(m_user_id).has_value())
+		{
+			account_vanished();
+			return;
+		}
+		m_status.report("You cannot change " + std::string{drafting ? "drafting" : "photo uploading"} + " for '" +
+		                m_label + "'.");
 		refresh();
 	}
 

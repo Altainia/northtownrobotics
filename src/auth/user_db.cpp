@@ -162,6 +162,12 @@ namespace
 			                       " answers from the role, and no role holds edit_attendance; ask "
 			                       "user_db::is_attendance_editor, or read the session's capabilities"};
 		}
+		if(cap == auth::capability::upload_photos || cap == auth::capability::draft_content)
+		{
+			throw std::logic_error{std::string{"auth: "} + where +
+			                       " answers from the role, and no role holds upload_photos or "
+			                       "draft_content; read the session's capabilities"};
+		}
 	}
 
 	// What a session may do: the role's set, plus edit_attendance when the
@@ -178,6 +184,15 @@ namespace
 		if(entry.attendance_editor)
 		{
 			caps |= auth::to_set(auth::capability::edit_attendance);
+		}
+		// entry's flags are already filtered by role (entry_from_id_locked).
+		if(entry.content_drafter)
+		{
+			caps |= auth::to_set(auth::capability::draft_content) | auth::to_set(auth::capability::upload_photos);
+		}
+		if(entry.photo_uploader)
+		{
+			caps |= auth::to_set(auth::capability::upload_photos);
 		}
 		return caps;
 	}
@@ -374,6 +389,8 @@ namespace auth
 		// an account that may not hold one (a hand-edited row, or a demotion
 		// that raced an older build). change_role clears it on the way out.
 		entry.attendance_editor = r->attendance_editor && may_hold_attendance_grant(*parsed);
+		entry.photo_uploader    = r->photo_uploader && may_hold_content_grant(*parsed);
+		entry.content_drafter   = r->content_drafter && may_hold_content_grant(*parsed);
 		return entry;
 	}
 
@@ -1712,6 +1729,19 @@ namespace auth
 			user.modify()->attendance_editor = false;
 			record_event_locked(by, user_id, "attendance_editor_revoked");
 		}
+		// The photo and drafting grants likewise, for any role that may not
+		// hold them (coach and admin hold administer_site already).
+		const bool keeps_content_grants = may_hold_content_grant(new_role);
+		if(!keeps_content_grants && user->photo_uploader)
+		{
+			user.modify()->photo_uploader = false;
+			record_event_locked(by, user_id, "photo_uploader_revoked");
+		}
+		if(!keeps_content_grants && user->content_drafter)
+		{
+			user.modify()->content_drafter = false;
+			record_event_locked(by, user_id, "content_drafter_revoked");
+		}
 		record_event_locked(by, user_id, "role_changed");
 
 		// After the writes, so a hook reading the row on this session sees
@@ -1783,6 +1813,66 @@ namespace auth
 			                    granted ? "attendance_editor_granted" : "attendance_editor_revoked");
 		}
 
+		guard->commit();
+		return true;
+	}
+
+	namespace
+	{
+		bool may_set_content_grant(const std::optional<user_entry>& acting)
+		{
+			return acting.has_value() && can(capabilities_for(acting->user_role), capability::manage_users);
+		}
+	} // namespace
+
+	bool user_db::set_photo_uploader(const actor& by, long long user_id, bool granted)
+	{
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard || !by.is_valid_user() || !may_set_content_grant(entry_from_id_locked(*by.user_id())))
+		{
+			return false;
+		}
+		auto target = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!target)
+		{
+			return false;
+		}
+		const auto target_role = role_from_string(target->role_name);
+		if(!target_role.has_value() || !may_hold_content_grant(*target_role))
+		{
+			return false;
+		}
+		if(target->photo_uploader != granted)
+		{
+			target.modify()->photo_uploader = granted;
+			record_event_locked(by, user_id, granted ? "photo_uploader_granted" : "photo_uploader_revoked");
+		}
+		guard->commit();
+		return true;
+	}
+
+	bool user_db::set_content_drafter(const actor& by, long long user_id, bool granted)
+	{
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard || !by.is_valid_user() || !may_set_content_grant(entry_from_id_locked(*by.user_id())))
+		{
+			return false;
+		}
+		auto target = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!target)
+		{
+			return false;
+		}
+		const auto target_role = role_from_string(target->role_name);
+		if(!target_role.has_value() || !may_hold_content_grant(*target_role))
+		{
+			return false;
+		}
+		if(target->content_drafter != granted)
+		{
+			target.modify()->content_drafter = granted;
+			record_event_locked(by, user_id, granted ? "content_drafter_granted" : "content_drafter_revoked");
+		}
 		guard->commit();
 		return true;
 	}

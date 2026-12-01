@@ -502,6 +502,19 @@ const states: PageState[] = [
     present: [`${ACCOUNT_DIALOG} button.attendance-editor`, `${ACCOUNT_DIALOG} .account-manage-grant-state`],
   },
   {
+    // The upload_photos and draft_content grant rows (drafts spec §1): for a
+    // viewer holding manage_users, on a student, mentor or parent. Not
+    // pressed, so the shared student fixture keeps its grants.
+    name: '/admin/accounts, the Manage popup with the photo and drafting grant rows',
+    session: 'admin',
+    reach: async (page) => openManagePopup(page, A11Y_STUDENT),
+    present: [
+      `${ACCOUNT_DIALOG} button[id^="content-drafter-"]`,
+      `${ACCOUNT_DIALOG} button[id^="photo-uploader-"]`,
+      `${ACCOUNT_DIALOG} [id^="content-drafter-state-"]`,
+    ],
+  },
+  {
     // Delete account… pressed: the confirmation in place of the sections.
     // Never confirmed.
     name: '/admin/accounts, the Manage popup asking to confirm a deletion',

@@ -143,6 +143,10 @@ namespace auth
 		// grant on an account that is not a coach or admin reads false here,
 		// and so never reaches a session.
 		bool        attendance_editor{false};
+		// Hold the upload_photos / draft_content grants, filtered by role the
+		// same way (student, mentor or parent only).
+		bool        photo_uploader{false};
+		bool        content_drafter{false};
 	};
 
 	// What list_users_with_capability() returns — deliberately NOT
@@ -588,6 +592,17 @@ namespace auth
 		// Whether this account holds the grant now. False for an unknown
 		// account, and for a stored grant on a role that may not hold one.
 		bool is_attendance_editor(long long user_id);
+
+		// ── The photo and drafting grants (drafts spec §1) ────────────────────
+		// upload_photos and draft_content are per-person grants, not part of
+		// any role. True when it took effect. Unlike the attendance grant,
+		// the actor needs only manage_users (re-read from their row), and
+		// the target must be a student, mentor or parent
+		// (auth::may_hold_content_grant). Write lock first, refused inside a
+		// caller's transaction, like set_attendance_editor. draft_content
+		// implies upload_photos in the session set; the two are stored apart.
+		bool set_photo_uploader(const actor& by, long long user_id, bool granted);
+		bool set_content_drafter(const actor& by, long long user_id, bool granted);
 
 		// The account's Dates and times setting. Written whole, under the
 		// write lock taken before the read. False for an unknown account. The

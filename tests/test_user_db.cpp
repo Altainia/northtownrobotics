@@ -9,6 +9,7 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -3407,4 +3408,158 @@ TEST_CASE("the system's events are stored with actor 0, a user's with their id")
 	const auto events = f.db.events_for(f.sam);
 	CHECK(events.back().event_type == "claim_reissued");
 	CHECK(events.back().actor_id == f.root);
+}
+
+// ── The two content grants (drafts spec §1) ────────────────────────────────
+
+namespace
+{
+	struct content_grant_fixture
+	{
+		auth::user_db db{":memory:"};
+		long long     admin{0};
+		long long     coach{0};
+		long long     student{0};
+		long long     mentor{0};
+		long long     parent{0};
+
+		content_grant_fixture()
+		{
+			admin   = make_user(db, "root", auth::role::admin);
+			coach   = make_user(db, "cass", auth::role::coach);
+			student = make_user(db, "sam", auth::role::student);
+			mentor  = make_user(db, "mona", auth::role::mentor);
+			parent  = make_user(db, "pat", auth::role::parent);
+		}
+
+		auth::capability_set caps_of(long long id)
+		{
+			auth::session_data session;
+			REQUIRE(sign_in_for_test(db, id, session));
+			return session.capabilities;
+		}
+	};
+} // namespace
+
+TEST_CASE("a content_drafter session holds draft_content and upload_photos")
+{
+	content_grant_fixture f;
+	for(const auto who: {f.student, f.mentor, f.parent})
+	{
+		INFO("account " << who);
+		REQUIRE(f.db.set_content_drafter(auth::actor::user(f.admin), who, true));
+		const auto caps = f.caps_of(who);
+		CHECK(auth::can(caps, auth::capability::draft_content));
+		CHECK(auth::can(caps, auth::capability::upload_photos));
+	}
+}
+
+TEST_CASE("a photo_uploader session holds upload_photos only")
+{
+	content_grant_fixture f;
+	REQUIRE(f.db.set_photo_uploader(auth::actor::user(f.admin), f.student, true));
+	const auto caps = f.caps_of(f.student);
+	CHECK(auth::can(caps, auth::capability::upload_photos));
+	CHECK_FALSE(auth::can(caps, auth::capability::draft_content));
+}
+
+TEST_CASE("list_users_with_capability refuses upload_photos and draft_content")
+{
+	content_grant_fixture f;
+	CHECK_THROWS_AS(f.db.list_users_with_capability(auth::actor::user(f.admin), auth::capability::upload_photos),
+	                std::logic_error);
+	CHECK_THROWS_AS(f.db.list_users_with_capability(auth::actor::user(f.admin), auth::capability::draft_content),
+	                std::logic_error);
+}
+
+TEST_CASE("a stored grant on a coach or admin reads false")
+{
+	const auto path = unique_temp_db_path("ntr-test-content-grant-stray");
+	temp_db_file guard{path};
+	long long    coach = 0;
+	long long    admin = 0;
+	{
+		auth::user_db db{path.string()};
+		admin = make_user(db, "root", auth::role::admin);
+		coach = make_user(db, "cass", auth::role::coach);
+	}
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		Wt::Dbo::Transaction t{session};
+		session.execute("update auth_user set photo_uploader = 1, content_drafter = 1");
+		t.commit();
+	}
+	auth::user_db db{path.string()};
+	for(const auto who: {coach, admin})
+	{
+		const auto entry = db.find_user_by_id(who);
+		REQUIRE(entry.has_value());
+		CHECK_FALSE(entry->photo_uploader);
+		CHECK_FALSE(entry->content_drafter);
+	}
+}
+
+TEST_CASE("set_content_drafter records content_drafter_granted and revoked")
+{
+	content_grant_fixture f;
+	REQUIRE(f.db.set_content_drafter(auth::actor::user(f.admin), f.student, true));
+	REQUIRE(f.db.set_content_drafter(auth::actor::user(f.admin), f.student, false));
+	REQUIRE(f.db.set_photo_uploader(auth::actor::user(f.admin), f.student, true));
+	REQUIRE(f.db.set_photo_uploader(auth::actor::user(f.admin), f.student, false));
+	std::vector<std::string> types;
+	for(const auto& e: f.db.events_for(f.student))
+	{
+		types.push_back(e.event_type);
+	}
+	const auto count = [&types](const char* t) { return std::ranges::count(types, std::string{t}); };
+	CHECK(count("content_drafter_granted") == 1);
+	CHECK(count("content_drafter_revoked") == 1);
+	CHECK(count("photo_uploader_granted") == 1);
+	CHECK(count("photo_uploader_revoked") == 1);
+}
+
+TEST_CASE("the content grants are refused unless the actor holds manage_users, or the target may hold them")
+{
+	content_grant_fixture f;
+	// A student actor, a coach (holds manage_users: allowed), the system, and an unknown id.
+	CHECK_FALSE(f.db.set_content_drafter(auth::actor::user(f.student), f.mentor, true));
+	CHECK_FALSE(f.db.set_photo_uploader(auth::actor::user(f.mentor), f.student, true));
+	CHECK_FALSE(f.db.set_content_drafter(auth::actor::user(f.parent), f.parent, true));
+	CHECK_FALSE(f.db.set_content_drafter(auth::actor::system(), f.student, true));
+	CHECK_FALSE(f.db.find_user_by_id(f.student)->content_drafter);
+	CHECK(f.db.set_content_drafter(auth::actor::user(f.coach), f.student, true));
+
+	// Not on a coach or an admin, nor an unknown account.
+	CHECK_FALSE(f.db.set_content_drafter(auth::actor::user(f.admin), f.coach, true));
+	CHECK_FALSE(f.db.set_photo_uploader(auth::actor::user(f.admin), f.admin, true));
+	CHECK_FALSE(f.db.set_photo_uploader(auth::actor::user(f.admin), 99999, true));
+}
+
+TEST_CASE("changing a student to coach clears both grants and records the revocations")
+{
+	content_grant_fixture f;
+	REQUIRE(f.db.set_content_drafter(auth::actor::user(f.admin), f.student, true));
+	REQUIRE(f.db.set_photo_uploader(auth::actor::user(f.admin), f.student, true));
+	REQUIRE(f.db.change_role(f.student, auth::role::coach, auth::actor::user(f.admin)) == auth::admin_error::none);
+	REQUIRE(f.db.change_role(f.student, auth::role::mentor, auth::actor::user(f.admin)) == auth::admin_error::none);
+	const auto entry = f.db.find_user_by_id(f.student);
+	REQUIRE(entry.has_value());
+	CHECK_FALSE(entry->photo_uploader);
+	CHECK_FALSE(entry->content_drafter);
+	std::vector<std::string> types;
+	for(const auto& e: f.db.events_for(f.student))
+	{
+		types.push_back(e.event_type);
+	}
+	CHECK(std::ranges::count(types, std::string{"content_drafter_revoked"}) == 1);
+	CHECK(std::ranges::count(types, std::string{"photo_uploader_revoked"}) == 1);
+}
+
+TEST_CASE("changing a student to a mentor keeps both grants")
+{
+	content_grant_fixture f;
+	REQUIRE(f.db.set_content_drafter(auth::actor::user(f.admin), f.student, true));
+	REQUIRE(f.db.change_role(f.student, auth::role::mentor, auth::actor::user(f.admin)) == auth::admin_error::none);
+	CHECK(f.db.find_user_by_id(f.student)->content_drafter);
 }
