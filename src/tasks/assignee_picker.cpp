@@ -292,6 +292,7 @@ namespace tasks
 			// (never setFocus: see ui::focus_in_place).
 			ui::focus_in_place({m_id + "-search"});
 		}
+		mark_popup_dirty();
 		m_changed.emit();
 	}
 
@@ -315,7 +316,23 @@ namespace tasks
 			refresh_matches();
 			ui::focus_in_place({m_id + "-search"});
 		}
+		mark_popup_dirty();
 		m_changed.emit();
+	}
+
+	void assignee_picker::mark_popup_dirty()
+	{
+		// Add and Remove are buttons, which fire no input or change event, so
+		// dialog.js never saw them as work: a quick look or the New task popup
+		// closed on Escape without asking and the choice was lost. Only the
+		// scripted picker has these buttons, and only with scripts is it ever
+		// in a popup; on the task page there is no dialog and this is nothing.
+		if(m_search == nullptr)
+		{
+			return;
+		}
+		doJavaScript("if(window.ntrDialog){ntrDialog.dirtyFrom(" + Wt::WWebWidget::jsStringLiteral(m_search->id()) +
+		             ");}");
 	}
 
 	std::vector<long long> assignee_picker::selected() const

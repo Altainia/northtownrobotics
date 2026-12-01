@@ -3747,6 +3747,13 @@ Spec `docs/superpowers/specs/2026-11-28-task-quick-look-design.md`.
   typed back to its saved value still asks "Discard what you've entered?" at close, and stops
   asking only at the next write (a save, a status change, a comment). Asking once too often was
   chosen over the reverse, a silent discard.
+- **A choice made with buttons dirties the popup from the server.** The assignee picker's Add and
+  Remove are buttons, which fire no `input` or `change`, so the quick look and the New task popup
+  closed on Escape without asking and the assignee change was lost silently. `assignee_picker`
+  now calls `ntrDialog.dirtyFrom(<its search field's id>)` on every Add and Remove, which marks the
+  innermost open `<dialog>` around it dirty (nothing on the task page, where there is none).
+  Removing someone and adding them back still asks, by the rule above. A future control that
+  changes a popup's work only through buttons needs the same call.
 - **The one exception is a round trip wide.** Typing in the comment box after pressing an unrelated
   write (Save, a status change) but before its response arrives is cleaned with it: the server
   judged "nothing typed is left" before that typing reached it, so Escape then closes without

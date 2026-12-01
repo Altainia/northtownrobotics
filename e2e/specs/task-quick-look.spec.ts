@@ -10,7 +10,7 @@ import {
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
-import { openNewTaskPopup, openTaskMenu } from '../task-board';
+import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
 
@@ -172,6 +172,33 @@ test.describe('the quick look, as a coach', () => {
     // Typed and never left: the field has reported nothing to the server.
     await page.locator('#task-editor-description').focus();
     await page.locator('#task-editor-description').pressSequentially('Half a thought');
+    await page.keyboard.press('Escape');
+
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+  });
+
+  // The picker changes its selection with buttons, which fire no input or
+  // change event, so the popup never knew it held unsaved work: Escape closed
+  // it and the assignee change was lost without a word.
+  test('Escape after only an assignee change asks to discard', async ({ page }) => {
+    const title = uniqueTitle('assignee');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    await addAssignee(page, quickLookCoachCredentials.username);
+    await waitForDomQuiet(page);
+    await page.keyboard.press('Escape');
+
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+  });
+
+  test('the New task popup asks too, after only an assignee', async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page);
+    await addAssignee(page, quickLookCoachCredentials.username, '#task-assignees');
+    await waitForDomQuiet(page);
     await page.keyboard.press('Escape');
 
     await expect(page.locator('#board-dialog-confirm')).toBeVisible();
