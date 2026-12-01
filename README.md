@@ -843,10 +843,12 @@ on a database that has not been seeded yet.
 that is ever retired gets a line in `robots::legacy_redirects()`, the single table `main()` mounts
 its 301 redirects from (and the e2e suite checks every one).
 
-**Reserved slugs:** `asset`, `claim`, `robots`, `admin`, `css`, `js`, `fonts`,
-`wt-resources`. Wt's httpd claims a whole path prefix for the matching mounted resource or
-static directory before a request ever reaches the app, so a page slugged e.g. `asset`
-would be permanently, silently unreachable behind the media resource.
+**Reserved slugs:** `asset`, `claim`, `verify`, `robots`, `admin`, `tasks`, `attachment`,
+`theme`, `unlisted`, `attendance`, `account`, `css`, `js`, `fonts` and `wt-resources`. Each
+is a path prefix that a mounted resource or static directory (claimed by Wt's httpd before a
+request ever reaches the app) or the app's own routing (dispatched before page lookup)
+answers first, so a page slugged e.g. `asset` would be permanently, silently unreachable
+behind the media resource.
 
 **`paths::claimed_prefixes` (`src/paths.hpp`) is the single source for that list.** The seed
 loader derives its check from it via `paths::reserved_slugs()`, so mounting a resource or
