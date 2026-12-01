@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/robot_album.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
@@ -290,6 +291,8 @@ namespace admin
 			// The reader's Dates and times: render_context::formats refers to
 			// northtown_app's live value, which outlives this screen.
 			const display::date_format& m_formats;
+			// A copy, for the robot album a slug revert moves (robot_album.hpp).
+			render_context m_ctx;
 
 			Wt::WContainerWidget* m_body{nullptr};
 		};
@@ -301,7 +304,8 @@ namespace admin
 		  m_users{ctx.users},
 		  m_session{ctx.session},
 		  m_on_signed_out{ctx.on_signed_out},
-		  m_formats{ctx.formats}
+		  m_formats{ctx.formats},
+		  m_ctx{ctx}
 		{
 			// Both live outside m_body, which build() clears: a message about
 			// what a revert just did — or refused to do — must survive the
@@ -440,6 +444,28 @@ namespace admin
 			}
 			const auto revision = m_revisions.find_revision(revision_id);
 
+			// A robot revert that changes the slug moves its Gallery album too,
+			// as the editor's Save does — refused first if the restored slug's
+			// album already holds photos (robot_album.hpp).
+			std::string album_from;
+			std::string album_to;
+			if(revision.has_value() && revision->kind == entity_kind::robot)
+			{
+				const auto snapshot = robot_from_json(revision->snapshot_json);
+				const auto live     = m_content.find_robot_by_id(revision->entity_id);
+				if(snapshot.has_value() && live.has_value() && snapshot->slug != live->slug)
+				{
+					album_from = live->slug;
+					album_to   = snapshot->slug;
+					if(const auto refusal = robot_album_move_refusal(m_ctx, album_from, album_to); !refusal.empty())
+					{
+						report("Nothing was reverted. " + refusal);
+						build();
+						return;
+					}
+				}
+			}
+
 			revert_error reason = revert_error::none;
 			if(!revert_to(revision_id, m_content, m_revisions, m_session.user_id, &reason))
 			{
@@ -469,6 +495,12 @@ namespace admin
 			                        " restored to revision " + std::to_string(revision->revision_no)
 			                    : std::string{"Content restored"};
 
+			if(const auto stayed = move_robot_album(m_ctx, album_from, album_to); !stayed.empty())
+			{
+				report(what + ". " + stayed);
+				build();
+				return;
+			}
 			announce(what + ". The change this undid is now itself in the history, so it can be put back.");
 			build();
 		}

@@ -18,6 +18,7 @@
 #include "admin/entity_snapshot.hpp"
 #include "admin/revision_db.hpp"
 #include "admin/revocation.hpp"
+#include "admin/robot_album.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
@@ -418,6 +419,17 @@ namespace admin
 				}
 			}
 
+			// The Gallery is the album named by the slug, so a new slug takes
+			// the photos with it (after the write, below) — unless the new
+			// slug's album already holds photos, which would merge two
+			// galleries. Asked before anything is written.
+			if(const auto refusal = robot_album_move_refusal(m_ctx, current->slug, slug); !refusal.empty())
+			{
+				set_field_error(m_slug, refusal);
+				report("The robot was not saved. " + refusal);
+				return;
+			}
+
 			// Snapshot the state BEFORE the write. A revision records what the
 			// robot used to be, so reverting to it restores that state;
 			// snapshotting after would make every revision a copy of the thing it
@@ -452,6 +464,12 @@ namespace admin
 			// recording from inside one blocks on a lock this thread holds.
 			m_revisions.record(entity_kind::robot, m_robot_id, to_json(before), m_session.user_id, summary);
 
+			if(const auto stayed = move_robot_album(m_ctx, before.slug, updated.slug); !stayed.empty())
+			{
+				report("Saved. " + summary + ". " + stayed);
+				build();
+				return;
+			}
 			announce("Saved. " + summary);
 			build();
 		}
