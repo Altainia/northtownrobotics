@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "text.hpp"
@@ -135,5 +137,49 @@ namespace links
 		// A scheme is a colon before any '/', '?' or '#'.
 		const auto colon = url.find(':');
 		return colon == std::string_view::npos || colon > url.find_first_of("/?#");
+	}
+
+	// True when `url` is an address on the web a visitor's browser can open:
+	// http:// or https:// (any case) with a host (host_of). Not javascript:,
+	// data:, mailto: or any other scheme, not a path, not protocol-relative,
+	// and not a bare "acme.com", which a browser resolves against this site.
+	// What a field that holds another site's address must hold before it is
+	// drawn as a link: an href passes through Wt as written, so a javascript:
+	// one would run on this site's origin when clicked.
+	inline constexpr bool is_web_address(std::string_view url)
+	{
+		url = text::trim(url);
+		return (text::istarts_with(url, "https:") || text::istarts_with(url, "http:")) && detail::host_of(url).has_value();
+	}
+
+	// What a typed website field stores: "" for nothing typed (no website), a
+	// web address as typed (trimmed), or a bare domain ("acme.com",
+	// "www.acme.com/about") with "https://" put in front, which is how people
+	// write an address. nullopt for anything else — another scheme, a path, a
+	// word with no dot, whitespace, or a ':' or '@' in a schemeless address,
+	// which would otherwise become a port or the userinfo of some other host.
+	inline std::optional<std::string> website_from(std::string_view typed)
+	{
+		typed = text::trim(typed);
+		if(typed.empty())
+		{
+			return std::string{};
+		}
+		if(is_web_address(typed))
+		{
+			return std::string{typed};
+		}
+		const auto host_end = typed.find_first_of("/?#");
+		const auto host     = typed.substr(0, host_end);
+		const bool plain_host =
+		  !host.empty() && host.find('.') != std::string_view::npos && host.front() != '.' && host.back() != '.' &&
+		  typed.find_first_of(":@\\") == std::string_view::npos &&
+		  std::ranges::none_of(typed, [](char c) { return text::is_ascii_space(c); });
+		if(!plain_host)
+		{
+			return std::nullopt;
+		}
+		auto completed = "https://" + std::string{typed};
+		return is_web_address(completed) ? std::optional<std::string>{std::move(completed)} : std::nullopt;
 	}
 } // namespace links

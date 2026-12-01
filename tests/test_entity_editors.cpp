@@ -507,6 +507,33 @@ TEST_CASE("choosing a tier from the picker writes exactly that tier")
 	CHECK(in_tier.front().id == s.id);
 }
 
+TEST_CASE("the sponsor Website field completes a bare domain and refuses a script")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	sponsor_entry s;
+	s.name = "Acme";
+	s.tier = "Business";
+	s.url  = "https://acme.example.org";
+	s.id   = fx.content.add_sponsor(s);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(s.id, ctx);
+	REQUIRE(ed != nullptr);
+
+	type_into(*ed, "sponsor-url", "acme.com");
+	click(*ed, "save-sponsor");
+	CHECK(fx.content.find_sponsor_by_id(s.id)->url == "https://acme.com");
+
+	type_into(*ed, "sponsor-url", "javascript:fetch('/admin')");
+	click(*ed, "save-sponsor");
+	CHECK(fx.content.find_sponsor_by_id(s.id)->url == "https://acme.com");
+	CHECK_FALSE(text_of(*ed, "sponsor-url-error").empty());
+}
+
 TEST_CASE("a sponsor whose tier the site renders gets no sentinel and keeps its tier")
 {
 	Wt::Test::WTestEnvironment env;
