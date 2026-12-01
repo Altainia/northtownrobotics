@@ -4,6 +4,8 @@
 #include <array>
 #include <string_view>
 
+#include "auth/capability.hpp"
+#include "auth/session_data.hpp"
 #include "paths.hpp"
 
 namespace admin
@@ -16,6 +18,7 @@ namespace admin
 		sponsors,
 		events,
 		media,
+		photos,
 		people,
 		accounts,
 		terminals,
@@ -38,13 +41,15 @@ namespace admin
 	// The tab bar's order (layout overhaul spec §7): Overview, the four
 	// content screens, Media and People, then Accounts and Terminals, then
 	// History, and Inbox last, set apart at the end of the bar.
-	inline constexpr std::array<screen_info, 11> admin_screens{{
+	inline constexpr std::array<screen_info, 12> admin_screens{{
 	  {screen::dashboard, "/admin", "Overview", true},
 	  {screen::pages, "/admin/pages", "Pages", true},
 	  {screen::robots, "/admin/robots", "Robots", true},
 	  {screen::sponsors, "/admin/sponsors", "Sponsors", true},
 	  {screen::events, "/admin/events", "Events", true},
 	  {screen::media, "/admin/media", "Media", true},
+	  // The photo tray (drafts spec §1): open to anyone who may upload photos.
+	  {screen::photos, "/admin/photos", "Photos", true},
 	  // Under /admin/media in the URL, its own tab in the bar.
 	  {screen::people, "/admin/media/people", "People", true},
 	  // Gated on manage_users rather than administer_site, and routed by
@@ -93,6 +98,7 @@ namespace admin
 		unused,
 		needs_input,
 		problems,
+		drafts,
 	};
 
 	struct worklist_info
@@ -103,12 +109,13 @@ namespace admin
 		std::string_view title;
 	};
 
-	inline constexpr std::array<worklist_info, 5> worklists{{
+	inline constexpr std::array<worklist_info, 6> worklists{{
 	  {worklist::missing, "/admin/worklists/missing", "Missing images"},
 	  {worklist::unlisted, "/admin/worklists/unlisted", "Unlisted files"},
 	  {worklist::unused, "/admin/worklists/unused", "Unused images"},
 	  {worklist::needs_input, "/admin/worklists/needs-input", "Needs input"},
 	  {worklist::problems, "/admin/worklists/problems", "Image list problems"},
+	  {worklist::drafts, "/admin/worklists/drafts", "Drafts waiting for review"},
 	}};
 
 	constexpr const worklist_info& worklist_for(worklist id)
@@ -127,5 +134,87 @@ namespace admin
 	{
 		const auto found = std::ranges::find(worklists, path, &worklist_info::path);
 		return found == worklists.end() ? nullptr : &*found;
+	}
+
+	// What a viewer may reach under /admin (drafts spec §1). `full` is every
+	// screen, as administer_site always was; a drafter sees the overview,
+	// Pages and Photos; an uploader sees Photos alone; anyone else gets the
+	// site's ordinary 404 for all of /admin.
+	enum class admin_access
+	{
+		none,
+		uploader,
+		drafter,
+		full,
+	};
+
+	inline admin_access access_of(const auth::session_data& s)
+	{
+		if(auth::can(s.capabilities, auth::capability::administer_site))
+		{
+			return admin_access::full;
+		}
+		if(auth::can(s.capabilities, auth::capability::draft_content))
+		{
+			return admin_access::drafter;
+		}
+		if(auth::can(s.capabilities, auth::capability::upload_photos))
+		{
+			return admin_access::uploader;
+		}
+		return admin_access::none;
+	}
+
+	// May this viewer open this /admin path at all? The one table: the route
+	// gate, the tab bar and the member nav's Admin link all ask it. Accounts
+	// has its own capability and is routed before it; `full` answers true for
+	// the rest, so a path no screen answers is still the 404 that
+	// render_admin_screen gives.
+	constexpr bool may_open(admin_access access, std::string_view path)
+	{
+		switch(access)
+		{
+			case admin_access::none:
+			{
+				return false;
+			}
+			case admin_access::full:
+			{
+				return true;
+			}
+			case admin_access::uploader:
+			{
+				return path == "/admin/photos";
+			}
+			case admin_access::drafter:
+			{
+				if(path == "/admin" || path == "/admin/pages" || path == "/admin/photos"
+				   || path == "/admin/worklists/drafts")
+				{
+					return true;
+				}
+				constexpr std::string_view pages = "/admin/pages/";
+				if(!path.starts_with(pages))
+				{
+					return false;
+				}
+				// A slug, optionally followed by /preview and nothing else:
+				// publish, unpublish and delete stay with administer_site.
+				auto rest = path.substr(pages.size());
+				if(rest.empty())
+				{
+					return false;
+				}
+				if(const auto slash = rest.find('/'); slash != std::string_view::npos)
+				{
+					if(rest.substr(slash) != "/preview" || slash == 0)
+					{
+						return false;
+					}
+				}
+				return true;
+			}
+		}
+		return false;
 	}
 } // namespace admin

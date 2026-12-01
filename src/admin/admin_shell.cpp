@@ -77,6 +77,15 @@ namespace admin
 			auto* const text = ui::add_text(link, label, "admin-tab-label");
 			text->setAttributeValue("data-label", Wt::WString::fromUTF8(label));
 		}
+
+		// A screen a later task builds, held in the frame so its route and
+		// its tab can be tested now. Replaced, not extended, by that task.
+		std::unique_ptr<Wt::WWidget> make_placeholder(screen current, const std::string& title, const std::string& sentence)
+		{
+			auto shell = std::make_unique<admin_shell>(current, title);
+			ui::add_paragraph(shell->body(), sentence);
+			return shell;
+		}
 	} // namespace
 
 	admin_shell::admin_shell(screen active, const std::string& title)
@@ -173,6 +182,17 @@ namespace admin
 		// The editor paths are matched first, because find_screen() matches
 		// exactly: /admin/pages/frc claims no screen of its own, and the list
 		// screen it belongs to would otherwise never see it.
+		// Placeholders until the drafts worklist and the photo tray exist.
+		if(path == "/admin/photos")
+		{
+			return make_placeholder(screen::photos, "Photos", "Nothing here yet.");
+		}
+		if(path == worklist_path(worklist::drafts))
+		{
+			return make_placeholder(screen::dashboard, std::string{worklist_for(worklist::drafts).title},
+			                        "Nothing here yet.");
+		}
+
 		if(path.starts_with("/admin/pages/"))
 		{
 			// The remainder is a slug, not a path: a slug containing '/' cannot
@@ -254,6 +274,14 @@ namespace admin
 		{
 			case screen::dashboard:
 			{
+				// A drafter's overview holds only the drafts tile (filled in
+				// later): the image worklists and the glance read the media
+				// and contact stores a drafter does not manage.
+				if(access_of(ctx.session) == admin_access::drafter)
+				{
+					return make_placeholder(screen::dashboard, "Site administration",
+					                        "No drafts are waiting for review.");
+				}
 				return make_dashboard(ctx);
 			}
 			case screen::pages:
@@ -275,6 +303,12 @@ namespace admin
 			case screen::history:
 			{
 				return make_history_view(ctx);
+			}
+			case screen::photos:
+			{
+				// Reached only through the early return above; kept so every
+				// enumerator is handled.
+				return make_placeholder(screen::photos, "Photos", "Nothing here yet.");
 			}
 			case screen::media:
 			{
@@ -339,15 +373,23 @@ namespace admin
 
 	void admin_shell::set_viewer(const auth::session_data& viewer)
 	{
+		const auto access = access_of(viewer);
 		for(std::size_t i = 0; i < admin_screens.size(); ++i)
 		{
 			const auto id      = admin_screens[i].id;
-			const bool allowed = id == screen::terminals ? viewer.user_role == auth::role::admin
+			const bool allowed = access != admin_access::full ? may_open(access, admin_screens[i].path)
+			                   : id == screen::terminals ? viewer.user_role == auth::role::admin
 			                   : id == screen::accounts
 			                     ? auth::can(viewer.capabilities, auth::capability::manage_users)
 			                     : true;
 			if(!allowed && m_tabs[i] != nullptr)
 			{
+				if(id == screen::inbox)
+				{
+					// The anchor goes with its <li>; set_inbox_unhandled
+					// must not reach it afterwards.
+					m_inbox_link = nullptr;
+				}
 				m_tab_list->removeWidget(std::exchange(m_tabs[i], nullptr));
 			}
 		}
@@ -386,6 +428,12 @@ namespace admin
 			// broken database still renders /admin, where a coach goes to
 			// find out what is wrong, and a 500 from the tab label would
 			// undo it. The inbox itself, opened, says what it can.
+			// Only for a viewer who has the Inbox tab: a drafter or uploader
+			// may not read the contact domain at all.
+			if(access_of(ctx.session) != admin_access::full)
+			{
+				return screen;
+			}
 			try
 			{
 				shell->set_inbox_unhandled(ctx.contact_store.unhandled_count());

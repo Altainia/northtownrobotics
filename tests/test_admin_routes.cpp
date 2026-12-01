@@ -3,11 +3,13 @@
 #include <Wt/WApplication.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <string>
 #include <vector>
 
 #include "admin/admin_routes.hpp"
 #include "admin/admin_shell.hpp"
+#include "admin/revocation.hpp"
 #include "admin_test_fixture.hpp"
 #include "attendance/attendance_db.hpp"
 #include "auth/role.hpp"
@@ -69,7 +71,7 @@ namespace
 	}
 
 	const std::vector<std::string> every_tab{"Overview", "Pages",    "Robots",    "Sponsors", "Events", "Media",
-	                                         "People",   "Accounts", "Terminals", "History",  "Inbox"};
+	                                         "Photos",   "People",   "Accounts", "Terminals", "History",  "Inbox"};
 } // namespace
 
 TEST_CASE("the tab bar reads Overview through Inbox, in the spec's order", "[admin_routes]")
@@ -143,6 +145,7 @@ TEST_CASE("every admin screen marks its own tab, and only that one", "[admin_rou
 	  {"/admin/events", "Events"},
 	  {"/admin/media", "Media"},
 	  {"/admin/media/tasks", "Media"},
+	  {"/admin/photos", "Photos"},
 	  {"/admin/media/people", "People"},
 	  {"/admin/history", "History"},
 	  {"/admin/inbox", "Inbox"},
@@ -232,4 +235,136 @@ TEST_CASE("the worklist pages answer on their exact paths and nowhere else", "[a
 	// Terminals is in the tab table but not under /admin: render_admin_screen
 	// never answers it (northtown_app's attendance branch does).
 	CHECK(admin::render_admin_screen("/attendance/terminals", ctx) == nullptr);
+}
+
+TEST_CASE("may_open", "[admin_routes]")
+{
+	using admin::admin_access;
+	using admin::may_open;
+
+	for(const auto* path: {"/admin", "/admin/pages", "/admin/pages/frc", "/admin/pages/frc/preview", "/admin/photos",
+	                       "/admin/worklists/drafts"})
+	{
+		INFO(path);
+		CHECK(may_open(admin_access::drafter, path));
+	}
+	for(const auto* path: {"/admin/inbox", "/admin/inbox/all", "/admin/history", "/admin/media",
+	                       "/admin/media/people", "/admin/media/tasks", "/admin/accounts",
+	                       "/admin/worklists/missing", "/admin/pages/frc/publish", "/admin/pages/frc/unpublish",
+	                       "/admin/pages/frc/delete", "/admin/pages/", "/admin/robots", "/admin/sponsors",
+	                       "/admin/events", "/admin/robots/3"})
+	{
+		INFO(path);
+		CHECK_FALSE(may_open(admin_access::drafter, path));
+	}
+
+	CHECK(may_open(admin_access::uploader, "/admin/photos"));
+	for(const auto* path: {"/admin", "/admin/pages", "/admin/inbox", "/admin/worklists/drafts"})
+	{
+		INFO(path);
+		CHECK_FALSE(may_open(admin_access::uploader, path));
+	}
+
+	for(const auto* path: {"/admin", "/admin/inbox", "/admin/photos", "/admin/pages/frc/publish", "/admin/history"})
+	{
+		INFO(path);
+		CHECK(may_open(admin_access::full, path));
+		CHECK_FALSE(may_open(admin_access::none, path));
+	}
+}
+
+TEST_CASE("access_of reads the strongest grant", "[admin_routes]")
+{
+	auth::session_data s;
+	CHECK(admin::access_of(s) == admin::admin_access::none);
+	s.capabilities = auth::to_set(auth::capability::upload_photos);
+	CHECK(admin::access_of(s) == admin::admin_access::uploader);
+	s.capabilities |= auth::to_set(auth::capability::draft_content);
+	CHECK(admin::access_of(s) == admin::admin_access::drafter);
+	s.capabilities |= auth::to_set(auth::capability::administer_site);
+	CHECK(admin::access_of(s) == admin::admin_access::full);
+}
+
+TEST_CASE("the write refusals follow the grants", "[admin_routes]")
+{
+	auth::session_data s;
+	CHECK_FALSE(admin::draft_write_refusal(s, "saved").empty());
+	CHECK_FALSE(admin::publish_refusal(s, "published").empty());
+	CHECK_FALSE(admin::upload_refusal(s, "uploaded").empty());
+
+	s.capabilities = auth::to_set(auth::capability::upload_photos);
+	CHECK(admin::upload_refusal(s, "uploaded").empty());
+	CHECK_FALSE(admin::draft_write_refusal(s, "saved").empty());
+
+	s.capabilities = auth::to_set(auth::capability::draft_content);
+	CHECK(admin::draft_write_refusal(s, "saved").empty());
+	CHECK(admin::upload_refusal(s, "uploaded").empty());
+	CHECK_FALSE(admin::publish_refusal(s, "published").empty());
+	CHECK(admin::publish_refusal(s, "published").find("Nothing was published: you are no longer permitted to")
+	      == 0);
+
+	s.capabilities = auth::to_set(auth::capability::administer_site);
+	CHECK(admin::draft_write_refusal(s, "saved").empty());
+	CHECK(admin::publish_refusal(s, "published").empty());
+	CHECK(admin::upload_refusal(s, "uploaded").empty());
+}
+
+TEST_CASE("a drafter's tab bar is Overview, Pages, Photos", "[admin_routes]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"admin-routes-drafter"};
+	fixture.sign_in_as(auth::role::student, "drafter", "Drafter");
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content)
+	                             | auth::to_set(auth::capability::upload_photos);
+	// A contact store that cannot be read would throw if it were asked.
+	auto ctx = fixture.context();
+
+	for(const auto* path: {"/admin", "/admin/pages", "/admin/photos", "/admin/worklists/drafts"})
+	{
+		INFO(path);
+		const auto screen = admin::render_admin_screen(path, ctx);
+		REQUIRE(screen != nullptr);
+		const auto html = render(*screen);
+		CHECK(tab_labels(html) == std::vector<std::string>{"Overview", "Pages", "Photos"});
+		CHECK(html.find("admin-nav-count") == std::string::npos);
+	}
+	const auto overview = admin::render_admin_screen("/admin", ctx);
+	CHECK(render(*overview).find("No drafts are waiting for review.") != std::string::npos);
+}
+
+TEST_CASE("an uploader's tab bar is Photos", "[admin_routes]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"admin-routes-uploader"};
+	fixture.sign_in_as(auth::role::student, "uploader", "Uploader");
+	fixture.session.capabilities = auth::to_set(auth::capability::upload_photos);
+	auto ctx                     = fixture.context();
+
+	const auto screen = admin::render_admin_screen("/admin/photos", ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+	CHECK(tab_labels(html) == std::vector<std::string>{"Photos"});
+	CHECK(current_tab(html) == "Photos");
+	CHECK(html.find(">Photos</h1>") != std::string::npos);
+}
+
+TEST_CASE("a coach's tab bar gains Photos after Media", "[admin_routes]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"admin-routes-coach-photos"};
+	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen("/admin", ctx);
+	REQUIRE(screen != nullptr);
+	const auto labels = tab_labels(render(*screen));
+	const auto media  = std::ranges::find(labels, "Media");
+	REQUIRE(media != labels.end());
+	REQUIRE(media + 1 != labels.end());
+	CHECK(*(media + 1) == "Photos");
 }

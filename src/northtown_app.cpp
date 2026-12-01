@@ -693,7 +693,7 @@ void northtown_app::populate_member_area()
 		area->addNew<Wt::WAnchor>(
 		  Wt::WLink{Wt::LinkType::InternalPath, std::string{attendance::own_record_path}}, "Attendance");
 	}
-	if(auth::can(m_session.capabilities, auth::capability::administer_site))
+	if(admin::access_of(m_session) != admin::admin_access::none)
 	{
 		area->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path}}, "Admin");
 	}
@@ -977,9 +977,17 @@ bool northtown_app::try_admin_path(const std::string& path)
 		return true;
 	}
 
-	if(!auth::can(m_session.capabilities, auth::capability::administer_site))
+	const auto access = admin::access_of(m_session);
+	if(!admin::may_open(access, path))
 	{
 		show_not_found();
+		return true;
+	}
+	// An uploader's only screen is the photo tray; /admin goes there. The
+	// change is emitted so handle_path renders it and the address follows.
+	if(access == admin::admin_access::uploader && path == paths::admin_path)
+	{
+		setInternalPath("/admin/photos", true);
 		return true;
 	}
 
