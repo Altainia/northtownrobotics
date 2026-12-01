@@ -321,10 +321,11 @@ namespace auth
 		//
 		// Takes a USERNAME and no actor, deliberately. The caller is an
 		// unauthenticated web form, and it mints as actor::system(), which is
-		// exempt from every permission check in this class — so a function taking an id and an
-		// actor would be one careless refactor away from letting a visitor
-		// mint a takeover link for any account they can name. Here the caller
-		// cannot choose a victim and cannot choose an authority.
+		// exempt from every permission check in this class — so a function
+		// taking an id and an actor would be one careless refactor away from
+		// letting a visitor mint a takeover link for any account they can
+		// name. Here the caller cannot choose a victim and cannot choose an
+		// authority.
 		//
 		// nullopt for EVERY refusal — unknown username, no address on file,
 		// address present but unverified — because the caller must not be
