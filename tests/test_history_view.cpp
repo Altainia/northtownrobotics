@@ -7,6 +7,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/history_view.hpp"
 #include "admin_test_fixture.hpp"
+#include "media/manifest_document.hpp"
 #include "widgets/date_text.hpp"
 #include "zone_scope.hpp"
 
@@ -241,6 +242,41 @@ TEST_CASE("pressing Revert restores a robot through the screen")
 	// silently did nothing would be worse than no button at all.
 	CHECK(fx.content.find_robot_by_id(r.id)->description == "Original description.");
 	CHECK(fx.revisions.history_for(admin::entity_kind::robot, r.id).size() == 2);
+}
+
+TEST_CASE("reverting a robot's slug takes its gallery back with it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+
+	robot_entry r;
+	r.year = 2024;
+	r.name = "Hydra";
+	r.slug = "hydra";
+	r.id   = fx.content.add_robot(r);
+	const auto rev =
+	  fx.revisions.record(admin::entity_kind::robot, r.id, admin::to_json(*fx.content.find_robot_by_id(r.id)), 7, "Changed slug");
+
+	// The state after the editor renamed it: slug and album both "hydra-2".
+	auto renamed = *fx.content.find_robot_by_id(r.id);
+	renamed.slug = "hydra-2";
+	fx.content.update_robot(renamed);
+	fx.write_media_file("img/hydra-1.png");
+	media::manifest_document doc;
+	doc.assets.push_back(asset_entry{.key = "robot.hydra.1", .path = "img/hydra-1.png", .alt_text = "Hydra"});
+	doc.media_items.push_back(media_item_entry{.year = 2024, .album = "hydra-2", .caption = "", .asset_key = "robot.hydra.1", .ordinal = 1});
+	REQUIRE(fx.seed_manifest(doc).ok);
+
+	auto ctx  = fx.context();
+	auto view = admin::make_history_view(ctx);
+	click(*view, "revert-" + std::to_string(rev));
+
+	CHECK(fx.content.find_robot_by_id(r.id)->slug == "hydra");
+	CHECK(fx.media.load_album("hydra").size() == 1);
+	CHECK(fx.media.load_album("hydra-2").empty());
 }
 
 TEST_CASE("the history screen names the actor, the entity and what changed")

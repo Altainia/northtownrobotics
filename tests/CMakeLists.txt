@@ -162,6 +162,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_album.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp

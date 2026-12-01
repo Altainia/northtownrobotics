@@ -274,6 +274,15 @@ front, nothing for nothing; anything else is a field error. The Sponsors page dr
 corrected. Markdown copy has its own guard (cmark's safe mode, below); this field never went through
 it.
 
+**A robot's slug and its Gallery move together.** The Gallery on `/robots/<slug>` is the media
+album named by the slug, so renaming the slug used to leave every photo behind in the old album, on
+no page, while the editor said "Saved." The robot editor's Save and a History revert now move the
+album with the slug (`admin::move_robot_album`, after the robot is written), and refuse the change
+first when the new slug's album already holds photos (`robot_album_move_refusal`), since moving in
+would merge two galleries. The robot (`content_db`) and the album (the manifest) are two stores and
+two writes: if the manifest cannot be saved after the robot was, the screen says the photos stayed
+in the old album and need moving on Media.
+
 **Concurrent tier-1 edits are last-write-wins, silently.** Two administrators with the same
 page open both save; the second save overwrites the first with no conflict detection, no
 version check and no warning. This is a real risk at this team's scale only because "two

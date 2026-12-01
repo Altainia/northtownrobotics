@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <string>
 
 #include "admin/admin_shell.hpp"
@@ -7,6 +8,7 @@
 #include "admin/sponsor_editor.hpp"
 #include "admin_test_fixture.hpp"
 #include "content/section_types.hpp"
+#include "media/manifest_document.hpp"
 
 namespace
 {
@@ -327,6 +329,91 @@ TEST_CASE("a duplicate robot slug is refused and leaves the robot untouched")
 
 	// And no revision: nothing happened, so history must not claim otherwise.
 	CHECK(fx.revisions.history_for(admin::entity_kind::robot, second.id).empty());
+}
+
+namespace
+{
+	// One photo in `album`, with its asset and file, so validate_manifest
+	// accepts the document.
+	void seed_album_photo(editor_fixture& fx, media::manifest_document& doc, const std::string& album, int n)
+	{
+		const auto key  = "robot.photo." + album + "." + std::to_string(n);
+		const auto file = "img/photo-" + album + "-" + std::to_string(n) + ".png";
+		fx.write_media_file(file);
+		doc.assets.push_back(asset_entry{.key = key, .path = file, .alt_text = "Photo " + std::to_string(n)});
+		doc.media_items.push_back(media_item_entry{.year = 2024, .album = album, .caption = "", .asset_key = key, .ordinal = n});
+	}
+
+	std::size_t photos_in(editor_fixture& fx, const std::string& album)
+	{
+		const auto loaded = fx.manifest.load();
+		return static_cast<std::size_t>(
+		  std::ranges::count_if(loaded.document.media_items, [&](const auto& item) { return item.album == album; }));
+	}
+} // namespace
+
+TEST_CASE("renaming a robot's slug takes its gallery with it")
+{
+	// A robot's Gallery is the album named by its slug: a rename used to leave
+	// every photo behind in the old album, on no page, with "Saved." on screen.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	robot_entry robot;
+	robot.name = "Tim";
+	robot.slug = "tim";
+	robot.year = 2024;
+	robot.id   = fx.content.add_robot(robot);
+
+	media::manifest_document doc;
+	seed_album_photo(fx, doc, "tim", 1);
+	seed_album_photo(fx, doc, "tim", 2);
+	REQUIRE(fx.seed_manifest(doc).ok);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot.id, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "robot-slug", "tim-2024");
+	click(*ed, "save-robot");
+
+	CHECK(fx.content.find_robot_by_id(robot.id)->slug == "tim-2024");
+	CHECK(photos_in(fx, "tim") == 0);
+	CHECK(photos_in(fx, "tim-2024") == 2);
+	CHECK(fx.media.load_album("tim-2024").size() == 2);
+}
+
+TEST_CASE("a robot slug whose album already holds photos is refused")
+{
+	// Moving into it would merge two galleries into one, with no way to tell
+	// them apart afterwards.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	robot_entry robot;
+	robot.name = "Tim";
+	robot.slug = "tim";
+	robot.year = 2024;
+	robot.id   = fx.content.add_robot(robot);
+
+	media::manifest_document doc;
+	seed_album_photo(fx, doc, "tim", 1);
+	seed_album_photo(fx, doc, "old-tim", 2);
+	REQUIRE(fx.seed_manifest(doc).ok);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot.id, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "robot-slug", "old-tim");
+	click(*ed, "save-robot");
+
+	CHECK(fx.content.find_robot_by_id(robot.id)->slug == "tim");
+	CHECK(photos_in(fx, "tim") == 1);
+	CHECK(photos_in(fx, "old-tim") == 1);
+	CHECK(text_of(*ed, "robot-slug-error").find("photos") != std::string::npos);
 }
 
 TEST_CASE("a robot slug carrying a separator is refused")
