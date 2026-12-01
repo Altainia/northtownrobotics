@@ -19,7 +19,8 @@ namespace auth
 
 	Wt::Http::Cookie make_session_cookie(const std::string& raw_token, bool secure)
 	{
-		Wt::Http::Cookie cookie{std::string{session_cookie_name},
+		// No setDomain, ever: the __Host- prefix requires its absence.
+		Wt::Http::Cookie cookie{std::string{session_cookie_name_for(secure)},
 		                        raw_token,
 		                        std::chrono::seconds{session_lifetime_days * 24 * 60 * 60}};
 		cookie.setPath(cookie_path);
@@ -70,10 +71,11 @@ namespace auth
 		return !session_cookie_sent && sec_fetch_site == "cross-site" && paths::is_signed_in_path(path);
 	}
 
-	Wt::Http::Cookie make_removal_cookie()
+	Wt::Http::Cookie make_removal_cookie(bool secure)
 	{
-		Wt::Http::Cookie cookie{std::string{session_cookie_name}};
+		Wt::Http::Cookie cookie{std::string{session_cookie_name_for(secure)}};
 		cookie.setPath(cookie_path);
+		cookie.setSecure(secure);
 		return cookie;
 	}
 } // namespace auth

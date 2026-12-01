@@ -206,7 +206,7 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// response is plain server-side HTML, so a session restored after the shell
 	// was built would show a signed-out page to a signed-in visitor until they
 	// clicked something.
-	if(const auto* const raw = env.getCookie(std::string{auth::session_cookie_name}))
+	if(const auto* const raw = env.getCookie(std::string{auth::session_cookie_name_for(m_secure_connection)}))
 	{
 		if(m_users->verify_session_token(*raw, m_session))
 		{
@@ -216,7 +216,7 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 		{
 			// Expired or revoked. Clearing it stops the browser re-sending a
 			// dead token on every request for the next fortnight.
-			removeCookie(auth::make_removal_cookie());
+			removeCookie(auth::make_removal_cookie(m_secure_connection));
 		}
 	}
 
@@ -228,7 +228,7 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// cookie again. Added here because a meta header must be set before the
 	// first render; the page also carries a link, for a browser that ignores
 	// the refresh.
-	if(auth::needs_same_site_reload(env.getCookie(std::string{auth::session_cookie_name}) != nullptr,
+	if(auth::needs_same_site_reload(env.getCookie(std::string{auth::session_cookie_name_for(m_secure_connection)}) != nullptr,
 	                                env.headerValue("Sec-Fetch-Site"), internalPath()))
 	{
 		m_same_site_reload_path = internalPath();
@@ -624,7 +624,7 @@ void northtown_app::forget_session(ending how)
 	m_session_token.clear();
 	if(how != ending::sign_in_ended)
 	{
-		removeCookie(auth::make_removal_cookie());
+		removeCookie(auth::make_removal_cookie(m_secure_connection));
 	}
 	// Immediately, not left for handle_path's next call: sign-out does not
 	// itself change the internal path (the visitor stays on /members), so

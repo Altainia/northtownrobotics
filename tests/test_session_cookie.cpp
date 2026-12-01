@@ -37,9 +37,35 @@ TEST_CASE("the removal cookie matches on name and path")
 {
 	// A browser only drops a cookie when the removal matches its path. Getting
 	// this wrong leaves a signed-out user still carrying a (now dead) token.
-	const auto removal = auth::make_removal_cookie();
+	const auto removal = auth::make_removal_cookie(false);
 	CHECK(removal.name() == auth::session_cookie_name);
 	CHECK(removal.path() == "/");
+}
+
+TEST_CASE("over HTTPS the session cookie is __Host-, so nothing else can plant one")
+{
+	// A plain-HTTP response or a sibling subdomain can set a bare-named cookie
+	// with a Domain; the browser refuses a __Host- one set without Secure, with
+	// a Domain or off path "/". The token carries the sign-in, so a planted one
+	// signs the visitor in as the attacker (review #11).
+	CHECK(auth::session_cookie_name_for(true) == "__Host-northtown_session");
+	CHECK(auth::session_cookie_name_for(false) == "northtown_session");
+
+	const auto cookie = auth::make_session_cookie("abc123", true);
+	CHECK(cookie.name() == auth::session_cookie_name_for(true));
+	CHECK(cookie.domain().empty());
+	CHECK(cookie.path() == "/");
+	CHECK(cookie.secure());
+	CHECK(auth::make_session_cookie("abc123", false).name() == auth::session_cookie_name_for(false));
+
+	// The removal names the same cookie, and over HTTPS carries Secure, without
+	// which the browser ignores a Set-Cookie for a __Host- name.
+	const auto removal = auth::make_removal_cookie(true);
+	CHECK(removal.name() == auth::session_cookie_name_for(true));
+	CHECK(removal.path() == "/");
+	CHECK(removal.secure());
+	CHECK(removal.domain().empty());
+	CHECK_FALSE(auth::make_removal_cookie(false).secure());
 }
 
 // ── The browser id (change-password spec, addendum) ─────────────────────────

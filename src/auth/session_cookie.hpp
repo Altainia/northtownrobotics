@@ -7,9 +7,24 @@
 
 namespace auth
 {
-	inline constexpr std::string_view session_cookie_name = "northtown_session";
+	// `__Host-` over HTTPS, for the reason the browser id below is, and with
+	// more at stake: this cookie is the sign-in. A bare name can be planted by
+	// a plain-HTTP response or a sibling subdomain with a Domain, which signs
+	// the visitor in as whoever planted it, and Sign out (host-only, path "/")
+	// could not remove it. Plain HTTP (the dev loop) cannot use the prefix.
+	inline constexpr std::string_view session_cookie_name        = "northtown_session";
+	inline constexpr std::string_view secure_session_cookie_name = "__Host-northtown_session";
 
-	// The cookie carrying a raw session token.
+	// The name to set and to read on this connection. Over HTTPS only the
+	// prefixed name is read, so a planted bare one is ignored. Inline: the
+	// request-gated resources read it without linking the cookie builders.
+	constexpr std::string_view session_cookie_name_for(bool secure)
+	{
+		return secure ? secure_session_cookie_name : session_cookie_name;
+	}
+
+	// The cookie carrying a raw session token, named by
+	// session_cookie_name_for(secure).
 	//
 	// `secure` is a parameter rather than a constant on purpose: it comes from
 	// WEnvironment::urlScheme(). altinf hardcodes Secure, which means the
@@ -18,8 +33,9 @@ namespace auth
 	Wt::Http::Cookie make_session_cookie(const std::string& raw_token, bool secure);
 
 	// The matching removal. A browser only drops a cookie when the name AND
-	// path match, so this must stay in step with the setter above.
-	Wt::Http::Cookie make_removal_cookie();
+	// path match, so this must stay in step with the setter above; over HTTPS
+	// it carries Secure, without which a __Host- Set-Cookie is ignored.
+	Wt::Http::Cookie make_removal_cookie(bool secure);
 
 	// Whether this first request should be answered with a page that reloads
 	// the same address from the site itself. The cookie is Strict, so the
