@@ -66,14 +66,26 @@
   document.addEventListener('mouseover', clamp);
   document.addEventListener('focusin', clamp);
 
-  document.addEventListener('keydown', function (event) {
-    if (event.key !== 'Escape') return;
-    var controls = showing();
-    for (var i = 0; i < controls.length; ++i) {
-      var control = controls[i];
-      control.setAttribute('data-tooltip-dismissed', '');
-      control.addEventListener('blur', restore);
-      control.addEventListener('mouseleave', restore);
-    }
-  });
+  // On the window, in the capture phase, so it runs before a popup's own
+  // Escape (dialog.js listens in the capture phase on the <dialog>) and before
+  // anything inside it. When a tooltip is showing, this Escape is the
+  // tooltip's alone: prevented, so the popup, the nav menu and the rest leave
+  // it alone (each skips a prevented Escape), and focus stays where it is.
+  // The next Escape, with nothing showing, is theirs again.
+  window.addEventListener(
+    'keydown',
+    function (event) {
+      if (event.key !== 'Escape' && event.key !== 'Esc') return;
+      var controls = showing();
+      if (!controls.length) return;
+      for (var i = 0; i < controls.length; ++i) {
+        var control = controls[i];
+        control.setAttribute('data-tooltip-dismissed', '');
+        control.addEventListener('blur', restore);
+        control.addEventListener('mouseleave', restore);
+      }
+      event.preventDefault();
+    },
+    true,
+  );
 })();
