@@ -161,3 +161,22 @@ TEST_CASE("account is a claimed prefix, so no page can take that slug")
 	CHECK(paths::reserved_slugs().contains("account"));
 	CHECK(paths::change_password_path.starts_with(paths::account_prefix));
 }
+
+TEST_CASE("is_signed_in_path names the paths whose page depends on who is signed in")
+{
+	// Each answers a signed-out visitor differently from a member: the 404
+	// (tasks, admin, attendance, account) or the sign-in form (members).
+	for(const auto* path: {"/tasks", "/tasks/42", "/tasks/timeline/mine", "/admin", "/admin/inbox", "/attendance/",
+	                       "/attendance/me", "/account/password", "/members"})
+	{
+		CAPTURE(path);
+		CHECK(paths::is_signed_in_path(path));
+	}
+	// Public pages, single-use links and look-alikes are not.
+	for(const auto* path: {"/", "/schedule", "/robots/tim", "/claim/abc", "/verify/abc", "/tasksforce", "/administrivia",
+	                       "/membership", "/accounting", "/attendance", ""})
+	{
+		CAPTURE(path);
+		CHECK_FALSE(paths::is_signed_in_path(path));
+	}
+}

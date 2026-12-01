@@ -127,6 +127,10 @@ private:
 	// render_context::sign_in_notice: why this tab is on the sign-in page.
 	// Cleared on the same occasions as m_return_path.
 	std::string                         m_sign_in_notice;
+	// The path the first request asked for when it is answered by a same-site
+	// reload (auth::needs_same_site_reload), else empty. handle_path shows the
+	// "Opening this page…" notice for it once, then clears it.
+	std::string                         m_same_site_reload_path;
 
 	// Sign-in attempts, capped per-IP and per-username with two different
 	// thresholds (see render_context.hpp for why). Shared across sessions
@@ -249,6 +253,9 @@ private:
 
 	void show_page(const page_entry& page);
 	void show_not_found();
+	// "Opening this page…", while the meta refresh the constructor added
+	// reloads `path` from the site itself (auth::needs_same_site_reload).
+	void show_same_site_reload(const std::string& path);
 	void show_robot(const robot_entry& robot);
 	bool try_robot_path(const std::string& path);
 	bool try_claim_path(const std::string& path);

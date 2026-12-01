@@ -3278,6 +3278,33 @@ const states: PageState[] = [
     present: ['table.admin-table', '#inbox-view-toggle'],
     undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('handled', scheme)),
   },
+  {
+    // "Opening this page…": a link to a signed-in-only path followed from
+    // another site arrives without the Strict session cookie, and is answered
+    // with this notice while its meta refresh reloads the address from the
+    // site itself. It lasts a moment, so the reload is answered here with a
+    // 204, which leaves the notice on screen to scan.
+    name: 'a link from another site, the "Opening this page" notice',
+    session: 'signed out',
+    reach: async (page) => {
+      const webmail = 'https://webmail.example.invalid/inbox';
+      await page.route(webmail, (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: '<!doctype html><title>Webmail</title><a id="mailed" href="http://localhost:9120/tasks">Open it</a>',
+        }),
+      );
+      let loads = 0;
+      await page.route('http://localhost:9120/tasks', (route) =>
+        ++loads === 1 ? route.continue() : route.fulfill({ status: 204 }),
+      );
+      await page.goto(webmail);
+      await page.locator('#mailed').click();
+      await expect(page.locator('#same-site-continue')).toBeVisible();
+      await waitForDomQuiet(page);
+    },
+    present: ['h1', '#same-site-continue'],
+  },
   // The EMPTY inbox is not here: "no unhandled messages" is global state that
   // the other workers change at any moment. It is scanned by the
   // serial-after-all project (e2e/serial-after-all/), which runs alone after
