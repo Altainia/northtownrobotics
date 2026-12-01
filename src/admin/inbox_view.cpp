@@ -234,7 +234,9 @@ namespace admin
 			// .inbox-detail wraps them anywhere rather than letting one push
 			// the whole page sideways.
 			m_host->setStyleClass("inbox-detail");
-			add_heading(m_host, "h2", m_entry.subject);
+			// The subject is optional on the form, and an empty <h2> is a
+			// heading with nothing to announce: the bell's wording stands in.
+			add_heading(m_host, "h2", m_entry.subject.empty() ? std::string{"(no subject)"} : m_entry.subject);
 
 			auto* const facts = add_table(m_host, "Who sent this and when", {"Field", "Value"});
 			const auto  add_fact = [facts](const std::string& label, const std::string& value, const std::string& id)
