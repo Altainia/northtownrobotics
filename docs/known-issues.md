@@ -3977,7 +3977,8 @@ watermark; the three notes it closed are under [Notifications](#notifications) a
   design's non-goals; "Show read notifications" (per member, off by default) shows them, fifty to a
   page, then "Show older notifications" (appended in place, or `/tasks/notifications/before/<id>`
   without JavaScript). The table grows by one row per watcher per event. Account deletion removes
-  the departed member's own rows; the rows they caused stay, naming "a removed member".
+  the departed member's own rows, with their watches and board preferences (so no later event
+  writes a row for them); the rows they caused stay, naming "a removed member".
 - **Unwatching stops new rows and leaves the delivered ones** (the partner's decision): what was
   already delivered still needs dealing with.
 - **The backfill skipped a watch with no read mark.** Tasks migration version 6 turned each live
