@@ -1404,6 +1404,18 @@ somewhere before starting the new binary — for exactly the same reason the "do
 `northtown.db` to re-seed" warning exists: nothing in `content/*.json` can reconstruct the task
 board, its history, or the contact inbox if a migration goes wrong.
 
+**Two first contacts with a fresh database no longer rewind each other's stamp.** On an empty
+volume, `auth` is first opened lazily (a visitor's session, the mail thread's tick,
+`--create-admin` run beside a live container), so two connections can both read version 0. The
+loser's `createTables()` fails, and its catch used to **upsert** the baseline over the winner's
+latest stamp; every delta then replayed against a current schema, and auth version 2's unguarded
+`ALTER TABLE … ADD COLUMN` threw "duplicate column name" on every later connection, until
+`schema_version` was repaired by hand. Now the winner creates its tables and stamps in **one**
+transaction, and the catch calls `db::migrator::adopt_untracked_schema`, which stamps the baseline
+only when no version is stored and otherwise adopts the stored one. Its insert waits for the
+winner's write lock, so it sees the winner's stamp; only a wait past the busy timeout (5 s) fails
+the loser's own request, and then nothing is left behind for the next connection.
+
 **`test_task_migration` builds its "Part A" database from today's record headers, not from a
 frozen historical snapshot.** `build_part_a_database` (`tests/test_task_migration.cpp`) maps
 `tasks::task_record` and its six Part-A siblings — the live structs `task.hpp` declares today —

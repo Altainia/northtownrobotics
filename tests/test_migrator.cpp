@@ -162,3 +162,31 @@ TEST_CASE("an empty migration list stamps the baseline")
 
 	REQUIRE(db::migrator::current_version(*session, "content") == db::migrator::baseline_version);
 }
+
+TEST_CASE("adopting an untracked schema never rewinds a version another connection stored")
+{
+	// Two connections first-contacting a fresh database both read version 0.
+	// The first creates the tables and stamps the latest version; the second's
+	// createTables() then fails ("already exists", or "locked"), and its
+	// catch used to stamp the BASELINE over the first one's latest — an
+	// upsert. Every delta above the baseline then replayed against a current
+	// schema, and an unguarded one (auth v2's ALTER ... ADD COLUMN) threw
+	// "duplicate column name" on every later connection, forever: nobody
+	// could sign in until schema_version was repaired by hand.
+	const auto session = in_memory_session();
+	db::migrator::run(*session, "content", add_extra_column());
+	REQUIRE(db::migrator::current_version(*session, "content") == 2);
+
+	// What the losing connection's catch now does.
+	CHECK(db::migrator::adopt_untracked_schema(*session, "content") == 2);
+	CHECK(db::migrator::current_version(*session, "content") == 2);
+}
+
+TEST_CASE("adopting an untracked schema with nothing stored stamps the baseline")
+{
+	// The case the catch exists for: tables from before the migration system,
+	// and no row in schema_version at all.
+	const auto session = in_memory_session();
+	CHECK(db::migrator::adopt_untracked_schema(*session, "content") == db::migrator::baseline_version);
+	CHECK(db::migrator::current_version(*session, "content") == db::migrator::baseline_version);
+}

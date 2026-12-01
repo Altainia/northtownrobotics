@@ -58,17 +58,22 @@ namespace db::migrator
 			{
 				// Brand-new database: createTables() builds the full current schema
 				// directly from the mapped structs, so every listed delta is already
-				// present. Stamp to latest and skip the deltas.
+				// present. Stamp to latest and skip the deltas. One transaction for
+				// both (createTables' own nests in it), so no other connection can
+				// see the tables without the stamp.
+				Wt::Dbo::Transaction t{session};
 				session.createTables();
 				stamp(session, domain, latest);
+				t.commit();
 				return;
 			}
 			catch(const Wt::Dbo::Exception&)
 			{
-				// Tables exist but were never tracked (e.g. a pre-baseline dev DB):
-				// assume the schema sits at the baseline, then apply deltas above it.
-				stamp(session, domain, baseline_version);
-				current = baseline_version;
+				// The tables are already there: never tracked (a pre-baseline dev
+				// DB), or another connection's first contact got there first, in
+				// which case it has stamped the latest version and this must not
+				// rewind it. Either way, whatever is stored now is the truth.
+				current = adopt_untracked_schema(session, domain);
 			}
 		}
 
@@ -146,6 +151,19 @@ namespace db::migrator
 				current = m.version;
 			}
 		}
+	}
+
+	int adopt_untracked_schema(Wt::Dbo::Session& session, const std::string& domain)
+	{
+		ensure_version_table(session);
+		Wt::Dbo::Transaction t{session};
+		session
+		  .execute("INSERT INTO schema_version (domain, version) VALUES (?, ?) ON CONFLICT(domain) DO NOTHING")
+		  .bind(domain)
+		  .bind(baseline_version);
+		const int stored = read_version(session, domain);
+		t.commit();
+		return stored;
 	}
 
 	int current_version(Wt::Dbo::Session& session, const std::string& domain)
