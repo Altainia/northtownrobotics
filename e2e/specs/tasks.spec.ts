@@ -1293,6 +1293,7 @@ test.describe('the board, signed in as a coach', () => {
       "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     );
     expect(response.headers()['x-content-type-options']).toBe('nosniff');
+    expect(response.headers()['cache-control']).toBe('no-store, private');
   });
 
   test('a stored non-image attachment is served as a download, with the hardened headers', async ({ page }) => {

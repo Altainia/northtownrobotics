@@ -163,6 +163,10 @@ std::vector<std::pair<std::string, std::string>> attachment_resource::hardened_h
 	return {
 	  {"Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox"},
 	  {"X-Content-Type-Options", "nosniff"},
+	  // Member-only files, student photographs among them, as /unlisted/
+	  // serves: kept by no shared cache, and not in a shop computer's disk
+	  // cache for the next person at it to bring back after a sign-out.
+	  {"Cache-Control", "no-store, private"},
 	};
 }
 

@@ -125,6 +125,7 @@
 		reverse_proxy {$NORTHTOWN_UPSTREAM:northtown:8080} {
 			header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 			header_down X-Content-Type-Options nosniff
+			header_down Cache-Control "no-store, private"
 		}
 	}
 
