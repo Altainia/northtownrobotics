@@ -299,6 +299,17 @@ TEST_CASE("every response carries X-Content-Type-Options: nosniff", "[attachment
 	CHECK(it->second == "nosniff");
 }
 
+TEST_CASE("an attachment is never kept by a cache", "[attachment_resource]")
+{
+	// Member-only files with no Cache-Control: a shared computer's browser
+	// kept a task photo after the sign-out, and a proxy may (review #38).
+	const auto headers = attachment_resource::hardened_headers();
+	const auto it       = std::find_if(headers.begin(), headers.end(),
+	  [](const auto& kv) { return kv.first == "Cache-Control"; });
+	REQUIRE(it != headers.end());
+	CHECK(it->second == "no-store, private");
+}
+
 TEST_CASE("the headers are set on the refusal path too", "[attachment_resource]")
 {
 	// hardened_headers() takes no request and no outcome, so it cannot vary
@@ -311,5 +322,5 @@ TEST_CASE("the headers are set on the refusal path too", "[attachment_resource]"
 	// construct (docs/known-issues.md records the same wall for
 	// media_resource's identical header pair).
 	CHECK(attachment_resource::hardened_headers() == attachment_resource::hardened_headers());
-	REQUIRE(attachment_resource::hardened_headers().size() == 2);
+	REQUIRE(attachment_resource::hardened_headers().size() == 3);
 }
