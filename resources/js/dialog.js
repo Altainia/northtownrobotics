@@ -414,6 +414,18 @@
       var dialog = byId(id);
       if (dialog) discard(dialog);
     },
+    // A choice the content made with buttons, which fire no input or change
+    // for noteWork to see (the assignee picker's Add and Remove): marks the
+    // innermost open popup holding element `id` dirty. Nothing when the
+    // element is in no open popup, as on the full task page.
+    dirtyFrom: function (id) {
+      // getElementById, not byId: byId binds what it finds as a dialog.
+      var element = document.getElementById(id);
+      var dialog = element && element.closest ? element.closest('dialog') : null;
+      if (!dialog || !dialog.open) return;
+      bind(dialog);
+      dialog.ntrDirty = true;
+    },
     // modal_dialog::mark_clean(): what was typed has been used.
     clean: function (id) {
       var dialog = byId(id);

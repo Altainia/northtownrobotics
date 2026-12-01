@@ -93,6 +93,8 @@ namespace tasks
 		void close_matches();
 		void add(long long id);
 		void remove(long long id);
+		// Tells the innermost open popup around this picker it holds unsaved work.
+		void mark_popup_dirty();
 		const assignee_option* option_for(long long id) const;
 
 		std::string                  m_id;
