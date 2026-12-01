@@ -11,6 +11,7 @@
 
 #include "form_field.hpp"
 #include "widgets/button.hpp"
+#include "widgets/section_heading.hpp"
 
 namespace
 {
@@ -29,12 +30,9 @@ std::unique_ptr<Wt::WWidget> make_contact_form_section(const section_entry&   se
 	container->setHtmlTagName("section");
 	container->setStyleClass("section section-contact");
 
-	if(!section.heading.empty())
-	{
-		auto* const heading = container->addNew<Wt::WText>(section.heading);
-		heading->setInline(false);
-		heading->setHtmlTagName("h2");
-	}
+	// Through the shared rule, as every public section: a blank heading or a
+	// NEEDS-INPUT marker is not drawn, and the text is plain.
+	ui::add_section_heading(container.get(), section);
 
 	auto* const form = container->addNew<Wt::WContainerWidget>();
 	// Deliberately NOT an actual <form> element. Wt's own progressive-bootstrap
