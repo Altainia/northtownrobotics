@@ -181,6 +181,20 @@ namespace paths
 		return true;
 	}
 
+	// Whether the page at `path` depends on who is signed in: the task board,
+	// the admin screens, attendance and the account pages answer a signed-out
+	// visitor with the ordinary 404, and /members with the sign-in form. Whole
+	// segments only, so /tasksforce and /membership are not. The bare
+	// /attendance is not either: Wt never hands it to the application.
+	inline bool is_signed_in_path(std::string_view path)
+	{
+		const auto at_or_under = [path](std::string_view exact, std::string_view prefix) {
+			return path == exact || path.starts_with(prefix);
+		};
+		return at_or_under(tasks_path, tasks_prefix) || at_or_under(admin_path, admin_prefix) ||
+		       path.starts_with(attendance_prefix) || path.starts_with(account_prefix) || path == members_path;
+	}
+
 	// Whether a tab that found its sign-in ended may be sent back to `path`
 	// once it signs in again on /members: one of the site's own paths
 	// (is_site_path), and never /members itself (signing in there IS the

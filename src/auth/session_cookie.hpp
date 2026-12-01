@@ -21,6 +21,18 @@ namespace auth
 	// path match, so this must stay in step with the setter above.
 	Wt::Http::Cookie make_removal_cookie();
 
+	// Whether this first request should be answered with a page that reloads
+	// the same address from the site itself. The cookie is Strict, so the
+	// browser leaves it off a navigation another site started — a digest's
+	// /tasks/42 link opened in webmail — and the member, signed in, would get
+	// the 404. A navigation this site's own page starts is same-site and
+	// carries it. True only when no session cookie arrived, the browser says
+	// the request is cross-site (Sec-Fetch-Site), and the page depends on the
+	// sign-in (paths::is_signed_in_path). The reload is same-origin, so it is
+	// never answered with a second one; a browser that sends no
+	// Sec-Fetch-Site gets the page at once, as before.
+	bool needs_same_site_reload(bool session_cookie_sent, std::string_view sec_fetch_site, std::string_view path);
+
 	// ── The browser id (change-password spec, addendum) ──────────────────────
 	// It groups one browser's sign-in rows, so a password change keeps them
 	// and a Sign out ends them. On its own it signs nobody in and reads

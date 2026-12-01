@@ -555,6 +555,31 @@ the reason it names stopped being true.
 for this single-process deployment; a shared store becomes necessary only if the site is ever
 run multi-process.
 
+### A link from another site, and the Strict session cookie
+
+**The session cookie stays `SameSite=Strict`, and a link from another site costs one reload.** Strict
+is the CSRF defence the accounts spec chose, but the browser also leaves the cookie off a top-level
+link another site started: a digest's `/tasks/42` or `/admin/inbox` opened in webmail (Gmail, Outlook
+on the web) arrived signed out, and a signed-in member got the 404. A desktop or phone mail app hands
+the browser a navigation with no initiator, which carries the cookie, so it was only ever webmail and
+web chat. Now, when the first request carries no session cookie, says `Sec-Fetch-Site: cross-site`
+and asks for a path whose page depends on the sign-in (`paths::is_signed_in_path`: `/tasks`,
+`/admin`, `/attendance/…`, `/account/…`, `/members`), `auth::needs_same_site_reload` says so and the
+app answers "Opening this page…" with a meta refresh to the same address and a Continue link. The
+site's own page starts that navigation, so it is same-origin and carries the cookie, and a
+same-origin request is never answered with a second reload. A meta refresh rather than a 302,
+because a redirect inherits the cross-site start and arrives without the cookie again.
+
+- **A signed-out visitor following such a link** sees the notice for a moment, then the ordinary
+  404 (or the sign-in form on `/members`): one extra request, nothing disclosed that the 404 did not.
+- **A browser that sends no `Sec-Fetch-Site`** (Safari before 16.4) gets the page at once, as before:
+  for its webmail readers the link still shows the 404 while signed in.
+- **`/attachment/<id>` is a resource, not the app**, and still answers a webmail link with the 404;
+  nothing mails one today.
+- `e2e/specs/tasks.spec.ts`, "a link from another site", serves a fake webmail page with `page.route`
+  on a host of its own and follows its link, with and without JavaScript; `a11y-states.spec.ts` holds
+  the notice still with a 204 for the reload and scans it.
+
 ### `clang-format`
 
 **`clang-format` is not run on this tree, by decision.** `.clang-format` says so at its top. A

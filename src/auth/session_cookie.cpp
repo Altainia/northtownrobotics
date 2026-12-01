@@ -4,6 +4,7 @@
 #include <chrono>
 
 #include "auth/random_token.hpp"
+#include "paths.hpp"
 #include "user_db.hpp"
 
 namespace auth
@@ -62,6 +63,11 @@ namespace auth
 			return browser_id_choice{*presented, false};
 		}
 		return browser_id_choice{random_token_hex(), true};
+	}
+
+	bool needs_same_site_reload(bool session_cookie_sent, std::string_view sec_fetch_site, std::string_view path)
+	{
+		return !session_cookie_sent && sec_fetch_site == "cross-site" && paths::is_signed_in_path(path);
 	}
 
 	Wt::Http::Cookie make_removal_cookie()

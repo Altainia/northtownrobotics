@@ -113,3 +113,30 @@ TEST_CASE("the browser cookie is read under the name the connection sets")
 	CHECK(auth::browser_cookie_name_for(true) == auth::make_browser_cookie(std::string(64, 'a'), true).name());
 	CHECK(auth::browser_cookie_name_for(false) == auth::make_browser_cookie(std::string(64, 'a'), false).name());
 }
+
+TEST_CASE("a cross-site arrival on a signed-in path without the cookie is reloaded from the site itself")
+{
+	// SameSite=Strict keeps the cookie off a navigation another site started
+	// (a webmail link to /tasks/42), so the member would see the 404 while
+	// signed in. A reload the site itself starts is same-site, and carries it.
+	CHECK(auth::needs_same_site_reload(false, "cross-site", "/tasks/42"));
+	CHECK(auth::needs_same_site_reload(false, "cross-site", "/admin/inbox"));
+	CHECK(auth::needs_same_site_reload(false, "cross-site", "/members"));
+}
+
+TEST_CASE("everything else is answered at once, so the reload never repeats and public pages never wait")
+{
+	// The cookie arrived: nothing was withheld.
+	CHECK_FALSE(auth::needs_same_site_reload(true, "cross-site", "/tasks/42"));
+	// The reload itself, and every link inside the site, is same-origin; a
+	// typed address or a bookmark is "none". Strict withholds nothing there,
+	// and this is also what ends the reload after one hop.
+	CHECK_FALSE(auth::needs_same_site_reload(false, "same-origin", "/tasks/42"));
+	CHECK_FALSE(auth::needs_same_site_reload(false, "same-site", "/tasks/42"));
+	CHECK_FALSE(auth::needs_same_site_reload(false, "none", "/tasks/42"));
+	// A browser that sends no Sec-Fetch-Site: nothing to go on.
+	CHECK_FALSE(auth::needs_same_site_reload(false, "", "/tasks/42"));
+	// A public page looks the same either way.
+	CHECK_FALSE(auth::needs_same_site_reload(false, "cross-site", "/schedule"));
+	CHECK_FALSE(auth::needs_same_site_reload(false, "cross-site", "/claim/abc"));
+}

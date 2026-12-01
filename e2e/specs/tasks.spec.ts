@@ -2546,6 +2546,68 @@ test.describe('the timeline, as a coach', () => {
 
 // ── 4. A student ──────────────────────────────────────────────────────────
 
+// ── A link from another site ─────────────────────────────────────────────
+
+// The session cookie is SameSite=Strict, so the browser leaves it off a
+// navigation another site started: a digest's /tasks link opened in webmail
+// arrived signed out and showed the 404 to a signed-in member. The fake
+// webmail page is served by route() on a host of its own, which is what makes
+// the click cross-site.
+const WEBMAIL = 'https://webmail.example.invalid/inbox';
+
+async function followLinkFromWebmail(page: Page, path: string) {
+  await page.route(WEBMAIL, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><title>Webmail</title><a id="mailed" href="http://localhost:9120${path}">Open it</a>`,
+    }),
+  );
+  await page.goto(WEBMAIL);
+  await page.locator('#mailed').click();
+}
+
+test.describe('a link from another site', () => {
+  test.describe.configure({ retries: 0 });
+
+  test('a signed-in member following a mailed /tasks link lands on the board, not the 404', async ({ browser }) => {
+    const context = await browser.newContext({ storageState: taskCoachStateFile });
+    const page = await context.newPage();
+    try {
+      await followLinkFromWebmail(page, '/tasks');
+      await expect(page).toHaveURL(/localhost:9120\/tasks$/);
+      await expect(page.locator('.board')).toBeVisible();
+      await expect(page.locator('h1')).not.toHaveText('Page not found');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('without JavaScript too: the reload is a meta refresh, not a script', async ({ browser }) => {
+    const context = await browser.newContext({ storageState: taskCoachStateFile, javaScriptEnabled: false });
+    markUnscripted(context);
+    const page = await context.newPage();
+    try {
+      await followLinkFromWebmail(page, '/tasks');
+      await expect(page).toHaveURL(/localhost:9120\/tasks$/);
+      await expect(page.locator('.board')).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a signed-out visitor following the same link still gets the ordinary 404', async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await followLinkFromWebmail(page, '/tasks');
+      await expect(page).toHaveURL(/localhost:9120\/tasks$/);
+      await expect(page.locator('h1')).toHaveText('Page not found');
+    } finally {
+      await context.close();
+    }
+  });
+});
+
 test.describe('a student', () => {
   test.use({ storageState: studentStateFile });
 

@@ -220,6 +220,22 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 		}
 	}
 
+	// A link another site started (a digest's /tasks/42 opened in webmail)
+	// arrives without the Strict session cookie. Answered with a page that
+	// reloads the same address from this site, which the browser treats as
+	// same-site and sends the cookie with. A meta refresh rather than a 302:
+	// a redirect inherits the cross-site start and would arrive without the
+	// cookie again. Added here because a meta header must be set before the
+	// first render; the page also carries a link, for a browser that ignores
+	// the refresh.
+	if(auth::needs_same_site_reload(env.getCookie(std::string{auth::session_cookie_name}) != nullptr,
+	                                env.headerValue("Sec-Fetch-Site"), internalPath()))
+	{
+		m_same_site_reload_path = internalPath();
+		addMetaHeader(Wt::MetaHeaderType::HttpHeader, "refresh",
+		              Wt::WString::fromUTF8("0; url=" + ui::bookmark_url(m_same_site_reload_path)));
+	}
+
 	// Before anything renders, for the reason the restore above is.
 	recompute_formats();
 
@@ -368,6 +384,20 @@ void northtown_app::navigate_in_session(const std::string& path, const std::stri
 
 void northtown_app::handle_path(const std::string& path)
 {
+	// Once, for the first request only: every later navigation is this
+	// session's own and renders as usual.
+	if(!m_same_site_reload_path.empty())
+	{
+		const bool reloading = path == m_same_site_reload_path;
+		m_same_site_reload_path.clear();
+		if(reloading)
+		{
+			retire_content();
+			show_same_site_reload(path);
+			return;
+		}
+	}
+
 	// Authority first, before the badge and before dispatch, so every screen
 	// below renders under what this account may do RIGHT NOW. Before dispatch
 	// specifically because try_admin_path and try_tasks_path are what 404 a
@@ -825,6 +855,19 @@ void northtown_app::show_not_found()
 	setInternalPathValid(false);
 	m_shell->set_active("");
 	m_shell->content()->addNew<not_found_page>();
+}
+
+void northtown_app::show_same_site_reload(const std::string& path)
+{
+	setTitle("Opening this page | Northtown Robotics");
+	m_shell->set_active("");
+	auto* const section = m_shell->content()->addNew<Wt::WContainerWidget>();
+	section->setStyleClass("section section-text");
+	ui::add_heading(section, "h1", "Opening this page…");
+	ui::add_paragraph(section, "If it does not open by itself in a moment, use the link below.");
+	auto* const go = section->addNew<Wt::WAnchor>(ui::page_link(path));
+	go->setId("same-site-continue");
+	ui::set_plain_text(go, "Continue to the page");
 }
 
 bool northtown_app::try_robot_path(const std::string& path)
