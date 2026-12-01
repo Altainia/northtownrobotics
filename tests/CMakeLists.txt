@@ -91,6 +91,7 @@ set(NTR_TASK_PAGE_SRC
 set(NTR_MEDIA_SRC
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp)
 
@@ -141,11 +142,9 @@ set(NTR_QR_SRC
 # manifest_writer.cpp and media_store.cpp; dashboard_view.cpp reads the inbox count through
 # contact_db.cpp; render_context holds a tasks::task_db&.
 #
-# 23 targets. Exactly one of them, test_revision_db, links this and nothing
-# else. The other 22 link ${NTR_ADMIN_SCREEN_SRC} below: sixteen with only
-# their own test file beside it, test_admin_shell with the public-site widgets
-# its preview test renders, and the five attendance-screen targets with the
-# attendance sources they test.
+# Every target that links it does so through ${NTR_ADMIN_SCREEN_SRC} below:
+# most with only their own test file beside it, and the five
+# attendance-screen targets with the attendance sources they test.
 set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
@@ -213,10 +212,36 @@ set(NTR_ADMIN_CORE_SRC
 # test_photo_tray_view also links it.
 # test_revision_db links ${NTR_ADMIN_CORE_SRC} without these; it stands up no
 # render_context.
+#
+# The public renderers come with it: /admin/pages/<slug>/preview
+# (draft_preview.cpp) draws a page through content_page and every section
+# renderer the live site uses, so admin_shell.cpp's dispatcher reaches all of
+# them, and the members gate behind them reaches the mail module. That is why
+# test_revision_db links this group too now, and why every target holding it
+# links cmark (the loop at the bottom of this file).
+set(NTR_PUBLIC_RENDER_SRC
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_preview.cpp
+  ${CMAKE_SOURCE_DIR}/src/pages/content_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/section_renderers.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  # build_reset_form() composes its message through
+  # mail::compose_password_reset.
+  ${CMAKE_SOURCE_DIR}/src/mail/reset_mail.cpp)
 set(NTR_ADMIN_SCREEN_SRC
   ${NTR_ADMIN_CORE_SRC}
   ${NTR_MAIL_SRC}
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp)
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${NTR_PUBLIC_RENDER_SRC})
 # ---------------------------------------------------------------------------
 
 # test_paths — header-only, no extra libs
@@ -503,6 +528,8 @@ add_executable(test_sponsors_section test_sponsors_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_sponsors_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_sponsors_section PRIVATE PkgConfig::CMARK Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
@@ -515,6 +542,8 @@ add_executable(test_robot_routing test_robot_routing.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_robot_routing PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_robot_routing PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK)
@@ -861,7 +890,7 @@ catch_discover_tests(test_content_export)
 # its own translation unit purely to shorten this list would put the write path
 # somewhere other than the screen that drives it, which is worse.
 add_executable(test_revision_db test_revision_db.cpp
-  ${NTR_ADMIN_CORE_SRC})
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_revision_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_revision_db)
@@ -885,29 +914,10 @@ catch_discover_tests(test_history_view)
 # /admin/* paths answer and which become the site's 404 means standing all of
 # them up. Tasks 10-13 reuse the same fixture.
 add_executable(test_admin_shell test_admin_shell.cpp
-  ${NTR_ADMIN_SCREEN_SRC}
-  # content_page.cpp and its section renderers, pulled in by Task 9's preview
-  # test: a page is rendered through the same dispatcher the live site uses,
-  # not a stub, so the h1/banner ordering check is real.
-  ${CMAKE_SOURCE_DIR}/src/pages/content_page.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/section_renderers.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
-  # account_manage.cpp, attendance_routes.cpp and the QR encoder come with
-  # ${NTR_ADMIN_SCREEN_SRC}, for /admin/accounts.
-  ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
-  # Part C: build_reset_form() composes its message through
-  # mail::compose_password_reset — an undefined reference at link time
-  # without this, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/mail/reset_mail.cpp)
+  # The public renderers its preview tests draw come with the group
+  # (NTR_PUBLIC_RENDER_SRC): a page is rendered through the same dispatcher
+  # the live site uses, not a stub, so the h1/banner ordering check is real.
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_admin_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_admin_shell)
@@ -2030,6 +2040,7 @@ foreach(ntr_target IN LISTS ntr_test_targets)
       list(APPEND ntr_seen ${ntr_source})
     endif()
   endforeach()
+
   if(ntr_dupes)
     list(REMOVE_DUPLICATES ntr_dupes)
     string(REPLACE ";" "\n    " ntr_dupes_text "${ntr_dupes}")
@@ -2057,6 +2068,23 @@ target_include_directories(test_photo_tray_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_photo_tray_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_photo_tray_view)
 
+# test_image_source — live_images and the draft overlay (draft_images): tray
+# photos, per-placement alt text, album changes.
+add_executable(test_image_source test_image_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
+  ${NTR_MEDIA_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_image_source PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_image_source PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_image_source)
+
+# test_draft_preview — /admin/pages/<slug>/preview.
+add_executable(test_draft_preview test_draft_preview.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_draft_preview PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_preview PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_draft_preview)
+
 # Every test target that compiles auth::hash_password links libxcrypt. Done by
 # looking at each target's sources rather than per target, because two dozen
 # targets pull it in through NTR_AUTH_SRC and the next one will too.
@@ -2065,6 +2093,16 @@ foreach(ntr_target IN LISTS ntr_test_targets)
   get_target_property(ntr_sources ${ntr_target} SOURCES)
   if(ntr_sources AND "${ntr_sources}" MATCHES "src/auth/password_hash\\.cpp")
     target_link_libraries(${ntr_target} PRIVATE ${CRYPT_LIBRARY})
+  endif()
+endforeach()
+
+# Every target whose sources include the Markdown wrapper links cmark: the
+# admin screen group carries it (NTR_PUBLIC_RENDER_SRC), so two dozen targets
+# need it at once.
+foreach(ntr_target IN LISTS ntr_test_targets)
+  get_target_property(ntr_sources ${ntr_target} SOURCES)
+  if(ntr_sources AND "${ntr_sources}" MATCHES "src/content/markdown\\.cpp")
+    target_link_libraries(${ntr_target} PRIVATE PkgConfig::CMARK)
   endif()
 endforeach()
 

@@ -29,6 +29,13 @@ namespace
 std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content, media_db& media,
                                                       const std::string& site_url)
 {
+	live_images live{media};
+	return make_sponsors_section(section, content, live, site_url);
+}
+
+std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content,
+                                                      image_source& images, const std::string& site_url)
+{
 	auto container = std::make_unique<Wt::WContainerWidget>();
 	container->setHtmlTagName("section");
 	container->setStyleClass("section section-sponsors");
@@ -61,7 +68,7 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 			auto* const card = grid->addNew<Wt::WContainerWidget>();
 			card->setStyleClass("sponsor-card");
 
-			auto logo = sponsor.logo_asset_key.empty() ? nullptr : make_asset_image(media, sponsor.logo_asset_key);
+			auto logo = sponsor.logo_asset_key.empty() ? nullptr : make_asset_image(images, sponsor.logo_asset_key);
 			if(logo)
 			{
 				// The plaque is a fixed light ground in both themes, so a logo

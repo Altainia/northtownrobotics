@@ -16,6 +16,7 @@
 #include "admin/accounts_view.hpp"
 #include "admin/attachment_review.hpp"
 #include "admin/dashboard_view.hpp"
+#include "admin/draft_preview.hpp"
 #include "admin/event_editor.hpp"
 #include "admin/history_view.hpp"
 #include "admin/inbox_view.hpp"
@@ -195,7 +196,20 @@ namespace admin
 			// The remainder is a slug, not a path: a slug containing '/' cannot
 			// exist (slugify strips it), so anything with a further separator is
 			// a probe and resolves to nullptr — which routing turns into a 404.
-			const std::string slug = path.substr(std::string_view{"/admin/pages/"}.size());
+			const std::string rest = path.substr(std::string_view{"/admin/pages/"}.size());
+			// <slug>/preview, and nothing else after a slug: the draft (or
+			// the live page) drawn by the public renderers.
+			constexpr std::string_view preview = "/preview";
+			if(rest.ends_with(preview))
+			{
+				const std::string slug = rest.substr(0, rest.size() - preview.size());
+				if(slug.empty() || slug.find('/') != std::string::npos)
+				{
+					return nullptr;
+				}
+				return make_page_preview(slug, ctx);
+			}
+			const std::string& slug = rest;
 			if(slug.empty() || slug.find('/') != std::string::npos)
 			{
 				return nullptr;

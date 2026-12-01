@@ -6,6 +6,7 @@
 
 #include "content/content_db.hpp"
 #include "content/page.hpp"
+#include "media/image_source.hpp"
 #include "media/media_db.hpp"
 
 // Renders section type "sponsors": every sponsor from content_db, grouped by
@@ -23,3 +24,6 @@
 // name renders as plain text instead.
 std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content, media_db& media,
                                                       const std::string& site_url);
+// The logos through `images` (a draft's preview).
+std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content,
+                                                      image_source& images, const std::string& site_url);

@@ -8,6 +8,25 @@
 
 content_page::content_page(const page_entry& page, const render_context& ctx, std::string_view admin_notice)
 {
+	live_images live{ctx.media};
+	build(page, ctx.content.load_sections(page.id), ctx, live, admin_notice);
+}
+
+content_page::content_page(const page_entry&                 page,
+                           const std::vector<section_entry>& sections,
+                           const render_context&             ctx,
+                           image_source&                     images,
+                           std::string_view                  admin_notice)
+{
+	build(page, sections, ctx, images, admin_notice);
+}
+
+void content_page::build(const page_entry&                 page,
+                         const std::vector<section_entry>& sections,
+                         const render_context&             ctx,
+                         image_source&                     images,
+                         std::string_view                  admin_notice)
+{
 	// The class the stylesheet centers the title by, in the same column as
 	// the sections (_sections.scss).
 	setStyleClass("content-page");
@@ -28,9 +47,9 @@ content_page::content_page(const page_entry& page, const render_context& ctx, st
 	heading->setHtmlTagName("h1");
 	heading->setStyleClass("page-title");
 
-	for(const auto& section: ctx.content.load_sections(page.id))
+	for(const auto& section: sections)
 	{
-		if(auto widget = render_section(section, ctx); widget)
+		if(auto widget = render_section(section, ctx, images); widget)
 		{
 			// The members gate owns this page's heading while someone is
 			// signed in ("My account"), and changes it when they sign in or

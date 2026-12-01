@@ -44,7 +44,7 @@ namespace
 	// delete between them handed Wt a null widget). Null for no key or a key
 	// that names nothing; make_asset_image logs the latter, which is the line
 	// the e2e suite fails on.
-	std::unique_ptr<Wt::WWidget> section_image(const section_entry& section, media_db& media)
+	std::unique_ptr<Wt::WWidget> section_image(const section_entry& section, image_source& media)
 	{
 		return section.asset_key.empty() ? nullptr : make_asset_image(media, section.asset_key);
 	}
@@ -95,7 +95,7 @@ namespace
 		picture->addWidget(std::move(image));
 	}
 
-	std::unique_ptr<Wt::WWidget> render_hero(const section_entry& section, media_db& media, const std::string& site_url)
+	std::unique_ptr<Wt::WWidget> render_hero(const section_entry& section, image_source& media, const std::string& site_url)
 	{
 		auto image = section_image(section, media);
 		if(has_nothing(section, image))
@@ -117,7 +117,7 @@ namespace
 		return container;
 	}
 
-	std::unique_ptr<Wt::WWidget> render_text(const section_entry& section, media_db& media, const std::string& site_url)
+	std::unique_ptr<Wt::WWidget> render_text(const section_entry& section, image_source& media, const std::string& site_url)
 	{
 		auto image = section_image(section, media);
 		if(has_nothing(section, image))
@@ -142,7 +142,7 @@ namespace
 	// Cards read their items from the Markdown body: each top-level list item
 	// becomes a card. Keeping the structure in the body means the CMS in
 	// sub-project 3 edits one field rather than a nested editor.
-	std::unique_ptr<Wt::WWidget> render_cards(const section_entry& section, media_db& media, const std::string& site_url)
+	std::unique_ptr<Wt::WWidget> render_cards(const section_entry& section, image_source& media, const std::string& site_url)
 	{
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
@@ -176,7 +176,7 @@ namespace
 
 	// A gallery section names an album in its asset_key field; the images come
 	// from media_item rows, so no image reference lives in tier 1.
-	std::unique_ptr<Wt::WWidget> render_gallery(const section_entry& section, media_db& media, const std::string& site_url)
+	std::unique_ptr<Wt::WWidget> render_gallery(const section_entry& section, image_source& media, const std::string& site_url)
 	{
 		// Only the photos that resolve: a figure with no image is not drawn,
 		// caption and all, and a gallery with none and no body is not drawn
@@ -225,6 +225,12 @@ namespace
 
 std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const render_context& ctx)
 {
+	live_images live{ctx.media};
+	return render_section(section, ctx, live);
+}
+
+std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const render_context& ctx, image_source& images)
+{
 	// The registry is the inventory. A type absent from it has no renderer,
 	// and a renderer with no registry entry is unreachable from the editor —
 	// both are the same mistake, and keeping one list means it cannot be
@@ -235,21 +241,24 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 		return nullptr;
 	}
 
+	// Which section a draft's placements are looked up for (image_source.hpp).
+	images.begin_section(section.id);
+
 	if(section.type == "hero")
 	{
-		return render_hero(section, ctx.media, ctx.site_url);
+		return render_hero(section, images, ctx.site_url);
 	}
 	if(section.type == "text")
 	{
-		return render_text(section, ctx.media, ctx.site_url);
+		return render_text(section, images, ctx.site_url);
 	}
 	if(section.type == "cards")
 	{
-		return render_cards(section, ctx.media, ctx.site_url);
+		return render_cards(section, images, ctx.site_url);
 	}
 	if(section.type == "gallery")
 	{
-		return render_gallery(section, ctx.media, ctx.site_url);
+		return render_gallery(section, images, ctx.site_url);
 	}
 	if(section.type == "schedule" || section.type == "upcoming")
 	{
@@ -257,15 +266,15 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	}
 	if(section.type == "alumni")
 	{
-		return make_alumni_section(section, ctx.media);
+		return make_alumni_section(section, ctx.media, images);
 	}
 	if(section.type == "staff")
 	{
-		return make_staff_section(section, ctx.media);
+		return make_staff_section(section, ctx.media, images);
 	}
 	if(section.type == "sponsors")
 	{
-		return make_sponsors_section(section, ctx.content, ctx.media, ctx.site_url);
+		return make_sponsors_section(section, ctx.content, images, ctx.site_url);
 	}
 	if(section.type == "contact_form")
 	{

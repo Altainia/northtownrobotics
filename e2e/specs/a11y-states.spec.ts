@@ -2196,6 +2196,18 @@ const states: PageState[] = [
     },
   },
   {
+    // /admin/pages/<slug>/preview with no draft: the live page under the
+    // "There is no draft; this is the live page" note. No screen makes a
+    // draft yet; the page editor's Save draft (Task 8) adds the
+    // "page preview of a draft" state.
+    name: 'page preview with no draft',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages/frc/preview');
+    },
+    present: ['[role="note"]#preview-note h2', '#preview-back', 'h1.page-title'],
+  },
+  {
     // The Delete confirmation, a popup over the grid.
     name: 'photo tray delete confirmation',
     session: 'coach',

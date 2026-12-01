@@ -1,0 +1,142 @@
+#include "image_source.hpp"
+
+#include <algorithm>
+#include <ranges>
+
+#include "paths.hpp"
+
+namespace
+{
+	// A tray photo's asset entry carries this in place of an img/ path, so
+	// url_for can tell it from a listed asset without asking the tray again.
+	constexpr std::string_view tray_dir = "tray/";
+} // namespace
+
+live_images::live_images(media_db& media): m_media{media}
+{}
+
+std::optional<asset_entry> live_images::find_asset(const std::string& key)
+{
+	return m_media.find_asset(key);
+}
+
+std::vector<media_item_entry> live_images::load_album(const std::string& album)
+{
+	return m_media.load_album(album);
+}
+
+std::string live_images::url_for(const asset_entry& a)
+{
+	return std::string{paths::media_prefix} + a.path;
+}
+
+draft_images::draft_images(image_source& base, media::tray_db& tray, const admin::draft_payload& payload):
+  m_base{base}, m_tray{tray}, m_payload{payload}
+{
+}
+
+void draft_images::begin_section(long long section_id)
+{
+	m_section = section_id;
+	m_base.begin_section(section_id);
+}
+
+const admin::placement* draft_images::placement_for(const std::string& key) const
+{
+	const admin::placement* first = nullptr;
+	for(const auto& p: m_payload.placements)
+	{
+		if(p.key != key)
+		{
+			continue;
+		}
+		if(m_section.has_value())
+		{
+			const auto id = *m_section;
+			if(p.where == "section:" + std::to_string(id) || (id < 0 && p.where == "section:new-" + std::to_string(-id)))
+			{
+				return &p;
+			}
+		}
+		if(first == nullptr)
+		{
+			first = &p;
+		}
+	}
+	return first;
+}
+
+bool draft_images::draft_uses(const std::string& key) const
+{
+	return placement_for(key) != nullptr || std::ranges::any_of(m_payload.album_changes, [&key](const admin::album_change& c) { return c.add && c.key == key; });
+}
+
+std::optional<asset_entry> draft_images::find_asset(const std::string& key)
+{
+	const auto* const placed = placement_for(key);
+
+	auto asset = m_base.find_asset(key);
+	if(!asset.has_value() && draft_uses(key))
+	{
+		if(const auto photo = m_tray.find_by_key(key); photo.has_value())
+		{
+			asset_entry from_tray;
+			from_tray.key    = photo->key;
+			from_tray.path   = std::string{tray_dir} + photo->file;
+			from_tray.width  = photo->width;
+			from_tray.height = photo->height;
+			asset            = std::move(from_tray);
+		}
+	}
+	if(asset.has_value() && placed != nullptr)
+	{
+		asset->alt_text = placed->alt_text;
+		asset->credit   = placed->credit;
+	}
+	return asset;
+}
+
+std::string draft_images::url_for(const asset_entry& a)
+{
+	// A listed asset's path is under img/ (validate_manifest holds that), so
+	// a tray/ path is only ever one find_asset above made.
+	if(a.path.starts_with(tray_dir))
+	{
+		return std::string{paths::unlisted_prefix} + a.path;
+	}
+	return m_base.url_for(a);
+}
+
+std::vector<media_item_entry> draft_images::load_album(const std::string& album)
+{
+	auto items = m_base.load_album(album);
+	for(const auto& change: m_payload.album_changes)
+	{
+		if(change.album == album && !change.add)
+		{
+			std::erase_if(items, [&change](const media_item_entry& item) { return item.asset_key == change.key; });
+		}
+	}
+
+	int next = 0;
+	for(const auto& item: items)
+	{
+		next = std::max(next, item.ordinal);
+	}
+	const int year = items.empty() ? 0 : items.front().year;
+	for(const auto& change: m_payload.album_changes)
+	{
+		if(change.album != album || !change.add)
+		{
+			continue;
+		}
+		media_item_entry added;
+		added.year      = year;
+		added.album     = album;
+		added.caption   = change.caption;
+		added.asset_key = change.key;
+		added.ordinal   = ++next;
+		items.push_back(std::move(added));
+	}
+	return items;
+}

@@ -1,0 +1,83 @@
+#pragma once
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "admin/draft_payload.hpp"
+#include "media/asset.hpp"
+#include "media/media_db.hpp"
+#include "media/tray_db.hpp"
+
+// Where a renderer's images come from. The public site reads the image list
+// (live_images); a preview of a draft reads it through the draft's overlay
+// (draft_images): its tray photos, the alt text written for each placement and
+// its album changes. Every section renderer takes one, so a preview is drawn
+// by the same code a visitor's page is.
+class image_source
+{
+public:
+	virtual ~image_source() = default;
+
+	virtual std::optional<asset_entry>    find_asset(const std::string& key)   = 0;
+	virtual std::vector<media_item_entry> load_album(const std::string& album) = 0;
+	// The address an <img> loads the asset from.
+	virtual std::string url_for(const asset_entry& a) = 0;
+
+	// The section about to be rendered (render_section calls it), so a draft
+	// that places one image in two sections with different alt text draws
+	// each with its own. The live site has one alt text per image and ignores
+	// it.
+	virtual void begin_section(long long /*section_id*/)
+	{}
+};
+
+// The image list as visitors see it: media_db, addressed under
+// paths::media_prefix.
+class live_images final: public image_source
+{
+public:
+	explicit live_images(media_db& media);
+
+	std::optional<asset_entry>    find_asset(const std::string& key) override;
+	std::vector<media_item_entry> load_album(const std::string& album) override;
+	std::string                   url_for(const asset_entry& a) override;
+
+private:
+	media_db& m_media;
+};
+
+// A draft's images over `base` (drafts spec §3 Preview, §4):
+//
+// * A placement whose key matches supplies the alt text and credit, over the
+//   image list's for a listed key. When several placements share a key, the
+//   one for the section being rendered ("section:<id>", or
+//   "section:new-<n>" for a new section's id -n) wins, else the first.
+// * A tray photo resolves only when the draft uses it — a placement or an
+//   album change names it — and is addressed at /unlisted/tray/<file>, which
+//   only a signed-in drafter, uploader or administrator is served. A tray key
+//   the draft does not use is unresolved: a draft must place it to show it.
+// * load_album is the base album less the draft's removals for it, then its
+//   additions, numbered after the existing photos, with the change's caption.
+//
+// Everything else falls through to `base`. Holds references: it lives for one
+// render.
+class draft_images final: public image_source
+{
+public:
+	draft_images(image_source& base, media::tray_db& tray, const admin::draft_payload& payload);
+
+	std::optional<asset_entry>    find_asset(const std::string& key) override;
+	std::vector<media_item_entry> load_album(const std::string& album) override;
+	std::string                   url_for(const asset_entry& a) override;
+	void                          begin_section(long long section_id) override;
+
+private:
+	const admin::placement* placement_for(const std::string& key) const;
+	bool                    draft_uses(const std::string& key) const;
+
+	image_source&               m_base;
+	media::tray_db&             m_tray;
+	const admin::draft_payload& m_payload;
+	std::optional<long long>    m_section;
+};

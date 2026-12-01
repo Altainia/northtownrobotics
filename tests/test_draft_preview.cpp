@@ -1,0 +1,280 @@
+#include "admin/admin_shell.hpp"
+#include "admin/draft_preview.hpp"
+#include "admin/entity_snapshot.hpp"
+#include "admin_test_fixture.hpp"
+#include "auth/capability.hpp"
+
+namespace
+{
+	// A published page with one live text section, and the tray photo a draft
+	// of it places.
+	struct preview_fixture: editor_fixture
+	{
+		long long page_id{0};
+		long long live_section_id{0};
+
+		preview_fixture(): editor_fixture{"draft-preview"}
+		{
+			page_entry p;
+			p.slug      = "frc";
+			p.title     = "Live title";
+			p.nav_label = "FRC";
+			p.nav_order = 1;
+			p.published = true;
+			page_id     = content.add_page(p);
+
+			section_entry s;
+			s.page_id       = page_id;
+			s.ordinal       = 0;
+			s.type          = "text";
+			s.heading       = "Live heading";
+			s.body          = "Live body words.";
+			live_section_id = content.add_section(s);
+
+			media::tray_photo photo;
+			photo.key           = "photo.2026-12-01-1";
+			photo.file          = "2026-12-01-1.jpg";
+			photo.original_name = "IMG_0001.jpg";
+			photo.uploaded_by   = 1;
+			photo.width         = 800;
+			photo.height        = 600;
+			REQUIRE(tray.add(photo) > 0);
+		}
+
+		void save_draft()
+		{
+			admin::page_snapshot snap;
+			snap.page       = *content.find_page("frc");
+			snap.page.title = "Drafted title";
+
+			// Out of ordinal order on purpose: the preview sorts.
+			section_entry added;
+			added.id        = -1;
+			added.page_id   = page_id;
+			added.ordinal   = 1;
+			added.type      = "text";
+			added.heading   = "A new section";
+			added.body      = "Words with a photo beside them.";
+			added.asset_key = "photo.2026-12-01-1";
+			snap.sections.push_back(added);
+
+			section_entry kept;
+			kept.id      = live_section_id;
+			kept.page_id = page_id;
+			kept.ordinal = 0;
+			kept.type    = "text";
+			kept.heading = "Drafted heading";
+			kept.body    = "Drafted body words.";
+			snap.sections.push_back(kept);
+
+			admin::draft_payload payload;
+			payload.snapshot_json = admin::to_json(snap);
+			admin::placement place;
+			place.where     = "section:-1";
+			place.key       = "photo.2026-12-01-1";
+			place.alt_text  = "Two students at the lathe";
+			place.from_tray = true;
+			payload.placements.push_back(place);
+			REQUIRE(drafts.save(admin::entity_kind::page, page_id, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
+		}
+	};
+
+	std::size_t count(const std::string& haystack, const std::string& needle)
+	{
+		std::size_t found = 0;
+		for(auto at = haystack.find(needle); at != std::string::npos; at = haystack.find(needle, at + 1))
+		{
+			++found;
+		}
+		return found;
+	}
+} // namespace
+
+TEST_CASE("renders the draft's title, sections and a tray photo inside the 'Preview of a draft — not on the site' frame",
+          "[draft_preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+	fixture.save_draft();
+
+	const auto widget = admin::make_page_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	// The frame: a note with its own heading, before the page.
+	CHECK(html.find("role=\"note\"") != std::string::npos);
+	const auto note = html.find("Preview of a draft — not on the site");
+	REQUIRE(note != std::string::npos);
+	CHECK(html.rfind("<h2", note) != std::string::npos);
+	CHECK(html.find("Back to the editor") != std::string::npos);
+	// ui::page_link: a bookmark URL (relative to the deployment in a test).
+	const auto back = html.find("id=\"preview-back\"");
+	REQUIRE(back != std::string::npos);
+	const auto back_tag = html.substr(back, html.find('>', back) - back);
+	CHECK(back_tag.find("admin/pages/frc\"") != std::string::npos);
+	CHECK(html.find("wtd=") == std::string::npos);
+
+	// The draft, not the live page: its title is the one h1, after the note.
+	CHECK(count(html, "<h1") == 1);
+	const auto title = html.find("Drafted title");
+	REQUIRE(title != std::string::npos);
+	CHECK(note < title);
+	CHECK(html.find("Live title") == std::string::npos);
+	CHECK(html.find("Live body words.") == std::string::npos);
+
+	// Sections in ordinal order.
+	const auto first  = html.find("Drafted body words.");
+	const auto second = html.find("Words with a photo beside them.");
+	REQUIRE(first != std::string::npos);
+	REQUIRE(second != std::string::npos);
+	CHECK(first < second);
+
+	// The tray photo, from the tray's address, with the placement's alt text.
+	CHECK(html.find("/unlisted/tray/2026-12-01-1.jpg") != std::string::npos);
+	CHECK(html.find("Two students at the lathe") != std::string::npos);
+}
+
+TEST_CASE("with no draft renders the live page with 'There is no draft; this is the live page'", "[draft_preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+
+	const auto widget = admin::make_page_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	CHECK(html.find("role=\"note\"") != std::string::npos);
+	CHECK(html.find("There is no draft; this is the live page") != std::string::npos);
+	CHECK(html.find("Preview of a draft") == std::string::npos);
+	CHECK(html.find("Live title") != std::string::npos);
+	CHECK(html.find("Live body words.") != std::string::npos);
+	CHECK(count(html, "<h1") == 1);
+}
+
+TEST_CASE("an unpublished page with a draft previews normally", "[draft_preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+	auto page                    = *fixture.content.find_page("frc");
+	page.published               = false;
+	REQUIRE(fixture.content.update_page(page));
+	fixture.save_draft();
+
+	const auto widget = admin::make_page_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+	CHECK(render(*widget).find("Drafted title") != std::string::npos);
+}
+
+TEST_CASE("is not built for a viewer without draft_content or administer_site", "[draft_preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	fixture.save_draft();
+
+	fixture.session.capabilities = {};
+	CHECK(admin::make_page_preview("frc", fixture.context()) == nullptr);
+	fixture.session.capabilities = auth::to_set(auth::capability::upload_photos);
+	CHECK(admin::make_page_preview("frc", fixture.context()) == nullptr);
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+	CHECK(admin::make_page_preview("nope", fixture.context()) == nullptr);
+}
+
+TEST_CASE("the preview is routed at /admin/pages/<slug>/preview and nothing longer", "[draft_preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+	fixture.save_draft();
+
+	const auto widget = admin::render_admin_screen("/admin/pages/frc/preview", fixture.context());
+	REQUIRE(widget != nullptr);
+	CHECK(render(*widget).find("Drafted title") != std::string::npos);
+	CHECK(admin::render_admin_screen("/admin/pages/frc/preview/x", fixture.context()) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/pages/frc/other", fixture.context()) == nullptr);
+}
+
+TEST_CASE("one image placed in two sections is drawn with each section's own alt text", "[draft_preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+
+	admin::page_snapshot snap;
+	snap.page = *fixture.content.find_page("frc");
+	for(const long long id: {fixture.live_section_id, -1LL})
+	{
+		section_entry s;
+		s.id        = id;
+		s.page_id   = fixture.page_id;
+		s.ordinal   = id < 0 ? 1 : 0;
+		s.type      = "text";
+		s.heading   = "Section " + std::to_string(id);
+		s.body      = "Words.";
+		s.asset_key = "photo.2026-12-01-1";
+		snap.sections.push_back(s);
+	}
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(snap);
+	const std::vector<std::pair<std::string, std::string>> uses{
+	  // The kept section's first, so the new one's is found by its own
+	  // "section:new-<n>" rather than as the fallback.
+	  {"section:" + std::to_string(fixture.live_section_id), "Alt in the kept one"},
+	  {"section:new-1", "Alt in the new section"}};
+	for(const auto& [where, alt]: uses)
+	{
+		admin::placement p;
+		p.where     = where;
+		p.key       = "photo.2026-12-01-1";
+		p.alt_text  = alt;
+		p.from_tray = true;
+		payload.placements.push_back(p);
+	}
+	REQUIRE(fixture.drafts.save(admin::entity_kind::page, fixture.page_id, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
+
+	const auto widget = admin::make_page_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	const auto kept = html.find("Alt in the kept one");
+	const auto made = html.find("Alt in the new section");
+	REQUIRE(kept != std::string::npos);
+	REQUIRE(made != std::string::npos);
+	CHECK(kept < made);
+}
+
+TEST_CASE("a draft that cannot be read previews the live page and says so", "[draft_preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+	admin::draft_payload payload;
+	payload.snapshot_json = "{not json";
+	REQUIRE(fixture.drafts.save(admin::entity_kind::page, fixture.page_id, payload, std::nullopt, 1, 0)
+	        == admin::draft_save::saved);
+
+	std::stringstream captured;
+	auto* const       old    = std::cerr.rdbuf(captured.rdbuf());
+	const auto        widget = admin::make_page_preview("frc", fixture.context());
+	std::cerr.rdbuf(old);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("The draft could not be read; this is the live page") != std::string::npos);
+	CHECK(html.find("Live body words.") != std::string::npos);
+	CHECK(captured.str().find("could not be parsed") != std::string::npos);
+}

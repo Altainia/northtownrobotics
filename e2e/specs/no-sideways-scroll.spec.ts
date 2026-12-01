@@ -331,6 +331,7 @@ test.describe.serial('no page scrolls sideways', () => {
     '/admin',
     '/admin/pages',
     '/admin/pages/frc',
+    '/admin/pages/frc/preview',
     '/admin/robots',
     `/admin/robots/${robotId}`,
     '/admin/sponsors',

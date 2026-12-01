@@ -7,9 +7,7 @@
 
 #include <iostream>
 
-#include "paths.hpp"
-
-resolved_image resolve_image(media_db& media, const std::string& asset_key)
+resolved_image resolve_image(image_source& images, const std::string& asset_key)
 {
 	resolved_image out;
 	if(asset_key.empty())
@@ -18,7 +16,7 @@ resolved_image resolve_image(media_db& media, const std::string& asset_key)
 		return out;
 	}
 
-	const auto asset = media.find_asset(asset_key);
+	const auto asset = images.find_asset(asset_key);
 	if(!asset.has_value())
 	{
 		out.alt = "Image not available";
@@ -26,16 +24,28 @@ resolved_image resolve_image(media_db& media, const std::string& asset_key)
 	}
 
 	out.resolved = true;
-	out.src      = std::string{paths::media_prefix} + asset->path;
+	out.src      = images.url_for(*asset);
 	out.alt      = asset->alt_text;
 	out.width    = asset->width;
 	out.height   = asset->height;
 	return out;
 }
 
+resolved_image resolve_image(media_db& media, const std::string& asset_key)
+{
+	live_images live{media};
+	return resolve_image(live, asset_key);
+}
+
 std::unique_ptr<Wt::WWidget> make_asset_image(media_db& media, const std::string& asset_key)
 {
-	const auto image = resolve_image(media, asset_key);
+	live_images live{media};
+	return make_asset_image(live, asset_key);
+}
+
+std::unique_ptr<Wt::WWidget> make_asset_image(image_source& images, const std::string& asset_key)
+{
+	const auto image = resolve_image(images, asset_key);
 
 	if(!image.resolved)
 	{
