@@ -689,8 +689,8 @@ TEST_CASE("a card carries its type chip, due text, marks and initials, and says 
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto ava = users.create_user("ava", "Ava Quill", auth::role::student, 0);
-	const auto dev = users.create_user("dev", "Dev Pell", auth::role::student, 0);
+	const auto ava = users.create_user("ava", "Ava Quill", auth::role::student, auth::actor::system());
+	const auto dev = users.create_user("dev", "Dev Pell", auth::role::student, auth::actor::system());
 	REQUIRE(ava.has_value());
 	REQUIRE(dev.has_value());
 
@@ -960,7 +960,7 @@ TEST_CASE("the new-task form saves type, dates and assignees")
 	temp_db        file{"board-popup-fields"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     ava     = users.create_user("ava", "Ava Quill", auth::role::student, 0);
+	const auto     ava     = users.create_user("ava", "Ava Quill", auth::role::student, auth::actor::system());
 	const auto     type_id = db.create_type("Programming", "#336699");
 	REQUIRE(ava.has_value());
 	REQUIRE(type_id.has_value());
@@ -1070,8 +1070,8 @@ TEST_CASE("filters: Mine, Unassigned and a type each narrow every column")
 	temp_db        file{"board-filters"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     me      = users.create_user("me", "Mo Ender", auth::role::coach, 0);
-	const auto     other   = users.create_user("other", "Ota Her", auth::role::student, 0);
+	const auto     me      = users.create_user("me", "Mo Ender", auth::role::coach, auth::actor::system());
+	const auto     other   = users.create_user("other", "Ota Her", auth::role::student, auth::actor::system());
 	const auto     type_id = db.create_type("Outreach", "#336699");
 	REQUIRE(me.has_value());
 	REQUIRE(other.has_value());

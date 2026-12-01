@@ -165,16 +165,16 @@ TEST_CASE("removing an account purges its assignments through the hook")
 		tasks::purge_assignments_on(session, user_id);
 	});
 
-	const auto admin = users.create_user("coach", "Coach", auth::role::admin, 0);
+	const auto admin = users.create_user("coach", "Coach", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
-	const auto student = users.create_user("student", "Student", auth::role::student, admin->user_id);
+	const auto student = users.create_user("student", "Student", auth::role::student, auth::actor::user(admin->user_id));
 	REQUIRE(student.has_value());
 
 	auto fields         = minimal_task("Cut the polycarb");
 	fields.assignee_ids = {student->user_id};
 	const auto task_id  = db.create_task(fields, admin->user_id);
 
-	REQUIRE(users.remove_user(student->user_id, admin->user_id) == auth::admin_error::none);
+	REQUIRE(users.remove_user(student->user_id, auth::actor::user(admin->user_id)) == auth::admin_error::none);
 
 	CHECK(db.find_task(task_id)->assignee_ids.empty());
 }

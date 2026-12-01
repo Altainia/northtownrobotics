@@ -936,7 +936,8 @@ namespace tasks
 		const auto body = m_body_input->text().toUTF8();
 
 		std::vector<roster_entry> roster;
-		for(const auto& holder: m_users.list_users_with_capability(m_viewer_id, auth::capability::use_task_board))
+		for(const auto& holder:
+		    m_users.list_users_with_capability(auth::actor::user(m_viewer_id), auth::capability::use_task_board))
 		{
 			roster.push_back(roster_entry{holder.id, holder.display_name});
 		}

@@ -1278,7 +1278,7 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 			return;
 		}
 
-		if(m_users.set_email(m_session.user_id, typed, m_session.user_id) != auth::email_error::none)
+		if(m_users.set_email(m_session.user_id, typed, auth::actor::user(m_session.user_id)) != auth::email_error::none)
 		{
 			set_field_error(field, "That does not look like an email address.");
 			summary->setText("Your address was not saved.");
@@ -1292,7 +1292,7 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 		// this closes: without it, a second session that changed the address
 		// again between this call and the one above could make this mint
 		// capture an address this call never saved.
-		const auto token = m_users.mint_verification_token(m_session.user_id, m_session.user_id, typed);
+		const auto token = m_users.mint_verification_token(m_session.user_id, auth::actor::user(m_session.user_id), typed);
 		if(token.has_value())
 		{
 			// A real link exists to send, whether or not m_mail can actually
@@ -1423,7 +1423,7 @@ void members_section::build_email_remove_question(Wt::WContainerWidget* section,
 			return;
 		}
 		keep_email_draft();
-		m_users.remove_email(m_session.user_id, m_session.user_id);
+		m_users.remove_email(m_session.user_id, auth::actor::user(m_session.user_id));
 		m_remove_asked.reset();
 		rebuild();
 		focus_after_removal();

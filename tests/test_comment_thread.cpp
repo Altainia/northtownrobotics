@@ -75,7 +75,7 @@ namespace
 
 		removal_fixture()
 		{
-			const auto coach = users.create_user("cass", "Cass Reyes", auth::role::coach, 0);
+			const auto coach = users.create_user("cass", "Cass Reyes", auth::role::coach, auth::actor::system());
 			REQUIRE(coach.has_value());
 			coach_id = coach->user_id;
 			task_a   = db.create_task(minimal_task("Rebuild the intake"), coach_id);
@@ -192,7 +192,7 @@ TEST_CASE("a comment renders its author's display name as plain text", "[comment
 	auth::user_db  users{file.path()};
 
 	const std::string dangerous_name = "<script>alert(1)</script>Alice";
-	const auto        author         = users.create_user("alice", dangerous_name, auth::role::student, 0);
+	const auto        author         = users.create_user("alice", dangerous_name, auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 
 	const auto task_id = db.create_task(minimal_task("Wire the drivetrain"), author->user_id);
@@ -215,7 +215,7 @@ TEST_CASE("a markdown link in a body renders as an anchor", "[comment_thread]")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 	REQUIRE(db.post_comment(task_id, author->user_id, "See [the model](https://grabcad.com/model).", {}) != 0);
@@ -236,7 +236,7 @@ TEST_CASE("raw HTML in a body does not render as markup", "[comment_thread]")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 	REQUIRE(db.post_comment(task_id, author->user_id, "<script>alert(1)</script>", {}) != 0);
@@ -257,9 +257,9 @@ TEST_CASE("the Mentioned line lists resolved names", "[comment_thread]")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
-	const auto mentioned = users.create_user("ben", "Ben Okoro", auth::role::student, 0);
+	const auto mentioned = users.create_user("ben", "Ben Okoro", auth::role::student, auth::actor::system());
 	REQUIRE(mentioned.has_value());
 
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
@@ -284,7 +284,7 @@ TEST_CASE("the Mentioned line is absent when nothing resolved", "[comment_thread
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 	// A typo'd mention that resolves to nobody: an empty roster means
@@ -306,18 +306,18 @@ TEST_CASE("a mention of a removed account renders as 'a removed member'", "[comm
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, 0);
+	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, admin->user_id);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::user(admin->user_id));
 	REQUIRE(author.has_value());
-	const auto mentioned = users.create_user("ben", "Ben Okoro", auth::role::student, admin->user_id);
+	const auto mentioned = users.create_user("ben", "Ben Okoro", auth::role::student, auth::actor::user(admin->user_id));
 	REQUIRE(mentioned.has_value());
 
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 	const std::vector<tasks::roster_entry> roster{{mentioned->user_id, "Ben Okoro"}};
 	REQUIRE(db.post_comment(task_id, author->user_id, "@Ben Okoro can you check this?", roster) != 0);
 
-	REQUIRE(users.remove_user(mentioned->user_id, admin->user_id) == auth::admin_error::none);
+	REQUIRE(users.remove_user(mentioned->user_id, auth::actor::user(admin->user_id)) == auth::admin_error::none);
 
 	tasks::comment_thread thread{db, task_id,
 	                             auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), admin->user_id, users, std::filesystem::path{}};
@@ -336,7 +336,7 @@ TEST_CASE("a deleted comment keeps its place and loses its controls", "[comment_
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
 	const auto comment_id = db.post_comment(task_id, author->user_id, "oops, ignore this", {});
@@ -367,9 +367,9 @@ TEST_CASE("a member sees Edit only on their own comment", "[comment_thread]")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto alice = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto alice = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(alice.has_value());
-	const auto bob = users.create_user("bob", "Bob Diaz", auth::role::student, 0);
+	const auto bob = users.create_user("bob", "Bob Diaz", auth::role::student, auth::actor::system());
 	REQUIRE(bob.has_value());
 
 	const auto task_id       = db.create_task(minimal_task("Order parts"), alice->user_id);
@@ -394,11 +394,11 @@ TEST_CASE("a manage_tasks holder sees Edit on every comment", "[comment_thread]"
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto coach = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto coach = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(coach.has_value());
-	const auto alice = users.create_user("alice", "Alice Nguyen", auth::role::student, coach->user_id);
+	const auto alice = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::user(coach->user_id));
 	REQUIRE(alice.has_value());
-	const auto bob = users.create_user("bob", "Bob Diaz", auth::role::student, coach->user_id);
+	const auto bob = users.create_user("bob", "Bob Diaz", auth::role::student, auth::actor::user(coach->user_id));
 	REQUIRE(bob.has_value());
 
 	const auto task_id       = db.create_task(minimal_task("Order parts"), alice->user_id);
@@ -423,7 +423,7 @@ TEST_CASE("posting refreshes the thread and clears the form", "[comment_thread]"
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -467,7 +467,7 @@ TEST_CASE("submitting a blank comment shows an error and posts nothing", "[comme
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -496,7 +496,7 @@ TEST_CASE("clicking Save writes the edited body for an authorised actor", "[comm
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
 	const auto comment_id = db.post_comment(task_id, author->user_id, "original text", {});
@@ -545,9 +545,9 @@ TEST_CASE("a stale Save keeps the edit form open with what was typed, and says w
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
-	const auto other = users.create_user("bob", "Bob Diaz", auth::role::coach, 0);
+	const auto other = users.create_user("bob", "Bob Diaz", auth::role::coach, auth::actor::system());
 	REQUIRE(other.has_value());
 	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
 	const auto comment_id = db.post_comment(task_id, author->user_id, "original text", {});
@@ -604,7 +604,7 @@ TEST_CASE("saving a blank comment edit keeps the form open with what was typed",
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
 	const auto comment_id = db.post_comment(task_id, author->user_id, "original text", {});
@@ -653,7 +653,7 @@ TEST_CASE("clicking Delete soft-deletes the comment for an authorised actor", "[
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
 	const auto comment_id = db.post_comment(task_id, author->user_id, "original text", {});
@@ -697,9 +697,9 @@ TEST_CASE("the write-time guard, not just the render-time one, refuses an unauth
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto alice = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto alice = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(alice.has_value());
-	const auto bob = users.create_user("bob", "Bob Diaz", auth::role::student, 0);
+	const auto bob = users.create_user("bob", "Bob Diaz", auth::role::student, auth::actor::system());
 	REQUIRE(bob.has_value());
 
 	const auto task_id    = db.create_task(minimal_task("Order parts"), alice->user_id);
@@ -731,7 +731,7 @@ TEST_CASE("add_attachment stores a row that attachments_for returns", "[task_db]
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -759,7 +759,7 @@ TEST_CASE("add_attachment's alt_text may be empty, deliberately", "[task_db][att
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -788,7 +788,7 @@ TEST_CASE("attachments_for returns every attachment on the task, oldest first", 
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -825,7 +825,7 @@ TEST_CASE("every attachment on the board is listed, newest first", "[task_db][at
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_a = db.create_task(minimal_task("Rebuild the intake"), author->user_id);
 	const auto task_b = db.create_task(minimal_task("Order parts"), author->user_id);
@@ -851,7 +851,7 @@ TEST_CASE("an attachment carries its task's title", "[task_db][attachment_review
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_a = db.create_task(minimal_task("Rebuild the intake"), author->user_id);
 
@@ -874,7 +874,7 @@ TEST_CASE("attachments on ARCHIVED tasks are listed too", "[task_db][attachment_
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_a = db.create_task(minimal_task("Rebuild the intake"), author->user_id);
 
@@ -896,7 +896,7 @@ TEST_CASE("the archived flag distinguishes the two", "[task_db][attachment_revie
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_a = db.create_task(minimal_task("Rebuild the intake"), author->user_id);
 	const auto task_b = db.create_task(minimal_task("Order parts"), author->user_id);
@@ -927,7 +927,7 @@ TEST_CASE("alt text and filename come back verbatim", "[task_db][attachment_revi
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_a = db.create_task(minimal_task("Rebuild the intake"), author->user_id);
 
@@ -947,7 +947,7 @@ TEST_CASE("an attachment with no alt text comes back with none", "[task_db][atta
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_a = db.create_task(minimal_task("Rebuild the intake"), author->user_id);
 
@@ -965,7 +965,7 @@ TEST_CASE("delete_attachment removes the row, and refuses an unknown id", "[task
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -1000,7 +1000,7 @@ TEST_CASE("delete_attachment unlinks the stored file, not only the row", "[task_
 	auth::user_db  users{file.path()};
 	temp_media_dir media{"delete-unlink"};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -1037,7 +1037,7 @@ TEST_CASE("delete_attachment succeeds even when the stored file is already missi
 	auth::user_db  users{file.path()};
 	temp_media_dir media{"delete-missing"};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -1454,7 +1454,7 @@ TEST_CASE("an image with no alt text renders alt=\"\", never a missing attribute
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -1478,7 +1478,7 @@ TEST_CASE("an image with alt text renders it", "[comment_thread][attachment][a11
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -1502,7 +1502,7 @@ TEST_CASE("every attachment renders a figcaption naming the file", "[comment_thr
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -1533,7 +1533,7 @@ TEST_CASE("a non-image renders as a download link, not an img", "[comment_thread
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -1563,7 +1563,7 @@ TEST_CASE("the upload form does not require alt text to submit", "[comment_threa
 	auth::user_db  users{file.path()};
 	temp_media_dir media{"upload-no-alt"};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -1605,7 +1605,7 @@ TEST_CASE("whitespace-only alt text is treated as absent, and renders alt=\"\"",
 	auth::user_db  users{file.path()};
 	temp_media_dir media{"whitespace-alt"};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -1637,7 +1637,7 @@ TEST_CASE("a refused upload explains which rule it broke", "[comment_thread][att
 	auth::user_db  users{file.path()};
 	temp_media_dir media{"upload-refused"};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
@@ -1667,7 +1667,7 @@ TEST_CASE("an archived task's thread offers no post form and no attachment form"
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 	REQUIRE(db.post_comment(task_id, author->user_id, "said before archiving", {}) != 0);
@@ -1693,7 +1693,7 @@ TEST_CASE("an archived task's comments lose their edit and delete controls", "[c
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
 	const auto comment_id = db.post_comment(task_id, author->user_id, "said before archiving", {});
@@ -1721,7 +1721,7 @@ TEST_CASE("an edit driven past the missing control is still refused on an archiv
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
 	const auto comment_id = db.post_comment(task_id, author->user_id, "said before archiving", {});
@@ -1749,7 +1749,7 @@ TEST_CASE("an attachment upload driven past the missing form is refused on an ar
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 	REQUIRE(db.archive_task(task_id, db.find_task(task_id).value().version, author->user_id).has_value());
@@ -1780,7 +1780,7 @@ namespace
 
 		explicit feed_fixture(const std::string& stem): file{stem}
 		{
-			const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+			const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 			REQUIRE(author.has_value());
 			author_id = author->user_id;
 			task_id   = db.create_task(minimal_task("Order parts"), author_id);
@@ -2003,13 +2003,13 @@ TEST_CASE("a removed account reads as a removed member, in comments and in event
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, 0);
-	const auto gone  = users.create_user("rchen", "Riley Chen", auth::role::student, admin->user_id);
+	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, auth::actor::system());
+	const auto gone  = users.create_user("rchen", "Riley Chen", auth::role::student, auth::actor::user(admin->user_id));
 	REQUIRE(admin.has_value());
 	REQUIRE(gone.has_value());
 	const auto task_id = db.create_task(minimal_task("Solder the harness"), gone->user_id);
 	REQUIRE(db.post_comment(task_id, gone->user_id, "Started on it", {}) != 0);
-	REQUIRE(users.remove_user(gone->user_id, admin->user_id) == auth::admin_error::none);
+	REQUIRE(users.remove_user(gone->user_id, auth::actor::user(admin->user_id)) == auth::admin_error::none);
 
 	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::admin), fixed_actor(auth::capabilities_for(auth::role::admin)), admin->user_id, users,
 	                             std::filesystem::path{}};
@@ -2084,7 +2084,7 @@ TEST_CASE("posting a comment after the sign-in ended writes nothing and touches 
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 

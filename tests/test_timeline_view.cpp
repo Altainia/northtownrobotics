@@ -117,7 +117,7 @@ namespace
 		explicit timeline_fixture(const std::string& stem):
 		  file{stem}, db{file.path()}, users{file.path()}
 		{
-			const auto me = users.create_user("viewer", "Viewer Vee", auth::role::student, 0);
+			const auto me = users.create_user("viewer", "Viewer Vee", auth::role::student, auth::actor::system());
 			REQUIRE(me.has_value());
 			viewer = me->user_id;
 		}
@@ -486,10 +486,10 @@ TEST_CASE("the person select lists board users and Show goes there")
 	Wt::WApplication           app{env};
 
 	timeline_fixture fx{"timeline-person"};
-	const auto       priya = fx.users.create_user("priya", "Priya Shah", auth::role::student, 0);
+	const auto       priya = fx.users.create_user("priya", "Priya Shah", auth::role::student, auth::actor::system());
 	REQUIRE(priya.has_value());
 	// Not a board user: never offered.
-	REQUIRE(fx.users.create_user("pat", "Pat Parent", auth::role::parent, 0).has_value());
+	REQUIRE(fx.users.create_user("pat", "Pat Parent", auth::role::parent, auth::actor::system()).has_value());
 
 	tasks::timeline_view view{fx.db, fx.users, live_actor(), fx.viewer, fx.options(Wt::WDate{2026, 12, 20}, 30)};
 	app.setInternalPath("/tasks/timeline/from/2026-12-20/days/30");
@@ -543,7 +543,7 @@ TEST_CASE("the caption names the filter")
 	Wt::WApplication           app{env};
 
 	timeline_fixture fx{"timeline-caption-filter"};
-	const auto       priya = fx.users.create_user("priya", "Priya Shah", auth::role::student, 0);
+	const auto       priya = fx.users.create_user("priya", "Priya Shah", auth::role::student, auth::actor::system());
 	REQUIRE(priya.has_value());
 	dated_task(fx.db, "Mine", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6}, 0, {fx.viewer});
 	dated_task(fx.db, "Hers", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6}, 0, {priya->user_id});

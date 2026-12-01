@@ -60,13 +60,13 @@ namespace
 			attendance::set_team_zone_name("America/Chicago");
 			store.set_people(attendance::people_from(fixture.users));
 			store.set_editors(attendance::editors_from(fixture.users));
-			root  = fixture.users.create_user("root", "Root", auth::role::admin, 0)->user_id;
-			coach = fixture.users.create_user("cora", "Cora Coach", auth::role::coach, root)->user_id;
-			sam   = fixture.users.create_user("sam", "Sam Student", auth::role::student, root)->user_id;
-			ria   = fixture.users.create_user("ria", "", auth::role::student, root)->user_id;
+			root  = fixture.users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+			coach = fixture.users.create_user("cora", "Cora Coach", auth::role::coach, auth::actor::user(root))->user_id;
+			sam   = fixture.users.create_user("sam", "Sam Student", auth::role::student, auth::actor::user(root))->user_id;
+			ria   = fixture.users.create_user("ria", "", auth::role::student, auth::actor::user(root))->user_id;
 			// A graduate, now a mentor, with entries from when they were a
 			// student: still listed, by their current name.
-			mona = fixture.users.create_user("mona", "Mona Mentor", auth::role::mentor, root)->user_id;
+			mona = fixture.users.create_user("mona", "Mona Mentor", auth::role::mentor, auth::actor::user(root))->user_id;
 			fixture.session = signed_in(coach, auth::role::coach);
 			// A real sign-in behind it: the in-place sort re-checks it.
 			fixture.users.create_session_token(fixture.session);

@@ -31,7 +31,7 @@ namespace
 	// actor's authority from their row rather than trusting a caller.
 	long long make_admin(auth::user_db& users)
 	{
-		const auto created = users.create_user("root", "Root", auth::role::admin, 0);
+		const auto created = users.create_user("root", "Root", auth::role::admin, auth::actor::system());
 		REQUIRE(created.has_value());
 		return created->user_id;
 	}
@@ -42,7 +42,7 @@ namespace
 	                      auth::role         user_role,
 	                      long long          admin_id)
 	{
-		const auto created = users.create_user(username, display_name, user_role, admin_id);
+		const auto created = users.create_user(username, display_name, user_role, auth::actor::user(admin_id));
 		REQUIRE(created.has_value());
 		return created->user_id;
 	}
@@ -51,8 +51,8 @@ namespace
 	// nothing less — set_email always leaves an address unproved.
 	void verify_address(auth::user_db& users, long long user_id, const std::string& address)
 	{
-		REQUIRE(users.set_email(user_id, address, user_id) == auth::email_error::none);
-		const auto token = users.mint_verification_token(user_id, user_id, address);
+		REQUIRE(users.set_email(user_id, address, auth::actor::user(user_id)) == auth::email_error::none);
+		const auto token = users.mint_verification_token(user_id, auth::actor::user(user_id), address);
 		REQUIRE(token.has_value());
 		REQUIRE(users.redeem_verification(*token));
 	}
@@ -155,7 +155,7 @@ TEST_CASE("a member whose role no longer holds use_task_board is sent nothing",
 	opt_in_with_unread(board, ada, admin);
 	REQUIRE(tasks::digest_recipients(board, users, always_due).size() == 1);
 
-	REQUIRE(users.change_role(ada, auth::role::parent, admin) == auth::admin_error::none);
+	REQUIRE(users.change_role(ada, auth::role::parent, auth::actor::user(admin)) == auth::admin_error::none);
 
 	// Everything that made them a candidate survives the demotion — which is
 	// precisely why the capability has to be re-read here.
@@ -176,7 +176,7 @@ TEST_CASE("a member whose address was never verified is sent nothing", "[task_di
 
 	const auto admin = make_admin(users);
 	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
-	REQUIRE(users.set_email(ada, "ada@example.org", ada) == auth::email_error::none);
+	REQUIRE(users.set_email(ada, "ada@example.org", auth::actor::user(ada)) == auth::email_error::none);
 	opt_in_with_unread(board, ada, admin);
 
 	CHECK(tasks::digest_recipients(board, users, always_due).empty());
@@ -194,7 +194,7 @@ TEST_CASE("a candidate whose account is gone is sent nothing", "[task_digest_sou
 	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
-	REQUIRE(users.remove_user(ada, admin) == auth::admin_error::none);
+	REQUIRE(users.remove_user(ada, auth::actor::user(admin)) == auth::admin_error::none);
 
 	REQUIRE(board.digest_candidates().size() == 1);
 	CHECK(tasks::digest_recipients(board, users, always_due).empty());
@@ -366,7 +366,7 @@ TEST_CASE("a candidate the capability gate rejects is never asked about at all",
 	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
-	REQUIRE(users.change_role(ada, auth::role::parent, admin) == auth::admin_error::none);
+	REQUIRE(users.change_role(ada, auth::role::parent, auth::actor::user(admin)) == auth::admin_error::none);
 
 	recording_predicate asked;
 	CHECK(tasks::digest_recipients(board, users, asked.as_predicate()).empty());
@@ -386,7 +386,7 @@ TEST_CASE("a candidate with no verified address is never asked about at all",
 
 	const auto admin = make_admin(users);
 	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
-	REQUIRE(users.set_email(ada, "ada@example.org", ada) == auth::email_error::none);
+	REQUIRE(users.set_email(ada, "ada@example.org", auth::actor::user(ada)) == auth::email_error::none);
 	opt_in_with_unread(board, ada, admin);
 
 	recording_predicate asked;

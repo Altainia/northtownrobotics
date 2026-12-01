@@ -457,7 +457,7 @@ TEST_CASE("a refused save reports inside the popup and keeps what was typed", "[
 	SECTION("the coach's account removed: signed out")
 	{
 		auto& dialog = open_day(*widget, "2026-11-18");
-		REQUIRE(f.fixture.users.remove_user(f.coach, f.root) == auth::admin_error::none);
+		REQUIRE(f.fixture.users.remove_user(f.coach, auth::actor::user(f.root)) == auth::admin_error::none);
 		type_into(*widget, "correct-add-time", "18:30");
 		click(*widget, "correct-add");
 		CHECK(text_of(dialog, "correct-dialog-summary").find("you have been signed out") != std::string::npos);

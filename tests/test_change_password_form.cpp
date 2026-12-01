@@ -84,20 +84,20 @@ namespace
 		  cfg{mail_cfg_for(state)},
 		  mail_service{cfg, mail_db.string(), "https://northtownrobotics.com"}
 		{
-			const auto created = db.create_user("alice", "Alice Example", auth::role::student, 0);
+			const auto created = db.create_user("alice", "Alice Example", auth::role::student, auth::actor::system());
 			REQUIRE(created.has_value());
 			REQUIRE(db.redeem_claim(created->claim_token, old_password).error == auth::claim_error::none);
 			user_id = created->user_id;
 			if(state == mail_state::configured_verified)
 			{
-				REQUIRE(db.set_email(user_id, "alice@example.org", user_id) == auth::email_error::none);
-				const auto token = db.mint_verification_token(user_id, user_id, "alice@example.org");
+				REQUIRE(db.set_email(user_id, "alice@example.org", auth::actor::user(user_id)) == auth::email_error::none);
+				const auto token = db.mint_verification_token(user_id, auth::actor::user(user_id), "alice@example.org");
 				REQUIRE(token.has_value());
 				REQUIRE(db.redeem_verification(*token));
 			}
 			else if(state == mail_state::configured_unverified)
 			{
-				REQUIRE(db.set_email(user_id, "alice@example.org", user_id) == auth::email_error::none);
+				REQUIRE(db.set_email(user_id, "alice@example.org", auth::actor::user(user_id)) == auth::email_error::none);
 			}
 
 			this_browser = db.create_session_token(user_id);
@@ -393,7 +393,7 @@ TEST_CASE("make_actor_check answers a live sign-in's capabilities, and nullopt o
 	// The production check every screen is handed, over a real user_db: not
 	// actor_check_fixture's stand-ins.
 	auth::user_db db{":memory:"};
-	const auto    coach = db.create_user("coach", "The Coach", auth::role::coach, 0);
+	const auto    coach = db.create_user("coach", "The Coach", auth::role::coach, auth::actor::system());
 	REQUIRE(coach.has_value());
 	const auto         raw = db.create_session_token(coach->user_id);
 	auth::session_data session;

@@ -235,7 +235,7 @@ int main(int argc, char** argv)
 			auth::user_db users{db_path};
 
 			const auto created =
-			  users.create_user(admin_username, admin_username, auth::role::admin, 0);
+			  users.create_user(admin_username, admin_username, auth::role::admin, auth::actor::system());
 			if(!created.has_value())
 			{
 				switch(created.error())
@@ -250,9 +250,9 @@ int main(int argc, char** argv)
 					             ". - _ only, at most 64 characters.\n";
 					break;
 				case auth::create_error::not_permitted:
-					// Unreachable from here: --create-admin acts as the system
-					// (actor_id 0), which user_db exempts from the actor and
-					// ceiling checks. Handled so the switch stays exhaustive.
+					// Unreachable from here: --create-admin acts as
+					// auth::actor::system(), which user_db exempts from the
+					// actor and ceiling checks. Handled so the switch stays exhaustive.
 					std::cerr << "--create-admin: refused by the account layer.\n";
 					break;
 				case auth::create_error::none:

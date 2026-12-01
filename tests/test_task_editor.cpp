@@ -283,7 +283,7 @@ TEST_CASE("a member may self-assign to an unassigned task when self_assign_unass
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto member = users.create_user("riley", "Riley Chen", auth::role::student, 0);
+	const auto member = users.create_user("riley", "Riley Chen", auth::role::student, auth::actor::system());
 	REQUIRE(member.has_value());
 
 	const auto id = db.create_task(minimal_task("Wire the drivetrain"), member->user_id);
@@ -309,7 +309,7 @@ TEST_CASE("self-assigning to an unassigned task is refused once the toggle is of
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto member = users.create_user("riley", "Riley Chen", auth::role::student, 0);
+	const auto member = users.create_user("riley", "Riley Chen", auth::role::student, auth::actor::system());
 	REQUIRE(member.has_value());
 
 	const auto id = db.create_task(minimal_task("Wire the drivetrain"), member->user_id);
@@ -341,7 +341,7 @@ TEST_CASE("abandon governs a member removing themselves")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto member = users.create_user("riley", "Riley Chen", auth::role::student, 0);
+	const auto member = users.create_user("riley", "Riley Chen", auth::role::student, auth::actor::system());
 	REQUIRE(member.has_value());
 
 	auto fields         = minimal_task("Wire the drivetrain");
@@ -375,11 +375,11 @@ TEST_CASE("reassigning someone else requires reassign, which a member never hold
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto viewer = users.create_user("viewer", "Viewer Vee", auth::role::student, 0);
+	const auto viewer = users.create_user("viewer", "Viewer Vee", auth::role::student, auth::actor::system());
 	REQUIRE(viewer.has_value());
-	const auto other_a = users.create_user("othera", "Other A", auth::role::student, 0);
+	const auto other_a = users.create_user("othera", "Other A", auth::role::student, auth::actor::system());
 	REQUIRE(other_a.has_value());
-	const auto other_b = users.create_user("otherb", "Other B", auth::role::student, 0);
+	const auto other_b = users.create_user("otherb", "Other B", auth::role::student, auth::actor::system());
 	REQUIRE(other_b.has_value());
 
 	// otherA is already assigned; every member toggle (self_assign_*,
@@ -425,12 +425,12 @@ TEST_CASE("a stale save's second attempt still needs edit_details/reassign "
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto coach = users.create_user("coach", "Coach Cee", auth::role::coach, 0);
+	const auto coach = users.create_user("coach", "Coach Cee", auth::role::coach, auth::actor::system());
 	REQUIRE(coach.has_value());
-	const auto student = users.create_user("student", "Sam Student", auth::role::student, coach->user_id);
+	const auto student = users.create_user("student", "Sam Student", auth::role::student, auth::actor::user(coach->user_id));
 	REQUIRE(student.has_value());
 	const auto other_student =
-	  users.create_user("otherstudent", "Other Student", auth::role::student, coach->user_id);
+	  users.create_user("otherstudent", "Other Student", auth::role::student, auth::actor::user(coach->user_id));
 	REQUIRE(other_student.has_value());
 
 	// The viewer holds ONLY self_assign_unassigned — every other toggle a
@@ -485,11 +485,11 @@ TEST_CASE("a coach may reassign anyone, added or removed, in the same save")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto coach = users.create_user("coach", "Coach Cee", auth::role::coach, 0);
+	const auto coach = users.create_user("coach", "Coach Cee", auth::role::coach, auth::actor::system());
 	REQUIRE(coach.has_value());
-	const auto other_a = users.create_user("othera", "Other A", auth::role::student, coach->user_id);
+	const auto other_a = users.create_user("othera", "Other A", auth::role::student, auth::actor::user(coach->user_id));
 	REQUIRE(other_a.has_value());
-	const auto other_b = users.create_user("otherb", "Other B", auth::role::student, coach->user_id);
+	const auto other_b = users.create_user("otherb", "Other B", auth::role::student, auth::actor::user(coach->user_id));
 	REQUIRE(other_b.has_value());
 
 	auto fields         = minimal_task("Wire the drivetrain");
@@ -516,9 +516,9 @@ TEST_CASE("a removed account's assignment history renders 'a removed member', ne
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, 0);
+	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
-	const auto member = users.create_user("rchen", "Riley Chen", auth::role::student, admin->user_id);
+	const auto member = users.create_user("rchen", "Riley Chen", auth::role::student, auth::actor::user(admin->user_id));
 	REQUIRE(member.has_value());
 
 	auto fields         = minimal_task("Solder the wiring harness");
@@ -532,7 +532,7 @@ TEST_CASE("a removed account's assignment history renders 'a removed member', ne
 	const auto loaded = db.find_task(id).value();
 	REQUIRE(db.update_task(id, unassign, loaded.version, admin->user_id).has_value());
 
-	REQUIRE(users.remove_user(member->user_id, admin->user_id) == auth::admin_error::none);
+	REQUIRE(users.remove_user(member->user_id, auth::actor::user(admin->user_id)) == auth::admin_error::none);
 
 	tasks::task_editor editor{db, id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
@@ -1280,8 +1280,8 @@ TEST_CASE("assignees are chips with Remove buttons, and Add a person… adds one
 	temp_db        file{"page-assignees"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     ava = users.create_user("ava", "Ava Lin", auth::role::student, 0);
-	const auto     ben = users.create_user("bent", "Ben Tarrow", auth::role::student, 0);
+	const auto     ava = users.create_user("ava", "Ava Lin", auth::role::student, auth::actor::system());
+	const auto     ben = users.create_user("bent", "Ben Tarrow", auth::role::student, auth::actor::system());
 	REQUIRE(ava.has_value());
 	REQUIRE(ben.has_value());
 	auto fields         = minimal_task("Shared");
@@ -1313,7 +1313,7 @@ TEST_CASE("without JavaScript, assignees are a checkbox list inside a closed dis
 	temp_db        file{"page-assignees-nojs"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     ava = users.create_user("ava", "Ava Lin", auth::role::student, 0);
+	const auto     ava = users.create_user("ava", "Ava Lin", auth::role::student, auth::actor::system());
 	REQUIRE(ava.has_value());
 	const auto id = db.create_task(minimal_task("Shared"), 1);
 

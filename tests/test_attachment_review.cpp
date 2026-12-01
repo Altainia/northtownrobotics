@@ -44,11 +44,11 @@ namespace
 
 		review_fixture()
 		{
-			const auto coach = fixture.users.create_user("cass", "Cass Reyes", auth::role::coach, 0);
+			const auto coach = fixture.users.create_user("cass", "Cass Reyes", auth::role::coach, auth::actor::system());
 			REQUIRE(coach.has_value());
 			coach_id = coach->user_id;
 
-			const auto student = fixture.users.create_user("ada", "Ada Nguyen", auth::role::student, 0);
+			const auto student = fixture.users.create_user("ada", "Ada Nguyen", auth::role::student, auth::actor::system());
 			REQUIRE(student.has_value());
 			student_id = student->user_id;
 

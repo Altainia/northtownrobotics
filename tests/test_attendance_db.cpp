@@ -98,10 +98,10 @@ namespace
 		{
 			attendance::attendance_db::install_hooks(users, [this] { return clock; });
 			store.set_clock([this] { return clock; });
-			admin   = users.create_user("root", "Root", auth::role::admin, 0)->user_id;
-			sam     = users.create_user("sam", "Sam Student", auth::role::student, 0)->user_id;
-			ria     = users.create_user("ria", "", auth::role::student, 0)->user_id;
-			mentor  = users.create_user("mona", "Mona Mentor", auth::role::mentor, 0)->user_id;
+			admin   = users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+			sam     = users.create_user("sam", "Sam Student", auth::role::student, auth::actor::system())->user_id;
+			ria     = users.create_user("ria", "", auth::role::student, auth::actor::system())->user_id;
+			mentor  = users.create_user("mona", "Mona Mentor", auth::role::mentor, auth::actor::system())->user_id;
 		}
 
 		temp_db_file              file;
@@ -377,7 +377,7 @@ TEST_CASE("removing the account purges every attendance row and writes a roster 
 	add_attendance_rows(path, f.ria);
 	const auto before = f.store.roster_after(0).through;
 
-	REQUIRE(f.users.remove_user(f.sam, f.admin) == auth::admin_error::none);
+	REQUIRE(f.users.remove_user(f.sam, auth::actor::user(f.admin)) == auth::admin_error::none);
 
 	for(const auto* table: {"attendance_number", "attendance_number_history", "attendance_entry",
 	                        "attendance_correction_log", "attendance_notice_seen"})
@@ -410,7 +410,7 @@ TEST_CASE("removing an account with no number writes no roster change")
 	fixture f{"ntr-test-attendance-purge-unnumbered"};
 	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
 	const auto before = f.store.roster_after(0).through;
-	REQUIRE(f.users.remove_user(f.sam, f.admin) == auth::admin_error::none);
+	REQUIRE(f.users.remove_user(f.sam, auth::actor::user(f.admin)) == auth::admin_error::none);
 	CHECK(f.store.roster_after(before).changes.empty());
 	CHECK(f.store.roster_after(before).through == before);
 }
@@ -427,7 +427,7 @@ TEST_CASE("a role change away from student removes the number but keeps entries"
 	const auto assigned = f.clock;
 	f.clock += 1h;
 
-	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, f.admin) == auth::admin_error::none);
+	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, auth::actor::user(f.admin)) == auth::admin_error::none);
 
 	CHECK_FALSE(f.store.number_of(f.sam).has_value());
 	const auto page = f.store.roster_after(before);
@@ -449,7 +449,7 @@ TEST_CASE("a role change away from student removes the number but keeps entries"
 	// A change between two other roles touches nothing.
 	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
 	const auto now = f.store.roster_after(0).through;
-	REQUIRE(f.users.change_role(f.mentor, auth::role::parent, f.admin) == auth::admin_error::none);
+	REQUIRE(f.users.change_role(f.mentor, auth::role::parent, auth::actor::user(f.admin)) == auth::admin_error::none);
 	CHECK(f.store.roster_after(now).changes.empty());
 }
 
@@ -491,7 +491,7 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 		// Alongside an existing domain, as in production: the auth tables are
 		// already in the file when attendance first opens.
 		auth::user_db users{file.path()};
-		users.create_user("sam", "Sam", auth::role::student, 0);
+		users.create_user("sam", "Sam", auth::role::student, auth::actor::system());
 	}
 	long long sam = 0;
 	{
@@ -538,11 +538,11 @@ TEST_CASE("a removal hook that writes a roster row and then throws leaves no ros
 	const auto events      = count_rows(path, "select count(*) from auth_event");
 
 	f.users.add_removal_hook([](long long, Wt::Dbo::Session&) { throw std::runtime_error{"a later hook failed"}; });
-	CHECK_THROWS(f.users.remove_user(f.sam, f.admin));
+	CHECK_THROWS(f.users.remove_user(f.sam, auth::actor::user(f.admin)));
 
 	// A later, unrelated write on the same user_db and on the store, so that
 	// anything left queued on either session would have been written by now.
-	REQUIRE(f.users.create_user("later", "Later", auth::role::student, f.admin).has_value());
+	REQUIRE(f.users.create_user("later", "Later", auth::role::student, auth::actor::user(f.admin)).has_value());
 	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
 
 	CHECK(count_rows(path, "select count(*) from attendance_roster_change") == roster_rows + 1); // Ria's upsert only
@@ -565,7 +565,7 @@ TEST_CASE("a role-change hook closes the number's history at the time it is hand
 	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
 	const auto assigned = f.clock;
 	f.clock += 48h;
-	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, f.admin) == auth::admin_error::none);
+	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, auth::actor::user(f.admin)) == auth::admin_error::none);
 
 	CHECK(f.store.holder_at("1234", assigned) == f.sam);
 	CHECK(f.store.holder_at("1234", f.clock - 1s) == f.sam);
@@ -577,7 +577,7 @@ TEST_CASE("a removal hook stamps its roster remove with the time it is handed")
 	fixture f{"ntr-test-attendance-purge-clock"};
 	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
 	f.clock += 72h;
-	REQUIRE(f.users.remove_user(f.sam, f.admin) == auth::admin_error::none);
+	REQUIRE(f.users.remove_user(f.sam, auth::actor::user(f.admin)) == auth::admin_error::none);
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_roster_change where kind = 'remove' and "
 	                                "at = '2025-11-24T18:00:00.000'") == 1);
 }
@@ -711,10 +711,10 @@ namespace
 		{
 			attendance::set_team_zone_name("America/Chicago");
 			store.set_editors(attendance::editors_from(users));
-			coach = users.create_user("cora", "Cora Coach", auth::role::coach, admin)->user_id;
+			coach = users.create_user("cora", "Cora Coach", auth::role::coach, auth::actor::user(admin))->user_id;
 		}
 
-		void grant(long long who) { REQUIRE(users.set_attendance_editor(admin, who, true)); }
+		void grant(long long who) { REQUIRE(users.set_attendance_editor(auth::actor::user(admin), who, true)); }
 
 		long long coach{0};
 	};
@@ -748,7 +748,7 @@ TEST_CASE("the grant is re-read at the write: removed after it was checked once,
 	f.grant(f.coach);
 	REQUIRE(f.store.add_correction(f.coach, f.sam, f.clock - 3h, "") > 0);
 
-	REQUIRE(f.users.set_attendance_editor(f.admin, f.coach, false));
+	REQUIRE(f.users.set_attendance_editor(auth::actor::user(f.admin), f.coach, false));
 	CHECK(f.store.add_correction(f.coach, f.sam, f.clock - 2h, "") == 0);
 	CHECK(count_rows(path, "select count(*) from attendance_entry") == 1);
 	CHECK(count_rows(path, "select count(*) from attendance_correction_log") == 1);
@@ -912,7 +912,7 @@ TEST_CASE("add_correction refuses an adult with no attendance, and allows a form
 	// Sam has entries, then graduates to mentor: the entries are kept, and so
 	// is the coach's ability to correct them.
 	f.store.add_entry(pressed(f.sam, f.clock - 3h, "uuid-grad"));
-	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, f.admin) == auth::admin_error::none);
+	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, auth::actor::user(f.admin)) == auth::admin_error::none);
 	CHECK(f.store.has_entries(f.sam));
 	CHECK(f.store.add_correction(f.coach, f.sam, f.clock - 1h, "left at five") > 0);
 }

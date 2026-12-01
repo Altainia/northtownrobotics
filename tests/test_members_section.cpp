@@ -147,7 +147,7 @@ namespace
 	                              auth::role         user_role,
 	                              const std::string& password)
 	{
-		const auto created = db.create_user(username, "Display Name", user_role, 0);
+		const auto created = db.create_user(username, "Display Name", user_role, auth::actor::system());
 		REQUIRE(created.has_value());
 		REQUIRE(db.redeem_claim(created->claim_token, password).error == auth::claim_error::none);
 		return created->user_id;
@@ -163,8 +163,8 @@ namespace
 	                                const std::string& address)
 	{
 		const auto id = make_signed_up_user(db, username, auth::role::student, password);
-		REQUIRE(db.set_email(id, address, id) == auth::email_error::none);
-		const auto token = db.mint_verification_token(id, id, address);
+		REQUIRE(db.set_email(id, address, auth::actor::user(id)) == auth::email_error::none);
+		const auto token = db.mint_verification_token(id, auth::actor::user(id), address);
 		REQUIRE(token.has_value());
 		REQUIRE(db.redeem_verification(*token));
 		return id;
@@ -365,8 +365,8 @@ namespace
 			{
 				// The whole dance, because verified_email() — which is what
 				// build_task_preferences asks — answers for nothing less.
-				REQUIRE(db.set_email(user_id, "alice@example.org", user_id) == auth::email_error::none);
-				const auto token = db.mint_verification_token(user_id, user_id, "alice@example.org");
+				REQUIRE(db.set_email(user_id, "alice@example.org", auth::actor::user(user_id)) == auth::email_error::none);
+				const auto token = db.mint_verification_token(user_id, auth::actor::user(user_id), "alice@example.org");
 				REQUIRE(token.has_value());
 				REQUIRE(db.redeem_verification(*token));
 			}
@@ -559,7 +559,7 @@ TEST_CASE("a display name containing markup survives verbatim in the account pan
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	const std::string dangerous_name = "Reyes<script>alert(1)</script>";
-	const auto        created        = db.create_user("alice", dangerous_name, auth::role::student, 0);
+	const auto        created        = db.create_user("alice", dangerous_name, auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
 
@@ -950,7 +950,7 @@ TEST_CASE("every sign-in failure cause produces the identical message")
 	{
 		auth::user_db db{":memory:"};
 		// Created but never claimed: has_password is false.
-		REQUIRE(db.create_user("bob", "Bob", auth::role::student, 0).has_value());
+		REQUIRE(db.create_user("bob", "Bob", auth::role::student, auth::actor::system()).has_value());
 		contact::rate_limiter ip_limiter{100};
 		contact::rate_limiter username_limiter{10};
 		contact::rate_limiter email_limiter{5};
@@ -1885,7 +1885,7 @@ TEST_CASE("a signed-in member with no address is offered one, without being nagg
 	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
+	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -1925,7 +1925,7 @@ TEST_CASE("saving an address stores it unverified and reports that it is unconfi
 	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
+	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -1967,7 +1967,7 @@ TEST_CASE("a malformed address is refused with a message and stores nothing")
 	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
+	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -2008,7 +2008,7 @@ TEST_CASE("a malformed address is refused without spending the email limiter's b
 	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
+	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -2057,13 +2057,13 @@ namespace
 
 		explicit email_remove_fixture(const std::string& address, bool confirmed = false)
 		{
-			const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
+			const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
 			REQUIRE(created.has_value());
 			user_id = created->user_id;
-			REQUIRE(db.set_email(user_id, address, user_id) == auth::email_error::none);
+			REQUIRE(db.set_email(user_id, address, auth::actor::user(user_id)) == auth::email_error::none);
 			if(confirmed)
 			{
-				const auto token = db.mint_verification_token(user_id, user_id, address);
+				const auto token = db.mint_verification_token(user_id, auth::actor::user(user_id), address);
 				REQUIRE(token.has_value());
 				REQUIRE(db.redeem_verification(*token));
 			}
@@ -2234,7 +2234,7 @@ TEST_CASE("Remove email after another tab already removed the address")
 	const auto                 widget = f.render();
 
 	click(widget.get(), "email-remove");
-	REQUIRE(f.db.remove_email(f.user_id, f.user_id) == auth::email_error::none);
+	REQUIRE(f.db.remove_email(f.user_id, auth::actor::user(f.user_id)) == auth::email_error::none);
 	f.t += std::chrono::milliseconds{1000};
 	click(widget.get(), "email-remove-confirm");
 
@@ -2290,7 +2290,7 @@ TEST_CASE("an open removal question does not carry over to the next account sign
 	Wt::WApplication           app{env};
 	email_remove_fixture       f{"ada@example.org"};
 	const auto                 bob = make_signed_up_user(f.db, "bob", auth::role::student, "a-fine-passphrase");
-	REQUIRE(f.db.set_email(bob, "bob@example.org", bob) == auth::email_error::none);
+	REQUIRE(f.db.set_email(bob, "bob@example.org", auth::actor::user(bob)) == auth::email_error::none);
 	const auto widget = f.render();
 
 	// Ada asks, then signs out without answering; Bob signs in on that tab.
@@ -2315,7 +2315,7 @@ TEST_CASE("Remove email asks again when another tab changed the address it named
 	const auto                 widget = f.render();
 
 	click(widget.get(), "email-remove");
-	REQUIRE(f.db.set_email(f.user_id, "ada.new@example.org", f.user_id) == auth::email_error::none);
+	REQUIRE(f.db.set_email(f.user_id, "ada.new@example.org", auth::actor::user(f.user_id)) == auth::email_error::none);
 	f.t += std::chrono::milliseconds{1000};
 	click(widget.get(), "email-remove-confirm");
 
@@ -2415,7 +2415,7 @@ TEST_CASE("with mail unconfigured, the email panel is not offered at all")
 	mail::config          mail_cfg; // unconfigured on purpose: no smtp_host
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
+	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -2462,7 +2462,7 @@ TEST_CASE("saving an address a second time past the email limiter's own cap is r
 	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
+	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -2571,7 +2571,7 @@ TEST_CASE("saving an address sends a link naming the site, and never claims the 
 	std::filesystem::remove(db_path);
 	mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
+	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -2741,7 +2741,7 @@ TEST_CASE("an account with an unverified address gets that same sentence too")
 
 	// Set but never verified: set_email() always leaves an address unproved.
 	const auto grace = make_signed_up_user(db, "grace", auth::role::student, "another-passphrase");
-	REQUIRE(db.set_email(grace, "grace@example.org", grace) == auth::email_error::none);
+	REQUIRE(db.set_email(grace, "grace@example.org", auth::actor::user(grace)) == auth::email_error::none);
 	REQUIRE_FALSE(db.email_for(grace).verified);
 
 	auth::session_data confirmed_session;
@@ -3612,7 +3612,7 @@ TEST_CASE("the header card names a confirmed address, and an unconfirmed one as 
 	      "alice · Student · password set · alice@example.org");
 
 	board_member_fixture unconfirmed{digest_mail_state::unconfirmed};
-	REQUIRE(unconfirmed.db.set_email(unconfirmed.user_id, "alice@example.net", unconfirmed.user_id) ==
+	REQUIRE(unconfirmed.db.set_email(unconfirmed.user_id, "alice@example.net", auth::actor::user(unconfirmed.user_id)) ==
 	        auth::email_error::none);
 	CHECK(text_of(unconfirmed.render().get(), "account-summary") ==
 	      "alice · Student · password set · alice@example.net (not confirmed)");
@@ -3632,7 +3632,7 @@ TEST_CASE("a name with no letter gets the person icon, not an empty or punctuati
 	mail::config          mail_cfg;
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("wave", "\xF0\x9F\x91\x8B", auth::role::student, 0);
+	const auto created = db.create_user("wave", "\xF0\x9F\x91\x8B", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
 	auth::session_data session;

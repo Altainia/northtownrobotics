@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "actor.hpp"
 #include "claim_token.hpp"
 #include "db/immediate_sqlite3.hpp"
 #include "display_name.hpp"
@@ -174,8 +175,9 @@ namespace auth
 		// Removal is always someone else's act.
 		self_removal,
 		// So is a claim link: whoever is signed in to mint one already sets
-		// their own password from My account. Actor 0, the system (the
-		// self-service reset), is never refused this.
+		// their own password from My account. actor::system() (the
+		// self-service reset) is never refused this; actor::user(0) is
+		// refused as not_permitted before this is reached.
 		self_claim,
 		// Would leave nobody able to administer accounts.
 		last_manager,
@@ -247,7 +249,7 @@ namespace auth
 
 		// ── Provisioning ──────────────────────────────────────────────────────
 		// Creates an account with no password and mints a claim token for it.
-		// actor_id is the acting user, or 0 for the system (--create-admin).
+		// `by` is the acting user, or actor::system() for --create-admin.
 		//
 		// The actor must hold manage_users, re-read from their database row
 		// rather than taken from a session_data the caller hands over: a Wt
@@ -259,7 +261,7 @@ namespace auth
 		std::expected<created_account, create_error> create_user(const std::string& username,
 		                                                         const std::string& display_name,
 		                                                         role               user_role,
-		                                                         long long          actor_id);
+		                                                         const actor&       by);
 
 		// Replaces any existing claim token for this user, so a re-issued link
 		// invalidates the previous one. This is the password-reset path, and
@@ -270,12 +272,13 @@ namespace auth
 		// blunt reason: a re-issued link is a complete takeover of the target
 		// account. Without the check, anyone who could reach this call could
 		// mint one for the site's admin. `not_found` for an unknown user,
-		// `not_permitted` for an actor who may not act; 0 is the system.
+		// `not_permitted` for an actor who may not act (actor::user(0) among
+		// them); actor::system() is the self-service reset's.
 		//
 		// `lifetime_days` exists so expiry is testable without waiting a week;
 		// every production caller takes the default.
-		std::expected<std::string, admin_error> mint_claim_token(long long user_id,
-		                                                         long long actor_id,
+		std::expected<std::string, admin_error> mint_claim_token(long long    user_id,
+		                                                         const actor& by,
 		                                                         int       lifetime_days = claim_lifetime_days);
 
 		// The user a valid, unexpired token belongs to. Does NOT consume it:
@@ -317,8 +320,8 @@ namespace auth
 		// Start a self-service password reset for `username`.
 		//
 		// Takes a USERNAME and no actor, deliberately. The caller is an
-		// unauthenticated web form, and `actor_id == 0` is exempt from every
-		// permission check in this class — so a function taking an id and an
+		// unauthenticated web form, and it mints as actor::system(), which is
+		// exempt from every permission check in this class — so a function taking an id and an
 		// actor would be one careless refactor away from letting a visitor
 		// mint a takeover link for any account they can name. Here the caller
 		// cannot choose a victim and cannot choose an authority.
@@ -354,8 +357,8 @@ namespace auth
 		// leaves it UNVERIFIED, and clears any outstanding verification token
 		// — otherwise a link minted for the previous address would verify the
 		// new one.
-		email_error set_email(long long user_id, const std::string& address, long long actor_id);
-		email_error remove_email(long long user_id, long long actor_id);
+		email_error set_email(long long user_id, const std::string& address, const actor& by);
+		email_error remove_email(long long user_id, const actor& by);
 
 		// What the member's own screen shows: the address as typed, and
 		// whether it has been proved.
@@ -384,7 +387,7 @@ namespace auth
 		// hands that link to X's mailbox: the reader at X follows it and
 		// verifies Y, an address X's owner never read mail at. Passing the
 		// address the caller itself just set closes that window.
-		std::expected<std::string, email_error> mint_verification_token(long long user_id, long long actor_id,
+		std::expected<std::string, email_error> mint_verification_token(long long user_id, const actor& by,
 		                                                                const std::string& expected_address);
 
 		// True when the token was current and its address still matches the
@@ -471,25 +474,26 @@ namespace auth
 		// Ordered by username. Reading the roster is an administrative act
 		// like any other, so it takes an actor and returns an empty vector
 		// for one who may not: a session whose authority was revoked while
-		// it was open must not keep enumerating accounts. 0 is the system.
-		std::vector<user_entry>   list_users(long long actor_id);
+		// it was open must not keep enumerating accounts. actor::user(0) is
+		// refused like any stranger.
+		std::vector<user_entry>   list_users(const actor& by);
 		// Every account whose role currently grants `cap`, ordered by
 		// username — id and display name only, see capability_holder above.
-		// Gated on `actor_id` holding `cap` themselves, not on manage_users
+		// Gated on `by` holding `cap` themselves, not on manage_users
 		// the way list_users() is: manage_users and use_task_board are held
 		// by disjoint sets of roles (a student holds the latter, never the
 		// former), so gating this on manage_users would leave a student
 		// unable to see their own teammates — the very account this exists
-		// to let self-assign at all. actor_id is re-read from the actor's
+		// to let self-assign at all. The actor is re-read from the actor's
 		// own row at call time, exactly as list_users()'s comment states the
 		// property for: a session whose authority was revoked while it was
-		// open must not keep enumerating accounts. 0 is the system.
+		// open must not keep enumerating accounts. actor::user(0) gets nobody.
 		//
 		// Answers from the ROLE alone, so it throws std::logic_error for
 		// capability::edit_attendance — a per-person grant no role holds, for
 		// which a role-only answer would silently be "nobody". Ask
 		// is_attendance_editor(), or the session's capabilities, instead.
-		std::vector<capability_holder> list_users_with_capability(long long actor_id, capability cap);
+		std::vector<capability_holder> list_users_with_capability(const actor& by, capability cap);
 		std::size_t               user_count();
 		// How many accounts hold manage_users. The last-manager guard reads this.
 		std::size_t               manager_count();
@@ -497,11 +501,11 @@ namespace auth
 		int schema_version();
 
 		// ── Administration ────────────────────────────────────────────────────
-		admin_error change_role(long long user_id, role new_role, long long actor_id);
+		admin_error change_role(long long user_id, role new_role, const actor& by);
 
 		// Hard delete: the user row, its session tokens, and its claim tokens,
 		// in one transaction. auth_event rows survive and reference ids only.
-		admin_error remove_user(long long user_id, long long actor_id);
+		admin_error remove_user(long long user_id, const actor& by);
 
 		// Each hook is called, in the order added, with a user id AND this
 		// user_db's own session, inside remove_user's transaction, before the
@@ -559,7 +563,7 @@ namespace auth
 		// Refused unless the actor's ROLE is admin — checked against the role,
 		// re-read from the actor's row, not against a capability and not
 		// against the session: no capability distinguishes admin from coach,
-		// on purpose. The system (actor 0) has no row and no role, so it is
+		// on purpose. The system has no row and no role, so it is
 		// refused too. Refused as well unless the target exists and its role
 		// is coach or admin (auth::may_hold_attendance_grant), for granting
 		// and removing alike — change_role already clears the grant from
@@ -568,7 +572,7 @@ namespace auth
 		// Takes the write lock first, like change_role, so a concurrent
 		// demotion of the target cannot slip between the role check and the
 		// write. Refuses inside a caller's transaction for the same reason.
-		bool set_attendance_editor(long long actor_id, long long user_id, bool granted);
+		bool set_attendance_editor(const actor& by, long long user_id, bool granted);
 
 		// Whether this account holds the grant now. False for an unknown
 		// account, and for a stored grant on a role that may not hold one.
@@ -668,7 +672,8 @@ namespace auth
 		// public function is the wrapper. Assumes the caller holds a
 		// transaction.
 		bool                      has_usable_credential_locked(long long user_id);
-		void                      record_event_locked(long long          actor_id,
+		// Writes by.stored_id(): 0 for the system, as auth_event has always stored it.
+		void                      record_event_locked(const actor&       by,
 		                                              long long          subject_id,
 		                                              const std::string& event_type);
 		// The unexpired claim row for a raw token, or an unset ptr. Assumes the
@@ -679,10 +684,9 @@ namespace auth
 		// Both create_session_token overloads: the row, recorded against
 		// `browser_id` (empty for the user_id overload, which has no session).
 		std::string mint_session_token(long long user_id, int lifetime_days, const std::string& browser_id);
-		// How many accounts hold manage_users, ignoring `excluding_user_id`
-		// (pass 0 to count all). Assumes the caller holds a transaction.
-		// How many accounts other than `excluding_user_id` can manage users,
-		// and how many rows could not be read at all. The second number is
+		// How many accounts other than `excluding` (nullopt counts all) can
+		// manage users, and how many rows could not be read at all. Assumes
+		// the caller holds a transaction. The second number is
 		// what lets a caller tell "nobody else manages" apart from "the answer
 		// is unreliable because a role_name does not parse" — see change_role.
 		struct manager_tally
@@ -690,30 +694,30 @@ namespace auth
 			std::size_t managers{0};
 			std::size_t unparseable{0};
 		};
-		manager_tally manager_tally_locked(long long excluding_user_id);
-		std::size_t   manager_count_locked(long long excluding_user_id);
-		// Whether `actor_id` may perform an administrative act. 0 is the
-		// system (--create-admin; see create_user) and is always permitted
-		// without a user row to look up. Assumes the caller holds a
-		// transaction.
-		bool actor_is_permitted_locked(long long actor_id);
-		// Whether `actor_id` currently holds `cap` themselves — the general
+		manager_tally manager_tally_locked(std::optional<long long> excluding);
+		std::size_t   manager_count_locked(std::optional<long long> excluding);
+		// Whether `by` may perform an administrative act. actor::system()
+		// (--create-admin, the self-service reset) is always permitted without
+		// a user row to look up; a user actor whose id is not positive never
+		// is. Assumes the caller holds a transaction.
+		bool actor_is_permitted_locked(const actor& by);
+		// Whether `by` currently holds `cap` themselves — the general
 		// form of actor_is_permitted_locked, which is exactly this check
 		// hardcoded to capability::manage_users. list_users_with_capability
 		// uses this keyed on the SAME capability it is listing holders of,
 		// so a caller can only enumerate accounts holding a capability they
-		// hold themselves. 0 is the system, permitted unconditionally, for
-		// the same reason actor_is_permitted_locked treats it that way.
+		// hold themselves. actor::system() is permitted unconditionally, and
+		// a non-positive user id refused, as in actor_is_permitted_locked.
 		// Assumes the caller holds a transaction. Role-only, so it throws
 		// std::logic_error for capability::edit_attendance, exactly as
 		// list_users_with_capability does.
-		bool actor_holds_capability_locked(long long actor_id, capability cap);
+		bool actor_holds_capability_locked(const actor& by, capability cap);
 		// `actor_id`'s own capability set, or nullopt if the actor cannot be
 		// resolved (unknown, removed, or an unparseable role) -- an empty
 		// set is a legitimate answer (e.g. a student) and must not be
-		// confused with "no such actor". Callers must special-case
-		// actor_id == 0 (the system) themselves: it has no row and
-		// therefore no capability ceiling of its own. Assumes the caller
+		// confused with "no such actor". Takes a user's id: callers handle
+		// actor::system() themselves, since it has no row and therefore no
+		// capability ceiling of its own. Assumes the caller
 		// holds a transaction.
 		std::optional<capability_set> actor_capabilities_locked(long long actor_id);
 

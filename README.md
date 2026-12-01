@@ -839,7 +839,9 @@ in.
 **A page:** add a row to `content/pages.json` and a row to `e2e/routes.ts`. No C++ changes,
 on a database that has not been seeded yet.
 
-**A robot:** add a row to `content/robots.json` and an entry to `e2e/routes.ts`.
+**A robot:** add a row to `content/robots.json` and an entry to `e2e/routes.ts`. A robot's URL
+that is ever retired gets a line in `robots::legacy_redirects()`, the single table `main()` mounts
+its 301 redirects from (and the e2e suite checks every one).
 
 **Reserved slugs:** `asset`, `claim`, `robots`, `admin`, `css`, `js`, `fonts`,
 `wt-resources`. Wt's httpd claims a whole path prefix for the matching mounted resource or

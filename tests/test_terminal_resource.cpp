@@ -103,9 +103,9 @@ namespace
 		{
 			attendance::attendance_db::install_hooks(users, [this] { return clock; });
 			store.set_clock([this] { return clock; });
-			admin = users.create_user("root", "Root", auth::role::admin, 0)->user_id;
-			sam   = users.create_user("sam", "Sam Student", auth::role::student, 0)->user_id;
-			ria   = users.create_user("ria", "Ria", auth::role::student, 0)->user_id;
+			admin = users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+			sam   = users.create_user("sam", "Sam Student", auth::role::student, auth::actor::system())->user_id;
+			ria   = users.create_user("ria", "Ria", auth::role::student, auth::actor::system())->user_id;
 			REQUIRE_FALSE(store.assign_number(sam, "1234").has_value());
 			REQUIRE_FALSE(store.assign_number(ria, "88").has_value());
 			registered = clock;
@@ -745,9 +745,9 @@ TEST_CASE("the protocol document's Friday-to-Monday outage answers as the docume
 	attendance::attendance_db::install_hooks(users, [&clock] { return clock; });
 	store.set_clock([&clock] { return clock; });
 
-	const auto sam = users.create_user("sam", "Sam", auth::role::student, 0)->user_id;
-	const auto ria = users.create_user("ria", "Ria", auth::role::student, 0)->user_id;
-	const auto max = users.create_user("max", "Max", auth::role::student, 0)->user_id;
+	const auto sam = users.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
+	const auto ria = users.create_user("ria", "Ria", auth::role::student, auth::actor::system())->user_id;
+	const auto max = users.create_user("max", "Max", auth::role::student, auth::actor::system())->user_id;
 	REQUIRE_FALSE(store.assign_number(sam, "1234").has_value());
 	REQUIRE_FALSE(store.assign_number(ria, "0088").has_value());
 	const auto terminal = store.register_terminal("Front door");

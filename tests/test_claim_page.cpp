@@ -102,7 +102,7 @@ TEST_CASE("the claim form has exactly one h1")
 	Wt::WApplication           app{env};
 
 	auth::user_db db{":memory:"};
-	const auto    created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto    created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	claim_page page{created->claim_token, db, [] {}};
@@ -118,7 +118,7 @@ TEST_CASE("the claim password field is a password input, not a text input")
 	Wt::WApplication           app{env};
 
 	auth::user_db db{":memory:"};
-	const auto    created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto    created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	claim_page page{created->claim_token, db, [] {}};
@@ -162,8 +162,8 @@ TEST_CASE("a claim link invalidated while the form sits open still leaves an h1"
 	Wt::WApplication           app{env};
 
 	auth::user_db db{":memory:"};
-	const auto    admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    created  = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto    admin_id = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    created  = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	claim_page page{created->claim_token, db, [] {}};
@@ -172,7 +172,7 @@ TEST_CASE("a claim link invalidated while the form sits open still leaves an h1"
 	// The link stops working while the form is on screen. Deletion is one way
 	// in; re-issuing the link (the reset path) is the other, and both land on
 	// exactly this branch.
-	REQUIRE(db.remove_user(created->user_id, admin_id) == auth::admin_error::none);
+	REQUIRE(db.remove_user(created->user_id, auth::actor::user(admin_id)) == auth::admin_error::none);
 
 	dynamic_cast<Wt::WLineEdit*>(find_by_id(&page, "claim-password"))->setValueText("a-fine-passphrase");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
@@ -190,7 +190,7 @@ TEST_CASE("the finished page has exactly one h1, not two")
 	Wt::WApplication           app{env};
 
 	auth::user_db db{":memory:"};
-	const auto    created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto    created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	claim_page page{created->claim_token, db, [] {}};
@@ -208,7 +208,7 @@ TEST_CASE("a rejected password leaves the form, and its single h1, in place")
 	Wt::WApplication           app{env};
 
 	auth::user_db db{":memory:"};
-	const auto    created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto    created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	claim_page page{created->claim_token, db, [] {}};
@@ -228,7 +228,7 @@ TEST_CASE("a successful claim calls on_redeemed once, before the done state")
 	Wt::WApplication           app{env};
 
 	auth::user_db db{":memory:"};
-	const auto    created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto    created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	int        calls = 0;
@@ -247,8 +247,8 @@ TEST_CASE("a refused claim never calls on_redeemed")
 	Wt::WApplication           app{env};
 
 	auth::user_db db{":memory:"};
-	const auto    admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    created  = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto    admin_id = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    created  = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	int        calls = 0;
@@ -260,7 +260,7 @@ TEST_CASE("a refused claim never calls on_redeemed")
 	CHECK(calls == 0);
 
 	// A link that stopped working while the form sat open.
-	REQUIRE(db.remove_user(created->user_id, admin_id) == auth::admin_error::none);
+	REQUIRE(db.remove_user(created->user_id, auth::actor::user(admin_id)) == auth::admin_error::none);
 	dynamic_cast<Wt::WLineEdit*>(find_by_id(&page, "claim-password"))->setValueText("a-fine-passphrase");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
 	CHECK(calls == 0);
@@ -277,7 +277,7 @@ TEST_CASE("the done text says other browsers were signed out")
 	Wt::WApplication           app{env};
 
 	auth::user_db db{":memory:"};
-	const auto    created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto    created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	claim_page page{created->claim_token, db, [] {}};

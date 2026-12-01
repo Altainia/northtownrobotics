@@ -21,7 +21,8 @@ namespace tasks
 	archive_note archive_note_for(auth::user_db& users, long long viewer_id, const std::string& reason)
 	{
 		std::vector<roster_entry> roster;
-		for(const auto& holder: users.list_users_with_capability(viewer_id, auth::capability::use_task_board))
+		for(const auto& holder:
+		    users.list_users_with_capability(auth::actor::user(viewer_id), auth::capability::use_task_board))
 		{
 			roster.push_back(roster_entry{holder.id, holder.display_name});
 		}

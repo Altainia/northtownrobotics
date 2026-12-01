@@ -376,10 +376,10 @@ namespace auth
 		return entry;
 	}
 
-	void user_db::record_event_locked(long long actor_id, long long subject_id, const std::string& event_type)
+	void user_db::record_event_locked(const actor& by, long long subject_id, const std::string& event_type)
 	{
 		auto e         = std::make_unique<auth_event_record>();
-		e->actor_id    = actor_id;
+		e->actor_id    = by.stored_id();
 		e->subject_id  = subject_id;
 		e->event_type  = event_type;
 		e->occurred_at = Wt::WDateTime::currentDateTime();
@@ -389,7 +389,7 @@ namespace auth
 	std::expected<created_account, create_error> user_db::create_user(const std::string& username,
 	                                                                 const std::string& display_name,
 	                                                                 role               user_role,
-	                                                                 long long          actor_id)
+	                                                                 const actor&       by)
 	{
 		if(!valid_username(username))
 		{
@@ -412,7 +412,7 @@ namespace auth
 		// actor; creation did not, which made it the one remaining way for a
 		// revoked session to mint itself a fresh admin account and re-enter
 		// with full authority.
-		if(!actor_is_permitted_locked(actor_id))
+		if(!actor_is_permitted_locked(by))
 		{
 			return std::unexpected{create_error::not_permitted};
 		}
@@ -421,12 +421,12 @@ namespace auth
 		// capability they lack. Capability-derived, not role-named, exactly
 		// as in change_role() — and, like that check, completely inert while
 		// manage_users is the only capability (coach and admin hold identical
-		// sets). actor_id == 0 is the system, which has no row and therefore
+		// sets). actor::system() has no row and therefore
 		// no ceiling; actor_is_permitted_locked() let it through above, so it
 		// must be skipped here too.
-		if(actor_id != 0)
+		if(const auto id = by.user_id(); id.has_value())
 		{
-			const auto actor_caps = actor_capabilities_locked(actor_id);
+			const auto actor_caps = actor_capabilities_locked(*id);
 			// Cannot be nullopt: actor_is_permitted_locked() just resolved
 			// the same row. Checked anyway so a future edit to either
 			// function cannot turn this into a silent grant.
@@ -460,7 +460,7 @@ namespace auth
 		token->expires_at  = Wt::WDateTime::currentDateTime().addDays(claim_lifetime_days);
 		m_dbo.add(std::move(token));
 
-		record_event_locked(actor_id, ptr.id(), "created");
+		record_event_locked(by, ptr.id(), "created");
 
 		t.commit();
 
@@ -484,7 +484,7 @@ namespace auth
 		return entry_from_id_locked(user_id);
 	}
 
-	std::vector<user_entry> user_db::list_users(long long actor_id)
+	std::vector<user_entry> user_db::list_users(const actor& by)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 
@@ -495,7 +495,7 @@ namespace auth
 		// keep enumerating it. An empty roster is the honest answer for an
 		// actor who may not see one — there is no error channel here, and a
 		// caller who may not read the list has nothing to distinguish.
-		if(!actor_is_permitted_locked(actor_id))
+		if(!actor_is_permitted_locked(by))
 		{
 			return out;
 		}
@@ -510,7 +510,7 @@ namespace auth
 		return out;
 	}
 
-	std::vector<capability_holder> user_db::list_users_with_capability(long long actor_id, capability cap)
+	std::vector<capability_holder> user_db::list_users_with_capability(const actor& by, capability cap)
 	{
 		// Refuses edit_attendance through actor_holds_capability_locked,
 		// below — the first thing it calls, before any row is read.
@@ -524,7 +524,7 @@ namespace auth
 		// capability set is filled once at sign-in and never refreshed
 		// (fill_session_locked, below), so this check — not that cached
 		// value — is what actually catches a since-revoked session.
-		if(!actor_holds_capability_locked(actor_id, cap))
+		if(!actor_holds_capability_locked(by, cap))
 		{
 			return out;
 		}
@@ -552,12 +552,12 @@ namespace auth
 		return static_cast<std::size_t>(m_dbo.find<user_record>().resultList().size());
 	}
 
-	user_db::manager_tally user_db::manager_tally_locked(long long excluding_user_id)
+	user_db::manager_tally user_db::manager_tally_locked(std::optional<long long> excluding)
 	{
 		manager_tally tally;
 		for(const auto& r: m_dbo.find<user_record>().resultList())
 		{
-			if(r.id() == excluding_user_id)
+			if(excluding.has_value() && r.id() == *excluding)
 			{
 				continue;
 			}
@@ -580,21 +580,21 @@ namespace auth
 		return tally;
 	}
 
-	std::size_t user_db::manager_count_locked(long long excluding_user_id)
+	std::size_t user_db::manager_count_locked(std::optional<long long> excluding)
 	{
-		return manager_tally_locked(excluding_user_id).managers;
+		return manager_tally_locked(excluding).managers;
 	}
 
 	std::size_t user_db::manager_count()
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		return manager_count_locked(0);
+		return manager_count_locked(std::nullopt);
 	}
 
 	std::optional<capability_set> user_db::actor_capabilities_locked(long long actor_id)
 	{
-		const auto actor = m_dbo.find<user_record>().where("id = ?").bind(actor_id).resultValue();
-		if(!actor)
+		const auto row = m_dbo.find<user_record>().where("id = ?").bind(actor_id).resultValue();
+		if(!row)
 		{
 			// An unknown or already-removed actor: nullopt, not an empty set.
 			// An empty set is what a real, resolvable actor with no
@@ -603,7 +603,7 @@ namespace auth
 			return std::nullopt;
 		}
 
-		const auto parsed = role_from_string(actor->role_name);
+		const auto parsed = role_from_string(row->role_name);
 		if(!parsed.has_value())
 		{
 			return std::nullopt;
@@ -611,29 +611,29 @@ namespace auth
 		return capabilities_for(*parsed);
 	}
 
-	bool user_db::actor_is_permitted_locked(long long actor_id)
+	bool user_db::actor_is_permitted_locked(const actor& by)
 	{
-		// 0 is the system — --create-admin, and create_user's own actor_id
-		// parameter already documents the convention. It must stay permitted
-		// with no user row behind it.
-		if(actor_id == 0)
-		{
-			return true;
-		}
-
-		const auto caps = actor_capabilities_locked(actor_id);
-		return caps.has_value() && can(*caps, capability::manage_users);
+		return actor_holds_capability_locked(by, capability::manage_users);
 	}
 
-	bool user_db::actor_holds_capability_locked(long long actor_id, capability cap)
+	bool user_db::actor_holds_capability_locked(const actor& by, capability cap)
 	{
 		refuse_per_person_capability(cap, "actor_holds_capability_locked (and list_users_with_capability)");
-		if(actor_id == 0)
+		// The system (--create-admin, the self-service reset) is permitted
+		// with no user row behind it.
+		if(by.is_system())
 		{
 			return true;
 		}
+		// A user id that names no row by construction (a signed-out
+		// session's 0) is refused before any lookup. It once meant the
+		// system; it must never again.
+		if(!by.is_valid_user())
+		{
+			return false;
+		}
 
-		const auto caps = actor_capabilities_locked(actor_id);
+		const auto caps = actor_capabilities_locked(*by.user_id());
 		return caps.has_value() && can(*caps, cap);
 	}
 
@@ -658,7 +658,7 @@ namespace auth
 	}
 
 	std::expected<std::string, admin_error> user_db::mint_claim_token(long long user_id,
-	                                                                 long long actor_id,
+	                                                                 const actor& by,
 	                                                                 int       lifetime_days)
 	{
 		write_transaction t{*m_conn, m_dbo};
@@ -675,14 +675,14 @@ namespace auth
 		// account and walk in as them. No capability ceiling is needed on top
 		// of the actor check, because minting grants no new authority — the
 		// target keeps the role it already had.
-		if(!actor_is_permitted_locked(actor_id))
+		if(!actor_is_permitted_locked(by))
 		{
 			return std::unexpected{admin_error::not_permitted};
 		}
 		// After the permission check, so one's own id answers as any other
 		// does for an actor who may not act. Before the lookup, since one's
 		// own id is never news.
-		if(actor_id != 0 && actor_id == user_id)
+		if(by.user_id() == user_id)
 		{
 			return std::unexpected{admin_error::self_claim};
 		}
@@ -711,7 +711,7 @@ namespace auth
 		// which was harmless while it had no callers and is not now. Handing
 		// someone a link that takes over an account is exactly the kind of
 		// act the trail exists to record. Ids only, as everywhere here.
-		record_event_locked(actor_id, user_id, "claim_reissued");
+		record_event_locked(by, user_id, "claim_reissued");
 
 		t.commit();
 		return raw;
@@ -801,7 +801,7 @@ namespace auth
 			stale.remove();
 		}
 
-		record_event_locked(user_id, user_id, "claimed");
+		record_event_locked(actor::user(user_id), user_id, "claimed");
 
 		t.commit();
 		return claim_result{claim_error::none, password_problem::none, user_id};
@@ -885,7 +885,7 @@ namespace auth
 			row.remove();
 		}
 
-		record_event_locked(user_id, user_id, "password_changed");
+		record_event_locked(actor::user(user_id), user_id, "password_changed");
 
 		guard->commit();
 		return change_password_result{};
@@ -941,7 +941,7 @@ namespace auth
 			return std::nullopt;
 		}
 
-		// actor_id 0 — the system — because there is no actor: nobody is
+		// actor::system() because there is no actor: nobody is
 		// signed in. That is safe HERE and only here, because this function
 		// chose user_id itself from a username and refuses unless that
 		// account has already proved the address the link will go to. It
@@ -950,18 +950,18 @@ namespace auth
 		// mint_claim_token already replaces any previous claim token for the
 		// account before minting this one, so a second request leaves ONE
 		// live link rather than two, and it records its own "claim_reissued"
-		// event, itself with actor_id 0 for the same reason below.
-		const auto token = mint_claim_token(user_id, 0);
+		// event, itself as the system for the same reason below.
+		const auto token = mint_claim_token(user_id, actor::system());
 		if(!token.has_value())
 		{
 			return std::nullopt;
 		}
 
-		// actor_id 0, not user_id: an unauthenticated stranger who typed a
-		// username into a form is not the account holder acting. 0 is this
-		// class's convention for "the system" (see auth_event.hpp), and
-		// matches the claim_reissued row mint_claim_token() just wrote.
-		record_event_locked(0, user_id, "reset_requested");
+		// The system, not the account: an unauthenticated stranger who typed
+		// a username into a form is not the account holder acting. Stored as
+		// actor 0 (see auth_event.hpp), matching the claim_reissued row
+		// mint_claim_token() just wrote.
+		record_event_locked(actor::system(), user_id, "reset_requested");
 
 		t.commit();
 		return reset_request{*address, *token};
@@ -1014,7 +1014,7 @@ namespace auth
 		}
 	} // namespace
 
-	email_error user_db::set_email(long long user_id, const std::string& address, long long actor_id)
+	email_error user_db::set_email(long long user_id, const std::string& address, const actor& by)
 	{
 		if(!looks_like_an_address(address))
 		{
@@ -1027,7 +1027,7 @@ namespace auth
 		// reason: an actor who may not act must not learn from the response
 		// which ids exist. The holder themselves, or somebody who
 		// administers accounts.
-		if(actor_id != user_id && !actor_is_permitted_locked(actor_id))
+		if(!(by.is_valid_user() && by.user_id() == user_id) && !actor_is_permitted_locked(by))
 		{
 			return email_error::not_permitted;
 		}
@@ -1052,19 +1052,19 @@ namespace auth
 			row.remove();
 		}
 
-		record_event_locked(actor_id, user_id, "email_set");
+		record_event_locked(by, user_id, "email_set");
 
 		t.commit();
 		return email_error::none;
 	}
 
-	email_error user_db::remove_email(long long user_id, long long actor_id)
+	email_error user_db::remove_email(long long user_id, const actor& by)
 	{
 		write_transaction t{*m_conn, m_dbo};
 
 		// Same order as set_email, for the same reason: an actor who may not
 		// act must not learn from the response which ids exist.
-		if(actor_id != user_id && !actor_is_permitted_locked(actor_id))
+		if(!(by.is_valid_user() && by.user_id() == user_id) && !actor_is_permitted_locked(by))
 		{
 			return email_error::not_permitted;
 		}
@@ -1083,7 +1083,7 @@ namespace auth
 			row.remove();
 		}
 
-		record_event_locked(actor_id, user_id, "email_removed");
+		record_event_locked(by, user_id, "email_removed");
 
 		t.commit();
 		return email_error::none;
@@ -1114,7 +1114,7 @@ namespace auth
 		return state.address;
 	}
 
-	std::expected<std::string, email_error> user_db::mint_verification_token(long long user_id, long long actor_id,
+	std::expected<std::string, email_error> user_db::mint_verification_token(long long user_id, const actor& by,
 	                                                                        const std::string& expected_address)
 	{
 		write_transaction t{*m_conn, m_dbo};
@@ -1125,7 +1125,7 @@ namespace auth
 		// having read mail at it — and a verified address is exactly what
 		// password reset trusts. Before the user lookup, so an actor who may
 		// not act cannot learn from the response which ids exist.
-		if(actor_id != user_id && !actor_is_permitted_locked(actor_id))
+		if(!(by.is_valid_user() && by.user_id() == user_id) && !actor_is_permitted_locked(by))
 		{
 			return std::unexpected{email_error::not_permitted};
 		}
@@ -1214,7 +1214,7 @@ namespace auth
 		// after removal is reading a removed row.
 		const long long removed_user_id = row->user_id;
 		row.remove();
-		record_event_locked(removed_user_id, removed_user_id, "email_verified");
+		record_event_locked(actor::user(removed_user_id), removed_user_id, "email_verified");
 
 		t.commit();
 		return true;
@@ -1604,7 +1604,7 @@ namespace auth
 
 	void user_db::transaction_scope::commit() { m_transaction->commit(); }
 
-	admin_error user_db::change_role(long long user_id, role new_role, long long actor_id)
+	admin_error user_db::change_role(long long user_id, role new_role, const actor& by)
 	{
 		// Before the guard — see discard_on_unwind.
 		const discard_on_unwind discard{m_dbo};
@@ -1641,12 +1641,13 @@ namespace auth
 			return admin_error::invalid_role;
 		}
 
-		// The system (actor_id == 0, --create-admin's convention) has no row
-		// and therefore no capability ceiling of its own, so it is exempt
-		// from both checks below.
-		if(actor_id != 0)
+		// The system (--create-admin) has no row and therefore no capability
+		// ceiling of its own, so it is exempt from both checks below. A user
+		// id that is not positive is refused here, never treated as it.
+		if(!by.is_system())
 		{
-			const auto actor_caps = actor_capabilities_locked(actor_id);
+			const auto actor_caps =
+			  by.is_valid_user() ? actor_capabilities_locked(*by.user_id()) : std::optional<capability_set>{};
 			if(!actor_caps.has_value() || !can(*actor_caps, capability::manage_users))
 			{
 				return admin_error::not_permitted;
@@ -1703,9 +1704,9 @@ namespace auth
 		if(!keeps_grant && user->attendance_editor)
 		{
 			user.modify()->attendance_editor = false;
-			record_event_locked(actor_id, user_id, "attendance_editor_revoked");
+			record_event_locked(by, user_id, "attendance_editor_revoked");
 		}
-		record_event_locked(actor_id, user_id, "role_changed");
+		record_event_locked(by, user_id, "role_changed");
 
 		// After the writes, so a hook reading the row on this session sees
 		// the new role. See add_role_change_hook for when these are skipped.
@@ -1736,7 +1737,7 @@ namespace auth
 		m_role_change_hooks.push_back(std::move(hook));
 	}
 
-	bool user_db::set_attendance_editor(long long actor_id, long long user_id, bool granted)
+	bool user_db::set_attendance_editor(const actor& by, long long user_id, bool granted)
 	{
 		auto guard = db::begin_immediate(*m_conn, m_dbo);
 		if(!guard)
@@ -1745,11 +1746,15 @@ namespace auth
 		}
 
 		// The actor's ROLE, re-read from their row. Not a capability: none
-		// tells admin from coach, by design (see capability.hpp). Actor 0 has
-		// no row and is refused here, which is deliberate — nothing in the
-		// system acts as an attendance administrator.
-		const auto actor = entry_from_id_locked(actor_id);
-		if(!actor.has_value() || actor->user_role != role::admin)
+		// tells admin from coach, by design (see capability.hpp). The system
+		// has no row and is refused here, which is deliberate — nothing in
+		// the system acts as an attendance administrator.
+		if(!by.is_valid_user())
+		{
+			return false;
+		}
+		const auto acting = entry_from_id_locked(*by.user_id());
+		if(!acting.has_value() || acting->user_role != role::admin)
 		{
 			return false;
 		}
@@ -1768,7 +1773,7 @@ namespace auth
 		if(target->attendance_editor != granted)
 		{
 			target.modify()->attendance_editor = granted;
-			record_event_locked(actor_id, user_id,
+			record_event_locked(by, user_id,
 			                    granted ? "attendance_editor_granted" : "attendance_editor_revoked");
 		}
 
@@ -1814,13 +1819,13 @@ namespace auth
 		m_removal_hooks.push_back(std::move(hook));
 	}
 
-	admin_error user_db::remove_user(long long user_id, long long actor_id)
+	admin_error user_db::remove_user(long long user_id, const actor& by)
 	{
 		// Checked before anything else: an admin who deletes themselves takes
 		// the site's last way in with them, and a member who wants to be gone
 		// asks a coach — the same path they already use for a photo or an
 		// alumni entry.
-		if(user_id == actor_id)
+		if(by.user_id() == user_id)
 		{
 			return admin_error::self_removal;
 		}
@@ -1843,7 +1848,7 @@ namespace auth
 			return admin_error::not_found;
 		}
 
-		if(!actor_is_permitted_locked(actor_id))
+		if(!actor_is_permitted_locked(by))
 		{
 			return admin_error::not_permitted;
 		}
@@ -1892,7 +1897,7 @@ namespace auth
 
 		// Recorded after the removal and by id only. The trail keeps what was
 		// done; it deliberately keeps nothing about who it was done to.
-		record_event_locked(actor_id, user_id, "deleted");
+		record_event_locked(by, user_id, "deleted");
 
 		guard->commit();
 		return admin_error::none;

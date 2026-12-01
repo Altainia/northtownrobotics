@@ -64,12 +64,12 @@ namespace
 		accounts_fixture()
 		{
 			admin_id = fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
-			coach_id = fixture.users.create_user("coach.rivera", "Coach Rivera", auth::role::coach, 0)->user_id;
-			ava_id   = fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, 0)->user_id;
-			ben_id   = fixture.users.create_user("ben.t", "Ben Tarrow", auth::role::student, 0)->user_id;
-			mona_id  = fixture.users.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
+			coach_id = fixture.users.create_user("coach.rivera", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+			ava_id   = fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
+			ben_id   = fixture.users.create_user("ben.t", "Ben Tarrow", auth::role::student, auth::actor::system())->user_id;
+			mona_id  = fixture.users.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
 			REQUIRE_FALSE(store.assign_number(ava_id, "101").has_value());
-			REQUIRE(fixture.users.set_attendance_editor(admin_id, coach_id, true));
+			REQUIRE(fixture.users.set_attendance_editor(auth::actor::user(admin_id), coach_id, true));
 		}
 
 		std::unique_ptr<Wt::WWidget> screen(const std::string& path = "/admin/accounts")
@@ -193,7 +193,7 @@ TEST_CASE("a row shows the name over the username, a role badge, and what applie
 TEST_CASE("Set up reads Yes once an account is claimed")
 {
 	accounts_fixture f;
-	const auto created = f.fixture.users.create_user("claimed", "Claimed", auth::role::student, 0);
+	const auto created = f.fixture.users.create_user("claimed", "Claimed", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 	REQUIRE(f.fixture.users.redeem_claim(created->claim_token, "a-perfectly-fine-passphrase").error ==
 	        auth::claim_error::none);
@@ -400,7 +400,7 @@ TEST_CASE("without JavaScript, Manage and Create are links to their pages, and s
 	Wt::WApplication           app{env};
 	editor_fixture             fixture;
 	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
-	const auto ava = fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, 0)->user_id;
+	const auto ava = fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
 
 	const auto screen = admin::render_accounts_screen("/admin/accounts", fixture.context());
 	REQUIRE(screen != nullptr);
@@ -437,7 +437,7 @@ TEST_CASE("/admin/accounts/<id> and /new are the popups as pages, and anything e
 	click(*confirm, "account-delete-confirm");
 	CHECK_FALSE(f.fixture.users.find_user("ava.q").has_value());
 
-	const auto claim_token = f.fixture.users.mint_claim_token(f.ben_id, 0);
+	const auto claim_token = f.fixture.users.mint_claim_token(f.ben_id, auth::actor::system());
 	REQUIRE(claim_token.has_value());
 	REQUIRE(f.fixture.users.redeem_claim(*claim_token, "a-perfectly-fine-passphrase").error ==
 	        auth::claim_error::none);

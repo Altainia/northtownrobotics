@@ -10,7 +10,7 @@ namespace
 {
 	long long make_member(auth::user_db& db, const std::string& username)
 	{
-		const auto created = db.create_user(username, username, auth::role::student, 0);
+		const auto created = db.create_user(username, username, auth::role::student, auth::actor::system());
 		REQUIRE(created.has_value());
 		return created->user_id;
 	}
@@ -36,7 +36,7 @@ TEST_CASE("setting an address stores it UNVERIFIED")
 	auth::user_db db{":memory:"};
 	const auto    id = make_member(db, "ada");
 
-	CHECK(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+	CHECK(db.set_email(id, "ada@example.org", auth::actor::user(id)) == auth::email_error::none);
 
 	const auto state = db.email_for(id);
 	CHECK(state.address == "ada@example.org");
@@ -49,9 +49,9 @@ TEST_CASE("redeeming a verification token verifies the address, once")
 {
 	auth::user_db db{":memory:"};
 	const auto    id = make_member(db, "ada");
-	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+	REQUIRE(db.set_email(id, "ada@example.org", auth::actor::user(id)) == auth::email_error::none);
 
-	const auto token = db.mint_verification_token(id, id, "ada@example.org");
+	const auto token = db.mint_verification_token(id, auth::actor::user(id), "ada@example.org");
 	REQUIRE(token.has_value());
 
 	CHECK(db.redeem_verification(*token));
@@ -69,7 +69,7 @@ TEST_CASE("an unknown or malformed verification token is refused")
 {
 	auth::user_db db{":memory:"};
 	const auto    id = make_member(db, "ada");
-	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+	REQUIRE(db.set_email(id, "ada@example.org", auth::actor::user(id)) == auth::email_error::none);
 
 	CHECK_FALSE(db.redeem_verification("not-a-real-token"));
 	CHECK_FALSE(db.redeem_verification(""));
@@ -83,14 +83,14 @@ TEST_CASE("changing the address un-verifies it and kills outstanding tokens")
 	// site mail a takeover link to an address its owner never proved.
 	auth::user_db db{":memory:"};
 	const auto    id = make_member(db, "ada");
-	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+	REQUIRE(db.set_email(id, "ada@example.org", auth::actor::user(id)) == auth::email_error::none);
 
-	const auto token = db.mint_verification_token(id, id, "ada@example.org");
+	const auto token = db.mint_verification_token(id, auth::actor::user(id), "ada@example.org");
 	REQUIRE(token.has_value());
 	REQUIRE(db.redeem_verification(*token));
 	REQUIRE(db.email_for(id).verified);
 
-	CHECK(db.set_email(id, "someone-else@example.org", id) == auth::email_error::none);
+	CHECK(db.set_email(id, "someone-else@example.org", auth::actor::user(id)) == auth::email_error::none);
 
 	CHECK(db.email_for(id).address == "someone-else@example.org");
 	CHECK_FALSE(db.email_for(id).verified);
@@ -101,13 +101,13 @@ TEST_CASE("an outstanding token does not survive an address change")
 {
 	auth::user_db db{":memory:"};
 	const auto    id = make_member(db, "ada");
-	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+	REQUIRE(db.set_email(id, "ada@example.org", auth::actor::user(id)) == auth::email_error::none);
 
-	const auto token = db.mint_verification_token(id, id, "ada@example.org");
+	const auto token = db.mint_verification_token(id, auth::actor::user(id), "ada@example.org");
 	REQUIRE(token.has_value());
 
 	// The address moves before the first link is followed.
-	REQUIRE(db.set_email(id, "moved@example.org", id) == auth::email_error::none);
+	REQUIRE(db.set_email(id, "moved@example.org", auth::actor::user(id)) == auth::email_error::none);
 
 	// The old link must not verify the NEW address.
 	CHECK_FALSE(db.redeem_verification(*token));
@@ -118,12 +118,12 @@ TEST_CASE("removing the address clears it and its verification")
 {
 	auth::user_db db{":memory:"};
 	const auto    id = make_member(db, "ada");
-	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
-	const auto token = db.mint_verification_token(id, id, "ada@example.org");
+	REQUIRE(db.set_email(id, "ada@example.org", auth::actor::user(id)) == auth::email_error::none);
+	const auto token = db.mint_verification_token(id, auth::actor::user(id), "ada@example.org");
 	REQUIRE(token.has_value());
 	REQUIRE(db.redeem_verification(*token));
 
-	CHECK(db.remove_email(id, id) == auth::email_error::none);
+	CHECK(db.remove_email(id, auth::actor::user(id)) == auth::email_error::none);
 
 	CHECK(db.email_for(id).address.empty());
 	CHECK_FALSE(db.email_for(id).verified);
@@ -138,8 +138,8 @@ TEST_CASE("an address with no @ is refused, and nothing is stored")
 	auth::user_db db{":memory:"};
 	const auto    id = make_member(db, "ada");
 
-	CHECK(db.set_email(id, "not-an-address", id) == auth::email_error::invalid_address);
-	CHECK(db.set_email(id, "", id) == auth::email_error::invalid_address);
+	CHECK(db.set_email(id, "not-an-address", auth::actor::user(id)) == auth::email_error::invalid_address);
+	CHECK(db.set_email(id, "", auth::actor::user(id)) == auth::email_error::invalid_address);
 	CHECK(db.email_for(id).address.empty());
 }
 
@@ -150,7 +150,7 @@ TEST_CASE("only the account holder or a manager may change an address")
 	const auto    grace = make_member(db, "grace");
 
 	// A member editing somebody else's account.
-	CHECK(db.set_email(ada, "hijack@example.org", grace) == auth::email_error::not_permitted);
+	CHECK(db.set_email(ada, "hijack@example.org", auth::actor::user(grace)) == auth::email_error::not_permitted);
 	CHECK(db.email_for(ada).address.empty());
 }
 
@@ -163,8 +163,8 @@ TEST_CASE("two accounts may hold the same address")
 	const auto    ada   = make_member(db, "ada");
 	const auto    grace = make_member(db, "grace");
 
-	CHECK(db.set_email(ada, "shared@example.org", ada) == auth::email_error::none);
-	CHECK(db.set_email(grace, "shared@example.org", grace) == auth::email_error::none);
+	CHECK(db.set_email(ada, "shared@example.org", auth::actor::user(ada)) == auth::email_error::none);
+	CHECK(db.set_email(grace, "shared@example.org", auth::actor::user(grace)) == auth::email_error::none);
 
 	CHECK(db.email_for(ada).address == "shared@example.org");
 	CHECK(db.email_for(grace).address == "shared@example.org");
@@ -178,11 +178,11 @@ TEST_CASE("setting, verifying and removing an address are all recorded in the au
 	auth::user_db db{":memory:"};
 	const auto    id = make_member(db, "ada");
 
-	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
-	const auto token = db.mint_verification_token(id, id, "ada@example.org");
+	REQUIRE(db.set_email(id, "ada@example.org", auth::actor::user(id)) == auth::email_error::none);
+	const auto token = db.mint_verification_token(id, auth::actor::user(id), "ada@example.org");
 	REQUIRE(token.has_value());
 	REQUIRE(db.redeem_verification(*token));
-	REQUIRE(db.remove_email(id, id) == auth::email_error::none);
+	REQUIRE(db.remove_email(id, auth::actor::user(id)) == auth::email_error::none);
 
 	const auto events = db.events_for(id);
 	const auto has = [&events](const std::string& type) {
@@ -202,9 +202,9 @@ TEST_CASE("another member cannot mint a verification token for an account they d
 	auth::user_db db{":memory:"};
 	const auto    ada   = make_member(db, "ada");
 	const auto    grace = make_member(db, "grace");
-	REQUIRE(db.set_email(ada, "ada@example.org", ada) == auth::email_error::none);
+	REQUIRE(db.set_email(ada, "ada@example.org", auth::actor::user(ada)) == auth::email_error::none);
 
-	const auto minted = db.mint_verification_token(ada, grace, "ada@example.org");
+	const auto minted = db.mint_verification_token(ada, auth::actor::user(grace), "ada@example.org");
 	REQUIRE_FALSE(minted.has_value());
 	CHECK(minted.error() == auth::email_error::not_permitted);
 	CHECK_FALSE(db.email_for(ada).verified);
@@ -221,10 +221,10 @@ TEST_CASE("minting is refused when the account has moved on from the address the
 	auth::user_db db{":memory:"};
 	const auto    id = make_member(db, "ada");
 
-	REQUIRE(db.set_email(id, "x@example.org", id) == auth::email_error::none);
-	REQUIRE(db.set_email(id, "y@example.org", id) == auth::email_error::none);
+	REQUIRE(db.set_email(id, "x@example.org", auth::actor::user(id)) == auth::email_error::none);
+	REQUIRE(db.set_email(id, "y@example.org", auth::actor::user(id)) == auth::email_error::none);
 
-	const auto minted = db.mint_verification_token(id, id, "x@example.org");
+	const auto minted = db.mint_verification_token(id, auth::actor::user(id), "x@example.org");
 	REQUIRE_FALSE(minted.has_value());
 	CHECK(minted.error() == auth::email_error::invalid_address);
 
@@ -243,8 +243,8 @@ TEST_CASE("an unprivileged actor cannot tell a real account from one that does n
 	const auto    ada   = make_member(db, "ada");
 	const auto    grace = make_member(db, "grace");
 
-	const auto real_target   = db.set_email(ada, "x@example.org", grace);
-	const auto absent_target = db.set_email(4242, "x@example.org", grace);
+	const auto real_target   = db.set_email(ada, "x@example.org", auth::actor::user(grace));
+	const auto absent_target = db.set_email(4242, "x@example.org", auth::actor::user(grace));
 
 	CHECK(real_target == auth::email_error::not_permitted);
 	CHECK(absent_target == auth::email_error::not_permitted);

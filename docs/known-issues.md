@@ -302,14 +302,21 @@ answer.
 **Deferred rather than merely absent**, and the reason is a real design question that was not
 worth guessing at: *what does reverting a creation mean?* The honest answer is "delete the
 entity", which is the one thing `admin::revert_to` deliberately refuses to do — it restores
-content into an existing row and never removes one, and the entry below on un-deleting
-explains why removing-and-recreating cannot work while `add_page` issues a new id. So a
+content into an existing row and never removes one. So a
 creation revision would either need a Revert button that deletes (a destructive action behind
 a control whose whole promise is that it undoes destruction), or a permanently greyed-out row,
 which is a history entry that exists only to say it cannot be used. Both are worse than the
 gap until someone decides which. Deferred through Task 10 → Task 13 in sub-project 3 Part A
 and never landed; this note exists because it was deferred three times without being written
 down anywhere.
+
+**A deleted page, robot, sponsor or event can be restored** from `/admin/history` (its **Restore**
+button), under its original id, with a page's sections; the restore is itself recorded. The slug
+rules apply as they do to a revert, and a deleted entity excludes nothing from the uniqueness check,
+so if something took the slug after the deletion the restore is refused until that other content is
+renamed. `revert_error::id_taken` is defence in depth: the content tables declare `AUTOINCREMENT`
+and never hand a deleted row's id back out (which also means `delete_page`'s comment about orphaned
+sections reappearing "under whatever page next takes that id" is wrong).
 
 **Only pages have a draft state.** A page can be `published: false` and is then visible at
 its normal URL to administrators only. Robots, sponsors and events have no such column:
@@ -517,6 +524,86 @@ write access to the database file, so not a remote oracle — worth knowing befo
 a slow sign-in response means something it doesn't.
 
 ---
+
+## By design
+
+Deliberate rules and accepted limits, not debt: nothing here is owed. Each would only become work if
+the reason it names stopped being true.
+
+### `user_db`'s transaction rules
+
+- **`change_role`/`remove_user` refuse when called from inside another transaction**, with
+  `admin_error::nested_transaction`. The write lock cannot be taken before the last-manager
+  read from inside someone else's transaction, so the call does not act at all rather than
+  acting without the lock. Call these at the top level; the refusal is a guard rail, not a
+  supported mode. `user_db::transaction_scope` is the supported way to compose several
+  `user_db` calls atomically, and it will make these two refuse.
+- **`user_db::transaction_scope` is deferred, does not nest, and rolls back unless committed.**
+  Three things a reader of `Wt::Dbo::Transaction` will assume wrongly. Its transaction is a
+  plain deferred `BEGIN`, so whatever writes the scope performs take SQLite's write lock only
+  at the first write, not at `BEGIN` — it composes calls atomically, it does not confer
+  `change_role`/`remove_user`'s locking, and those two refuse inside it. Destroying a scope
+  without calling `commit()` rolls back, deliberately inverting `Wt::Dbo::Transaction`, whose
+  destructor commits. And constructing one while a transaction is already open on that
+  connection throws `std::logic_error` rather than nesting: Wt's `Transaction::commit()` is a
+  no-op that leaves an inner transaction active, so an inner scope would report success and
+  then discard the outer scope's entire transaction on destruction.
+
+### Sign-in rate limiting
+
+**Sign-in rate limiting is per-process and in-memory**, like the contact form's. Sufficient
+for this single-process deployment; a shared store becomes necessary only if the site is ever
+run multi-process.
+
+### `clang-format`
+
+**`clang-format` is not run on this tree, by decision.** `.clang-format` says so at its top. A
+tree-wide pass was investigated and deliberately not run: the drift is real, but the pass is not the
+fix, and the measurement says why.
+
+`.clang-format` sets **`ColumnLimit: 0`**. That does not mean "leave lines alone" — it means
+there is no limit, so clang-format **joins every hand-wrapped line it can**. This codebase is
+hand-wrapped to about 110 columns throughout, including the long explanatory comments and the
+wrapped ternaries and argument lists. Measured against `src/` with clang-format 21.1.8:
+
+| | committed | after a tree-wide pass |
+|---|---|---|
+| lines over 120 characters | 16 | **143** |
+| longest line | 184 | **307** |
+| changed lines | — | ~3,200 across 87 files |
+
+So the pass does not normalise this repo toward its config; it un-wraps it. The 3,200 lines are
+overwhelmingly *joins*, not whitespace fixes.
+
+Two smaller mismatches were found and are worth knowing, because both make the committed style
+look like drift when it is not: bare `AlignConsecutiveAssignments: true` /
+`AlignConsecutiveDeclarations: true` no longer align **across a comment** in current
+clang-format (the enum forms `AcrossComments` do, and that IS this repo's style, so the tool
+would *strip* alignment the code has), and `BraceWrapping` sets neither `AfterCaseLabel` nor
+`BeforeLambdaBody`, both of which this codebase writes Allman-style. Correcting all three
+changes the diff by under a hundred lines out of 3,200 — they are real, and they are not the
+problem.
+
+**The config describes a style this repository has never followed**, and the gap is not
+closeable by tweaking options: any `ColumnLimit` large enough to preserve the current wrapping
+would still reflow every line differently, and `0` guarantees the un-wrapping above.
+
+Of the two honest choices, **(b) was taken** (2026-11-30): clang-format is not usable on this
+codebase as configured, and `.clang-format` says so at its top. **(a)** — choose a real
+`ColumnLimit`, reflow the tree in one commit on a quiet branch, and format automatically from then
+on — is agreed future work for when the repository gets its own remote (`docs/future-work.md`).
+Until then, what must NOT happen is reformatting a file at a time inside unrelated branches, which
+mixes formatting with substance and drags the tree toward a style nobody chose.
+
+## Hand checks before release
+
+What no automated test can show, checked by a person before a release.
+
+- **Enter submits the sign-in form.** Both fields' `enterPressed()` run the same handler as the
+  button (a named, shared handler, so the three entry points cannot drift), unlike the contact form,
+  which deliberately does not submit on Enter. The test proves Enter produces what the button
+  produces; whether the flow feels right to real keyboard users is a person's check.
+- **A real phone's long press on the task board.** See "Board drag and drop", below.
 
 ## Tier-2 editing and media upload (sub-project 3 Part B)
 
@@ -1846,6 +1933,20 @@ re-published `e2e/.media` (removing `media/tasks/`) under every media test still
 one race showed up as half a dozen unrelated failures. The helper opens the last, oldest seeded
 robot, which no test creates or deletes.
 
+**The e2e suite outgrew the sign-in per-address cap, and the cap has a test-only override.** The
+per-IP sign-in limiter (100 an hour, `contact::sign_in_max_per_ip_per_hour`)
+is spent by the sign-in form, the forgot-password form and Change password, and every e2e
+request comes from 127.0.0.1 to one shared server. One full run counted 94 sign-ins and 2
+reset requests before the limiter refused a fresh account's first sign-in (a per-username
+refusal is impossible there), with Change password presses making up the rest; the refused
+sign-in shows the ordinary "We could not sign you in", so it read as a flaky test in whichever
+spec happened to be last. `NORTHTOWN_SIGNIN_MAX_PER_HOUR`, resolved by
+`contact::resolve_sign_in_max_per_hour` under the contact cap's rule (1 to 10000, a warning
+and the default otherwise, an override logged as test-only), is set to 2000 in
+`playwright.config.ts`. It must not be set in production. The per-username cap (10) has no
+override; a spec that signs one account in more than ten times an hour still has to save its
+session instead.
+
 ---
 
 ## Content owed by the team
@@ -1866,210 +1967,10 @@ Both `/upcoming-events` and `/schedule` render their empty states until events a
 
 ## Deferred technical debt
 
-Small, none urgent, roughly in order of how likely they are to matter.
+Work that has to be done at some point. An entry leaves this list when it is paid; a deliberate rule
+or an accepted limit goes under "By design" instead, and agreed new work in `docs/future-work.md`.
 
-- ~~A deleted page, robot, sponsor or event cannot be un-deleted.~~ **CLOSED. Deleting content
-  is no longer permanent.** `content_db` grew the insert-with-a-given-id the old note said was
-  needed — `restore_page`/`restore_robot`/`restore_sponsor`/`restore_event` — so `revert_to`
-  restores a deleted entity under its ORIGINAL id instead of refusing, and `/admin/history`
-  offers a **Restore** button on those rows in place of "Deleted — cannot be restored". A
-  restored page brings its sections back with it; the restore is itself recorded, so the
-  history still describes every change made through that screen.
-
-  Two things worth knowing. The slug rules apply to a restore exactly as they do to a revert,
-  and a deleted entity excludes nothing from the uniqueness check — so if something took the
-  slug after the deletion, the restore is refused until that other content is renamed. And the
-  refusal for an occupied id (`revert_error::id_taken`) is defence in depth rather than a case
-  you will meet: the content tables declare `AUTOINCREMENT` and never hand a deleted row's id
-  back out. That last point corrects `delete_page`'s own comment, which says orphaned sections
-  would "reappear under whatever page next takes that id" — they would not, for the same
-  reason.
-- ~~`upsert_media_item` keys on `asset_key` alone.~~ **CLOSED.** A media item is identified by
-  `(asset_key, album)` now, so one photo can appear in as many albums as the manifest lists it
-  in. `prune_media_items` moved to the same pair in the same commit, and had to: keyed on
-  `asset_key` alone it could not tell two appearances apart either, so keeping one album's
-  entry kept every other album's — and fixing only the upsert would have left the next scan
-  deleting what it had just written. `year` is deliberately not part of the identity (an album
-  can span two years, and `load_album` fetches by album name alone), so correcting a year edits
-  the row in place.
-- ~~The two sRGB luminance breakpoints disagree.~~ **CLOSED.** Both now say `0.04045` (the sRGB
-  spec's value; `0.03928` is WCAG 2.0's published erratum). The old note called this "inert:
-  all eight pairs compute identically" — the truth is stronger and is why the change needed no
-  palette re-derivation: the interval between the two constants spans 10.0164–10.3148 in channel
-  units and contains **no integer**, so for 8-bit colour they select the same branch for every
-  value there is. The gate now asserts that over all 256 values, so a breakpoint changed to one
-  that *does* divide the range differently fails immediately instead of silently shifting every
-  contrast decision. Still true: `link-surface` sits at 4.500005:1 — the binary search
-  converging on the threshold by design — so that pair has no margin at all.
-- ~~`BUILD_VERSION` is computed at CMake configure time, not build time.~~ **CLOSED.** It is now
-  a SHA-256 prefix of `northtown.css` and `nav.js`, regenerated at build time and written
-  through `copy_if_different` so an unchanged hash does not force a full recompile. Content-
-  addressed rather than a timestamp, which fixes both directions of the old bug: it no longer
-  goes stale after a rebuild, and no longer churns on a reconfigure that changed nothing.
-  Verified stable across a no-op rebuild, changed by a CSS edit, and returned to its original
-  value when that edit was reverted.
-- ~~Contact submissions have no admin view.~~ **CLOSED by sub-project 3 Part B.**
-  `/admin/inbox` lists every submission, marks one handled, and can hard-delete it
-  (`admin::inbox_view`) — see [Administering the site](../README.md#administering-the-site).
-  What's still true, unchanged: no outbound email, deliberately, because a form that silently
-  fails to deliver is worse than one that visibly stores.
-- **Robot slugs were cleaned** (`tim-v2-2019`, not `tim-v2-19-1`). All 11 retired URLs return
-  a real 301 with a `Location` header, verified at the HTTP layer. If you add a robot, add its
-  entry to `content/robots.json` and to `e2e/routes.ts`; if you ever retire a URL, add it to
-  `robots::legacy_redirects()`, which is the single table `main()` mounts redirects from.
-- **`user_db::can_remove_credential()` always returns false.** With a password as the only
-  credential type, removing it would always leave the account unreachable, so the account
-  panel never renders a "Remove password" control. It is a real, tested function rather than a
-  disabled branch in the widget precisely so the second sign-in method is additive: change that
-  one body to "more than one credential is present", implement `unset_password` behind it, and
-  the button appears without `members_section` changing. The SCSS is not ready for that day
-  either — `.remove-credential` carries no colour-modifier class (dead code today), so it will
-  render unfilled, inconsistent with every other button, until that gets a class too.
-- **`has_usable_credential()` is now the single "can this person sign in?" question, as the
-  design spec claims.** It had no callers at all for most of this branch: `authenticate()`,
-  `pay_authentication_cost()` and `entry_from_id_locked()` each tested `password_hash.empty()`
-  directly, so a second sign-in method would have needed four edits, not one, and the admin
-  list's "claim link not yet used" marker would have shown a Google-only account (say) as
-  unclaimed. All three now route through `has_usable_credential_locked()`. `pay_authentication_cost`
-  had to be routed too, not merely `authenticate`: it exists to cost what `authenticate` costs,
-  so leaving it asking the question with a free field test while `authenticate` asked it with a
-  lookup would have reopened the timing gap it was written to close. The only remaining direct
-  uses of `password_hash` in `user_db.cpp` are the two writes (`create_user`, `redeem_claim`),
-  the value handed to bcrypt's `verify()`, and the one term inside
-  `has_usable_credential_locked()` itself — which is the term a second method extends.
-- **Sign-in rate limiting is per-process and in-memory**, like the contact form's. Sufficient
-  for this single-process deployment; a shared store becomes necessary only if the site is ever
-  run multi-process.
-- **The e2e suite outgrew the sign-in per-address cap, and the cap now has a test-only
-  override.** The per-IP sign-in limiter (100 an hour, `contact::sign_in_max_per_ip_per_hour`)
-  is spent by the sign-in form, the forgot-password form and Change password, and every e2e
-  request comes from 127.0.0.1 to one shared server. One full run counted 94 sign-ins and 2
-  reset requests before the limiter refused a fresh account's first sign-in (a per-username
-  refusal is impossible there), with Change password presses making up the rest; the refused
-  sign-in shows the ordinary "We could not sign you in", so it read as a flaky test in whichever
-  spec happened to be last. `NORTHTOWN_SIGNIN_MAX_PER_HOUR`, resolved by
-  `contact::resolve_sign_in_max_per_hour` under the contact cap's rule (1 to 10000, a warning
-  and the default otherwise, an override logged as test-only), is set to 2000 in
-  `playwright.config.ts`. It must not be set in production. The per-username cap (10) has no
-  override; a spec that signs one account in more than ten times an hour still has to save its
-  session instead.
-- ~~There is no password reset without a coach.~~ **CLOSED by sub-project 5 Part C**, for
-  members who have confirmed an email address. `/members` offers "Forgot your password?", and
-  `user_db::begin_password_reset` mints an ordinary claim token and mails the link — reusing
-  the machinery whole rather than inventing a second token type. It calls `mint_claim_token`
-  with `actor_id` 0, the same "the system" convention `--create-admin` uses, and that is safe
-  here for a narrower reason than it is there: `begin_password_reset` chooses the account
-  itself from a username rather than accepting one from a caller, and refuses unless that
-  account has already proved the address the link will go to. A version that took an id and an
-  actor would have been one careless refactor away from letting a visitor mint a takeover link
-  for any account they can name.
-
-  **Still true for everyone else**, and deliberately: a member with no address, or an
-  unconfirmed one, still needs a coach to press **New claim link**. That is not a gap to close
-  later — most members of this team are minors, an address is optional and never prompted for,
-  and the coach path is the floor the whole design rests on. What that control is stays as
-  written: a fresh claim link is a complete takeover of the account it names, so
-  `mint_claim_token` enforces the same actor check as `create_user`, `change_role` and
-  `remove_user` for this caller, and records a `claim_reissued` audit event either way.
-- ~~**`--create-admin` has to run on the host.**~~ **CLOSED with the Dockerfile.** It runs in a
-  container against the mounted volume:
-  `docker run --rm -v <data>:/app/data -v <media>:/app/media <image> /app/northtown --approot
-  /app/data --media-dir /app/media --create-admin <username> --config /app/wt_config.xml`.
-  Verified end to end — the minted claim link renders "Choose a password" on the running site,
-  while a bogus token renders the expired page (both 200, deliberately: the claim route does
-  not disclose which tokens exist).
-- ~~Enter does not submit the sign-in form.~~ **CLOSED.** Both fields' `enterPressed()` now run
-  the same handler the button does — named and shared, so the three entry points cannot drift.
-  This diverges from `contact_form_section.cpp`'s house pattern deliberately: sign-in is the
-  most-used interaction here and the one place habit makes Enter the expected way through. The
-  contact form still does not submit on Enter, which is now an inconsistency on purpose rather
-  than by default. **Still worth a check with real keyboard users** — the automated test proves
-  Enter produces what the button produces, not that the flow feels right.
-- **`actor_id == 0` is overloaded inside `user_db`** — it means both "the system" (bypasses the
-  actor-authority check on `change_role`/`remove_user`) and "exclude nothing" in the manager
-  count. Harmless unless a row is ever hand-inserted with id `0`; do not do that.
-  `begin_password_reset` (sub-project 5 Part C) is a third use of "the system": it calls
-  `mint_claim_token(user_id, 0)` and `record_event_locked(0, user_id, "reset_requested")` from
-  an unauthenticated form, where there is no actor to pass. Safe there for a reason specific to
-  that function — see the closed password-reset entry above — not because `actor_id == 0` grew
-  any new protection.
-- ~~`change_role` has no write-side validation of the new role, and a malformed stored role can
-  wedge every demotion.~~ **CLOSED.** An out-of-range role is refused with
-  `admin_error::invalid_role` before anything is written — the check lives in the storage layer
-  precisely because the combo box's own guard protects only the combo box. And
-  `manager_tally_locked` now reports how many rows it could not parse, so `change_role` answers
-  `admin_error::corrupt_role_data` instead of `last_manager` when the count is untrustworthy.
-  Both still refuse the write, which was always right; what changed is that the operator is told
-  to look at the role column rather than for a manager who is not missing.
-- **`change_role`/`remove_user` refuse when called from inside another transaction**, with
-  `admin_error::nested_transaction`. The write lock cannot be taken before the last-manager
-  read from inside someone else's transaction, so the call does not act at all rather than
-  acting without the lock. Call these at the top level; the refusal is a guard rail, not a
-  supported mode. `user_db::transaction_scope` is the supported way to compose several
-  `user_db` calls atomically, and it will make these two refuse.
-- **`user_db::transaction_scope` is deferred, does not nest, and rolls back unless committed.**
-  Three things a reader of `Wt::Dbo::Transaction` will assume wrongly. Its transaction is a
-  plain deferred `BEGIN`, so whatever writes the scope performs take SQLite's write lock only
-  at the first write, not at `BEGIN` — it composes calls atomically, it does not confer
-  `change_role`/`remove_user`'s locking, and those two refuse inside it. Destroying a scope
-  without calling `commit()` rolls back, deliberately inverting `Wt::Dbo::Transaction`, whose
-  destructor commits. And constructing one while a transaction is already open on that
-  connection throws `std::logic_error` rather than nesting: Wt's `Transaction::commit()` is a
-  no-op that leaves an inner transaction active, so an inner scope would report success and
-  then discard the outer scope's entire transaction on destruction.
-- **`WText::setText()` before `setTextFormat(Plain)` shipped four times in this branch before
-  being swept.** It matters because `WText` defaults to XHTML format, so calling `setText()`
-  before `setTextFormat(Plain)` parses the string and runs it through Wt's XSS filter while
-  still in XHTML mode — for a display name that contains something the filter treats as a
-  script vector, the flagged content is silently dropped from the *stored* text, not merely
-  from the render; `members_section.cpp`'s account-identity display name is real, person-typed
-  data, so this was a live defect, not a latent one. All instances found by grepping every
-  `setText`/`setTextFormat` pair in `src/` (`members_section.cpp`, `claim_page.cpp`,
-  `user_admin_widget.cpp` ×3, whose code is `account_manage.cpp`'s since the layout overhaul) are
-  now in the correct order, and
-  `tests/test_members_section.cpp` pins it with a display name containing an actual
-  `<script>` tag, verified to fail if the ordering regresses. If this shows up a fifth time,
-  that grep is the fastest way to find every instance at once rather than fixing one at a
-  time.
-- **The tree-wide `clang-format` pass was investigated and DELIBERATELY NOT RUN. Do not run it
-  without reading this first.** The earlier note here said the drift was repo-wide and worth one
-  deliberate pass. The drift is real, but the pass is not the fix, and the measurement says why.
-
-  `.clang-format` sets **`ColumnLimit: 0`**. That does not mean "leave lines alone" — it means
-  there is no limit, so clang-format **joins every hand-wrapped line it can**. This codebase is
-  hand-wrapped to about 110 columns throughout, including the long explanatory comments and the
-  wrapped ternaries and argument lists. Measured against `src/` with clang-format 21.1.8:
-
-  | | committed | after a tree-wide pass |
-  |---|---|---|
-  | lines over 120 characters | 16 | **143** |
-  | longest line | 184 | **307** |
-  | changed lines | — | ~3,200 across 87 files |
-
-  So the pass does not normalise this repo toward its config; it un-wraps it. The 3,200 lines are
-  overwhelmingly *joins*, not whitespace fixes.
-
-  Two smaller mismatches were found and are worth knowing, because both make the committed style
-  look like drift when it is not: bare `AlignConsecutiveAssignments: true` /
-  `AlignConsecutiveDeclarations: true` no longer align **across a comment** in current
-  clang-format (the enum forms `AcrossComments` do, and that IS this repo's style, so the tool
-  would *strip* alignment the code has), and `BraceWrapping` sets neither `AfterCaseLabel` nor
-  `BeforeLambdaBody`, both of which this codebase writes Allman-style. Correcting all three
-  changes the diff by under a hundred lines out of 3,200 — they are real, and they are not the
-  problem.
-
-  **The config describes a style this repository has never followed**, and the gap is not
-  closeable by tweaking options: any `ColumnLimit` large enough to preserve the current wrapping
-  would still reflow every line differently, and `0` guarantees the un-wrapping above.
-
-  Whoever picks this up has two honest choices, and "reformat everything" is not one of them
-  until one of them is made: **(a)** choose a real `ColumnLimit`, accept that one reflow will
-  touch most of the tree, and do it as its own commit against a quiet branch; or **(b)** accept
-  that clang-format is not usable on this codebase as configured and say so at the top of
-  `.clang-format`, so the next person does not spend an afternoon rediscovering this table. What
-  should NOT happen is what the old note warned against and this measurement now explains:
-  reformatting a file at a time inside unrelated branches, which mixes formatting with substance
-  and drags the tree toward a style nobody chose.
+Nothing is owed today.
 
 ---
 
@@ -2153,11 +2054,18 @@ means a member who mistypes their username sees the same reassuring sentence as 
 not, and will wait for mail that never arrives; the explanatory text above the field says so
 in advance, which is the only mitigation that does not reopen the oracle.
 
-**`begin_password_reset` takes a username and no actor.** `actor_id == 0` is exempt from every
-permission check in `user_db` — it is `--create-admin`'s convention — so a reset function that
-accepted an id and an actor would be one careless refactor away from letting a visitor mint a
-takeover link for any account they can name. The function chooses the account itself, from a
+**`begin_password_reset` takes a username and no actor.** It mints as `auth::actor::system()`,
+which is exempt from every permission check in `user_db` — it is `--create-admin`'s — so a
+reset function that accepted an id and an actor would be one careless refactor away from letting
+a visitor mint a takeover link for any account they can name. The function chooses the account itself, from a
 username, and refuses unless that account has already proved the address the link will go to.
+
+**A member with no confirmed address still needs a coach to reset, on purpose.** Without one, a
+member's way back in is a coach pressing **New claim link**. That is not a gap to close later:
+most members of this team are minors, an address is optional and never prompted for, and the coach
+path is the floor the whole design rests on. A fresh claim link is a complete takeover of the
+account it names, so `mint_claim_token` enforces the same actor check as `create_user`,
+`change_role` and `remove_user` for that caller, and records a `claim_reissued` event either way.
 
 **Asking twice replaces the first link rather than adding a second.** Somebody who asks again
 because the first mail was slow must not end up with two live takeover links for their account.
@@ -3243,6 +3151,11 @@ which is the signal, so this was left; it is not dark-specific.
 otherwise renders `white-space: nowrap`. The attachment review's long removal-reason label ran
 about 400px out of its warning box at 1280px, in both themes.
 
+**`link-surface` passes contrast at exactly 4.5:1, with no margin** (4.500005:1): the binary search
+that derives it converges on the threshold by design. Any change to the surface or the link colour
+must re-derive it, and the contrast gate is what notices. The gate also asserts that both sRGB
+luminance breakpoints (`0.04045`) select the same branch for every 8-bit value.
+
 ## Media worklists (project C)
 
 Design: `docs/superpowers/specs/2026-11-24-media-worklists-design.md`.
@@ -3883,6 +3796,26 @@ Spec `docs/superpowers/specs/2026-11-28-change-password-design.md`.
 - **The notice mail carries no link, on purpose** (an anti-phishing rule: a "password changed"
   mail must not offer a sign-in link). It names "Forgot your password?" on the team website's
   sign-in page. With `NORTHTOWN_TIMEZONE` unset it gives the time in UTC.
+
+**`has_usable_credential()` is the single "can this person sign in?" question.** It once had no
+callers: `authenticate()`,
+`pay_authentication_cost()` and `entry_from_id_locked()` each tested `password_hash.empty()`
+directly, so a second sign-in method would have needed four edits, not one, and the admin
+list's "claim link not yet used" marker would have shown a Google-only account (say) as
+unclaimed. All three now route through `has_usable_credential_locked()`. `pay_authentication_cost`
+had to be routed too, not merely `authenticate`: it exists to cost what `authenticate` costs,
+so leaving it asking the question with a free field test while `authenticate` asked it with a
+lookup would have reopened the timing gap it was written to close. The only remaining direct
+uses of `password_hash` in `user_db.cpp` are the two writes (`create_user`, `redeem_claim`),
+the value handed to bcrypt's `verify()`, and the one term inside
+`has_usable_credential_locked()` itself — which is the term a second method extends.
+
+**Who acts in `user_db` is an `auth::actor`, never a bare id.** `actor::system()` (only
+`--create-admin` and the self-service reset) passes every authority check; `actor::user(id)` is
+checked against that account's row at call time, and an id that is not positive is refused like a
+stranger. It replaced `long long actor_id`, where 0 meant the system: a signed-out session's
+`user_id` is also 0, so a handler that forgot to check the sign-in would have acted with full
+authority. Stored `auth_event` rows still record 0 for the system.
 
 ### Re-issuing a claim link
 

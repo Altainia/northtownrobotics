@@ -59,10 +59,10 @@ namespace
 			store.set_people(attendance::people_from(fixture.users));
 			store.set_editors(attendance::editors_from(fixture.users));
 			store.set_clock([this] { return now; });
-			root  = fixture.users.create_user("root", "Root", auth::role::admin, 0)->user_id;
-			coach = fixture.users.create_user("cora", "Cora Coach", auth::role::coach, root)->user_id;
-			sam   = fixture.users.create_user("sam", "Sam Student", auth::role::student, root)->user_id;
-			ria   = fixture.users.create_user("ria", "Ria", auth::role::student, root)->user_id;
+			root  = fixture.users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+			coach = fixture.users.create_user("cora", "Cora Coach", auth::role::coach, auth::actor::user(root))->user_id;
+			sam   = fixture.users.create_user("sam", "Sam Student", auth::role::student, auth::actor::user(root))->user_id;
+			ria   = fixture.users.create_user("ria", "Ria", auth::role::student, auth::actor::user(root))->user_id;
 			sign_in(coach, auth::role::coach);
 		}
 
@@ -84,7 +84,7 @@ namespace
 
 		void grant(long long who, bool granted = true)
 		{
-			REQUIRE(fixture.users.set_attendance_editor(root, who, granted));
+			REQUIRE(fixture.users.set_attendance_editor(auth::actor::user(root), who, granted));
 		}
 
 		long long press(long long who, sys_seconds at)

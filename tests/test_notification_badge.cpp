@@ -108,7 +108,7 @@ TEST_CASE("the badge names its count in words", "[badge]")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
@@ -138,7 +138,7 @@ TEST_CASE("the toggle is a bell icon, with the count as a numeral beside it only
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	// Nothing unread yet: a bell, the sentence as its hidden name, no numeral.
@@ -256,7 +256,7 @@ TEST_CASE("the panel lists at most five, newest first", "[badge]")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	// Six watched tasks, each commented on in order A..F. Newest first means
@@ -346,7 +346,7 @@ TEST_CASE("refresh() reflects notifications marked read elsewhere, and collapses
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
@@ -410,7 +410,7 @@ TEST_CASE("set_authorized(false) hides the badge and blanks its content, not jus
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
@@ -609,7 +609,7 @@ TEST_CASE("the visible count is task unread plus contact new", "[badge][contact]
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comment_unread(db, actor->user_id, 99, 1);
 
@@ -633,7 +633,7 @@ TEST_CASE("the bell's contact count is the source's total, not its row count", "
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comment_unread(db, actor->user_id, 99, 1);
 
@@ -665,7 +665,7 @@ TEST_CASE("the panel shows a Contact messages group first, up to five rows, then
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comment_unread(db, actor->user_id, 99, 1);
 
@@ -821,7 +821,7 @@ TEST_CASE("the bell's count and spoken name include attendance notices", "[badge
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comment_unread(db, actor->user_id, 99, 1);
 
@@ -879,7 +879,7 @@ TEST_CASE("the panel shows an Attendance group: each notice's sentence, linking 
 
 	SECTION("after the contact group and before the task rows, at most five")
 	{
-		const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+		const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 		REQUIRE(actor.has_value());
 		comment_unread(db, actor->user_id, 99, 1);
 		tasks::notification_badge badge{db, 99, users, default_formats, live_actor(), [] { return notices(1); }, [] { return forgotten(7); }};

@@ -31,7 +31,7 @@ TEST_CASE("a fresh database has no users")
 	auth::user_db db{":memory:"};
 	CHECK(db.user_count() == 0);
 	CHECK(db.manager_count() == 0);
-	CHECK(db.list_users(0).empty());
+	CHECK(db.list_users(auth::actor::system()).empty());
 	CHECK_FALSE(db.find_user("nobody").has_value());
 }
 
@@ -39,7 +39,7 @@ TEST_CASE("creating a user stores its role and display name")
 {
 	auth::user_db db{":memory:"};
 
-	const auto created = db.create_user("alice", "Alice Example", auth::role::coach, 0);
+	const auto created = db.create_user("alice", "Alice Example", auth::role::coach, auth::actor::system());
 	REQUIRE(created.has_value());
 	CHECK(created->user_id > 0);
 
@@ -58,7 +58,7 @@ TEST_CASE("creating a user mints a claim token")
 {
 	auth::user_db db{":memory:"};
 
-	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	// 32 random bytes, hex-encoded. The raw value is returned once and never
@@ -71,8 +71,8 @@ TEST_CASE("two users get different claim tokens")
 {
 	auth::user_db db{":memory:"};
 
-	const auto a = db.create_user("alice", "Alice", auth::role::student, 0);
-	const auto b = db.create_user("bob", "Bob", auth::role::student, 0);
+	const auto a = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
+	const auto b = db.create_user("bob", "Bob", auth::role::student, auth::actor::system());
 	REQUIRE(a.has_value());
 	REQUIRE(b.has_value());
 
@@ -83,9 +83,9 @@ TEST_CASE("a duplicate username is refused")
 {
 	auth::user_db db{":memory:"};
 
-	REQUIRE(db.create_user("alice", "Alice", auth::role::student, 0).has_value());
+	REQUIRE(db.create_user("alice", "Alice", auth::role::student, auth::actor::system()).has_value());
 
-	const auto again = db.create_user("alice", "Alice Two", auth::role::admin, 0);
+	const auto again = db.create_user("alice", "Alice Two", auth::role::admin, auth::actor::system());
 	REQUIRE_FALSE(again.has_value());
 	CHECK(again.error() == auth::create_error::username_taken);
 
@@ -100,7 +100,7 @@ TEST_CASE("an implausible username is refused")
 
 	for(const auto* const bad: {"", "   ", "Alice", "al ice", "alice@example.com", "../etc/passwd"})
 	{
-		const auto result = db.create_user(bad, "Display", auth::role::student, 0);
+		const auto result = db.create_user(bad, "Display", auth::role::student, auth::actor::system());
 		INFO("username: " << bad);
 		REQUIRE_FALSE(result.has_value());
 		CHECK(result.error() == auth::create_error::invalid_username);
@@ -113,15 +113,15 @@ TEST_CASE("manager_count counts only roles holding manage_users")
 {
 	auth::user_db db{":memory:"};
 
-	db.create_user("student1", "S", auth::role::student, 0);
-	db.create_user("parent1", "P", auth::role::parent, 0);
-	db.create_user("mentor1", "M", auth::role::mentor, 0);
+	db.create_user("student1", "S", auth::role::student, auth::actor::system());
+	db.create_user("parent1", "P", auth::role::parent, auth::actor::system());
+	db.create_user("mentor1", "M", auth::role::mentor, auth::actor::system());
 	CHECK(db.manager_count() == 0);
 
-	db.create_user("coach1", "C", auth::role::coach, 0);
+	db.create_user("coach1", "C", auth::role::coach, auth::actor::system());
 	CHECK(db.manager_count() == 1);
 
-	db.create_user("admin1", "A", auth::role::admin, 0);
+	db.create_user("admin1", "A", auth::role::admin, auth::actor::system());
 	CHECK(db.manager_count() == 2);
 }
 
@@ -129,11 +129,11 @@ TEST_CASE("list_users is ordered by username")
 {
 	auth::user_db db{":memory:"};
 
-	db.create_user("carol", "C", auth::role::student, 0);
-	db.create_user("alice", "A", auth::role::student, 0);
-	db.create_user("bob", "B", auth::role::student, 0);
+	db.create_user("carol", "C", auth::role::student, auth::actor::system());
+	db.create_user("alice", "A", auth::role::student, auth::actor::system());
+	db.create_user("bob", "B", auth::role::student, auth::actor::system());
 
-	const auto users = db.list_users(0);
+	const auto users = db.list_users(auth::actor::system());
 	REQUIRE(users.size() == 3);
 	CHECK(users[0].username == "alice");
 	CHECK(users[1].username == "bob");
@@ -144,19 +144,19 @@ TEST_CASE("list_users_with_capability filters by capability, gated on the actor 
 {
 	auth::user_db db{":memory:"};
 
-	const auto coach = db.create_user("coach", "Coach", auth::role::coach, 0);
+	const auto coach = db.create_user("coach", "Coach", auth::role::coach, auth::actor::system());
 	REQUIRE(coach.has_value());
-	db.create_user("dave", "Dave", auth::role::parent, coach->user_id);
-	const auto carol = db.create_user("carol", "Carol", auth::role::student, coach->user_id);
+	db.create_user("dave", "Dave", auth::role::parent, auth::actor::user(coach->user_id));
+	const auto carol = db.create_user("carol", "Carol", auth::role::student, auth::actor::user(coach->user_id));
 	REQUIRE(carol.has_value());
-	db.create_user("alice", "Alice", auth::role::mentor, coach->user_id);
+	db.create_user("alice", "Alice", auth::role::mentor, auth::actor::user(coach->user_id));
 
-	// carol (a student) holds no manage_users, so list_users(carol.id) comes
+	// carol (a student) holds no manage_users, so list_users(auth::actor::user(carol.id)) comes
 	// back empty — this is the whole reason the task board's assignee
 	// picker cannot use list_users() to find its own teammates. But she DOES
 	// hold use_task_board herself, so she may enumerate ITS holders.
 	const auto board_eligible =
-	  db.list_users_with_capability(carol->user_id, auth::capability::use_task_board);
+	  db.list_users_with_capability(auth::actor::user(carol->user_id), auth::capability::use_task_board);
 	REQUIRE(board_eligible.size() == 3); // coach, carol, alice; not dave (parent)
 	CHECK(board_eligible[0].display_name == "Alice"); // ordered by username
 	CHECK(board_eligible[1].display_name == "Carol");
@@ -175,7 +175,7 @@ TEST_CASE("list_users_with_capability filters by capability, gated on the actor 
 	// carol does NOT hold manage_users, so asking for ITS holders comes back
 	// empty even though a real one (coach) exists to find — the emptiness
 	// is the actor gate, not an absence of matching accounts.
-	CHECK(db.list_users_with_capability(carol->user_id, auth::capability::manage_users).empty());
+	CHECK(db.list_users_with_capability(auth::actor::user(carol->user_id), auth::capability::manage_users).empty());
 }
 
 TEST_CASE("list_users_with_capability's actor gate is re-read at call time, not cached")
@@ -187,29 +187,29 @@ TEST_CASE("list_users_with_capability's actor gate is re-read at call time, not 
 	// demoted or removed account whose session is still open.
 	auth::user_db db{":memory:"};
 
-	const auto admin = db.create_user("admin", "Admin", auth::role::admin, 0);
+	const auto admin = db.create_user("admin", "Admin", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
-	const auto coach = db.create_user("coach", "Coach", auth::role::coach, admin->user_id);
+	const auto coach = db.create_user("coach", "Coach", auth::role::coach, auth::actor::user(admin->user_id));
 	REQUIRE(coach.has_value());
 
 	// While still a coach, manage_tasks holders are visible.
 	CHECK_FALSE(
-	  db.list_users_with_capability(coach->user_id, auth::capability::manage_tasks).empty());
+	  db.list_users_with_capability(auth::actor::user(coach->user_id), auth::capability::manage_tasks).empty());
 
 	// Demoted to student: manage_tasks is gone from their own row, so the
 	// SAME id can no longer enumerate manage_tasks holders, even though the
 	// admin (a real one) still exists to find.
-	REQUIRE(db.change_role(coach->user_id, auth::role::student, admin->user_id) == auth::admin_error::none);
-	CHECK(db.list_users_with_capability(coach->user_id, auth::capability::manage_tasks).empty());
+	REQUIRE(db.change_role(coach->user_id, auth::role::student, auth::actor::user(admin->user_id)) == auth::admin_error::none);
+	CHECK(db.list_users_with_capability(auth::actor::user(coach->user_id), auth::capability::manage_tasks).empty());
 	// use_task_board survives the demotion — a student holds it too.
 	CHECK_FALSE(
-	  db.list_users_with_capability(coach->user_id, auth::capability::use_task_board).empty());
+	  db.list_users_with_capability(auth::actor::user(coach->user_id), auth::capability::use_task_board).empty());
 
 	// Removed outright: the row is gone but a live session still holds the id.
-	const auto mentor = db.create_user("mentor", "Mentor", auth::role::mentor, admin->user_id);
+	const auto mentor = db.create_user("mentor", "Mentor", auth::role::mentor, auth::actor::user(admin->user_id));
 	REQUIRE(mentor.has_value());
-	REQUIRE(db.remove_user(mentor->user_id, admin->user_id) == auth::admin_error::none);
-	CHECK(db.list_users_with_capability(mentor->user_id, auth::capability::use_task_board).empty());
+	REQUIRE(db.remove_user(mentor->user_id, auth::actor::user(admin->user_id)) == auth::admin_error::none);
+	CHECK(db.list_users_with_capability(auth::actor::user(mentor->user_id), auth::capability::use_task_board).empty());
 }
 
 TEST_CASE("the auth domain is stamped so migrations can follow")
@@ -231,7 +231,7 @@ TEST_CASE("username uniqueness is enforced at the database layer, not just by cr
 
 	{
 		auth::user_db db{db_path.string()};
-		REQUIRE(db.create_user("alice", "Alice", auth::role::student, 0).has_value());
+		REQUIRE(db.create_user("alice", "Alice", auth::role::student, auth::actor::system()).has_value());
 	}
 
 	// A second session, independent of the one above, so create_user's
@@ -268,7 +268,7 @@ TEST_CASE("two members who choose the same password get different salts and hash
 		auth::user_db db{db_path.string()};
 		for(const auto* name: {"alice", "bob"})
 		{
-			const auto created = db.create_user(name, name, auth::role::student, 0);
+			const auto created = db.create_user(name, name, auth::role::student, auth::actor::system());
 			REQUIRE(created.has_value());
 			REQUIRE(db.redeem_claim(created->claim_token, "the-same-passphrase").error == auth::claim_error::none);
 		}
@@ -311,7 +311,7 @@ TEST_CASE("signing in re-hashes a password stored under the old shared salt")
 	REQUIRE(old_hash.substr(7, 22) == "OSD/OSD/OSD/OSD/OSD/OO");
 
 	auth::user_db db{db_path.string()};
-	const auto    created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto    created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
 
@@ -345,7 +345,7 @@ TEST_CASE("has_usable_credential is false before claim and true after")
 {
 	auth::user_db db{":memory:"};
 
-	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	// This is the function a second sign-in method extends. Today it has one
@@ -367,7 +367,7 @@ TEST_CASE("removing a credential is refused while a password is the only one")
 	// means editing this body, not hunting for a disabled condition.
 	auth::user_db db{":memory:"};
 
-	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	CHECK_FALSE(db.can_remove_credential(created->user_id));
@@ -382,7 +382,7 @@ TEST_CASE("a claim token is single use")
 {
 	auth::user_db db{":memory:"};
 
-	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
@@ -395,7 +395,7 @@ TEST_CASE("opening a claim link without finishing does not consume it")
 {
 	auth::user_db db{":memory:"};
 
-	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	// The claim page calls this to decide whether to render the form. A member
@@ -411,7 +411,7 @@ TEST_CASE("a rejected password does not consume the claim token either")
 {
 	auth::user_db db{":memory:"};
 
-	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	const auto weak = db.redeem_claim(created->claim_token, "short");
@@ -427,7 +427,7 @@ TEST_CASE("the password policy applies at claim time")
 {
 	auth::user_db db{":memory:"};
 
-	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	const auto contains = db.redeem_claim(created->claim_token, "alice-in-wonderland");
@@ -453,12 +453,12 @@ TEST_CASE("minting a fresh claim token replaces the previous one")
 {
 	auth::user_db db{":memory:"};
 
-	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	// This is the password-reset path: a coach mints a new link. The old one
 	// must stop working, or a leaked first link would outlive the reset.
-	const auto reminted = db.mint_claim_token(created->user_id, 0);
+	const auto reminted = db.mint_claim_token(created->user_id, auth::actor::system());
 	REQUIRE(reminted.has_value());
 	CHECK(*reminted != created->claim_token);
 
@@ -469,7 +469,7 @@ TEST_CASE("minting a fresh claim token replaces the previous one")
 TEST_CASE("minting a claim token for a missing user fails")
 {
 	auth::user_db db{":memory:"};
-	const auto missing = db.mint_claim_token(4242, 0);
+	const auto missing = db.mint_claim_token(4242, auth::actor::system());
 	REQUIRE_FALSE(missing.has_value());
 	CHECK(missing.error() == auth::admin_error::not_found);
 }
@@ -483,7 +483,7 @@ namespace
 	                              auth::role         user_role,
 	                              const std::string& password)
 	{
-		const auto created = db.create_user(username, display_name, user_role, 0);
+		const auto created = db.create_user(username, display_name, user_role, auth::actor::system());
 		REQUIRE(created.has_value());
 		REQUIRE(db.redeem_claim(created->claim_token, password).error == auth::claim_error::none);
 		return created->user_id;
@@ -495,7 +495,7 @@ namespace
 	// once a test seeds a fresh database on every iteration of a loop.
 	long long make_user(auth::user_db& db, const std::string& username, auth::role user_role)
 	{
-		const auto created = db.create_user(username, username, user_role, 0);
+		const auto created = db.create_user(username, username, user_role, auth::actor::system());
 		REQUIRE(created.has_value());
 		return created->user_id;
 	}
@@ -560,7 +560,7 @@ namespace
 		change_role_outcome outcome;
 		try
 		{
-			outcome.result = db.change_role(user_id, new_role, actor_id);
+			outcome.result = db.change_role(user_id, new_role, auth::actor::user(actor_id));
 		}
 		catch(const std::exception& e)
 		{
@@ -722,7 +722,7 @@ TEST_CASE("an unclaimed account cannot sign in with an empty password")
 	// Between creation and claim the stored hash is empty. If the verify path
 	// treated an empty hash as "matches empty input", a brand-new account
 	// would be signable-into by anyone who knew the username.
-	const auto created = db.create_user("alice", "Alice", auth::role::admin, 0);
+	const auto created = db.create_user("alice", "Alice", auth::role::admin, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -998,10 +998,10 @@ TEST_CASE("an expired claim token is refused")
 {
 	auth::user_db db{":memory:"};
 
-	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
-	const auto expired = db.mint_claim_token(created->user_id, 0, -1);
+	const auto expired = db.mint_claim_token(created->user_id, auth::actor::system(), -1);
 	REQUIRE(expired.has_value());
 
 	CHECK_FALSE(db.claim_token_user(*expired).has_value());
@@ -1014,7 +1014,7 @@ TEST_CASE("changing a role changes what the next session can do")
 	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
 	const auto    id       = make_signed_up_user(db, "alice", "Alice", auth::role::student, "another-passphrase");
 
-	CHECK(db.change_role(id, auth::role::coach, admin_id) == auth::admin_error::none);
+	CHECK(db.change_role(id, auth::role::coach, auth::actor::user(admin_id)) == auth::admin_error::none);
 
 	auth::session_data session;
 	REQUIRE(sign_in_for_test(db, id, session));
@@ -1025,7 +1025,7 @@ TEST_CASE("changing a role changes what the next session can do")
 TEST_CASE("changing the role of a missing user fails")
 {
 	auth::user_db db{":memory:"};
-	CHECK(db.change_role(4242, auth::role::coach, 0) == auth::admin_error::not_found);
+	CHECK(db.change_role(4242, auth::role::coach, auth::actor::system()) == auth::admin_error::not_found);
 }
 
 TEST_CASE("the last manage_users holder cannot be demoted")
@@ -1035,13 +1035,13 @@ TEST_CASE("the last manage_users holder cannot be demoted")
 
 	// Demoting the only account that can administer accounts leaves the site
 	// with no way back in short of database surgery.
-	CHECK(db.change_role(admin_id, auth::role::mentor, admin_id) == auth::admin_error::last_manager);
+	CHECK(db.change_role(admin_id, auth::role::mentor, auth::actor::user(admin_id)) == auth::admin_error::last_manager);
 	CHECK(db.find_user("root")->user_role == auth::role::admin);
 
 	// With a second manager present it is allowed.
 	const auto coach_id = make_signed_up_user(db, "coach", "Coach", auth::role::coach, "another-passphrase");
 	CHECK(db.manager_count() == 2);
-	CHECK(db.change_role(admin_id, auth::role::mentor, coach_id) == auth::admin_error::none);
+	CHECK(db.change_role(admin_id, auth::role::mentor, auth::actor::user(coach_id)) == auth::admin_error::none);
 	CHECK(db.manager_count() == 1);
 }
 
@@ -1052,7 +1052,7 @@ TEST_CASE("promoting the last manager to another managing role is allowed")
 	auth::user_db db{":memory:"};
 	const auto    coach_id = make_signed_up_user(db, "coach", "Coach", auth::role::coach, "a-fine-passphrase");
 
-	CHECK(db.change_role(coach_id, auth::role::admin, coach_id) == auth::admin_error::none);
+	CHECK(db.change_role(coach_id, auth::role::admin, auth::actor::user(coach_id)) == auth::admin_error::none);
 	CHECK(db.find_user("coach")->user_role == auth::role::admin);
 }
 
@@ -1063,20 +1063,20 @@ TEST_CASE("removing a user removes their tokens too")
 	const auto    id       = make_signed_up_user(db, "alice", "Alice", auth::role::student, "another-passphrase");
 
 	const auto session_raw = db.create_session_token(id);
-	REQUIRE(db.mint_claim_token(id, admin_id).has_value());
+	REQUIRE(db.mint_claim_token(id, auth::actor::user(admin_id)).has_value());
 	// A verification token too, mirroring the two above: remove_user's third
 	// purge loop is what this pins. Ids are AUTOINCREMENT, so no future
 	// account could ever be bound to a leftover row -- but the row itself
 	// would keep this address forever, which is exactly what "nothing of
 	// the person remains" rules out.
-	REQUIRE(db.set_email(id, "alice@example.org", id) == auth::email_error::none);
-	const auto verification_raw = db.mint_verification_token(id, id, "alice@example.org");
+	REQUIRE(db.set_email(id, "alice@example.org", auth::actor::user(id)) == auth::email_error::none);
+	const auto verification_raw = db.mint_verification_token(id, auth::actor::user(id), "alice@example.org");
 	REQUIRE(verification_raw.has_value());
 	REQUIRE(db.session_token_count() == 1);
 	REQUIRE(db.claim_token_count() == 1);
 	REQUIRE(db.verification_token_count() == 1);
 
-	CHECK(db.remove_user(id, admin_id) == auth::admin_error::none);
+	CHECK(db.remove_user(id, auth::actor::user(admin_id)) == auth::admin_error::none);
 
 	CHECK_FALSE(db.find_user("alice").has_value());
 	CHECK(db.session_token_count() == 0);
@@ -1107,7 +1107,7 @@ TEST_CASE("redeeming a claim link ends that account's existing sessions")
 	const auto phone  = db.create_session_token(id);
 	const auto theirs = db.create_session_token(bob);
 
-	const auto token = db.mint_claim_token(id, 0);
+	const auto token = db.mint_claim_token(id, auth::actor::system());
 	REQUIRE(token.has_value());
 	REQUIRE(db.redeem_claim(*token, "a-brand-new-passphrase").error == auth::claim_error::none);
 
@@ -1133,14 +1133,14 @@ TEST_CASE("a refused redeem leaves the account's sessions alone")
 	CHECK(db.redeem_claim(std::string(64, 'a'), "a-fine-passphrase").error == auth::claim_error::invalid_token);
 
 	// A real token for this very account, expired.
-	const auto expired = db.mint_claim_token(id, 0, -1);
+	const auto expired = db.mint_claim_token(id, auth::actor::system(), -1);
 	REQUIRE(expired.has_value());
 	CHECK(db.redeem_claim(*expired, "a-fine-passphrase").error == auth::claim_error::invalid_token);
 
 	// A live token, refused on the password: the token survives this, so the
 	// session must too, or a rejected first attempt would sign the member out
 	// mid-reset.
-	const auto live = db.mint_claim_token(id, 0);
+	const auto live = db.mint_claim_token(id, auth::actor::system());
 	REQUIRE(live.has_value());
 	CHECK(db.redeem_claim(*live, "short").error == auth::claim_error::weak_password);
 
@@ -1175,9 +1175,9 @@ TEST_CASE("removal keeps the audit trail but not the name")
 
 		// Every act this account can be the subject of, so the scan below has
 		// something of each kind to look at rather than a single row.
-		REQUIRE(db.mint_claim_token(id, admin_id).has_value());
-		REQUIRE(db.change_role(id, auth::role::mentor, admin_id) == auth::admin_error::none);
-		REQUIRE(db.remove_user(id, admin_id) == auth::admin_error::none);
+		REQUIRE(db.mint_claim_token(id, auth::actor::user(admin_id)).has_value());
+		REQUIRE(db.change_role(id, auth::role::mentor, auth::actor::user(admin_id)) == auth::admin_error::none);
+		REQUIRE(db.remove_user(id, auth::actor::user(admin_id)) == auth::admin_error::none);
 
 		// The history of what was done survives and still names the actor by id.
 		const auto events = db.events_for(id);
@@ -1231,10 +1231,10 @@ TEST_CASE("a user cannot remove their own account")
 	// Removal is always someone else's act. That prevents an admin locking
 	// the site out, and it makes the path identical to the one a member
 	// already uses to ask for their photo or alumni entry to be removed.
-	CHECK(db.remove_user(id, id) == auth::admin_error::self_removal);
+	CHECK(db.remove_user(id, auth::actor::user(id)) == auth::admin_error::self_removal);
 	CHECK(db.find_user("alice").has_value());
 
-	CHECK(db.remove_user(admin_id, admin_id) == auth::admin_error::self_removal);
+	CHECK(db.remove_user(admin_id, auth::actor::user(admin_id)) == auth::admin_error::self_removal);
 	CHECK(db.find_user("root").has_value());
 }
 
@@ -1244,30 +1244,30 @@ TEST_CASE("the last manage_users holder cannot be removed")
 	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
 	const auto    coach_id = make_signed_up_user(db, "coach", "Coach", auth::role::coach, "another-passphrase");
 
-	CHECK(db.remove_user(admin_id, coach_id) == auth::admin_error::none);
+	CHECK(db.remove_user(admin_id, auth::actor::user(coach_id)) == auth::admin_error::none);
 	CHECK(db.manager_count() == 1);
 
 	// Now `coach` is the only one left. Any real account permitted to act
 	// here (see "only a manager may act", below) itself holds manage_users
 	// and is not the target, so it would remain behind as a manager --
 	// remove_user can never actually reach zero through a real actor once
-	// actor_is_permitted_locked is in force. Only the system (actor_id == 0,
-	// --create-admin's convention, uncounted because it is not a row) can
+	// actor_is_permitted_locked is in force. Only actor::system()
+	// (--create-admin's, uncounted because it is not a row) can
 	// still reach this guard for removal.
-	CHECK(db.remove_user(coach_id, 0) == auth::admin_error::last_manager);
+	CHECK(db.remove_user(coach_id, auth::actor::system()) == auth::admin_error::last_manager);
 	CHECK(db.find_user("coach").has_value());
 
 	// A student trying the same removal is refused for a different reason
 	// first: they are never a permitted actor at all, last manager or not.
 	const auto other_id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "third-passphrase");
-	CHECK(db.remove_user(coach_id, other_id) == auth::admin_error::not_permitted);
+	CHECK(db.remove_user(coach_id, auth::actor::user(other_id)) == auth::admin_error::not_permitted);
 	CHECK(db.find_user("coach").has_value());
 }
 
 TEST_CASE("removing a missing user fails")
 {
 	auth::user_db db{":memory:"};
-	CHECK(db.remove_user(4242, 1) == auth::admin_error::not_found);
+	CHECK(db.remove_user(4242, auth::actor::user(1)) == auth::admin_error::not_found);
 }
 
 TEST_CASE("the audit trail records creation, claim and role change in order")
@@ -1275,10 +1275,10 @@ TEST_CASE("the audit trail records creation, claim and role change in order")
 	auth::user_db db{":memory:"};
 	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
 
-	const auto created = db.create_user("alice", "Alice", auth::role::student, admin_id);
+	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::user(admin_id));
 	REQUIRE(created.has_value());
 	REQUIRE(db.redeem_claim(created->claim_token, "another-passphrase").error == auth::claim_error::none);
-	REQUIRE(db.change_role(created->user_id, auth::role::mentor, admin_id) == auth::admin_error::none);
+	REQUIRE(db.change_role(created->user_id, auth::role::mentor, auth::actor::user(admin_id)) == auth::admin_error::none);
 
 	const auto events = db.events_for(created->user_id);
 	REQUIRE(events.size() == 3);
@@ -1303,19 +1303,19 @@ TEST_CASE("only a manager may change another account's role")
 	// actor_id only fed the audit row before this fix -- neither a student
 	// nor a mentor holds manage_users, so neither may act, no matter what
 	// they are trying to do.
-	CHECK(db.change_role(target_id, auth::role::coach, student_id) == auth::admin_error::not_permitted);
-	CHECK(db.change_role(target_id, auth::role::coach, mentor_id) == auth::admin_error::not_permitted);
+	CHECK(db.change_role(target_id, auth::role::coach, auth::actor::user(student_id)) == auth::admin_error::not_permitted);
+	CHECK(db.change_role(target_id, auth::role::coach, auth::actor::user(mentor_id)) == auth::admin_error::not_permitted);
 	CHECK(db.find_user("alice")->user_role == auth::role::student);
 
 	// A coach and an admin both hold manage_users, so both may.
-	CHECK(db.change_role(target_id, auth::role::coach, coach_id) == auth::admin_error::none);
+	CHECK(db.change_role(target_id, auth::role::coach, auth::actor::user(coach_id)) == auth::admin_error::none);
 	CHECK(db.find_user("alice")->user_role == auth::role::coach);
-	CHECK(db.change_role(target_id, auth::role::student, admin_id) == auth::admin_error::none);
+	CHECK(db.change_role(target_id, auth::role::student, auth::actor::user(admin_id)) == auth::admin_error::none);
 	CHECK(db.find_user("alice")->user_role == auth::role::student);
 
-	// And the system -- actor_id 0, the convention create_user and
+	// And the system -- actor::system(), which create_user and
 	// --create-admin already use -- always may, with no user row behind it.
-	CHECK(db.change_role(target_id, auth::role::mentor, 0) == auth::admin_error::none);
+	CHECK(db.change_role(target_id, auth::role::mentor, auth::actor::system()) == auth::admin_error::none);
 	CHECK(db.find_user("alice")->user_role == auth::role::mentor);
 }
 
@@ -1330,14 +1330,14 @@ TEST_CASE("only a manager may remove an account")
 	const auto    victim2    = make_signed_up_user(db, "victim2", "Victim Two", auth::role::student, "sixth-passphrase");
 	const auto    victim3    = make_signed_up_user(db, "victim3", "Victim Three", auth::role::student, "seventh-passphrase");
 
-	CHECK(db.remove_user(victim1, student_id) == auth::admin_error::not_permitted);
-	CHECK(db.remove_user(victim1, mentor_id) == auth::admin_error::not_permitted);
+	CHECK(db.remove_user(victim1, auth::actor::user(student_id)) == auth::admin_error::not_permitted);
+	CHECK(db.remove_user(victim1, auth::actor::user(mentor_id)) == auth::admin_error::not_permitted);
 	CHECK(db.find_user("victim1").has_value());
 
 	// A coach, an admin, and the system all may.
-	CHECK(db.remove_user(victim1, coach_id) == auth::admin_error::none);
-	CHECK(db.remove_user(victim2, admin_id) == auth::admin_error::none);
-	CHECK(db.remove_user(victim3, 0) == auth::admin_error::none);
+	CHECK(db.remove_user(victim1, auth::actor::user(coach_id)) == auth::admin_error::none);
+	CHECK(db.remove_user(victim2, auth::actor::user(admin_id)) == auth::admin_error::none);
+	CHECK(db.remove_user(victim3, auth::actor::system()) == auth::admin_error::none);
 	CHECK_FALSE(db.find_user("victim1").has_value());
 	CHECK_FALSE(db.find_user("victim2").has_value());
 	CHECK_FALSE(db.find_user("victim3").has_value());
@@ -1362,11 +1362,11 @@ TEST_CASE("only a manager may create an account")
 
 	// Neither a student nor a mentor holds manage_users, so neither may
 	// create an account -- least of all the privileged one.
-	const auto by_student = db.create_user("newbie1", "Newbie", auth::role::admin, student_id);
+	const auto by_student = db.create_user("newbie1", "Newbie", auth::role::admin, auth::actor::user(student_id));
 	REQUIRE_FALSE(by_student.has_value());
 	CHECK(by_student.error() == auth::create_error::not_permitted);
 
-	const auto by_mentor = db.create_user("newbie2", "Newbie", auth::role::student, mentor_id);
+	const auto by_mentor = db.create_user("newbie2", "Newbie", auth::role::student, auth::actor::user(mentor_id));
 	REQUIRE_FALSE(by_mentor.has_value());
 	CHECK(by_mentor.error() == auth::create_error::not_permitted);
 
@@ -1377,16 +1377,16 @@ TEST_CASE("only a manager may create an account")
 
 	// An actor who has been removed outright is the live version of the same
 	// bug: their Wt session outlives their row.
-	REQUIRE(db.remove_user(coach_id, admin_id) == auth::admin_error::none);
-	const auto by_ghost = db.create_user("newbie3", "Newbie", auth::role::admin, coach_id);
+	REQUIRE(db.remove_user(coach_id, auth::actor::user(admin_id)) == auth::admin_error::none);
+	const auto by_ghost = db.create_user("newbie3", "Newbie", auth::role::admin, auth::actor::user(coach_id));
 	REQUIRE_FALSE(by_ghost.has_value());
 	CHECK(by_ghost.error() == auth::create_error::not_permitted);
 	CHECK_FALSE(db.find_user("newbie3").has_value());
 
-	// A manager may, and so may the system -- actor_id 0, the convention
+	// A manager may, and so may the system -- actor::system(), which
 	// --create-admin uses, with no user row behind it.
-	CHECK(db.create_user("newbie4", "Newbie", auth::role::student, admin_id).has_value());
-	CHECK(db.create_user("newbie5", "Newbie", auth::role::admin, 0).has_value());
+	CHECK(db.create_user("newbie4", "Newbie", auth::role::student, auth::actor::user(admin_id)).has_value());
+	CHECK(db.create_user("newbie5", "Newbie", auth::role::admin, auth::actor::system()).has_value());
 }
 
 TEST_CASE("create_user refuses before it reveals whether a username is taken")
@@ -1397,11 +1397,11 @@ TEST_CASE("create_user refuses before it reveals whether a username is taken")
 	auth::user_db db{":memory:"};
 	const auto    student_id = make_signed_up_user(db, "student1", "Student", auth::role::student, "a-fine-passphrase");
 
-	const auto taken = db.create_user("student1", "Clash", auth::role::student, student_id);
+	const auto taken = db.create_user("student1", "Clash", auth::role::student, auth::actor::user(student_id));
 	REQUIRE_FALSE(taken.has_value());
 	CHECK(taken.error() == auth::create_error::not_permitted);
 
-	const auto free_name = db.create_user("nobody-has-this", "Free", auth::role::student, student_id);
+	const auto free_name = db.create_user("nobody-has-this", "Free", auth::role::student, auth::actor::user(student_id));
 	REQUIRE_FALSE(free_name.has_value());
 	CHECK(free_name.error() == auth::create_error::not_permitted);
 }
@@ -1424,7 +1424,7 @@ TEST_CASE("create_user can only grant capabilities the actor already holds")
 			INFO("actor role: " << auth::role_label(actor_role) << ", new role: " << auth::role_label(new_role));
 
 			auth::user_db db{":memory:"};
-			const auto    actor = db.create_user("actor", "Actor", actor_role, 0);
+			const auto    actor = db.create_user("actor", "Actor", actor_role, auth::actor::system());
 			REQUIRE(actor.has_value());
 
 			const auto actor_caps = auth::capabilities_for(actor_role);
@@ -1433,7 +1433,7 @@ TEST_CASE("create_user can only grant capabilities the actor already holds")
 			const bool actor_may_act   = auth::can(actor_caps, auth::capability::manage_users);
 			const bool actor_may_grant = (new_caps & ~actor_caps) == 0;
 
-			const auto result = db.create_user("target", "Target", new_role, actor->user_id);
+			const auto result = db.create_user("target", "Target", new_role, auth::actor::user(actor->user_id));
 
 			if(actor_may_act && actor_may_grant)
 			{
@@ -1464,11 +1464,11 @@ TEST_CASE("only a manager may mint a claim link")
 	const auto    student_id = make_signed_up_user(db, "student1", "Student", auth::role::student, "another-passphrase");
 	const auto    mentor_id  = make_signed_up_user(db, "mentor1", "Mentor", auth::role::mentor, "third-passphrase");
 
-	const auto by_student = db.mint_claim_token(admin_id, student_id);
+	const auto by_student = db.mint_claim_token(admin_id, auth::actor::user(student_id));
 	REQUIRE_FALSE(by_student.has_value());
 	CHECK(by_student.error() == auth::admin_error::not_permitted);
 
-	const auto by_mentor = db.mint_claim_token(admin_id, mentor_id);
+	const auto by_mentor = db.mint_claim_token(admin_id, auth::actor::user(mentor_id));
 	REQUIRE_FALSE(by_mentor.has_value());
 	CHECK(by_mentor.error() == auth::admin_error::not_permitted);
 
@@ -1479,12 +1479,12 @@ TEST_CASE("only a manager may mint a claim link")
 
 	// Refused before the user lookup, so this cannot be used as an oracle for
 	// which ids exist: an unknown id answers the same way as a real one.
-	const auto probe = db.mint_claim_token(4242, student_id);
+	const auto probe = db.mint_claim_token(4242, auth::actor::user(student_id));
 	REQUIRE_FALSE(probe.has_value());
 	CHECK(probe.error() == auth::admin_error::not_permitted);
 
 	// A manager may.
-	CHECK(db.mint_claim_token(student_id, admin_id).has_value());
+	CHECK(db.mint_claim_token(student_id, auth::actor::user(admin_id)).has_value());
 }
 
 TEST_CASE("a claim link cannot be minted for one's own account")
@@ -1496,7 +1496,7 @@ TEST_CASE("a claim link cannot be minted for one's own account")
 	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
 	const auto    before   = db.claim_token_count();
 
-	const auto own = db.mint_claim_token(admin_id, admin_id);
+	const auto own = db.mint_claim_token(admin_id, auth::actor::user(admin_id));
 	REQUIRE_FALSE(own.has_value());
 	CHECK(own.error() == auth::admin_error::self_claim);
 	CHECK(db.claim_token_count() == before);
@@ -1512,18 +1512,18 @@ TEST_CASE("an actor who may not mint is told so before being told it is their ow
 	make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
 	const auto student_id = make_signed_up_user(db, "student1", "Student", auth::role::student, "another-passphrase");
 
-	const auto own = db.mint_claim_token(student_id, student_id);
+	const auto own = db.mint_claim_token(student_id, auth::actor::user(student_id));
 	REQUIRE_FALSE(own.has_value());
 	CHECK(own.error() == auth::admin_error::not_permitted);
 }
 
 TEST_CASE("the system may mint a claim link for any account")
 {
-	// Actor 0 is the self-service password reset, which mints for the very
+	// actor::system() is the self-service password reset, which mints for the very
 	// account that asked; the self rule is about a signed-in person.
 	auth::user_db db{":memory:"};
 	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
-	CHECK(db.mint_claim_token(admin_id, 0).has_value());
+	CHECK(db.mint_claim_token(admin_id, auth::actor::system()).has_value());
 }
 
 TEST_CASE("re-issuing a claim link leaves an audit event")
@@ -1535,7 +1535,7 @@ TEST_CASE("re-issuing a claim link leaves an audit event")
 	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
 	const auto    id       = make_signed_up_user(db, "alice", "Alice Example", auth::role::student, "another-passphrase");
 
-	REQUIRE(db.mint_claim_token(id, admin_id).has_value());
+	REQUIRE(db.mint_claim_token(id, auth::actor::user(admin_id)).has_value());
 
 	const auto events = db.events_for(id);
 	REQUIRE_FALSE(events.empty());
@@ -1563,15 +1563,15 @@ TEST_CASE("only a manager may list the roster")
 	const auto    mentor_id  = make_signed_up_user(db, "mentor1", "Mentor", auth::role::mentor, "third-passphrase");
 	const auto    coach_id   = make_signed_up_user(db, "coach1", "Coach", auth::role::coach, "fourth-passphrase");
 
-	CHECK(db.list_users(student_id).empty());
-	CHECK(db.list_users(mentor_id).empty());
+	CHECK(db.list_users(auth::actor::user(student_id)).empty());
+	CHECK(db.list_users(auth::actor::user(mentor_id)).empty());
 	// A removed actor: the row is gone but a live Wt session still holds the id.
-	REQUIRE(db.remove_user(coach_id, admin_id) == auth::admin_error::none);
-	CHECK(db.list_users(coach_id).empty());
+	REQUIRE(db.remove_user(coach_id, auth::actor::user(admin_id)) == auth::admin_error::none);
+	CHECK(db.list_users(auth::actor::user(coach_id)).empty());
 
 	// A manager, and the system, both see the whole roster.
-	CHECK(db.list_users(admin_id).size() == 3);
-	CHECK(db.list_users(0).size() == 3);
+	CHECK(db.list_users(auth::actor::user(admin_id)).size() == 3);
+	CHECK(db.list_users(auth::actor::system()).size() == 3);
 }
 
 TEST_CASE("only change_role and remove_user contend for another connection's write lock")
@@ -1638,7 +1638,7 @@ TEST_CASE("only change_role and remove_user contend for another connection's wri
 	// in Sqlite3::init(), not measured by this test) and then fails closed
 	// with a thrown exception -- it does not silently read past the
 	// holder's uncommitted write.
-	CHECK_THROWS(db.change_role(admin_id, auth::role::mentor, admin_id));
+	CHECK_THROWS(db.change_role(admin_id, auth::role::mentor, auth::actor::user(admin_id)));
 
 	t_holder.rollback();
 }
@@ -1681,7 +1681,7 @@ TEST_CASE("account writes wait for another connection's write instead of failing
 	{
 		auth::user_db seed{db_path.string()};
 		admin_id = make_signed_up_user(seed, "root", "Root", auth::role::admin, "a-fine-passphrase");
-		const auto pending = seed.create_user("newcomer", "Newcomer", auth::role::student, admin_id);
+		const auto pending = seed.create_user("newcomer", "Newcomer", auth::role::student, auth::actor::user(admin_id));
 		REQUIRE(pending.has_value());
 		claim = pending->claim_token;
 	}
@@ -1699,7 +1699,7 @@ TEST_CASE("account writes wait for another connection's write instead of failing
 		std::string                                              thrown;
 		try
 		{
-			created = db.create_user("another", "Another", auth::role::student, admin_id);
+			created = db.create_user("another", "Another", auth::role::student, auth::actor::user(admin_id));
 		}
 		catch(const std::exception& e)
 		{
@@ -1975,9 +1975,9 @@ TEST_CASE("change_role can only grant capabilities the actor already holds")
 			// thing this loop is allowed to observe is the capability-grant
 			// rule (and the pre-existing "actor must hold manage_users to
 			// act at all" rule it sits beside).
-			REQUIRE(db.create_user("keeper", "Keeper", auth::role::admin, 0).has_value());
-			const auto actor  = db.create_user("actor", "Actor", actor_role, 0);
-			const auto target = db.create_user("target", "Target", auth::role::student, 0);
+			REQUIRE(db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system()).has_value());
+			const auto actor  = db.create_user("actor", "Actor", actor_role, auth::actor::system());
+			const auto target = db.create_user("target", "Target", auth::role::student, auth::actor::system());
 			REQUIRE(actor.has_value());
 			REQUIRE(target.has_value());
 			const auto actor_id  = actor->user_id;
@@ -1994,7 +1994,7 @@ TEST_CASE("change_role can only grant capabilities the actor already holds")
 			const bool actor_may_act  = auth::can(actor_caps, auth::capability::manage_users);
 			const bool actor_may_grant = (target_caps & ~actor_caps) == 0;
 
-			const auto result = db.change_role(target_id, target_role, actor_id);
+			const auto result = db.change_role(target_id, target_role, auth::actor::user(actor_id));
 
 			if(actor_may_act && actor_may_grant)
 			{
@@ -2014,9 +2014,9 @@ TEST_CASE("change_role refuses inside a caller's transaction rather than degradi
 {
 	auth::user_db db{":memory:"};
 
-	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, auth::actor::system());
 	REQUIRE(first.has_value());
-	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, 0);
+	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, auth::actor::system());
 	REQUIRE(second.has_value());
 
 	{
@@ -2030,7 +2030,7 @@ TEST_CASE("change_role refuses inside a caller's transaction rather than degradi
 		// ordering cannot happen, so acting anyway would run the guard
 		// unprotected -- the exact concurrent-demotion race BEGIN IMMEDIATE
 		// exists to close.
-		CHECK(db.change_role(second->user_id, auth::role::student, first->user_id) ==
+		CHECK(db.change_role(second->user_id, auth::role::student, auth::actor::user(first->user_id)) ==
 		      auth::admin_error::nested_transaction);
 	}
 
@@ -2044,14 +2044,14 @@ TEST_CASE("remove_user refuses inside a caller's transaction too")
 {
 	auth::user_db db{":memory:"};
 
-	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, auth::actor::system());
 	REQUIRE(first.has_value());
-	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, 0);
+	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, auth::actor::system());
 	REQUIRE(second.has_value());
 
 	{
 		auth::user_db::transaction_scope outer{db};
-		CHECK(db.remove_user(second->user_id, first->user_id) == auth::admin_error::nested_transaction);
+		CHECK(db.remove_user(second->user_id, auth::actor::user(first->user_id)) == auth::admin_error::nested_transaction);
 	}
 
 	CHECK(db.find_user_by_id(second->user_id).has_value());
@@ -2061,14 +2061,14 @@ TEST_CASE("a refused nested call leaves no immediate request behind")
 {
 	auth::user_db db{":memory:"};
 
-	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, auth::actor::system());
 	REQUIRE(first.has_value());
-	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, 0);
+	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, auth::actor::system());
 	REQUIRE(second.has_value());
 
 	{
 		auth::user_db::transaction_scope outer{db};
-		CHECK(db.change_role(second->user_id, auth::role::student, first->user_id) ==
+		CHECK(db.change_role(second->user_id, auth::role::student, auth::actor::user(first->user_id)) ==
 		      auth::admin_error::nested_transaction);
 	}
 
@@ -2083,15 +2083,15 @@ TEST_CASE("a top-level call still takes the write lock first")
 {
 	auth::user_db db{":memory:"};
 
-	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, auth::actor::system());
 	REQUIRE(first.has_value());
-	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, 0);
+	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, auth::actor::system());
 	REQUIRE(second.has_value());
 
 	// Refusing when nested must not disable the mechanism when not nested,
 	// or the concurrent-demotion race the existing threaded test covers
 	// reopens silently.
-	CHECK(db.change_role(second->user_id, auth::role::student, first->user_id) == auth::admin_error::none);
+	CHECK(db.change_role(second->user_id, auth::role::student, auth::actor::user(first->user_id)) == auth::admin_error::none);
 	CHECK(db.last_transaction_was_immediate());
 }
 
@@ -2105,14 +2105,14 @@ TEST_CASE("a transaction_scope rolls back unless it is committed")
 	// half of a new public API would be asserted by nothing.
 	auth::user_db db{":memory:"};
 
-	const auto seed = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	const auto seed = db.create_user("coach1", "Coach One", auth::role::coach, auth::actor::system());
 	REQUIRE(seed.has_value());
 	REQUIRE(db.user_count() == 1);
 
 	{
 		auth::user_db::transaction_scope abandoned{db};
 		REQUIRE(db.in_transaction());
-		REQUIRE(db.create_user("dropped", "Dropped", auth::role::student, seed->user_id).has_value());
+		REQUIRE(db.create_user("dropped", "Dropped", auth::role::student, auth::actor::user(seed->user_id)).has_value());
 		// Destroyed here without commit().
 	}
 
@@ -2124,7 +2124,7 @@ TEST_CASE("a transaction_scope rolls back unless it is committed")
 
 	{
 		auth::user_db::transaction_scope kept{db};
-		REQUIRE(db.create_user("stored", "Stored", auth::role::student, seed->user_id).has_value());
+		REQUIRE(db.create_user("stored", "Stored", auth::role::student, auth::actor::user(seed->user_id)).has_value());
 		kept.commit();
 	}
 
@@ -2139,13 +2139,13 @@ TEST_CASE("a transaction_scope refuses to nest inside another")
 {
 	auth::user_db db{":memory:"};
 
-	const auto seed = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	const auto seed = db.create_user("coach1", "Coach One", auth::role::coach, auth::actor::system());
 	REQUIRE(seed.has_value());
 
 	{
 		auth::user_db::transaction_scope outer{db};
 		REQUIRE(db.in_transaction());
-		REQUIRE(db.create_user("outer-work", "Outer Work", auth::role::student, seed->user_id).has_value());
+		REQUIRE(db.create_user("outer-work", "Outer Work", auth::role::student, auth::actor::user(seed->user_id)).has_value());
 
 		// Wt's Transaction::commit() returns false without committing and
 		// without clearing active_ for an INNER transaction, so an inner
@@ -2178,13 +2178,13 @@ TEST_CASE("change_role refuses a role value that is not one of the five")
 	const temp_db_file file{unique_temp_db_path("ntr-role-invalid")};
 	auth::user_db      db{file.path().string()};
 
-	const auto admin = db.create_user("boss", "The Boss", auth::role::admin, 0);
+	const auto admin = db.create_user("boss", "The Boss", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
-	const auto target = db.create_user("member", "A Member", auth::role::student, 0);
+	const auto target = db.create_user("member", "A Member", auth::role::student, auth::actor::system());
 	REQUIRE(target.has_value());
 
 	const auto bogus = static_cast<auth::role>(99);
-	CHECK(db.change_role(target->user_id, bogus, admin->user_id) == auth::admin_error::invalid_role);
+	CHECK(db.change_role(target->user_id, bogus, auth::actor::user(admin->user_id)) == auth::admin_error::invalid_role);
 
 	// Refused means refused: the row still parses, and still says what it did.
 	const auto after = db.find_user_by_id(target->user_id);
@@ -2206,10 +2206,10 @@ TEST_CASE("a corrupted role column reports itself rather than masquerading as la
 	long long other_id = 0;
 	{
 		auth::user_db db{file.path().string()};
-		const auto    admin = db.create_user("boss", "The Boss", auth::role::admin, 0);
+		const auto    admin = db.create_user("boss", "The Boss", auth::role::admin, auth::actor::system());
 		REQUIRE(admin.has_value());
 		admin_id = admin->user_id;
-		const auto other = db.create_user("second", "Second Admin", auth::role::admin, 0);
+		const auto other = db.create_user("second", "Second Admin", auth::role::admin, auth::actor::system());
 		REQUIRE(other.has_value());
 		other_id = other->user_id;
 	}
@@ -2234,7 +2234,7 @@ TEST_CASE("a corrupted role column reports itself rather than masquerading as la
 	// The remaining admin demoting themselves would leave nobody able to
 	// manage: still refused, and that refusal is correct. What changes is that
 	// the caller is told the count is unreliable because a row does not parse.
-	CHECK(db.change_role(admin_id, auth::role::mentor, admin_id) == auth::admin_error::corrupt_role_data);
+	CHECK(db.change_role(admin_id, auth::role::mentor, auth::actor::user(admin_id)) == auth::admin_error::corrupt_role_data);
 }
 
 // ── Mid-session revocation ────────────────────────────────────────────────────
@@ -2247,14 +2247,14 @@ TEST_CASE("refreshing a session re-reads the actor's role and its capabilities")
 	// tab stayed open. refresh_session is the re-read.
 	auth::user_db db{":memory:"};
 
-	const auto admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto coach_id = db.create_user("cass", "Cass Reyes", auth::role::coach, 0)->user_id;
+	const auto admin_id = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto coach_id = db.create_user("cass", "Cass Reyes", auth::role::coach, auth::actor::system())->user_id;
 
 	auth::session_data session;
 	REQUIRE(sign_in_for_test(db, coach_id, session));
 	REQUIRE(auth::can(session.capabilities, auth::capability::administer_site));
 
-	REQUIRE(db.change_role(coach_id, auth::role::student, admin_id) == auth::admin_error::none);
+	REQUIRE(db.change_role(coach_id, auth::role::student, auth::actor::user(admin_id)) == auth::admin_error::none);
 
 	CHECK(db.refresh_session(session) == auth::refresh_result::refreshed);
 	CHECK(session.user_role == auth::role::student);
@@ -2275,13 +2275,13 @@ TEST_CASE("refreshing a removed account's session says the account is gone, not 
 	// session out rather than re-render a screen for nobody.
 	auth::user_db db{":memory:"};
 
-	const auto admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto coach_id = db.create_user("cass", "Cass Reyes", auth::role::coach, 0)->user_id;
+	const auto admin_id = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto coach_id = db.create_user("cass", "Cass Reyes", auth::role::coach, auth::actor::system())->user_id;
 
 	auth::session_data session;
 	REQUIRE(sign_in_for_test(db, coach_id, session));
 
-	REQUIRE(db.remove_user(coach_id, admin_id) == auth::admin_error::none);
+	REQUIRE(db.remove_user(coach_id, auth::actor::user(admin_id)) == auth::admin_error::none);
 
 	CHECK(db.refresh_session(session) == auth::refresh_result::account_gone);
 }
@@ -2290,9 +2290,9 @@ TEST_CASE("refreshing a signed-out session touches nothing")
 {
 	// A signed-out session has no actor to re-read, and must not come back
 	// from a refresh carrying anybody's authority — least of all user id 0,
-	// which every administrative call in this class treats as the system.
+	// which every administrative call in this class once treated as the system.
 	auth::user_db db{":memory:"};
-	REQUIRE(db.create_user("root", "Root", auth::role::admin, 0).has_value());
+	REQUIRE(db.create_user("root", "Root", auth::role::admin, auth::actor::system()).has_value());
 
 	auth::session_data session;
 	CHECK(db.refresh_session(session) == auth::refresh_result::not_signed_in);
@@ -2312,8 +2312,8 @@ TEST_CASE("a refresh replaces authority and nothing else")
 	// sign_in_for_test.
 	auth::user_db db{":memory:"};
 
-	const auto admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto coach_id = db.create_user("cass", "Cass Reyes", auth::role::coach, 0)->user_id;
+	const auto admin_id = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto coach_id = db.create_user("cass", "Cass Reyes", auth::role::coach, auth::actor::system())->user_id;
 
 	auth::session_data session;
 	REQUIRE(sign_in_for_test(db, coach_id, session));
@@ -2323,7 +2323,7 @@ TEST_CASE("a refresh replaces authority and nothing else")
 	session.username     = "sentinel-username";
 	session.display_name = "Sentinel Display Name";
 
-	REQUIRE(db.change_role(coach_id, auth::role::mentor, admin_id) == auth::admin_error::none);
+	REQUIRE(db.change_role(coach_id, auth::role::mentor, auth::actor::user(admin_id)) == auth::admin_error::none);
 	REQUIRE(db.refresh_session(session) == auth::refresh_result::refreshed);
 
 	CHECK(session.username == "sentinel-username");
@@ -2338,7 +2338,7 @@ TEST_CASE("a refresh picks up display preferences saved from another tab")
 	// the same account reads them at its next navigation, not after signing
 	// out and in again.
 	auth::user_db db{":memory:"};
-	const auto    id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	const auto    id = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
 
 	auth::session_data session;
 	REQUIRE(sign_in_for_test(db, id, session));
@@ -2361,9 +2361,9 @@ TEST_CASE("removing a user runs every removal hook in its transaction")
 	contact_db   contact{file.path().string()};
 	auth::user_db db{file.path().string()};
 
-	const auto admin  = db.create_user("admin", "Admin", auth::role::admin, 0);
-	const auto leaver = db.create_user("leaver", "Leaver", auth::role::coach, 0);
-	const auto stayer = db.create_user("stayer", "Stayer", auth::role::coach, 0);
+	const auto admin  = db.create_user("admin", "Admin", auth::role::admin, auth::actor::system());
+	const auto leaver = db.create_user("leaver", "Leaver", auth::role::coach, auth::actor::system());
+	const auto stayer = db.create_user("stayer", "Stayer", auth::role::coach, auth::actor::system());
 	REQUIRE(admin.has_value());
 	REQUIRE(leaver.has_value());
 	REQUIRE(stayer.has_value());
@@ -2389,7 +2389,7 @@ TEST_CASE("removing a user runs every removal hook in its transaction")
 		contact_db::purge_reads_of(user_id, session);
 	});
 
-	REQUIRE(db.remove_user(leaver->user_id, admin->user_id) == auth::admin_error::none);
+	REQUIRE(db.remove_user(leaver->user_id, auth::actor::user(admin->user_id)) == auth::admin_error::none);
 	CHECK(order == std::vector<std::string>{"first", "second"});
 	CHECK(saw_open_transaction);
 	CHECK_FALSE(contact.is_read_by(message, leaver->user_id));
@@ -2406,77 +2406,77 @@ TEST_CASE("a coach can still create an admin")
 	// ROLE lacks; if admin's role set ever gained something coach's lacks, both
 	// of these would start refusing.
 	auth::user_db db{":memory:"};
-	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0);
-	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0);
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, auth::actor::system());
+	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, auth::actor::system());
 	REQUIRE(admin.has_value());
 	REQUIRE(coach.has_value());
 
 	// Even a coach who holds the grant: it is not counted in the ceiling, so
 	// it neither helps nor hurts.
-	REQUIRE(db.set_attendance_editor(admin->user_id, coach->user_id, true));
+	REQUIRE(db.set_attendance_editor(auth::actor::user(admin->user_id), coach->user_id, true));
 
-	const auto created = db.create_user("newadmin", "New Admin", auth::role::admin, coach->user_id);
+	const auto created = db.create_user("newadmin", "New Admin", auth::role::admin, auth::actor::user(coach->user_id));
 	REQUIRE(created.has_value());
 	CHECK(db.find_user("newadmin")->user_role == auth::role::admin);
 
-	const auto other = db.create_user("other", "Other", auth::role::mentor, 0);
+	const auto other = db.create_user("other", "Other", auth::role::mentor, auth::actor::system());
 	REQUIRE(other.has_value());
-	CHECK(db.change_role(other->user_id, auth::role::admin, coach->user_id) == auth::admin_error::none);
+	CHECK(db.change_role(other->user_id, auth::role::admin, auth::actor::user(coach->user_id)) == auth::admin_error::none);
 	CHECK(db.find_user("other")->user_role == auth::role::admin);
 }
 
 TEST_CASE("only an admin can grant edit_attendance, and only to a coach or admin")
 {
 	auth::user_db db{":memory:"};
-	const auto    admin   = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    coach   = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
-	const auto    coach2  = db.create_user("cory", "Cory", auth::role::coach, 0)->user_id;
-	const auto    mentor  = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
-	const auto    student = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
-	const auto    parent  = db.create_user("pat", "Pat", auth::role::parent, 0)->user_id;
+	const auto    admin   = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    coach   = db.create_user("cass", "Cass", auth::role::coach, auth::actor::system())->user_id;
+	const auto    coach2  = db.create_user("cory", "Cory", auth::role::coach, auth::actor::system())->user_id;
+	const auto    mentor  = db.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
+	const auto    student = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
+	const auto    parent  = db.create_user("pat", "Pat", auth::role::parent, auth::actor::system())->user_id;
 
 	CHECK_FALSE(db.is_attendance_editor(coach));
 
 	// A coach may not grant it, not even to another coach or to themselves.
-	CHECK_FALSE(db.set_attendance_editor(coach, coach2, true));
-	CHECK_FALSE(db.set_attendance_editor(coach, coach, true));
+	CHECK_FALSE(db.set_attendance_editor(auth::actor::user(coach), coach2, true));
+	CHECK_FALSE(db.set_attendance_editor(auth::actor::user(coach), coach, true));
 	CHECK_FALSE(db.is_attendance_editor(coach2));
 	CHECK_FALSE(db.is_attendance_editor(coach));
 
 	// Nor may anyone below coach, nor the system (no row, no role).
-	CHECK_FALSE(db.set_attendance_editor(mentor, coach, true));
-	CHECK_FALSE(db.set_attendance_editor(student, coach, true));
-	CHECK_FALSE(db.set_attendance_editor(0, coach, true));
+	CHECK_FALSE(db.set_attendance_editor(auth::actor::user(mentor), coach, true));
+	CHECK_FALSE(db.set_attendance_editor(auth::actor::user(student), coach, true));
+	CHECK_FALSE(db.set_attendance_editor(auth::actor::system(), coach, true));
 	CHECK_FALSE(db.is_attendance_editor(coach));
 
 	// An admin may, to a coach, and to an admin -- themselves included.
-	CHECK(db.set_attendance_editor(admin, coach, true));
+	CHECK(db.set_attendance_editor(auth::actor::user(admin), coach, true));
 	CHECK(db.is_attendance_editor(coach));
-	CHECK(db.set_attendance_editor(admin, admin, true));
+	CHECK(db.set_attendance_editor(auth::actor::user(admin), admin, true));
 	CHECK(db.is_attendance_editor(admin));
 
 	// Never to anyone else.
 	for(const auto target: {mentor, student, parent})
 	{
 		INFO("target id " << target);
-		CHECK_FALSE(db.set_attendance_editor(admin, target, true));
+		CHECK_FALSE(db.set_attendance_editor(auth::actor::user(admin), target, true));
 		CHECK_FALSE(db.is_attendance_editor(target));
 	}
 
 	// An unknown target is refused.
-	CHECK_FALSE(db.set_attendance_editor(admin, 99999, true));
+	CHECK_FALSE(db.set_attendance_editor(auth::actor::user(admin), 99999, true));
 
 	// And an admin removes it.
-	CHECK(db.set_attendance_editor(admin, coach, false));
+	CHECK(db.set_attendance_editor(auth::actor::user(admin), coach, false));
 	CHECK_FALSE(db.is_attendance_editor(coach));
 
 	// A coach cannot remove it either.
-	REQUIRE(db.set_attendance_editor(admin, coach2, true));
-	CHECK_FALSE(db.set_attendance_editor(coach, coach2, false));
+	REQUIRE(db.set_attendance_editor(auth::actor::user(admin), coach2, true));
+	CHECK_FALSE(db.set_attendance_editor(auth::actor::user(coach), coach2, false));
 	CHECK(db.is_attendance_editor(coach2));
 
 	// The list carries it for the admin screen.
-	for(const auto& entry: db.list_users(admin))
+	for(const auto& entry: db.list_users(auth::actor::user(admin)))
 	{
 		INFO("user " << entry.username);
 		CHECK(entry.attendance_editor == (entry.id == admin || entry.id == coach2));
@@ -2493,15 +2493,15 @@ TEST_CASE("only an admin can grant edit_attendance, and only to a coach or admin
 TEST_CASE("a granted account's session carries edit_attendance; a revoked one does not")
 {
 	auth::user_db db{":memory:"};
-	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, auth::actor::system())->user_id;
 
 	auth::session_data before;
 	REQUIRE(sign_in_for_test(db, coach, before));
 	CHECK_FALSE(auth::can(before.capabilities, auth::capability::edit_attendance));
 	CHECK(auth::can(before.capabilities, auth::capability::view_attendance));
 
-	REQUIRE(db.set_attendance_editor(admin, coach, true));
+	REQUIRE(db.set_attendance_editor(auth::actor::user(admin), coach, true));
 
 	// Every path that builds a session: a sign-in (sign_in_for_test),
 	// verify_session_token (a restored cookie), and refresh_session on an
@@ -2522,7 +2522,7 @@ TEST_CASE("a granted account's session carries edit_attendance; a revoked one do
 	CHECK(auth::can(before.capabilities, auth::capability::edit_attendance));
 
 	// Revoked: the open tab loses it at its next refresh.
-	REQUIRE(db.set_attendance_editor(admin, coach, false));
+	REQUIRE(db.set_attendance_editor(auth::actor::user(admin), coach, false));
 	REQUIRE(db.refresh_session(before) == auth::refresh_result::refreshed);
 	CHECK_FALSE(auth::can(before.capabilities, auth::capability::edit_attendance));
 	CHECK(auth::can(before.capabilities, auth::capability::view_attendance));
@@ -2536,9 +2536,9 @@ TEST_CASE("changing a granted coach to mentor clears the grant and runs the role
 {
 	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-role-hooks")};
 	auth::user_db db{file.path().string()};
-	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
-	REQUIRE(db.set_attendance_editor(admin, coach, true));
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, auth::actor::system())->user_id;
+	REQUIRE(db.set_attendance_editor(auth::actor::user(admin), coach, true));
 
 	struct call
 	{
@@ -2561,7 +2561,7 @@ TEST_CASE("changing a granted coach to mentor clears the grant and runs the role
 	db.add_role_change_hook([&](long long, auth::role, auth::role, Wt::Dbo::Session&) { order.push_back("second"); });
 
 	// coach -> admin keeps it: both may hold it.
-	REQUIRE(db.change_role(coach, auth::role::admin, admin) == auth::admin_error::none);
+	REQUIRE(db.change_role(coach, auth::role::admin, auth::actor::user(admin)) == auth::admin_error::none);
 	CHECK(db.is_attendance_editor(coach));
 	REQUIRE(calls.size() == 1);
 	CHECK(calls[0].from == auth::role::coach);
@@ -2569,7 +2569,7 @@ TEST_CASE("changing a granted coach to mentor clears the grant and runs the role
 	CHECK(calls[0].grant_visible);
 
 	// admin -> mentor clears it, inside the same transaction the hooks run in.
-	REQUIRE(db.change_role(coach, auth::role::mentor, admin) == auth::admin_error::none);
+	REQUIRE(db.change_role(coach, auth::role::mentor, auth::actor::user(admin)) == auth::admin_error::none);
 	CHECK_FALSE(db.is_attendance_editor(coach));
 	REQUIRE(calls.size() == 2);
 	CHECK(calls[1].user_id == coach);
@@ -2580,7 +2580,7 @@ TEST_CASE("changing a granted coach to mentor clears the grant and runs the role
 	CHECK(order == std::vector<std::string>{"first", "second", "first", "second"});
 
 	// And promoting back does not bring it back: it was removed, not hidden.
-	REQUIRE(db.change_role(coach, auth::role::coach, admin) == auth::admin_error::none);
+	REQUIRE(db.change_role(coach, auth::role::coach, auth::actor::user(admin)) == auth::admin_error::none);
 	CHECK_FALSE(db.is_attendance_editor(coach));
 
 	auth::session_data session;
@@ -2592,15 +2592,15 @@ TEST_CASE("a role-change hook that throws rolls the role change and the grant re
 {
 	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-role-hook-throws")};
 	auth::user_db db{file.path().string()};
-	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
-	REQUIRE(db.set_attendance_editor(admin, coach, true));
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, auth::actor::system())->user_id;
+	REQUIRE(db.set_attendance_editor(auth::actor::user(admin), coach, true));
 
 	db.add_role_change_hook(
 	  [](long long, auth::role, auth::role, Wt::Dbo::Session&) { throw std::runtime_error{"hook failed"}; });
 	const auto events_before = db.events_for(coach).size();
 
-	CHECK_THROWS(db.change_role(coach, auth::role::mentor, admin));
+	CHECK_THROWS(db.change_role(coach, auth::role::mentor, auth::actor::user(admin)));
 	CHECK(db.find_user_by_id(coach)->user_role == auth::role::coach);
 	CHECK(db.is_attendance_editor(coach));
 	// No audit row for a change that did not happen.
@@ -2616,15 +2616,15 @@ TEST_CASE("a role-change hook that throws rolls the role change and the grant re
 TEST_CASE("a refused role change runs no hooks")
 {
 	auth::user_db db{":memory:"};
-	const auto    admin  = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    mentor = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
+	const auto    admin  = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    mentor = db.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
 
 	int ran = 0;
 	db.add_role_change_hook([&](long long, auth::role, auth::role, Wt::Dbo::Session&) { ++ran; });
 
 	// The last manager may not be demoted; a mentor may not change roles.
-	CHECK(db.change_role(admin, auth::role::student, admin) == auth::admin_error::last_manager);
-	CHECK(db.change_role(admin, auth::role::student, mentor) == auth::admin_error::not_permitted);
+	CHECK(db.change_role(admin, auth::role::student, auth::actor::user(admin)) == auth::admin_error::last_manager);
+	CHECK(db.change_role(admin, auth::role::student, auth::actor::user(mentor)) == auth::admin_error::not_permitted);
 	CHECK(ran == 0);
 }
 
@@ -2635,8 +2635,8 @@ TEST_CASE("a removal hook that throws leaves the account in place, even after th
 	// next read on this user_db would have committed the removal after all.
 	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-removal-hook-throws")};
 	auth::user_db db{file.path().string()};
-	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, auth::actor::system())->user_id;
 	// remove_user deletes these BEFORE the hooks run, and those deletions are
 	// what Wt::Dbo re-queues after the rollback.
 	const auto token = db.create_session_token(coach);
@@ -2644,7 +2644,7 @@ TEST_CASE("a removal hook that throws leaves the account in place, even after th
 	REQUIRE(db.claim_token_count() == 2);
 	db.add_removal_hook([](long long, Wt::Dbo::Session&) { throw std::runtime_error{"hook failed"}; });
 
-	CHECK_THROWS(db.remove_user(coach, admin));
+	CHECK_THROWS(db.remove_user(coach, auth::actor::user(admin)));
 	CHECK(db.find_user_by_id(coach).has_value());
 	CHECK(db.user_count() == 2);
 	CHECK(db.session_token_count() == 1);
@@ -2685,14 +2685,14 @@ TEST_CASE("a removal hook that adds a row and then throws leaves no row behind, 
 	// the next write on the session would have inserted it.
 	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-removal-hook-adds")};
 	auth::user_db db{file.path().string()};
-	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, auth::actor::system())->user_id;
 	db.add_removal_hook([](long long, Wt::Dbo::Session& session) { add_event_then_throw(session); });
 
-	CHECK_THROWS(db.remove_user(coach, admin));
+	CHECK_THROWS(db.remove_user(coach, auth::actor::user(admin)));
 	// An unrelated write on the same user_db: its flush is where a queued
 	// object would have gone to disk.
-	REQUIRE(db.create_user("later", "Later", auth::role::student, admin).has_value());
+	REQUIRE(db.create_user("later", "Later", auth::role::student, auth::actor::user(admin)).has_value());
 
 	CHECK(rows_written_by_failing_hook(file.path().string()) == 0);
 	auth::user_db other{file.path().string()};
@@ -2703,13 +2703,13 @@ TEST_CASE("a role-change hook that adds a row and then throws leaves no row behi
 {
 	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-role-hook-adds")};
 	auth::user_db db{file.path().string()};
-	const auto    admin   = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    student = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	const auto    admin   = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    student = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
 	db.add_role_change_hook(
 	  [](long long, auth::role, auth::role, Wt::Dbo::Session& session) { add_event_then_throw(session); });
 
-	CHECK_THROWS(db.change_role(student, auth::role::mentor, admin));
-	REQUIRE(db.create_user("later", "Later", auth::role::student, admin).has_value());
+	CHECK_THROWS(db.change_role(student, auth::role::mentor, auth::actor::user(admin)));
+	REQUIRE(db.create_user("later", "Later", auth::role::student, auth::actor::user(admin)).has_value());
 
 	CHECK(rows_written_by_failing_hook(file.path().string()) == 0);
 	auth::user_db other{file.path().string()};
@@ -2723,7 +2723,7 @@ TEST_CASE("a stored grant on a role that may not hold one is ignored")
 	// carry one on a mentor. It must not reach a session.
 	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-stray-grant")};
 	auth::user_db db{file.path().string()};
-	const auto    mentor = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
+	const auto    mentor = db.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
 
 	{
 		Wt::Dbo::Session raw;
@@ -2743,8 +2743,8 @@ TEST_CASE("a stray grant does not go live when its account is promoted to coach"
 {
 	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-stray-promote")};
 	auth::user_db db{file.path().string()};
-	const auto    admin  = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    mentor = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
+	const auto    admin  = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    mentor = db.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
 
 	{
 		Wt::Dbo::Session raw;
@@ -2754,7 +2754,7 @@ TEST_CASE("a stray grant does not go live when its account is promoted to coach"
 		t.commit();
 	}
 
-	REQUIRE(db.change_role(mentor, auth::role::coach, admin) == auth::admin_error::none);
+	REQUIRE(db.change_role(mentor, auth::role::coach, auth::actor::user(admin)) == auth::admin_error::none);
 	CHECK_FALSE(db.is_attendance_editor(mentor));
 	auth::session_data session;
 	REQUIRE(sign_in_for_test(db, mentor, session));
@@ -2764,15 +2764,15 @@ TEST_CASE("a stray grant does not go live when its account is promoted to coach"
 TEST_CASE("role-only capability lookups refuse edit_attendance rather than answer nobody")
 {
 	auth::user_db db{":memory:"};
-	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	REQUIRE(db.set_attendance_editor(admin, admin, true));
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	REQUIRE(db.set_attendance_editor(auth::actor::user(admin), admin, true));
 
 	// list_users_with_capability reaches actor_holds_capability_locked first;
 	// both refuse, and the message names where to ask instead.
-	CHECK_THROWS_AS(db.list_users_with_capability(admin, auth::capability::edit_attendance), std::logic_error);
+	CHECK_THROWS_AS(db.list_users_with_capability(auth::actor::user(admin), auth::capability::edit_attendance), std::logic_error);
 	try
 	{
-		db.list_users_with_capability(admin, auth::capability::edit_attendance);
+		db.list_users_with_capability(auth::actor::user(admin), auth::capability::edit_attendance);
 	}
 	catch(const std::logic_error& e)
 	{
@@ -2780,10 +2780,10 @@ TEST_CASE("role-only capability lookups refuse edit_attendance rather than answe
 	}
 	// The system actor skips actor_holds_capability_locked's role read, and
 	// is refused all the same.
-	CHECK_THROWS_AS(db.list_users_with_capability(0, auth::capability::edit_attendance), std::logic_error);
+	CHECK_THROWS_AS(db.list_users_with_capability(auth::actor::system(), auth::capability::edit_attendance), std::logic_error);
 
 	// Every other capability is answered as before.
-	CHECK(db.list_users_with_capability(admin, auth::capability::view_attendance).size() == 1);
+	CHECK(db.list_users_with_capability(auth::actor::user(admin), auth::capability::view_attendance).size() == 1);
 }
 
 TEST_CASE("display_prefs_of reads a member's saved setting, and the default for no one")
@@ -2805,15 +2805,15 @@ TEST_CASE("display_prefs_of reads a member's saved setting, and the default for 
 TEST_CASE("refresh_session answers sign_in_ended once the session's token is deleted")
 {
 	auth::user_db db{":memory:"};
-	const auto    admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    id       = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	const auto    admin_id = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    id       = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
 
 	auth::session_data s;
 	REQUIRE(sign_in_for_test(db, id, s));
 	REQUIRE(db.refresh_session(s) == auth::refresh_result::refreshed);
 
 	// Redeeming a claim link ends every sign-in the account has.
-	const auto link = db.mint_claim_token(id, admin_id);
+	const auto link = db.mint_claim_token(id, auth::actor::user(admin_id));
 	REQUIRE(link.has_value());
 	REQUIRE(db.redeem_claim(*link, "a-fine-passphrase").error == auth::claim_error::none);
 
@@ -2823,7 +2823,7 @@ TEST_CASE("refresh_session answers sign_in_ended once the session's token is del
 TEST_CASE("refresh_session answers sign_in_ended for a signed-in session with no token")
 {
 	auth::user_db db{":memory:"};
-	const auto    id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	const auto    id = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
 
 	auth::session_data s;
 	s.logged_in = true;
@@ -2834,7 +2834,7 @@ TEST_CASE("refresh_session answers sign_in_ended for a signed-in session with no
 TEST_CASE("refresh_session answers sign_in_ended for an expired token")
 {
 	auth::user_db db{":memory:"};
-	const auto    id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	const auto    id = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
 
 	auth::session_data s;
 	s.user_id = id;
@@ -2846,8 +2846,8 @@ TEST_CASE("refresh_session answers sign_in_ended for an expired token")
 TEST_CASE("refresh_session answers sign_in_ended for another account's token")
 {
 	auth::user_db db{":memory:"};
-	const auto    a = db.create_user("ann", "Ann", auth::role::student, 0)->user_id;
-	const auto    b = db.create_user("bob", "Bob", auth::role::student, 0)->user_id;
+	const auto    a = db.create_user("ann", "Ann", auth::role::student, auth::actor::system())->user_id;
+	const auto    b = db.create_user("bob", "Bob", auth::role::student, auth::actor::system())->user_id;
 
 	auth::session_data s;
 	REQUIRE(sign_in_for_test(db, b, s));
@@ -2858,19 +2858,19 @@ TEST_CASE("refresh_session answers sign_in_ended for another account's token")
 TEST_CASE("an account that is gone is still account_gone, not sign_in_ended")
 {
 	auth::user_db db{":memory:"};
-	const auto    admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-	const auto    id       = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	const auto    admin_id = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    id       = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
 
 	auth::session_data s;
 	REQUIRE(sign_in_for_test(db, id, s));
-	REQUIRE(db.remove_user(id, admin_id) == auth::admin_error::none);
+	REQUIRE(db.remove_user(id, auth::actor::user(admin_id)) == auth::admin_error::none);
 	CHECK(db.refresh_session(s) == auth::refresh_result::account_gone);
 }
 
 TEST_CASE("verify_session_token and create_session_token(session) fill token_hash")
 {
 	auth::user_db db{":memory:"};
-	const auto    id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	const auto    id = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
 
 	auth::session_data minted;
 	minted.user_id   = id;
@@ -2895,20 +2895,20 @@ TEST_CASE("cause_of_sign_out tells an ended sign-in from an account that is gone
 	auth::session_data wizard;
 	{
 		auth::user_db db{file.path().string()};
-		admin_id  = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-		ended_id  = db.create_user("ada", "Ada", auth::role::student, 0)->user_id;
-		gone_id   = db.create_user("bea", "Bea", auth::role::student, 0)->user_id;
-		wizard_id = db.create_user("cal", "Cal", auth::role::student, 0)->user_id;
+		admin_id  = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+		ended_id  = db.create_user("ada", "Ada", auth::role::student, auth::actor::system())->user_id;
+		gone_id   = db.create_user("bea", "Bea", auth::role::student, auth::actor::system())->user_id;
+		wizard_id = db.create_user("cal", "Cal", auth::role::student, auth::actor::system())->user_id;
 		REQUIRE(sign_in_for_test(db, ended_id, ended));
 		REQUIRE(sign_in_for_test(db, gone_id, gone));
 		REQUIRE(sign_in_for_test(db, wizard_id, wizard));
 
 		// Ended elsewhere: a claim link redeemed deletes every token.
-		const auto claim = db.mint_claim_token(ended_id, admin_id);
+		const auto claim = db.mint_claim_token(ended_id, auth::actor::user(admin_id));
 		REQUIRE(claim.has_value());
 		REQUIRE(db.redeem_claim(*claim, "a-brand-new-passphrase").error == auth::claim_error::none);
 		// Gone: removed by an admin.
-		REQUIRE(db.remove_user(gone_id, admin_id) == auth::admin_error::none);
+		REQUIRE(db.remove_user(gone_id, auth::actor::user(admin_id)) == auth::admin_error::none);
 	}
 	// Unreadable: the row is still there, its role does not parse (a hand
 	// edit), and its sign-in is still live.
@@ -3029,7 +3029,7 @@ TEST_CASE("change_password deletes an outstanding claim link")
 {
 	auth::user_db db{":memory:"};
 	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
-	const auto    raw = db.mint_claim_token(id, 0);
+	const auto    raw = db.mint_claim_token(id, auth::actor::system());
 	REQUIRE(raw.has_value());
 	REQUIRE(db.claim_token_user(*raw).has_value());
 
@@ -3068,7 +3068,7 @@ TEST_CASE("change_password refuses inside an open transaction")
 TEST_CASE("change_password on an account with no password is no_password")
 {
 	auth::user_db db{":memory:"};
-	const auto    created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto    created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	const auto r = db.change_password(created->user_id, "", "", "anything", "another-fine-passphrase");
@@ -3148,7 +3148,7 @@ namespace
 TEST_CASE("create_session_token records the session's browser id; a restore keeps the cookie's")
 {
 	auth::user_db db{":memory:"};
-	const auto    id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	const auto    id = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
 
 	auth::session_data minted;
 	minted.user_id    = id;
@@ -3176,7 +3176,7 @@ TEST_CASE("create_session_token records the session's browser id; a restore keep
 TEST_CASE("a token row with no browser id leaves the session's own")
 {
 	auth::user_db db{":memory:"};
-	const auto    id  = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	const auto    id  = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
 	const auto    raw = db.create_session_token(id);
 
 	auth::session_data restored;
@@ -3233,8 +3233,8 @@ TEST_CASE("change_password with no browser id keeps only the hash's row")
 TEST_CASE("end_browser_sign_in ends every sign-in of this browser, whatever the account")
 {
 	auth::user_db db{":memory:"};
-	const auto    alice = db.create_user("alice", "Alice", auth::role::student, 0)->user_id;
-	const auto    bob   = db.create_user("bob", "Bob", auth::role::student, 0)->user_id;
+	const auto    alice = db.create_user("alice", "Alice", auth::role::student, auth::actor::system())->user_id;
+	const auto    bob   = db.create_user("bob", "Bob", auth::role::student, auth::actor::system())->user_id;
 
 	auto tab_1     = signed_in_on(db, alice, browser_a);
 	auto tab_2     = signed_in_on(db, alice, browser_a);
@@ -3256,7 +3256,7 @@ TEST_CASE("end_browser_sign_in ends every sign-in of this browser, whatever the 
 TEST_CASE("end_browser_sign_in with no browser id ends only the hash's row")
 {
 	auth::user_db db{":memory:"};
-	const auto    alice = db.create_user("alice", "Alice", auth::role::student, 0)->user_id;
+	const auto    alice = db.create_user("alice", "Alice", auth::role::student, auth::actor::system())->user_id;
 
 	auto mine    = signed_in_on(db, alice, "");
 	auto also_no = signed_in_on(db, alice, "");
@@ -3273,7 +3273,7 @@ TEST_CASE("end_browser_sign_in with no browser id ends only the hash's row")
 TEST_CASE("end_browser_sign_in without a sign-in to end deletes nothing, even with a browser id")
 {
 	auth::user_db db{":memory:"};
-	const auto    alice = db.create_user("alice", "Alice", auth::role::student, 0)->user_id;
+	const auto    alice = db.create_user("alice", "Alice", auth::role::student, auth::actor::system())->user_id;
 	auto          a1    = signed_in_on(db, alice, browser_a);
 	auto          a2    = signed_in_on(db, alice, browser_a);
 	db.end_browser_sign_in("", browser_a);
@@ -3285,7 +3285,7 @@ TEST_CASE("end_browser_sign_in without a sign-in to end deletes nothing, even wi
 TEST_CASE("end_browser_sign_in with an unknown hash and no id is harmless")
 {
 	auth::user_db db{":memory:"};
-	const auto    alice = db.create_user("alice", "Alice", auth::role::student, 0)->user_id;
+	const auto    alice = db.create_user("alice", "Alice", auth::role::student, auth::actor::system())->user_id;
 	auto          a     = signed_in_on(db, alice, browser_a);
 	CHECK_NOTHROW(db.end_browser_sign_in("", ""));
 	CHECK_NOTHROW(db.end_browser_sign_in(std::string(64, 'f'), ""));
@@ -3308,4 +3308,85 @@ TEST_CASE("clear_sign_in signs a session out and keeps its browser id")
 	CHECK(s.token_hash.empty());
 	CHECK(s.capabilities == 0);
 	CHECK(s.browser_id == browser_a);
+}
+
+// ── An id of 0 is not the system ──────────────────────────────────────────
+// A signed-out session's user id is 0, and 0 used to mean the system, which
+// passes every authority check. Each of these is a handler that forgot to
+// check the sign-in: it must be refused, never treated as the system.
+
+namespace
+{
+	struct stray_actor_fixture
+	{
+		auth::user_db db{":memory:"};
+		long long     root{db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id};
+		long long     sam{db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id};
+	};
+}
+
+TEST_CASE("an actor id of 0 cannot create an account")
+{
+	stray_actor_fixture f;
+	for(const long long id: {0LL, -1LL})
+	{
+		const auto made = f.db.create_user("x", "X", auth::role::student, auth::actor::user(id));
+		REQUIRE_FALSE(made.has_value());
+		CHECK(made.error() == auth::create_error::not_permitted);
+	}
+	CHECK_FALSE(f.db.find_user("x").has_value());
+}
+
+TEST_CASE("an actor id of 0 cannot mint a claim link")
+{
+	stray_actor_fixture f;
+	const auto minted = f.db.mint_claim_token(f.sam, auth::actor::user(0));
+	REQUIRE_FALSE(minted.has_value());
+	CHECK(minted.error() == auth::admin_error::not_permitted);
+}
+
+TEST_CASE("an actor id of 0 cannot change a role or remove an account")
+{
+	stray_actor_fixture f;
+	CHECK(f.db.change_role(f.sam, auth::role::coach, auth::actor::user(0)) == auth::admin_error::not_permitted);
+	CHECK(f.db.remove_user(f.sam, auth::actor::user(0)) == auth::admin_error::not_permitted);
+	const auto sam = f.db.find_user_by_id(f.sam);
+	REQUIRE(sam.has_value());
+	CHECK(sam->user_role == auth::role::student);
+}
+
+TEST_CASE("an actor id of 0 lists nobody")
+{
+	stray_actor_fixture f;
+	CHECK(f.db.list_users(auth::actor::user(0)).empty());
+	CHECK(f.db.list_users_with_capability(auth::actor::user(0), auth::capability::use_task_board).empty());
+	CHECK_FALSE(f.db.list_users_with_capability(auth::actor::system(), auth::capability::use_task_board).empty());
+}
+
+TEST_CASE("an actor id of 0 cannot set someone's email")
+{
+	stray_actor_fixture f;
+	CHECK(f.db.set_email(f.sam, "s@example.invalid", auth::actor::user(0)) == auth::email_error::not_permitted);
+	CHECK(f.db.remove_email(f.sam, auth::actor::user(0)) == auth::email_error::not_permitted);
+	CHECK(f.db.email_for(f.sam).address.empty());
+}
+
+TEST_CASE("the system is never the account holder")
+{
+	stray_actor_fixture f;
+	CHECK(f.db.remove_user(f.root, auth::actor::system()) != auth::admin_error::self_removal);
+}
+
+TEST_CASE("the system's events are stored with actor 0, a user's with their id")
+{
+	stray_actor_fixture f;
+	const auto created = f.db.events_for(f.sam);
+	REQUIRE_FALSE(created.empty());
+	CHECK(created.front().event_type == "created");
+	CHECK(created.front().actor_id == 0);
+
+	REQUIRE(f.db.mint_claim_token(f.sam, auth::actor::user(f.root)).has_value());
+	const auto events = f.db.events_for(f.sam);
+	CHECK(events.back().event_type == "claim_reissued");
+	CHECK(events.back().actor_id == f.root);
 }

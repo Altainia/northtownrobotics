@@ -1100,7 +1100,7 @@ TEST_CASE("a sponsor save after the sign-in ended writes nothing and signs the t
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
-	const auto     admin = fx.users.create_user("editor", "The Editor", auth::role::admin, 0);
+	const auto     admin = fx.users.create_user("editor", "The Editor", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
 	const auto raw = fx.users.create_session_token(admin->user_id);
 	REQUIRE(fx.users.verify_session_token(raw, fx.session));

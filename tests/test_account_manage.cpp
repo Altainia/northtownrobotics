@@ -146,8 +146,8 @@ namespace
 
 		manage_fixture()
 		{
-			coach_id  = db.create_user("coach", "Coach", auth::role::coach, 0)->user_id;
-			member_id = db.create_user("ada", "Ada Quill", auth::role::student, 0)->user_id;
+			coach_id  = db.create_user("coach", "Coach", auth::role::coach, auth::actor::system())->user_id;
+			member_id = db.create_user("ada", "Ada Quill", auth::role::student, auth::actor::system())->user_id;
 			REQUIRE(sign_in_for_test(db, coach_id, session));
 			open(member_id);
 		}
@@ -222,12 +222,12 @@ TEST_CASE("Manage shows whether an account can receive mail, and never the addre
 	// coach who could set one could point it at themselves.
 	manage_fixture f;
 
-	const auto unconfirmed = f.db.create_user("grace", "Grace", auth::role::student, 0)->user_id;
-	REQUIRE(f.db.set_email(unconfirmed, "grace@example.org", unconfirmed) == auth::email_error::none);
+	const auto unconfirmed = f.db.create_user("grace", "Grace", auth::role::student, auth::actor::system())->user_id;
+	REQUIRE(f.db.set_email(unconfirmed, "grace@example.org", auth::actor::user(unconfirmed)) == auth::email_error::none);
 
-	const auto confirmed = f.db.create_user("kath", "Katherine", auth::role::student, 0)->user_id;
-	REQUIRE(f.db.set_email(confirmed, "kath@example.org", confirmed) == auth::email_error::none);
-	const auto token = f.db.mint_verification_token(confirmed, confirmed, "kath@example.org");
+	const auto confirmed = f.db.create_user("kath", "Katherine", auth::role::student, auth::actor::system())->user_id;
+	REQUIRE(f.db.set_email(confirmed, "kath@example.org", auth::actor::user(confirmed)) == auth::email_error::none);
+	const auto token = f.db.mint_verification_token(confirmed, auth::actor::user(confirmed), "kath@example.org");
 	REQUIRE(token.has_value());
 	REQUIRE(f.db.redeem_verification(*token));
 
@@ -248,7 +248,7 @@ TEST_CASE("set up reads Yes once claimed, and Not yet with the link's date befor
 	Wt::WApplication           app{env};
 	auth::user_db              db{":memory:"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
+	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 	auto user = db.find_user_by_id(created->user_id);
 	REQUIRE(user.has_value());
@@ -338,9 +338,9 @@ TEST_CASE("a role change attempted by an actor demoted mid-session is refused an
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	auth::user_db              db{":memory:"};
-	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
-	const auto alice_id  = db.create_user("alice", "Alice", auth::role::student, 0)->user_id;
-	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, 0)->user_id;
+	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
+	const auto alice_id  = db.create_user("alice", "Alice", auth::role::student, auth::actor::system())->user_id;
+	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, auth::actor::system())->user_id;
 	auth::session_data session;
 	REQUIRE(sign_in_for_test(db, mallory, session));
 
@@ -349,7 +349,7 @@ TEST_CASE("a role change attempted by an actor demoted mid-session is refused an
 	REQUIRE(picker != nullptr);
 	picker->setCurrentIndex(role_index(auth::role::mentor));
 
-	REQUIRE(db.change_role(mallory, auth::role::mentor, keeper_id) == auth::admin_error::none);
+	REQUIRE(db.change_role(mallory, auth::role::mentor, auth::actor::user(keeper_id)) == auth::admin_error::none);
 	REQUIRE(auth::can(session.capabilities, auth::capability::manage_users));
 
 	click(widget, "apply-role-" + std::to_string(alice_id));
@@ -364,7 +364,7 @@ namespace
 	// Gives the account a password, as its holder redeeming a claim link does.
 	void claim(auth::user_db& db, long long id)
 	{
-		const auto token = db.mint_claim_token(id, 0);
+		const auto token = db.mint_claim_token(id, auth::actor::system());
 		REQUIRE(token.has_value());
 		REQUIRE(db.redeem_claim(*token, "a-perfectly-fine-passphrase").error == auth::claim_error::none);
 	}
@@ -465,8 +465,8 @@ TEST_CASE("a claim confirmation pressed after the actor is demoted mints nothing
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	auth::user_db              db{":memory:"};
-	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
-	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, 0)->user_id;
+	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
+	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, auth::actor::system())->user_id;
 	claim(db, keeper_id);
 	auth::session_data session;
 	REQUIRE(sign_in_for_test(db, mallory, session));
@@ -474,7 +474,7 @@ TEST_CASE("a claim confirmation pressed after the actor is demoted mints nothing
 	admin::account_manage widget{deps_for(db, session), keeper_id, admin::account_mode::popup};
 	click(widget, "new-claim-link-" + std::to_string(keeper_id));
 	REQUIRE(find_by_id<Wt::WPushButton>(widget, "account-claim-confirm") != nullptr);
-	REQUIRE(db.change_role(mallory, auth::role::mentor, keeper_id) == auth::admin_error::none);
+	REQUIRE(db.change_role(mallory, auth::role::mentor, auth::actor::user(keeper_id)) == auth::admin_error::none);
 	const auto before = db.claim_token_count();
 
 	click(widget, "account-claim-confirm");
@@ -503,7 +503,7 @@ TEST_CASE("the claim confirmation page for an account not yet set up mints nothi
 	// handed out. The sections instead, whose button mints at once.
 	manage_fixture f;
 	f.open(f.member_id, admin::account_mode::page);
-	const auto token = f.db.mint_claim_token(f.member_id, 0);
+	const auto token = f.db.mint_claim_token(f.member_id, auth::actor::system());
 	REQUIRE(token.has_value());
 
 	f.widget->show_claim_confirm();
@@ -542,8 +542,8 @@ TEST_CASE("minting a new claim link surfaces a working link and invalidates the 
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	auth::user_db              db{":memory:"};
-	const auto coach   = db.create_user("coach", "Coach", auth::role::coach, 0)->user_id;
-	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	const auto coach   = db.create_user("coach", "Coach", auth::role::coach, auth::actor::system())->user_id;
+	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 	auth::session_data session;
 	REQUIRE(sign_in_for_test(db, coach, session));
@@ -569,13 +569,13 @@ TEST_CASE("minting a new claim link is refused for an actor demoted mid-session"
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	auth::user_db              db{":memory:"};
-	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
-	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, 0)->user_id;
+	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
+	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, auth::actor::system())->user_id;
 	auth::session_data session;
 	REQUIRE(sign_in_for_test(db, mallory, session));
 
 	admin::account_manage widget{deps_for(db, session), keeper_id, admin::account_mode::popup};
-	REQUIRE(db.change_role(mallory, auth::role::mentor, keeper_id) == auth::admin_error::none);
+	REQUIRE(db.change_role(mallory, auth::role::mentor, auth::actor::user(keeper_id)) == auth::admin_error::none);
 	const auto before = db.claim_token_count();
 
 	click(widget, "new-claim-link-" + std::to_string(keeper_id));
@@ -643,7 +643,7 @@ TEST_CASE("no QR is shown until a mint, and a fresh Manage starts without one")
 TEST_CASE("the QR disappears exactly when the link text does")
 {
 	manage_fixture f;
-	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
+	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
 	f.mint_a_claim_link();
 
 	// An unrelated rebuild keeps both.
@@ -652,7 +652,7 @@ TEST_CASE("the QR disappears exactly when the link text does")
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") != nullptr);
 
 	// A re-mint that fails clears both, together.
-	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, keeper) == auth::admin_error::none);
+	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, auth::actor::user(keeper)) == auth::admin_error::none);
 	f.mint_a_claim_link();
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") == nullptr);
@@ -711,15 +711,15 @@ TEST_CASE("no delete control for the viewer's own account, saying why")
 TEST_CASE("no delete control for the last manage_users holder, saying why")
 {
 	manage_fixture f;
-	const auto other = f.db.create_user("other", "Other", auth::role::coach, 0)->user_id;
+	const auto other = f.db.create_user("other", "Other", auth::role::coach, auth::actor::system())->user_id;
 	REQUIRE(f.db.manager_count() == 2);
 	f.open(other);
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "delete-user-" + std::to_string(other)) != nullptr);
 
 	// The viewer demoted, so the other coach is the last manager.
-	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
-	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, keeper) == auth::admin_error::none);
-	REQUIRE(f.db.remove_user(keeper, other) == auth::admin_error::none);
+	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
+	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, auth::actor::user(keeper)) == auth::admin_error::none);
+	REQUIRE(f.db.remove_user(keeper, auth::actor::user(other)) == auth::admin_error::none);
 	REQUIRE(f.db.manager_count() == 1);
 	f.open(other);
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "delete-user-" + std::to_string(other)) == nullptr);
@@ -730,9 +730,9 @@ TEST_CASE("no delete control for the last manage_users holder, saying why")
 TEST_CASE("a deletion by an actor demoted mid-session is refused and changes nothing")
 {
 	manage_fixture f;
-	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
+	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
 	click(*f.widget, "delete-user-" + std::to_string(f.member_id));
-	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, keeper) == auth::admin_error::none);
+	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, auth::actor::user(keeper)) == auth::admin_error::none);
 
 	click(*f.widget, "account-delete-confirm");
 	CHECK(f.db.find_user("ada").has_value());
@@ -769,7 +769,7 @@ TEST_CASE("acting on an account someone else deleted hands it to the screen")
 		{
 			click(*f.widget, "delete-user-" + std::to_string(f.member_id));
 		}
-		REQUIRE(f.db.remove_user(f.member_id, 0) == auth::admin_error::none);
+		REQUIRE(f.db.remove_user(f.member_id, auth::actor::system()) == auth::admin_error::none);
 
 		if(std::string{action} == "role")
 		{
@@ -792,7 +792,7 @@ TEST_CASE("a page for an account deleted meanwhile says That account no longer e
 {
 	manage_fixture f;
 	f.open(f.member_id, admin::account_mode::page);
-	REQUIRE(f.db.remove_user(f.member_id, 0) == auth::admin_error::none);
+	REQUIRE(f.db.remove_user(f.member_id, auth::actor::system()) == auth::admin_error::none);
 	click(*f.widget, "apply-role-" + std::to_string(f.member_id));
 	CHECK(manage_failure(*f.widget) == "That account no longer exists.");
 	CHECK(find_by_id<Wt::WAnchor>(*f.widget, "account-manage-back") != nullptr);
@@ -823,11 +823,11 @@ namespace
 
 		grant_fixture()
 		{
-			admin_id   = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-			coach_id   = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
-			mentor_id  = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
-			student_id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
-			parent_id  = db.create_user("pat", "Pat", auth::role::parent, 0)->user_id;
+			admin_id   = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+			coach_id   = db.create_user("cass", "Cass", auth::role::coach, auth::actor::system())->user_id;
+			mentor_id  = db.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
+			student_id = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
+			parent_id  = db.create_user("pat", "Pat", auth::role::parent, auth::actor::system())->user_id;
 		}
 
 		void view(long long viewer, long long target)
@@ -866,7 +866,7 @@ TEST_CASE("an admin sees the attendance-editing control for coaches and admins o
 TEST_CASE("a coach sees no attendance-editing control at all")
 {
 	grant_fixture f;
-	REQUIRE(f.db.set_attendance_editor(f.admin_id, f.coach_id, true));
+	REQUIRE(f.db.set_attendance_editor(auth::actor::user(f.admin_id), f.coach_id, true));
 	for(const auto id: {f.admin_id, f.coach_id, f.mentor_id, f.student_id, f.parent_id})
 	{
 		INFO("account " << id);
@@ -904,8 +904,8 @@ TEST_CASE("a demoted admin's stale Manage cannot grant attendance editing")
 {
 	grant_fixture f;
 	f.view(f.admin_id, f.coach_id);
-	const auto other = f.db.create_user("other", "Other", auth::role::admin, 0)->user_id;
-	REQUIRE(f.db.change_role(f.admin_id, auth::role::coach, other) == auth::admin_error::none);
+	const auto other = f.db.create_user("other", "Other", auth::role::admin, auth::actor::system())->user_id;
+	REQUIRE(f.db.change_role(f.admin_id, auth::role::coach, auth::actor::user(other)) == auth::admin_error::none);
 
 	click(*f.widget, "attendance-editor-" + std::to_string(f.coach_id));
 	CHECK_FALSE(f.db.is_attendance_editor(f.coach_id));
@@ -933,13 +933,13 @@ namespace
 
 		number_fixture()
 		{
-			admin_id         = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
-			editor_id        = db.create_user("eddie", "Eddie", auth::role::coach, 0)->user_id;
-			coach_id         = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
-			student_id       = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
-			other_student_id = db.create_user("ria", "Ria", auth::role::student, 0)->user_id;
-			mentor_id        = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
-			REQUIRE(db.set_attendance_editor(admin_id, editor_id, true));
+			admin_id         = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+			editor_id        = db.create_user("eddie", "Eddie", auth::role::coach, auth::actor::system())->user_id;
+			coach_id         = db.create_user("cass", "Cass", auth::role::coach, auth::actor::system())->user_id;
+			student_id       = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
+			other_student_id = db.create_user("ria", "Ria", auth::role::student, auth::actor::system())->user_id;
+			mentor_id        = db.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
+			REQUIRE(db.set_attendance_editor(auth::actor::user(admin_id), editor_id, true));
 			store.set_editors(attendance::editors_from(db));
 		}
 
@@ -1061,7 +1061,7 @@ TEST_CASE("a Manage left open after the grant is removed cannot change a number"
 {
 	number_fixture f;
 	f.view(f.editor_id, f.student_id, &f.store);
-	REQUIRE(f.db.set_attendance_editor(f.admin_id, f.editor_id, false));
+	REQUIRE(f.db.set_attendance_editor(auth::actor::user(f.admin_id), f.editor_id, false));
 
 	f.save(f.student_id, "1234");
 	CHECK_FALSE(f.store.number_of(f.student_id).has_value());
@@ -1124,7 +1124,7 @@ namespace
 
 		explicit create_fixture(auth::role viewer_role = auth::role::coach)
 		{
-			const auto viewer = db.create_user("coach", "Coach", viewer_role, 0)->user_id;
+			const auto viewer = db.create_user("coach", "Coach", viewer_role, auth::actor::system())->user_id;
 			REQUIRE(sign_in_for_test(db, viewer, session));
 			open();
 		}
@@ -1183,7 +1183,7 @@ TEST_CASE("a rejected username reports the reason and creates nothing")
 TEST_CASE("a duplicate username is reported rather than silently ignored")
 {
 	create_fixture f;
-	REQUIRE(f.db.create_user("alice", "Alice", auth::role::student, 0).has_value());
+	REQUIRE(f.db.create_user("alice", "Alice", auth::role::student, auth::actor::system()).has_value());
 	f.submit("alice");
 	CHECK(f.db.user_count() == 2);
 	CHECK(create_failure(*f.widget) == "That username is already taken. Please choose another.");
@@ -1206,8 +1206,8 @@ TEST_CASE("a failed creation after a successful one removes the earlier link, no
 TEST_CASE("an account creation attempted by an actor demoted mid-session is refused and leaves no link")
 {
 	create_fixture f{auth::role::admin};
-	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
-	REQUIRE(f.db.change_role(f.session.user_id, auth::role::mentor, keeper) == auth::admin_error::none);
+	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
+	REQUIRE(f.db.change_role(f.session.user_id, auth::role::mentor, auth::actor::user(keeper)) == auth::admin_error::none);
 	REQUIRE(auth::can(f.session.capabilities, auth::capability::manage_users));
 
 	f.submit("newbie", "", auth::role::admin);
@@ -1243,8 +1243,8 @@ TEST_CASE("without JavaScript the attendance record link is a page link")
 	env.setAjax(false);
 	Wt::WApplication   app{env};
 	auth::user_db      db{":memory:"};
-	const auto         coach   = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
-	const auto         student = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	const auto         coach   = db.create_user("cass", "Cass", auth::role::coach, auth::actor::system())->user_id;
+	const auto         student = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
 	auth::session_data session;
 	REQUIRE(sign_in_for_test(db, coach, session));
 
