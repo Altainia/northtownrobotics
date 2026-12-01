@@ -2547,6 +2547,22 @@ const states: PageState[] = [
     present: ['#upload-preview[role="status"] .upload-preview-fallback', '#upload-submit'],
   },
   {
+    // An image row's Delete… on /admin/media (admin/media_editor.cpp) asks
+    // first, in place of the row's buttons: built only by the press.
+    name: '/admin/media, an image row asking to confirm its deletion',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media');
+      await clickSettled(page, page.getByRole('button', { name: 'Delete…' }).first());
+      await expect(page.locator('[id^="asset-delete-confirm-"]')).toBeVisible();
+    },
+    present: [
+      '[role="group"][aria-labelledby^="asset-delete-question-"]',
+      '[id^="asset-delete-confirm-"]',
+      '[id^="asset-delete-cancel-"]',
+    ],
+  },
+  {
     // The Choose tab's second group, "Files not in the image list yet"
     // (admin/image_picker.cpp): built only when an unlisted file sniffs as an
     // image, so a real PNG is planted for this scheme's run and removed again.
