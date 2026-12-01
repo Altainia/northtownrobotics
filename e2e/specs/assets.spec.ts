@@ -30,6 +30,10 @@ test('media responses carry the CSP and nosniff headers, on a 200 and on a 404',
     "default-src 'none'; style-src 'unsafe-inline'; sandbox",
   );
   expect(found.headers()['x-content-type-options']).toBe('nosniff');
+  // Checked again on every use: a photo replaced under its key keeps its
+  // URL, and a takedown's file must stop showing at once, not an hour later
+  // from a cache (review #39).
+  expect(found.headers()['cache-control']).toBe('public, no-cache');
 
   // media_resource.cpp sets both headers as the first two statements in
   // handleRequest, before either of its two 404 early returns, specifically

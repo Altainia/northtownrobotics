@@ -130,6 +130,12 @@ void media_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::R
 	}
 
 	response.setMimeType(media_resource::mime_for(*resolved));
-	response.addHeader("Cache-Control", "public, max-age=3600");
+	// no-cache, not max-age: an image's URL is its key's slug, so a photo
+	// replaced under the same key, or taken down, keeps the URL, and an hour
+	// of freshness kept showing the old one in every browser and proxy that
+	// had it. A cache may still keep the bytes; it asks again before each use.
+	// The Caddyfile's /asset/img/* block (production) says the same, and
+	// answers that question with a 304 from the file's ETag.
+	response.addHeader("Cache-Control", "public, no-cache");
 	response.out() << file.rdbuf();
 }
