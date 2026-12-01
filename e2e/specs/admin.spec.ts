@@ -2511,7 +2511,7 @@ test.describe('the editing cycle', () => {
       await page.locator('#review-dialog-confirm').evaluate((strip) => {
         (window as unknown as { stripShown: boolean }).stripShown = false;
         new MutationObserver(() => {
-          if (!strip.hidden) (window as unknown as { stripShown: boolean }).stripShown = true;
+          if (strip instanceof HTMLElement && !strip.hidden) (window as unknown as { stripShown: boolean }).stripShown = true;
         }).observe(strip, { attributes: true });
       });
       await page.locator('#picker-upload-alt').fill('An e2e image uploaded from the dashboard');

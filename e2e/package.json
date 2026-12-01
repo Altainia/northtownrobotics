@@ -4,6 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "pretest": "npm run typecheck",
     "test": "playwright test",
     "report": "playwright show-report"
   },
