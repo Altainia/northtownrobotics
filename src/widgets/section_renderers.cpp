@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "attendance/team_clock.hpp"
 #include "alumni_section.hpp"
 #include "asset_image.hpp"
 #include "contact_form_section.hpp"
@@ -252,7 +253,7 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	}
 	if(section.type == "schedule" || section.type == "upcoming")
 	{
-		return make_schedule_section(section, ctx.content, ctx.formats);
+		return make_schedule_section(section, ctx.content, ctx.formats, attendance::team_zone().value_or(nullptr));
 	}
 	if(section.type == "alumni")
 	{
