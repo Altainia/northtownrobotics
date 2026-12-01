@@ -860,6 +860,12 @@ namespace tasks
 			set_field_error(m_end_date, "Enter a date like 2026-03-12, or leave it empty.");
 			has_date_error = true;
 		}
+		else if(parsed_start_date().isValid() && parsed_end_date().isValid() &&
+		        parsed_end_date() < parsed_start_date())
+		{
+			set_field_error(m_end_date, std::string{end_before_start});
+			has_date_error = true;
+		}
 		if(has_date_error)
 		{
 			m_status.report("This task could not be saved. Check the fields marked.");

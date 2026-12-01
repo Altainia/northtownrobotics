@@ -89,6 +89,18 @@ TEST_CASE("a bar inside the window", "[timeline_layout]")
 	CHECK_FALSE(r.clipped_end);
 }
 
+TEST_CASE("a task stored with its end before its start is drawn between the two", "[timeline_layout]")
+{
+	// The forms refuse one now, but one saved before that still exists:
+	// its span was negative, and so was the row's colspan (review #19).
+	const std::vector<task_entry> tasks{task(1, "a", 1, d(2026, 1, 8), d(2026, 1, 6))};
+	const auto r = layout_timeline(tasks, types, ws, 7, everyone, 5, ws).groups.at(0).rows.at(0);
+	CHECK(r.start == 1);
+	CHECK(r.span == 3);
+	CHECK(r.real_start == d(2026, 1, 6));
+	CHECK(r.real_end == d(2026, 1, 8));
+}
+
 TEST_CASE("a bar across the whole window", "[timeline_layout]")
 {
 	const std::vector<task_entry> tasks{task(1, "a", 1, d(2025, 12, 30), d(2026, 1, 20))};

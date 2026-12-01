@@ -70,6 +70,29 @@ TEST_CASE("a description renders as markdown, with links intact")
 	CHECK(html.find("https://grabcad.com/model") != std::string::npos);
 }
 
+TEST_CASE("a save with the end date before the start date is refused")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-reversed-dates"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Dated"), 1);
+
+	tasks::task_editor editor{db, id,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+
+	editor.set_start_date_for_test("2026-11-25");
+	editor.set_end_date_for_test("2026-11-20");
+	editor.save_for_test();
+
+	CHECK_FALSE(db.find_task(id)->start_date.isValid());
+	CHECK_FALSE(db.find_task(id)->end_date.isValid());
+	CHECK(editor.summary_text().find("could not be saved") != std::string::npos);
+}
+
 TEST_CASE("a stale save is refused, keeps what was typed, and names the conflict")
 {
 	Wt::Test::WTestEnvironment env;

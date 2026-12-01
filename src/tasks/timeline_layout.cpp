@@ -72,23 +72,28 @@ namespace tasks
 				++out.undated;
 				continue;
 			}
-			if(task.end_date < window_start || task.start_date > window_end)
+			// A task stored with its end before its start (the forms refuse
+			// one now; an older one may remain) is drawn between the two, never
+			// with a negative span.
+			const auto first = std::min(task.start_date, task.end_date);
+			const auto last  = std::max(task.start_date, task.end_date);
+			if(last < window_start || first > window_end)
 			{
 				continue;
 			}
 
-			const auto clamped_start = std::max(task.start_date, window_start);
-			const auto clamped_end   = std::min(task.end_date, window_end);
+			const auto clamped_start = std::max(first, window_start);
+			const auto clamped_end   = std::min(last, window_end);
 
 			timeline_row row;
 			row.task_id       = task.id;
 			row.title         = task.title;
 			row.start         = window_start.daysTo(clamped_start);
 			row.span          = clamped_start.daysTo(clamped_end) + 1;
-			row.clipped_start = task.start_date < window_start;
-			row.clipped_end   = task.end_date > window_end;
-			row.real_start    = task.start_date;
-			row.real_end      = task.end_date;
+			row.clipped_start = first < window_start;
+			row.clipped_end   = last > window_end;
+			row.real_start    = first;
+			row.real_end      = last;
 
 			auto target = std::ranges::find_if(out.groups, [&](const timeline_group& g) {
 				return g.type_id.has_value() && *g.type_id == task.type_id;
