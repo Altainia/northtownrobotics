@@ -264,6 +264,16 @@ even when no content did. Do not read that diff as content loss. The quick check
 markers today). After the first export lands, subsequent exports are byte-stable and the
 diffs are real.
 
+**A sponsor's Website is stored only as a web address.** The public Sponsors page draws it as the
+href of the sponsor's name, and Wt passes an href through as written, so a `javascript:` one would
+run on the site's origin when a visitor clicked it (the production CSP allows `'unsafe-inline'`
+script), and a bare `acme.com` resolved against this site and showed its 404. The editor now stores
+`links::website_from` of what was typed: an http(s) address as is, a bare domain with `https://` in
+front, nothing for nothing; anything else is a field error. The Sponsors page draws a link only for
+`links::is_web_address`, so a value saved before the check shows the name without a link until it is
+corrected. Markdown copy has its own guard (cmark's safe mode, below); this field never went through
+it.
+
 **Concurrent tier-1 edits are last-write-wins, silently.** Two administrators with the same
 page open both save; the second save overwrites the first with no conflict detection, no
 version check and no warning. This is a real risk at this team's scale only because "two

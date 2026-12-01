@@ -12,14 +12,18 @@
 #include "content/needs_input.hpp"
 #include "content/section_types.hpp"
 #include "external_links.hpp"
+#include "links.hpp"
 #include "widgets/section_heading.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace
 {
-	// A url that is blank or a NEEDS-INPUT marker is no link: the sponsor's
-	// name is drawn as text instead.
-	bool has_real_link(const std::string& url) { return content::is_shown_text(url); }
+	// A url that is blank, a NEEDS-INPUT marker, or not a web address is no
+	// link: the sponsor's name is drawn as text instead. A stored
+	// "javascript:" href would run on this site's origin when clicked, and a
+	// bare "acme.com" resolves against this site; the editor no longer saves
+	// either (links::website_from), and this covers what was saved before.
+	bool has_real_link(const std::string& url) { return content::is_shown_text(url) && links::is_web_address(url); }
 } // namespace
 
 std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content, media_db& media,

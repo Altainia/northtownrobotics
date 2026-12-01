@@ -114,3 +114,36 @@ TEST_CASE("is_own_page: a page of this site, which a person may follow", "[links
 	CHECK_FALSE(links::is_own_page("", site));
 	CHECK_FALSE(links::is_own_page("//evil.org/x", site));
 }
+
+TEST_CASE("is_web_address: http or https with a host, and nothing else", "[links]")
+{
+	CHECK(links::is_web_address("https://www.atlastube.com/"));
+	CHECK(links::is_web_address("HTTP://example.org/path?q=1"));
+	CHECK_FALSE(links::is_web_address("javascript:alert(1)"));
+	CHECK_FALSE(links::is_web_address("JavaScript:alert(1)"));
+	CHECK_FALSE(links::is_web_address("mailto:team@example.org"));
+	CHECK_FALSE(links::is_web_address("data:text/html,hi"));
+	CHECK_FALSE(links::is_web_address("acme.com"));
+	CHECK_FALSE(links::is_web_address("/sponsors"));
+	CHECK_FALSE(links::is_web_address("//acme.com"));
+	CHECK_FALSE(links::is_web_address("https://"));
+	CHECK_FALSE(links::is_web_address(""));
+}
+
+TEST_CASE("website_from keeps a web address, completes a bare domain, refuses the rest", "[links]")
+{
+	CHECK(links::website_from("https://www.atlastube.com/") == "https://www.atlastube.com/");
+	CHECK(links::website_from("  http://example.org  ") == "http://example.org");
+	// The usual way people write an address: stored with https://.
+	CHECK(links::website_from("acme.com") == "https://acme.com");
+	CHECK(links::website_from("www.acme.com/about") == "https://www.acme.com/about");
+	// Nothing typed is no website, which is allowed.
+	CHECK(links::website_from("   ") == "");
+	// Refused: a script, another scheme, a path, a word, a space.
+	CHECK_FALSE(links::website_from("javascript:fetch('/x')").has_value());
+	CHECK_FALSE(links::website_from("mailto:team@acme.com").has_value());
+	CHECK_FALSE(links::website_from("/sponsors").has_value());
+	CHECK_FALSE(links::website_from("acme").has_value());
+	CHECK_FALSE(links::website_from("acme dot com").has_value());
+	CHECK_FALSE(links::website_from("acme.com:evil@x").has_value());
+}

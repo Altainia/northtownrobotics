@@ -260,3 +260,33 @@ TEST_CASE("a sponsor named with a marker is not listed")
 	// The tier is left with nobody, so it says so.
 	CHECK(got.at(2) == "div:No sponsors listed yet.");
 }
+
+TEST_CASE("a stored sponsor address that is not a web address is drawn as the name alone")
+{
+	// Saved before the editor checked it: a javascript: href would run on the
+	// site's origin when a visitor clicked the name, and a bare domain went to
+	// the site's own 404.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	media_db   media{":memory:"};
+	for(const auto* url: {"javascript:alert(1)", "acme.com"})
+	{
+		sponsor_entry s;
+		s.name       = std::string{"Sponsor "} + url;
+		s.tier       = "Business";
+		s.url        = url;
+		s.sort_order = 1;
+		db.add_sponsor(s);
+	}
+
+	const auto widget = make_sponsors_section(heading_section(), db, media, "https://northtownrobotics.com");
+	std::vector<std::string> got;
+	collect_content(widget.get(), got);
+	for(const auto& item: got)
+	{
+		CHECK_FALSE(item.starts_with("href="));
+	}
+}
+

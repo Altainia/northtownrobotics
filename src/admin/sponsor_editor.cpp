@@ -20,6 +20,7 @@
 #include "admin/revision_db.hpp"
 #include "admin/revocation.hpp"
 #include "content/section_types.hpp"
+#include "links.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
@@ -365,6 +366,7 @@ namespace admin
 				return;
 			}
 			clear_field_error(m_name);
+			clear_field_error(m_url);
 
 			const auto current = m_content.find_sponsor_by_id(m_sponsor_id);
 			if(!current.has_value())
@@ -382,13 +384,25 @@ namespace admin
 				return;
 			}
 
+			// Stored only as a web address, or empty: the public page draws it as
+			// the href of the sponsor's name, which Wt passes through as written,
+			// so a javascript: one would run on this site's origin when clicked.
+			// A bare "acme.com" is completed to https://, as people write it.
+			const auto website = links::website_from(m_url.control->valueText().toUTF8());
+			if(!website.has_value())
+			{
+				set_field_error(m_url, "Write the sponsor's website as an address, such as https://example.com.");
+				report("The sponsor was not saved: its website is not a web address.");
+				return;
+			}
+
 			// Snapshot BEFORE the write, so the revision holds what the sponsor
 			// used to be rather than a copy of what it has become.
 			const sponsor_entry before = *current;
 
 			sponsor_entry updated = before;
 			updated.name          = name;
-			updated.url           = trim(m_url.control->valueText().toUTF8());
+			updated.url           = *website;
 			updated.logo_asset_key = trim(m_logo_asset_key.control->valueText().toUTF8());
 			updated.sort_order     = parse_int(m_sort_order.control->valueText().toUTF8(), before.sort_order);
 
