@@ -202,6 +202,48 @@ namespace media
 			return i;
 		}
 
+		// `at` is on a name character or a backslash. The index past the whole
+		// name there, or, when that name is `url` (escapes decoded, any case)
+		// with "(" straight after it and no quote after the "(" and its
+		// spaces, past the whole url token: CSS Syntax §4.3.6 reads an
+		// unquoted url( to its ")" (escapes honoured), and a quote, "(" or
+		// "/*" inside it is text — a bad url, never a string or a comment.
+		// Every scanner here steps over names with this, so none of them
+		// reads a quote inside url(#a') as opening a string a browser never
+		// opens (review #12). `at` itself when no name starts there.
+		std::size_t skip_name(std::string_view css, std::size_t at)
+		{
+			std::string name;
+			const auto  end = read_name(css, at, name);
+			if(end == at || name != "url" || end >= css.size() || css[end] != '(')
+			{
+				return end;
+			}
+			auto i = end + 1;
+			while(i < css.size() && is_css_space(css[i]))
+			{
+				++i;
+			}
+			if(i < css.size() && (css[i] == '"' || css[i] == '\''))
+			{
+				// url("…") is a function holding a string, read as one.
+				return end;
+			}
+			std::string ignored;
+			while(i < css.size() && css[i] != ')')
+			{
+				if(css[i] == '\\' && i + 1 < css.size() && css[i + 1] != '\n')
+				{
+					i = consume_escape(css, i, ignored);
+				}
+				else
+				{
+					++i;
+				}
+			}
+			return i < css.size() ? i + 1 : i;
+		}
+
 		// CSS Syntax §3.3's preprocessing: CRLF, a lone CR and FF each become
 		// one LF. After it the tokeniser only ever meets "\n", so a backslash
 		// before a newline is one escape by construction — never an escaped
@@ -254,6 +296,11 @@ namespace media
 					const auto end = skip_string(css, i);
 					out.append(css.substr(i, end - i));
 					i = end;
+				}
+				else if(const auto name_end = skip_name(css, i); name_end > i)
+				{
+					out.append(css.substr(i, name_end - i));
+					i = name_end;
 				}
 				else if(css[i] == '\\' && i + 1 < css.size())
 				{
@@ -390,6 +437,11 @@ namespace media
 					i = skip_string(css, i);
 					continue;
 				}
+				if(const auto name_end = skip_name(css, i); name_end > i)
+				{
+					i = name_end;
+					continue;
+				}
 				if(css[i] == '\\')
 				{
 					i += 2;
@@ -419,6 +471,11 @@ namespace media
 				if(c == '"' || c == '\'')
 				{
 					i = skip_string(css, i);
+					continue;
+				}
+				if(const auto name_end = skip_name(css, i); name_end > i)
+				{
+					i = name_end;
 					continue;
 				}
 				if(c == '\\')

@@ -541,6 +541,39 @@ TEST_CASE("a string a newline ends does not hide the CSS after it", "[svg_clean]
 	}
 }
 
+TEST_CASE("a quote inside an unquoted url() is not a string, so it hides nothing after it", "[svg_clean][css]")
+{
+	// CSS Syntax §4.3.6: inside an unquoted url( a quote makes a bad url
+	// that ends at ")", and opens no string. Read as a string, the quote
+	// hid the comment after it from the comment pass, and that comment's
+	// own quote then hid the url() after it (review #12).
+	for(const std::string& markup:
+	    {std::string{"<rect width=\"10\" height=\"10\" "
+	                 "style=\"fill:url(#a')/*'*/;fill:url(http://evil.example/x)/*'*/\"/>"},
+	     std::string{"<style>rect{stroke:url(#b')/*'*/;stroke:url(https://evil.example/y)/*'*/}</style><rect/>"},
+	     std::string{"<style>rect{stroke:url(#b\")/*\"*/;stroke:url(https://evil.example/z)/*\"*/}</style><rect/>"},
+	     std::string{"<style>rect{stroke:u\\72l(#b')/*'*/;stroke:url(https://evil.example/w)/*'*/}</style><rect/>"},
+	     std::string{"<style>a{fill:url(#c'){}rect{fill:url(https://evil.example/v)}/*'*/</style><rect/>"}})
+	{
+		INFO(markup);
+		const auto result = media::clean_svg(svg(markup));
+		CHECK_FALSE(contains(result.bytes, "evil.example"));
+		if(result.error.empty())
+		{
+			CHECK(media::clean_svg(result.bytes).bytes == result.bytes);
+		}
+	}
+
+	SECTION("a comment inside an unquoted url() is part of it")
+	{
+		// The browser reads url(#a/*x*/) as one token, so the comment pass
+		// leaves it whole.
+		const auto out = accepted(svg("<rect style=\"fill:url(#a/*x*/);stroke:red\"/>")).bytes;
+		CHECK(contains(out, "url(#a/*x*/)"));
+		CHECK(contains(out, "stroke:red"));
+	}
+}
+
 TEST_CASE("style rules nested past 16 deep are refused and a megabyte of them is quick", "[svg_clean][css][limits]")
 {
 	const std::string sentence = "That SVG nests its style rules more than 16 deep, which is more than the site accepts.";
