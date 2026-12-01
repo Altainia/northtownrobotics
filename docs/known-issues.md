@@ -4049,10 +4049,21 @@ frame, and a document load reads as `Infinity`.
 
 ## Board drag and drop
 
-**The suite runs Chromium only, so a real phone's long press is checked by hand before release.**
-The e2e specs emulate touch (`hasTouch`, DevTools `Input.dispatchTouchEvent`, which exercises
-`board_drag.js`'s non-passive `touchmove`), but there is no WebKit project (adding one is a browser
-install and every existing spec to re-prove). On a real iPhone (Safari) and an Android phone
+**No test runs iOS, so a real phone's long press is checked by hand before release.**
+`board-drag.spec.ts` runs twice. In Chromium (`main`) it emulates touch through DevTools
+`Input.dispatchTouchEvent`, which goes through the browser's own gesture handling and so exercises
+`board_drag.js`'s non-passive `touchmove`. In WebKit, Safari's engine (the `webkit-iphone`
+project, this spec only), there is no such protocol, Playwright's touchscreen only taps and WebKit
+refuses `new Touch(...)`, so the spec's `finger` builds the touch events in the page: that checks
+the script's touch logic and WebKit's CSS, pointer events and layout, but not native scrolling or
+iOS's gesture recognisers, and the quick-swipe test is skipped there. Two WebKit-only details: a
+snap-packaged VS Code's terminal sets `GIO_MODULE_DIR` and other GTK paths that make WebKit's
+network process load the snap's `libpthread` and fail every page load ("WebKit encountered an
+internal error"), so the project launches WebKit without them (`webkitEnv` in
+`playwright.config.ts`); and WebKit reports the request Wt still has in flight at a navigation as a
+page error ("XMLHttpRequest cannot load … due to access control checks"), which the spec's
+page-error test ignores on WebKit. The project needs `npx playwright install webkit` and its system
+libraries (`sudo npx playwright install-deps webkit`). On a real iPhone (Safari) and an Android phone
 (Chrome), before each release: a 450 ms hold on a card lifts it with no text selection and no
 callout (`-webkit-touch-callout`), the page does not scroll while it is held, the drop bar's
 entries and "Drop here to cancel" work, a quick swipe still scrolls, and a title tap still opens the

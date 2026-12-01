@@ -7,6 +7,10 @@ import {
   dragAdminCredentials,
   dragCoachCredentials,
   dragCoachStateFile,
+  dragWebkitAdminClaimLinkFile,
+  dragWebkitAdminCredentials,
+  dragWebkitCoachCredentials,
+  dragWebkitCoachStateFile,
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
@@ -26,6 +30,29 @@ import { clickSettled, gotoSettled, submitForm, waitForDomQuiet } from '../wt-he
 // "No Wt::JSlot for client-only behaviour").
 
 const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
+
+// This file also runs in WebKit (playwright.config.ts's `webkit-iphone`
+// project), at the same time as the Chromium run, so each project has its own
+// bootstrap admin and coach.
+function onWebkit(): boolean {
+  return test.info().project.name === 'webkit-iphone';
+}
+
+function accounts() {
+  return onWebkit()
+    ? {
+        claimFile: dragWebkitAdminClaimLinkFile,
+        admin: dragWebkitAdminCredentials,
+        coach: dragWebkitCoachCredentials,
+        state: dragWebkitCoachStateFile,
+      }
+    : { claimFile: dragAdminClaimLinkFile, admin: dragAdminCredentials, coach: dragCoachCredentials, state: dragCoachStateFile };
+}
+
+// The coach's saved session for whichever project is running.
+const coachSession = async ({}, use: (state: string) => Promise<void>) => {
+  await use(accounts().state);
+};
 
 type Credentials = { username: string; password: string };
 
@@ -171,24 +198,25 @@ test.describe('fixture', () => {
 
   test('a coach to drag cards as', async ({ page, browser }) => {
     test.setTimeout(90_000);
-    const claim = readFileSync(dragAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0];
+    const { claimFile, admin, coach, state } = accounts();
+    const claim = readFileSync(claimFile, 'utf8').match(CLAIM_LINK)?.[0];
     expect(claim, 'no claim link for the board drag admin').toBeTruthy();
-    await claimAccount(page, claim!, dragAdminCredentials.password, { spentAfterPendingIsClaimed: true });
-    await signIn(page, dragAdminCredentials);
-    const coachClaim = await createAccount(page, dragCoachCredentials.username, dragCoachCredentials.username, 'Coach');
+    await claimAccount(page, claim!, admin.password, { spentAfterPendingIsClaimed: true });
+    await signIn(page, admin);
+    const coachClaim = await createAccount(page, coach.username, coach.username, 'Coach');
 
     const coachContext = await browser.newContext();
     const coachPage = await coachContext.newPage();
-    await claimAccount(coachPage, coachClaim, dragCoachCredentials.password, { spentAfterPendingIsClaimed: true });
-    await signIn(coachPage, dragCoachCredentials);
-    await coachContext.storageState({ path: dragCoachStateFile });
+    await claimAccount(coachPage, coachClaim, coach.password, { spentAfterPendingIsClaimed: true });
+    await signIn(coachPage, coach);
+    await coachContext.storageState({ path: state });
     await coachContext.close();
   });
 });
 
 for (const how of ARRIVALS) {
   test.describe(`dragging a card, the board reached by ${how}`, () => {
-    test.use({ storageState: dragCoachStateFile });
+    test.use({ storageState: coachSession });
 
     test('dragging a card onto another column moves it and announces it', async ({ page }) => {
       const title = uniqueTitle('moves');
@@ -310,7 +338,7 @@ for (const how of ARRIVALS) {
       // in another browser first, so this board's drop is stale: the refusal
       // rebuilds the board under the pressed title, and without a focus of
       // its own Wt.js focuses the last thing it saw focused, at the top.
-      const other = await browser.newContext({ storageState: dragCoachStateFile });
+      const other = await browser.newContext({ storageState: accounts().state });
       const otherPage = await other.newPage();
       await gotoSettled(otherPage, '/tasks');
       await mouseDrag(otherPage, edgeOf(otherPage, title), column(otherPage, 'Done'));
@@ -366,7 +394,13 @@ for (const how of ARRIVALS) {
       const title = uniqueTitle('early');
       await createTask(page, title);
       const errors: Error[] = [];
-      page.on('pageerror', (error) => errors.push(error));
+      page.on('pageerror', (error) => {
+        // WebKit reports the request Wt still had in flight when this test
+        // navigates as an "access control" error; it is the navigation's own
+        // abort, not anything the drag script did, and Chromium is silent.
+        if (onWebkit() && /XMLHttpRequest cannot load .*access control checks/.test(String(error))) return;
+        errors.push(error);
+      });
       if (how === 'page load') {
         await page.goto('/tasks');
       } else {
@@ -449,11 +483,81 @@ async function reachableCentre(page: Page, target: Locator): Promise<Point> {
   return { x: box!.x + box!.width / 2, y: (top + bottom) / 2 };
 }
 
+// One finger on the screen. In Chromium it goes through the DevTools
+// protocol, so the browser's own gesture handling (scrolling, the non-passive
+// touchmove) runs as it would for a person. WebKit has no such protocol here,
+// Playwright's touchscreen only taps, and WebKit refuses `new Touch(...)`, so
+// there the touch events are built in the page and dispatched on the element
+// first touched, as a browser does: board_drag.js's touch logic runs, but no
+// native scrolling or gesture handling does.
+interface Finger {
+  down(at: Point): Promise<void>;
+  move(at: Point): Promise<void>;
+  up(): Promise<void>;
+  cancel(): Promise<void>;
+}
+
+async function finger(page: Page): Promise<Finger> {
+  if (!onWebkit()) {
+    const cdp = await page.context().newCDPSession(page);
+    return {
+      down: async (at) => void (await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })),
+      move: async (at) => void (await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at] })),
+      up: async () => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach();
+      },
+      cancel: async () => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+        await cdp.detach();
+      },
+    };
+  }
+  const send = (type: string, at?: Point) =>
+    page.evaluate(
+      ({ type, at }) => {
+        type Held = { target: Element; x: number; y: number };
+        const w = window as unknown as { __finger?: Held | null };
+        if (type === 'touchstart') {
+          w.__finger = { target: document.elementFromPoint(at!.x, at!.y) ?? document.body, x: at!.x, y: at!.y };
+        }
+        const held = w.__finger;
+        if (!held) return;
+        if (at) {
+          held.x = at.x;
+          held.y = at.y;
+        }
+        const touch = {
+          identifier: 42,
+          target: held.target,
+          clientX: held.x,
+          clientY: held.y,
+          pageX: held.x + window.scrollX,
+          pageY: held.y + window.scrollY,
+          screenX: held.x,
+          screenY: held.y,
+        };
+        const down = type === 'touchstart' || type === 'touchmove';
+        const event = new Event(type, { bubbles: true, cancelable: true, composed: true });
+        Object.defineProperty(event, 'touches', { value: down ? [touch] : [] });
+        Object.defineProperty(event, 'targetTouches', { value: down ? [touch] : [] });
+        Object.defineProperty(event, 'changedTouches', { value: [touch] });
+        held.target.dispatchEvent(event);
+        if (!down) w.__finger = null;
+      },
+      { type, at },
+    );
+  return {
+    down: (at) => send('touchstart', at),
+    move: (at) => send('touchmove', at),
+    up: () => send('touchend'),
+    cancel: () => send('touchcancel'),
+  };
+}
+
 // A finger: down on `from`, held `holdMs`, ten moves to `to` (resolved once
 // the hold is over, so a bar entry can be named), `during` while still down,
-// then up. Sent through the DevTools protocol, so the browser's own gesture
-// handling (scrolling, the non-passive touchmove) runs as it would for a
-// person. A Locator `to` in the drop bar is pressed at its centre; one that is
+// then up (see `finger` for how it reaches each browser). A Locator `to` in the drop bar is pressed at its centre; one that is
 // a column outside the window is scrolled to while the card is held, as
 // auto-scroll would, and pressed at the part of it above the bar.
 async function touchDrag(
@@ -463,8 +567,8 @@ async function touchDrag(
   holdMs = 600,
   during?: () => Promise<void>,
 ) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y }] });
+  const touch = await finger(page);
+  await touch.down(from);
   if (holdMs > 0) await page.waitForTimeout(holdMs);
   let end: Point;
   if ('x' in to) {
@@ -485,11 +589,10 @@ async function touchDrag(
   for (let step = 1; step <= 10; step += 1) {
     const x = from.x + ((end.x - from.x) * step) / 10;
     const y = from.y + ((end.y - from.y) * step) / 10;
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+    await touch.move({ x, y });
   }
   if (during) await during();
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await cdp.detach();
+  await touch.up();
 }
 
 // The card scrolled to `at` px below the top of the window, with room below
@@ -508,7 +611,7 @@ async function placeCard(page: Page, title: string, at = 200): Promise<Point> {
 }
 
 test.describe('on a phone', () => {
-  test.use({ storageState: dragCoachStateFile, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test.use({ storageState: coachSession, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test('hold, then drop on a stacked column', async ({ page }) => {
     const title = uniqueTitle('phone column');
@@ -565,6 +668,7 @@ test.describe('on a phone', () => {
   });
 
   test('a quick swipe scrolls and lifts nothing', async ({ page }) => {
+    test.skip(onWebkit(), 'touch synthesised in the page does not scroll it (see `finger`)');
     const title = uniqueTitle('phone swipe');
     await createTask(page, title);
     await gotoSettled(page, '/tasks');
@@ -586,20 +690,19 @@ test.describe('on a phone', () => {
     await createTask(page, title);
     await gotoSettled(page, '/tasks');
     const from = await placeCard(page, title);
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    const touch = await finger(page);
+    await touch.down(from);
     await page.waitForTimeout(600);
     await expect(page.locator('.board-drop-bar')).toBeVisible();
     const bar = (await page.locator('.board-drop-bar').boundingBox())!;
     const start = await page.evaluate(() => window.scrollY);
     for (let step = 1; step <= 10; step += 1) {
       const y = from.y + ((bar.y - 10 - from.y) * step) / 10;
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x, y }] });
+      await touch.move({ x: from.x, y });
     }
     await page.waitForTimeout(500);
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(start);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
-    await cdp.detach();
+    await touch.cancel();
     await expect(page.locator('.board-drag-copy')).toHaveCount(0);
     await expect(page.locator('.board-drop-bar')).toHaveCount(0);
   });
@@ -658,12 +761,12 @@ test.describe('on a phone', () => {
 
     // Where the bar's Review entry lies, from a lift put back with touchcancel.
     let from = await placeCard(page, title);
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    const measuring = await finger(page);
+    await measuring.down(from);
     await page.waitForTimeout(600);
     const review = await page.locator('.board-drop-bar-target[data-status="review"]').boundingBox();
     expect(review, 'no bar on the measuring lift').toBeTruthy();
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await measuring.cancel();
     await expect(page.locator('.board-drop-bar')).toHaveCount(0);
 
     // Room above the board, so the card can be scrolled down to the bar.
@@ -672,7 +775,8 @@ test.describe('on a phone', () => {
     });
     from = await placeCard(page, title, review!.y + review!.height / 2 - 8);
 
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    const touch = await finger(page);
+    await touch.down(from);
     await page.waitForTimeout(600);
     await expect(page.locator('.board-drop-bar')).toBeVisible();
     const under = await page.evaluate(({ x, y }) => {
@@ -681,8 +785,7 @@ test.describe('on a phone', () => {
       return entry ? entry.getAttribute('data-status') : null;
     }, from);
     expect(under, 'the finger is not over a bar entry, so this proves nothing').toBe('review');
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await cdp.detach();
+    await touch.up();
     await waitForDomQuiet(page);
 
     await expect(page.locator('.board-drop-bar')).toHaveCount(0);
@@ -710,7 +813,7 @@ async function mouseBarDrop(page: Page, grip: Grip, status: string, release = tr
 }
 
 test.describe('at phone width with a mouse', () => {
-  test.use({ storageState: dragCoachStateFile, viewport: { width: 390, height: 844 } });
+  test.use({ storageState: coachSession, viewport: { width: 390, height: 844 } });
 
   // The outcome watcher of one drop runs for a while after it: its strip must
   // never be drawn over the bar of a card lifted before the answer came.
