@@ -34,6 +34,7 @@
 #include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scripted_slot.hpp"
+#include "widgets/page_link.hpp"
 
 namespace admin
 {
@@ -238,6 +239,11 @@ namespace admin
 
 			void save_asset(const std::string& key);
 			void delete_asset(const std::string& key);
+			// A row's Save and Delete, or, once Delete is pressed, the question
+			// and its Delete permanently and Cancel in their place: a delete
+			// takes the entry, its gallery entries and the file, with no undo,
+			// so one press never does it (the dashboard's Remove asks too).
+			void show_asset_actions(Wt::WContainerWidget* actions, std::string key, bool confirming);
 			void save_item(const std::string& asset_key, const std::string& original_album,
 			               Wt::WFormWidget* album_control, Wt::WFormWidget* year_control,
 			               Wt::WFormWidget* ordinal_control);
@@ -476,13 +482,62 @@ namespace admin
 
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
+				show_asset_actions(actions, key, false);
+			}
+		}
 
-				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "asset-save-" + key);
+		// `key` by value, and each handler below copies what it captured before
+		// calling: every one of them clears or rebuilds the container that
+		// owns it, which destroys the lambda, captures and all, mid-call.
+		void media_editor_screen::show_asset_actions(Wt::WContainerWidget* actions, std::string key, bool confirming)
+		{
+			actions->clear();
+			if(!confirming)
+			{
+				auto* const save_button =
+				  ui::add_button(actions, "Save", ui::button_kind::primary, "asset-save-" + key);
 				save_button->clicked().connect([this, key] { save_asset(key); });
 
-				auto* const delete_button = ui::add_button(actions, "Delete", ui::button_kind::destructive, "asset-delete-" + key);
-				delete_button->clicked().connect([this, key] { delete_asset(key); });
+				auto* const delete_button =
+				  ui::add_button(actions, "Delete…", ui::button_kind::destructive, "asset-delete-" + key);
+				delete_button->clicked().connect(
+				  [this, actions, key]
+				  {
+					  auto* const self = this;
+					  self->show_asset_actions(actions, key, true);
+				  });
+				return;
 			}
+
+			// A group labelled by its question, so a screen reader entering it
+			// hears what is being confirmed (media_review.cpp's confirmation).
+			auto* const group = actions->addNew<Wt::WContainerWidget>();
+			group->setAttributeValue("role", "group");
+			group->setAttributeValue("aria-labelledby", "asset-delete-question-" + key);
+			ui::add_paragraph(group, "Delete \"" + key +
+			                           "\" from the image list, with its gallery entries and its image file? There is "
+			                           "no undo.")
+			  ->setId("asset-delete-question-" + key);
+			auto* const confirm =
+			  ui::add_button(group, "Delete permanently", ui::button_kind::destructive, "asset-delete-confirm-" + key);
+			confirm->clicked().connect(
+			  [this, key]
+			  {
+				  auto* const self = this;
+				  const auto  k    = key;
+				  self->delete_asset(k);
+			  });
+			auto* const cancel = ui::add_button(group, "Cancel", ui::button_kind::secondary, "asset-delete-cancel-" + key);
+			cancel->clicked().connect(
+			  [this, actions, key]
+			  {
+				  auto* const self  = this;
+				  auto* const where = actions;
+				  const auto  k     = key;
+				  self->show_asset_actions(where, k, false);
+				  ui::focus_in_place({"asset-delete-" + k});
+			  });
+			ui::focus_in_place({"asset-delete-cancel-" + key});
 		}
 
 		void media_editor_screen::build_items()
