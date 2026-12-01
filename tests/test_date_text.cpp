@@ -65,3 +65,20 @@ TEST_CASE("calendar_day is the same date as a chrono day")
 	CHECK(ui::calendar_day(Wt::WDate{2026, 11, 30}) == std::chrono::year{2026} / 11 / 30);
 	CHECK(ui::calendar_day(Wt::WDate{2027, 1, 1}) == std::chrono::year{2027} / 1 / 1);
 }
+
+TEST_CASE("wall_clock is the team's wall time, never UTC's")
+{
+	// A new event was seeded from UTC: at 19:30 on New Year's Eve in Chicago
+	// it started on January 1 and in next year's season (review #40).
+	using namespace std::chrono;
+	const auto* const chicago = locate_zone("America/Chicago");
+	const sys_seconds new_years_eve_evening{sys_days{2027y / January / 1} + 1h + 30min};
+
+	const auto wall = ui::wall_clock(new_years_eve_evening, chicago);
+	CHECK(wall.date() == Wt::WDate{2026, 12, 31});
+	CHECK(wall.time() == Wt::WTime{19, 30});
+
+	const auto utc = ui::wall_clock(new_years_eve_evening, nullptr);
+	CHECK(utc.date() == Wt::WDate{2027, 1, 1});
+	CHECK(utc.time() == Wt::WTime{1, 30});
+}

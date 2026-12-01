@@ -8,6 +8,7 @@
 #include <Wt/WText.h>
 #include <Wt/WTextArea.h>
 
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -16,7 +17,9 @@
 #include "admin/entity_snapshot.hpp"
 #include "admin/revision_db.hpp"
 #include "admin/revocation.hpp"
+#include "attendance/team_clock.hpp"
 #include "paths.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
@@ -103,7 +106,11 @@ namespace admin
 			// Truncated to the minute, which is the precision the form's two date
 			// fields carry. Seeding seconds would mean the very first save
 			// silently "changed" the start time, and the history would say so.
-			const auto now = Wt::WDateTime::currentDateTime();
+			// The team's wall clock, never UTC's: starts_at is the time an
+			// editor types, with no zone, and in Chicago UTC's evening is
+			// already tomorrow, with the season a year on at New Year.
+			const auto now = ui::wall_clock(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()),
+			                                attendance::team_zone().value_or(nullptr));
 			created.starts_at = Wt::WDateTime{now.date(), Wt::WTime{now.time().hour(), now.time().minute()}};
 			// ends_at stays default-constructed: an event with no end time is the
 			// ordinary case, not a missing value to be filled in.
