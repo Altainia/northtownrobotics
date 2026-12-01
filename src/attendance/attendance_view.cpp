@@ -284,7 +284,7 @@ namespace attendance
 					name_cell->setHtmlTagName("th");
 					name_cell->setAttributeValue("scope", "row");
 					auto* const name = name_cell->addNew<Wt::WAnchor>(
-					  Wt::WLink{Wt::LinkType::InternalPath, record_path(row.id, m_carried)});
+					  ui::page_link(record_path(row.id, m_carried)));
 					name->setId("attendance-name-" + id);
 					ui::set_plain_text(name, row.name);
 					ui::add_cell(tr, total_hours_text(row.sum.hours, row.sum.unknown_days))->setId("attendance-hours-" + id);

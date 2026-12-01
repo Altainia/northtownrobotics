@@ -14,6 +14,7 @@
 #include "widgets/date_text.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/page_link.hpp"
 
 namespace tasks
 {
@@ -268,7 +269,7 @@ namespace tasks
 			// The whole subject stays in the DOM for a screen reader, and no
 			// title attribute — the message itself is one click away.
 			auto* const link = item->addNew<Wt::WAnchor>(
-			  Wt::WLink(Wt::LinkType::InternalPath, "/admin/inbox/" + std::to_string(notice.id)));
+			  ui::page_link("/admin/inbox/" + std::to_string(notice.id)));
 			link->setStyleClass("notification-contact-subject");
 			// A subject is typed by a stranger on the public form: Plain
 			// before setText, through the helper.
@@ -283,7 +284,7 @@ namespace tasks
 			when->setAttributeValue("datetime", notice.received_at.toString("yyyy-MM-ddTHH:mm:ss").toUTF8() + "Z");
 		}
 
-		auto* const open = group->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::InternalPath, "/admin/inbox"));
+		auto* const open = group->addNew<Wt::WAnchor>(ui::page_link("/admin/inbox"));
 		open->setId("notification-open-inbox");
 		open->setStyleClass("notification-open-inbox");
 		ui::set_plain_text(open, "Open the inbox");
@@ -376,7 +377,7 @@ namespace tasks
 			// and it is middle-clickable, the same rule board_view.cpp's
 			// cards and notifications_view.cpp's own rows follow.
 			auto* const link = item->addNew<Wt::WAnchor>(
-			  Wt::WLink(Wt::LinkType::InternalPath, "/tasks/" + std::to_string(entry.task_id)));
+			  ui::page_link("/tasks/" + std::to_string(entry.task_id)));
 			// Format before text: a task title is person-typed. WAnchor's
 			// default TextFormat is XHTML, which would let a title
 			// containing markup render as that markup instead of literal

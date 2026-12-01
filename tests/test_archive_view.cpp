@@ -101,7 +101,7 @@ TEST_CASE("every archived task links to its own editor", "[archive_view]")
 	collect<Wt::WAnchor>(&view, anchors);
 
 	REQUIRE(anchors.size() == 1);
-	CHECK(anchors.front()->link().internalPath() == "/tasks/" + std::to_string(archived));
+	CHECK(anchors.front()->link().url() == app.bookmarkUrl("/tasks/" + std::to_string(archived)));
 	// The anchor's own text is the task title, not "view" or "link" — a
 	// screen reader reading the link list out of context needs to hear
 	// which task each one goes to.

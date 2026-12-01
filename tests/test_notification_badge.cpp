@@ -689,12 +689,12 @@ TEST_CASE("the panel shows a Contact messages group first, up to five rows, then
 	// Five contact rows, newest first, each to its own message; then Open
 	// the inbox; then the task row.
 	REQUIRE(anchors.size() == 7);
-	CHECK(anchors[0]->link().internalPath() == "/admin/inbox/106");
-	CHECK(anchors[1]->link().internalPath() == "/admin/inbox/105");
-	CHECK(anchors[4]->link().internalPath() == "/admin/inbox/102");
-	CHECK(anchors[5]->link().internalPath() == "/admin/inbox");
+	CHECK(anchors[0]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox/106"));
+	CHECK(anchors[1]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox/105"));
+	CHECK(anchors[4]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox/102"));
+	CHECK(anchors[5]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox"));
 	CHECK(anchors[5]->text().toUTF8() == "Open the inbox");
-	CHECK(anchors[6]->link().internalPath().toUTF8().rfind("/tasks/", 0) == 0);
+	CHECK(anchors[6]->link().url().rfind(Wt::WApplication::instance()->bookmarkUrl("/tasks/"), 0) == 0);
 
 	// Subject as plain text, "(no subject)" for an empty one.
 	CHECK(anchors[0]->text().toUTF8() == "<b>Sponsorship</b> question");
@@ -892,10 +892,10 @@ TEST_CASE("the panel shows an Attendance group: each notice's sentence, linking 
 		collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
 		// One contact row, Open the inbox, five attendance rows, one task.
 		REQUIRE(anchors.size() == 8);
-		CHECK(anchors[1]->link().internalPath() == "/admin/inbox");
+		CHECK(anchors[1]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox"));
 		CHECK(anchors[2]->link().url() == "/attendance/student/7#day-2026-11-07");
 		CHECK(anchors[6]->link().url() == "/attendance/student/7#day-2026-11-03");
-		CHECK(anchors[7]->link().internalPath().toUTF8().rfind("/tasks/", 0) == 0);
+		CHECK(anchors[7]->link().url().rfind(Wt::WApplication::instance()->bookmarkUrl("/tasks/"), 0) == 0);
 		CHECK(render(badge).find("day 2.") == std::string::npos);
 	}
 

@@ -175,7 +175,7 @@ namespace attendance
 				if(may_view_team(m_session))
 				{
 					auto* const back = m_host->addNew<Wt::WAnchor>(
-					  Wt::WLink{Wt::LinkType::InternalPath, table_path(usable_range(m_range))});
+					  ui::page_link(table_path(usable_range(m_range))));
 					back->setId("record-back");
 					ui::set_plain_text(back, "All students");
 				}
@@ -394,7 +394,7 @@ namespace attendance
 				         },
 				         [this, day, id](Wt::WContainerWidget* slot) {
 					         auto* const link =
-					           slot->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, day_page_path(m_student, day)});
+					           slot->addNew<Wt::WAnchor>(ui::page_link(day_page_path(m_student, day)));
 					         ui::set_plain_text(link, "Correct this day");
 					         link->setId(id);
 					         ui::style_as_button(link, ui::button_kind::secondary);
@@ -461,7 +461,7 @@ namespace attendance
 				  },
 				  [this](Wt::WContainerWidget* slot) {
 					  auto* const link = slot->addNew<Wt::WAnchor>(
-					    Wt::WLink{Wt::LinkType::InternalPath, day_page_path(m_student, std::nullopt)});
+					    ui::page_link(day_page_path(m_student, std::nullopt)));
 					  ui::set_plain_text(link, "Choose the day");
 					  link->setId("add-missing-day");
 					  ui::style_as_button(link, ui::button_kind::secondary);

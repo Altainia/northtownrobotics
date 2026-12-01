@@ -18,6 +18,7 @@
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/page_link.hpp"
 
 namespace admin
 {
@@ -97,7 +98,7 @@ namespace admin
 			// The way between the two views, above the list so it is reached
 			// before fifteen rows of links rather than after them.
 			auto* const toggle_view = m_rows_host->addNew<Wt::WAnchor>(
-			  Wt::WLink{Wt::LinkType::InternalPath, m_show_handled ? inbox_path() : all_path()});
+			  ui::page_link(m_show_handled ? inbox_path() : all_path()));
 			toggle_view->setId("inbox-view-toggle");
 			toggle_view->setStyleClass("inbox-view-toggle");
 			set_plain_text(toggle_view, m_show_handled ? "Show only unhandled messages" : "Show handled messages too");
@@ -153,7 +154,7 @@ namespace admin
 				auto* const action = row->addNew<Wt::WContainerWidget>();
 				action->setHtmlTagName("td");
 				auto* const open =
-				  action->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, detail_path(submission.id)});
+				  action->addNew<Wt::WAnchor>(ui::page_link(detail_path(submission.id)));
 				// The sender in the link text, not just "Read": a screen reader
 				// reading the links out of this table gets fifteen identical
 				// ones otherwise.
@@ -225,7 +226,7 @@ namespace admin
 		{
 			m_host->clear();
 
-			auto* const back = m_host->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, inbox_path()});
+			auto* const back = m_host->addNew<Wt::WAnchor>(ui::page_link(inbox_path()));
 			set_plain_text(back, "Back to the inbox");
 
 			add_heading(m_host, "h2", m_entry.subject);
@@ -343,7 +344,7 @@ namespace admin
 			// Nothing left to act on, so the screen says so and offers the way
 			// back rather than leaving an empty frame that looks broken.
 			add_paragraph(m_host, "This message has been deleted permanently.")->setId("inbox-deleted");
-			auto* const back = m_host->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, inbox_path()});
+			auto* const back = m_host->addNew<Wt::WAnchor>(ui::page_link(inbox_path()));
 			set_plain_text(back, "Back to the inbox");
 			// The tab's count no longer includes it, nor does the bell.
 			set_inbox_unhandled(m_store.unhandled_count());

@@ -27,6 +27,7 @@
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/page_link.hpp"
 
 namespace admin
 {
@@ -443,7 +444,7 @@ namespace admin
 			set_plain_text(task_lead, "On task: ");
 
 			auto* const task_link = task_line->addNew<Wt::WAnchor>(
-			  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::tasks_path} + "/" + std::to_string(entry.task_id)});
+			  ui::page_link(std::string{paths::tasks_path} + "/" + std::to_string(entry.task_id)));
 			task_link->setId("attachment-task-" + id_text);
 			task_link->setTextFormat(Wt::TextFormat::Plain);
 			// NEVER the raw task_title: all_attachments() deliberately lists an
