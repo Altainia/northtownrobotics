@@ -3340,16 +3340,22 @@ TEST_CASE("an actor id of 0 cannot create an account")
 TEST_CASE("an actor id of 0 cannot mint a claim link")
 {
 	stray_actor_fixture f;
-	const auto minted = f.db.mint_claim_token(f.sam, auth::actor::user(0));
-	REQUIRE_FALSE(minted.has_value());
-	CHECK(minted.error() == auth::admin_error::not_permitted);
+	for(const long long id: {0LL, -1LL})
+	{
+		const auto minted = f.db.mint_claim_token(f.sam, auth::actor::user(id));
+		REQUIRE_FALSE(minted.has_value());
+		CHECK(minted.error() == auth::admin_error::not_permitted);
+	}
 }
 
 TEST_CASE("an actor id of 0 cannot change a role or remove an account")
 {
 	stray_actor_fixture f;
-	CHECK(f.db.change_role(f.sam, auth::role::coach, auth::actor::user(0)) == auth::admin_error::not_permitted);
-	CHECK(f.db.remove_user(f.sam, auth::actor::user(0)) == auth::admin_error::not_permitted);
+	for(const long long id: {0LL, -1LL})
+	{
+		CHECK(f.db.change_role(f.sam, auth::role::coach, auth::actor::user(id)) == auth::admin_error::not_permitted);
+		CHECK(f.db.remove_user(f.sam, auth::actor::user(id)) == auth::admin_error::not_permitted);
+	}
 	const auto sam = f.db.find_user_by_id(f.sam);
 	REQUIRE(sam.has_value());
 	CHECK(sam->user_role == auth::role::student);
@@ -3358,23 +3364,35 @@ TEST_CASE("an actor id of 0 cannot change a role or remove an account")
 TEST_CASE("an actor id of 0 lists nobody")
 {
 	stray_actor_fixture f;
-	CHECK(f.db.list_users(auth::actor::user(0)).empty());
-	CHECK(f.db.list_users_with_capability(auth::actor::user(0), auth::capability::use_task_board).empty());
+	for(const long long id: {0LL, -1LL})
+	{
+		CHECK(f.db.list_users(auth::actor::user(id)).empty());
+		CHECK(f.db.list_users_with_capability(auth::actor::user(id), auth::capability::use_task_board).empty());
+	}
 	CHECK_FALSE(f.db.list_users_with_capability(auth::actor::system(), auth::capability::use_task_board).empty());
 }
 
 TEST_CASE("an actor id of 0 cannot set someone's email")
 {
 	stray_actor_fixture f;
-	CHECK(f.db.set_email(f.sam, "s@example.invalid", auth::actor::user(0)) == auth::email_error::not_permitted);
-	CHECK(f.db.remove_email(f.sam, auth::actor::user(0)) == auth::email_error::not_permitted);
+	for(const long long id: {0LL, -1LL})
+	{
+		CHECK(f.db.set_email(f.sam, "s@example.invalid", auth::actor::user(id)) == auth::email_error::not_permitted);
+		CHECK(f.db.remove_email(f.sam, auth::actor::user(id)) == auth::email_error::not_permitted);
+	}
 	CHECK(f.db.email_for(f.sam).address.empty());
 }
 
+// The system has no id of its own. Its stored form is 0, so a self-check that
+// compared the stored form would mistake it for the holder of an account 0;
+// no row has that id, so the honest answer is "no such account".
 TEST_CASE("the system is never the account holder")
 {
 	stray_actor_fixture f;
-	CHECK(f.db.remove_user(f.root, auth::actor::system()) != auth::admin_error::self_removal);
+	CHECK(f.db.remove_user(0, auth::actor::system()) == auth::admin_error::not_found);
+	const auto minted = f.db.mint_claim_token(0, auth::actor::system());
+	REQUIRE_FALSE(minted.has_value());
+	CHECK(minted.error() == auth::admin_error::not_found);
 }
 
 TEST_CASE("the system's events are stored with actor 0, a user's with their id")

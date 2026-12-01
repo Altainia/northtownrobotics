@@ -1992,6 +1992,10 @@ rejected address. Treating an unknown failure as permanent loses mail;
 treating it as temporary costs only the attempt cap (5). A genuinely dead
 address therefore takes five ticks to give up on rather than one.
 
+**The inbox stores every contact message whether or not mail is configured.** The contact digest
+tells the team address that messages arrived; it is not how they are delivered. `/admin/inbox` is
+the record, so a digest that failed, or a site run without `NORTHTOWN_SMTP_HOST`, loses nothing.
+
 **The contact digest advances its watermark even when nothing was composed.**
 Otherwise a quiet week leaves the recipient permanently due and every tick
 rebuilds an empty digest.
@@ -2057,8 +2061,9 @@ in advance, which is the only mitigation that does not reopen the oracle.
 **`begin_password_reset` takes a username and no actor.** It mints as `auth::actor::system()`,
 which is exempt from every permission check in `user_db` — it is `--create-admin`'s — so a
 reset function that accepted an id and an actor would be one careless refactor away from letting
-a visitor mint a takeover link for any account they can name. The function chooses the account itself, from a
-username, and refuses unless that account has already proved the address the link will go to.
+a visitor mint a takeover link for any account they can name. The function chooses the account
+itself, from a username, and refuses unless that account has already proved the address the link
+will go to.
 
 **A member with no confirmed address still needs a coach to reset, on purpose.** Without one, a
 member's way back in is a coach pressing **New claim link**. That is not a gap to close later:
@@ -2090,8 +2095,10 @@ their live tab only eventually. Closing that properly means reaching into other 
 which Wt can do (`WServer::post`) and which nothing in this codebase does yet.
 
 **A reset writes a `reset_requested` row, and nothing anywhere displays it.** The row is
-recorded, but no screen reads it: `auth::user_db::events_for` has no caller outside tests, and
-`/admin/history` is the content revision log, not the account audit trail. So the only way to
+recorded, but no screen shows it: `auth::user_db::events_for`'s one screen caller, the Manage
+popup in `/admin/accounts` (`account_manage.cpp`), reads only `created` and `claim_reissued`
+rows, to say when an account's latest claim link was made (a reset's link included), and `/admin/history` is the content
+revision log, not the account audit trail. So the only way to
 see that somebody asked for a reset — including when it was not the account holder — is to
 open `northtown.db` with a SQLite client. Nobody is notified and no admin is shown anything.
 The row is there for the day a screen is built for it, not for anyone reading today.
