@@ -865,6 +865,35 @@ namespace admin
 			}
 			return {};
 		};
+		// A file already on disk under either name that NO entry names: an
+		// unlisted file (provisioned by hand, or waiting under Unlisted to be
+		// adopted) or a stray staged one. Publishing renames over img/<file>
+		// and staging over pending/<file>, and an unlisted file is in no
+		// manifest backup, so this upload would destroy it with no undo — the
+		// case adopt_unlisted_file already refuses. A file an entry names is
+		// collision()'s business (another key) or this key's own to replace.
+		// `include_staged` is false once this upload has staged its own file.
+		const auto unlisted_in_the_way = [&](const media::manifest_document& document,
+		                                     bool                            include_staged) -> std::string
+		{
+			std::vector<std::string> names{published_relative};
+			if(include_staged)
+			{
+				names.push_back(staged_relative);
+			}
+			for(const auto& relative: names)
+			{
+				std::error_code ec;
+				const bool      on_disk = std::filesystem::exists(std::filesystem::symlink_status(ctx.media_dir / relative, ec));
+				if(on_disk && !media::entry_naming(document, ctx.media_dir, relative).has_value())
+				{
+					return "A file called " + relative +
+					       " is already in the image directory, and no image uses it. Review it under Unlisted "
+					       "first, or choose a different key. Nothing was uploaded.";
+				}
+			}
+			return {};
+		};
 		// The picker's Add tab adds; it never replaces (existing_key above).
 		const auto key_refused = [&](const media::manifest_document& document)
 		{
@@ -890,6 +919,10 @@ namespace admin
 				       collision_check.errors.front();
 			}
 			if(auto refusal = collision(collision_check.document); !refusal.empty())
+			{
+				return refusal;
+			}
+			if(auto refusal = unlisted_in_the_way(collision_check.document, true); !refusal.empty())
 			{
 				return refusal;
 			}
@@ -995,6 +1028,12 @@ namespace admin
 		// serialised, and the two files' bytes are still written outside
 		// that lock.
 		if(auto refusal = collision(loaded.document); !refusal.empty())
+		{
+			discard_staged();
+			return refusal;
+		}
+		// img/ only: pending/<file> is now this upload's own staged file.
+		if(auto refusal = unlisted_in_the_way(loaded.document, false); !refusal.empty())
 		{
 			discard_staged();
 			return refusal;
