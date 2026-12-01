@@ -733,6 +733,12 @@ namespace admin
 			}
 
 			photo_takedown photo;
+			// Held through apply() AND the photo's file removal after it
+			// (recursive, so apply's own hold nests). Released between them,
+			// an upload under the freed key could publish img/<same file>
+			// before remove_unnamed_file ran, checked against this screen's
+			// copy of the manifest, and deleted the new upload's file.
+			const auto held = m_manifest.hold_writes();
 			const auto     outcome = apply(
 			  [this, index, identity_name, identity_role, name, role, email, ordinal_text, asset_key, with_photo,
 			   &offered_key, &photo](media::manifest_document& document) -> bool
@@ -839,6 +845,8 @@ namespace admin
 			}
 
 			photo_takedown photo;
+			// Through the file removal too: see save_staff.
+			const auto held = m_manifest.hold_writes();
 			const auto     outcome = apply(
 			  [this, index, identity_name, identity_role, with_photo, &offered_key,
 			   &photo](media::manifest_document& document) -> bool
@@ -1203,6 +1211,8 @@ namespace admin
 			}
 
 			photo_takedown photo;
+			// Through the file removal too: see save_staff.
+			const auto held = m_manifest.hold_writes();
 			const auto     outcome = apply(
 			  [this, index, identity_name, identity_grad_year, name, year_text, role, note, asset_key, with_photo,
 			   &offered_key, &photo](media::manifest_document& document) -> bool
@@ -1296,6 +1306,8 @@ namespace admin
 			}
 
 			photo_takedown photo;
+			// Through the file removal too: see save_staff.
+			const auto held = m_manifest.hold_writes();
 			const auto     outcome = apply(
 			  [this, index, identity_name, identity_grad_year, with_photo, &offered_key,
 			   &photo](media::manifest_document& document) -> bool
