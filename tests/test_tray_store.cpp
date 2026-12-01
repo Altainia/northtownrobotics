@@ -142,6 +142,33 @@ TEST_CASE("delete_tray_photo removes the file and then the row", "[tray_store]")
 	CHECK_FALSE(media::delete_tray_photo(e.db, e.root, p.id).empty());
 }
 
+TEST_CASE("delete_tray_photo drops a row whose file was removed by hand, and frees its key", "[tray_store]")
+{
+	env e{"tray-store-gone"};
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
+	std::filesystem::remove(e.root / "tray" / p.file);
+	CHECK(media::delete_tray_photo(e.db, e.root, p.id).empty());
+	CHECK_FALSE(e.db.find(p.id).has_value());
+	media::tray_photo q;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "b.jpg", 5, "2026-12-01", &q).empty());
+	CHECK(q.key == p.key);
+}
+
+TEST_CASE("delete_tray_photo refuses a row naming a path outside tray/", "[tray_store]")
+{
+	env e{"tray-store-outside"};
+	media::tray_photo bad;
+	bad.key = "photo.2026-12-01-9";
+	bad.file = "../img/x.jpg";
+	bad.uploaded_by = 5;
+	bad.uploaded_at = Wt::WDateTime::currentDateTime();
+	bad.id = e.db.add(bad);
+	REQUIRE(bad.id != 0);
+	CHECK_FALSE(media::delete_tray_photo(e.db, e.root, bad.id).empty());
+	CHECK(e.db.find(bad.id).has_value());
+}
+
 TEST_CASE("an upload never replaces a file already at its key's name", "[tray_store]")
 {
 	env e{"tray-store-collide"};

@@ -411,3 +411,27 @@ TEST_CASE("the dispatch keeps img/ and pending/ from an uploader or drafter", "[
 		CHECK(unlisted_resource::request_allowed(coach, other));
 	}
 }
+
+TEST_CASE("serve answers a path handed over as a temporary, as handleRequest hands it", "[unlisted_resource]")
+{
+	// request.pathInfo() is a temporary and longer than a short string's
+	// buffer; a view kept past the full expression read freed memory and
+	// refused every tray file.
+	sandbox sb{"serve-temporary"};
+	std::filesystem::create_directories(sb.root / "tray");
+	sb.write("tray/2026-12-01-1.png", png_bytes);
+
+	auth::session_data uploader;
+	uploader.logged_in    = true;
+	uploader.capabilities = auth::to_set(auth::capability::upload_photos);
+	const auto make_path  = [] { return std::string{"/tray/2026-12-01-1.png"}; };
+
+	const auto served = unlisted_resource::serve(uploader, sb.root, make_path());
+	REQUIRE(served.has_value());
+	CHECK(served->mime == "image/png");
+
+	// The same path is a 404 for a visitor, and img/ stays out of an uploader's reach.
+	CHECK_FALSE(unlisted_resource::serve(auth::session_data{}, sb.root, make_path()).has_value());
+	sb.write("img/stray.png", png_bytes);
+	CHECK_FALSE(unlisted_resource::serve(uploader, sb.root, std::string{"/img/stray.png"}).has_value());
+}

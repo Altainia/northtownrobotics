@@ -223,6 +223,19 @@ void unlisted_resource::refuse(Wt::Http::Response& response)
 	response.out() << "Not found";
 }
 
+std::optional<unlisted_resource::preview> unlisted_resource::serve(const auth::session_data&    session,
+                                                                  const std::filesystem::path& media_dir,
+                                                                  std::string                  request_path)
+{
+	// tray/ is open to anyone who may handle the tray; img/ and pending/ stay
+	// administer_site's, so a drafter cannot see an unlisted student photo.
+	if(!request_allowed(session, request_path))
+	{
+		return std::nullopt;
+	}
+	return is_tray_path(request_path) ? resolve_tray(media_dir, request_path) : resolve(media_dir, request_path);
+}
+
 void unlisted_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
 {
 	// Before any branch, so every refusal carries them too.
@@ -240,19 +253,7 @@ void unlisted_resource::handleRequest(const Wt::Http::Request& request, Wt::Http
 		auth::user_db users{m_db_path, auth::read_only_session_lookup};
 		users.verify_session_token(*raw_token, session);
 	}
-	// tray/ is open to anyone who may handle the tray; img/ and pending/ stay
-	// administer_site's, so a drafter cannot see an unlisted student photo.
-	// An owned copy: pathInfo() hands back a temporary, and a view of it
-	// dangles by the time the tray check reads it.
-	const std::string path = request.pathInfo();
-	const bool        tray = is_tray_path(path);
-	if(!request_allowed(session, path))
-	{
-		refuse(response);
-		return;
-	}
-
-	auto served = tray ? resolve_tray(m_media_dir, path) : resolve(m_media_dir, path);
+	auto served = serve(session, m_media_dir, request.pathInfo());
 	if(!served.has_value())
 	{
 		refuse(response);

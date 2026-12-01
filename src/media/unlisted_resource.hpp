@@ -95,6 +95,15 @@ public:
 	// as an image. No manifest check: a tray file is by definition unlisted.
 	static std::optional<preview> resolve_tray(const std::filesystem::path& media_dir, std::string_view request_path);
 
+	// Everything handleRequest decides after the session lookup: the session
+	// rule for the path, then the resolver for its directory. nullopt means
+	// the site's 404. The path is taken BY VALUE, owned: handleRequest passes
+	// request.pathInfo(), a temporary, and a std::string_view of it dangled
+	// (every tray file was a 404) until this was split out and tested with a
+	// temporary.
+	static std::optional<preview> serve(const auth::session_data& session, const std::filesystem::path& media_dir,
+	                                    std::string request_path);
+
 protected:
 	void handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response) override;
 
