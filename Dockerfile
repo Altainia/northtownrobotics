@@ -4,7 +4,7 @@ FROM ubuntu:24.04 AS build
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential g++-14 cmake pkg-config git \
-      libboost-all-dev libssl-dev libsqlite3-dev libcmark-dev libxml2-dev \
+      libboost-all-dev libssl-dev libsqlite3-dev libcmark-dev libxml2-dev libvips-dev \
       ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
@@ -60,12 +60,14 @@ FROM ubuntu:24.04
 # signals docker sends it. gosu execs, keeping the app as pid 1.
 # libxml2 is the SVG cleaner's parser (src/media/svg_clean.cpp): 2.9 on 24.04,
 # which is why that file uses nothing newer than 2.9's API.
+# libvips42t64 resizes uploaded photographs (src/media/image_shrink.cpp): 8.15 on
+# 24.04, which is why that file uses nothing newer than 8.15's API.
 # tzdata is the zone database std::chrono::locate_zone reads: without it
 # NORTHTOWN_TIMEZONE names nothing, attendance refuses to run, and the digests
 # cannot find their zone either (attendance spec §3).
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       libboost-thread1.83.0 libboost-program-options1.83.0 libboost-filesystem1.83.0 \
-      libssl3t64 libsqlite3-0 libcmark0.30.2 libxml2 tzdata ca-certificates gosu \
+      libssl3t64 libsqlite3-0 libcmark0.30.2 libxml2 libvips42t64 tzdata ca-certificates gosu \
     && rm -rf /var/lib/apt/lists/*
 
 # The fallback identity, used ONLY when the approot is owned by root — a

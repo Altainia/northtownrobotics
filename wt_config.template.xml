@@ -26,9 +26,11 @@
          photograph routinely exceeds 1 MB, and Wt refuses the whole request
          before any application code sees it, so the old ceiling made upload
          fail with a message nothing in this codebase could improve on.
-         media::max_upload_bytes is 8 MB, deliberately below this, so the
-         refusal a coach actually hits is the one that can explain itself. -->
-    <max-request-size>10240</max-request-size>
+         media::max_received_bytes is 40 MB, deliberately below this, so the
+         refusal a coach actually hits is the one that can explain itself.
+         (An 8 MB stored file is media::max_upload_bytes, checked after
+         resizing.) -->
+    <max-request-size>51200</max-request-size>
     <!-- Wt serves its own bundled CSS/JS (theme stylesheets, the
          CSS3-transitions detection stylesheet WApplication always requests)
          at a fixed URL prefix, "resources/" by default. This site has a

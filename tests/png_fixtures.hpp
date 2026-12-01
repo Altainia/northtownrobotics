@@ -69,4 +69,31 @@ namespace
 			return *this;
 		}
 	};
+
+	// A 1x1 RGBA PNG a real decoder reads (shade is its grey level): the IDAT
+	// is a stored-block zlib stream with its Adler-32. For tests that go through
+	// media::shrink_image, which decodes; `before_idat` is extra chunks (an
+	// eXIf, say) placed ahead of the pixel data.
+	std::string decodable_png(std::uint8_t shade = 0x80, const std::string& before_idat = {})
+	{
+		const std::string pixel{'\0', static_cast<char>(shade), static_cast<char>(shade), static_cast<char>(shade),
+		                        '\xff'};
+		std::uint32_t     a = 1;
+		std::uint32_t     b = 0;
+		for(const unsigned char c: pixel)
+		{
+			a = (a + c) % 65521;
+			b = (b + a) % 65521;
+		}
+		std::string zlib{"\x78\x01\x01\x05\x00\xfa\xff", 7};
+		zlib += pixel;
+		zlib += be32((b << 16) | a);
+
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.bytes += before_idat;
+		builder.chunk("IDAT", zlib);
+		builder.chunk("IEND", "");
+		return builder.bytes;
+	}
 } // namespace

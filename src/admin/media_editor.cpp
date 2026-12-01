@@ -27,6 +27,7 @@
 #include "admin/editor_widgets.hpp"
 #include "admin/media_worklist.hpp"
 #include "admin/upload_form.hpp"
+#include "media/image_shrink.hpp"
 #include "media/media_store.hpp"
 #include "media/upload_guard.hpp"
 #include "paths.hpp"
@@ -158,11 +159,17 @@ namespace admin
 
 		// The size and type rules alone: what decides whether a file could
 		// EVER be listed, whatever key and alt text it is given.
-		std::string content_refusal(std::uintmax_t size, std::string_view head)
+		//
+		// `limit` is what may be received: max_received_bytes for an upload,
+		// which is then resized and held to max_upload_bytes once stored, and
+		// max_upload_bytes for a file already on disk.
+		std::string content_refusal(std::uintmax_t size, std::string_view head,
+		                            std::uintmax_t limit = media::max_upload_bytes)
 		{
-			if(size > media::max_upload_bytes)
+			if(size > limit)
 			{
-				return "That file is larger than 8 MB. Nothing was uploaded.";
+				return limit == media::max_upload_bytes ? "That file is larger than 8 MB. Nothing was uploaded."
+				                                        : "That file is larger than 40 MB. Nothing was uploaded.";
 			}
 			if(!media::sniff(head).has_value())
 			{
@@ -197,7 +204,7 @@ namespace admin
 				return out;
 			}
 
-			if(out.error = content_refusal(file_bytes.size(), file_bytes); !out.error.empty())
+			if(out.error = content_refusal(file_bytes.size(), file_bytes, media::max_received_bytes); !out.error.empty())
 			{
 				return out;
 			}
@@ -214,6 +221,28 @@ namespace admin
 				// The partial file is never written, so there is nothing to
 				// remove.
 				out.error = out.stripped.error;
+				return out;
+			}
+
+			// A raster is resized and re-encoded. Fed the ORIGINAL bytes, not
+			// the stripped ones: stripping removes the EXIF orientation and the
+			// ICC profile that resizing needs, and the re-encode drops all
+			// metadata itself. The strip above still ran first so a refusal is
+			// the same one as ever. An SVG is only ever the cleaner's output.
+			if(out.kind != media::image_kind::svg)
+			{
+				auto shrunk = media::shrink_image(file_bytes);
+				if(!shrunk.error.empty())
+				{
+					out.error = shrunk.error;
+					return out;
+				}
+				if(shrunk.bytes.size() > media::max_upload_bytes)
+				{
+					out.error = "This photo is still over 8 MB after resizing. Nothing was uploaded.";
+					return out;
+				}
+				out.stripped.bytes = std::move(shrunk.bytes);
 			}
 			return out;
 		}

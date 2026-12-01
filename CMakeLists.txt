@@ -18,6 +18,9 @@ pkg_check_modules(CMARK REQUIRED IMPORTED_TARGET libcmark)
 # the API present in 2.9 is used: Ubuntu 24.04, the Docker runtime, ships 2.9,
 # while a development machine may have a much newer one.
 find_package(LibXml2 REQUIRED)
+# Raster uploads are resized with libvips (src/media/image_shrink.cpp). Only the
+# 8.15 API is used: Ubuntu 24.04, the Docker runtime, ships 8.15.
+pkg_check_modules(VIPS REQUIRED IMPORTED_TARGET vips)
 find_program(SASS_EXECUTABLE sass REQUIRED)
 
 # Cache-busting query parameter for static assets. Derived from the CONTENT of
@@ -70,7 +73,7 @@ add_executable(northtown ${SOURCES})
 target_include_directories(northtown PRIVATE src)
 
 target_link_libraries(northtown PRIVATE
-  Wt::Wt Wt::HTTP wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 ${CRYPT_LIBRARY}
+  Wt::Wt Wt::HTTP wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS ${CRYPT_LIBRARY}
 )
 
 # Same reasoning, and here the consequence is worse: a new partial would not

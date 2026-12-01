@@ -793,9 +793,10 @@ distinguishes "atomic" from "not atomic" except reading the code.
 **The upload size cap is enforced twice, and neither enforcement is a stream cap.**
 `Wt::WFileUpload` spools an upload's entire body to a temp file before any application code
 sees it, so there is no hook to reject an oversized upload mid-stream. `<max-request-size>` in
-`wt_config.template.xml` (`10240`, i.e. 10 MB) is what actually stops an oversized request —
-Wt refuses it before the spooled file is handed to the app at all. `media::max_upload_bytes`
-(`8u * 1024u * 1024u`, 8 MB) is a second, independent check against the already-spooled file,
+`wt_config.template.xml` (`51200`, i.e. 50 MB) is what actually stops an oversized request —
+Wt refuses it before the spooled file is handed to the app at all. `media::max_received_bytes`
+(40 MB) is a second, independent check against the already-spooled file (a raster is then resized
+by libvips and the stored result held to `media::max_upload_bytes`, 8 MB),
 deliberately set under the Wt limit so a coach hits this project's own explaining message
 rather than Wt's opaque request-too-large behaviour. "Applied to the stream, before the file is
 written" is not achievable through `WFileUpload` at all — both checks are necessarily
@@ -3561,7 +3562,7 @@ with the terminal's builders. What it deliberately does, and does not do:
   `malformed`, and `record` / `add_entry` refuse one too, so a terminal can never "resend" a
   correction.
 - **The 256 KB body limit is checked after Wt has buffered the request.** Wt reads a body up to
-  `max-request-size` (10 MB in `wt_config.template.xml`, raised for image uploads) before
+  `max-request-size` (50 MB in `wt_config.template.xml`, raised for image uploads) before
   `handleRequest` runs, and only then does the endpoint refuse anything past 256 KB with a `400`.
   In production the `Caddyfile` caps the body at the reverse proxy
   (`request_body @attendance_terminal { max_size 256KB }`), so an oversized request never reaches

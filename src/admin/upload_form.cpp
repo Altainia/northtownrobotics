@@ -19,7 +19,7 @@ namespace admin
 	void add_upload_rules(Wt::WContainerWidget* const parent)
 	{
 		add_paragraph(parent,
-		              "JPEG, PNG, WebP or SVG, up to 8 MB (SVG up to 1 MB). The file is renamed after the key you "
+		              "JPEG, PNG, WebP or SVG, up to 40 MB (SVG up to 1 MB); large photos are resized to 2400 pixels. The file is renamed after the key you "
 		              "give it, and every camera detail it carries — location, date, camera serial number — is "
 		              "removed before it is stored. An SVG is rebuilt without script, editor details or anything "
 		              "it would load from elsewhere. Review every photograph of a student before uploading it.");
@@ -176,12 +176,12 @@ namespace admin
 		// own form submit has already delivered the file by the time
 		// this click event reaches the server, and upload() is a no-op.
 		// Either way, uploaded() is what fires next — UNLESS the file is
-		// larger than wt_config.template.xml's <max-request-size> (10
+		// larger than wt_config.template.xml's <max-request-size> (50
 		// MB), in which case Wt aborts the request before uploaded() can
 		// fire and emits fileTooLarge() instead. Leaving that signal
 		// unconnected is exactly the silent-button failure this screen
-		// exists to avoid: between accept_upload's own 8 MB cap and 10
-		// MB, the coach gets that message; above 10 MB, without this
+		// exists to avoid: between accept_upload's own 40 MB cap and 50
+		// MB, the coach gets that message; above 50 MB, without this
 		// connection, nothing happens at all.
 		submit->clicked().connect([file_upload] { file_upload->upload(); });
 		out.file   = file_upload;
@@ -189,7 +189,7 @@ namespace admin
 		file_upload->uploaded().connect([out, received = std::move(received)] { received(out); });
 		file_upload->fileTooLarge().connect(
 		  [refused = std::move(refused)](::int64_t)
-		  { refused("That file is larger than the server accepts (10 MB). Nothing was uploaded."); });
+		  { refused("That file is larger than the server accepts (50 MB). Nothing was uploaded."); });
 		return out;
 	}
 

@@ -177,6 +177,7 @@ and keeps its list of numbers from each reply, as the protocol says the Pi must.
 - A C++23 compiler: GCC 14 or newer (`std::ranges::to`); the Dockerfile builds with `g++-14`
 - [Dart Sass](https://sass-lang.com/dart-sass/) (`sass` on `PATH`)
 - libcmark
+- libvips 8.15 or newer (`libvips-dev`; uploaded photos are resized with it)
 - Node 22 (for the Playwright e2e suite)
 
 ## Media is not in this repository
