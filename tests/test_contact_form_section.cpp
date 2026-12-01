@@ -5,6 +5,7 @@
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <sstream>
 #include <string>
 
 #include "contact/contact_db.hpp"
@@ -111,4 +112,34 @@ TEST_CASE("the honeypot field is hidden from assistive technology, not just from
 	auto* const honeypot_input = find_line_edit(honeypot_group);
 	REQUIRE(honeypot_input != nullptr);
 	REQUIRE(honeypot_input->attributeValue("tabindex").toUTF8() == "-1");
+}
+
+TEST_CASE("a NEEDS-INPUT heading is not drawn, and a real one is plain text")
+{
+	// Every other section drops a marker heading through add_section_heading;
+	// this one drew its own h2 and showed "NEEDS-INPUT: …" to visitors
+	// (review #33).
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	contact_db            db{":memory:"};
+	contact::rate_limiter limiter{5};
+
+	const auto render = [&](const std::string& heading)
+	{
+		auto section    = contact_section();
+		section.heading = heading;
+		const auto      widget = make_contact_form_section(section, db, limiter, "203.0.113.10");
+		std::stringstream out;
+		widget->htmlText(out);
+		return out.str();
+	};
+
+	const auto marked = render("NEEDS-INPUT: confirm wording");
+	CHECK(marked.find("NEEDS-INPUT") == std::string::npos);
+	CHECK(marked.find("<h2") == std::string::npos);
+
+	const auto real = render("Write <b>to</b> us");
+	CHECK(real.find("<h2") != std::string::npos);
+	CHECK(real.find("<b>") == std::string::npos);
 }
