@@ -606,6 +606,12 @@ target_include_directories(test_auth_role PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_auth_role PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_auth_role)
 
+# test_actor — who is acting: the system, or a user by id; never a bare 0.
+add_executable(test_actor test_actor.cpp)
+target_include_directories(test_actor PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_actor PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_actor)
+
 # test_password_rules — NIST SP 800-63B policy, no database involved
 add_executable(test_password_rules test_password_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp)
