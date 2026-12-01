@@ -14,6 +14,11 @@
 
 namespace tasks
 {
+	// The refusal both task forms give an End before the Start, on the End
+	// field. A reversed task broke its timeline row (a negative span), and a
+	// range that runs backwards means nothing to anyone reading it.
+	inline constexpr std::string_view end_before_start = "The end date is before the start date.";
+
 	// The four board columns. Stored as text, not an integer, for the reason
 	// user_record::role_name records: this database gets read by hand, and
 	// 'in_progress' is legible where 2 is not.

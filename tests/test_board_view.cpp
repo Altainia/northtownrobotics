@@ -1005,6 +1005,34 @@ TEST_CASE("an unreadable date is refused, never dropped")
 	CHECK(db.list_tasks(false).empty());
 }
 
+TEST_CASE("an end date before the start date is refused")
+{
+	// A reversed task broke the timeline's row (a negative colspan), and
+	// "Nov 25 – Nov 20" means nothing to anyone (review #19).
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-popup-reversed-dates"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+	board.open_new_task_for_test(std::nullopt);
+	auto* const form = board.new_task_form_for_test();
+	REQUIRE(form != nullptr);
+	form->set_title_for_test("Vision pipeline");
+	form->set_dates_for_test("2026-11-25", "2026-11-20");
+	form->create_for_test(false);
+
+	CHECK(board.dialog_open_for_test());
+	CHECK(db.list_tasks(false).empty());
+
+	// The same day for both is a one-day task, and fine.
+	form->set_dates_for_test("2026-11-25", "2026-11-25");
+	form->create_for_test(false);
+	CHECK(db.list_tasks(false).size() == 1);
+}
+
 TEST_CASE("the page form: Create stays on the page, empties the title and says Created.")
 {
 	Wt::Test::WTestEnvironment env;

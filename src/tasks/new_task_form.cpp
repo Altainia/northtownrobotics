@@ -232,6 +232,11 @@ namespace tasks
 			set_field_error(m_end, std::string{bad_date});
 			refused = true;
 		}
+		else if(start.isValid() && end.isValid() && end < start)
+		{
+			set_field_error(m_end, std::string{end_before_start});
+			refused = true;
+		}
 
 		// A type deleted since the form was drawn is refused rather than
 		// stored as an id that names nothing.
