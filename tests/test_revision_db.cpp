@@ -1080,6 +1080,46 @@ TEST_CASE("the row a rolled-back revert leaves behind describes state, not an ac
 	std::filesystem::remove(db_path);
 }
 
+TEST_CASE("a robot revert that cannot write reports write_failed, never an escaped throw")
+{
+	// The page path caught a lock timeout and said write_failed; the robot,
+	// sponsor and event path let it escape into the click handler, where Wt
+	// answers with its internal-error page (review #22).
+	const auto db_path = unique_temp_db_path("ntr-test-revert-robot-locked");
+	std::filesystem::remove(db_path);
+
+	content_db         content{db_path.string()};
+	admin::revision_db revisions{":memory:"};
+
+	robot_entry r;
+	r.slug = "hydra";
+	r.name = "Hydra";
+	r.year = 2024;
+	r.id   = content.add_robot(r);
+	const auto rev = revisions.record(admin::entity_kind::robot, r.id, admin::to_json(r), 7, "Before");
+
+	auto edited = *content.find_robot_by_id(r.id);
+	edited.name = "Renamed";
+	content.update_robot(edited);
+
+	{
+		Wt::Dbo::Session blocker;
+		blocker.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+		Wt::Dbo::Transaction t_blocker{blocker};
+		blocker.execute("update robot set name = 'Blocker' where id = ?").bind(r.id);
+
+		admin::revert_error reason = admin::revert_error::none;
+		bool                reverted = true;
+		CHECK_NOTHROW(reverted = admin::revert_to(rev, content, revisions, 7, &reason));
+		CHECK_FALSE(reverted);
+		CHECK(reason == admin::revert_error::write_failed);
+
+		t_blocker.rollback();
+	}
+	CHECK(content.find_robot_by_id(r.id)->name == "Renamed");
+	std::filesystem::remove(db_path);
+}
+
 TEST_CASE("every refusal reports the reason that actually applies")
 {
 	// One message covering five refusals told a coach who hit the slug

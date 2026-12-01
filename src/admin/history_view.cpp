@@ -153,6 +153,15 @@ namespace admin
 				}
 				return false;
 			};
+			// Deleted between the find above and the update, by another coach
+			// or tab: the page path's rule. A current-state revision is already
+			// recorded, so this is a write that did not land, and pressing the
+			// button again takes the restore path.
+			const auto gone_meanwhile = [&]
+			{
+				std::cerr << "admin: revision " << revision.id << " names a row deleted mid-revert; nothing written\n";
+				return refuse(revert_error::write_failed);
+			};
 
 			switch(revision.kind)
 			{
@@ -197,7 +206,7 @@ namespace admin
 					restored.id = revision.entity_id;
 					if(live.has_value())
 					{
-						return content.update_robot(restored);
+						return content.update_robot(restored) ? true : gone_meanwhile();
 					}
 					return content.restore_robot(restored, revision.entity_id) ? true
 					                                                           : refuse(revert_error::id_taken);
@@ -225,7 +234,7 @@ namespace admin
 					restored.id   = revision.entity_id;
 					if(live.has_value())
 					{
-						return content.update_sponsor(restored);
+						return content.update_sponsor(restored) ? true : gone_meanwhile();
 					}
 					return content.restore_sponsor(restored, revision.entity_id) ? true
 					                                                        : refuse(revert_error::id_taken);
@@ -253,7 +262,7 @@ namespace admin
 					restored.id   = revision.entity_id;
 					if(live.has_value())
 					{
-						return content.update_event(restored);
+						return content.update_event(restored) ? true : gone_meanwhile();
 					}
 					return content.restore_event(restored, revision.entity_id) ? true
 					                                                        : refuse(revert_error::id_taken);
@@ -610,7 +619,20 @@ namespace admin
 
 		if(revision->kind != entity_kind::page)
 		{
-			return revert_simple_entity(*revision, content, revisions, actor_id, reason);
+			// A lock timeout or backend error, from record() (a separate
+			// connection taking BEGIN IMMEDIATE) or from the write, is
+			// write_failed, as on the page path below: escaping into the click
+			// handler, it would be Wt's error page on the screen meant for
+			// recovering from mistakes.
+			try
+			{
+				return revert_simple_entity(*revision, content, revisions, actor_id, reason);
+			}
+			catch(const std::exception& e)
+			{
+				std::cerr << "admin: revert of revision " << revision_id << " failed: " << e.what() << "\n";
+				return refuse(revert_error::write_failed);
+			}
 		}
 
 		const auto snapshot = page_from_json(revision->snapshot_json);
