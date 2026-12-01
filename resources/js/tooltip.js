@@ -68,23 +68,28 @@
 
   // On the window, in the capture phase, so it runs before a popup's own
   // Escape (dialog.js listens in the capture phase on the <dialog>) and before
-  // anything inside it. When a tooltip is showing, this Escape is the
-  // tooltip's alone: prevented, so the popup, the nav menu and the rest leave
-  // it alone (each skips a prevented Escape), and focus stays where it is.
-  // The next Escape, with nothing showing, is theirs again.
+  // anything inside it. Every tooltip showing is dismissed. When one of them
+  // belongs to the FOCUSED control, this Escape is that tooltip's alone:
+  // prevented, so the popup, the nav menu and the rest leave it alone (each
+  // skips a prevented Escape) and focus stays on the control; the next Escape
+  // is theirs again. A tooltip showing only because the pointer rests on its
+  // control is dismissed without taking the key, or a mouse left over the
+  // popup would keep Escape from closing it.
   window.addEventListener(
     'keydown',
     function (event) {
       if (event.key !== 'Escape' && event.key !== 'Esc') return;
       var controls = showing();
-      if (!controls.length) return;
+      var focused = document.activeElement;
+      var onFocused = false;
       for (var i = 0; i < controls.length; ++i) {
         var control = controls[i];
         control.setAttribute('data-tooltip-dismissed', '');
         control.addEventListener('blur', restore);
         control.addEventListener('mouseleave', restore);
+        if (focused && (control === focused || control.contains(focused))) onFocused = true;
       }
-      event.preventDefault();
+      if (onFocused) event.preventDefault();
     },
     true,
   );
