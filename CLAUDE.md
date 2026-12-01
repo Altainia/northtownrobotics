@@ -487,8 +487,7 @@ checks each path, rect and circle attribute survives, which is what makes the sa
 sufficient. **No `title` attribute**: it never shows on keyboard focus and cannot be dismissed, so
 the name is a `.visually-hidden` span, the tooltip an `aria-hidden` span that CSS shows (`_icons.scss`, and for an icon button `_buttons.scss`)
 on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on Escape without
-moving focus (first, in the capture phase: when the focused control's tooltip is showing, that Escape
-is the tooltip's alone, so a popup or the nav menu takes the next one). A label or count passed in is text and is HTML-encoded there; a `WPushButton` is not a
+moving focus (inside a popup, Escape closes the popup instead; `docs/known-issues.md`, Popups). A label or count passed in is text and is HTML-encoded there; a `WPushButton` is not a
 container, so `set_plain_text` has nothing to attach to.
 
 **`src/widgets/actor_check.hpp` — the re-check a press runs before it acts.** `ui::actor_check` is a
