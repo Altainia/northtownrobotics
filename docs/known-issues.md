@@ -1356,7 +1356,12 @@ student photograph nobody chose to publish. `unlisted_resource` answers only a s
 `administer_site`, only for a path under `img/` or `pending/` that canonicalises inside that
 directory, only for a file no entry names at that instant (the manifest is re-read on every
 request, and one that does not parse refuses everything), and only with bytes `media::sniff`
-recognises as a JPEG or PNG; anyone or anything else gets the ordinary 404. Every one of those
+recognises as a JPEG or PNG; anyone or anything else gets the ordinary 404. **`/unlisted/tray/<file>`**
+is the photo tray's half (`media/tray/`, sub-project 14): a plain file name only, contained by
+`media::resolve_within`, sniffed before it is sent, and open to a session holding `upload_photos`,
+`draft_content` or `administer_site`, re-read on every request; `img/` and `pending/` stay
+`administer_site`'s alone, so a drafter never sees an unlisted student photo. It adds no claimed
+prefix and needs no `Caddyfile` change, and must never be file-served either. Every one of those
 checks runs in the app, so `/unlisted/*` must reach it over `reverse_proxy` and **never** get a
 `file_server` block. The `Caddyfile` gives it its own `handle` block with `header_down` for the
 CSP, `nosniff` and `Cache-Control: no-store, private`, for the reason `/attachment/*` has one.

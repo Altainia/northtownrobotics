@@ -90,6 +90,7 @@ set(NTR_TASK_PAGE_SRC
 # is the CMS write path and only the admin targets link it.
 set(NTR_MEDIA_SRC
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp)
 
@@ -1123,6 +1124,25 @@ add_executable(test_manifest_writer test_manifest_writer.cpp
 target_include_directories(test_manifest_writer PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_manifest_writer PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_manifest_writer)
+
+# test_tray_db — the photo tray's table.
+add_executable(test_tray_db test_tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_tray_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_tray_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_tray_db)
+
+# test_tray_store — next_tray_key, accept_tray_upload and delete_tray_photo.
+add_executable(test_tray_store test_tray_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
+  ${NTR_IMAGE_GUARD_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_tray_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_tray_store PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_tray_store)
 
 # test_image_shrink — media::shrink_image against libvips-made fixtures.
 add_executable(test_image_shrink test_image_shrink.cpp

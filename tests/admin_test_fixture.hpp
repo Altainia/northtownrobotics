@@ -23,6 +23,7 @@
 #include "admin/entity_snapshot.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/revision_db.hpp"
+#include "media/tray_db.hpp"
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
 #include "sign_in_fixture.hpp"
@@ -135,6 +136,7 @@ namespace
 		contact_db             contact_store;
 		auth::user_db          users;
 		admin::revision_db     revisions;
+		media::tray_db         tray;
 		media::manifest_writer manifest;
 		tasks::task_db         tasks_store;
 		// Unconfigured (mail_cfg is default-constructed), exactly as
@@ -160,6 +162,7 @@ namespace
 		  contact_store{db_path.string()},
 		  users{db_path.string()},
 		  revisions{db_path.string()},
+		  tray{db_path.string()},
 		  manifest{media, media_root},
 		  tasks_store{db_path.string()},
 		  mail_service{mail_cfg, db_path.string(), "https://northtownrobotics.com"}
@@ -214,6 +217,7 @@ namespace
 			                      .users = users,
 			                      .session = session,
 			                      .revisions = revisions,
+			                      .tray = tray,
 			                      .login_ip_limiter = login_ip_limiter,
 			                      .login_username_limiter = login_username_limiter,
 			                      .source_ip = "127.0.0.1",

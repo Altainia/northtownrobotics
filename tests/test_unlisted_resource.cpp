@@ -319,3 +319,73 @@ TEST_CASE("a file named with spaces and non-ASCII is served by its encoded URL",
 	REQUIRE(served.has_value());
 	CHECK(served->mime == "image/png");
 }
+
+namespace
+{
+	auth::session_data with(auth::capability c, bool logged_in = true)
+	{
+		auth::session_data s;
+		s.logged_in    = logged_in;
+		s.user_id      = 9;
+		s.capabilities = auth::to_set(c);
+		return s;
+	}
+} // namespace
+
+TEST_CASE("/unlisted/tray is 404 for a visitor and a student without a grant, open to the tray's people",
+          "[unlisted_resource]")
+{
+	CHECK_FALSE(unlisted_resource::tray_authorized(auth::session_data{}));
+	CHECK_FALSE(unlisted_resource::tray_authorized(with(auth::capability::upload_photos, false)));
+	// A student on the board with no photo grant.
+	CHECK_FALSE(unlisted_resource::tray_authorized(with(auth::capability::use_task_board)));
+	CHECK(unlisted_resource::tray_authorized(with(auth::capability::upload_photos)));
+	CHECK(unlisted_resource::tray_authorized(with(auth::capability::draft_content)));
+	CHECK(unlisted_resource::tray_authorized(with(auth::capability::administer_site)));
+}
+
+TEST_CASE("/unlisted/img stays administer_site's alone, a drafter included", "[unlisted_resource]")
+{
+	CHECK_FALSE(unlisted_resource::authorized(with(auth::capability::draft_content)));
+	CHECK_FALSE(unlisted_resource::authorized(with(auth::capability::upload_photos)));
+	CHECK(unlisted_resource::authorized(with(auth::capability::administer_site)));
+}
+
+TEST_CASE("a tray file is served with its sniffed type, a non-image or a path out of tray/ is not",
+          "[unlisted_resource]")
+{
+	sandbox sb{"tray"};
+	std::filesystem::create_directories(sb.root / "tray");
+	sb.write("tray/2026-12-01-1.png", png_bytes);
+	sb.write("tray/notes.txt", "hello");
+	sb.write("img/stray.png", png_bytes);
+
+	const auto served = unlisted_resource::resolve_tray(sb.root, "/tray/2026-12-01-1.png");
+	REQUIRE(served.has_value());
+	CHECK(served->mime == "image/png");
+	CHECK(unlisted_resource::resolve_tray(sb.root, "tray/2026-12-01-1.png").has_value());
+
+	CHECK_FALSE(unlisted_resource::resolve_tray(sb.root, "tray/notes.txt").has_value());
+	CHECK_FALSE(unlisted_resource::resolve_tray(sb.root, "tray/missing.png").has_value());
+	CHECK_FALSE(unlisted_resource::resolve_tray(sb.root, "tray/").has_value());
+	CHECK_FALSE(unlisted_resource::resolve_tray(sb.root, "tray/../img/stray.png").has_value());
+	CHECK_FALSE(unlisted_resource::resolve_tray(sb.root, "tray/..").has_value());
+	CHECK_FALSE(unlisted_resource::resolve_tray(sb.root, "tray/sub/../2026-12-01-1.png").has_value());
+	CHECK_FALSE(unlisted_resource::resolve_tray(sb.root, "tray/a\\b.png").has_value());
+	CHECK_FALSE(unlisted_resource::resolve_tray(sb.root, "img/stray.png").has_value());
+	CHECK_FALSE(unlisted_resource::resolve_tray(sb.root, "traysibling/x.png").has_value());
+	// And the img/ resolver does not serve tray/.
+	CHECK_FALSE(unlisted_resource::resolve(sb.root, "tray/2026-12-01-1.png").has_value());
+}
+
+TEST_CASE("a symlink out of tray/ is 404", "[unlisted_resource]")
+{
+	sandbox sb{"tray-link"};
+	std::filesystem::create_directories(sb.root / "tray");
+	std::error_code ec;
+	std::filesystem::create_symlink(sb.base / "outside.png", sb.root / "tray" / "escape.png", ec);
+	REQUIRE_FALSE(ec);
+	CHECK_FALSE(unlisted_resource::resolve_tray(sb.root, "tray/escape.png").has_value());
+	std::filesystem::create_directory_symlink(sb.base, sb.root / "tray" / "dir", ec);
+	CHECK_FALSE(unlisted_resource::resolve_tray(sb.root, "tray/dir/outside.png").has_value());
+}

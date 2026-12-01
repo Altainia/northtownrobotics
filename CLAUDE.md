@@ -361,6 +361,8 @@ entry naming `pending/<file>`, publishes to `img/`, flips the entry, and removes
 `pending/` is an unfinished upload, finished at startup. Deleting an entry on `/admin/media` now
 deletes its file too, unless another entry names it. See `docs/known-issues.md`.
 
+**`media/tray/` holds the photo tray's files (sub-project 14), outside git like the rest of `media/`.** Created on first upload, never provisioned; served only through `/unlisted/tray/<file>` (`upload_photos`, `draft_content` or `administer_site`), keyed by neutral names (`photo.<date>-<n>`) and never by an uploaded file's name.
+
 **`media/tasks/` holds task attachment files, outside git like the rest of `media/`.** A second
 directory alongside `media/img/` and `media/manifest.json`, created on first upload rather than
 provisioned up front — a `media/` tree copied from elsewhere without it works until the first

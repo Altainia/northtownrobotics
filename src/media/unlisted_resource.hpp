@@ -78,6 +78,16 @@ public:
 	// with or without one leading '/'. nullopt for anything that must 404.
 	static std::optional<preview> resolve(const std::filesystem::path& media_dir, std::string_view request_path);
 
+	// /unlisted/tray/<file>: the photo tray's files (drafts spec section 4).
+	// Held by anyone who may upload photos, draft content or administer the
+	// site; img/ and pending/ above stay administer_site's alone.
+	static bool tray_authorized(const auth::session_data& session);
+
+	// The tray's half of resolve: "tray/<file>" only, one plain file name,
+	// canonical inside media/tray/ (a symlink out is refused), bytes sniffed
+	// as an image. No manifest check: a tray file is by definition unlisted.
+	static std::optional<preview> resolve_tray(const std::filesystem::path& media_dir, std::string_view request_path);
+
 protected:
 	void handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response) override;
 

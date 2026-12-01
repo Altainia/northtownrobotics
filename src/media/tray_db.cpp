@@ -1,0 +1,129 @@
+#include "tray_db.hpp"
+
+#include <Wt/Dbo/Transaction.h>
+
+#include <memory>
+#include <stdexcept>
+
+#include "db/immediate_transaction.hpp"
+#include "db/open.hpp"
+
+namespace media
+{
+	namespace
+	{
+		tray_photo to_photo(const Wt::Dbo::ptr<tray_record>& row)
+		{
+			tray_photo p;
+			p.id            = row.id();
+			p.key           = row->key;
+			p.file          = row->file;
+			p.original_name = row->original_name;
+			p.uploaded_by   = row->uploaded_by;
+			p.uploaded_at   = row->uploaded_at;
+			p.width         = row->width;
+			p.height        = row->height;
+			return p;
+		}
+	} // namespace
+
+	tray_db::tray_db(const std::string& db_path)
+	{
+		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
+		m_conn    = conn.get();
+		db::open_domain(m_dbo, std::move(conn), "tray", [](Wt::Dbo::Session& session) {
+			session.mapClass<tray_record>("photo_tray");
+		});
+	}
+
+	long long tray_db::add(const tray_photo& p)
+	{
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			throw std::logic_error{"tray_db::add called from inside an existing transaction on this connection"};
+		}
+
+		const int taken = m_dbo.query<int>("select count(*) from photo_tray").where("photo_key = ?").bind(p.key).resultValue();
+		if(taken > 0)
+		{
+			return 0;
+		}
+
+		auto row           = std::make_unique<tray_record>();
+		row->key           = p.key;
+		row->file          = p.file;
+		row->original_name = p.original_name;
+		row->uploaded_by   = p.uploaded_by;
+		row->uploaded_at   = p.uploaded_at.isValid() ? p.uploaded_at : Wt::WDateTime::currentDateTime();
+		row->width         = p.width;
+		row->height        = p.height;
+
+		auto ptr = m_dbo.add(std::move(row));
+		m_dbo.flush();
+		const long long id = ptr.id();
+		guard->commit();
+		return id;
+	}
+
+	std::vector<tray_photo> tray_db::list()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto           rows = m_dbo.find<tray_record>().orderBy("uploaded_at desc, id desc").resultList();
+
+		std::vector<tray_photo> out;
+		for(const auto& row: rows)
+		{
+			out.push_back(to_photo(row));
+		}
+		return out;
+	}
+
+	std::optional<tray_photo> tray_db::find_by_key(const std::string& key)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto           row = m_dbo.find<tray_record>().where("photo_key = ?").bind(key).resultValue();
+		if(!row)
+		{
+			return std::nullopt;
+		}
+		return to_photo(row);
+	}
+
+	std::optional<tray_photo> tray_db::find(long long id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto           row = m_dbo.find<tray_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return std::nullopt;
+		}
+		return to_photo(row);
+	}
+
+	bool tray_db::remove(long long id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto                 row = m_dbo.find<tray_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return false;
+		}
+		row.remove();
+		return true;
+	}
+
+	std::vector<std::string> tray_db::keys_on(std::string_view yyyy_mm_dd)
+	{
+		const std::string prefix = "photo." + std::string{yyyy_mm_dd} + "-";
+		std::vector<std::string> out;
+		for(const auto& p: list())
+		{
+			if(p.key.starts_with(prefix))
+			{
+				out.push_back(p.key);
+			}
+		}
+		return out;
+	}
+} // namespace media

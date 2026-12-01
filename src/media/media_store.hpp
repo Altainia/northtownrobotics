@@ -33,6 +33,11 @@ namespace media
 	// Created on first use, like media/tasks/, never provisioned up front.
 	inline constexpr std::string_view pending_dirname = "pending";
 
+	// The photo tray's files (drafts spec section 4): uploaded without a draft,
+	// in no manifest entry, served only through /unlisted/tray/. Created on
+	// first upload, outside git like the rest of media/.
+	inline constexpr std::string_view tray_dirname = "tray";
+
 	// "pending/<file>" names an unfinished upload.
 	bool is_pending_path(std::string_view relative_path);
 
