@@ -734,6 +734,10 @@ and the account table and its Manage popup (`e2e/specs/accounts.spec.ts`), and r
 accessibility scans — with no rule-tag filter — across the whole site, signed-in states
 included.
 
+`npm test` first type-checks every e2e file (`npm run typecheck`, `tsc --noEmit`) and stops in
+seconds on a type error. Playwright itself strips the types without checking them, so a bare
+`npx playwright test` skips that step.
+
 **The suite's accounts.** A claim link works exactly once and spec files run in separate workers
 against one shared server, so each spec file that needs an administrator bootstraps its own with
 `--create-admin` in `playwright.config.ts`'s `webServer` command (`e2e-admin`, `e2e-cms-admin`,
