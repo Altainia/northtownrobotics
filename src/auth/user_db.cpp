@@ -6,6 +6,7 @@
 #include <Wt/WException.h>
 #include <openssl/evp.h>
 
+#include <algorithm>
 #include <array>
 #include <exception>
 #include <iostream>
@@ -1002,17 +1003,22 @@ namespace auth
 		return false;
 	}
 
-	namespace
+	bool looks_like_an_address(std::string_view value)
 	{
-		// The shallowest check that is still worth making. Anything more
-		// clever refuses addresses that work; the real proof of an address is
-		// that somebody reads mail sent to it.
-		bool looks_like_an_address(const std::string& value)
+		const auto at = value.find('@');
+		if(at == std::string_view::npos || at == 0 || at + 1 >= value.size())
 		{
-			const auto at = value.find('@');
-			return at != std::string::npos && at > 0 && at + 1 < value.size();
+			return false;
 		}
-	} // namespace
+		// Bytes, not characters: every refused one is ASCII, and a UTF-8
+		// continuation byte is never below 0x80, so a non-ASCII address
+		// passes untouched.
+		const auto carries_something_unsafe = std::ranges::any_of(value, [](const char c) {
+			const auto byte = static_cast<unsigned char>(c);
+			return byte <= 0x20 || byte == 0x7f || c == '<' || c == '>';
+		});
+		return !carries_something_unsafe;
+	}
 
 	email_error user_db::set_email(long long user_id, const std::string& address, const actor& by)
 	{

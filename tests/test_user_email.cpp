@@ -143,6 +143,34 @@ TEST_CASE("an address with no @ is refused, and nothing is stored")
 	CHECK(db.email_for(id).address.empty());
 }
 
+TEST_CASE("an address carrying a line break, a space or an angle bracket is refused, and nothing is stored")
+{
+	// Still shallow about what an address is, but not about what it can do.
+	// The address is written into the SMTP RCPT command and the To header
+	// unescaped (Wt::Mail escapes neither), so a CR or LF in it smuggles
+	// commands — whole messages — through the team's mail account. A browser
+	// strips line breaks from an <input>; a hand-made post does not.
+	auth::user_db db{":memory:"};
+	const auto    id = make_member(db, "ada");
+
+	const auto refused = [&](const std::string& address) {
+		return db.set_email(id, address, auth::actor::user(id)) == auth::email_error::invalid_address;
+	};
+	CHECK(refused("x@y>\r\nRCPT TO:<victim@example.org"));
+	CHECK(refused("x@y\nBcc: victim@example.org"));
+	CHECK(refused("x@y\r"));
+	CHECK(refused("ada@exam\tple.org"));
+	CHECK(refused("ada @example.org"));
+	CHECK(refused("ada@example.org>"));
+	CHECK(refused("<ada@example.org"));
+	CHECK(refused(std::string{"ada@exa\0mple.org", 16}));
+	CHECK(refused("ada@exa\x7fmple.org"));
+	CHECK(db.email_for(id).address.empty());
+
+	// A real address with the characters people do use still works.
+	CHECK(db.set_email(id, "ada.o'brien+robots@example.org", auth::actor::user(id)) == auth::email_error::none);
+}
+
 TEST_CASE("only the account holder or a manager may change an address")
 {
 	auth::user_db db{":memory:"};

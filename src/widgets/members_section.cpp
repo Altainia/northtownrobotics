@@ -113,17 +113,6 @@ namespace
 	// leak rather than removing it.
 	constexpr auto reset_response_floor = std::chrono::milliseconds{250};
 
-	// Mirrors auth::user_db's own shallow check (looks_like_an_address in
-	// user_db.cpp) exactly. Duplicated rather than exposed from user_db
-	// because it is one line and this is the only caller that needs to gate
-	// a limiter on it before ever reaching set_email() — which remains the
-	// authority that actually decides validity.
-	bool looks_like_an_address(const std::string& value)
-	{
-		const auto at = value.find('@');
-		return at != std::string::npos && at > 0 && at + 1 < value.size();
-	}
-
 	// A card's way to save: with JavaScript, the sentence "Saved as you
 	// change it." (each control's changed() saves); without, a Save button
 	// running the same handler. scripted_slot builds the sentence on the Ajax
@@ -1249,11 +1238,10 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 		// Validate BEFORE consulting the limiter — attempt_signin's own
 		// pattern above, for the same reason: a mistake (or nothing typed)
 		// must not cost a budget this account only gets five of an hour.
-		// Mirrors user_db::set_email's own shallow check exactly (see
-		// looks_like_an_address above), so this is the same failure
-		// set_email would report — checked here first only to keep it out
-		// of the limiter's way.
-		if(!looks_like_an_address(typed))
+		// set_email's own rule (auth::looks_like_an_address), so this is the
+		// same failure set_email would report — checked here first only to
+		// keep it out of the limiter's way.
+		if(!auth::looks_like_an_address(typed))
 		{
 			set_field_error(field, "That does not look like an email address.");
 			summary->setText("Your address was not saved.");

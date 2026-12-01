@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "actor.hpp"
@@ -45,12 +46,21 @@ namespace auth
 		not_found,
 		// The actor is neither the account holder nor a manage_users holder.
 		not_permitted,
-		// The address does not contain an '@'. Deliberately the shallowest
-		// possible check: a regex that decides what a valid address looks
-		// like refuses real ones, and the actual proof is that its owner
-		// follows the link.
+		// The address fails looks_like_an_address (below).
 		invalid_address,
 	};
+
+	// The one rule for an address a member may save. Deliberately shallow
+	// about what an address is: an '@' with something either side, because a
+	// regex that decides what a valid address looks like refuses real ones,
+	// and the actual proof is that its owner follows the link. But strict
+	// about what it may carry: no control character (CR and LF above all),
+	// no whitespace, no '<' or '>'. The address is written into the SMTP
+	// RCPT command and the To header unescaped — Wt::Mail escapes neither —
+	// so a line break in it injects commands, whole messages, through the
+	// team's mail account. set_email decides with this; the My account form
+	// asks it first only to keep a typo out of its rate limiter.
+	bool looks_like_an_address(std::string_view value);
 
 	struct email_state
 	{

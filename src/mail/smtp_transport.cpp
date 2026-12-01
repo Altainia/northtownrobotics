@@ -46,6 +46,22 @@ namespace mail
 		// exception here would take that thread down along with every queued
 		// message behind this one — including the ones that would go out fine
 		// as soon as the server came back.
+		// Before anything touches the network. Wt::Mail writes the recipient
+		// into "RCPT TO:<...>\r\n" and the To header, and the subject into its
+		// header, escaping nothing, so a line break in either is SMTP command
+		// injection: extra recipients, or whole messages sent through the
+		// team's account. auth::looks_like_an_address keeps one out of a saved
+		// address; this is for a queued row written before it did, and for
+		// any future caller that forgets. PERMANENT, because no retry will
+		// ever make the message safe to send.
+		const auto carries_line_break = [](const std::string& text) {
+			return text.find_first_of("\r\n") != std::string::npos;
+		};
+		if(carries_line_break(m.to) || carries_line_break(m.subject))
+		{
+			return send_result{false, true, "refused: a line break in the recipient or subject"};
+		}
+
 		try
 		{
 			Wt::Mail::Message out;
