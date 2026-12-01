@@ -180,6 +180,13 @@ namespace attendance
 				to.control->setFocus();
 				return;
 			}
+			if(range_too_long(*first, *last))
+			{
+				set_field_error(to, "The range can be at most four years long.");
+				status.report("Nothing changed: that range is longer than four years.");
+				to.control->setFocus();
+				return;
+			}
 			Wt::WApplication::instance()->setInternalPath(
 			  path_for(range_text{.from = iso_day(*first), .to = iso_day(*last)}), true);
 		});

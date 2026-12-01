@@ -378,6 +378,11 @@ namespace attendance
 			out.problem = "That range ends before it starts, so this shows " + out.label + ".";
 			return out;
 		}
+		if(range_too_long(*from, *to))
+		{
+			out.problem = "That range is longer than four years, so this shows " + out.label + ".";
+			return out;
+		}
 
 		out.first   = *from;
 		out.last    = *to;
@@ -396,11 +401,18 @@ namespace attendance
 		}
 		const auto from = parse_iso_day(range->from);
 		const auto to   = parse_iso_day(range->to);
-		if(!from.has_value() || !to.has_value() || std::chrono::sys_days{*to} < std::chrono::sys_days{*from})
+		if(!from.has_value() || !to.has_value() || std::chrono::sys_days{*to} < std::chrono::sys_days{*from} ||
+		   range_too_long(*from, *to))
 		{
 			return std::nullopt;
 		}
 		return range;
+	}
+
+	bool range_too_long(year_month_day first, year_month_day last)
+	{
+		const auto days_counting_both_ends = (std::chrono::sys_days{last} - std::chrono::sys_days{first}).count() + 1;
+		return days_counting_both_ends > max_range_days;
 	}
 
 	std::pair<sys_seconds, sys_seconds> range_bounds(const resolved_range& range, const time_zone* zone)

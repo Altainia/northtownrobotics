@@ -3527,8 +3527,12 @@ with the terminal's builders. What it deliberately does, and does not do:
   (`/attendance/range/<from>/<to>/sort/<column>`, `src/attendance/attendance_routes.hpp`). Wt keeps
   one session across internal-path changes, and a later request's query string is not visible to
   it, so a query-string design would have worked only on the first load. Segments are internal
-  paths: plain links, which work with JavaScript off. A range that is not two real dates in order
-  shows the season and a sentence saying so.
+  paths: plain links, which work with JavaScript off. A range that is not two real dates in order,
+  or is longer than four years (`attendance::max_range_days`, 1,461 days counting both ends: four
+  whole school years), shows the season and a sentence saying so, and the range form refuses it. The
+  cap exists because every day of a range is a calendar square or a chart bar: before it, any
+  student could build millions of widgets in one request from their own record's address. Four
+  school years is a whole high-school career; a coach wanting more looks at it four years at a time.
 - **A correction is refused twice over, and the second refusal is the one that matters.** The
   record's handlers re-read the actor (`admin::refresh_actor`) and refuse without the grant, which
   is what gives the person a sentence and signs out a removed account; `attendance_db`'s

@@ -184,8 +184,19 @@ namespace attendance
 		std::string                label;
 		std::optional<std::string> problem;
 	};
-	// The path's range when it is two real dates in order, else nullopt (the
-	// season): what a link drawn before the range is resolved may carry.
+	// The longest range a screen shows, counting both ends: four whole school
+	// years (one of them with a February 29), a whole high-school career. A
+	// range builds a calendar square or a chart bar per day, so without a cap
+	// one address — /attendance/me/range/0001-01-01/9999-12-31, open to any
+	// student — built millions of widgets in one request and could take the
+	// server down. resolve_range, usable_range and the range form all ask
+	// range_too_long, so the three cannot disagree.
+	inline constexpr int max_range_days = 4 * 365 + 1;
+	bool                 range_too_long(year_month_day first, year_month_day last);
+
+	// The path's range when it is two real dates in order, no longer than
+	// max_range_days, else nullopt (the season): what a link drawn before the
+	// range is resolved may carry.
 	std::optional<range_text> usable_range(const std::optional<range_text>& range);
 
 	resolved_range resolve_range(const std::optional<range_text>& range, sys_seconds now, const time_zone* zone,

@@ -431,6 +431,37 @@ TEST_CASE("resolve_range: the school year by default, a range when it is two rea
 	}
 }
 
+TEST_CASE("resolve_range: four whole school years is the longest range; a longer one shows the season",
+          "[attendance_routes]")
+{
+	// A range builds a calendar square (and a chart bar) per day, so an
+	// unbounded one — 0001-01-01 to 9999-12-31 — built millions of widgets
+	// from one address any student may open for their own record. Four
+	// school years is a whole high-school career.
+	const auto                 now = local(2026y / November / 26, 12h);
+	const display::date_format month_first{};
+
+	const auto four_years = attendance::resolve_range(attendance::range_text{"2026-08-01", "2030-07-31"}, now, chicago(),
+	                                                  month_first);
+	CHECK_FALSE(four_years.problem.has_value());
+	CHECK_FALSE(four_years.season);
+	CHECK(four_years.last == 2030y / July / 31);
+
+	for(const auto& too_long: {attendance::range_text{"2026-08-01", "2030-08-01"},
+	                           attendance::range_text{"0001-01-01", "9999-12-31"}})
+	{
+		const auto got = attendance::resolve_range(too_long, now, chicago(), month_first);
+		CHECK(got.season);
+		CHECK(got.first == 2026y / August / 1);
+		REQUIRE(got.problem.has_value());
+		CHECK(got.problem->find("four years") != std::string::npos);
+		CHECK_FALSE(got.carried.has_value());
+		// And no link drawn before the range is resolved carries it on.
+		CHECK_FALSE(attendance::usable_range(too_long).has_value());
+	}
+	CHECK(attendance::usable_range(attendance::range_text{"2026-08-01", "2030-07-31"}).has_value());
+}
+
 // ── The coach table ──────────────────────────────────────────────────────
 
 TEST_CASE("the coach table lists each student with entries in range: total hours, days and unknown days",
@@ -634,7 +665,8 @@ TEST_CASE("an invalid or reversed range says so and shows the season", "[attenda
 	view_fixture               f;
 	f.seed();
 
-	for(const auto* path: {"/attendance/range/2026-11-30/2026-11-01", "/attendance/range/2026-02-30/2026-03-01"})
+	for(const auto* path: {"/attendance/range/2026-11-30/2026-11-01", "/attendance/range/2026-02-30/2026-03-01",
+	                       "/attendance/range/0001-01-01/9999-12-31"})
 	{
 		auto       widget = f.open(path);
 		const auto html   = render(*widget);
@@ -662,6 +694,13 @@ TEST_CASE("the range form moves to the chosen range, and refuses one that is not
 	click(*again, "range-show");
 	CHECK(app.internalPath() == "/attendance/range/2026-09-01/2026-09-30/sort/hours-desc");
 	CHECK_FALSE(text_of(*again, "attendance-summary").empty());
+
+	auto longer = f.open("/attendance");
+	type_into(*longer, "range-from", "2020-01-01");
+	type_into(*longer, "range-to", "2026-09-01");
+	click(*longer, "range-show");
+	CHECK(app.internalPath() == "/attendance/range/2026-09-01/2026-09-30/sort/hours-desc");
+	CHECK(text_of(*longer, "attendance-summary").find("four years") != std::string::npos);
 }
 
 TEST_CASE("with no time zone configured, the screen says to set NORTHTOWN_TIMEZONE and shows nothing else",
