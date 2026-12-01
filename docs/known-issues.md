@@ -764,24 +764,23 @@ non-essential rather than causing a refusal — refusing every JPEG carrying an 
 marker would refuse real photographs for no privacy benefit, so this is a deliberate choice,
 recorded here so "dropped silently" isn't later mistaken for "inspected and rejected."
 
-**Stripping JPEG metadata strips Exif Orientation along with GPS — a coach will hit this.** A
-phone held sideways records the true orientation in the Exif APP1 segment and stores pixels in
-landscape regardless; a viewer reads the Orientation tag (values 3, 6 and 8 are the
-sideways/upside-down cases) and rotates the *display* accordingly. `strip_jpeg` drops APP1
-entirely, by design, in order to remove GPS — there is no way to keep Orientation without
-keeping the rest of Exif. A portrait photo that looks upright everywhere else will render
-sideways once it goes through `/admin/media`. No workaround exists today beyond rotating the
-photo before upload.
-photo before upload.
+**Exif Orientation is applied, not kept, so an upload is upright but its original is gone.** A
+phone held sideways records the true orientation in the Exif APP1 segment; `strip_jpeg` drops APP1
+(to remove GPS), which on its own would render a portrait sideways. An upload (`/admin/media`, the
+picker, adopting an unlisted file) now goes through `media::shrink_image`, which rotates the
+pixels by the tag before the re-encode drops it, so the stored file is upright everywhere. The
+strip alone is still what a file placed in `media/img/` by hand gets: such a file is stored as it
+is, tag and all, until it is adopted. An SVG is rebuilt by `clean_svg` and untouched by this.
 
-**An embedded ICC colour profile is stripped, so a wide-gamut photo shows in sRGB.** JPEG's APP2
-`ICC_PROFILE`, PNG's `iCCP` and WebP's `ICCP` all go: a profile carries free-text names (the
-device's maker and model among them), and keeping one means keeping that text. A Display P3 phone
-photo therefore renders slightly desaturated. What *is* kept is colour data with no room for text:
-JPEG's Adobe APP14 marker, rebuilt from its transform byte alone (without it a CMYK or YCCK JPEG,
-typically a logo exported from Photoshop, decodes with garbled colours), and PNG's `sRGB`, `gAMA`,
-`cHRM` and `cICP` chunks at their fixed sizes (a chunk of the wrong size is dropped). Exporting a
-wide-gamut image as sRGB before upload avoids the shift.
+**An embedded ICC colour profile is converted to sRGB, then dropped.** A profile carries free-text
+names (the device's maker and model among them), so none is kept. `shrink_image` converts the pixels
+to sRGB through the profile first, so a Display P3 phone photo keeps its colours rather than
+shifting desaturated. Limits: an image with no profile is assumed to be sRGB; a file hand-placed in
+`media/img/` is not converted until it is adopted; an SVG's colours are its own. What *is* kept by
+the strip is colour data with no room for text: JPEG's Adobe APP14 marker, rebuilt from its
+transform byte alone (without it a CMYK or YCCK JPEG, typically a logo exported from Photoshop,
+decodes with garbled colours), and PNG's `sRGB`, `gAMA`, `cHRM` and `cICP` chunks at their fixed
+sizes (a chunk of the wrong size is dropped); the re-encode in `shrink_image` writes none of them.
 
 **The manifest write's atomicity is implemented but not proven by any test.**
 `manifest_writer` writes to a temp file, `fsync`s it, and renames it over the live manifest —

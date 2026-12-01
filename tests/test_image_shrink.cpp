@@ -239,12 +239,18 @@ TEST_CASE("output carries no EXIF", "[image_shrink]")
 
 TEST_CASE("over 100 megapixels is refused before decoding", "[image_shrink]")
 {
-	std::string ihdr = be32s(20000) + be32s(20000) + std::string("\x08\x02\x00\x00\x00", 5);
-	const std::string png = std::string("\x89PNG\r\n\x1a\n", 8) + png_chunk("IHDR", ihdr)
-	                       + png_chunk("IDAT", std::string(16, '\0')) + png_chunk("IEND", "");
+	// A genuinely decodable 10001x10000 greyscale PNG (100,010,000 pixels, a
+	// few hundred KB once deflated), so only the pixel bound can refuse it.
+	VipsImage* black = nullptr;
+	REQUIRE(vips_black(&black, 10001, 10000, nullptr) == 0);
+	void*       data = nullptr;
+	std::size_t size = 0;
+	REQUIRE(vips_pngsave_buffer(black, &data, &size, "compression", 9, nullptr) == 0);
+	g_object_unref(black);
+	const std::string png = take(data, size);
 	const auto start  = std::chrono::steady_clock::now();
 	const auto result = media::shrink_image(png);
-	CHECK_FALSE(result.error.empty());
+	CHECK(result.error.find("100 megapixels") != std::string::npos);
 	CHECK(result.bytes.empty());
 	CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(1));
 }
