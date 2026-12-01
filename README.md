@@ -17,11 +17,13 @@ over from GoDaddy, not before. See [Where this is going](#where-this-is-going).
 so nothing in this repository has exercised it. Behind the TLS-terminating `Caddyfile`, Wt
 reports `urlScheme() == "https"` only when `wt_config.template.xml`'s `<trusted-proxy-config>`
 recognises Caddy as a trusted proxy and honours `X-Forwarded-Proto`. Two things depend on it,
-and both fail silently: the sign-in cookie `northtown_session` loses `Secure`, and the browser
-id cookie is set as plain `northtown_browser` instead of `__Host-northtown_browser` (the
-change-password work's per-browser id). On the deployed site, sign in over `https://` and check
-the response's `Set-Cookie` headers (browser devtools, or `curl -sI`): both cookies must carry
-`Secure`, and the browser id's name must start with `__Host-`. If either does not, fix the
+and both fail silently: the sign-in cookie is set as plain `northtown_session` instead of
+`__Host-northtown_session`, without `Secure`, and the browser id cookie as plain
+`northtown_browser` instead of `__Host-northtown_browser` (the change-password work's per-browser
+id). On the deployed site, sign in over `https://` and check the response's `Set-Cookie` headers
+(browser devtools, or `curl -sI`): both cookies must carry `Secure`, and both names must start
+with `__Host-`, which is what stops a plain-HTTP response or a sibling subdomain planting a
+sign-in. If either does not, fix the
 proxy config before going live — see "Note for the `altinf` project" in
 `docs/known-issues.md` for the element Wt silently ignores.
 

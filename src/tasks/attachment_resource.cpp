@@ -207,7 +207,7 @@ void attachment_resource::handleRequest(const Wt::Http::Request& request, Wt::Ht
 	// read_only_session_lookup_t for why skipping it is safe for this one
 	// call site specifically.
 	auth::session_data session;
-	if(const auto* raw_token = request.getCookieValue(std::string{auth::session_cookie_name}); raw_token != nullptr)
+	if(const auto* raw_token = request.getCookieValue(std::string{auth::session_cookie_name_for(request.urlScheme() == "https")}); raw_token != nullptr)
 	{
 		auth::user_db users{m_db_path, auth::read_only_session_lookup};
 		users.verify_session_token(*raw_token, session);
