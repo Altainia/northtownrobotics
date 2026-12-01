@@ -2038,9 +2038,19 @@ address could verify a different one.
 up by username, so uniqueness buys nothing — and enforcing it would disclose
 that some other account already uses that address.
 
-**The address check is only `@`-shaped.** Anything cleverer refuses real
-addresses; the actual proof that an address works is that its owner opened the
-link sent to it.
+**The address check is only `@`-shaped, plus what an address may not carry.**
+Anything cleverer refuses real addresses; the actual proof that an address works
+is that its owner opened the link sent to it. But `auth::looks_like_an_address`
+refuses any control character, whitespace, `<` or `>`, because `Wt::Mail` writes
+the address into the SMTP `RCPT TO` command and the To header without escaping
+either: a line break in a hand-made post (a browser strips them from an
+`<input>`; a crafted request does not) injected commands — extra recipients, or
+whole messages — through the team's mail account. `smtp_transport::send` also
+refuses, permanently and before connecting, any message whose recipient or
+subject holds a CR or LF, which covers an address saved before the check and any
+future caller that forgets it. An address already stored with one of the newly
+refused characters stays stored until its owner changes it; mail to it is
+abandoned rather than sent.
 
 **Adding an address is rate-limited on both limiters**, because the Save button
 sends mail to an address somebody typed — without a limit it is a way to make

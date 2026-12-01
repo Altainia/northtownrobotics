@@ -68,6 +68,39 @@ TEST_CASE("an unreachable server is a TEMPORARY failure, not a permanent one")
 	CHECK_FALSE(result.error.empty());
 }
 
+TEST_CASE("a recipient or subject with a line break is refused PERMANENTLY, before any connection")
+{
+	// The last line of defence against SMTP command injection: Wt::Mail
+	// writes the recipient into "RCPT TO:<...>\r\n" and the To header, and
+	// the subject into its header, escaping nothing. A queued row written
+	// before addresses were checked, or a future caller that forgets to
+	// check, must never reach the server. Permanent, because no retry will
+	// ever make the message safe to send.
+	//
+	// The unreachable server is the proof that the refusal comes first: a
+	// message that got as far as connecting would fail TEMPORARILY.
+	mail::smtp_transport transport{unreachable_config()};
+
+	for(const std::string to: {"x@y>\r\nRCPT TO:<victim@example.org", "x@y\nDATA", "x@y\r"})
+	{
+		auto m = make_message();
+		m.to   = to;
+
+		const auto result = transport.send(m);
+
+		CHECK_FALSE(result.ok);
+		CHECK(result.permanent);
+	}
+
+	auto m    = make_message();
+	m.subject = "Hello\r\nBcc: victim@example.org";
+
+	const auto result = transport.send(m);
+
+	CHECK_FALSE(result.ok);
+	CHECK(result.permanent);
+}
+
 TEST_CASE("sending never throws, whatever the network does")
 {
 	// This runs on the sending thread. An exception escaping here takes that
