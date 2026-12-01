@@ -718,8 +718,12 @@ view. It needs `NORTHTOWN_TIMEZONE` (see [The team's time zone](#the-teams-time-
 
 ```bash
 ctest --test-dir build --output-on-failure
-cd e2e && npm ci && npm test
+cd e2e && npm ci && npx playwright install chromium webkit && npm test
 ```
+
+WebKit runs only the board drag spec (the `webkit-iphone` project), as the nearest automatic
+stand-in for an iPhone; on a fresh machine it also needs its system libraries
+(`sudo npx playwright install-deps webkit`).
 
 `ctest` runs every Catch2 suite — including account creation, claim-link
 redemption, sign-in, and role changes (`tests/test_user_db.cpp` and friends) —

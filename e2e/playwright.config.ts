@@ -223,6 +223,41 @@ export const dragAdminClaimLinkFile = path.join(TEST_DIR, 'board-drag-admin-clai
 // The coach it creates, and that coach's saved session.
 export const dragCoachCredentials = { username: 'e2e-board-drag-coach', password: 'northtown-fixture-eight' };
 export const dragCoachStateFile = path.join(TEST_DIR, 'board-drag-coach-storage-state.json');
+// The environment WebKit is launched with: this one, less the GTK/GIO module
+// paths a snap-packaged VS Code puts into its terminals. With
+// GIO_MODULE_DIR pointing into the snap, WebKit's network process loads the
+// snap's own libpthread and dies on a glibc symbol, and every page load then
+// fails with "WebKit encountered an internal error". Chromium is unaffected.
+function webkitEnv(): { [key: string]: string } {
+  const env: { [key: string]: string } = {};
+  const snapOnly = new Set([
+    'GIO_MODULE_DIR',
+    'GTK_PATH',
+    'GTK_EXE_PREFIX',
+    'GTK_IM_MODULE_FILE',
+    'GDK_PIXBUF_MODULE_FILE',
+    'GDK_PIXBUF_MODULEDIR',
+    'LOCPATH',
+  ]);
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && !snapOnly.has(key)) env[key] = value;
+  }
+  return env;
+}
+// The same file run again in WebKit (the `webkit-iphone` project) needs its own
+// bootstrap admin and coach: the Chromium run claims the ones above, and the
+// two projects run at the same time against the one server.
+const DRAG_WEBKIT_ADMIN_USERNAME = 'e2e-board-drag-webkit-admin';
+export const dragWebkitAdminCredentials = {
+  username: DRAG_WEBKIT_ADMIN_USERNAME,
+  password: 'e2e-board-drag-webkit-passphrase',
+};
+export const dragWebkitAdminClaimLinkFile = path.join(TEST_DIR, 'board-drag-webkit-admin-claim.txt');
+export const dragWebkitCoachCredentials = {
+  username: 'e2e-board-drag-webkit-coach',
+  password: 'northtown-fixture-nine',
+};
+export const dragWebkitCoachStateFile = path.join(TEST_DIR, 'board-drag-webkit-coach-storage-state.json');
 // notifications.spec.ts's own: it creates a fresh student per test, which
 // needs manage_users, and every other bootstrap admin's single-use link is
 // claimed by another file, in another worker. Its saved session, so each test
@@ -286,6 +321,19 @@ export default defineConfig({
   projects: [
     { name: 'main', testDir: './specs' },
     { name: 'serial-after-all', testDir: './serial-after-all', dependencies: ['main'] },
+    // board-drag.spec.ts again in WebKit, Safari's engine, as the nearest
+    // automatic stand-in for an iPhone (no Safari or iOS runs here). Its touch
+    // is synthesised in the page (see that spec's `finger`), so it checks the
+    // script's touch logic and WebKit's CSS and pointer events, not iOS's own
+    // gesture handling: the real-iPhone hand check in docs/known-issues.md
+    // stays. Needs `npx playwright install webkit` and its system libraries.
+    // launchOptions.env: see webkitEnv above.
+    {
+      name: 'webkit-iphone',
+      testDir: './specs',
+      testMatch: /board-drag\.spec\.ts$/,
+      use: { browserName: 'webkit', launchOptions: { env: webkitEnv() } },
+    },
   ],
   reporter: [['list'], ['html', { open: 'never' }]],
   webServer: {
@@ -315,6 +363,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${SIGN_OUT_ADMIN_USERNAME} > ${TEST_DIR}/sign-out-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${QUICK_LOOK_ADMIN_USERNAME} > ${TEST_DIR}/quick-look-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAG_ADMIN_USERNAME} > ${TEST_DIR}/board-drag-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAG_WEBKIT_ADMIN_USERNAME} > ${TEST_DIR}/board-drag-webkit-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${NOTIFICATIONS_ADMIN_USERNAME} > ${TEST_DIR}/notifications-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${REMOVE_EMAIL_ADMIN_USERNAME} > ${TEST_DIR}/remove-email-admin-claim.txt &&`,
       // In braces so the redirections below apply to the server alone.

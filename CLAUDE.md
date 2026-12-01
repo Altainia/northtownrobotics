@@ -834,13 +834,17 @@ device to dark, checks the page really went dark, and scans again. A new scan is
 never a bare `new AxeBuilder(...).analyze()`, which is light-only and lets a dark regression
 pass.
 
-**Two Playwright projects.** `main` is every spec in `e2e/specs/`, in parallel. `serial-after-all`
+**Three Playwright projects.** `main` is every spec in `e2e/specs/`, in parallel. `serial-after-all`
 (`e2e/serial-after-all/`) depends on it, so it runs alone once `main` has finished, and is skipped
 when a `main` test fails. It holds states global to the shared server: today the empty-inbox axe
 scan, whose setup deletes only messages from the suite's `@example.invalid` senders and fails on
 any other. The admin overview with no tiles ("Nothing needs attention right now.") cannot be
 reached on the shared server at all, so
 `e2e/specs/glance-empty.spec.ts` starts a second server of its own, on port 9121.
+A third project, `webkit-iphone`, runs `board-drag.spec.ts` alone again in WebKit (Safari's
+engine), with its own bootstrap admin and coach, touch synthesised in the page (the spec's
+`finger`), and WebKit launched without a snap VS Code's GTK/GIO paths (`webkitEnv`); see
+`docs/known-issues.md`, Board drag and drop. It needs `npx playwright install webkit`.
 
 The suite runs **mail-configured** (`playwright.config.ts`'s `webServer.env` sets
 `NORTHTOWN_SMTP_HOST`), which is what makes the mail-gated controls exist for it at all. It also
