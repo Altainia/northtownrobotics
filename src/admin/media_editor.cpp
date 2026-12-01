@@ -545,13 +545,23 @@ namespace admin
 			add_heading(m_host, "h2", "Gallery entries");
 			add_paragraph(m_host, "Each photo placed into an album, with the caption shown beside it.");
 
+			std::set<std::string> suffixes;
 			for(const auto& item: m_document.media_items)
 			{
 				const auto asset_key = item.asset_key;
 				const auto album     = item.album;
 				// An entry is identified by (asset_key, album): one photo can
 				// sit in several albums, so the key alone would repeat DOM ids.
-				const auto suffix = text::slugify(asset_key) + "--" + text::slugify(album);
+				// Slugs can still meet ("Outreach" and "outreach" are two
+				// entries, one slug), and a repeated id has Wt hand both rows'
+				// posted values to one widget, so a later row that meets an
+				// earlier one is numbered.
+				auto suffix = text::slugify(asset_key) + "--" + text::slugify(album);
+				for(int n = 2; suffixes.contains(suffix); ++n)
+				{
+					suffix = text::slugify(asset_key) + "--" + text::slugify(album) + "-" + std::to_string(n);
+				}
+				suffixes.insert(suffix);
 
 				auto* const row = m_host->addNew<Wt::WContainerWidget>();
 				row->setStyleClass("admin-form media-item-row");

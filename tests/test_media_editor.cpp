@@ -1,3 +1,4 @@
+#include <Wt/WLineEdit.h>
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
 
@@ -248,6 +249,51 @@ TEST_CASE("a media item is edited and removed through the same file", "[media_ed
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.media_items.size() == 1);
 	CHECK(reloaded.document.media_items[0].caption == "At the state championship");
+}
+
+TEST_CASE("two gallery entries whose names slugify alike get their own ids and their own saves", "[media_editor]")
+{
+	// "Outreach" and "outreach" are two entries to the manifest but one
+	// slug; with one id between two rows, Wt delivered the posted values to
+	// one widget and the other's edit was silently not saved (review #25).
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-items-alike"};
+	fixture.sign_in_as(auth::role::admin);
+	fixture.write_media_file("img/logo.png");
+	auto document = with_one_asset();
+	for(const auto* album: {"Outreach", "outreach"})
+	{
+		media_item_entry item;
+		item.album     = album;
+		item.asset_key = "logo.site";
+		item.caption   = std::string{"In "} + album;
+		item.year      = 2025;
+		item.ordinal   = 1;
+		document.media_items.push_back(item);
+	}
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	const auto first  = find_by_id<Wt::WLineEdit>(*widget, "item-caption-logo-site--outreach");
+	const auto second = find_by_id<Wt::WLineEdit>(*widget, "item-caption-logo-site--outreach-2");
+	REQUIRE(first != nullptr);
+	REQUIRE(second != nullptr);
+	CHECK(first != second);
+
+	type_into(*widget, "item-caption-logo-site--outreach-2", "Edited second");
+	click(*widget, "item-save-logo-site--outreach-2");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.media_items.size() == 2);
+	for(const auto& item: reloaded.document.media_items)
+	{
+		CHECK(item.caption == (item.album == "outreach" ? "Edited second" : "In Outreach"));
+	}
 }
 
 TEST_CASE("the editor says so when the manifest on disk is already broken", "[media_editor]")
