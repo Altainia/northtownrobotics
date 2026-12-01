@@ -4,6 +4,22 @@
 #include "tasks/task_db.hpp"
 #include "tasks_test_fixture.hpp"
 
+#include <Wt/Dbo/Dbo.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
+#include <algorithm>
+
+namespace
+{
+	long long count_rows(const std::filesystem::path& path, const std::string& sql)
+	{
+		Wt::Dbo::Session raw;
+		raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		Wt::Dbo::Transaction t{raw};
+		return raw.query<long long>(sql).resultValue();
+	}
+} // namespace
+
 TEST_CASE("a task type round-trips and can be renamed and deleted")
 {
 	temp_db        file{"tasks-types"};
@@ -174,9 +190,26 @@ TEST_CASE("removing an account purges its assignments through the hook")
 	fields.assignee_ids = {student->user_id};
 	const auto task_id  = db.create_task(fields, admin->user_id);
 
+	// Watching, and a stored preference row, as a member who used the board.
+	db.set_watching(student->user_id, task_id, true);
+	auto prefs            = db.prefs_for(student->user_id);
+	prefs.watch_on_create = !prefs.watch_on_create;
+	db.set_prefs(student->user_id, prefs);
+	REQUIRE(std::ranges::contains(db.watchers_of(task_id), student->user_id));
+
 	REQUIRE(users.remove_user(student->user_id, auth::actor::user(admin->user_id)) == auth::admin_error::none);
 
 	CHECK(db.find_task(task_id)->assignee_ids.empty());
+
+	// Their watches and preferences go with them (review #16): a watch left
+	// behind kept "a removed member" in Watchers and had every later event
+	// write a notification row for an account that no longer exists.
+	const auto watchers = db.watchers_of(task_id);
+	CHECK_FALSE(std::ranges::contains(watchers, student->user_id));
+	CHECK(count_rows(file.path(), "select count(*) from task_watch where user_id = " +
+	                                std::to_string(student->user_id)) == 0);
+	CHECK(count_rows(file.path(), "select count(*) from task_user_prefs where user_id = " +
+	                                std::to_string(student->user_id)) == 0);
 }
 
 TEST_CASE("removing a user bumps every affected task's version", "[people][purge]")

@@ -1047,6 +1047,11 @@ namespace tasks
 		// CAUSED, in other people's lists, stay, and render "a removed
 		// member" through auth::display_name_for.
 		session.execute("delete from task_notification where user_id = ?").bind(user_id);
+		// So do their watches and board preferences. A watch left behind kept
+		// "a removed member" in every task's Watchers, and had each later
+		// event write a notification row for an account that is gone.
+		session.execute("delete from task_watch where user_id = ?").bind(user_id);
+		session.execute("delete from task_user_prefs where user_id = ?").bind(user_id);
 	}
 
 	namespace
