@@ -1251,8 +1251,8 @@ TEST_CASE("the last manage_users holder cannot be removed")
 	// here (see "only a manager may act", below) itself holds manage_users
 	// and is not the target, so it would remain behind as a manager --
 	// remove_user can never actually reach zero through a real actor once
-	// actor_is_permitted_locked is in force. Only the system (actor_id == 0,
-	// --create-admin's convention, uncounted because it is not a row) can
+	// actor_is_permitted_locked is in force. Only actor::system()
+	// (--create-admin's, uncounted because it is not a row) can
 	// still reach this guard for removal.
 	CHECK(db.remove_user(coach_id, auth::actor::system()) == auth::admin_error::last_manager);
 	CHECK(db.find_user("coach").has_value());
@@ -1313,7 +1313,7 @@ TEST_CASE("only a manager may change another account's role")
 	CHECK(db.change_role(target_id, auth::role::student, auth::actor::user(admin_id)) == auth::admin_error::none);
 	CHECK(db.find_user("alice")->user_role == auth::role::student);
 
-	// And the system -- actor_id 0, the convention create_user and
+	// And the system -- actor::system(), which create_user and
 	// --create-admin already use -- always may, with no user row behind it.
 	CHECK(db.change_role(target_id, auth::role::mentor, auth::actor::system()) == auth::admin_error::none);
 	CHECK(db.find_user("alice")->user_role == auth::role::mentor);
@@ -1383,7 +1383,7 @@ TEST_CASE("only a manager may create an account")
 	CHECK(by_ghost.error() == auth::create_error::not_permitted);
 	CHECK_FALSE(db.find_user("newbie3").has_value());
 
-	// A manager may, and so may the system -- actor_id 0, the convention
+	// A manager may, and so may the system -- actor::system(), which
 	// --create-admin uses, with no user row behind it.
 	CHECK(db.create_user("newbie4", "Newbie", auth::role::student, auth::actor::user(admin_id)).has_value());
 	CHECK(db.create_user("newbie5", "Newbie", auth::role::admin, auth::actor::system()).has_value());
@@ -1519,7 +1519,7 @@ TEST_CASE("an actor who may not mint is told so before being told it is their ow
 
 TEST_CASE("the system may mint a claim link for any account")
 {
-	// Actor 0 is the self-service password reset, which mints for the very
+	// actor::system() is the self-service password reset, which mints for the very
 	// account that asked; the self rule is about a signed-in person.
 	auth::user_db db{":memory:"};
 	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
@@ -2290,7 +2290,7 @@ TEST_CASE("refreshing a signed-out session touches nothing")
 {
 	// A signed-out session has no actor to re-read, and must not come back
 	// from a refresh carrying anybody's authority — least of all user id 0,
-	// which every administrative call in this class treats as the system.
+	// which every administrative call in this class once treated as the system.
 	auth::user_db db{":memory:"};
 	REQUIRE(db.create_user("root", "Root", auth::role::admin, auth::actor::system()).has_value());
 

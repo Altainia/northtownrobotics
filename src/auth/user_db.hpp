@@ -175,8 +175,9 @@ namespace auth
 		// Removal is always someone else's act.
 		self_removal,
 		// So is a claim link: whoever is signed in to mint one already sets
-		// their own password from My account. Actor 0, the system (the
-		// self-service reset), is never refused this.
+		// their own password from My account. actor::system() (the
+		// self-service reset) is never refused this; actor::user(0) is
+		// refused as not_permitted before this is reached.
 		self_claim,
 		// Would leave nobody able to administer accounts.
 		last_manager,
@@ -683,10 +684,9 @@ namespace auth
 		// Both create_session_token overloads: the row, recorded against
 		// `browser_id` (empty for the user_id overload, which has no session).
 		std::string mint_session_token(long long user_id, int lifetime_days, const std::string& browser_id);
-		// How many accounts hold manage_users, ignoring `excluding` (nullopt
-		// counts all). Assumes the caller holds a transaction.
-		// How many accounts other than `excluding_user_id` can manage users,
-		// and how many rows could not be read at all. The second number is
+		// How many accounts other than `excluding` (nullopt counts all) can
+		// manage users, and how many rows could not be read at all. Assumes
+		// the caller holds a transaction. The second number is
 		// what lets a caller tell "nobody else manages" apart from "the answer
 		// is unreliable because a role_name does not parse" — see change_role.
 		struct manager_tally

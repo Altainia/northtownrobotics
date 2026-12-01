@@ -2060,6 +2060,13 @@ reset function that accepted an id and an actor would be one careless refactor a
 a visitor mint a takeover link for any account they can name. The function chooses the account itself, from a
 username, and refuses unless that account has already proved the address the link will go to.
 
+**A member with no confirmed address still needs a coach to reset, on purpose.** Without one, a
+member's way back in is a coach pressing **New claim link**. That is not a gap to close later:
+most members of this team are minors, an address is optional and never prompted for, and the coach
+path is the floor the whole design rests on. A fresh claim link is a complete takeover of the
+account it names, so `mint_claim_token` enforces the same actor check as `create_user`,
+`change_role` and `remove_user` for that caller, and records a `claim_reissued` event either way.
+
 **Asking twice replaces the first link rather than adding a second.** Somebody who asks again
 because the first mail was slow must not end up with two live takeover links for their account.
 
