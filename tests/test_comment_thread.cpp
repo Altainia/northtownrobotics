@@ -2109,6 +2109,32 @@ TEST_CASE("posting a comment after the sign-in ended writes nothing and touches 
 	CHECK(input->text().toUTF8() == "Never posted");
 }
 
+TEST_CASE("a comment or a file on a task archived meanwhile says it was archived")
+{
+	// post_comment and add_attachment return 0 for an archived task as for
+	// a blank body or a missing task; the thread told them apart by
+	// assuming, and said "can't be empty" over the text still in the box,
+	// and "no longer exists" of a task that does (review #20).
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	removal_fixture            f;
+	tasks::comment_thread thread{f.db, f.task_a, auth::capabilities_for(auth::role::coach), live_actor(),
+	                             f.coach_id, f.users, f.media.path()};
+
+	// Another tab archives it after this one rendered.
+	REQUIRE(f.db.archive_task(f.task_a, f.db.find_task(f.task_a)->version, f.coach_id).has_value());
+
+	thread.set_body_for_test("Typed before the archive");
+	thread.post_for_test();
+	CHECK(f.db.comments_for(f.task_a).empty());
+	auto* const error = dynamic_cast<Wt::WText*>(find_by_id(&thread, "comment-body-error"));
+	REQUIRE(error != nullptr);
+	CHECK(error->text().toUTF8() == "This task was archived, so the comment was not posted.");
+
+	CHECK(thread.upload_attachment_for_test("drawing.png", valid_png(), "a drawing") ==
+	      "This task was archived, so nothing was attached.");
+}
+
 TEST_CASE("has_draft follows the new-comment box")
 {
 	Wt::Test::WTestEnvironment env;

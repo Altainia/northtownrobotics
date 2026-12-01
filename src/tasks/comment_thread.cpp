@@ -789,12 +789,11 @@ namespace tasks
 		const auto id = m_db.add_attachment(m_task_id, m_viewer_id, *accepted, text::trim_copy(alt_text));
 		if(id == 0)
 		{
-			// The task no longer exists — cannot happen through this
-			// widget in practice (it is only ever mounted on a task
-			// task_editor already found), mirrored here for the same
-			// reason post()'s comment gives for post_comment's identical
-			// return value.
-			return "This task no longer exists, so nothing was attached.";
+			// Archived or deleted since this rendered: add_attachment's 0
+			// covers both, as post_comment's does.
+			const auto task = m_db.find_task(m_task_id);
+			return task.has_value() && task->is_archived ? "This task was archived, so nothing was attached."
+			                                             : "This task no longer exists, so nothing was attached.";
 		}
 
 		std::error_code ec;
@@ -945,14 +944,17 @@ namespace tasks
 		const auto posted_id = m_db.post_comment(m_task_id, m_viewer_id, body, roster);
 		if(posted_id == 0)
 		{
-			// post_comment returns 0 for a blank/whitespace-only body (or a
-			// task that no longer exists, which cannot happen here — this
-			// widget is only ever mounted on a task task_editor already
-			// found). Refuse visibly: a silent rebuild into an empty form
-			// would leave the person with no idea their comment never
-			// posted, exactly the failure shape task_editor::save() refuses
-			// for a blank title.
-			set_field_error(m_body_field, "A comment can't be empty.");
+			// post_comment returns 0 for a blank/whitespace-only body, a task
+			// archived since this rendered (another tab, or a coach elsewhere)
+			// or one deleted since; post_comment leaves telling them apart to
+			// the caller. Refuse visibly, with the text left in the box: a
+			// silent rebuild into an empty form would leave the person with no
+			// idea their comment never posted, exactly the failure shape
+			// task_editor::save() refuses for a blank title.
+			const auto task = m_db.find_task(m_task_id);
+			set_field_error(m_body_field, !task.has_value() ? "This task no longer exists, so the comment was not posted."
+			                              : task->is_archived ? "This task was archived, so the comment was not posted."
+			                                                  : "A comment can't be empty.");
 			m_settled.emit();
 			return;
 		}
