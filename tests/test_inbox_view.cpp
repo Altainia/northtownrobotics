@@ -126,6 +126,30 @@ TEST_CASE("marking handled and deleting drive the store, not just the markup", "
 	CHECK_FALSE(fixture.contact_store.find(id).has_value());
 }
 
+TEST_CASE("a message sent with no subject is headed \"(no subject)\", never an empty heading", "[inbox]")
+{
+	// The subject is optional on the contact form; the message page drew an
+	// empty <h2>, which axe reports (found by the new scan for review #37).
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"inbox-no-subject"};
+	fixture.sign_in_as(auth::role::admin);
+	contact_submission_entry entry;
+	entry.name        = "No Subject";
+	entry.email       = "sender@example.com";
+	entry.body        = "Hello.";
+	entry.received_at = Wt::WDateTime{Wt::WDate{2026, 5, 1}, Wt::WTime{12, 0}};
+	const auto id     = fixture.contact_store.record(entry);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_inbox_detail(id, ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("(no subject)</h2>") != std::string::npos);
+	CHECK(html.find("></h2>") == std::string::npos);
+}
+
 TEST_CASE("an inbox detail path with no such submission renders nothing", "[inbox]")
 {
 	Wt::Test::WTestEnvironment environment;
