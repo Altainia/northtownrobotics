@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { scanBothSchemes } from '../axe-scan';
@@ -1362,6 +1363,38 @@ test.describe('the board, signed in as a coach', () => {
     expect(await known.text()).toBe(await unknown.text());
 
     await anonymous.close();
+  });
+
+  // A signed-in account without use_task_board: a parent, the one signed-in
+  // role that holds no capability at all. The signed-out refusals above would
+  // still pass a gate weakened to "signed in", which is what this pins
+  // (review #35 and #36): the board, its timeline, a task and an attachment
+  // are each the ordinary 404 for them.
+  test('a signed-in parent gets the ordinary 404 for the board, a task and an attachment', async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    expect(nonImageUrl, 'no non-image attachment URL captured by the beforeAll fixture').toMatch(
+      /^\/attachment\/\d+\.txt$/,
+    );
+    const parent: Credentials = { username: `e2e-parent-${randomUUID().slice(0, 8)}`, password: 'parent-e2e-passphrase-1' };
+    const claim = await createAccount(page, parent.username, parent.username, 'Parent');
+    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    try {
+      const parentPage = await context.newPage();
+      await claimAccount(parentPage, claim, parent.password);
+      await signIn(parentPage, parent);
+      expect(commentTaskPath, 'no task path captured by the beforeAll fixture').toMatch(/^\/tasks\/\d+$/);
+      for (const route of ['/tasks', '/tasks/timeline', '/tasks/notifications', commentTaskPath]) {
+        await gotoSettled(parentPage, route);
+        await expect(parentPage.locator('h1').first(), route).toHaveText('Page not found');
+      }
+      const known = await context.request.get(nonImageUrl);
+      const unknown = await context.request.get('/attachment/999999999.png');
+      expect(known.status()).toBe(404);
+      expect(await known.text()).toBe(await unknown.text());
+    } finally {
+      await context.close();
+      await deleteAccountIfPresent(page, parent.username);
+    }
   });
 
   // ── The layout overhaul's board: the New task popup, filters, cards ─────
