@@ -506,6 +506,15 @@ html.board-drag-active * {
   cursor: grabbing;
 }
 
+// A pen near the screen (board_drag.js marks html.board-pen-near while one
+// hovers) drags a card rather than panning from it. touch-action covers pens
+// as well as fingers, and the browser settles it before the press, so a pen
+// press on a card would otherwise start a pan, cancel the pointer and drop
+// the card back. A finger keeps panning: the class goes when it touches.
+html.board-pen-near .board[data-drag="on"] .board-card {
+  touch-action: none;
+}
+
 // iOS's link preview on a long press would take the hold that lifts a card.
 .board[data-drag="on"] .card-title {
   -webkit-touch-callout: none;

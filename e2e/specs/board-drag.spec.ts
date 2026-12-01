@@ -248,6 +248,20 @@ for (const how of ARRIVALS) {
       await expect(page.locator('#board-dialog-title')).toHaveText(title);
     });
 
+    test('a pen hovering a card stops it panning, and anything else gives the pan back', async ({ page }) => {
+      // touch-action covers pens: a pen press on a card started a pan, which
+      // cancelled the pointer and dropped the card back (review #30).
+      const title = uniqueTitle('pen');
+      await createTask(page, title);
+      await reachBoard(page, how);
+      const target = card(page, title).first();
+      await expect(target).toHaveCSS('touch-action', 'auto');
+      await target.dispatchEvent('pointerover', { pointerType: 'pen', bubbles: true, isPrimary: true });
+      await expect(target).toHaveCSS('touch-action', 'none');
+      await target.dispatchEvent('pointerover', { pointerType: 'mouse', bubbles: true, isPrimary: true });
+      await expect(target).toHaveCSS('touch-action', 'auto');
+    });
+
     test('a drag that starts on the title does not', async ({ page }) => {
       const title = uniqueTitle('title drag');
       await createTask(page, title);

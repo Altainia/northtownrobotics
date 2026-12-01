@@ -450,6 +450,17 @@
     true
   );
 
+  // A pen hovering: see _tasks.scss's html.board-pen-near. Set by hover,
+  // which a pen reports before it touches, because touch-action is settled
+  // before the press; taken away by anything else that moves or touches.
+  document.addEventListener(
+    'pointerover',
+    function (event) {
+      document.documentElement.classList.toggle('board-pen-near', event.pointerType === 'pen');
+    },
+    true
+  );
+
   document.addEventListener(
     'pointerdown',
     function (event) {
