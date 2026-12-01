@@ -4126,6 +4126,12 @@ quick look.
 - **A touch drag ends on `touchcancel` and ignores `pointercancel`** (the browser sends
   `pointercancel` when it takes a touch for scrolling, which would end a lifted card), a deliberate
   deviation from the spec's list of ending events.
+- **A pen drags a card only when it hovers first.** `touch-action` covers pens as well as fingers
+  and is settled before the press, so a pen press on a card started a pan and cancelled the drag.
+  While a pen hovers, `board_drag.js` marks `html.board-pen-near` and the cards take
+  `touch-action: none`; any other pointer takes the mark away. A pen that reports no hover (some
+  do not) still pans, and is a hand check before release like the phone's long press. Playwright
+  cannot drive a real pen; `board-drag.spec.ts` checks the mark and the CSS with a synthetic event.
 - **Moving a card no longer bumps the versions of the other tasks in its destination column.**
   `task_db::renumber_column_locked` used to write each through `modify()`, so anyone with one of
   them open had their next save, archive or move refused as "someone else changed it" because
