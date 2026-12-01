@@ -3297,6 +3297,13 @@ so, and leaves the list when the popup closes. What these do **not** do:
   temporary in `pending/`, where it is listed as an unlisted file and can be deleted from the same
   popup. A `pending/` file finishes into `img/` under its own name, and is refused if that name is
   already taken in `img/`, listed or not.
+- **An upload is refused when its filename is taken by a file no entry names.** A new key whose
+  filename (`media::filename_for`) is already an unlisted `img/<file>` or a stray `pending/<file>`
+  says so ("…is already in the image directory, and no image uses it. Review it under
+  Unlisted first…") and writes nothing. Before this, the upload's publish step renamed over the
+  unlisted file, which no manifest backup holds, so it was gone with no undo. A re-upload of a key
+  still replaces the file its own entry names, and a file another key's entry names is still the
+  "already used by" refusal.
 - **An adopted file keeps its filename, and its extension decides how the public site serves it.**
   `media_resource::mime_for` and Caddy's file server both choose the `Content-Type` from the
   extension; only `/unlisted/` sniffs the bytes (`media::sniff`). So an SVG placed by hand as

@@ -336,6 +336,50 @@ TEST_CASE("an unfinished upload's pending/ name is a collision too", "[media_sto
 	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
 }
 
+TEST_CASE("an upload whose filename is taken by an unlisted file is refused, and the file is kept", "[media_store]")
+{
+	// Publishing renames over whatever is at img/<file>, and an unlisted file
+	// (provisioned by hand, or waiting under Unlisted to be adopted) is in no
+	// manifest backup: overwriting it was a silent loss with no undo. Adoption
+	// already refused this; the upload did not.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-unlisted-collision"};
+	write_bytes(fixture.media_root / "img" / "team-photo.png", "the unlisted photo");
+	write_bytes(fixture.media_root / "pending" / "team-staged.png", "a stray staged file");
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx = fixture.context();
+	for(const auto* key: {"team.photo", "team.staged"})
+	{
+		CAPTURE(key);
+		const auto refusal = admin::accept_upload(ctx, key, "The team", valid_png());
+		CHECK(refusal.find("already in the image directory") != std::string::npos);
+	}
+
+	CHECK(read_bytes(fixture.media_root / "img" / "team-photo.png") == "the unlisted photo");
+	CHECK(read_bytes(fixture.media_root / "pending" / "team-staged.png") == "a stray staged file");
+	CHECK(fixture.manifest.load().document.assets.empty());
+}
+
+TEST_CASE("re-uploading a listed key still replaces its own file", "[media_store]")
+{
+	// The refusal above is for a file NO entry names. The key's own file is
+	// the one a re-upload is meant to replace.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-own-file"};
+	auto           ctx = fixture.context();
+	REQUIRE(admin::accept_upload(ctx, "team.photo", "The team", valid_png("first")).empty());
+	const auto first = read_bytes(fixture.media_root / "img" / "team-photo.png");
+	CHECK(admin::accept_upload(ctx, "team.photo", "The team", valid_png("second")).empty());
+	const auto second = read_bytes(fixture.media_root / "img" / "team-photo.png");
+	CHECK_FALSE(second.empty());
+	CHECK(second != first);
+}
+
 TEST_CASE("store_file names only a plain file under img/ or pending/", "[media_store]")
 {
 	const std::filesystem::path root{"/srv/media"};
