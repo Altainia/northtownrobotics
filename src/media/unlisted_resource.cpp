@@ -85,7 +85,7 @@ bool unlisted_resource::authorized(const auth::session_data& session)
 std::vector<std::pair<std::string, std::string>> unlisted_resource::hardened_headers()
 {
 	return {
-	  // Not public, max-age=3600 as /asset/ sends: a picture nobody chose to
+	  // Not public, no-cache as /asset/ sends: a picture nobody chose to
 	  // publish must not linger in a browser cache or reach a shared one.
 	  {"Cache-Control", "no-store, private"},
 	  {"Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox"},

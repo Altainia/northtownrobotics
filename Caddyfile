@@ -67,7 +67,10 @@
 	handle_path /asset/img/* {
 		root * {$NORTHTOWN_MEDIA_ROOT:/srv/northtown/media/img}
 		file_server
-		header Cache-Control "public, max-age=3600"
+		# Revalidated on every use (file_server answers with a 304 from the
+		# ETag): an image replaced under its key keeps its URL, and a
+		# takedown must stop showing at once, not an hour later.
+		header Cache-Control "public, no-cache"
 		header X-Content-Type-Options nosniff
 		# Identical to the headers src/media/media_resource.cpp sets. Caddy
 		# serves this path from disk, so the app's copy never runs in
