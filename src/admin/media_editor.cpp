@@ -948,6 +948,15 @@ namespace admin
 			std::filesystem::remove(staged, ignored);
 		};
 
+		// Held from before the file is staged, through the save and the finish
+		// below (see manifest_writer::hold_writes). Staging outside it let two
+		// uploads under keys that slugify alike both pass the first check and
+		// rename over each other's pending/<file>, so one published the
+		// other's photo under its own key. Under it, the second waits for the
+		// first to finish, then finds its entry in the check below and is
+		// refused, its own staged file discarded.
+		const auto held = ctx.manifest.hold_writes();
+
 		std::error_code ec;
 		std::filesystem::create_directories(staged.parent_path(), ec);
 		if(ec)
@@ -1005,10 +1014,8 @@ namespace admin
 		// — media_editor_screen::apply() follows the same reload-immediately-
 		// before-mutating shape for the same reason. Building a document from
 		// only what this function itself knows about would silently delete
-		// every person on the site. Held from here to the save, and through
-		// the finish below: see manifest_writer::hold_writes.
-		const auto held   = ctx.manifest.hold_writes();
-		auto       loaded = ctx.manifest.load();
+		// every person on the site. The writes are held (above).
+		auto loaded = ctx.manifest.load();
 		if(!loaded.errors.empty())
 		{
 			discard_staged();
@@ -1021,12 +1028,8 @@ namespace admin
 		// reloaded document — the earlier check above ran against a
 		// separate, earlier load(), so two sessions uploading different
 		// keys that both slugify to the same filename could otherwise both
-		// pass the first check before either writes. This second pass
-		// narrows that window to the same one apply()'s own reload-then-
-		// mutate already accepts as the residual risk for every other edit
-		// on this screen; only manifest_writer::save() itself is mutex-
-		// serialised, and the two files' bytes are still written outside
-		// that lock.
+		// pass the first check. With the writes held since before staging,
+		// this pass sees every upload that finished first.
 		if(auto refusal = collision(loaded.document); !refusal.empty())
 		{
 			discard_staged();

@@ -3298,9 +3298,10 @@ names `pending/` — acceptable, because the image is listed and meant to be pub
 is the entry's: `media::find_unlisted_files` and `media::entry_naming` count `img/<file>` as named
 by an entry naming `pending/<file>`, so it is never listed as unlisted or offered for Delete. A crash
 between steps 4 and 5 leaves a `pending/` file nothing names; it is a leftover, not an
-unfinished upload, and nothing removes it automatically. Two sessions uploading the **same key**
-at the same moment can still interleave their staged bytes, exactly as they could interleave
-`img/` writes before.
+unfinished upload, and nothing removes it automatically. An upload holds the manifest's writes
+from before it stages its file to the end, so two at the same moment, under the same key or two
+keys that slugify alike, run one after the other: the second replaces the first (`/admin/media`,
+same key) or is refused as a collision, and never swaps its bytes into the other's staged file.
 
 **A re-upload under a different filename deletes the old file.** A same-key re-upload of a
 different type (a JPEG, then a PNG: `img/<slug>.jpg`, then `img/<slug>.png`), or of an image

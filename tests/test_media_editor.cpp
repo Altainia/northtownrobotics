@@ -1599,6 +1599,36 @@ TEST_CASE("deleting an unlisted file waits for a CMS save in progress, and refus
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
 }
 
+TEST_CASE("an upload stages its file only once it holds the manifest's writes", "[media_editor][upload][review]")
+{
+	// Two uploads under different keys that slugify alike both stage
+	// pending/<same file>. Staged before the lock, the second rename replaced
+	// the first's bytes, and the first then published the other's photo under
+	// its own key (review #15). Staged under it, the second finds the first's
+	// entry and is refused before it writes.
+	editor_fixture fixture{"upload-stage-locked"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	auto ctx = fixture.context();
+
+	std::string       refusal{"not run"};
+	std::atomic<bool> finished{false};
+	std::thread       uploader;
+	{
+		const auto held = fixture.manifest.hold_writes();
+		uploader        = std::thread{[&]
+		{
+			refusal = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png());
+			finished.store(true);
+		}};
+		std::this_thread::sleep_for(std::chrono::milliseconds{200});
+		CHECK_FALSE(finished.load());
+		CHECK_FALSE(std::filesystem::exists(fixture.media_root / "pending"));
+	}
+	uploader.join();
+	CHECK(refusal.empty());
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "robot-tim-hero.png"));
+}
+
 TEST_CASE("removing an unused image is never refused because another CMS save landed meanwhile",
           "[media_editor][review]")
 {
