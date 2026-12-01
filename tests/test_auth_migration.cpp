@@ -345,7 +345,7 @@ TEST_CASE("an auth database created before the email columns is upgraded in plac
 		CHECK(db.schema_version() == 5);
 
 		// And the rows that were there before still work.
-		const auto created = db.create_user("rivera", "Coach Rivera", auth::role::coach, 0);
+		const auto created = db.create_user("rivera", "Coach Rivera", auth::role::coach, auth::actor::system());
 		REQUIRE(created.has_value());
 		id = created->user_id;
 	}
@@ -478,9 +478,9 @@ TEST_CASE("the auth migration adds the grant on an existing database")
 		CHECK_FALSE(coach->attendance_editor);
 
 		// The column works on the upgraded database.
-		const auto admin = db.create_user("root", "Root", auth::role::admin, 0);
+		const auto admin = db.create_user("root", "Root", auth::role::admin, auth::actor::system());
 		REQUIRE(admin.has_value());
-		CHECK(db.set_attendance_editor(admin->user_id, coach->id, true));
+		CHECK(db.set_attendance_editor(auth::actor::user(admin->user_id), coach->id, true));
 		CHECK(db.is_attendance_editor(coach->id));
 	}
 

@@ -288,7 +288,7 @@ namespace
 		long long sign_in_as(auth::role r, const std::string& username = "editor",
 		                     const std::string& display_name = "The Editor")
 		{
-			const auto created = users.create_user(username, display_name, r, 0);
+			const auto created = users.create_user(username, display_name, r, auth::actor::system());
 			REQUIRE(created.has_value());
 			REQUIRE(sign_in_for_test(users, created->user_id, session));
 			return created->user_id;
@@ -301,7 +301,7 @@ namespace
 		void ensure_second_manager()
 		{
 			const auto created =
-			  users.create_user("keeper-" + std::to_string(keeper_serial++), "Keeper", auth::role::admin, 0);
+			  users.create_user("keeper-" + std::to_string(keeper_serial++), "Keeper", auth::role::admin, auth::actor::system());
 			REQUIRE(created.has_value());
 		}
 
@@ -311,13 +311,13 @@ namespace
 		void demote(long long user_id, auth::role r)
 		{
 			ensure_second_manager();
-			REQUIRE(users.change_role(user_id, r, 0) == auth::admin_error::none);
+			REQUIRE(users.change_role(user_id, r, auth::actor::system()) == auth::admin_error::none);
 		}
 
 		void remove_account(long long user_id)
 		{
 			ensure_second_manager();
-			REQUIRE(users.remove_user(user_id, 0) == auth::admin_error::none);
+			REQUIRE(users.remove_user(user_id, auth::actor::system()) == auth::admin_error::none);
 		}
 
 		// Set by the on_signed_out callback context() hands out, so a test

@@ -293,7 +293,8 @@ namespace tasks
 		};
 
 		std::vector<assignee_option> options;
-		for(const auto& member: m_users.list_users_with_capability(m_viewer_id, auth::capability::use_task_board))
+		for(const auto& member:
+		    m_users.list_users_with_capability(auth::actor::user(m_viewer_id), auth::capability::use_task_board))
 		{
 			options.push_back(assignee_option{.id         = member.id,
 			                                  .name       = member.display_name,

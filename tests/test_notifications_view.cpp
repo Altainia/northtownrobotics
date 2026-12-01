@@ -112,7 +112,7 @@ TEST_CASE("unread notifications render newest first", "[notifications_view]")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	const auto first  = db.create_task(minimal_task("Chassis mount"), actor->user_id);
@@ -144,7 +144,7 @@ TEST_CASE("Mark all as read empties the list", "[notifications_view]")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
@@ -202,7 +202,7 @@ TEST_CASE("a group's heading is its task's page link", "[notifications_view]")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	const auto id = db.create_task(minimal_task("<b>Chassis</b> mount"), actor->user_id);
 	db.set_watching(99, id, true);
@@ -232,7 +232,7 @@ TEST_CASE("each row links to /tasks/<id> as a real anchor", "[notifications_view
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
@@ -268,16 +268,16 @@ TEST_CASE("an actor id with no account renders 'a removed member'", "[notificati
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, 0);
+	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, admin->user_id);
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::user(admin->user_id));
 	REQUIRE(author.has_value());
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), author->user_id);
 	db.set_watching(admin->user_id, id, true);
 	REQUIRE(db.post_comment(id, author->user_id, "status update", {}) != 0);
 
-	REQUIRE(users.remove_user(author->user_id, admin->user_id) == auth::admin_error::none);
+	REQUIRE(users.remove_user(author->user_id, auth::actor::user(admin->user_id)) == auth::admin_error::none);
 
 	tasks::notifications_view view{db, admin->user_id, users, default_formats, live_actor()};
 
@@ -296,7 +296,7 @@ TEST_CASE("rows are <li> in a <ul> inside a <section> with an <h2>", "[notificat
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
@@ -322,7 +322,7 @@ TEST_CASE("each notification kind renders as a readable sentence, not its raw to
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
@@ -353,7 +353,7 @@ TEST_CASE("an archive and a restore render as sentences, not raw kind tokens", "
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	const auto id = db.create_task(minimal_task("Retired jig"), actor->user_id);
@@ -381,7 +381,7 @@ TEST_CASE("Mark all read focuses the heading and says All marked read.", "[notif
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
 	db.set_watching(99, id, true);
@@ -407,7 +407,7 @@ TEST_CASE("a notification's time is in the reader's format and the team's zone",
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
 	db.set_watching(99, id, true);
@@ -527,7 +527,7 @@ TEST_CASE("each row has its own mark button named for its row", "[notifications_
 	temp_db        file{"notifications-row-buttons"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	edited_then_moved(db, actor->user_id, "Fix the intake roller");
 
@@ -563,7 +563,7 @@ TEST_CASE("marking one row leaves its sibling", "[notifications_view]")
 	temp_db        file{"notifications-row-sibling"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	edited_then_moved(db, actor->user_id, "Fix the intake roller");
 	const auto rows = db.notifications_for(99, false, 0, 0);
@@ -593,7 +593,7 @@ TEST_CASE("focus after a mark: the next row's button, the previous one's, then t
 	temp_db        file{"notifications-row-focus"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comments_for_99(db, actor->user_id, 3);
 	const auto rows = db.notifications_for(99, false, 0, 0); // newest first: a, b, c
@@ -616,7 +616,7 @@ TEST_CASE("read rows are hidden by default and shown with the toggle", "[notific
 	temp_db        file{"notifications-row-read-shown"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	edited_then_moved(db, actor->user_id, "Fix the intake roller");
 	const auto rows = db.notifications_for(99, false, 0, 0);
@@ -745,7 +745,7 @@ TEST_CASE("an unread row says so in text", "[notifications_view]")
 	temp_db        file{"notifications-unread-text"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comments_for_99(db, actor->user_id, 1);
 	const auto rows = db.notifications_for(99, false, 0, 0);
@@ -778,7 +778,7 @@ TEST_CASE("empty states", "[notifications_view]")
 	temp_db        file{"notifications-empty-states"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	SECTION("toggle on, no notifications at all")
@@ -821,7 +821,7 @@ TEST_CASE("fifty rows then Show older", "[notifications_view]")
 	temp_db        file{"notifications-paging"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comments_for_99(db, actor->user_id, 60);
 	REQUIRE(db.unread_count(99) == 60);
@@ -856,7 +856,7 @@ TEST_CASE("without JavaScript, Show older is a page link below the oldest row sh
 	temp_db        file{"notifications-paging-nojs"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comments_for_99(db, actor->user_id, 60);
 	const auto all = db.notifications_for(99, false, 0, 0);
@@ -879,7 +879,7 @@ TEST_CASE("marking an already-read row is a no-op that rebuilds", "[notification
 	temp_db        file{"notifications-already-read"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comments_for_99(db, actor->user_id, 2);
 	const auto rows = db.notifications_for(99, false, 0, 0);
@@ -908,7 +908,7 @@ TEST_CASE("a row that is no longer the viewer's says so and goes", "[notificatio
 	temp_db        file{"notifications-not-theirs"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comments_for_99(db, actor->user_id, 2);
 	const auto rows = db.notifications_for(99, false, 0, 0);
@@ -942,7 +942,7 @@ TEST_CASE("without JavaScript, a row press puts an unsaved toggle back", "[notif
 	temp_db        file{"notifications-toggle-reset-nojs"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comments_for_99(db, actor->user_id, 2);
 	const auto rows = db.notifications_for(99, false, 0, 0);
@@ -969,7 +969,7 @@ TEST_CASE("a press after the sign-in ended writes nothing", "[notifications_view
 	temp_db        file{"notifications-signed-out"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comments_for_99(db, actor->user_id, 1);
 	const auto rows = db.notifications_for(99, false, 0, 0);
@@ -992,7 +992,7 @@ TEST_CASE("the new kinds have sentences", "[notifications_view]")
 	temp_db        file{"notifications-new-kinds"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
 	auto f         = minimal_task("Fix the intake roller");
@@ -1044,7 +1044,7 @@ TEST_CASE("before_id starts the page below that id", "[notifications_view]")
 	temp_db        file{"notifications-before-id"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, 0);
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 	comments_for_99(db, actor->user_id, 5);
 	const auto all = db.notifications_for(99, false, 0, 0);

@@ -117,7 +117,7 @@ TEST_CASE("an archived task names its assignees", "[archive_view]")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	const auto member = users.create_user("rivera", "Coach Rivera", auth::role::coach, 0);
+	const auto member = users.create_user("rivera", "Coach Rivera", auth::role::coach, auth::actor::system());
 	REQUIRE(member.has_value());
 
 	auto fields         = minimal_task("Retired jig");

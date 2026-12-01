@@ -323,7 +323,7 @@ namespace admin
 			return;
 		}
 		const auto chosen = role_at(index);
-		switch(m_deps.users.change_role(m_user_id, chosen, m_deps.session.user_id))
+		switch(m_deps.users.change_role(m_user_id, chosen, auth::actor::user(m_deps.session.user_id)))
 		{
 		case auth::admin_error::none:
 			m_status.announce("Changed the role for '" + m_label + "' to " + std::string{auth::role_label(chosen)} +
@@ -501,7 +501,7 @@ namespace admin
 		{
 			return;
 		}
-		if(m_deps.users.set_attendance_editor(m_deps.session.user_id, m_user_id, granted))
+		if(m_deps.users.set_attendance_editor(auth::actor::user(m_deps.session.user_id), m_user_id, granted))
 		{
 			// An admin granting themselves gets it on this screen now, not at
 			// the next navigation.
@@ -696,7 +696,7 @@ namespace admin
 		{
 			return;
 		}
-		const auto minted = m_deps.users.mint_claim_token(m_user_id, m_deps.session.user_id);
+		const auto minted = m_deps.users.mint_claim_token(m_user_id, auth::actor::user(m_deps.session.user_id));
 		if(minted.has_value())
 		{
 			// The raw token exists only in this response: this render is the
@@ -848,7 +848,7 @@ namespace admin
 		{
 			return;
 		}
-		switch(m_deps.users.remove_user(m_user_id, m_deps.session.user_id))
+		switch(m_deps.users.remove_user(m_user_id, auth::actor::user(m_deps.session.user_id)))
 		{
 		case auth::admin_error::none:
 		{
@@ -1004,7 +1004,8 @@ namespace admin
 		const auto chosen = role_at(index);
 
 		const auto created =
-		  m_deps.users.create_user(typed, m_display_name.control->valueText().toUTF8(), chosen, m_deps.session.user_id);
+		  m_deps.users.create_user(typed, m_display_name.control->valueText().toUTF8(), chosen,
+		                           auth::actor::user(m_deps.session.user_id));
 
 		if(!created.has_value())
 		{

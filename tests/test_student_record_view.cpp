@@ -331,7 +331,7 @@ TEST_CASE("an adult with no attendance has no record, which routing makes a 404;
 	record_fixture             f;
 	f.grant(f.coach);
 	f.sign_in(f.coach, auth::role::coach);
-	const auto parent = f.fixture.users.create_user("pat", "Pat Parent", auth::role::parent, f.root)->user_id;
+	const auto parent = f.fixture.users.create_user("pat", "Pat Parent", auth::role::parent, auth::actor::user(f.root))->user_id;
 
 	for(const auto who: {f.root, f.coach, parent})
 	{
@@ -343,7 +343,7 @@ TEST_CASE("an adult with no attendance has no record, which routing makes a 404;
 	// correction is added), and one who has since become a mentor keeps it.
 	CHECK(f.open("/attendance/student/" + std::to_string(f.ria)) != nullptr);
 	f.seed();
-	REQUIRE(f.fixture.users.change_role(f.sam, auth::role::mentor, f.root) == auth::admin_error::none);
+	REQUIRE(f.fixture.users.change_role(f.sam, auth::role::mentor, auth::actor::user(f.root)) == auth::admin_error::none);
 	CHECK(f.open("/attendance/student/" + std::to_string(f.sam)) != nullptr);
 }
 

@@ -186,9 +186,9 @@ TEST_CASE("a settings change under a real account renders its display name, "
 
 	// Removal is always someone else's act (auth::admin_error::self_removal),
 	// so a second account performs the removal below.
-	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, 0);
+	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
-	const auto member = users.create_user("rchen", "Riley Chen", auth::role::student, admin->user_id);
+	const auto member = users.create_user("rchen", "Riley Chen", auth::role::student, auth::actor::user(admin->user_id));
 	REQUIRE(member.has_value());
 
 	auto next          = db.settings();
@@ -205,7 +205,7 @@ TEST_CASE("a settings change under a real account renders its display name, "
 		CHECK(render(view).find("Riley Chen") != std::string::npos);
 	}
 
-	REQUIRE(users.remove_user(member->user_id, admin->user_id) == auth::admin_error::none);
+	REQUIRE(users.remove_user(member->user_id, auth::actor::user(admin->user_id)) == auth::admin_error::none);
 
 	{
 		tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1, lookup};
@@ -515,7 +515,7 @@ TEST_CASE("the change log: collapsed, counted, captioned, in words, with a name 
 	temp_db        file{"settings-log"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     admin = users.create_user("admin", "Avery Admin", auth::role::admin, 0);
+	const auto     admin = users.create_user("admin", "Avery Admin", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
 
 	auto next          = db.settings();

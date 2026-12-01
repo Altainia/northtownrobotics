@@ -235,7 +235,7 @@ int main(int argc, char** argv)
 			auth::user_db users{db_path};
 
 			const auto created =
-			  users.create_user(admin_username, admin_username, auth::role::admin, 0);
+			  users.create_user(admin_username, admin_username, auth::role::admin, auth::actor::system());
 			if(!created.has_value())
 			{
 				switch(created.error())

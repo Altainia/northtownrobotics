@@ -251,7 +251,7 @@ TEST_CASE("the history screen names the actor, the entity and what changed")
 	editor_fixture fx;
 	const auto     page_id = fx.add_page("frc", true);
 
-	const auto created = fx.users.create_user("coach.hall", "Dana Hall", auth::role::admin, 0);
+	const auto created = fx.users.create_user("coach.hall", "Dana Hall", auth::role::admin, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	fx.revisions.record(admin::entity_kind::page, page_id, "{}", created->user_id, "Changed title and nav order");
@@ -281,9 +281,9 @@ TEST_CASE("a revision by a removed account renders as the removed-member name")
 	const auto     page_id = fx.add_page("frc", true);
 
 	// Two managers, because remove_user refuses to remove the last one.
-	const auto keeper = fx.users.create_user("keeper", "Keeper", auth::role::admin, 0);
+	const auto keeper = fx.users.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system());
 	REQUIRE(keeper.has_value());
-	const auto leaver = fx.users.create_user("leaver", "Robin Vale", auth::role::admin, 0);
+	const auto leaver = fx.users.create_user("leaver", "Robin Vale", auth::role::admin, auth::actor::system());
 	REQUIRE(leaver.has_value());
 
 	fx.revisions.record(admin::entity_kind::page, page_id, "{}", leaver->user_id, "Changed title");
@@ -295,7 +295,7 @@ TEST_CASE("a revision by a removed account renders as the removed-member name")
 		CHECK(html.find("Robin Vale") != std::string::npos);
 	}
 
-	REQUIRE(fx.users.remove_user(leaver->user_id, keeper->user_id) == auth::admin_error::none);
+	REQUIRE(fx.users.remove_user(leaver->user_id, auth::actor::user(keeper->user_id)) == auth::admin_error::none);
 
 	auto       ctx  = fx.context();
 	auto       view = admin::make_history_view(ctx);

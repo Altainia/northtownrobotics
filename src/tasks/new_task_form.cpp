@@ -122,7 +122,7 @@ namespace tasks
 		const auto perms = permissions_for(m_ctx.capabilities, m_ctx.db.settings());
 		std::vector<assignee_option> options;
 		for(const auto& member:
-		    m_ctx.users.list_users_with_capability(m_ctx.viewer_id, auth::capability::use_task_board))
+		    m_ctx.users.list_users_with_capability(auth::actor::user(m_ctx.viewer_id), auth::capability::use_task_board))
 		{
 			options.push_back(assignee_option{
 			  .id         = member.id,

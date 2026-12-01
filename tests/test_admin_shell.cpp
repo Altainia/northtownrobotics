@@ -1914,7 +1914,7 @@ TEST_CASE("opening a message marks it read for the viewer and calls refresh_noti
 
 	editor_fixture fixture{"inbox-read-on-open"};
 	const auto     viewer = fixture.sign_in_as(auth::role::admin);
-	const auto     other  = fixture.users.create_user("other-coach", "Other Coach", auth::role::coach, 0);
+	const auto     other  = fixture.users.create_user("other-coach", "Other Coach", auth::role::coach, auth::actor::system());
 	REQUIRE(other.has_value());
 	const auto id = add_inbox_message(fixture.contact_store, "Someone", false);
 	REQUIRE(fixture.contact_store.new_count_for(viewer) == 1);

@@ -226,7 +226,7 @@ namespace admin
 				m_chips->setAttributeValue("aria-label", "Show");
 			}
 
-			void reload() { m_all = m_deps.users.list_users(m_deps.session.user_id); }
+			void reload() { m_all = m_deps.users.list_users(auth::actor::user(m_deps.session.user_id)); }
 
 			// Links, not toggle buttons: each is an address (a bookmark, a
 			// new tab, no JavaScript needed), carrying the search as typed.

@@ -285,7 +285,7 @@ namespace tasks
 			if(spec->filter.who == timeline_filter::person)
 			{
 				const auto holders =
-				  ctx.users.list_users_with_capability(ctx.session.user_id, auth::capability::use_task_board);
+				  ctx.users.list_users_with_capability(auth::actor::user(ctx.session.user_id), auth::capability::use_task_board);
 				if(std::ranges::none_of(holders, [id = spec->filter.person_id](const auth::capability_holder& h) {
 					   return h.id == id;
 				   }))

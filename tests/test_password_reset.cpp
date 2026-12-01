@@ -17,7 +17,7 @@ namespace
 	// their account and has a password to reset in the first place.
 	long long make_claimed_member(auth::user_db& db, const std::string& username)
 	{
-		const auto created = db.create_user(username, username, auth::role::student, 0);
+		const auto created = db.create_user(username, username, auth::role::student, auth::actor::system());
 		REQUIRE(created.has_value());
 		const auto claimed = db.redeem_claim(created->claim_token, "an-initial-passphrase");
 		REQUIRE(claimed.error == auth::claim_error::none);
@@ -29,8 +29,8 @@ namespace
 	                                const std::string& address)
 	{
 		const auto id = make_claimed_member(db, username);
-		REQUIRE(db.set_email(id, address, id) == auth::email_error::none);
-		const auto token = db.mint_verification_token(id, id, address);
+		REQUIRE(db.set_email(id, address, auth::actor::user(id)) == auth::email_error::none);
+		const auto token = db.mint_verification_token(id, auth::actor::user(id), address);
 		REQUIRE(token.has_value());
 		REQUIRE(db.redeem_verification(*token));
 		return id;
@@ -59,7 +59,7 @@ TEST_CASE("an account with an UNVERIFIED address gets nothing")
 	// it may only ever go to an address whose owner proved they hold it.
 	auth::user_db db{":memory:"};
 	const auto    id = make_claimed_member(db, "ada");
-	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+	REQUIRE(db.set_email(id, "ada@example.org", auth::actor::user(id)) == auth::email_error::none);
 
 	// Not just "refuses" — refusing must not be a side door. A version that
 	// minted the token BEFORE checking verified_email() would also return

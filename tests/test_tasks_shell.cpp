@@ -72,9 +72,9 @@ TEST_CASE("a timeline path names its view, and any other spelling is the 404")
 
 	editor_fixture fx{"tasks-shell-timeline-paths"};
 	fx.sign_in_as(auth::role::student, "viewer", "Viewer Vee");
-	const auto priya = fx.users.create_user("priya", "Priya Shah", auth::role::student, 0);
+	const auto priya = fx.users.create_user("priya", "Priya Shah", auth::role::student, auth::actor::system());
 	REQUIRE(priya.has_value());
-	const auto parent = fx.users.create_user("pat", "Pat Parent", auth::role::parent, 0);
+	const auto parent = fx.users.create_user("pat", "Pat Parent", auth::role::parent, auth::actor::system());
 	REQUIRE(parent.has_value());
 
 	SECTION("a person who is not on the board is the 404")

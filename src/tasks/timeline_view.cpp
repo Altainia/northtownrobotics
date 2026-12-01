@@ -107,7 +107,8 @@ namespace tasks
 		// carries: the board's users as they stand now. render_tasks_screen
 		// answers the 404 for an id not among them; one constructed directly
 		// with such an id says "a removed member".
-		const auto board_users = m_users.list_users_with_capability(m_viewer_id, auth::capability::use_task_board);
+		const auto board_users =
+		  m_users.list_users_with_capability(auth::actor::user(m_viewer_id), auth::capability::use_task_board);
 		if(m_options.spec.filter.who == timeline_filter::person)
 		{
 			m_person_name = std::string{auth::removed_member_name};

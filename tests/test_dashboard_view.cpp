@@ -206,7 +206,7 @@ TEST_CASE("Recent changes shows the last five with names, the reader's times and
 	Wt::WApplication           app{env};
 	editor_fixture             fixture{"dashboard-recent"};
 
-	const auto ben     = fixture.users.create_user("ben", "Ben Tarrow", auth::role::coach, 0)->user_id;
+	const auto ben     = fixture.users.create_user("ben", "Ben Tarrow", auth::role::coach, auth::actor::system())->user_id;
 	const auto page_id = fixture.add_page("frc", true);
 	for(int i = 1; i <= 6; ++i)
 	{
