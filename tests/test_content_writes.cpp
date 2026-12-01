@@ -484,3 +484,60 @@ TEST_CASE("a transaction_scope opened while another session holds the write lock
 	CHECK(db.load_sections(page_id).empty());
 	std::filesystem::remove(path);
 }
+
+// The same, for a single update outside any scope (review #17): update_page
+// finds the row (SHARED), then writes it at commit. Deferred, the write could
+// not promote its lock while another session held the write lock, and SQLite
+// answered "database is locked" at once; every content_db write that reads
+// first now takes the write lock first, and waits.
+TEST_CASE("a content update outside a scope waits for another session's write lock")
+{
+	const auto path = test_support::unique_temp_path("ntr-test-content-update-lock");
+	std::filesystem::remove(path);
+
+	long long page_id = 0;
+	{
+		content_db seed{path.string()};
+		page_id = seed_page(seed, "frc", true);
+	}
+
+	content_db db{path.string()};
+	auto       page = db.find_page_by_id(page_id);
+	REQUIRE(page.has_value());
+	page->title = "Saved here";
+
+	Wt::Dbo::Session other;
+	other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+	Wt::Dbo::Transaction t_other{other};
+	other.execute("update page set nav_label = 'Elsewhere' where id = ?").bind(page_id);
+
+	std::atomic<bool> started{false};
+	bool              threw   = false;
+	bool              updated = false;
+	std::string       what;
+	std::thread       editor{[&] {
+        started.store(true, std::memory_order_release);
+        try
+        {
+            updated = db.update_page(*page);
+        }
+        catch(const std::exception& e)
+        {
+            threw = true;
+            what  = e.what();
+        }
+    }};
+	while(!started.load(std::memory_order_acquire))
+	{
+		std::this_thread::yield();
+	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	t_other.commit();
+	editor.join();
+
+	INFO("threw=" << threw << " what=\"" << what << "\"");
+	CHECK_FALSE(threw);
+	CHECK(updated);
+	CHECK(db.find_page_by_id(page_id)->title == "Saved here");
+	std::filesystem::remove(path);
+}
