@@ -685,6 +685,14 @@ namespace auth
 		std::size_t verification_token_count();
 
 	private:
+		enum class content_grant
+		{
+			photo_uploader,
+			content_drafter
+		};
+		// The one body of set_photo_uploader and set_content_drafter.
+		bool set_content_grant(const actor& by, long long user_id, bool granted, content_grant which);
+
 		// After a correct sign-in, replaces a hash stored under the old
 		// shared salt (auth::has_shared_salt) with a fresh one, if it is
 		// still the hash that was checked. Outside any transaction; never

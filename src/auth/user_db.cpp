@@ -1825,7 +1825,7 @@ namespace auth
 		}
 	} // namespace
 
-	bool user_db::set_photo_uploader(const actor& by, long long user_id, bool granted)
+	bool user_db::set_content_grant(const actor& by, long long user_id, bool granted, content_grant which)
 	{
 		auto guard = db::begin_immediate(*m_conn, m_dbo);
 		if(!guard || !by.is_valid_user() || !may_set_content_grant(entry_from_id_locked(*by.user_id())))
@@ -1842,39 +1842,25 @@ namespace auth
 		{
 			return false;
 		}
-		if(target->photo_uploader != granted)
+		const bool drafter = which == content_grant::content_drafter;
+		if((drafter ? target->content_drafter : target->photo_uploader) != granted)
 		{
-			target.modify()->photo_uploader = granted;
-			record_event_locked(by, user_id, granted ? "photo_uploader_granted" : "photo_uploader_revoked");
+			(drafter ? target.modify()->content_drafter : target.modify()->photo_uploader) = granted;
+			const std::string stem = drafter ? "content_drafter" : "photo_uploader";
+			record_event_locked(by, user_id, stem + (granted ? "_granted" : "_revoked"));
 		}
 		guard->commit();
 		return true;
 	}
 
+	bool user_db::set_photo_uploader(const actor& by, long long user_id, bool granted)
+	{
+		return set_content_grant(by, user_id, granted, content_grant::photo_uploader);
+	}
+
 	bool user_db::set_content_drafter(const actor& by, long long user_id, bool granted)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
-		if(!guard || !by.is_valid_user() || !may_set_content_grant(entry_from_id_locked(*by.user_id())))
-		{
-			return false;
-		}
-		auto target = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
-		if(!target)
-		{
-			return false;
-		}
-		const auto target_role = role_from_string(target->role_name);
-		if(!target_role.has_value() || !may_hold_content_grant(*target_role))
-		{
-			return false;
-		}
-		if(target->content_drafter != granted)
-		{
-			target.modify()->content_drafter = granted;
-			record_event_locked(by, user_id, granted ? "content_drafter_granted" : "content_drafter_revoked");
-		}
-		guard->commit();
-		return true;
+		return set_content_grant(by, user_id, granted, content_grant::content_drafter);
 	}
 
 	bool user_db::is_attendance_editor(long long user_id)

@@ -574,17 +574,18 @@ namespace admin
 		{
 			return;
 		}
+		// What differs between the two grants, chosen once.
+		const char* const control = drafting ? "content-drafter-" : "photo-uploader-";
+		const char* const what    = drafting ? "draft site content" : "upload photos";
+		const char* const topic   = drafting ? "drafting" : "photo uploading";
+
 		const auto by = auth::actor::user(m_deps.session.user_id);
 		const bool ok = drafting ? m_deps.users.set_content_drafter(by, m_user_id, granted)
 		                         : m_deps.users.set_photo_uploader(by, m_user_id, granted);
-		const std::string focus =
-		  std::string{drafting ? "content-drafter-" : "photo-uploader-"} + std::to_string(m_user_id);
 		if(ok)
 		{
-			const std::string what = drafting ? "draft site content" : "upload photos";
-			m_status.announce(granted ? "'" + m_label + "' can now " + what + "."
-			                          : "'" + m_label + "' can no longer " + what + ".");
-			refresh(focus);
+			m_status.announce("'" + m_label + "' can " + (granted ? "now " : "no longer ") + what + ".");
+			refresh(control + std::to_string(m_user_id));
 			return;
 		}
 		if(!m_deps.users.find_user_by_id(m_user_id).has_value())
@@ -592,8 +593,7 @@ namespace admin
 			account_vanished();
 			return;
 		}
-		m_status.report("You cannot change " + std::string{drafting ? "drafting" : "photo uploading"} + " for '" +
-		                m_label + "'.");
+		m_status.report(std::string{"You cannot change "} + topic + " for '" + m_label + "'.");
 		refresh();
 	}
 
