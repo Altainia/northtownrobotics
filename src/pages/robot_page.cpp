@@ -10,6 +10,7 @@
 #include "widgets/asset_image.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/ui_text.hpp"
+#include "paths.hpp"
 
 namespace
 {
@@ -36,23 +37,19 @@ namespace robots
 {
 	const std::vector<std::pair<std::string, std::string>>& legacy_redirects()
 	{
-		// The single source of truth for retired -> modern slugs. main() mounts a
-		// 301 for each entry, and legacy_redirect() below searches this same
-		// table — one table, so the mounted redirects and the tested lookup can
-		// never drift apart.
-		static const std::vector<std::pair<std::string, std::string>> table{
-		  {"robbie-14", "robbie-2014"},
-		  {"guido-15", "guido-2015"},
-		  {"tim-16", "tim-2016"},
-		  {"dennis-copperbottom-17", "dennis-copperbottom-2017"},
-		  {"king-scott-18", "king-scott-2018"},
-		  {"tim-v2-19-1", "tim-v2-2019"},
-		  {"heckroot-copperbot-20", "heckroot-copperbot-2020"},
-		  {"ritter-critter-22", "ritter-critter-2022"},
-		  {"win-nguyen-23-1", "win-nguyen-2023"},
-		  {"louis-the-xvi-v-24-1", "louis-the-xvi-v-2024"},
-		  {"unnamed-robot-25-1", "unnamed-robot-2025"},
-		};
+		// paths::legacy_robot_paths is the single source of truth for retired
+		// -> modern slugs: main() mounts a 301 for each entry, legacy_redirect()
+		// below searches it, and paths::reserved_slugs keeps a page from
+		// taking one.
+		static const std::vector<std::pair<std::string, std::string>> table = []
+		{
+			std::vector<std::pair<std::string, std::string>> out;
+			for(const auto& [retired, modern]: paths::legacy_robot_paths)
+			{
+				out.emplace_back(retired, modern);
+			}
+			return out;
+		}();
 		return table;
 	}
 

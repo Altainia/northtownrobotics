@@ -4,6 +4,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "text.hpp"
 
@@ -110,6 +111,25 @@ namespace paths
 	  "/wt-resources/",
 	};
 
+	// The retired GoDaddy robot paths, each a 301 mounted at "/<retired>" to
+	// "/robots/<modern>" (main.cpp, through robots::legacy_redirects). Wt's
+	// httpd answers them before any session, so a page slugged "tim-16" would
+	// be shadowed by the redirect for good: reserved_slugs holds them too.
+	// Pairs are (retired path segment, modern robot slug).
+	inline constexpr std::array<std::pair<std::string_view, std::string_view>, 11> legacy_robot_paths{{
+	  {"robbie-14", "robbie-2014"},
+	  {"guido-15", "guido-2015"},
+	  {"tim-16", "tim-2016"},
+	  {"dennis-copperbottom-17", "dennis-copperbottom-2017"},
+	  {"king-scott-18", "king-scott-2018"},
+	  {"tim-v2-19-1", "tim-v2-2019"},
+	  {"heckroot-copperbot-20", "heckroot-copperbot-2020"},
+	  {"ritter-critter-22", "ritter-critter-2022"},
+	  {"win-nguyen-23-1", "win-nguyen-2023"},
+	  {"louis-the-xvi-v-24-1", "louis-the-xvi-v-2024"},
+	  {"unnamed-robot-25-1", "unnamed-robot-2025"},
+	}};
+
 	// Consume the next slash-delimited segment from sv. Strips a leading '/'
 	// first if present. Updates sv to the remainder (no leading slash).
 	// Returns the consumed segment, empty if sv was empty.
@@ -131,8 +151,8 @@ namespace paths
 		return seg;
 	}
 
-	// claimed_prefixes reduced to first path segments — the form a page slug
-	// is compared against.
+	// claimed_prefixes reduced to first path segments, and the retired robot
+	// paths — the form a page slug is compared against.
 	inline std::set<std::string> reserved_slugs()
 	{
 		std::set<std::string> out;
@@ -140,6 +160,10 @@ namespace paths
 		{
 			std::string_view sv{claimed};
 			out.emplace(paths::take_segment(sv));
+		}
+		for(const auto& [retired, modern]: legacy_robot_paths)
+		{
+			out.emplace(retired);
 		}
 		return out;
 	}
