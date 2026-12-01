@@ -86,9 +86,25 @@ TEST_CASE("times follow the recipient's clock")
 	                                          display::date_format{display::date_order::day_first, true});
 	REQUIRE(m.has_value());
 	// 23:00 UTC is 18:00 in Chicago on this date (CDT).
-	CHECK(m->body.find("Activity on tasks you watch that you have not read yet.\n\n18:00  Ada commented") !=
-	      std::string::npos);
+	CHECK(m->body.find("Activity on tasks you watch that you have not read yet.\n\n25 Aug") != std::string::npos);
+	CHECK(m->body.find("18:00  Ada commented") != std::string::npos);
 	CHECK(m->body.find("6:00 pm") == std::string::npos);
+}
+
+TEST_CASE("each entry says which day it happened")
+{
+	// An item stays in every digest until it is read, so a first digest can
+	// span weeks; a bare "2:15 pm" from Monday read on Thursday as Thursday
+	// afternoon (review #26).
+	auto monday        = item("Wire the intake", "Ada", "commented", 19);
+	monday.occurred_at = Wt::WDateTime{Wt::WDate{2026, 8, 24}, Wt::WTime{19, 15}};
+	const auto m       = mail::compose_task_digest({monday, item("Rebuild the intake", "Ada", "commented", 12)},
+	                                                "ada@example.org", "https://northtownrobotics.com",
+	                                                "America/Chicago", display::date_format{});
+	REQUIRE(m.has_value());
+	CHECK(m->body.find("Aug 24") != std::string::npos);
+	CHECK(m->body.find("2:15 pm  Ada commented on \"Wire the intake\"") != std::string::npos);
+	CHECK(m->body.find("Aug 25") != std::string::npos);
 }
 
 TEST_CASE("at most ten entries are listed")
