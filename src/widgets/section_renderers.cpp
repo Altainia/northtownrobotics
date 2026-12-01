@@ -176,6 +176,18 @@ namespace
 
 	// A gallery section names an album in its asset_key field; the images come
 	// from media_item rows, so no image reference lives in tier 1.
+	// A preview's stand-in for a section that acts (render_mode::preview):
+	// its heading, when it has one, and one sentence saying what goes here.
+	std::unique_ptr<Wt::WWidget> render_stand_in(const section_entry& section, std::string_view words)
+	{
+		auto container = std::make_unique<Wt::WContainerWidget>();
+		container->setHtmlTagName("section");
+		container->setStyleClass("section section-stand-in");
+		ui::add_section_heading(container.get(), section);
+		ui::add_paragraph(container.get(), words, "section-stand-in-text");
+		return container;
+	}
+
 	std::unique_ptr<Wt::WWidget> render_gallery(const section_entry& section, image_source& media, const std::string& site_url)
 	{
 		// Only the photos that resolve: a figure with no image is not drawn,
@@ -229,7 +241,8 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	return render_section(section, ctx, live);
 }
 
-std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const render_context& ctx, image_source& images)
+std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const render_context& ctx, image_source& images,
+                                            render_mode mode)
 {
 	// The registry is the inventory. A type absent from it has no renderer,
 	// and a renderer with no registry entry is unreachable from the editor —
@@ -275,6 +288,11 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	if(section.type == "sponsors")
 	{
 		return make_sponsors_section(section, ctx.content, images, ctx.site_url);
+	}
+	if(mode == render_mode::preview && (section.type == "contact_form" || section.type == "members_gate"))
+	{
+		return render_stand_in(section, section.type == "contact_form" ? "The contact form appears here."
+		                                                              : "The member sign-in appears here.");
 	}
 	if(section.type == "contact_form")
 	{

@@ -75,6 +75,7 @@ TEST_CASE("draft_images resolves a tray key to /unlisted/tray/<file> with the pl
 	admin::draft_payload payload;
 	payload.placements.push_back(place("section:4", "photo.2026-12-01-1", "Two students at the lathe", true));
 	draft_images draft{live, s.tray, payload};
+	draft.begin_section(4);
 
 	const auto image = resolve_image(draft, "photo.2026-12-01-1");
 	REQUIRE(image.resolved);
@@ -124,6 +125,7 @@ TEST_CASE("a listed key with a placement uses the placement's alt text", "[image
 	p.credit               = "Drafted credit";
 	payload.placements.push_back(p);
 	draft_images draft{live, s.tray, payload};
+	draft.begin_section(4);
 
 	const auto image = resolve_image(draft, "logo.site");
 	REQUIRE(image.resolved);
@@ -139,18 +141,60 @@ TEST_CASE("the placement for the section being rendered wins over another of the
 
 	admin::draft_payload payload;
 	payload.placements.push_back(place("section:4", "logo.site", "Alt for four", false));
-	payload.placements.push_back(place("section:-2", "logo.site", "Alt for a new section", false));
+	payload.placements.push_back(place("section:new-2", "logo.site", "Alt for a new section", false));
 	draft_images draft{live, s.tray, payload};
 
-	// Outside any section: the first.
-	CHECK(resolve_image(draft, "logo.site").alt == "Alt for four");
 	draft.begin_section(-2);
 	CHECK(resolve_image(draft, "logo.site").alt == "Alt for a new section");
 	draft.begin_section(4);
 	CHECK(resolve_image(draft, "logo.site").alt == "Alt for four");
-	// A section that places it nowhere: the first again.
+}
+
+TEST_CASE("a placement's alt text applies only where it was placed", "[image_source]")
+{
+	stores      s;
+	live_images live{s.media};
+
+	admin::draft_payload payload;
+	payload.placements.push_back(place("section:4", "logo.site", "Alt for four", false));
+	payload.placements.push_back(place("section:4", "photo.2026-12-01-1", "Tray alt", true));
+	// The one spelling of a new section is section:new-<n>; a negative id is
+	// not another.
+	payload.placements.push_back(place("section:-2", "logo.site", "Not a spelling", false));
+	draft_images draft{live, s.tray, payload};
+
+	// A section the draft placed nothing in keeps the image list's alt text,
+	// never another section's placement.
 	draft.begin_section(9);
-	CHECK(resolve_image(draft, "logo.site").alt == "Alt for four");
+	CHECK(resolve_image(draft, "logo.site").alt == "The listed alt");
+	draft.begin_section(-2);
+	CHECK(resolve_image(draft, "logo.site").alt == "The listed alt");
+	// Outside any section, likewise.
+	draft_images outside{live, s.tray, payload};
+	CHECK(resolve_image(outside, "logo.site").alt == "The listed alt");
+	// And a tray photo placed in section 4 is not drawn in section 9.
+	draft.begin_section(9);
+	CHECK_FALSE(resolve_image(draft, "photo.2026-12-01-1").resolved);
+}
+
+TEST_CASE("an album placement applies to that album's photos", "[image_source]")
+{
+	stores s;
+	s.media.upsert_asset({.key = "album.a", .path = "img/a.jpg", .alt_text = "Listed A"});
+	s.media.upsert_media_item({.year = 2025, .album = "2025", .caption = "First", .asset_key = "album.a", .ordinal = 1});
+	live_images live{s.media};
+
+	admin::draft_payload payload;
+	payload.placements.push_back(place("album:2025", "album.a", "Drafted A", false));
+	draft_images draft{live, s.tray, payload};
+
+	draft.begin_section(3);
+	REQUIRE(draft.load_album("2025").size() == 1);
+	CHECK(resolve_image(draft, "album.a").alt == "Drafted A");
+	// Another gallery's section, another album: the listed text.
+	draft.begin_section(5);
+	draft.load_album("other");
+	CHECK(resolve_image(draft, "album.a").alt == "Listed A");
 }
 
 TEST_CASE("a key with no placement falls through", "[image_source]")

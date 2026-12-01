@@ -9,6 +9,7 @@
 
 #include "admin/draft_db.hpp"
 #include "admin/entity_snapshot.hpp"
+#include "admin/page_editor.hpp"
 #include "auth/capability.hpp"
 #include "media/image_source.hpp"
 #include "pages/content_page.hpp"
@@ -39,7 +40,7 @@ namespace admin
 
 			// A page link, so the editor opens in this tab or a new one, with
 			// or without JavaScript, and never carries this tab's session id.
-			auto* const back = note->addNew<Wt::WAnchor>(ui::page_link("/admin/pages/" + slug));
+			auto* const back = note->addNew<Wt::WAnchor>(ui::page_link(editor_path(slug)));
 			back->setId("preview-back");
 			ui::add_text(back, "Back to the editor");
 		}
@@ -80,7 +81,7 @@ namespace admin
 		if(!snap.has_value())
 		{
 			add_note(screen.get(), draft.has_value() ? note_unreadable : note_live, slug);
-			screen->addNew<content_page>(*live, ctx.content.load_sections(live->id), ctx, base);
+			screen->addNew<content_page>(*live, ctx.content.load_sections(live->id), ctx, base, std::string_view{}, render_mode::preview);
 			return screen;
 		}
 
@@ -95,7 +96,7 @@ namespace admin
 		// needed after this returns.
 		draft_images images{base, ctx.tray, draft->payload};
 		// page_from_json hands the sections back in ordinal order.
-		screen->addNew<content_page>(page, snap->sections, ctx, images);
+		screen->addNew<content_page>(page, snap->sections, ctx, images, std::string_view{}, render_mode::preview);
 		return screen;
 	}
 } // namespace admin

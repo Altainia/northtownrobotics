@@ -32,6 +32,15 @@ $danger:       #a31d1d; // destructive text and border: Archive, Remove, Delete 
 $holding-up-ink:  #0b4f6c; // the "Holding up N tasks" badge: text and dashed border,
 $holding-up-tint: #dcecf4; // on this pale blue. Never hue alone: the badge is dashed and
                            // carries an up-arrow, where the blocker badge is solid and carries a bar
+// The editor's state pills (_editor_bar.scss): "Live", "Not on site" and
+// "Draft", each its words on its own pale fill. The words carry the state; the
+// fill only repeats it.
+$pill-live-ink:   #1d5c2e;
+$pill-live-tint:  #dcefe0;
+$pill-off-ink:    #4a4752;
+$pill-off-tint:   #ebe9ef;
+$pill-draft-ink:  #7a4300;
+$pill-draft-tint: #fde6c6;
 $timeline-today-tint: #f3effa; // the timeline's column for today, top to bottom; its
                                // header and the task names over it are timeline-ink
 
@@ -132,6 +141,12 @@ $dark-warning-text: #f0c27c;
 $dark-danger:       #ff9b9b;
 $dark-holding-up-ink:  #8fd0ea;
 $dark-holding-up-tint: #12303d;
+$dark-pill-live-ink:   #9ad9a9;
+$dark-pill-live-tint:  #173a22;
+$dark-pill-off-ink:    #d4d1dc;
+$dark-pill-off-tint:   #34313d;
+$dark-pill-draft-ink:  #f3c98a;
+$dark-pill-draft-tint: #42300f;
 $dark-timeline-today-tint: #272137;
 $dark-focus:        #cbb9f5;
 
@@ -247,6 +262,10 @@ $pair-danger-surface: contrast.ensure-contrast($size-body, false, $danger, $surf
 // A card's "Overdue · <date>" (_tasks.scss .card-due.is-overdue), on the card.
 $pair-danger-raised:  contrast.ensure-contrast($size-body, false, $danger, $white);
 $pair-holding-up:     contrast.ensure-contrast($size-body, false, $holding-up-ink, $holding-up-tint);
+// The editor's state pills, each its text on its own fill.
+$pair-pill-live:      contrast.ensure-contrast($size-body, false, $pill-live-ink, $pill-live-tint);
+$pair-pill-off:       contrast.ensure-contrast($size-body, false, $pill-off-ink, $pill-off-tint);
+$pair-pill-draft:     contrast.ensure-contrast($size-body, false, $pill-draft-ink, $pill-draft-tint);
 // The timeline's today column (_tasks.scss): its "Today" header, and on a phone
 // the task names that sit over it, on the tint. The brand ink is 4.51:1 on
 // white, so on any tint at all ensure-contrast darkens it; the task names use
@@ -331,6 +350,9 @@ $pair-dark-danger:         contrast.ensure-contrast($size-body, false, $dark-dan
 $pair-dark-danger-surface: contrast.ensure-contrast($size-body, false, $dark-danger, $dark-surface);
 $pair-dark-danger-raised:  contrast.ensure-contrast($size-body, false, $dark-danger, $dark-raised);
 $pair-dark-holding-up:     contrast.ensure-contrast($size-body, false, $dark-holding-up-ink, $dark-holding-up-tint);
+$pair-dark-pill-live:      contrast.ensure-contrast($size-body, false, $dark-pill-live-ink, $dark-pill-live-tint);
+$pair-dark-pill-off:       contrast.ensure-contrast($size-body, false, $dark-pill-off-ink, $dark-pill-off-tint);
+$pair-dark-pill-draft:     contrast.ensure-contrast($size-body, false, $dark-pill-draft-ink, $dark-pill-draft-tint);
 $pair-dark-timeline-today:       contrast.ensure-contrast($size-body, false, $dark-link, $dark-timeline-today-tint);
 $pair-dark-focus-timeline-today: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-timeline-today-tint);
 $pair-dark-focus:         contrast.ensure-contrast($size-large, false, $dark-focus, $dark-page);
@@ -424,6 +446,12 @@ $roles-light: (
   'danger':       shared-fg('danger', $pair-danger, $pair-danger-surface, $pair-danger-raised), // destructive text and border; overdue
   'holding-up':      list.nth($pair-holding-up, 1), // the holding-up badge's text and border
   'holding-up-tint': list.nth($pair-holding-up, 2), // ...and its ground
+  'pill-live':       list.nth($pair-pill-live, 1),  // the "Live" pill's text
+  'pill-live-tint':  list.nth($pair-pill-live, 2),  // ...and its fill
+  'pill-off':        list.nth($pair-pill-off, 1),   // the "Not on site" pill's text
+  'pill-off-tint':   list.nth($pair-pill-off, 2),   // ...and its fill
+  'pill-draft':      list.nth($pair-pill-draft, 1), // the "Draft" pill's text
+  'pill-draft-tint': list.nth($pair-pill-draft, 2), // ...and its fill
   'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member, $pair-focus-timeline-today), // focus ring
   'shadow':       rgba(0, 0, 0, 0.2),  // drop shadow of menus and popovers
   'grid-line':    rgba(0, 0, 0, 0.08), // timeline column rules
@@ -485,6 +513,12 @@ $roles-dark: (
   'danger':       shared-fg('dark danger', $pair-dark-danger, $pair-dark-danger-surface, $pair-dark-danger-raised),
   'holding-up':      list.nth($pair-dark-holding-up, 1),
   'holding-up-tint': list.nth($pair-dark-holding-up, 2),
+  'pill-live':       list.nth($pair-dark-pill-live, 1),
+  'pill-live-tint':  list.nth($pair-dark-pill-live, 2),
+  'pill-off':        list.nth($pair-dark-pill-off, 1),
+  'pill-off-tint':   list.nth($pair-dark-pill-off, 2),
+  'pill-draft':      list.nth($pair-dark-pill-draft, 1),
+  'pill-draft-tint': list.nth($pair-dark-pill-draft, 2),
   'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member, $pair-dark-focus-timeline-today),
   'shadow':       transparent,
   'grid-line':    rgba(255, 255, 255, 0.08),
@@ -572,6 +606,9 @@ $contrast-pairs: (
   'danger-surface':    $pair-danger-surface,
   'danger-raised':     $pair-danger-raised,
   'holding-up':        $pair-holding-up,
+  'pill-live':         $pair-pill-live,
+  'pill-off':          $pair-pill-off,
+  'pill-draft':        $pair-pill-draft,
   'timeline-today':    $pair-timeline-today,
   'focus-timeline-today': $pair-focus-timeline-today,
   'focus':             $pair-focus,
@@ -619,6 +656,9 @@ $contrast-pairs: (
   'dark-danger-surface': $pair-dark-danger-surface,
   'dark-danger-raised': $pair-dark-danger-raised,
   'dark-holding-up':   $pair-dark-holding-up,
+  'dark-pill-live':    $pair-dark-pill-live,
+  'dark-pill-off':     $pair-dark-pill-off,
+  'dark-pill-draft':   $pair-dark-pill-draft,
   'dark-timeline-today': $pair-dark-timeline-today,
   'dark-focus-timeline-today': $pair-dark-focus-timeline-today,
   'dark-focus':        $pair-dark-focus,

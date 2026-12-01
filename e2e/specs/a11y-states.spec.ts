@@ -237,6 +237,33 @@ async function openRobotEditor(page: Page) {
 
 const PICKER_DIALOG = 'dialog#picker-dialog[open][aria-labelledby="picker-dialog-title"]';
 
+// The page editor on drafts: a page's editor after a page load, once scripts
+// run (the bar's states are the browser's: form_dirty.js).
+async function openPageEditorScripted(page: Page, slug: string) {
+  await gotoSettled(page, `/admin/pages/${slug}`);
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  await expect(page.locator('#editor-bar')).toBeVisible();
+}
+
+// Saves a draft of `slug` with this meta description (and title, if given).
+async function savePageDraft(page: Page, slug: string, meta: string, title?: string) {
+  await openPageEditorScripted(page, slug);
+  const entries: [string, string][] = [['#page-meta-description', meta]];
+  if (title) entries.push(['#page-title', title]);
+  await setForm(page, entries);
+  await page.locator('#save-draft').click();
+  await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+}
+
+// Discards `slug`'s draft, if it has one.
+async function discardPageDraft(page: Page, slug: string) {
+  await openPageEditorScripted(page, slug);
+  if ((await page.locator('#discard-draft').count()) === 0) return;
+  await clickSettled(page, '#discard-draft');
+  await clickSettled(page, '#discard-draft-confirm');
+  await expect(page.locator('#discard-draft')).toHaveCount(0);
+}
+
 // A gallery section's album controls (page_editor.cpp), on the seeded Media
 // page: the one gallery section whose album global-setup.ts gave a photo
 // ("2025"). Nothing here presses Add to album, so no gallery entry is written.
@@ -2206,6 +2233,79 @@ const states: PageState[] = [
       await gotoSettled(page, '/admin/pages/frc/preview');
     },
     present: ['[role="note"]#preview-note h2', '#preview-back', 'h1.page-title'],
+  },
+  // The page editor on drafts (drafts spec §7), on the seeded ftc-1 page,
+  // which page-drafts.spec.ts (on frc) never touches. Every one that saves a
+  // draft discards it in undo(), so the page is left with none.
+  {
+    // A draft's banner, its Preview link and the bar with Discard draft…, on
+    // a page load of an editor that has a draft.
+    name: 'page editor with a draft banner',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await savePageDraft(page, 'ftc-1', `A11y banner ${scheme}`);
+      await openPageEditorScripted(page, 'ftc-1');
+    },
+    present: ['#draft-banner[role="status"]', '#draft-banner-preview', '#editor-bar', '#discard-draft', '#this-page'],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // Typed and not saved: Save draft enabled, "Unsaved changes", and Publish
+    // relabelled "Save & publish…". Nothing reaches the server.
+    name: 'page editor dirty bar',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await openPageEditorScripted(page, 'ftc-1');
+      await setForm(page, [['#page-meta-description', `A11y dirty ${scheme}`]]);
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+    },
+    present: ['#save-draft:enabled', '#publish-page', '#preview-draft'],
+  },
+  {
+    // Right after a save: Save draft disabled and reading "Saved ✓".
+    name: 'page editor saved bar',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await savePageDraft(page, 'ftc-1', `A11y saved ${scheme}`);
+      await expect(page.locator('#save-draft')).toHaveText('Saved ✓');
+    },
+    present: ['#save-draft:disabled', '#editor-bar-status', '#draft-banner'],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // Discard draft…'s question, in the editor's popup.
+    name: 'discard draft confirmation',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await savePageDraft(page, 'ftc-1', `A11y discard ${scheme}`);
+      await clickSettled(page, '#discard-draft');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#editor-dialog[open] #discard-draft-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    undo: async (page) => {
+      await clickSettled(page, '#discard-draft-confirm');
+      await expect(page.locator('#discard-draft')).toHaveCount(0);
+    },
+  },
+  {
+    // /admin/pages/<slug>/preview of a saved draft. A draft with changed text
+    // only: placing a tray photo needs the drafters' picker (Task 10), which
+    // adds the photo to this state then.
+    name: 'page preview of a draft',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await savePageDraft(page, 'ftc-1', `A11y preview ${scheme}`, 'A11y drafted title');
+      await gotoSettled(page, '/admin/pages/ftc-1/preview');
+      await expect(page.locator('h1.page-title')).toHaveText('A11y drafted title');
+    },
+    present: ['[role="note"]#preview-note h2', '#preview-back', 'h1.page-title'],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
   },
   {
     // The Delete confirmation, a popup over the grid.

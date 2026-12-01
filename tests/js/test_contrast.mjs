@@ -32,6 +32,10 @@ const LIGHT_PAIRS = [
   'danger-surface',
   'danger-raised',
   'holding-up',
+  // The page editor's state pills: Live, Not on site, Draft.
+  'pill-live',
+  'pill-off',
+  'pill-draft',
   // The timeline's today column: its "Today" header and the task names over
   // it on a phone, and the focus ring of those names.
   'timeline-today',

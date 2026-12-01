@@ -2,27 +2,40 @@
 #include <string>
 
 #include "admin_test_fixture.hpp"
+#include "admin/draft_db.hpp"
+#include "auth/capability.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "content/section_types.hpp"
 
-TEST_CASE("the page list shows published state as text, not colour")
+TEST_CASE("the page list shows Live, Not on site and Draft as text, not colour")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
 	fx.add_page("home", true);
-	fx.add_page("alumni", false);
+	const auto alumni = fx.add_page("alumni", false);
 
-	auto       ctx  = fx.context();
+	auto ctx = fx.context();
+	{
+		auto       list = admin::make_page_list(ctx);
+		const auto html = render(*list);
+
+		CHECK(html.find("home") != std::string::npos);
+		CHECK(html.find("alumni") != std::string::npos);
+		// The words. A green dot alone fails WCAG 1.4.1 and is invisible to
+		// a screen reader.
+		CHECK(html.find(">Live<") != std::string::npos);
+		CHECK(html.find(">Not on site<") != std::string::npos);
+		CHECK(html.find(">Draft<") == std::string::npos);
+	}
+
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(admin::page_snapshot{*fx.content.find_page_by_id(alumni), {}});
+	REQUIRE(fx.drafts.save(admin::entity_kind::page, alumni, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
 	auto       list = admin::make_page_list(ctx);
 	const auto html = render(*list);
-
-	CHECK(html.find("home") != std::string::npos);
-	CHECK(html.find("alumni") != std::string::npos);
-	// "Published"/"Draft" in words. A green dot alone fails WCAG 1.4.1 and
-	// is invisible to a screen reader.
-	CHECK(html.find("Draft") != std::string::npos);
-	CHECK(html.find("Published") != std::string::npos);
+	CHECK(html.find(">Draft<") != std::string::npos);
 }
 
 TEST_CASE("the editor shows a body field for authored types only")
@@ -164,202 +177,17 @@ TEST_CASE("a change summary names what actually changed")
 	CHECK_FALSE(admin::describe_page_change(before, before).empty());
 }
 
-// ── Driving the controls ──────────────────────────────────────────────────────
+// ── Drafts (drafts spec §3, §7) ───────────────────────────────────────────────
 //
-// Everything above renders a screen and reads the HTML. None of it presses
-// Save, so none of it reaches the three properties that actually carry
-// consequences: what a revision holds, what a refused slug leaves behind, and
-// which page's sections a save is allowed to touch. Those are below, and each
-// was confirmed to fail with the guard it covers removed.
-
-TEST_CASE("a save records the state it replaced, not the state it produced")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	editor_fixture fx;
-	// Signed in: every admin write re-checks the sign-in.
-	fx.sign_in_as(auth::role::admin);
-	const auto     page = fx.add_page("frc", true);
-
-	auto ctx = fx.context();
-	auto ed  = admin::make_page_editor("frc", ctx);
-	REQUIRE(ed != nullptr);
-
-	type_into(*ed, "page-title", "FRC Team 5098");
-	click(*ed, "save-page");
-
-	const auto saved = fx.content.find_page_by_id(page);
-	REQUIRE(saved.has_value());
-	CHECK(saved->title == "FRC Team 5098");
-
-	const auto history = fx.revisions.history_for(admin::entity_kind::page, page);
-	REQUIRE(history.size() == 1);
-
-	// The whole value of a revision is that reverting to it restores what was
-	// there before. A snapshot taken after the write would be a copy of the
-	// thing it is meant to undo, and this is the only assertion that can tell
-	// the two apart.
-	CHECK(history.front().snapshot_json.find("Title frc") != std::string::npos);
-	CHECK(history.front().snapshot_json.find("FRC Team 5098") == std::string::npos);
-	CHECK(history.front().summary.find("title") != std::string::npos);
-}
-
-TEST_CASE("a reserved slug is refused and leaves the page untouched")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	editor_fixture fx;
-	// Signed in: every admin write re-checks the sign-in.
-	fx.sign_in_as(auth::role::admin);
-	const auto     page = fx.add_page("frc", true);
-
-	auto ctx = fx.context();
-	auto ed  = admin::make_page_editor("frc", ctx);
-	REQUIRE(ed != nullptr);
-
-	// Wt's httpd answers under /admin/ before a request reaches the
-	// application, so a page slugged "admin" is unreachable however it got
-	// there. seed_loader.cpp refuses it at seed time; this is the other way a
-	// slug can now be set.
-	type_into(*ed, "page-slug", "admin");
-	type_into(*ed, "page-title", "Should not be written either");
-	click(*ed, "save-page");
-
-	const auto after = fx.content.find_page_by_id(page);
-	REQUIRE(after.has_value());
-	CHECK(after->slug == "frc");
-	// Refused before the write, so nothing on the form landed — not just the
-	// slug.
-	CHECK(after->title == "Title frc");
-
-	// A field-level message, on the field, naming why.
-	CHECK(text_of(*ed, "page-slug-error").find("reserved") != std::string::npos);
-
-	// And no revision: nothing happened, so history must not claim otherwise.
-	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).empty());
-}
-
-TEST_CASE("a duplicate slug and a slug carrying a separator are both refused")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	editor_fixture fx;
-	// Signed in: every admin write re-checks the sign-in.
-	fx.sign_in_as(auth::role::admin);
-	const auto     frc = fx.add_page("frc", true);
-	fx.add_page("home", true);
-
-	auto ctx = fx.context();
-	auto ed  = admin::make_page_editor("frc", ctx);
-	REQUIRE(ed != nullptr);
-
-	// content_db::find_page resolves a slug through Dbo's resultValue(), which
-	// throws on a multi-row result: two pages sharing a slug takes BOTH of them
-	// down with a 500, not one of them quietly out of the nav.
-	type_into(*ed, "page-slug", "home");
-	click(*ed, "save-page");
-	CHECK(fx.content.find_page_by_id(frc)->slug == "frc");
-	CHECK_FALSE(text_of(*ed, "page-slug-error").empty());
-
-	// A slug with a separator parses as two path segments and never reaches a
-	// page at all.
-	type_into(*ed, "page-slug", "frc/../admin");
-	click(*ed, "save-page");
-	CHECK(fx.content.find_page_by_id(frc)->slug == "frc");
-	CHECK_FALSE(text_of(*ed, "page-slug-error").empty());
-
-	CHECK(fx.revisions.history_for(admin::entity_kind::page, frc).empty());
-}
-
-TEST_CASE("saving a page cannot claim a section that belongs to another page")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	editor_fixture fx;
-	const auto     frc    = fx.add_page("frc", true);
-	const auto     alumni = fx.add_page("alumni", true);
-	const auto     moved  = fx.add_section(frc, 1, "text");
-
-	auto ctx = fx.context();
-	auto ed  = admin::make_page_editor("frc", ctx);
-	REQUIRE(ed != nullptr);
-
-	// The editor's form now holds this section's id. Move it to the other page
-	// behind the editor's back — a second tab, another coach, or a crafted
-	// form value; content_db::update_section copies page_id straight off the
-	// entry it is handed, so the caller is the only thing standing between a
-	// stale id and a reparented section.
-	auto sections = fx.content.load_sections(frc);
-	REQUIRE(sections.size() == 1);
-	auto entry    = sections.front();
-	entry.page_id = alumni;
-	REQUIRE(fx.content.update_section(entry));
-
-	type_into(*ed, "page-title", "Saved for an unrelated reason");
-	click(*ed, "save-page");
-
-	CHECK(fx.content.load_sections(frc).empty());
-
-	const auto on_alumni = fx.content.load_sections(alumni);
-	REQUIRE(on_alumni.size() == 1);
-	CHECK(on_alumni.front().id == moved);
-	CHECK(on_alumni.front().page_id == alumni);
-}
-
-TEST_CASE("an unrecognised section type survives a save it was no part of")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	editor_fixture fx;
-	const auto     page = fx.add_page("frc", true);
-	fx.add_section(page, 1, "timeline_from_a_future_task");
-
-	auto ctx = fx.context();
-	auto ed  = admin::make_page_editor("frc", ctx);
-	REQUIRE(ed != nullptr);
-
-	// The block says so, in words, rather than presenting the section as
-	// something it is not.
-	CHECK(render(*ed).find("not one this site can render") != std::string::npos);
-
-	type_into(*ed, "page-title", "Saved for an unrelated reason");
-	click(*ed, "save-page");
-
-	// seed_loader.cpp rejects only an EMPTY type and never consults the
-	// registry, so a typo in content/*.json seeds one of these — and tier-1
-	// content seeds only once, so correcting the JSON afterwards does nothing.
-	// A picker defaulted to the first registry entry would rewrite it to "hero"
-	// here, on a save the coach made for a completely unrelated reason.
-	const auto sections = fx.content.load_sections(page);
-	REQUIRE(sections.size() == 1);
-	CHECK(sections.front().type == "timeline_from_a_future_task");
-}
-
-// ── The two delete buttons ────────────────────────────────────────────────────
-//
-// Neither of these handlers had a test in either suite until now, and three
-// separate mutations of them survived a green 389/389: moving remove_page()'s
-// snapshot to after delete_page (which makes the deletion unrevertable, because
-// the cascade empties the sections before they are recorded), emptying
-// content_db::delete_page (so "Delete page" becomes a silent no-op), and
-// emptying content_db::delete_section. The shipped code is correct in all
-// three; what was missing was anything that would say so if it stopped being.
-//
-// The irony worth not repeating: the remedy for this gap was folded into the
-// task that built the three NEW entity editors, and those three did get delete
-// coverage. The original page editor never did.
+// The editor no longer writes the live page: Save draft, Add section and
+// Delete section all write the page's one draft row, and the live page changes
+// only at Publish (Task 9). Each case below was confirmed to fail with the
+// behaviour it covers removed.
 
 namespace
 {
 	// A section with content in it, so a snapshot assertion has something to
-	// look for. The fixture's own add_section() sets type and ordinal only, and
-	// a revision that recorded nothing but ordinals could not be told apart
-	// from one that recorded nothing at all.
+	// look for.
 	long long add_filled_section(editor_fixture& fx, long long page_id, int ordinal, const std::string& heading)
 	{
 		section_entry s;
@@ -370,107 +198,574 @@ namespace
 		s.body    = "Body of " + heading;
 		return fx.content.add_section(s);
 	}
+
+	// A student holding the "May draft site content" grant, signed in.
+	long long sign_in_drafter(editor_fixture& fx, const std::string& display_name = "Ava Quill")
+	{
+		const auto granter =
+		  fx.users.create_user("granter", "Granter", auth::role::admin, auth::actor::system());
+		REQUIRE(granter.has_value());
+		const auto created = fx.users.create_user("drafter", display_name, auth::role::student, auth::actor::system());
+		REQUIRE(created.has_value());
+		REQUIRE(fx.users.set_content_drafter(auth::actor::user(granter->user_id), created->user_id, true));
+		REQUIRE(sign_in_for_test(fx.users, created->user_id, fx.session));
+		REQUIRE(auth::can(fx.session.capabilities, auth::capability::draft_content));
+		return created->user_id;
+	}
+
+	// The page's draft, parsed. Fails the test when there is none.
+	admin::page_snapshot draft_of(editor_fixture& fx, long long page_id)
+	{
+		const auto draft = fx.drafts.find(admin::entity_kind::page, page_id);
+		REQUIRE(draft.has_value());
+		const auto snap = admin::page_from_json(draft->payload.snapshot_json);
+		REQUIRE(snap.has_value());
+		return *snap;
+	}
+
+	// Writes a draft of `page_id` with `title`, as another person's Save draft
+	// would.
+	void save_draft_as(editor_fixture& fx, long long page_id, const std::string& title, long long by)
+	{
+		auto snap       = admin::page_snapshot{*fx.content.find_page_by_id(page_id), fx.content.load_sections(page_id)};
+		snap.page.title = title;
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(snap);
+		const auto existing   = fx.drafts.find(admin::entity_kind::page, page_id);
+		REQUIRE(fx.drafts.save(admin::entity_kind::page, page_id, payload,
+		                       existing ? std::optional<int>{existing->version} : std::nullopt, by, 0) ==
+		        admin::draft_save::saved);
+	}
+
+	std::string attribute_of(Wt::WWidget& root, const std::string& id, const std::string& name)
+	{
+		auto* const widget = find_by_id<Wt::WWidget>(root, id);
+		REQUIRE(widget != nullptr);
+		return widget->attributeValue(name).toUTF8();
+	}
+
+	std::string html_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const widget = find_by_id<Wt::WWidget>(root, id);
+		REQUIRE(widget != nullptr);
+		return render(*widget);
+	}
+
+	std::string value_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const control = find_by_id<Wt::WFormWidget>(root, id);
+		REQUIRE(control != nullptr);
+		return control->valueText().toUTF8();
+	}
 } // namespace
 
-TEST_CASE("deleting a page records the sections the delete cascades away")
+TEST_CASE("opening a page with a draft shows the draft's values and the banner naming who saved it")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
-	// A real signed-in administrator: the editor re-reads this account's row
-	// before it deletes anything, so a session with no row behind it is one
-	// the delete control now refuses to act for.
+	const auto     page    = fx.add_page("frc", true);
+	const auto     drafter = sign_in_drafter(fx);
+	save_draft_as(fx, page, "Drafted title", drafter);
+
+	// A coach opens it.
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	CHECK(value_of(*ed, "page-title") == "Drafted title");
+	const auto banner = text_of(*ed, "draft-banner-text");
+	CHECK(banner.starts_with("Draft — Ava Quill saved this "));
+	CHECK(banner.find("The live page has not changed.") != std::string::npos);
+	CHECK(attribute_of(*ed, "draft-banner", "role") == "status");
+	const auto link = html_of(*ed, "draft-banner-preview");
+	CHECK(link.find("admin/pages/frc/preview\"") != std::string::npos);
+	CHECK(link.find("Preview the draft") != std::string::npos);
+
+	// No draft, no banner.
+	REQUIRE(fx.drafts.discard(admin::entity_kind::page, page));
+	auto ed2 = admin::make_page_editor("frc", ctx);
+	CHECK(find_by_id<Wt::WWidget>(*ed2, "draft-banner") == nullptr);
+	CHECK(value_of(*ed2, "page-title") == "Title frc");
+}
+
+TEST_CASE("Save draft writes the draft, not the page")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page = fx.add_page("frc", true);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	type_into(*ed, "page-title", "FRC Team 5098");
+	click(*ed, "save-draft");
+
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+	CHECK(draft_of(fx, page).page.title == "FRC Team 5098");
+	// Nothing happened to the live page, so nothing is in its history.
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).empty());
+
+	CHECK(text_of(*ed, "page-editor-live") == "Saved.");
+	// "Saved ✓" until the next change: the browser shows it (form_dirty.js)
+	// from the label the server sets.
+	CHECK(attribute_of(*ed, "save-draft", "data-clean-label") == "Saved ✓");
+	CHECK(attribute_of(*ed, "save-draft", "data-clean-disabled") == "1");
+	// And the banner, now that there is a draft.
+	CHECK(text_of(*ed, "draft-banner-text").starts_with("Draft — you saved this "));
+
+	// A second save updates the same row.
+	type_into(*ed, "page-title", "FRC Team 5098, again");
+	click(*ed, "save-draft");
+	CHECK(draft_of(fx, page).page.title == "FRC Team 5098, again");
+	CHECK(fx.drafts.find(admin::entity_kind::page, page)->version == 2);
+}
+
+TEST_CASE("Save draft with a stale version reports 'Someone else saved this draft' and keeps the typed values")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	// Someone else's Save draft lands after this editor was opened.
+	save_draft_as(fx, page, "Their title", me + 100);
+
+	type_into(*ed, "page-title", "My title");
+	click(*ed, "save-draft");
+
+	CHECK(text_of(*ed, "page-editor-summary") ==
+	      "Someone else saved this draft since you opened it. Your changes are still here; copy anything you need, "
+	      "then reload.");
+	CHECK(value_of(*ed, "page-title") == "My title");
+	CHECK(draft_of(fx, page).page.title == "Their title");
+}
+
+TEST_CASE("Add section keeps typed text")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_filled_section(fx, page, 1, "First");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	const auto body_id = "section-" + std::to_string(section) + "-body";
+	type_into(*ed, body_id, "Typed and not yet saved");
+	click(*ed, "add-section");
+
+	CHECK(value_of(*ed, body_id) == "Typed and not yet saved");
+	// The new section, named by its draft-only id.
+	CHECK(find_by_id<Wt::WFormWidget>(*ed, "section-new-1-type") != nullptr);
+
+	const auto draft = draft_of(fx, page);
+	REQUIRE(draft.sections.size() == 2);
+	CHECK(draft.sections.front().body == "Typed and not yet saved");
+	CHECK(draft.sections.back().id < 0);
+	CHECK(fx.content.load_sections(page).size() == 1);
+	CHECK(fx.content.load_sections(page).front().body == "Body of First");
+}
+
+TEST_CASE("Delete section removes it from the draft only")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	const auto page   = fx.add_page("frc", true);
+	const auto kept   = add_filled_section(fx, page, 1, "Kept");
+	const auto doomed = add_filled_section(fx, page, 2, "Doomed");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	const auto prefix = "section-" + std::to_string(doomed);
+	// Confirmed first: the press alone deletes nothing.
+	click(*ed, prefix + "-delete");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	click(*ed, prefix + "-delete-confirm");
+
+	const auto draft = draft_of(fx, page);
+	REQUIRE(draft.sections.size() == 1);
+	CHECK(draft.sections.front().id == kept);
+	CHECK(find_by_id<Wt::WWidget>(*ed, prefix + "-body") == nullptr);
+	// The live page keeps both until a Publish.
+	CHECK(fx.content.load_sections(page).size() == 2);
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).empty());
+}
+
+TEST_CASE("the Published checkbox is gone")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	fx.add_page("frc", true);
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*ed, "page-published") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*ed, "save-page") == nullptr);
+}
+
+TEST_CASE("the bar holds Discard draft…, Preview, Save draft, Publish… in that order")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	save_draft_as(fx, page, "Drafted", me);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	const auto bar = html_of(*ed, "editor-bar");
+	CHECK(bar.find("editor-bar") != std::string::npos);
+	const auto discard = bar.find("id=\"discard-draft\"");
+	const auto preview = bar.find("id=\"preview-draft\"");
+	const auto save    = bar.find("id=\"save-draft\"");
+	const auto publish = bar.find("id=\"publish-page\"");
+	REQUIRE(discard != std::string::npos);
+	REQUIRE(preview != std::string::npos);
+	REQUIRE(save != std::string::npos);
+	REQUIRE(publish != std::string::npos);
+	CHECK(discard < preview);
+	CHECK(preview < save);
+	CHECK(save < publish);
+	CHECK(bar.find("Discard draft…") != std::string::npos);
+	CHECK(bar.find(">Save draft<") != std::string::npos);
+	// Without JavaScript Publish reads "Publish…"; the browser relabels it
+	// from these.
+	CHECK(bar.find(">Publish…<") != std::string::npos);
+	CHECK(attribute_of(*ed, "publish-page", "data-dirty-label") == "Save & publish…");
+	CHECK(attribute_of(*ed, "publish-page", "data-clean-label") == "Publish draft…");
+	CHECK(attribute_of(*ed, "save-draft", "data-clean-label") == "Save draft");
+	// Every control the browser relabels names the form it follows.
+	CHECK(attribute_of(*ed, "save-draft", "data-dirty-for") == "page-editor-form");
+	CHECK(attribute_of(*ed, "page-editor-form", "data-dirty-form") == "1");
+
+	// No draft: no Discard, and Publish has nothing to publish until a change.
+	REQUIRE(fx.drafts.discard(admin::entity_kind::page, page));
+	auto ed2 = admin::make_page_editor("frc", ctx);
+	CHECK(find_by_id<Wt::WWidget>(*ed2, "discard-draft") == nullptr);
+	CHECK(attribute_of(*ed2, "publish-page", "data-clean-label") == "Publish…");
+	CHECK(attribute_of(*ed2, "publish-page", "data-clean-disabled") == "1");
+}
+
+TEST_CASE("a drafter's bar has no Publish…")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	fx.add_page("frc", true);
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*ed, "save-draft") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*ed, "preview-draft") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*ed, "publish-page") == nullptr);
+}
+
+TEST_CASE("Unpublish… and Delete page… sit under 'This page' after Sections, for a coach only")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	fx.add_page("frc", true);
+	fx.add_page("draft-only", false);
+	auto ctx = fx.context();
+	{
+		auto ed = admin::make_page_editor("frc", ctx);
+		REQUIRE(ed != nullptr);
+		const auto html      = render(*ed);
+		const auto sections  = html.find(">Sections<");
+		const auto this_page = html.find(">This page<");
+		const auto bar       = html.find("id=\"editor-bar\"");
+		REQUIRE(sections != std::string::npos);
+		REQUIRE(this_page != std::string::npos);
+		CHECK(sections < bar);
+		CHECK(bar < this_page);
+		const auto unpublish = html.find("id=\"unpublish-page\"");
+		const auto remove    = html.find("id=\"delete-page\"");
+		REQUIRE(unpublish != std::string::npos);
+		REQUIRE(remove != std::string::npos);
+		CHECK(this_page < unpublish);
+		CHECK(unpublish < remove);
+		CHECK(html.find("Unpublish…") != std::string::npos);
+		CHECK(html.find("Delete page…") != std::string::npos);
+		CHECK(text_of(*ed, "page-state-text") == "This page is live on the site.");
+	}
+	{
+		// Nothing to take off the site.
+		auto ed = admin::make_page_editor("draft-only", ctx);
+		CHECK(find_by_id<Wt::WWidget>(*ed, "unpublish-page") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*ed, "delete-page") != nullptr);
+		CHECK(text_of(*ed, "page-state-text") == "This page is not on the site.");
+	}
+
+	editor_fixture other;
+	sign_in_drafter(other);
+	other.add_page("frc", true);
+	auto ctx2 = other.context();
+	auto ed   = admin::make_page_editor("frc", ctx2);
+	REQUIRE(ed != nullptr);
+	CHECK(render(*ed).find(">This page<") != std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(*ed, "unpublish-page") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*ed, "delete-page") == nullptr);
+}
+
+TEST_CASE("Preview is a page_link to /admin/pages/<slug>/preview")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	fx.add_page("frc", true);
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	const auto link = html_of(*ed, "preview-draft");
+	CHECK(link.starts_with("<a"));
+	CHECK(link.find("admin/pages/frc/preview\"") != std::string::npos);
+	CHECK(link.find("wtd=") == std::string::npos);
+	CHECK(admin::preview_path("frc") == "/admin/pages/frc/preview");
+	CHECK(admin::editor_path("frc") == "/admin/pages/frc");
+}
+
+TEST_CASE("Discard draft… removes the draft after its confirmation")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	save_draft_as(fx, page, "Drafted", me);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	click(*ed, "discard-draft");
+	// Asked first, in the screen's popup.
+	auto* const dialog = find_by_id<ui::modal_dialog>(*ed, "editor-dialog");
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->is_open());
+	CHECK(render(*dialog).find("Discard this draft? The live page is not affected.") != std::string::npos);
+	CHECK(fx.drafts.find(admin::entity_kind::page, page).has_value());
+
+	// Keep editing keeps it.
+	click(*ed, "confirm-keep");
+	CHECK_FALSE(dialog->is_open());
+	CHECK(fx.drafts.find(admin::entity_kind::page, page).has_value());
+
+	click(*ed, "discard-draft");
+	click(*ed, "discard-draft-confirm");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	// Back to the live page's values.
+	CHECK(value_of(*ed, "page-title") == "Title frc");
+	CHECK(find_by_id<Wt::WWidget>(*ed, "draft-banner") == nullptr);
+	CHECK(fx.content.find_page_by_id(page).has_value());
+}
+
+TEST_CASE("without JavaScript a confirmation is part of the page, not a popup")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	save_draft_as(fx, page, "Drafted", me);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	click(*ed, "discard-draft");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*ed, "editor-dialog")->is_open());
+	const auto box = html_of(*ed, "editor-confirm");
+	CHECK(box.find("Discard this draft? The live page is not affected.") != std::string::npos);
+	click(*ed, "discard-draft-confirm");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+}
+
+TEST_CASE("a reserved slug is refused and no draft is written")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
+	const auto page = fx.add_page("frc", true);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	// Wt's httpd answers under /admin/ before a request reaches the
+	// application, so a page slugged "admin" is unreachable however it got
+	// there. Refused at Save draft, so it never reaches a Publish.
+	type_into(*ed, "page-slug", "admin");
+	type_into(*ed, "page-title", "Should not be written either");
+	click(*ed, "save-draft");
+
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(text_of(*ed, "page-slug-error").find("reserved") != std::string::npos);
+	CHECK(fx.content.find_page_by_id(page)->slug == "frc");
+}
+
+TEST_CASE("a duplicate slug and a slug carrying a separator are both refused")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	const auto frc = fx.add_page("frc", true);
+	fx.add_page("home", true);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	type_into(*ed, "page-slug", "home");
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, frc).has_value());
+	CHECK_FALSE(text_of(*ed, "page-slug-error").empty());
+
+	type_into(*ed, "page-slug", "frc/../admin");
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, frc).has_value());
+	CHECK_FALSE(text_of(*ed, "page-slug-error").empty());
+}
+
+TEST_CASE("an unrecognised section type survives a Save draft it was no part of")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page = fx.add_page("frc", true);
+	fx.add_section(page, 1, "timeline_from_a_future_task");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	CHECK(render(*ed).find("not one this site can render") != std::string::npos);
+
+	type_into(*ed, "page-title", "Saved for an unrelated reason");
+	click(*ed, "save-draft");
+
+	// A picker defaulted to the first registry entry would rewrite it to
+	// "hero" here, on a save made for a completely unrelated reason.
+	const auto draft = draft_of(fx, page);
+	REQUIRE(draft.sections.size() == 1);
+	CHECK(draft.sections.front().type == "timeline_from_a_future_task");
+}
+
+TEST_CASE("New page, for a drafter, makes a page not on the site with an empty draft")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	auto ctx  = fx.context();
+	auto list = admin::make_page_list(ctx);
+	click(*list, "new-page");
+
+	const auto created = fx.content.find_page("new-page");
+	REQUIRE(created.has_value());
+	CHECK_FALSE(created->published);
+	const auto draft = draft_of(fx, created->id);
+	CHECK(draft.page.title == "Untitled page");
+	CHECK(draft.sections.empty());
+}
+
+// ── Delete page, and mid-session revocation ───────────────────────────────────
+
+TEST_CASE("deleting a page records the sections the delete cascades away, and removes its draft")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me     = fx.sign_in_as(auth::role::admin);
 	const auto     frc    = fx.add_page("frc", true);
 	const auto     alumni = fx.add_page("alumni", true);
 	add_filled_section(fx, frc, 1, "First heading");
 	add_filled_section(fx, frc, 2, "Second heading");
 	const auto untouched = add_filled_section(fx, alumni, 1, "Another page's heading");
+	save_draft_as(fx, frc, "Drafted", me);
+	save_draft_as(fx, alumni, "Alumni draft", me);
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);
 	REQUIRE(ed != nullptr);
 
 	click(*ed, "delete-page");
+	// Asked first.
+	CHECK(fx.content.find_page_by_id(frc).has_value());
+	click(*ed, "delete-page-confirm");
 
-	// The page is actually gone. An empty delete_page() leaves the button as a
-	// silent no-op: the screen navigates back to the list and says nothing,
-	// which reads exactly like success.
 	CHECK_FALSE(fx.content.find_page_by_id(frc).has_value());
 	CHECK(fx.content.load_sections(frc).empty());
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, frc).has_value());
 
-	// Scoped to this page. delete_page cascades on page_id, so "the other page
-	// still has its section" is the half that would catch a cascade too wide.
+	// Scoped to this page: the other page, its section and its draft stay.
 	REQUIRE(fx.content.find_page_by_id(alumni).has_value());
 	const auto other = fx.content.load_sections(alumni);
 	REQUIRE(other.size() == 1);
 	CHECK(other.front().id == untouched);
+	CHECK(fx.drafts.find(admin::entity_kind::page, alumni).has_value());
 
 	const auto history = fx.revisions.history_for(admin::entity_kind::page, frc);
 	REQUIRE(history.size() == 1);
 	CHECK(history.front().summary.find("Deleted the page 'frc'") != std::string::npos);
-
-	// The assertion the ordering actually turns on. delete_page cascades to the
-	// sections, so a snapshot taken AFTER it records a page with zero sections —
-	// the revision still exists, still names the page, and still looks right on
-	// the history screen, while having thrown away everything a restore would
-	// need. Only the section content can tell the two orderings apart.
+	// Recorded before the cascade emptied the sections.
 	CHECK(history.front().snapshot_json.find("First heading") != std::string::npos);
 	CHECK(history.front().snapshot_json.find("Second heading") != std::string::npos);
 	CHECK(history.front().snapshot_json.find("Title frc") != std::string::npos);
 }
 
-TEST_CASE("deleting a section removes only that section and records it first")
+TEST_CASE("a demotion between the render and the press deletes no page and changes no draft")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	editor_fixture fx;
-	// See the page-delete case above: a section delete is re-checked the same
-	// way, so this needs a real account too.
-	fx.sign_in_as(auth::role::admin);
-	const auto     page = fx.add_page("frc", true);
-	const auto     kept_first  = add_filled_section(fx, page, 1, "Kept first");
-	const auto     doomed      = add_filled_section(fx, page, 2, "Doomed heading");
-	const auto     kept_second = add_filled_section(fx, page, 3, "Kept second");
-
-	auto ctx = fx.context();
-	auto ed  = admin::make_page_editor("frc", ctx);
-	REQUIRE(ed != nullptr);
-
-	// Keyed on the row id, not the ordinal — which is exactly why the editor
-	// builds the id that way, and why this test can name the middle section
-	// without depending on the order it happens to render in.
-	click(*ed, "section-" + std::to_string(doomed) + "-delete");
-
-	const auto remaining = fx.content.load_sections(page);
-	REQUIRE(remaining.size() == 2);
-	CHECK(remaining.front().id == kept_first);
-	CHECK(remaining.back().id == kept_second);
-
-	// Renumbered to 1..n behind the delete, so the next reorder's arithmetic
-	// starts from a contiguous run rather than from the gap this left.
-	CHECK(remaining.front().ordinal == 1);
-	CHECK(remaining.back().ordinal == 2);
-
-	const auto history = fx.revisions.history_for(admin::entity_kind::page, page);
-	REQUIRE(history.size() == 1);
-	CHECK(history.front().summary.find("Deleted section 2") != std::string::npos);
-
-	// Before the write, as everywhere else: the revision has to hold the
-	// section that has just stopped existing, or the delete is unrevertable.
-	CHECK(history.front().snapshot_json.find("Doomed heading") != std::string::npos);
-	CHECK(history.front().snapshot_json.find("Kept first") != std::string::npos);
-}
-
-// ── Mid-session revocation ────────────────────────────────────────────────────
-
-TEST_CASE("a demotion between the render and the press deletes no page and no section")
-{
-	// Both delete controls on this screen, in one case: they are separate
-	// handlers, and a guard added to one and forgotten on the other is the
-	// likeliest way this ships half-done.
+	// Both destructive controls on this screen, in one case: they are
+	// separate handlers, and a guard added to one and forgotten on the other
+	// is the likeliest way this ships half-done.
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
@@ -487,28 +782,33 @@ TEST_CASE("a demotion between the render and the press deletes no page and no se
 	// exactly as it does in production until the next navigation.
 	fx.demote(editor_id, auth::role::student);
 
-	click(*ed, "section-" + std::to_string(section) + "-delete");
-	CHECK(fx.content.load_sections(page).size() == 1);
+	const auto prefix = "section-" + std::to_string(section);
+	click(*ed, prefix + "-delete");
+	click(*ed, prefix + "-delete-confirm");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 	CHECK(text_of(*ed, "page-editor-summary").find("access changed") != std::string::npos);
-	// The refusal rebuilds the screen, and the rebuild reads the session the
-	// re-read just corrected — so BOTH delete controls are gone afterwards,
-	// not only the one that was pressed.
-	CHECK(find_by_id<Wt::WPushButton>(*ed, "section-" + std::to_string(section) + "-delete") == nullptr);
+	// The refusal rebuilds the screen from the session the re-read corrected,
+	// so neither destructive control is offered afterwards.
+	CHECK(find_by_id<Wt::WPushButton>(*ed, prefix + "-delete") == nullptr);
 	CHECK(find_by_id<Wt::WPushButton>(*ed, "delete-page") == nullptr);
 
+	// Save draft, the same way.
+	type_into(*ed, "page-title", "Not written");
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+
 	// The page's own Delete, against a render made while the session still
-	// said admin: a second editor, opened before the demotion is noticed, is
-	// exactly the tab this guard exists for.
+	// said admin.
 	fx.session.user_role    = auth::role::admin;
 	fx.session.capabilities = auth::capabilities_for(auth::role::admin);
 	auto ctx2 = fx.context();
 	auto ed2  = admin::make_page_editor("frc", ctx2);
 	REQUIRE(ed2 != nullptr);
 	click(*ed2, "delete-page");
+	click(*ed2, "delete-page-confirm");
 	CHECK(fx.content.find_page_by_id(page).has_value());
 	CHECK(text_of(*ed2, "page-editor-summary").find("access changed") != std::string::npos);
 
 	CHECK_FALSE(fx.signed_out);
-	// Nothing happened, so nothing is in the history to offer a revert of.
 	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).empty());
 }

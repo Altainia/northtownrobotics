@@ -38,32 +38,37 @@ draft_images::draft_images(image_source& base, media::tray_db& tray, const admin
 void draft_images::begin_section(long long section_id)
 {
 	m_section = section_id;
+	m_album.reset();
 	m_base.begin_section(section_id);
 }
 
+// The placement for `key` where it is being drawn now: the section being
+// rendered ("section:<id>" for a live section, "section:new-<n>" for a new
+// one, id -n), or the album a gallery section has just loaded
+// ("album:<name>"). Never another place's: alt text describes an image in
+// its context, so a section the draft placed nothing in keeps the image
+// list's text.
 const admin::placement* draft_images::placement_for(const std::string& key) const
 {
-	const admin::placement* first = nullptr;
+	if(!m_section.has_value())
+	{
+		return nullptr;
+	}
+	const auto id      = *m_section;
+	const auto section = id > 0 ? "section:" + std::to_string(id) : id < 0 ? "section:new-" + std::to_string(-id) : std::string{};
+	const auto album   = m_album.has_value() ? "album:" + *m_album : std::string{};
 	for(const auto& p: m_payload.placements)
 	{
 		if(p.key != key)
 		{
 			continue;
 		}
-		if(m_section.has_value())
+		if((!section.empty() && p.where == section) || (!album.empty() && p.where == album))
 		{
-			const auto id = *m_section;
-			if(p.where == "section:" + std::to_string(id) || (id < 0 && p.where == "section:new-" + std::to_string(-id)))
-			{
-				return &p;
-			}
-		}
-		if(first == nullptr)
-		{
-			first = &p;
+			return &p;
 		}
 	}
-	return first;
+	return nullptr;
 }
 
 bool draft_images::draft_uses(const std::string& key) const
@@ -109,6 +114,8 @@ std::string draft_images::url_for(const asset_entry& a)
 
 std::vector<media_item_entry> draft_images::load_album(const std::string& album)
 {
+	// The photos looked up next are this album's (placement_for).
+	m_album = album;
 	auto items = m_base.load_album(album);
 	for(const auto& change: m_payload.album_changes)
 	{

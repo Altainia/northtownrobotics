@@ -3,6 +3,7 @@
 #include "admin/entity_snapshot.hpp"
 #include "admin_test_fixture.hpp"
 #include "auth/capability.hpp"
+#include "pages/content_page.hpp"
 
 namespace
 {
@@ -70,7 +71,7 @@ namespace
 			admin::draft_payload payload;
 			payload.snapshot_json = admin::to_json(snap);
 			admin::placement place;
-			place.where     = "section:-1";
+			place.where     = "section:new-1";
 			place.key       = "photo.2026-12-01-1";
 			place.alt_text  = "Two students at the lathe";
 			place.from_tray = true;
@@ -232,7 +233,7 @@ TEST_CASE("one image placed in two sections is drawn with each section's own alt
 	payload.snapshot_json = admin::to_json(snap);
 	const std::vector<std::pair<std::string, std::string>> uses{
 	  // The kept section's first, so the new one's is found by its own
-	  // "section:new-<n>" rather than as the fallback.
+	  // "section:new-<n>" (there is no fallback to the first).
 	  {"section:" + std::to_string(fixture.live_section_id), "Alt in the kept one"},
 	  {"section:new-1", "Alt in the new section"}};
 	for(const auto& [where, alt]: uses)
@@ -277,4 +278,63 @@ TEST_CASE("a draft that cannot be read previews the live page and says so", "[dr
 	CHECK(html.find("The draft could not be read; this is the live page") != std::string::npos);
 	CHECK(html.find("Live body words.") != std::string::npos);
 	CHECK(captured.str().find("could not be parsed") != std::string::npos);
+}
+
+TEST_CASE("a preview draws the contact form and the member sign-in as inert stand-ins", "[draft_preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+	for(const auto* type: {"contact_form", "members_gate"})
+	{
+		section_entry s;
+		s.page_id = fixture.page_id;
+		s.ordinal = 5;
+		s.type    = type;
+		fixture.content.add_section(s);
+	}
+
+	// Live (no draft) and drafted alike: a preview is never a working form.
+	for(const bool with_draft: {false, true})
+	{
+		if(with_draft)
+		{
+			admin::page_snapshot snap{*fixture.content.find_page("frc"), fixture.content.load_sections(fixture.page_id)};
+			admin::draft_payload payload;
+			payload.snapshot_json = admin::to_json(snap);
+			REQUIRE(fixture.drafts.save(admin::entity_kind::page, fixture.page_id, payload, std::nullopt, 1, 0) ==
+			        admin::draft_save::saved);
+		}
+		const auto widget = admin::make_page_preview("frc", fixture.context());
+		REQUIRE(widget != nullptr);
+		const auto html = render(*widget);
+		INFO("with a draft: " << with_draft);
+		CHECK(html.find("The contact form appears here.") != std::string::npos);
+		CHECK(html.find("The member sign-in appears here.") != std::string::npos);
+		// No form fields at all, and the page keeps its own title as its h1.
+		CHECK(html.find("<input") == std::string::npos);
+		CHECK(html.find("<textarea") == std::string::npos);
+		CHECK(html.find("My account") == std::string::npos);
+		CHECK(count(html, "<h1") == 1);
+	}
+}
+
+TEST_CASE("the public page still draws the real contact form", "[draft_preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	section_entry   s;
+	s.page_id = fixture.page_id;
+	s.ordinal = 5;
+	s.type    = "contact_form";
+	fixture.content.add_section(s);
+
+	content_page page{*fixture.content.find_page("frc"), fixture.context()};
+	const auto   html = render(page);
+	CHECK(html.find("The contact form appears here.") == std::string::npos);
+	CHECK(html.find("<textarea") != std::string::npos);
 }

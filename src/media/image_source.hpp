@@ -49,10 +49,11 @@ private:
 
 // A draft's images over `base` (drafts spec §3 Preview, §4):
 //
-// * A placement whose key matches supplies the alt text and credit, over the
-//   image list's for a listed key. When several placements share a key, the
-//   one for the section being rendered ("section:<id>", or
-//   "section:new-<n>" for a new section's id -n) wins, else the first.
+// * A placement supplies the alt text and credit, over the image list's for a
+//   listed key, only where it was placed: the section being rendered
+//   ("section:<id>", or "section:new-<n>" for a new section's id -n), or the
+//   album that section's gallery loaded ("album:<name>"). Anywhere else the
+//   image list's text stands; there is no fallback to another placement.
 // * A tray photo resolves only when the draft uses it — a placement or an
 //   album change names it — and is addressed at /unlisted/tray/<file>, which
 //   only a signed-in drafter, uploader or administrator is served. A tray key
@@ -80,4 +81,6 @@ private:
 	media::tray_db&             m_tray;
 	const admin::draft_payload& m_payload;
 	std::optional<long long>    m_section;
+	// The album load_album last returned within the current section.
+	std::optional<std::string>  m_album;
 };

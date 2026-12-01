@@ -2,35 +2,41 @@
 
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
-#include <Wt/WCheckBox.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/Core/observing_ptr.hpp>
 #include <Wt/WComboBox.h>
 #include <Wt/WImage.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
+#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 #include <Wt/WTextArea.h>
 
 #include <algorithm>
 #include <chrono>
 #include <format>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "admin/admin_shell.hpp"
+#include "admin/draft_db.hpp"
 #include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
 #include "admin/revision_db.hpp"
 #include "admin/revocation.hpp"
+#include "attendance/team_clock.hpp"
+#include "auth/user_db.hpp"
 #include "content/section_types.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
-#include "widgets/form_checkbox.hpp"
 #include "media/media_store.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -39,20 +45,32 @@
 
 namespace admin
 {
+	std::string editor_path(const std::string& slug)
+	{
+		return std::format("{}/{}", path_for(screen::pages), slug);
+	}
+
+	std::string preview_path(const std::string& slug)
+	{
+		return editor_path(slug) + "/preview";
+	}
+
 	namespace
 	{
-		// The path an editor link points at, and the path the browser shows
-		// once a slug is renamed under it.
-		std::string editor_path(const std::string& slug)
+		// The id of the editor's form: what form_dirty.js marks dirty and
+		// what every control it relabels names (data-dirty-for).
+		constexpr const char* form_id = "page-editor-form";
+
+		// Words, never a colour (WCAG 1.4.1): a pill is its text on a fill,
+		// and the fill only repeats what the text says.
+		void add_pill(Wt::WContainerWidget* parent, std::string_view words, std::string_view modifier)
 		{
-			return std::format("{}/{}", path_for(screen::pages), slug);
+			ui::add_text(parent, words, "state-pill state-pill-" + std::string{modifier});
 		}
 
-		// Words, never a colour. WCAG 1.4.1, and a screen reader reads nothing
-		// at all off a green dot.
-		std::string state_word(bool published)
+		void add_state_pill(Wt::WContainerWidget* parent, bool live)
 		{
-			return published ? "Published" : "Draft";
+			add_pill(parent, live ? "Live" : "Not on site", live ? "live" : "off");
 		}
 
 		// Index into content::section_types for a stored type id, or npos.
@@ -83,6 +101,27 @@ namespace admin
 			return static_cast<int>(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(local)}.year());
 		}
 
+		// A section's DOM id prefix, and the spelling of its place in a
+		// draft's placements: "section-<id>" for a live section, and
+		// "section-new-<n>" for one a draft added (id -n), which has no row
+		// until the draft is published.
+		std::string section_prefix(long long id)
+		{
+			return id < 0 ? "section-new-" + std::to_string(-id) : "section-" + std::to_string(id);
+		}
+
+		std::string placement_where(long long id)
+		{
+			return id < 0 ? "section:new-" + std::to_string(-id) : "section:" + std::to_string(id);
+		}
+
+		// Whether this session may draft: hold draft_content, or
+		// administer_site, which holds everything a drafter can.
+		bool may_draft(const auth::session_data& session)
+		{
+			return draft_write_refusal(session, {}).empty();
+		}
+
 		// ── The pages list ────────────────────────────────────────────────────
 
 		class page_list_screen: public admin_shell
@@ -99,6 +138,8 @@ namespace admin
 			// duration of the render, while these handlers fire long after it
 			// has gone. The databases outlive the application session.
 			content_db&           m_content;
+			draft_db&             m_drafts;
+			revision_db&          m_revisions;
 			// For the sign-in re-check Create runs first (revocation.hpp).
 			auth::user_db&        m_users;
 			auth::session_data&   m_session;
@@ -109,6 +150,8 @@ namespace admin
 		page_list_screen::page_list_screen(const render_context& ctx):
 		  admin_shell{screen::pages, "Pages"},
 		  m_content{ctx.content},
+		  m_drafts{ctx.drafts},
+		  m_revisions{ctx.revisions},
 		  m_users{ctx.users},
 		  m_session{ctx.session},
 		  m_on_signed_out{ctx.on_signed_out}
@@ -129,58 +172,68 @@ namespace admin
 			{
 				return;
 			}
-			// Still signed in is not still permitted: a demotion since the render
-			// leaves the account present and the write refused.
-			if(const auto refusal = content_write_refusal(m_session, "created"); !refusal.empty())
+			// A drafter may start a page (drafts spec §2): it is Not on site
+			// until a coach publishes it.
+			if(const auto refusal = draft_write_refusal(m_session, "created"); !refusal.empty())
 			{
 				report(refusal);
 				return;
 			}
-			// Under the write lock from the read of every slug to the insert,
-			// so two presses at once cannot both pick "new-page".
-			content_db::transaction_scope scope{m_content};
-			const auto                    existing = m_content.load_pages(false);
-
-			std::set<std::string> taken;
-			int                   highest_order = 0;
-			for(const auto& page: existing)
-			{
-				taken.insert(page.slug);
-				highest_order = std::max(highest_order, page.nav_order);
-			}
-
-			// A generated slug still goes through the reserved list. "new-page"
-			// is not reserved today, but nothing here should depend on that
-			// staying true when someone mounts a new resource prefix.
-			const auto reserved = paths::reserved_slugs();
-
-			std::string slug   = "new-page";
-			int         suffix = 1;
-			while(taken.contains(slug) || reserved.contains(slug))
-			{
-				++suffix;
-				slug = "new-page-" + std::to_string(suffix);
-			}
-
 			page_entry created;
-			created.slug      = slug;
-			created.title     = "Untitled page";
-			created.nav_label = "Untitled";
-			created.nav_order = highest_order + 1;
-			// Draft, always. A page that appears on the live site the instant
-			// someone presses "New page" publishes an empty page to the public.
-			created.published = false;
-			m_content.add_page(created);
-			scope.commit();
+			{
+				// Under the write lock from the read of every slug to the
+				// insert, so two presses at once cannot both pick "new-page".
+				content_db::transaction_scope scope{m_content};
+				const auto                    existing = m_content.load_pages(false);
 
-			report("Created a draft page. Give it a title and a slug, then publish it.");
+				std::set<std::string> taken;
+				int                   highest_order = 0;
+				for(const auto& page: existing)
+				{
+					taken.insert(page.slug);
+					highest_order = std::max(highest_order, page.nav_order);
+				}
+
+				// A generated slug still goes through the reserved list. "new-page"
+				// is not reserved today, but nothing here should depend on that
+				// staying true when someone mounts a new resource prefix.
+				const auto reserved = paths::reserved_slugs();
+
+				std::string slug   = "new-page";
+				int         suffix = 1;
+				while(taken.contains(slug) || reserved.contains(slug))
+				{
+					++suffix;
+					slug = "new-page-" + std::to_string(suffix);
+				}
+
+				created.slug      = slug;
+				created.title     = "Untitled page";
+				created.nav_label = "Untitled";
+				created.nav_order = highest_order + 1;
+				// Not on site, always. A page that appears on the live site the
+				// instant someone presses "New page" publishes an empty page to
+				// the public.
+				created.published = false;
+				created.id        = m_content.add_page(created);
+				scope.commit();
+			}
+
+			// With an empty draft (drafts spec §2): whatever is typed next is
+			// the draft's, and the first Publish puts the page live.
+			draft_payload payload;
+			payload.snapshot_json = to_json(page_snapshot{created, {}});
+			m_drafts.save(entity_kind::page, created.id, payload, std::nullopt, m_session.user_id,
+			              m_revisions.latest_revision_id(entity_kind::page, created.id).value_or(0));
+
+			report("Created a page that is not on the site yet. Give it a title and a slug.");
 
 			// Straight into the editor: the point of the control is to start
-			// editing, and a coach left on the list has to find the row they
+			// editing, and a person left on the list has to find the row they
 			// just made.
 			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
 			{
-				app->setInternalPath(editor_path(slug), true);
+				app->setInternalPath(editor_path(created.slug), true);
 				return;
 			}
 			build();
@@ -193,12 +246,23 @@ namespace admin
 			auto* const intro = m_body->addNew<Wt::WText>();
 			intro->setHtmlTagName("p");
 			intro->setInline(false);
-			set_plain_text(intro, "Every page on the site. Draft pages are visible only to signed-in administrators.");
+			set_plain_text(intro,
+			               "Every page on the site. A page that is not on the site, and every draft, is seen only by "
+			               "the people who edit the site.");
 
 			auto* const create = ui::add_button(m_body, "New page", ui::button_kind::primary, "new-page");
 			create->clicked().connect([this] { create_page(); });
 
 			auto* const rows = ui::add_scrolling_table(m_body, "All pages", {"Slug", "Title", "Navigation order", "State"});
+
+			std::set<long long> drafted;
+			for(const auto& draft: m_drafts.all())
+			{
+				if(draft.kind == entity_kind::page)
+				{
+					drafted.insert(draft.entity_id);
+				}
+			}
 
 			for(const auto& page: m_content.load_pages(false))
 			{
@@ -219,17 +283,36 @@ namespace admin
 
 				add_cell(row, page.title, "page-row-title");
 				add_cell(row, std::to_string(page.nav_order), "page-row-order");
-				// The word, with a style class beside it for decoration only.
-				add_cell(row, state_word(page.published), page.published ? "state state-published" : "state state-draft");
+
+				auto* const state = row->addNew<Wt::WContainerWidget>();
+				state->setHtmlTagName("td");
+				state->setStyleClass("page-row-state");
+				add_state_pill(state, page.published);
+				if(drafted.contains(page.id))
+				{
+					add_pill(state, "Draft", "draft");
+				}
 			}
 		}
 
 		// ── One page's editor ─────────────────────────────────────────────────
+		//
+		// Drafts spec §3 and §7. The editor never writes the live page: Save
+		// draft, Add section and Delete section all write the page's one
+		// draft row (draft_db), and the live page changes only at Publish.
+		// What the form shows is the draft when there is one, else the live
+		// page; form_state() is that overlaid with whatever has been typed.
 
 		class page_editor_screen: public admin_shell
 		{
 		public:
 			page_editor_screen(const page_entry& page, const render_context& ctx);
+
+			// The live page overlaid with the draft's structure and the
+			// form's values: what Save draft writes and Publish publishes.
+			// Sections in ordinal order, renumbered 1..n; a section the draft
+			// added keeps its negative id.
+			page_snapshot form_state() const;
 
 		private:
 			// One section's controls. The three content fields are present only
@@ -240,9 +323,9 @@ namespace admin
 			{
 				long long id{0};
 				// False when the stored type is not in the registry. The picker
-				// then carries an extra "keep it" entry at index 0, and save()
-				// shifts by one and writes nothing when that entry is still
-				// selected.
+				// then carries an extra "keep it" entry at index 0, and
+				// form_state() shifts by one and keeps the type when that entry
+				// is still selected.
 				bool       type_known{true};
 				form_field ordinal;
 				form_field type;
@@ -251,18 +334,38 @@ namespace admin
 				form_field asset_key;
 			};
 
+			// A question asked before a destructive press acts: in the
+			// screen's popup with JavaScript, in a box at the top of the form
+			// without (the same ids either way).
+			struct confirmation
+			{
+				std::string           title;
+				std::string           question;
+				std::string           confirm_label;
+				std::string           confirm_id;
+				std::function<void()> action;
+			};
+
+			enum class write_result
+			{
+				saved,
+				stale,
+				failed,
+			};
+
+			void load();
 			void build();
-			void build_page_fields(Wt::WContainerWidget* parent, const page_entry& page);
-			void build_sections(Wt::WContainerWidget* parent, const std::vector<section_entry>& sections);
-			void save();
-			void add_section();
-			void remove_section(long long section_id);
-			void remove_page();
+			void build_title();
+			void build_banner(Wt::WContainerWidget* parent);
+			void build_page_fields(Wt::WContainerWidget* parent);
+			void build_sections(Wt::WContainerWidget* parent);
+			void build_bar(Wt::WContainerWidget* parent);
+			void build_this_page(Wt::WContainerWidget* parent);
 
 			// A gallery section's album (spec §4): its photos, from a fresh
 			// manifest read for whatever the album field names now, and Add
-			// image to this album, which writes a gallery entry straight
-			// away — outside the page's Save, as every gallery-entry edit is.
+			// image to this album, which still writes a gallery entry
+			// straight away (albums in drafts are Task 11's).
 			void build_album(Wt::WContainerWidget* block, const std::string& prefix, Wt::WFormWidget* album_field,
 			                 int ordinal);
 			void render_album_photos(Wt::WContainerWidget* list, const std::string& album);
@@ -271,44 +374,85 @@ namespace admin
 			                      const Wt::Core::observing_ptr<Wt::WFormWidget>& album_field,
 			                      const std::shared_ptr<std::string>& added_to);
 
+			void save_draft();
+			void add_section();
+			void remove_section(long long section_id);
+			void discard_draft();
+			void remove_page();
+
+			// The press's re-check for a draft write: false (and the reason
+			// reported) when it may not go ahead.
+			bool may_write_draft(const std::string& verb);
+			bool valid_page_fields(const page_snapshot& state);
+			write_result write_draft(const page_snapshot& state, std::vector<placement> placements);
+			void report_stale();
+
+			void ask(confirmation question);
+			void fill_confirmation(Wt::WContainerWidget* host, bool in_popup);
+
+			// form_dirty.js: the form is clean after a save, and dirty after a
+			// change the browser did not type (a picked image).
+			void mark_clean();
+			void mark_dirty();
+
 			// See page_list_screen: references to the stores, never to the
 			// render_context, which is a stack temporary.
 			content_db&           m_content;
 			revision_db&          m_revisions;
+			draft_db&             m_drafts;
 			auth::user_db&        m_users;
 			// render_context's own sign-out callback, copied by value the way
-			// members_section copies it. The two delete handlers need it
-			// because a press by an account that has since been REMOVED must
-			// end the session rather than merely refuse — see revocation.hpp.
+			// members_section copies it. The delete handlers need it because a
+			// press by an account that has since been REMOVED must end the
+			// session rather than merely refuse — see revocation.hpp.
 			std::function<void()> m_on_signed_out;
 			auth::session_data&   m_session;
 
 			long long m_page_id{0};
 
+			// What load() read: the live page, its draft, and what the form
+			// starts from (the draft's snapshot, or the live page).
+			std::optional<page_entry>  m_live;
+			std::optional<draft_entry> m_draft;
+			page_snapshot              m_base;
+			bool                       m_draft_unreadable{false};
+			// True between a Save draft and the next rebuild from elsewhere:
+			// Save draft's clean label is then "Saved ✓".
+			bool                       m_just_saved{false};
+
 			Wt::WText*            m_title_text{nullptr};
+			Wt::WContainerWidget* m_title_pills{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
+			Wt::WContainerWidget* m_confirm_host{nullptr};
 
 			form_field                m_slug;
 			form_field                m_title;
 			form_field                m_nav_label;
 			form_field                m_meta_description;
 			form_field                m_nav_order;
-			form_field                m_published;
 			std::vector<section_form> m_sections;
+
+			Wt::WPushButton* m_save{nullptr};
+			// Publish… (publish rights only). Task 9 wires its press.
+			Wt::WPushButton* m_publish{nullptr};
 
 			// A COPY of the context, for media_editor_screen's m_ctx reason:
 			// the image picker's handlers fire long after the render that
 			// built this screen has returned.
 			render_context            m_ctx;
-			// One picker for every image-key field here, outside m_body,
-			// which build() clears.
+			// One picker for every image-key field here, and one popup for
+			// this screen's confirmations, both outside m_body, which build()
+			// clears, and both built here, never in an Ajax update.
 			ui::modal_dialog*         m_picker{nullptr};
+			ui::modal_dialog*         m_dialog{nullptr};
+			std::optional<confirmation> m_confirm;
 		};
 
 		page_editor_screen::page_editor_screen(const page_entry& page, const render_context& ctx):
 		  admin_shell{screen::pages, "Edit page"},
 		  m_content{ctx.content},
 		  m_revisions{ctx.revisions},
+		  m_drafts{ctx.drafts},
 		  m_users{ctx.users},
 		  m_on_signed_out{ctx.on_signed_out},
 		  m_session{ctx.session},
@@ -316,62 +460,216 @@ namespace admin
 		  m_ctx{ctx}
 		{
 			// The <h1> is the shell's and says only "Edit page"; this says which
-			// page. A title is person-typed text, so it goes through the
-			// plain-format-first path — the same ordering the stored value
-			// depends on.
-			//
-			// Deliberately left empty here: build() fills it, and setting it in
-			// both places would mean the second call always ran against an
-			// already-Plain widget. That masks a reversed ordering in the first
-			// one completely — which is exactly what happened when this was
-			// written, and the mutation test caught it only because the ctor's
-			// copy was removed.
-			m_title_text = body()->addNew<Wt::WText>();
+			// page, with its Live / Not on site pill beside it. A title is
+			// person-typed text, so it goes through the plain-format-first
+			// path; build() fills both.
+			auto* const title_row = body()->addNew<Wt::WContainerWidget>();
+			title_row->setStyleClass("editor-title-row");
+			m_title_text = title_row->addNew<Wt::WText>();
 			m_title_text->setHtmlTagName("h2");
 			m_title_text->setInline(false);
 			m_title_text->setStyleClass("admin-entity-title");
+			m_title_text->setId("page-editor-title");
+			m_title_pills = title_row->addNew<Wt::WContainerWidget>();
+			m_title_pills->setStyleClass("editor-title-pills");
 
 			// Both live outside m_body, which build() clears: a message about
 			// what just happened must survive the rebuild it triggered.
 			attach_status("page-editor-summary");
 			status().live()->setId("page-editor-live");
 
-			m_body   = body()->addNew<Wt::WContainerWidget>();
+			m_body = body()->addNew<Wt::WContainerWidget>();
+			// The form form_dirty.js watches: typing anywhere inside marks it
+			// dirty, and the bar's controls follow the mark.
+			m_body->setId(form_id);
+			m_body->setStyleClass("page-editor-form");
+			m_body->setAttributeValue("data-dirty-form", "1");
 			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
+			m_dialog = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
+			m_dialog->closed().connect([this] { m_confirm.reset(); });
+			load();
 			build();
+		}
+
+		void page_editor_screen::load()
+		{
+			m_live  = m_content.find_page_by_id(m_page_id);
+			m_draft = m_drafts.find(entity_kind::page, m_page_id);
+			m_draft_unreadable = false;
+			if(!m_live.has_value())
+			{
+				return;
+			}
+
+			std::optional<page_snapshot> parsed;
+			if(m_draft.has_value())
+			{
+				parsed = page_from_json(m_draft->payload.snapshot_json);
+				m_draft_unreadable = !parsed.has_value();
+			}
+			m_base = parsed.value_or(page_snapshot{*m_live, m_content.load_sections(m_page_id)});
+			// The live row's identity and state, whatever the draft says:
+			// neither is the draft's to change.
+			m_base.page.id        = m_live->id;
+			m_base.page.published = m_live->published;
+			for(auto& section: m_base.sections)
+			{
+				section.page_id = m_page_id;
+			}
+		}
+
+		page_snapshot page_editor_screen::form_state() const
+		{
+			page_snapshot state = m_base;
+			if(m_slug.control == nullptr)
+			{
+				return state;
+			}
+			state.page.slug             = trim(m_slug.control->valueText().toUTF8());
+			state.page.title            = trim(m_title.control->valueText().toUTF8());
+			state.page.nav_label        = trim(m_nav_label.control->valueText().toUTF8());
+			state.page.meta_description = m_meta_description.control->valueText().toUTF8();
+			state.page.nav_order        = parse_int(m_nav_order.control->valueText().toUTF8(), m_base.page.nav_order);
+
+			// From the form's sections, each over the base section with its
+			// id: a field this type does not edit keeps whatever it held. The
+			// control is absent, so there is no value to read, and blanking it
+			// would throw away a heading the moment someone flipped a section
+			// to a type without one and back again.
+			std::vector<section_entry> sections;
+			for(const auto& fields: m_sections)
+			{
+				const auto found = std::ranges::find(m_base.sections, fields.id, &section_entry::id);
+				section_entry entry = found != m_base.sections.end() ? *found : section_entry{};
+				entry.id            = fields.id;
+				// The editor knows which page it is editing. Never the form.
+				entry.page_id = m_page_id;
+				entry.ordinal = parse_int(fields.ordinal.control->valueText().toUTF8(), entry.ordinal);
+
+				// An unrecognised type's picker carries its own "keep it" entry
+				// at index 0, so a registry index here is one lower. Leaving the
+				// selection there keeps the type — which is the whole point: a
+				// page edited for an unrelated reason must not silently rewrite
+				// a section this build happens not to recognise.
+				const auto index  = dynamic_cast<const Wt::WComboBox*>(fields.type.control)->currentIndex();
+				const auto chosen = fields.type_known ? index : index - 1;
+				if(chosen >= 0 && static_cast<std::size_t>(chosen) < content::section_types.size())
+				{
+					entry.type = std::string{content::section_types.at(static_cast<std::size_t>(chosen)).id};
+				}
+				if(fields.heading.control != nullptr)
+				{
+					entry.heading = fields.heading.control->valueText().toUTF8();
+				}
+				if(fields.body.control != nullptr)
+				{
+					entry.body = fields.body.control->valueText().toUTF8();
+				}
+				if(fields.asset_key.control != nullptr)
+				{
+					entry.asset_key = trim(fields.asset_key.control->valueText().toUTF8());
+				}
+				sections.push_back(std::move(entry));
+			}
+			// Ordinals are typed by hand, so they leave gaps and ties behind.
+			// Renumbering to 1..n keeps the next round's arithmetic
+			// predictable, as the live save always did.
+			std::ranges::stable_sort(sections, {}, &section_entry::ordinal);
+			int ordinal = 0;
+			for(auto& section: sections)
+			{
+				section.ordinal = ++ordinal;
+			}
+			state.sections = std::move(sections);
+			return state;
 		}
 
 		void page_editor_screen::build()
 		{
 			m_body->clear();
 			m_sections.clear();
+			m_slug             = {};
+			m_title            = {};
+			m_nav_label        = {};
+			m_meta_description = {};
+			m_nav_order        = {};
+			m_save             = nullptr;
+			m_publish          = nullptr;
+			m_confirm_host     = nullptr;
+			m_title_pills->clear();
 
-			const auto page = m_content.find_page_by_id(m_page_id);
-			if(!page.has_value())
+			if(!m_live.has_value())
 			{
 				// Deleted underneath this editor, by another coach or by this
 				// one in another tab. Saying so beats a form whose every write
 				// silently fails.
-				auto* const gone = m_body->addNew<Wt::WText>();
-				gone->setHtmlTagName("p");
-				gone->setInline(false);
-				set_plain_text(gone, "This page no longer exists.");
+				set_plain_text(m_title_text, "");
+				add_paragraph(m_body, "This page no longer exists.");
 				return;
 			}
 
-			set_plain_text(m_title_text, page->title);
-			build_page_fields(m_body, *page);
-			build_sections(m_body, m_content.load_sections(m_page_id));
+			build_title();
+			build_banner(m_body);
+			// Without JavaScript a confirmation is part of the page, here at
+			// the top, where a page load puts the reader.
+			m_confirm_host = m_body->addNew<Wt::WContainerWidget>();
+			m_confirm_host->setId("editor-confirm-host");
+			build_page_fields(m_body);
+			build_sections(m_body);
+			build_bar(m_body);
+			build_this_page(m_body);
 		}
 
-		void page_editor_screen::build_page_fields(Wt::WContainerWidget* parent, const page_entry& page)
+		void page_editor_screen::build_title()
 		{
-			auto* const heading = parent->addNew<Wt::WText>();
-			heading->setHtmlTagName("h3");
-			heading->setInline(false);
-			set_plain_text(heading, "Page details");
+			set_plain_text(m_title_text, m_base.page.title);
+			add_state_pill(m_title_pills, m_live->published);
+			if(m_draft.has_value())
+			{
+				add_pill(m_title_pills, "Draft", "draft");
+			}
+		}
 
-			auto* const form = parent->addNew<Wt::WContainerWidget>();
+		void page_editor_screen::build_banner(Wt::WContainerWidget* parent)
+		{
+			if(!m_draft.has_value())
+			{
+				return;
+			}
+			auto* const banner = parent->addNew<Wt::WContainerWidget>();
+			banner->setId("draft-banner");
+			banner->setStyleClass("editor-draft-banner");
+			banner->setAttributeValue("role", "status");
+
+			std::string words;
+			if(m_draft_unreadable)
+			{
+				words = "The saved draft could not be read, so this shows the live page. Save draft replaces it.";
+			}
+			else
+			{
+				const auto who  = m_draft->saved_by == m_session.user_id ? std::string{"you"}
+				                                                         : auth::display_name_for(m_users, m_draft->saved_by);
+				const auto when = ui::short_when(m_draft->saved_at, m_ctx.formats, attendance::team_zone().value_or(nullptr));
+				words           = "Draft — " + who + " saved this " + when + ". " +
+				        (m_live->published ? "The live page has not changed." : "This page is not on the site yet.");
+			}
+			ui::add_text(banner, words, "editor-draft-banner-text")->setId("draft-banner-text");
+
+			auto* const preview = banner->addNew<Wt::WAnchor>(ui::page_link(preview_path(m_live->slug)));
+			preview->setId("draft-banner-preview");
+			ui::add_text(preview, "Preview the draft");
+		}
+
+		void page_editor_screen::build_page_fields(Wt::WContainerWidget* parent)
+		{
+			const auto& page = m_base.page;
+
+			auto* const group = parent->addNew<Wt::WContainerWidget>();
+			group->setStyleClass("editor-group editor-group-details");
+			add_heading(group, "h3", "Page details");
+
+			auto* const form = group->addNew<Wt::WContainerWidget>();
 			// Deliberately a <div>, not a <form>. Wt's progressive-bootstrap
 			// fallback already wraps the page body in an auto-generated
 			// <form id="Wt-form">, and HTML5 forbids nesting one inside
@@ -392,59 +690,39 @@ namespace admin
 			// constrains input with JavaScript off; nothing here depends on a
 			// script to validate it.
 			m_nav_order.control->setAttributeValue("type", "number");
-			// The state is a labelled checkbox, so the control's accessible name
-			// is the word "Published" — never a colour and never a bare dot.
-			m_published = add_form_field(form, "page-published", "Published", std::make_unique<ui::form_checkbox>(), false);
+			// No Published checkbox (drafts spec §7): publishing is the bar's
+			// Publish…, and taking a page off the site is Unpublish… below.
 
 			m_slug.control->setValueText(Wt::WString::fromUTF8(page.slug));
 			m_title.control->setValueText(Wt::WString::fromUTF8(page.title));
 			m_nav_label.control->setValueText(Wt::WString::fromUTF8(page.nav_label));
 			m_meta_description.control->setValueText(Wt::WString::fromUTF8(page.meta_description));
 			m_nav_order.control->setValueText(std::to_string(page.nav_order));
-			dynamic_cast<Wt::WCheckBox*>(m_published.control)->setChecked(page.published);
-
-			auto* const actions = parent->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("admin-actions");
-
-			auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "save-page");
-			save_button->clicked().connect([this] { save(); });
-
-			// Not offered at all to a session that may no longer edit this
-			// site's content. handle_path refreshes before every internal
-			// navigation, so this reads the account's CURRENT authority —
-			// and remove_page() re-reads the row itself for the press that
-			// beats the next navigation to it.
-			if(!may_edit_content(m_session))
-			{
-				return;
-			}
-
-			auto* const delete_button = ui::add_button(actions, "Delete page", ui::button_kind::destructive, "delete-page");
-			delete_button->clicked().connect([this] { remove_page(); });
 		}
 
-		void page_editor_screen::build_sections(Wt::WContainerWidget* parent, const std::vector<section_entry>& sections)
+		void page_editor_screen::build_sections(Wt::WContainerWidget* parent)
 		{
-			auto* const heading = parent->addNew<Wt::WText>();
-			heading->setHtmlTagName("h3");
-			heading->setInline(false);
-			set_plain_text(heading, "Sections");
+			auto* const group = parent->addNew<Wt::WContainerWidget>();
+			group->setStyleClass("editor-group editor-group-sections");
+			add_heading(group, "h3", "Sections");
 
-			for(const auto& section: sections)
+			const bool drafting = may_draft(m_session);
+
+			for(const auto& section: m_base.sections)
 			{
 				const auto* const info  = content::find_section_type(section.type);
 				const auto        known = type_index(section.type);
 
-				// Keyed on the row id, not on the ordinal. The ordinal is what a
-				// coach types into the reorder field, so ordinal-keyed ids move
-				// from one section to another on every reorder — which would
-				// leave an e2e selector, or a <label for>, quietly addressing a
-				// different section than the one it was written against. Two
-				// sections briefly sharing an ordinal would also emit two
-				// elements with the same id.
-				const auto prefix = "section-" + std::to_string(section.id);
+				// Keyed on the row id (or, for a section the draft added, its
+				// draft-only id), not on the ordinal. The ordinal is what a
+				// person types into the reorder field, so ordinal-keyed ids
+				// move from one section to another on every reorder — which
+				// would leave an e2e selector, or a <label for>, quietly
+				// addressing a different section than the one it was written
+				// against.
+				const auto prefix = section_prefix(section.id);
 
-				auto* const block = parent->addNew<Wt::WContainerWidget>();
+				auto* const block = group->addNew<Wt::WContainerWidget>();
 				block->setHtmlTagName("section");
 				block->setStyleClass("admin-form section-block");
 
@@ -466,12 +744,12 @@ namespace admin
 				auto picker = std::make_unique<Wt::WComboBox>();
 				if(info == nullptr)
 				{
-					// The picker's index is what save() writes back, so a type
-					// this build does not know cannot simply be shown as the
-					// first entry: editing the page title alone would then
+					// The picker's index is what form_state() writes back, so a
+					// type this build does not know cannot simply be shown as
+					// the first entry: editing the page title alone would then
 					// rewrite the section to "hero", untouched and unasked.
 					// This entry is index 0, is what the picker starts on, and
-					// save() treats it as "leave the type alone".
+					// form_state() treats it as "leave the type alone".
 					//
 					// Reachable through ordinary use, not just registry churn:
 					// seed_loader.cpp rejects only an EMPTY type and never
@@ -491,15 +769,11 @@ namespace admin
 				}
 
 				// Straight off the registry, so a type added there is
-				// selectable here without touching this file — which is the
-				// point of having a registry rather than a chain of string
-				// comparisons.
+				// selectable here without touching this file.
 				for(const auto& option: content::section_types)
 				{
 					picker->addItem(std::string{option.label});
 				}
-				// An unrecognised type puts its own entry at index 0 and starts
-				// there; save() undoes the offset.
 				picker->setCurrentIndex(info != nullptr ? static_cast<int>(known) : 0);
 				fields.type       = add_form_field(block, prefix + "-type", "Type", std::move(picker), true);
 				fields.type_known = info != nullptr;
@@ -507,13 +781,8 @@ namespace admin
 				// Only the fields this type actually edits. A staff section
 				// offered a body field invites a coach to type copy that
 				// appears nowhere: staff renders from the media store and never
-				// reads Section.body.
-				//
-				// An unrecognised type renders none of them: nothing knows which
-				// columns it reads, and the stored values are left untouched
-				// rather than guessed at. Choosing a real type and saving brings
-				// that type's fields back, with the stored heading and body
-				// still in place.
+				// reads Section.body. An unrecognised type renders none of
+				// them, and its stored values are left untouched.
 				const auto& type_info = info != nullptr ? *info : content::section_types.front();
 
 				if(info != nullptr && content::uses_field(type_info, content::section_field::heading))
@@ -533,22 +802,15 @@ namespace admin
 				if(info != nullptr && content::uses_field(type_info, content::section_field::asset_key))
 				{
 					// The label comes from the registry, not from the column
-					// name. `gallery` overloads asset_key to name an ALBUM,
-					// which it hands to media_db::load_album; calling that field
-					// "Asset key" would be actively misleading, and a real asset
-					// key typed into it yields an empty gallery with no error.
+					// name. `gallery` overloads asset_key to name an ALBUM.
 					const auto asset_id = prefix + "-asset-key";
 					fields.asset_key    = add_form_field(block,
-                                            asset_id,
-                                            std::string{type_info.asset_key_label},
-                                            std::make_unique<Wt::WLineEdit>(),
-                                            false);
+					                                     asset_id,
+					                                     std::string{type_info.asset_key_label},
+					                                     std::make_unique<Wt::WLineEdit>(),
+					                                     false);
 					fields.asset_key.control->setValueText(Wt::WString::fromUTF8(section.asset_key));
 
-					// Through add_paragraph rather than a hand-rolled WText:
-					// setInline(false) alone emits a bare <div>, which is not what
-					// a screen reader's "next paragraph" command moves to. See
-					// editor_widgets.hpp.
 					auto* const help = add_paragraph(block, std::string{type_info.asset_key_help}, "field-help");
 					help->setId(asset_id + "-help");
 					// add_form_field already pointed aria-describedby at the
@@ -558,50 +820,569 @@ namespace admin
 					                                            asset_id + "-help " + asset_id + "-error");
 
 					// Only where the key names an image: a gallery's is an
-					// album name, and choosing an image there would put an
-					// image key where an album belongs.
+					// album name.
 					if(content::section_asset_key_is_image(section.type))
 					{
 						add_choose_image_button(block, *m_picker, m_ctx, fields.asset_key,
 						                        "Image for section " + std::to_string(section.ordinal) + " of " +
 						                          m_title_text->text().toUTF8(),
 						                        [this](const std::string& message) { announce(message); });
+						// A picked image changes the field on the server, which
+						// the browser's own dirty marking never sees.
+						fields.asset_key.control->changed().connect(this, [this] { mark_dirty(); });
 					}
 
 					// From the SAVED type, like every field here: a section
 					// switched to gallery in the dropdown gets these once the
-					// page is saved and rebuilt, not before.
+					// draft is saved and rebuilt, not before.
 					if(info != nullptr && info->id == "gallery")
 					{
 						build_album(block, prefix, fields.asset_key.control, section.ordinal);
 					}
 				}
 
-				// The same guard the page's own Delete carries, on the other
-				// control that destroys content. Two handlers, two guards:
-				// one added and the other forgotten is the likeliest way this
-				// ships half-done, which is why a single test presses both.
-				if(!may_edit_content(m_session))
+				if(drafting)
 				{
-					m_sections.push_back(fields);
-					continue;
+					auto* const remove =
+					  ui::add_button(block, "Delete section…", ui::button_kind::destructive, prefix + "-delete");
+					// Every section's button would otherwise share one
+					// accessible name.
+					remove->setAttributeValue("aria-label", "Delete section " + std::to_string(section.ordinal) + "…");
+					const auto target  = section.id;
+					const auto ordinal = section.ordinal;
+					remove->clicked().connect(
+					  [this, target, ordinal, prefix]
+					  {
+						  ask({.title         = "Delete section " + std::to_string(ordinal),
+						       .question      = "Delete section " + std::to_string(ordinal) +
+						                   " from this draft? The live page keeps it until the draft is published.",
+						       .confirm_label = "Delete section",
+						       .confirm_id    = prefix + "-delete-confirm",
+						       .action        = [this, target] { remove_section(target); }});
+					  });
 				}
-
-				auto* const remove = ui::add_button(block, "Delete section", ui::button_kind::destructive, prefix + "-delete");
-				// Every section's button would otherwise share one accessible
-				// name, and a screen-reader user tabbing the page hears nothing
-				// that says which section they are about to delete.
-				remove->setAttributeValue("aria-label", "Delete section " + std::to_string(section.ordinal));
-				const auto target = section.id;
-				remove->clicked().connect([this, target] { remove_section(target); });
 
 				m_sections.push_back(fields);
 			}
 
-			auto* const add_block = parent->addNew<Wt::WContainerWidget>();
+			auto* const add_block = group->addNew<Wt::WContainerWidget>();
 			add_block->setStyleClass("admin-actions");
 			auto* const add = ui::add_button(add_block, "Add section", ui::button_kind::secondary, "add-section");
 			add->clicked().connect([this] { add_section(); });
+		}
+
+		void page_editor_screen::build_bar(Wt::WContainerWidget* parent)
+		{
+			// Fixed to the bottom of the viewport while the form is on screen
+			// (_editor_bar.scss; the task page's save bar is the precedent):
+			// the status on the left, the actions on the right.
+			auto* const bar = parent->addNew<Wt::WContainerWidget>();
+			bar->setId("editor-bar");
+			bar->setStyleClass("editor-bar");
+
+			// The status, and every label below, are the server's words for
+			// a clean form; form_dirty.js swaps in the dirty ones while the
+			// form holds unsaved typing. Without JavaScript the clean words
+			// stay, Save draft is always enabled and Publish reads "Publish…".
+			std::string clean_status = "No unsaved changes";
+			const auto  zone         = attendance::team_zone().value_or(nullptr);
+			if(m_just_saved && m_draft.has_value())
+			{
+				clean_status = "Saved by you, " + ui::short_when(m_draft->saved_at, m_ctx.formats, zone);
+			}
+			auto* const status = ui::add_text(bar, clean_status, "editor-bar-status");
+			status->setId("editor-bar-status");
+			status->setAttributeValue("data-dirty-for", form_id);
+			status->setAttributeValue("data-dirty-label", "Unsaved changes");
+			status->setAttributeValue("data-clean-label", Wt::WString::fromUTF8(clean_status));
+			// Where focus goes when the button holding it is disabled.
+			status->setAttributeValue("tabindex", "-1");
+
+			auto* const actions = bar->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("editor-bar-actions");
+
+			if(m_draft.has_value())
+			{
+				auto* const discard =
+				  ui::add_button(actions, "Discard draft…", ui::button_kind::destructive, "discard-draft");
+				discard->clicked().connect(
+				  [this]
+				  {
+					  ask({.title         = "Discard draft",
+					       .question      = "Discard this draft? The live page is not affected.",
+					       .confirm_label = "Discard draft",
+					       .confirm_id    = "discard-draft-confirm",
+					       .action        = [this] { discard_draft(); }});
+				  });
+			}
+
+			// A page link: it opens in a new tab, bookmarked and without
+			// JavaScript, and never carries this tab's session id.
+			auto* const preview = actions->addNew<Wt::WAnchor>(ui::page_link(preview_path(m_live->slug)));
+			preview->setId("preview-draft");
+			ui::style_as_button(preview, ui::button_kind::secondary);
+			ui::add_text(preview, "Preview");
+
+			const bool publisher = publish_refusal(m_session, {}).empty();
+			// The one action a drafter's screen is for; a coach's is Publish.
+			m_save = ui::add_button(actions, "Save draft",
+			                        publisher ? ui::button_kind::secondary : ui::button_kind::primary, "save-draft");
+			m_save->setAttributeValue("data-dirty-for", form_id);
+			m_save->setAttributeValue("data-dirty-label", "Save draft");
+			m_save->setAttributeValue("data-clean-label", m_just_saved ? "Saved ✓" : "Save draft");
+			m_save->setAttributeValue("data-clean-disabled", "1");
+			m_save->setAttributeValue("data-dirty-focus", "editor-bar-status");
+			m_save->clicked().connect([this] { save_draft(); });
+
+			if(!publisher)
+			{
+				return;
+			}
+			// Publish's label says what it does (drafts spec §7). Its press is
+			// wired with the publish step itself (Task 9).
+			m_publish = ui::add_button(actions, "Publish…", ui::button_kind::primary, "publish-page");
+			m_publish->addStyleClass("editor-bar-publish");
+			m_publish->setAttributeValue("data-dirty-for", form_id);
+			m_publish->setAttributeValue("data-dirty-label", "Save & publish…");
+			m_publish->setAttributeValue("data-clean-label", m_draft.has_value() ? "Publish draft…" : "Publish…");
+			m_publish->setAttributeValue("data-clean-disabled", m_draft.has_value() ? "0" : "1");
+			m_publish->setAttributeValue("data-dirty-focus", "editor-bar-status");
+		}
+
+		void page_editor_screen::build_this_page(Wt::WContainerWidget* parent)
+		{
+			auto* const group = parent->addNew<Wt::WContainerWidget>();
+			group->setStyleClass("editor-group editor-group-this-page");
+			group->setId("this-page");
+			add_heading(group, "h3", "This page");
+
+			auto* const state = group->addNew<Wt::WContainerWidget>();
+			state->setHtmlTagName("p");
+			state->setStyleClass("editor-page-state");
+			add_state_pill(state, m_live->published);
+			ui::add_text(state, m_live->published ? "This page is live on the site." : "This page is not on the site.")
+			  ->setId("page-state-text");
+
+			if(!publish_refusal(m_session, {}).empty())
+			{
+				return;
+			}
+			auto* const actions = group->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("admin-actions");
+			if(m_live->published)
+			{
+				// Takes the page off the site and keeps it, and its draft,
+				// here. Wired with Publish (Task 9).
+				ui::add_button(actions, "Unpublish…", ui::button_kind::destructive, "unpublish-page");
+			}
+			auto* const remove = ui::add_button(actions, "Delete page…", ui::button_kind::destructive, "delete-page");
+			remove->clicked().connect(
+			  [this]
+			  {
+				  ask({.title         = "Delete page",
+				       .question      = "Delete the page '" + m_live->slug +
+				                   "'? It leaves the site at once, with its sections and its draft.",
+				       .confirm_label = "Delete page",
+				       .confirm_id    = "delete-page-confirm",
+				       .action        = [this] { remove_page(); }});
+			  });
+		}
+
+		// ── Confirmations ─────────────────────────────────────────────────────
+
+		void page_editor_screen::ask(confirmation question)
+		{
+			m_confirm = std::move(question);
+			// A scripted page asks in the popup; a plain one in the form, at
+			// its top, where the page load after this press puts the reader.
+			// Decided at the press: a page's first render is plain HTML even
+			// for a browser that runs scripts.
+			const bool in_popup = Wt::WApplication::instance()->environment().ajax();
+			if(in_popup)
+			{
+				m_dialog->set_title(m_confirm->title);
+				fill_confirmation(m_dialog->content(), true);
+				m_dialog->open();
+				return;
+			}
+			if(m_confirm_host != nullptr)
+			{
+				fill_confirmation(m_confirm_host, false);
+			}
+		}
+
+		void page_editor_screen::fill_confirmation(Wt::WContainerWidget* host, bool in_popup)
+		{
+			host->clear();
+			auto* box = host;
+			if(!in_popup)
+			{
+				box = host->addNew<Wt::WContainerWidget>();
+				box->setId("editor-confirm");
+				box->setStyleClass("editor-confirm");
+				box->setAttributeValue("role", "group");
+				box->setAttributeValue("aria-labelledby", "editor-confirm-question");
+			}
+			ui::add_paragraph(box, m_confirm->question, "editor-confirm-question")->setId("editor-confirm-question");
+
+			auto* const actions = box->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("admin-actions");
+			auto* const keep = ui::add_button(actions, "Keep editing", ui::button_kind::secondary, "confirm-keep");
+			keep->clicked().connect(
+			  [this, in_popup]
+			  {
+				  if(in_popup)
+				  {
+					  m_dialog->close();
+					  return;
+				  }
+				  m_confirm.reset();
+				  if(m_confirm_host != nullptr)
+				  {
+					  m_confirm_host->clear();
+				  }
+			  });
+			auto* const yes =
+			  ui::add_button(actions, m_confirm->confirm_label, ui::button_kind::destructive, m_confirm->confirm_id);
+			yes->clicked().connect(
+			  [this, in_popup]
+			  {
+				  if(!m_confirm.has_value())
+				  {
+					  return;
+				  }
+				  const auto action = m_confirm->action;
+				  m_confirm.reset();
+				  if(in_popup)
+				  {
+					  // The control that opened it may be rebuilt away.
+					  m_dialog->return_focus_to(*m_title_text);
+					  m_dialog->close();
+				  }
+				  else if(m_confirm_host != nullptr)
+				  {
+					  // Asked and answered, whatever the action then says.
+					  m_confirm_host->clear();
+				  }
+				  action();
+			  });
+		}
+
+		// ── Writing the draft ─────────────────────────────────────────────────
+
+		void page_editor_screen::mark_clean()
+		{
+			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+			{
+				app->doJavaScript(std::format("window.ntrFormDirty&&window.ntrFormDirty.clean('{}');", form_id));
+			}
+		}
+
+		void page_editor_screen::mark_dirty()
+		{
+			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+			{
+				app->doJavaScript(std::format("window.ntrFormDirty&&window.ntrFormDirty.mark('{}');", form_id));
+			}
+		}
+
+		bool page_editor_screen::may_write_draft(const std::string& verb)
+		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return false;
+			}
+			// Still signed in is not still permitted: a grant revoked since
+			// the render leaves the account present and the write refused.
+			if(const auto refusal = draft_write_refusal(m_session, verb); !refusal.empty())
+			{
+				build();
+				report(refusal);
+				return false;
+			}
+			if(!m_live.has_value() || !m_content.find_page_by_id(m_page_id).has_value())
+			{
+				report("This page no longer exists, so nothing was saved.");
+				load();
+				build();
+				return false;
+			}
+			return true;
+		}
+
+		bool page_editor_screen::valid_page_fields(const page_snapshot& state)
+		{
+			clear_field_error(m_slug);
+			clear_field_error(m_title);
+			const auto& slug = state.page.slug;
+
+			if(slug.empty())
+			{
+				set_field_error(m_slug, "A page needs a slug.");
+				report("The draft was not saved: the page needs a slug.");
+				return false;
+			}
+			// The check seed_loader.cpp applies at seed time. Wt's built-in
+			// httpd answers under a mounted resource's or a static
+			// directory's prefix before the request reaches the application,
+			// so a page slugged "admin" or "asset" is unreachable however it
+			// got there — silently, with no redirect. Caught here, at the
+			// draft, rather than at a Publish.
+			if(paths::reserved_slugs().contains(slug))
+			{
+				set_field_error(m_slug, "'/" + slug + "/' is reserved by the site and cannot be a page slug.");
+				report("The draft was not saved: '" + slug + "' is a reserved path prefix.");
+				return false;
+			}
+			// slugify is what derived every existing slug, so anything it
+			// would change is something no URL can carry.
+			if(paths::slugify(slug) != slug)
+			{
+				set_field_error(m_slug, "Use lowercase letters, digits and hyphens only.");
+				report("The draft was not saved: a slug may contain lowercase letters, digits and hyphens only.");
+				return false;
+			}
+			if(state.page.title.empty())
+			{
+				set_field_error(m_title, "A page needs a title.");
+				report("The draft was not saved: the page needs a title.");
+				return false;
+			}
+			if(std::ranges::any_of(m_content.load_pages(false),
+			                       [&](const page_entry& other) { return other.id != m_page_id && other.slug == slug; }))
+			{
+				set_field_error(m_slug, "Another page already uses that slug.");
+				report("The draft was not saved: another page already uses the slug '" + slug + "'.");
+				return false;
+			}
+			return true;
+		}
+
+		page_editor_screen::write_result page_editor_screen::write_draft(const page_snapshot&   state,
+		                                                                 std::vector<placement> placements)
+		{
+			draft_payload payload;
+			payload.snapshot_json = to_json(state);
+			payload.placements    = std::move(placements);
+			if(m_draft.has_value())
+			{
+				payload.album_changes = m_draft->payload.album_changes;
+			}
+			// Version-checked: a draft someone else saved since this editor
+			// loaded it is refused rather than overwritten. The first Save
+			// draft records the revision it was started from.
+			const auto expected = m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
+			const auto based_on = m_draft.has_value()
+			                        ? m_draft->based_on_revision
+			                        : m_revisions.latest_revision_id(entity_kind::page, m_page_id).value_or(0);
+			switch(m_drafts.save(entity_kind::page, m_page_id, payload, expected, m_session.user_id, based_on))
+			{
+			case draft_save::saved:
+				return write_result::saved;
+			case draft_save::stale:
+				return write_result::stale;
+			case draft_save::failed:
+				break;
+			}
+			return write_result::failed;
+		}
+
+		void page_editor_screen::report_stale()
+		{
+			// The form is NOT rebuilt: the typing is the person's, and it is
+			// still in front of them to copy.
+			if(m_drafts.find(entity_kind::page, m_page_id).has_value())
+			{
+				report("Someone else saved this draft since you opened it. Your changes are still here; copy anything "
+				       "you need, then reload.");
+				return;
+			}
+			report("Someone else discarded this draft since you opened it. Your changes are still here; copy anything "
+			       "you need, then reload.");
+		}
+
+		void page_editor_screen::save_draft()
+		{
+			if(!may_write_draft("saved"))
+			{
+				return;
+			}
+			const auto state = form_state();
+			if(!valid_page_fields(state))
+			{
+				return;
+			}
+			const auto placements = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
+			switch(write_draft(state, placements))
+			{
+			case write_result::stale:
+				report_stale();
+				return;
+			case write_result::failed:
+				report("The draft could not be saved. Try again in a moment.");
+				return;
+			case write_result::saved:
+				break;
+			}
+			load();
+			m_just_saved = true;
+			build();
+			mark_clean();
+			announce("Saved.");
+		}
+
+		void page_editor_screen::add_section()
+		{
+			if(!may_write_draft("added"))
+			{
+				return;
+			}
+			// What is typed goes into the draft first, then the new section,
+			// then the form is rebuilt from the draft: nothing typed is lost.
+			auto      state  = form_state();
+			long long lowest = 0;
+			for(const auto& section: state.sections)
+			{
+				lowest = std::min(lowest, section.id);
+			}
+			section_entry created;
+			// Negative until a Publish gives it a row: "section-new-<n>".
+			created.id      = lowest - 1;
+			created.page_id = m_page_id;
+			created.ordinal = static_cast<int>(state.sections.size()) + 1;
+			// The first registry entry, not a hardcoded "text": the registry is
+			// the only list of types that exists.
+			created.type = std::string{content::section_types.front().id};
+			state.sections.push_back(created);
+
+			const auto placements = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
+			switch(write_draft(state, placements))
+			{
+			case write_result::stale:
+				report_stale();
+				return;
+			case write_result::failed:
+				report("The section could not be added. Try again in a moment.");
+				return;
+			case write_result::saved:
+				break;
+			}
+			load();
+			m_just_saved = false;
+			build();
+			mark_clean();
+			announce("Added a section to the draft. Choose its type.");
+		}
+
+		void page_editor_screen::remove_section(long long section_id)
+		{
+			if(!may_write_draft("deleted"))
+			{
+				return;
+			}
+			auto       state = form_state();
+			const auto found = std::ranges::find(state.sections, section_id, &section_entry::id);
+			if(found == state.sections.end())
+			{
+				report("That section is no longer in the draft.");
+				return;
+			}
+			const auto ordinal = found->ordinal;
+			state.sections.erase(found);
+			int renumbered = 0;
+			for(auto& section: state.sections)
+			{
+				section.ordinal = ++renumbered;
+			}
+
+			// An image the draft placed in that section goes with it.
+			auto placements = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
+			std::erase_if(placements, [where = placement_where(section_id)](const placement& p) { return p.where == where; });
+
+			switch(write_draft(state, std::move(placements)))
+			{
+			case write_result::stale:
+				report_stale();
+				return;
+			case write_result::failed:
+				report("The section could not be deleted. Try again in a moment.");
+				return;
+			case write_result::saved:
+				break;
+			}
+			load();
+			m_just_saved = false;
+			build();
+			mark_clean();
+			announce("Deleted section " + std::to_string(ordinal) + " from the draft.");
+		}
+
+		void page_editor_screen::discard_draft()
+		{
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			if(const auto refusal = draft_write_refusal(m_session, "discarded"); !refusal.empty())
+			{
+				build();
+				report(refusal);
+				return;
+			}
+			// Tray photos the draft used stay in the tray (drafts spec §3).
+			m_drafts.discard(entity_kind::page, m_page_id);
+			load();
+			m_just_saved = false;
+			build();
+			mark_clean();
+			announce("Discarded the draft. This is the live page.");
+		}
+
+		void page_editor_screen::remove_page()
+		{
+			// The actor's ROW, re-read here and nowhere earlier. delete_page
+			// cascades to every section, and the only way back is the
+			// revision this handler is about to record, so the authority it
+			// runs on must come from the database and not from the render
+			// that built the button. Publish rights: a drafter never deletes.
+			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
+			{
+				build();
+				report(refusal);
+				return;
+			}
+
+			const auto current = m_content.find_page_by_id(m_page_id);
+			if(!current.has_value())
+			{
+				report("This page no longer exists.");
+				load();
+				build();
+				return;
+			}
+
+			// The last chance to record what the page was: delete_page cascades
+			// to its sections, so after this call there is nothing left to
+			// snapshot.
+			const page_snapshot before{*current, m_content.load_sections(m_page_id)};
+			const auto          summary = "Deleted the page '" + current->slug + "'";
+
+			m_content.delete_page(m_page_id);
+			m_revisions.record(entity_kind::page, m_page_id, to_json(before), m_session.user_id, summary);
+			// Its draft goes with it: nothing could ever publish it.
+			m_drafts.discard(entity_kind::page, m_page_id);
+
+			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+			{
+				mark_clean();
+				app->setInternalPath(std::string{path_for(screen::pages)}, true);
+				return;
+			}
+			report(summary + ".");
+			load();
+			build();
 		}
 
 		void page_editor_screen::build_album(Wt::WContainerWidget* const block,
@@ -883,339 +1664,6 @@ namespace admin
 			  });
 		}
 
-		void page_editor_screen::save()
-		{
-			// The sign-in first, as every admin write: signed out, the tab is
-			// already on /members and nothing below may run.
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
-			{
-				return;
-			}
-			// Still signed in is not still permitted: a demotion since the render
-			// leaves the account present and the write refused.
-			if(const auto refusal = content_write_refusal(m_session, "saved"); !refusal.empty())
-			{
-				report(refusal);
-				return;
-			}
-			clear_field_error(m_slug);
-			clear_field_error(m_title);
-
-			const auto current = m_content.find_page_by_id(m_page_id);
-			if(!current.has_value())
-			{
-				report("This page no longer exists, so nothing was saved.");
-				build();
-				return;
-			}
-
-			const auto slug  = trim(m_slug.control->valueText().toUTF8());
-			const auto title = trim(m_title.control->valueText().toUTF8());
-
-			if(slug.empty())
-			{
-				set_field_error(m_slug, "A page needs a slug.");
-				report("The page was not saved: it needs a slug.");
-				return;
-			}
-
-			// The same check seed_loader.cpp applies at seed time, re-run here
-			// because the CMS is now the OTHER way a slug can be set. Wt's
-			// built-in httpd answers under a mounted resource's or a static
-			// directory's prefix before the request reaches the application, so
-			// a page slugged "admin" or "asset" is unreachable however it got
-			// there — silently, with no redirect.
-			if(paths::reserved_slugs().contains(slug))
-			{
-				set_field_error(m_slug, "'/" + slug + "/' is reserved by the site and cannot be a page slug.");
-				report("The page was not saved: '" + slug + "' is a reserved path prefix.");
-				return;
-			}
-
-			// slugify is what derived every existing slug, so anything it would
-			// change is something no URL can carry — a slash above all, which
-			// would make the path parse as two segments and never reach the
-			// page.
-			if(paths::slugify(slug) != slug)
-			{
-				set_field_error(m_slug, "Use lowercase letters, digits and hyphens only.");
-				report("The page was not saved: a slug may contain lowercase letters, digits and hyphens only.");
-				return;
-			}
-
-			if(title.empty())
-			{
-				set_field_error(m_title, "A page needs a title.");
-				report("The page was not saved: it needs a title.");
-				return;
-			}
-
-			// One transaction, holding the write lock from its start, for the
-			// slug check and every write after it. Nothing in the schema
-			// enforces slug uniqueness, and find_page() resolves a slug through
-			// Dbo's resultValue(), which THROWS on a multi-row result rather
-			// than picking one: a duplicate takes BOTH pages down with a 500,
-			// and the only way back is an edit to a database this UI would also
-			// refuse to open. Checked in a transaction of its own, two saves
-			// could each pass it before either wrote; under the lock the second
-			// sees the first's slug. And one transaction means a failure part
-			// way leaves the page as it was, never saved with its sections
-			// half-written. The revision is recorded after it commits:
-			// revision_db is a separate connection, and recording from inside
-			// the scope would wait on a lock this thread holds.
-			enum class outcome
-			{
-				saved,
-				gone,
-				slug_taken
-			};
-			auto                         result = outcome::saved;
-			std::optional<page_snapshot> before;
-			page_entry                   updated;
-			{
-				content_db::transaction_scope scope{m_content};
-
-				const auto locked = m_content.find_page_by_id(m_page_id);
-				if(!locked.has_value())
-				{
-					result = outcome::gone;
-				}
-				else if(std::ranges::any_of(m_content.load_pages(false), [&](const page_entry& other)
-				                            { return other.id != m_page_id && other.slug == slug; }))
-				{
-					result = outcome::slug_taken;
-				}
-				else
-				{
-					// Snapshot the state BEFORE the write. A revision records
-					// what the page used to be, so reverting to it restores that
-					// state; snapshotting after would make every revision a copy
-					// of the thing it is supposed to undo.
-					before.emplace(page_snapshot{*locked, m_content.load_sections(m_page_id)});
-
-					updated                  = *locked;
-					updated.slug             = slug;
-					updated.title            = title;
-					updated.nav_label        = trim(m_nav_label.control->valueText().toUTF8());
-					updated.meta_description = m_meta_description.control->valueText().toUTF8();
-					updated.nav_order = parse_int(m_nav_order.control->valueText().toUTF8(), locked->nav_order);
-					updated.published = dynamic_cast<Wt::WCheckBox*>(m_published.control)->isChecked();
-					m_content.update_page(updated);
-
-				// Written from what the database says this page's sections are, not
-				// from what the form claims. content_db::update_section copies
-				// page_id straight off the entry, so a section id that is not on
-				// this page must never reach it — matching against this list is
-				// what stops a stale or crafted id reparenting someone else's
-				// section, and the assignment below is the second half of the same
-				// guard.
-				auto stored = m_content.load_sections(m_page_id);
-
-				for(const auto& fields: m_sections)
-				{
-					const auto found =
-					  std::ranges::find_if(stored, [&](const section_entry& s) { return s.id == fields.id; });
-					if(found == stored.end())
-					{
-						// Deleted underneath this editor. Silently skipped rather
-						// than re-created: an update must never turn into an insert.
-						continue;
-					}
-
-					section_entry entry = *found;
-					// The editor knows which page it is editing. Never the form.
-					entry.page_id = m_page_id;
-					entry.ordinal = parse_int(fields.ordinal.control->valueText().toUTF8(), entry.ordinal);
-
-					// An unrecognised type's picker carries its own "keep it" entry
-					// at index 0, so a registry index here is one lower. Leaving the
-					// selection there writes no type at all — which is the whole
-					// point: a page edited for an unrelated reason must not silently
-					// rewrite a section this build happens not to recognise.
-					const auto index  = dynamic_cast<Wt::WComboBox*>(fields.type.control)->currentIndex();
-					const auto chosen = fields.type_known ? index : index - 1;
-					if(chosen >= 0 && static_cast<std::size_t>(chosen) < content::section_types.size())
-					{
-						entry.type = std::string{content::section_types.at(static_cast<std::size_t>(chosen)).id};
-					}
-
-					// A field this type does not edit keeps whatever it held. The
-					// control is absent, so there is no value to read, and blanking
-					// the column on every save would throw away a heading the
-					// moment someone flipped a section to a type without one and
-					// back again.
-					if(fields.heading.control != nullptr)
-					{
-						entry.heading = fields.heading.control->valueText().toUTF8();
-					}
-					if(fields.body.control != nullptr)
-					{
-						entry.body = fields.body.control->valueText().toUTF8();
-					}
-					if(fields.asset_key.control != nullptr)
-					{
-						entry.asset_key = trim(fields.asset_key.control->valueText().toUTF8());
-					}
-
-					m_content.update_section(entry);
-				}
-
-				// Ordinals are typed by hand, so a save leaves gaps and ties behind.
-				// Renumbering to 1..n is what keeps the next round's arithmetic
-				// predictable.
-				m_content.renumber_sections(m_page_id);
-
-					scope.commit();
-				}
-			}
-			if(result == outcome::gone)
-			{
-				report("This page no longer exists, so nothing was saved.");
-				build();
-				return;
-			}
-			if(result == outcome::slug_taken)
-			{
-				set_field_error(m_slug, "Another page already uses that slug.");
-				report("The page was not saved: another page already uses the slug '" + slug + "'.");
-				return;
-			}
-
-			const auto          saved = m_content.find_page_by_id(m_page_id);
-			const page_snapshot after{saved.value_or(updated), m_content.load_sections(m_page_id)};
-
-			const auto summary = describe_page_change(*before, after);
-			m_revisions.record(entity_kind::page, m_page_id, to_json(*before), m_session.user_id, summary);
-
-			// The browser's URL still names the old slug after a rename, and a
-			// refresh on it would 404. emitChange is false: this is the same
-			// screen, already showing the saved state, so re-routing would
-			// destroy and rebuild the widget tree from inside its own handler.
-			if(auto* const app = Wt::WApplication::instance(); app != nullptr && before->page.slug != after.page.slug)
-			{
-				app->setInternalPath(editor_path(after.page.slug), false);
-			}
-
-			announce("Saved. " + summary);
-			build();
-		}
-
-		void page_editor_screen::add_section()
-		{
-			// The sign-in first, as every admin write: signed out, the tab is
-			// already on /members and nothing below may run.
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
-			{
-				return;
-			}
-			// Still signed in is not still permitted: a demotion since the render
-			// leaves the account present and the write refused.
-			if(const auto refusal = content_write_refusal(m_session, "added"); !refusal.empty())
-			{
-				report(refusal);
-				return;
-			}
-			const auto existing = m_content.load_sections(m_page_id);
-
-			section_entry created;
-			created.page_id = m_page_id;
-			created.ordinal = static_cast<int>(existing.size()) + 1;
-			// The first registry entry, not a hardcoded "text": the registry is
-			// the only list of types that exists, and a default naming a type
-			// that has been removed from it would render nothing.
-			created.type = std::string{content::section_types.front().id};
-			m_content.add_section(created);
-
-			announce("Added a section. Choose its type and press Save.");
-			build();
-		}
-
-		void page_editor_screen::remove_section(long long section_id)
-		{
-			// The actor's ROW, re-read here and nowhere earlier — see
-			// remove_page() below, and revocation.hpp.
-			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
-			{
-				build();
-				report(refusal);
-				return;
-			}
-
-			// Scoped to this page's sections, for the same reason save() is:
-			// delete_section matches on id alone, so an id from elsewhere would
-			// delete another page's section.
-			const auto stored = m_content.load_sections(m_page_id);
-			const auto found =
-			  std::ranges::find_if(stored, [&](const section_entry& s) { return s.id == section_id; });
-			if(found == stored.end())
-			{
-				report("That section no longer exists.");
-				build();
-				return;
-			}
-
-			const auto current = m_content.find_page_by_id(m_page_id);
-			if(!current.has_value())
-			{
-				report("This page no longer exists.");
-				build();
-				return;
-			}
-
-			// Before the write, as everywhere else: the revision has to hold
-			// the section that is about to stop existing, or the delete is
-			// unrevertable.
-			const page_snapshot before{*current, stored};
-
-			m_content.delete_section(section_id);
-			m_content.renumber_sections(m_page_id);
-
-			const auto summary = "Deleted section " + std::to_string(found->ordinal) + " (" + found->type + ")";
-			m_revisions.record(entity_kind::page, m_page_id, to_json(before), m_session.user_id, summary);
-
-			announce(summary + ".");
-			build();
-		}
-
-		void page_editor_screen::remove_page()
-		{
-			// The actor's ROW, re-read here and nowhere earlier. delete_page
-			// cascades to every section, and the only way back is the
-			// revision this handler is about to record, so the authority it
-			// runs on must come from the database and not from the render
-			// that built the button.
-			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
-			{
-				build();
-				report(refusal);
-				return;
-			}
-
-			const auto current = m_content.find_page_by_id(m_page_id);
-			if(!current.has_value())
-			{
-				report("This page no longer exists.");
-				build();
-				return;
-			}
-
-			// The last chance to record what the page was: delete_page cascades
-			// to its sections, so after this call there is nothing left to
-			// snapshot.
-			const page_snapshot before{*current, m_content.load_sections(m_page_id)};
-			const auto          summary = "Deleted the page '" + current->slug + "'";
-
-			m_content.delete_page(m_page_id);
-			m_revisions.record(entity_kind::page, m_page_id, to_json(before), m_session.user_id, summary);
-
-			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
-			{
-				app->setInternalPath(std::string{paths::admin_path} + "/pages", true);
-				return;
-			}
-			report(summary + ".");
-			build();
-		}
 	} // namespace
 
 	std::string describe_page_change(const page_snapshot& before, const page_snapshot& after)
