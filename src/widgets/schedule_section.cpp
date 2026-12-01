@@ -46,20 +46,25 @@ namespace
 			when->setAttributeValue("datetime", event.starts_at.toString("yyyy-MM-dd").toUTF8());
 			when->setStyleClass("event-date");
 
-			auto* const title = item->addNew<Wt::WText>(event.title);
+			auto* const title = item->addNew<Wt::WText>();
+			// Plain, before the text: stored text a person typed, shown as
+			// typed, never as markup (ui_text.hpp).
+			ui::set_plain_text(title, event.title);
 			title->setInline(false);
 			title->setHtmlTagName(title_tag);
 
 			if(content::is_shown_text(event.location))
 			{
-				auto* const where = item->addNew<Wt::WText>(event.location);
+				auto* const where = item->addNew<Wt::WText>();
+				ui::set_plain_text(where, event.location);
 				where->setInline(false);
 				where->setStyleClass("event-location");
 			}
 
 			if(content::is_shown_text(event.description))
 			{
-				auto* const description = item->addNew<Wt::WText>(event.description);
+				auto* const description = item->addNew<Wt::WText>();
+				ui::set_plain_text(description, event.description);
 				description->setInline(false);
 			}
 		}

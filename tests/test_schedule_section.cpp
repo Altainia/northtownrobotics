@@ -279,3 +279,35 @@ TEST_CASE("Upcoming Events compares an event's wall time with the team's wall cl
 	  got);
 	CHECK(std::ranges::find(got, "h3=Evening practice") == got.end());
 }
+
+TEST_CASE("an event's title, location and description are shown as typed, never as markup")
+{
+	// Rendered XHTML, a description's <a> was a live off-site link with no
+	// external marking, and "R&amp;D" lost its literal text (review #27).
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db  db{":memory:"};
+	event_entry e;
+	e.title       = "<i>Kickoff</i> R&amp;D";
+	e.location    = "<b>Gym</b>";
+	e.description = R"(Register <a href="https://other.example">here</a>)";
+	e.starts_at   = Wt::WDateTime{Wt::WDate{2099, 1, 10}, Wt::WTime{9, 0}};
+	e.ends_at     = e.starts_at.addSecs(3600);
+	e.season      = 2099;
+	e.kind        = "competition";
+	db.add_event(e);
+
+	section_entry section;
+	section.type    = "upcoming";
+	section.heading = "Heading";
+	const auto        widget = make_schedule_section(section, db, display::date_format{});
+	std::stringstream html;
+	widget->htmlText(html);
+	const auto out = html.str();
+	CHECK(out.find("<i>") == std::string::npos);
+	CHECK(out.find("<b>") == std::string::npos);
+	CHECK(out.find("<a href=\"https://other.example\"") == std::string::npos);
+	CHECK(out.find("&lt;i&gt;Kickoff") != std::string::npos);
+	CHECK(out.find("R&amp;amp;D") != std::string::npos);
+}

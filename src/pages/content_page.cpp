@@ -20,7 +20,10 @@ content_page::content_page(const page_entry& page, const render_context& ctx, st
 	}
 
 	// Exactly one h1 per page, and it is the page title.
-	auto* const heading = addNew<Wt::WText>(page.title);
+	auto* const heading = addNew<Wt::WText>();
+	// Plain, before the text: stored text a person typed, shown as
+	// typed, never as markup (ui_text.hpp).
+	ui::set_plain_text(heading, page.title);
 	heading->setInline(false);
 	heading->setHtmlTagName("h1");
 	heading->setStyleClass("page-title");
