@@ -1,3 +1,11 @@
+# DO NOT RUN THIS ON THE TREE.
+#
+# This config describes a style this repository has never followed. `ColumnLimit: 0` means no
+# limit, so clang-format joins every hand-wrapped line it can: a tree-wide pass un-wraps about
+# 3,200 lines across 87 files and leaves lines past 300 characters. The code is hand-wrapped to
+# about 110 columns. See docs/known-issues.md, "By design", `clang-format`, for the measurement,
+# and docs/future-work.md, "Format the tree, then format automatically", for the plan.
+
 Language: Cpp
 BasedOnStyle: LLVM
 
