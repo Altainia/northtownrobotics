@@ -81,8 +81,27 @@ namespace
 	}
 } // namespace
 
+namespace
+{
+	// `now` as the wall time in `zone` (UTC's when there is none), in the same
+	// zoneless form as an event's starts_at, so the two compare as wall times.
+	Wt::WDateTime wall_clock(std::chrono::sys_seconds now, const std::chrono::time_zone* zone)
+	{
+		using namespace std::chrono;
+		const auto local = zone != nullptr ? zone->to_local(now) : local_seconds{now.time_since_epoch()};
+		const auto day   = floor<days>(local);
+		const year_month_day date{day};
+		const hh_mm_ss       time{local - day};
+		return Wt::WDateTime{Wt::WDate{static_cast<int>(date.year()), static_cast<int>(static_cast<unsigned>(date.month())),
+		                               static_cast<int>(static_cast<unsigned>(date.day()))},
+		                     Wt::WTime{static_cast<int>(time.hours().count()), static_cast<int>(time.minutes().count()),
+		                               static_cast<int>(time.seconds().count())}};
+	}
+} // namespace
+
 std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section, content_db& content,
-                                                   const display::date_format& formats)
+                                                   const display::date_format& formats, const std::chrono::time_zone* zone,
+                                                   std::chrono::sys_seconds now)
 {
 	auto container = std::make_unique<Wt::WContainerWidget>();
 	container->setHtmlTagName("section");
@@ -92,7 +111,7 @@ std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section,
 
 	if(section.type == "upcoming")
 	{
-		const auto events = visible(content.load_upcoming_events(Wt::WDateTime::currentDateTime()));
+		const auto events = visible(content.load_upcoming_events(wall_clock(now, zone)));
 		if(events.empty())
 		{
 			add_empty_state(container.get(), "No upcoming events are scheduled right now. Check back soon.");

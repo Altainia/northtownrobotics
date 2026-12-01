@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
+#include <chrono>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -239,4 +240,42 @@ TEST_CASE("an event's marker location is not printed, and the event still is")
 	CHECK(html.find("Regional") != std::string::npos);
 	CHECK(html.find("event-location") == std::string::npos);
 	CHECK(html.find("NEEDS-INPUT") == std::string::npos);
+}
+
+TEST_CASE("Upcoming Events compares an event's wall time with the team's wall clock, not UTC")
+{
+	// starts_at is the wall time the editor typed. Compared with UTC, a
+	// 6:30 pm practice in Chicago dropped off the list at 1:30 pm local.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db  db{":memory:"};
+	event_entry e;
+	e.title     = "Evening practice";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 9, 10}, Wt::WTime{18, 30}};
+	e.ends_at   = e.starts_at.addSecs(7200);
+	e.season    = 2026;
+	e.kind      = "practice";
+	db.add_event(e);
+
+	section_entry section;
+	section.type    = "upcoming";
+	section.heading = "Upcoming";
+
+	// 19:00 UTC on the day is 14:00 in Chicago (CDT): the practice is ahead.
+	using namespace std::chrono;
+	const auto now     = sys_seconds{sys_days{2026y / September / 10} + 19h};
+	const auto chicago = locate_zone("America/Chicago");
+
+	std::vector<std::string> got;
+	collect_headings(make_schedule_section(section, db, display::date_format{}, chicago, now).get(), got);
+	CHECK(std::ranges::find(got, "h3=Evening practice") != got.end());
+
+	// At 00:00 UTC the next day it is 19:00 in Chicago: started, so gone.
+	got.clear();
+	collect_headings(
+	  make_schedule_section(section, db, display::date_format{}, chicago, sys_seconds{sys_days{2026y / September / 11}})
+	    .get(),
+	  got);
+	CHECK(std::ranges::find(got, "h3=Evening practice") == got.end());
 }
