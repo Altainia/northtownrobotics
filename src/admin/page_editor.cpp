@@ -135,7 +135,10 @@ namespace admin
 				report(refusal);
 				return;
 			}
-			const auto existing = m_content.load_pages(false);
+			// Under the write lock from the read of every slug to the insert,
+			// so two presses at once cannot both pick "new-page".
+			content_db::transaction_scope scope{m_content};
+			const auto                    existing = m_content.load_pages(false);
 
 			std::set<std::string> taken;
 			int                   highest_order = 0;
@@ -167,6 +170,7 @@ namespace admin
 			// someone presses "New page" publishes an empty page to the public.
 			created.published = false;
 			m_content.add_page(created);
+			scope.commit();
 
 			report("Created a draft page. Give it a title and a slug, then publish it.");
 
@@ -938,22 +942,6 @@ namespace admin
 				return;
 			}
 
-			// Nothing in the schema enforces slug uniqueness, and find_page()
-			// resolves a slug through Dbo's resultValue(), which THROWS on a
-			// multi-row result rather than picking one. A duplicate does not
-			// leave one page quietly unreachable — it takes BOTH of them down
-			// with a 500, and the only way back is an edit to a database this
-			// UI would also refuse to open.
-			for(const auto& other: m_content.load_pages(false))
-			{
-				if(other.id != m_page_id && other.slug == slug)
-				{
-					set_field_error(m_slug, "Another page already uses that slug.");
-					report("The page was not saved: another page already uses the slug '" + slug + "'.");
-					return;
-				}
-			}
-
 			if(title.empty())
 			{
 				set_field_error(m_title, "A page needs a title.");
@@ -961,101 +949,148 @@ namespace admin
 				return;
 			}
 
-			// Snapshot the state BEFORE the write. A revision records what the
-			// page used to be, so reverting to it restores that state;
-			// snapshotting after would make every revision a copy of the thing
-			// it is supposed to undo.
-			const page_snapshot before{*current, m_content.load_sections(m_page_id)};
+			// One transaction, holding the write lock from its start, for the
+			// slug check and every write after it. Nothing in the schema
+			// enforces slug uniqueness, and find_page() resolves a slug through
+			// Dbo's resultValue(), which THROWS on a multi-row result rather
+			// than picking one: a duplicate takes BOTH pages down with a 500,
+			// and the only way back is an edit to a database this UI would also
+			// refuse to open. Checked in a transaction of its own, two saves
+			// could each pass it before either wrote; under the lock the second
+			// sees the first's slug. And one transaction means a failure part
+			// way leaves the page as it was, never saved with its sections
+			// half-written. The revision is recorded after it commits:
+			// revision_db is a separate connection, and recording from inside
+			// the scope would wait on a lock this thread holds.
+			enum class outcome
+			{
+				saved,
+				gone,
+				slug_taken
+			};
+			auto                         result = outcome::saved;
+			std::optional<page_snapshot> before;
+			page_entry                   updated;
+			{
+				content_db::transaction_scope scope{m_content};
 
-			page_entry updated       = *current;
-			updated.slug             = slug;
-			updated.title            = title;
-			updated.nav_label        = trim(m_nav_label.control->valueText().toUTF8());
-			updated.meta_description = m_meta_description.control->valueText().toUTF8();
-			updated.nav_order        = parse_int(m_nav_order.control->valueText().toUTF8(), current->nav_order);
-			updated.published        = dynamic_cast<Wt::WCheckBox*>(m_published.control)->isChecked();
+				const auto locked = m_content.find_page_by_id(m_page_id);
+				if(!locked.has_value())
+				{
+					result = outcome::gone;
+				}
+				else if(std::ranges::any_of(m_content.load_pages(false), [&](const page_entry& other)
+				                            { return other.id != m_page_id && other.slug == slug; }))
+				{
+					result = outcome::slug_taken;
+				}
+				else
+				{
+					// Snapshot the state BEFORE the write. A revision records
+					// what the page used to be, so reverting to it restores that
+					// state; snapshotting after would make every revision a copy
+					// of the thing it is supposed to undo.
+					before.emplace(page_snapshot{*locked, m_content.load_sections(m_page_id)});
 
-			if(!m_content.update_page(updated))
+					updated                  = *locked;
+					updated.slug             = slug;
+					updated.title            = title;
+					updated.nav_label        = trim(m_nav_label.control->valueText().toUTF8());
+					updated.meta_description = m_meta_description.control->valueText().toUTF8();
+					updated.nav_order = parse_int(m_nav_order.control->valueText().toUTF8(), locked->nav_order);
+					updated.published = dynamic_cast<Wt::WCheckBox*>(m_published.control)->isChecked();
+					m_content.update_page(updated);
+
+				// Written from what the database says this page's sections are, not
+				// from what the form claims. content_db::update_section copies
+				// page_id straight off the entry, so a section id that is not on
+				// this page must never reach it — matching against this list is
+				// what stops a stale or crafted id reparenting someone else's
+				// section, and the assignment below is the second half of the same
+				// guard.
+				auto stored = m_content.load_sections(m_page_id);
+
+				for(const auto& fields: m_sections)
+				{
+					const auto found =
+					  std::ranges::find_if(stored, [&](const section_entry& s) { return s.id == fields.id; });
+					if(found == stored.end())
+					{
+						// Deleted underneath this editor. Silently skipped rather
+						// than re-created: an update must never turn into an insert.
+						continue;
+					}
+
+					section_entry entry = *found;
+					// The editor knows which page it is editing. Never the form.
+					entry.page_id = m_page_id;
+					entry.ordinal = parse_int(fields.ordinal.control->valueText().toUTF8(), entry.ordinal);
+
+					// An unrecognised type's picker carries its own "keep it" entry
+					// at index 0, so a registry index here is one lower. Leaving the
+					// selection there writes no type at all — which is the whole
+					// point: a page edited for an unrelated reason must not silently
+					// rewrite a section this build happens not to recognise.
+					const auto index  = dynamic_cast<Wt::WComboBox*>(fields.type.control)->currentIndex();
+					const auto chosen = fields.type_known ? index : index - 1;
+					if(chosen >= 0 && static_cast<std::size_t>(chosen) < content::section_types.size())
+					{
+						entry.type = std::string{content::section_types.at(static_cast<std::size_t>(chosen)).id};
+					}
+
+					// A field this type does not edit keeps whatever it held. The
+					// control is absent, so there is no value to read, and blanking
+					// the column on every save would throw away a heading the
+					// moment someone flipped a section to a type without one and
+					// back again.
+					if(fields.heading.control != nullptr)
+					{
+						entry.heading = fields.heading.control->valueText().toUTF8();
+					}
+					if(fields.body.control != nullptr)
+					{
+						entry.body = fields.body.control->valueText().toUTF8();
+					}
+					if(fields.asset_key.control != nullptr)
+					{
+						entry.asset_key = trim(fields.asset_key.control->valueText().toUTF8());
+					}
+
+					m_content.update_section(entry);
+				}
+
+				// Ordinals are typed by hand, so a save leaves gaps and ties behind.
+				// Renumbering to 1..n is what keeps the next round's arithmetic
+				// predictable.
+				m_content.renumber_sections(m_page_id);
+
+					scope.commit();
+				}
+			}
+			if(result == outcome::gone)
 			{
 				report("This page no longer exists, so nothing was saved.");
 				build();
 				return;
 			}
-
-			// Written from what the database says this page's sections are, not
-			// from what the form claims. content_db::update_section copies
-			// page_id straight off the entry, so a section id that is not on
-			// this page must never reach it — matching against this list is
-			// what stops a stale or crafted id reparenting someone else's
-			// section, and the assignment below is the second half of the same
-			// guard.
-			auto stored = m_content.load_sections(m_page_id);
-
-			for(const auto& fields: m_sections)
+			if(result == outcome::slug_taken)
 			{
-				const auto found =
-				  std::ranges::find_if(stored, [&](const section_entry& s) { return s.id == fields.id; });
-				if(found == stored.end())
-				{
-					// Deleted underneath this editor. Silently skipped rather
-					// than re-created: an update must never turn into an insert.
-					continue;
-				}
-
-				section_entry entry = *found;
-				// The editor knows which page it is editing. Never the form.
-				entry.page_id = m_page_id;
-				entry.ordinal = parse_int(fields.ordinal.control->valueText().toUTF8(), entry.ordinal);
-
-				// An unrecognised type's picker carries its own "keep it" entry
-				// at index 0, so a registry index here is one lower. Leaving the
-				// selection there writes no type at all — which is the whole
-				// point: a page edited for an unrelated reason must not silently
-				// rewrite a section this build happens not to recognise.
-				const auto index  = dynamic_cast<Wt::WComboBox*>(fields.type.control)->currentIndex();
-				const auto chosen = fields.type_known ? index : index - 1;
-				if(chosen >= 0 && static_cast<std::size_t>(chosen) < content::section_types.size())
-				{
-					entry.type = std::string{content::section_types.at(static_cast<std::size_t>(chosen)).id};
-				}
-
-				// A field this type does not edit keeps whatever it held. The
-				// control is absent, so there is no value to read, and blanking
-				// the column on every save would throw away a heading the
-				// moment someone flipped a section to a type without one and
-				// back again.
-				if(fields.heading.control != nullptr)
-				{
-					entry.heading = fields.heading.control->valueText().toUTF8();
-				}
-				if(fields.body.control != nullptr)
-				{
-					entry.body = fields.body.control->valueText().toUTF8();
-				}
-				if(fields.asset_key.control != nullptr)
-				{
-					entry.asset_key = trim(fields.asset_key.control->valueText().toUTF8());
-				}
-
-				m_content.update_section(entry);
+				set_field_error(m_slug, "Another page already uses that slug.");
+				report("The page was not saved: another page already uses the slug '" + slug + "'.");
+				return;
 			}
-
-			// Ordinals are typed by hand, so a save leaves gaps and ties behind.
-			// Renumbering to 1..n is what keeps the next round's arithmetic
-			// predictable.
-			m_content.renumber_sections(m_page_id);
 
 			const auto          saved = m_content.find_page_by_id(m_page_id);
 			const page_snapshot after{saved.value_or(updated), m_content.load_sections(m_page_id)};
 
-			const auto summary = describe_page_change(before, after);
-			m_revisions.record(entity_kind::page, m_page_id, to_json(before), m_session.user_id, summary);
+			const auto summary = describe_page_change(*before, after);
+			m_revisions.record(entity_kind::page, m_page_id, to_json(*before), m_session.user_id, summary);
 
 			// The browser's URL still names the old slug after a rename, and a
 			// refresh on it would 404. emitChange is false: this is the same
 			// screen, already showing the saved state, so re-routing would
 			// destroy and rebuild the widget tree from inside its own handler.
-			if(auto* const app = Wt::WApplication::instance(); app != nullptr && before.page.slug != after.page.slug)
+			if(auto* const app = Wt::WApplication::instance(); app != nullptr && before->page.slug != after.page.slug)
 			{
 				app->setInternalPath(editor_path(after.page.slug), false);
 			}

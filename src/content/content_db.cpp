@@ -10,6 +10,7 @@
 
 #include "content/section_types.hpp"
 #include "db/collect.hpp"
+#include "db/immediate_transaction.hpp"
 #include "db/migrator.hpp"
 #include "db/open.hpp"
 
@@ -304,7 +305,7 @@ std::vector<std::pair<int, std::vector<event_entry>>> content_db::load_events_by
 
 bool content_db::update_page(const page_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 
 	auto row = m_dbo.find<page_record>().where("id = ?").bind(e.id).resultValue();
 	if(!row)
@@ -325,7 +326,7 @@ bool content_db::update_page(const page_entry& e)
 
 bool content_db::update_section(const section_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 
 	auto row = m_dbo.find<section_record>().where("id = ?").bind(e.id).resultValue();
 	if(!row)
@@ -346,7 +347,7 @@ bool content_db::update_section(const section_entry& e)
 
 bool content_db::update_robot(const robot_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 
 	auto row = m_dbo.find<robot_record>().where("id = ?").bind(e.id).resultValue();
 	if(!row)
@@ -369,7 +370,7 @@ bool content_db::update_robot(const robot_entry& e)
 
 bool content_db::update_sponsor(const sponsor_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 
 	auto row = m_dbo.find<sponsor_record>().where("id = ?").bind(e.id).resultValue();
 	if(!row)
@@ -389,7 +390,7 @@ bool content_db::update_sponsor(const sponsor_entry& e)
 
 bool content_db::update_event(const event_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 
 	auto row = m_dbo.find<event_record>().where("id = ?").bind(e.id).resultValue();
 	if(!row)
@@ -411,7 +412,7 @@ bool content_db::update_event(const event_entry& e)
 
 bool content_db::delete_page(long long page_id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 
 	auto row = m_dbo.find<page_record>().where("id = ?").bind(page_id).resultValue();
 	if(!row)
@@ -434,7 +435,7 @@ bool content_db::delete_page(long long page_id)
 
 bool content_db::delete_section(long long section_id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 
 	auto row = m_dbo.find<section_record>().where("id = ?").bind(section_id).resultValue();
 	if(!row)
@@ -450,7 +451,7 @@ bool content_db::delete_section(long long section_id)
 
 bool content_db::delete_robot(long long robot_id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 
 	auto row = m_dbo.find<robot_record>().where("id = ?").bind(robot_id).resultValue();
 	if(!row)
@@ -466,7 +467,7 @@ bool content_db::delete_robot(long long robot_id)
 
 bool content_db::delete_sponsor(long long sponsor_id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 
 	auto row = m_dbo.find<sponsor_record>().where("id = ?").bind(sponsor_id).resultValue();
 	if(!row)
@@ -482,7 +483,7 @@ bool content_db::delete_sponsor(long long sponsor_id)
 
 bool content_db::delete_event(long long event_id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 
 	auto row = m_dbo.find<event_record>().where("id = ?").bind(event_id).resultValue();
 	if(!row)
@@ -498,7 +499,7 @@ bool content_db::delete_event(long long event_id)
 
 void content_db::renumber_sections(long long page_id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 
 	int next = 1;
 	for(auto section: m_dbo.find<section_record>()
@@ -688,7 +689,7 @@ void content_db::transaction_scope::commit()
 
 bool content_db::restore_page(const page_entry& e, long long id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 	if(m_dbo.find<page_record>().where("id = ?").bind(id).resultValue())
 	{
 		return false;
@@ -710,7 +711,7 @@ bool content_db::restore_page(const page_entry& e, long long id)
 
 bool content_db::restore_robot(const robot_entry& e, long long id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 	if(m_dbo.find<robot_record>().where("id = ?").bind(id).resultValue())
 	{
 		return false;
@@ -734,7 +735,7 @@ bool content_db::restore_robot(const robot_entry& e, long long id)
 
 bool content_db::restore_sponsor(const sponsor_entry& e, long long id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 	if(m_dbo.find<sponsor_record>().where("id = ?").bind(id).resultValue())
 	{
 		return false;
@@ -755,7 +756,7 @@ bool content_db::restore_sponsor(const sponsor_entry& e, long long id)
 
 bool content_db::restore_event(const event_entry& e, long long id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo};
 	if(m_dbo.find<event_record>().where("id = ?").bind(id).resultValue())
 	{
 		return false;

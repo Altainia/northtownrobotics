@@ -1,5 +1,6 @@
 #include "robot_editor.hpp"
 
+#include <algorithm>
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WDate.h>
@@ -449,7 +450,28 @@ namespace admin
 			updated.awards       = m_awards.control->valueText().toUTF8();
 			updated.hero_asset_key = trim(m_hero_asset_key.control->valueText().toUTF8());
 
-			if(!m_content.update_robot(updated))
+			// The slug is checked again under the write lock, with the write: the
+			// check above ran in a transaction of its own, so two saves could
+			// each pass it before either wrote.
+			bool written    = false;
+			bool slug_taken = false;
+			{
+				content_db::transaction_scope scope{m_content};
+				slug_taken = std::ranges::any_of(m_content.load_robots(), [&](const robot_entry& other)
+				                                 { return other.id != m_robot_id && other.slug == slug; });
+				if(!slug_taken)
+				{
+					written = m_content.update_robot(updated);
+					scope.commit();
+				}
+			}
+			if(slug_taken)
+			{
+				set_field_error(m_slug, "Another robot already uses that slug.");
+				report("The robot was not saved: another robot already uses the slug '" + slug + "'.");
+				return;
+			}
+			if(!written)
 			{
 				report("This robot no longer exists, so nothing was saved.");
 				build();
@@ -457,11 +479,9 @@ namespace admin
 			}
 
 			const auto summary = describe_robot_change(before, updated);
-			// One content_db call, so no transaction_scope: the scope exists for a
-			// caller whose work is not safe to interrupt half-way, and a single
-			// update_robot is already atomic. record() stays outside any scope in
-			// any case — revision_db is a separate connection to the same file, so
-			// recording from inside one blocks on a lock this thread holds.
+			// record() stays outside the scope above: revision_db is a separate
+			// connection to the same file, so recording from inside one blocks
+			// on a lock this thread holds.
 			m_revisions.record(entity_kind::robot, m_robot_id, to_json(before), m_session.user_id, summary);
 
 			if(const auto stayed = move_robot_album(m_ctx, before.slug, updated.slug); !stayed.empty())
