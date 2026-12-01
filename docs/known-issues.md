@@ -3099,6 +3099,14 @@ it. Every tooltip here repeats the control's accessible name, so nothing is *onl
 `a11y-states.spec.ts`). Not done: a hover-bridge delay, which is the usual way to make a
 tooltip hoverable without making it a click trap.
 
+**Inside a popup, Escape closes the popup rather than only hiding a tooltip.** `dialog.js`
+takes Escape in the capture phase on the `<dialog>`, before `tooltip.js` sees it, so a focused
+icon control's tooltip inside a popup cannot be hidden while focus stays on it: the popup closes
+and focus returns to its opener (the tooltip goes with the popup). Letting the tooltip take that
+Escape first was tried (review finding #31) and withdrawn: a popup focuses its Close button when
+it opens, so that button's tooltip is showing at once, and every popup then needed two Escapes to
+close. Every tooltip repeats its control's accessible name, so nothing is lost by the close.
+
 **A touch scroll that starts outside the open notifications panel closes it.** The
 outside-click listener (`notification_badge.cpp`) listens for `pointerdown`, not `click`, so it
 fires at the start of a gesture before the browser knows whether it is a tap or a scroll. On a

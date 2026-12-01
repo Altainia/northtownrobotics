@@ -278,7 +278,9 @@ app:
 
 **Page slugs collide with paths Wt's httpd claims.** `seed_loader.cpp` reserves them and fails
 loudly at seed time. `paths::claimed_prefixes` is the single list; add a line there when mounting a
-resource or adding a static prefix. It currently holds fifteen entries: `asset`, `claim`, `verify`,
+resource or adding a static prefix. `paths::reserved_slugs` also holds the retired GoDaddy robot paths (`paths::legacy_robot_paths`,
+each a 301 mounted at its own path, so a page slugged `tim-16` would be shadowed). `claimed_prefixes`
+currently holds fifteen entries: `asset`, `claim`, `verify`,
 `robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `account`, `css`, `js`, `fonts`
 and `wt-resources`. `account` is `/account/password`, the no-JavaScript change-password page,
 dispatched before page lookup and answering a signed-out visitor with the ordinary 404. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered
@@ -485,7 +487,7 @@ checks each path, rect and circle attribute survives, which is what makes the sa
 sufficient. **No `title` attribute**: it never shows on keyboard focus and cannot be dismissed, so
 the name is a `.visually-hidden` span, the tooltip an `aria-hidden` span that CSS shows (`_icons.scss`, and for an icon button `_buttons.scss`)
 on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on Escape without
-moving focus. A label or count passed in is text and is HTML-encoded there; a `WPushButton` is not a
+moving focus (inside a popup, Escape closes the popup instead; `docs/known-issues.md`, Popups). A label or count passed in is text and is HTML-encoded there; a `WPushButton` is not a
 container, so `set_plain_text` has nothing to attach to.
 
 **`src/widgets/actor_check.hpp` — the re-check a press runs before it acts.** `ui::actor_check` is a

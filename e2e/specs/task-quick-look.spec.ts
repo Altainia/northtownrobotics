@@ -126,29 +126,6 @@ test.describe('the quick look, as a coach', () => {
     await expect(page).toHaveURL(/\/tasks$/);
   });
 
-  test("Escape first hides a focused control's tooltip and leaves the popup open", async ({ page }) => {
-    // WCAG 1.4.13: a tooltip is dismissible without moving focus. Inside a
-    // popup, dialog.js's Escape closed the popup first, so there was no way
-    // to hide the Close button's tooltip and stay on it (review #31).
-    const title = uniqueTitle('tooltip');
-    await createTask(page, title);
-    await openQuickLook(page, title);
-    const close = page.locator('#board-dialog-close');
-    const tip = close.locator('.icon-tooltip');
-    await close.focus();
-    await page.keyboard.press('Shift');
-    await expect(tip).toBeVisible();
-
-    await page.keyboard.press('Escape');
-    await expect(tip).toBeHidden();
-    await expect(close).toBeFocused();
-    expect(await isOpen(page, 'board-dialog')).toBe(true);
-
-    // With nothing showing, Escape is the popup's again.
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#board-dialog')).toBeHidden();
-  });
-
   test("with the phone menu open, a popup's Escape leaves focus on its opener", async ({ page }) => {
     // nav.js closed the open menu on every Escape and focused its toggle,
     // after dialog.js had already put focus back on the card (review #32).
