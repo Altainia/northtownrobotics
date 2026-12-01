@@ -260,6 +260,11 @@
 // overflow-wrap/word-break also break a single "word" with no spaces at
 // all (a long URL, a wall of repeated characters) that is still wider than
 // the line — the case a hostile submitter controls directly.
+.inbox-detail h2,
+.inbox-detail td {
+  overflow-wrap: anywhere;
+}
+
 .inbox-body {
   padding: v.$space-md;
   background: v.role(surface);

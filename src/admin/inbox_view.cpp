@@ -229,6 +229,11 @@ namespace admin
 			auto* const back = m_host->addNew<Wt::WAnchor>(ui::page_link(inbox_path()));
 			set_plain_text(back, "Back to the inbox");
 
+			// The subject and the facts are typed by a stranger and need no
+			// space (a 200-character subject, a 254-character address):
+			// .inbox-detail wraps them anywhere rather than letting one push
+			// the whole page sideways.
+			m_host->setStyleClass("inbox-detail");
 			add_heading(m_host, "h2", m_entry.subject);
 
 			auto* const facts = add_table(m_host, "Who sent this and when", {"Field", "Value"});
