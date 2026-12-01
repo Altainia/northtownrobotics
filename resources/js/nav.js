@@ -39,9 +39,20 @@
     // Escape regardless of whether focus is on the toggle or inside the open
     // menu, and the open-state guard keeps it from doing anything when the
     // menu is already closed.
+    //
+    // Only an Escape nothing else took (a popup's, an open list's or menu's,
+    // a tooltip's: each prevents its own), and only one pressed in the header
+    // or with nothing focused. Otherwise a popup's Escape, after returning
+    // focus to its opener, had focus moved again to the toggle at the top.
+    var header = toggle.closest('header');
     document.addEventListener('keydown', function (event) {
       if (event.key !== 'Escape') return;
+      if (event.defaultPrevented) return;
       if (nav.getAttribute('data-open') !== 'true') return;
+      var target = event.target;
+      if (target !== document.body && target !== document.documentElement && !(header && header.contains(target))) {
+        return;
+      }
       toggle.setAttribute('aria-expanded', 'false');
       nav.setAttribute('data-open', 'false');
       toggle.focus();

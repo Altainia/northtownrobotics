@@ -126,6 +126,50 @@ test.describe('the quick look, as a coach', () => {
     await expect(page).toHaveURL(/\/tasks$/);
   });
 
+  test("Escape first hides a focused control's tooltip and leaves the popup open", async ({ page }) => {
+    // WCAG 1.4.13: a tooltip is dismissible without moving focus. Inside a
+    // popup, dialog.js's Escape closed the popup first, so there was no way
+    // to hide the Close button's tooltip and stay on it (review #31).
+    const title = uniqueTitle('tooltip');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+    const close = page.locator('#board-dialog-close');
+    const tip = close.locator('.icon-tooltip');
+    await close.focus();
+    await page.keyboard.press('Shift');
+    await expect(tip).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(tip).toBeHidden();
+    await expect(close).toBeFocused();
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+
+    // With nothing showing, Escape is the popup's again.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#board-dialog')).toBeHidden();
+  });
+
+  test("with the phone menu open, a popup's Escape leaves focus on its opener", async ({ page }) => {
+    // nav.js closed the open menu on every Escape and focused its toggle,
+    // after dialog.js had already put focus back on the card (review #32).
+    const title = uniqueTitle('menu open');
+    await createTask(page, title);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, '#nav-toggle');
+    await expect(page.locator('#nav-toggle')).toHaveAttribute('aria-expanded', 'true');
+
+    await clickSettled(page, cardTitle(page, title));
+    await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#board-dialog')).toBeHidden();
+    await expect(cardTitle(page, title)).toBeFocused();
+    await waitForDomQuiet(page);
+    await expect(cardTitle(page, title)).toBeFocused();
+    await expect(page.locator('#nav-toggle')).not.toBeFocused();
+  });
+
   test('changing the status and closing moves the card, focus on its title', async ({ page }) => {
     const title = uniqueTitle('moves');
     await createTask(page, title);
