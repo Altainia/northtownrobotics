@@ -84,7 +84,10 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 			}
 			else
 			{
-				auto* const name = card->addNew<Wt::WText>(sponsor.name);
+				auto* const name = card->addNew<Wt::WText>();
+				// Plain, before the text: stored text a person typed, shown as
+				// typed, never as markup (ui_text.hpp).
+				ui::set_plain_text(name, sponsor.name);
 				name->setInline(false);
 				name->setStyleClass("sponsor-name");
 			}

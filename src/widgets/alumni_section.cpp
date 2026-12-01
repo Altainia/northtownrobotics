@@ -56,14 +56,18 @@ std::unique_ptr<Wt::WWidget> make_alumni_section(const section_entry& section, m
 
 		if(content::is_shown_text(person.team_role))
 		{
-			auto* const role = card->addNew<Wt::WText>(person.team_role);
+			auto* const role = card->addNew<Wt::WText>();
+			// Plain, before the text: stored text a person typed, shown as
+			// typed, never as markup (ui_text.hpp).
+			ui::set_plain_text(role, person.team_role);
 			role->setInline(false);
 			role->setStyleClass("alumni-role");
 		}
 
 		if(content::is_shown_text(person.note))
 		{
-			auto* const note = card->addNew<Wt::WText>(person.note);
+			auto* const note = card->addNew<Wt::WText>();
+			ui::set_plain_text(note, person.note);
 			note->setInline(false);
 		}
 	}

@@ -70,13 +70,17 @@ robot_page::robot_page(const robot_entry& robot, media_db& media, const std::str
 {
 	setStyleClass("section section-robot");
 
-	auto* const heading = addNew<Wt::WText>(robot.name + " (" + std::to_string(robot.year) + ")");
+	auto* const heading = addNew<Wt::WText>();
+	// Plain, before the text: stored text a person typed, shown as
+	// typed, never as markup (ui_text.hpp).
+	ui::set_plain_text(heading, robot.name + " (" + std::to_string(robot.year) + ")");
 	heading->setInline(false);
 	heading->setHtmlTagName("h1");
 
 	if(content::is_shown_text(robot.season))
 	{
-		auto* const season = addNew<Wt::WText>(robot.season);
+		auto* const season = addNew<Wt::WText>();
+		ui::set_plain_text(season, robot.season);
 		season->setInline(false);
 		season->setStyleClass("robot-season");
 	}
