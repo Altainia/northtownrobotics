@@ -456,6 +456,35 @@ async function onNotificationsAs(page: Page, username: string, claim: string) {
   await expect(page.locator('#notifications-heading')).toBeVisible();
 }
 
+// A one-pixel photo uploaded to the tray through its own control, leaving the
+// page on /admin/photos with the card showing. The tray is global to the shared
+// server, so these states put every photo they add back through
+// deleteTrayPhotos.
+async function uploadTrayPhoto(page: Page) {
+  await gotoSettled(page, '/admin/photos');
+  await page.locator('#photo-tray-file-group input[type="file"]').setInputFiles({
+    name: 'a11y-state.png',
+    mimeType: 'image/png',
+    buffer: REVIEW_PNG,
+  });
+  await clickSettled(page, '#photo-tray-submit');
+  await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+}
+
+// Deletes every card on /admin/photos this session may: the coach holds
+// administer_site, so any photo this state's own upload left, and no other
+// state's, because the states of this file run one after another per worker.
+async function deleteTrayPhotos(page: Page) {
+  await gotoSettled(page, '/admin/photos');
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  const mine = page.locator('li.photo-tray-card').filter({ hasText: a11yCoachCredentials.username });
+  for (let left = await mine.count(); left > 0; left--) {
+    await clickSettled(page, mine.first().locator('button[id^="photo-delete-"]'));
+    await clickSettled(page, '#photo-delete-confirm');
+    await expect(mine).toHaveCount(left - 1);
+  }
+}
+
 const states: PageState[] = [
   {
     // The attendance number field in a student's Manage popup (attendance
@@ -2149,6 +2178,39 @@ const states: PageState[] = [
       'button[id^="comment-delete-cancel-"]',
       'button[id^="comment-delete-confirm-"]',
     ],
+  },
+  {
+    // /admin/photos with a photo in the tray (admin/photo_tray_view.cpp): the
+    // card grid, its thumbnail, the uploader and date, and Delete. The empty
+    // tray renders one sentence, which is all the route sweep ever saw of it.
+    // The photo is uploaded through the real control and removed again in
+    // undo(), because the tray is global to the shared server.
+    name: 'photo tray with photos',
+    session: 'coach',
+    reach: async (page) => {
+      await uploadTrayPhoto(page);
+    },
+    present: ['li.photo-tray-card img[alt^="Uploaded photo"]', 'li.photo-tray-card button[id^="photo-delete-"]'],
+    undo: async (page) => {
+      await deleteTrayPhotos(page);
+    },
+  },
+  {
+    // The Delete confirmation, a popup over the grid.
+    name: 'photo tray delete confirmation',
+    session: 'coach',
+    reach: async (page) => {
+      await uploadTrayPhoto(page);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, page.locator('li.photo-tray-card button[id^="photo-delete-"]').first());
+      await expect(page.locator('dialog#photo-tray-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#photo-tray-dialog[open] #photo-delete-confirm', 'dialog#photo-tray-dialog[open] #photo-delete-cancel'],
+    undo: async (page) => {
+      // The popup is still open: Cancel it, then remove the photo.
+      await clickSettled(page, '#photo-delete-cancel');
+      await deleteTrayPhotos(page);
+    },
   },
   {
     // /admin/media/tasks with its ORPHAN REPORT in its noisy state.

@@ -340,6 +340,7 @@ test.describe.serial('no page scrolls sideways', () => {
     '/admin/media',
     '/admin/media/people',
     '/admin/media/tasks',
+    '/admin/photos',
     '/admin/accounts',
     '/admin/accounts/new',
     `/admin/accounts/${studentId}`,

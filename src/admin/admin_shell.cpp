@@ -21,6 +21,7 @@
 #include "admin/inbox_view.hpp"
 #include "admin/media_editor.hpp"
 #include "admin/page_editor.hpp"
+#include "admin/photo_tray_view.hpp"
 #include "admin/people_editor.hpp"
 #include "admin/robot_editor.hpp"
 #include "admin/sponsor_editor.hpp"
@@ -182,11 +183,7 @@ namespace admin
 		// The editor paths are matched first, because find_screen() matches
 		// exactly: /admin/pages/frc claims no screen of its own, and the list
 		// screen it belongs to would otherwise never see it.
-		// Placeholders until the drafts worklist and the photo tray exist.
-		if(path == "/admin/photos")
-		{
-			return make_placeholder(screen::photos, "Photos", "Nothing here yet.");
-		}
+		// A placeholder until the drafts worklist exists.
 		if(path == worklist_path(worklist::drafts))
 		{
 			return make_placeholder(screen::dashboard, std::string{worklist_for(worklist::drafts).title},
@@ -306,9 +303,7 @@ namespace admin
 			}
 			case screen::photos:
 			{
-				// Reached only through the early return above; kept so every
-				// enumerator is handled.
-				return make_placeholder(screen::photos, "Photos", "Nothing here yet.");
+				return make_photo_tray_view(ctx);
 			}
 			case screen::media:
 			{

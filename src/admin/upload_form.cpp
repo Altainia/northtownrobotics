@@ -25,60 +25,8 @@ namespace admin
 		              "it would load from elsewhere. Review every photograph of a student before uploading it.");
 	}
 
-	upload_form add_upload_form(Wt::WContainerWidget* const                   parent,
-	                            const std::string&                              id_prefix,
-	                            std::function<void(const upload_form&)>         received,
-	                            std::function<void(const std::string& message)> refused)
+	void hide_upload_iframe(Wt::WContainerWidget* const file_group, Wt::WFileUpload* const file_upload)
 	{
-		upload_form out;
-		auto* const form_host = parent->addNew<Wt::WContainerWidget>();
-		form_host->setStyleClass("admin-form");
-
-		out.key = add_form_field(form_host, id_prefix + "-key", "Key for the new image",
-		                         std::make_unique<Wt::WLineEdit>(), true);
-		out.alt = add_form_field(form_host, id_prefix + "-alt", "Alt text for the new image",
-		                         std::make_unique<Wt::WLineEdit>(), true);
-
-		// WFileUpload is a WWebWidget, not a WFormWidget, so it cannot go
-		// through add_form_field's setBuddy() wiring. A for="upload-file"
-		// pointing AT the control by id would not work either: under
-		// Ajax, WFileUpload::domElementType() renders a <form> wrapping
-		// the real <input type=file>, whose own DOM id becomes
-		// "in" + id() rather than id() — so a for= pointing at "upload-
-		// file" resolves to the <form>, which is not a labelable
-		// element, and the input ends up with no accessible name at all
-		// in the one rendering mode where uploading actually works.
-		// (Non-Ajax mode would render a bare <input id="upload-file">,
-		// where a for= would work, but this form is not built there at
-		// all: a visitor without JavaScript gets #upload-nojs instead,
-		// and the picker exists only for a scripted page.)
-		//
-		// Making this container ITSELF the <label> sidesteps the id
-		// mismatch entirely: the association is implicit, by nesting,
-		// and holds regardless of what element WFileUpload wraps its
-		// <input> in. A <form> nested inside a <label> is not valid
-		// HTML phrasing content, so a strict validator would flag this —
-		// but axe and every screen reader resolve the implicit
-		// label/control association correctly regardless, and that is
-		// the trade this makes on purpose.
-		auto* const file_group = form_host->addNew<Wt::WContainerWidget>();
-		file_group->setHtmlTagName("label");
-		file_group->setStyleClass("field");
-		// Named at once: the scripts below capture its id (jsRef) when they are
-		// queued, so a later setId() would leave them pointing at the old one.
-		file_group->setId(id_prefix + "-file-group");
-		// A block of its own with room beneath, so the caption is not flush
-		// against the control (".field label" in _forms.scss never matched
-		// this label, which IS the .field element).
-		auto* const caption = file_group->addNew<Wt::WText>("Image file");
-		caption->setStyleClass("field-caption");
-		auto* const file_upload = file_group->addNew<Wt::WFileUpload>();
-		file_upload->setId(id_prefix + "-file");
-		// Guides the file picker toward what sniff() actually accepts;
-		// sniff() by magic bytes remains the real gate; this is a
-		// convenience, not a security boundary a client controls.
-		file_upload->setFilters("image/png,image/jpeg,image/webp,image/svg+xml");
-
 		// Under Ajax, WFileUpload wraps a second element nobody is meant to
 		// perceive: a hidden <iframe> that receives the multipart upload's
 		// response (see WFileUpload.C's createDomElement — it is built
@@ -142,6 +90,63 @@ namespace admin
 		  "var obs=new MutationObserver(function(){if(patch())obs.disconnect();});"
 		  "obs.observe(container,{childList:true,subtree:true});"
 		  "})();");
+	}
+
+	upload_form add_upload_form(Wt::WContainerWidget* const                   parent,
+	                            const std::string&                              id_prefix,
+	                            std::function<void(const upload_form&)>         received,
+	                            std::function<void(const std::string& message)> refused)
+	{
+		upload_form out;
+		auto* const form_host = parent->addNew<Wt::WContainerWidget>();
+		form_host->setStyleClass("admin-form");
+
+		out.key = add_form_field(form_host, id_prefix + "-key", "Key for the new image",
+		                         std::make_unique<Wt::WLineEdit>(), true);
+		out.alt = add_form_field(form_host, id_prefix + "-alt", "Alt text for the new image",
+		                         std::make_unique<Wt::WLineEdit>(), true);
+
+		// WFileUpload is a WWebWidget, not a WFormWidget, so it cannot go
+		// through add_form_field's setBuddy() wiring. A for="upload-file"
+		// pointing AT the control by id would not work either: under
+		// Ajax, WFileUpload::domElementType() renders a <form> wrapping
+		// the real <input type=file>, whose own DOM id becomes
+		// "in" + id() rather than id() — so a for= pointing at "upload-
+		// file" resolves to the <form>, which is not a labelable
+		// element, and the input ends up with no accessible name at all
+		// in the one rendering mode where uploading actually works.
+		// (Non-Ajax mode would render a bare <input id="upload-file">,
+		// where a for= would work, but this form is not built there at
+		// all: a visitor without JavaScript gets #upload-nojs instead,
+		// and the picker exists only for a scripted page.)
+		//
+		// Making this container ITSELF the <label> sidesteps the id
+		// mismatch entirely: the association is implicit, by nesting,
+		// and holds regardless of what element WFileUpload wraps its
+		// <input> in. A <form> nested inside a <label> is not valid
+		// HTML phrasing content, so a strict validator would flag this —
+		// but axe and every screen reader resolve the implicit
+		// label/control association correctly regardless, and that is
+		// the trade this makes on purpose.
+		auto* const file_group = form_host->addNew<Wt::WContainerWidget>();
+		file_group->setHtmlTagName("label");
+		file_group->setStyleClass("field");
+		// Named at once: the scripts below capture its id (jsRef) when they are
+		// queued, so a later setId() would leave them pointing at the old one.
+		file_group->setId(id_prefix + "-file-group");
+		// A block of its own with room beneath, so the caption is not flush
+		// against the control (".field label" in _forms.scss never matched
+		// this label, which IS the .field element).
+		auto* const caption = file_group->addNew<Wt::WText>("Image file");
+		caption->setStyleClass("field-caption");
+		auto* const file_upload = file_group->addNew<Wt::WFileUpload>();
+		file_upload->setId(id_prefix + "-file");
+		// Guides the file picker toward what sniff() actually accepts;
+		// sniff() by magic bytes remains the real gate; this is a
+		// convenience, not a security boundary a client controls.
+		file_upload->setFilters("image/png,image/jpeg,image/webp,image/svg+xml");
+
+		hide_upload_iframe(file_group, file_upload);
 
 		// The preview of the chosen file (resources/js/upload_preview.js): an
 		// empty polite live region the script fills, and the sentence it shows

@@ -163,6 +163,8 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/photo_tray_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_store.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_album.cpp
@@ -208,6 +210,7 @@ set(NTR_ADMIN_CORE_SRC
 # test_image_picker, test_inbox_view, test_key_chooser, test_media_editor,
 # test_media_store, test_media_worklist, test_page_editor, test_people_editor,
 # test_terminals_view); six more add sources of their own.
+# test_photo_tray_view also links it.
 # test_revision_db links ${NTR_ADMIN_CORE_SRC} without these; it stands up no
 # render_context.
 set(NTR_ADMIN_SCREEN_SRC
@@ -2046,6 +2049,13 @@ add_executable(test_key_chooser test_key_chooser.cpp
 target_include_directories(test_key_chooser PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_key_chooser PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_key_chooser)
+
+# test_photo_tray_view — /admin/photos: the tray's grid, uploads and deletes.
+add_executable(test_photo_tray_view test_photo_tray_view.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_photo_tray_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_photo_tray_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_photo_tray_view)
 
 # Every test target that compiles auth::hash_password links libxcrypt. Done by
 # looking at each target's sources rather than per target, because two dozen

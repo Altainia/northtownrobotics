@@ -1,0 +1,50 @@
+@use 'variables' as v;
+
+// /admin/photos (src/admin/photo_tray_view.cpp): the photo tray's grid of
+// cards. Roles only; the one fill that carries text is the page's own
+// background, whose pairs every page already measures. The surface fill under
+// a thumbnail shows only while its image loads.
+
+.photo-tray-grid {
+  display: grid;
+  // Two across on a 390px phone, more as the room allows; minmax(0, ...) so a
+  // long name wraps inside its card instead of widening the page.
+  grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr));
+  gap: v.$space-md;
+  list-style: none;
+  margin: v.$space-md 0 0;
+  padding: 0;
+}
+
+.photo-tray-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+  padding-bottom: v.$space-sm;
+  border-bottom: 1px solid v.role(border);
+  overflow-wrap: anywhere;
+}
+
+.photo-tray-thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: v.role(surface);
+}
+
+.photo-tray-uploader {
+  font-weight: 700;
+}
+
+.photo-tray-date,
+.photo-tray-uses {
+  color: v.role(text-muted);
+}
+
+.photo-tray-card > button {
+  align-self: flex-start;
+  margin-top: v.$space-xs;
+}

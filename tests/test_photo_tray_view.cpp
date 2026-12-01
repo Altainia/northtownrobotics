@@ -1,0 +1,222 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+#include <Wt/WPushButton.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include "admin/draft_db.hpp"
+#include "admin/photo_tray_view.hpp"
+#include "admin_test_fixture.hpp"
+#include "attendance/team_clock.hpp"
+#include "widgets/date_text.hpp"
+#include "zone_scope.hpp"
+
+namespace
+{
+	struct tray_fixture
+	{
+		editor_fixture fixture{"photo-tray-view"};
+		long long      ada{0};
+		long long      ben{0};
+		long long      coach{0};
+
+		tray_fixture()
+		{
+			const auto a = fixture.users.create_user("ada", "Ada Nguyen", auth::role::student, auth::actor::system());
+			const auto b = fixture.users.create_user("ben", "Ben Ortiz", auth::role::student, auth::actor::system());
+			const auto c = fixture.users.create_user("cass", "Cass Reyes", auth::role::coach, auth::actor::system());
+			REQUIRE((a && b && c));
+			ada   = a->user_id;
+			ben   = b->user_id;
+			coach = c->user_id;
+			const auto boss = fixture.users.create_user("boss", "The Boss", auth::role::admin, auth::actor::system());
+			REQUIRE(boss.has_value());
+			const auto by = auth::actor::user(boss->user_id);
+			REQUIRE(fixture.users.set_photo_uploader(by, ada, true));
+			REQUIRE(fixture.users.set_photo_uploader(by, ben, true));
+		}
+
+		void sign_in(long long id) { REQUIRE(sign_in_for_test(fixture.users, id, fixture.session)); }
+
+		// A row and its file, as accept_tray_upload leaves them.
+		long long add_photo(const std::string& name, long long by, int day)
+		{
+			std::filesystem::create_directories(fixture.media_root / "tray");
+			std::ofstream{fixture.media_root / "tray" / (name + ".jpg"), std::ios::binary} << "x";
+			media::tray_photo p;
+			p.key           = "photo." + name;
+			p.file          = name + ".jpg";
+			p.original_name = "private-name.jpg";
+			p.uploaded_by   = by;
+			p.uploaded_at   = Wt::WDateTime{Wt::WDate{2026, 11, day}, Wt::WTime{12, 20}};
+			p.width         = 40;
+			p.height        = 30;
+			const auto id   = fixture.tray.add(p);
+			REQUIRE(id != 0);
+			return id;
+		}
+
+		void draft_uses(const std::string& key, const std::string& page_title)
+		{
+			page_entry page;
+			page.slug      = "frc";
+			page.title     = page_title;
+			page.nav_label = page_title;
+			page.published = true;
+			const auto page_id = fixture.content.add_page(page);
+			admin::draft_payload payload;
+			payload.placements.push_back({"section:1", key, "alt", "", "", true});
+			REQUIRE(fixture.drafts.save(admin::entity_kind::page, page_id, payload, std::nullopt, coach, 0)
+			        == admin::draft_save::saved);
+		}
+
+		std::unique_ptr<Wt::WWidget> open()
+		{
+			auto ctx    = fixture.context();
+			auto widget = admin::make_photo_tray_view(ctx);
+			REQUIRE(widget != nullptr);
+			return widget;
+		}
+	};
+
+	bool has_button(Wt::WWidget& root, const std::string& id)
+	{
+		return find_by_id<Wt::WPushButton>(root, id) != nullptr;
+	}
+} // namespace
+
+TEST_CASE("lists tray photos newest first with uploader name and date", "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	team_zone_in_scope         zone{"UTC"};
+
+	tray_fixture f;
+	f.add_photo("2026-11-19-1", f.ada, 19);
+	f.add_photo("2026-11-25-1", f.ben, 25);
+	f.sign_in(f.ada);
+
+	auto       widget = f.open();
+	const auto html   = render(*widget);
+
+	const auto newer = html.find("2026-11-25-1.jpg");
+	const auto older = html.find("2026-11-19-1.jpg");
+	REQUIRE(newer != std::string::npos);
+	REQUIRE(older != std::string::npos);
+	CHECK(newer < older);
+	CHECK(html.find("Ben Ortiz") != std::string::npos);
+	CHECK(html.find("Ada Nguyen") != std::string::npos);
+	const auto when = ui::short_when(Wt::WDateTime{Wt::WDate{2026, 11, 19}, Wt::WTime{12, 20}}, f.fixture.formats,
+	                                 attendance::team_zone().value_or(nullptr));
+	CHECK(html.find(when) != std::string::npos);
+	CHECK(html.find("/unlisted/tray/2026-11-25-1.jpg") != std::string::npos);
+	CHECK(html.find("Uploaded photo 1") != std::string::npos);
+	CHECK(html.find("Uploaded photo 2") != std::string::npos);
+	CHECK(html.find("lazy") != std::string::npos);
+	// The name the file arrived under is never shown.
+	CHECK(html.find("private-name") == std::string::npos);
+}
+
+TEST_CASE("Delete is offered on one's own unused photo", "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	tray_fixture f;
+	const auto   mine = f.add_photo("2026-11-19-1", f.ada, 19);
+	f.sign_in(f.ada);
+
+	auto widget = f.open();
+	CHECK(has_button(*widget, "photo-delete-" + std::to_string(mine)));
+}
+
+TEST_CASE("Delete is not offered on someone else's photo, for an uploader", "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	tray_fixture f;
+	const auto   theirs = f.add_photo("2026-11-19-1", f.ben, 19);
+	f.sign_in(f.ada);
+
+	auto widget = f.open();
+	CHECK_FALSE(has_button(*widget, "photo-delete-" + std::to_string(theirs)));
+}
+
+TEST_CASE("Delete is offered on anyone's photo, for a coach", "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	tray_fixture f;
+	const auto   theirs = f.add_photo("2026-11-19-1", f.ben, 19);
+	f.sign_in(f.coach);
+
+	auto widget = f.open();
+	CHECK(has_button(*widget, "photo-delete-" + std::to_string(theirs)));
+}
+
+TEST_CASE("a photo a draft uses has no Delete and names the draft", "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	tray_fixture f;
+	const auto   mine = f.add_photo("2026-11-19-1", f.ada, 19);
+	f.draft_uses("photo.2026-11-19-1", "FRC");
+	f.sign_in(f.coach);
+
+	auto widget = f.open();
+	CHECK_FALSE(has_button(*widget, "photo-delete-" + std::to_string(mine)));
+	CHECK(render(*widget).find("Used in a draft: FRC") != std::string::npos);
+}
+
+TEST_CASE("a confirmed Delete removes the row and the file", "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	tray_fixture f;
+	const auto   mine = f.add_photo("2026-11-19-1", f.ada, 19);
+	f.sign_in(f.ada);
+
+	auto widget = f.open();
+	click(*widget, "photo-delete-" + std::to_string(mine));
+	// Opening the confirmation deletes nothing.
+	CHECK(f.fixture.tray.find(mine).has_value());
+	click(*widget, "photo-delete-confirm");
+	CHECK_FALSE(f.fixture.tray.find(mine).has_value());
+	CHECK_FALSE(std::filesystem::exists(f.fixture.media_root / "tray" / "2026-11-19-1.jpg"));
+}
+
+TEST_CASE("a draft that took the photo since the page rendered refuses the press", "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	tray_fixture f;
+	const auto   mine = f.add_photo("2026-11-19-1", f.ada, 19);
+	f.sign_in(f.ada);
+
+	auto widget = f.open();
+	click(*widget, "photo-delete-" + std::to_string(mine));
+	f.draft_uses("photo.2026-11-19-1", "FRC");
+	click(*widget, "photo-delete-confirm");
+	CHECK(f.fixture.tray.find(mine).has_value());
+	CHECK(render(*widget).find("Used in a draft: FRC") != std::string::npos);
+}
+
+TEST_CASE("the upload control accepts several files", "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	tray_fixture f;
+	f.sign_in(f.ada);
+
+	auto widget = f.open();
+	CHECK(render(*widget).find("multiple") != std::string::npos);
+}

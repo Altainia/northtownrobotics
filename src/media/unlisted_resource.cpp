@@ -242,8 +242,10 @@ void unlisted_resource::handleRequest(const Wt::Http::Request& request, Wt::Http
 	}
 	// tray/ is open to anyone who may handle the tray; img/ and pending/ stay
 	// administer_site's, so a drafter cannot see an unlisted student photo.
-	const std::string_view path = request.pathInfo();
-	const bool             tray = is_tray_path(path);
+	// An owned copy: pathInfo() hands back a temporary, and a view of it
+	// dangles by the time the tray check reads it.
+	const std::string path = request.pathInfo();
+	const bool        tray = is_tray_path(path);
 	if(!request_allowed(session, path))
 	{
 		refuse(response);

@@ -279,6 +279,16 @@ export const removeEmailAdminCredentials = {
 };
 export const removeEmailAdminClaimLinkFile = path.join(TEST_DIR, 'remove-email-admin-claim.txt');
 export const removeEmailAdminStateFile = path.join(TEST_DIR, 'remove-email-admin-storage-state.json');
+// photo-tray.spec.ts's own: it makes uploaders and grants them the photo grant,
+// which needs manage_users, and every other bootstrap admin's single-use link
+// is claimed by another file, in another worker.
+const PHOTO_TRAY_ADMIN_USERNAME = 'e2e-photo-tray-admin';
+export const photoTrayAdminCredentials = {
+  username: PHOTO_TRAY_ADMIN_USERNAME,
+  password: 'e2e-photo-tray-passphrase',
+};
+export const photoTrayAdminClaimLinkFile = path.join(TEST_DIR, 'photo-tray-admin-claim.txt');
+export const photoTrayAdminStateFile = path.join(TEST_DIR, 'photo-tray-admin-storage-state.json');
 // The server's database, which that spec reads the mail outbox from: the
 // links a confirmation and a reset send exist nowhere else.
 export const serverDatabaseFile = path.join(TEST_DIR, 'northtown.db');
@@ -366,6 +376,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAG_WEBKIT_ADMIN_USERNAME} > ${TEST_DIR}/board-drag-webkit-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${NOTIFICATIONS_ADMIN_USERNAME} > ${TEST_DIR}/notifications-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${REMOVE_EMAIL_ADMIN_USERNAME} > ${TEST_DIR}/remove-email-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${PHOTO_TRAY_ADMIN_USERNAME} > ${TEST_DIR}/photo-tray-admin-claim.txt &&`,
       // In braces so the redirections below apply to the server alone.
       `{ ${BINARY}`,
       `--approot ${TEST_DIR}`,
