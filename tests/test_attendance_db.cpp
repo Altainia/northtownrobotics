@@ -184,6 +184,21 @@ TEST_CASE("a blank display name gives the terminal the username")
 	CHECK(page.changes[0].name == "ria");
 }
 
+TEST_CASE("a full roster is oldest first, by seq, as the protocol says")
+{
+	// docs/attendance-terminal-protocol.md: roster.changes is "Oldest
+	// first" and each seq "Strictly increasing", full or not (review #13).
+	fixture f{"ntr-test-attendance-full-order"};
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "0088").has_value());
+	const auto page = f.store.roster_after(0);
+	REQUIRE(page.full);
+	REQUIRE(page.changes.size() == 2);
+	CHECK(page.changes[0].number == "1234");
+	CHECK(page.changes[0].seq < page.changes[1].seq);
+	CHECK(page.changes[1].seq == page.through);
+}
+
 TEST_CASE("name_or_username: the display name, else the username when it is blank or only spaces")
 {
 	CHECK(auth::name_or_username("Ria Student", "ria") == "Ria Student");

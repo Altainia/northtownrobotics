@@ -586,7 +586,9 @@ namespace attendance
 
 		// The whole current list. Each number's name is the one its latest
 		// upsert for its current holder carried — the log, not a fresh lookup,
-		// so a full list and the changes before it never disagree.
+		// so a full list and the changes before it never disagree. Ordered by
+		// that change's id: the protocol promises every reply oldest first,
+		// with seq strictly increasing, and a full one is no exception.
 		page.full = true;
 		using row = std::tuple<long long, std::string, std::string>;
 		const auto current =
@@ -595,7 +597,7 @@ namespace attendance
 		                "join attendance_roster_change r on r.id = ("
 		                "  select max(id) from attendance_roster_change "
 		                "  where kind = 'upsert' and number = n.number and user_id = n.user_id) "
-		                "order by n.number")
+		                "order by r.id")
 		    .resultList();
 		for(const auto& [id, number, name]: current)
 		{
