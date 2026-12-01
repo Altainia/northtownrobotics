@@ -3584,6 +3584,40 @@ test.describe('accessibility across the admin surface', () => {
     '/admin/worklists/problems',
   ];
 
+  // The editors under the lists, which no route above reaches (review #37):
+  // a sponsor's tier, website and logo key; an event's Starts and Ends; and a
+  // contact message's facts table, Message heading and actions. Each is
+  // reached from its list, as a coach does, so the ids are never guessed.
+  test('a sponsor editor, an event editor and a contact message have no accessibility violations', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/sponsors');
+      await clickSettled(page, page.locator('table.admin-table tbody tr a[href*="/admin/sponsors/"]').first());
+      await expect(page.locator('main h1')).toHaveCount(1);
+      await expect(page.locator('#sponsor-name')).toBeVisible();
+      await scanBothSchemes(page, 'a sponsor editor');
+
+      await gotoSettled(page, '/admin/events');
+      await clickSettled(page, page.getByRole('link', { name: 'E2E A11y Fixture Event' }).first());
+      await expect(page.locator('main h1')).toHaveCount(1);
+      await expect(page.locator('#event-starts-at')).toBeVisible();
+      await scanBothSchemes(page, 'an event editor');
+
+      await gotoSettled(page, '/admin/inbox/all');
+      await clickSettled(
+        page,
+        page.getByRole('link', { name: `Read the message from ${A11Y_INBOX_FIXTURE}`, exact: true }).first(),
+      );
+      await expect(page.locator('#inbox-email')).toBeVisible();
+      await scanBothSchemes(page, 'a contact message');
+    } finally {
+      await coach.close();
+    }
+  });
+
   for (const route of adminRoutes) {
     test(`${route} has no accessibility violations for a coach`, async ({ browser }) => {
       const { context: coach, page } = await coachBrowser(browser);
