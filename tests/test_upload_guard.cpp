@@ -162,6 +162,40 @@ TEST_CASE("stripping a JPEG drops every APPn and keeps the image", "[upload_guar
 	CHECK(result.bytes.size() < builder.bytes.size());
 }
 
+TEST_CASE("the Adobe APP14 colour transform survives stripping, rebuilt", "[upload_guard][jpeg]")
+{
+	// A browser decides from APP14 that four components are (inverted)
+	// CMYK or YCCK; without it a Photoshop CMYK logo decodes with garbled
+	// colours (review #14). The segment is rebuilt from its transform byte
+	// alone, so nothing else in it is carried.
+	jpeg_builder builder;
+	builder.segment(0xEE, std::string{"Adobe\x00\x65\x12\x34\x56\x78\x02", 12});
+	builder.segment(0xDB, std::string(64, '\x10'));
+	builder.segment(0xC0, std::string(15, '\x08'));
+	builder.segment(0xC4, std::string(20, '\x00'));
+	builder.scan("entropy coded scan data");
+
+	const auto result = media::strip_jpeg(builder.bytes);
+	REQUIRE(result.error.empty());
+	CHECK(contains(result.bytes, std::string{"\xFF\xEE\x00\x0E" "Adobe\x00\x64\x00\x00\x00\x00\x02", 16}));
+	CHECK_FALSE(contains(result.bytes, std::string{"\x12\x34\x56\x78", 4}));
+
+	SECTION("an APP14 that is not Adobe's, or too short, is dropped")
+	{
+		for(const auto& payload: {std::string{"Other\x00\x64\x00\x00\x00\x00\x02", 12}, std::string{"Adobe\x00", 6}})
+		{
+			jpeg_builder other;
+			other.segment(0xEE, payload);
+			other.segment(0xDB, std::string(64, '\x10'));
+			other.segment(0xC0, std::string(15, '\x08'));
+			other.scan("entropy coded scan data");
+			const auto stripped = media::strip_jpeg(other.bytes);
+			REQUIRE(stripped.error.empty());
+			CHECK_FALSE(contains(stripped.bytes, std::string{"\xFF\xEE", 2}));
+		}
+	}
+}
+
 TEST_CASE("a restart interval survives stripping", "[upload_guard][jpeg]")
 {
 	// DRI is not in the spec's illustrative keep-list, but a JPEG using restart
@@ -348,6 +382,40 @@ TEST_CASE("stripping a PNG drops text and Exif chunks and keeps the image", "[up
 	// that keeps DRI in a JPEG.
 	CHECK(contains(result.bytes, "tRNS"));
 	CHECK(result.bytes.size() < builder.bytes.size());
+}
+
+TEST_CASE("PNG colour chunks of their fixed size survive stripping", "[upload_guard][png]")
+{
+	// sRGB, gAMA, cHRM and cICP are numbers that change how the picture
+	// looks, with no room for text (review #14). One of the wrong size is
+	// malformed and dropped. iCCP (a profile with a free-text name) still goes.
+	png_builder builder;
+	builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+	builder.chunk("sRGB", std::string(1, '\x00'));
+	builder.chunk("gAMA", std::string{"\x00\x00\xB1\x8F", 4});
+	builder.chunk("cHRM", std::string(32, '\x01'));
+	builder.chunk("cICP", std::string{"\x01\x0D\x00\x01", 4});
+	builder.chunk("iCCP", std::string{"Some Phone Camera\0\0profile", 26});
+	builder.chunk("IDAT", "compressed image data");
+	builder.chunk("IEND", "");
+	const auto result = media::strip_png(builder.bytes);
+	REQUIRE(result.error.empty());
+	for(const auto* kept: {"sRGB", "gAMA", "cHRM", "cICP"})
+	{
+		INFO(kept);
+		CHECK(contains(result.bytes, kept));
+	}
+	CHECK_FALSE(contains(result.bytes, "iCCP"));
+	CHECK_FALSE(contains(result.bytes, "Some Phone Camera"));
+
+	png_builder wrong;
+	wrong.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+	wrong.chunk("gAMA", "a gamma with a sentence in it");
+	wrong.chunk("IDAT", "compressed image data");
+	wrong.chunk("IEND", "");
+	const auto wrong_result = media::strip_png(wrong.bytes);
+	REQUIRE(wrong_result.error.empty());
+	CHECK_FALSE(contains(wrong_result.bytes, "gAMA"));
 }
 
 TEST_CASE("multiple IDAT chunks all survive and stay in order", "[upload_guard][png]")

@@ -772,6 +772,16 @@ entirely, by design, in order to remove GPS — there is no way to keep Orientat
 keeping the rest of Exif. A portrait photo that looks upright everywhere else will render
 sideways once it goes through `/admin/media`. No workaround exists today beyond rotating the
 photo before upload.
+photo before upload.
+
+**An embedded ICC colour profile is stripped, so a wide-gamut photo shows in sRGB.** JPEG's APP2
+`ICC_PROFILE`, PNG's `iCCP` and WebP's `ICCP` all go: a profile carries free-text names (the
+device's maker and model among them), and keeping one means keeping that text. A Display P3 phone
+photo therefore renders slightly desaturated. What *is* kept is colour data with no room for text:
+JPEG's Adobe APP14 marker, rebuilt from its transform byte alone (without it a CMYK or YCCK JPEG,
+typically a logo exported from Photoshop, decodes with garbled colours), and PNG's `sRGB`, `gAMA`,
+`cHRM` and `cICP` chunks at their fixed sizes (a chunk of the wrong size is dropped). Exporting a
+wide-gamut image as sRGB before upload avoids the shift.
 
 **The manifest write's atomicity is implemented but not proven by any test.**
 `manifest_writer` writes to a temp file, `fsync`s it, and renames it over the live manifest —

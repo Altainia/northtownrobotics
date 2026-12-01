@@ -237,6 +237,15 @@ namespace media
 				out.push_back(static_cast<char>(marker));
 				out += input.substr(pos, length);
 			}
+			else if(marker == 0xEE && length >= 14 && input.substr(pos + 2, 5) == "Adobe")
+			{
+				// APP14 "Adobe": its transform byte is how a decoder knows
+				// four components are (inverted) CMYK or YCCK, so dropping it
+				// garbles the colours. Rebuilt from that byte alone (version
+				// 100, no flags), so nothing else the segment held is carried.
+				out += std::string{"\xFF\xEE\x00\x0E" "Adobe\x00\x64\x00\x00\x00\x00", 15};
+				out.push_back(input[pos + 2 + 11]);
+			}
 			// Everything else — every APPn, every COM — is dropped without
 			// being copied anywhere. That is the whole point.
 
@@ -302,6 +311,16 @@ namespace media
 		bool is_image_critical_png_chunk(std::string_view type)
 		{
 			return type == "IHDR" || type == "PLTE" || type == "IDAT" || type == "IEND" || type == "tRNS";
+		}
+
+		// Colour chunks: numbers that change how the picture looks, each of a
+		// fixed size with no room for text, kept only at that size. iCCP is
+		// not one of them: an ICC profile carries free-text names (a device's
+		// among them), so it goes with the rest; docs/known-issues.md.
+		bool is_kept_png_colour_chunk(std::string_view type, std::uint32_t length)
+		{
+			return (type == "sRGB" && length == 1) || (type == "gAMA" && length == 4) ||
+			       (type == "cHRM" && length == 32) || (type == "cICP" && length == 4);
 		}
 	} // namespace
 
@@ -378,7 +397,7 @@ namespace media
 				saw_idat = true;
 			}
 
-			if(is_image_critical_png_chunk(type))
+			if(is_image_critical_png_chunk(type) || is_kept_png_colour_chunk(type, length))
 			{
 				out += input.substr(pos, 8 + static_cast<std::size_t>(length) + 4);
 			}
