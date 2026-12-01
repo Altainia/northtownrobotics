@@ -6,6 +6,7 @@ import { overflowAdminClaimLinkFile, overflowAdminCredentials } from '../playwri
 import { claimAccount } from '../claim-flow';
 import { accountId, allowAttendanceEditing, createAccount, deleteAccountIfPresent, setAttendanceNumber } from '../accounts';
 import { addAssignee, openNewTaskPopup } from '../task-board';
+import { E2E_SENDER_DOMAIN, deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
 // No signed-in screen scrolls the page sideways, on a phone or a laptop.
@@ -413,6 +414,36 @@ test.describe.serial('no page scrolls sideways', () => {
       expect(failures, failures.join('\n')).toEqual([]);
     });
   }
+
+  // Its own test, filing and deleting its own message, so no other test sees
+  // the inbox's counts move. A visitor types the name, address and subject,
+  // none of which needs a space (review #34).
+  test('a message page with a long name, address and subject fits both widths', async ({ page }) => {
+    test.setTimeout(150_000);
+    const sender = `Overflow ${randomUUID().slice(0, 8)} ${'n'.repeat(80)}`;
+    await signIn(page);
+    try {
+      await submitContactMessage(page, {
+        name: sender,
+        email: `${'x'.repeat(200)}${E2E_SENDER_DOMAIN}`,
+        subject: 's'.repeat(200),
+        body: 'A long sender.',
+      });
+      await gotoSettled(page, '/admin/inbox/all');
+      const link = page.getByRole('link', { name: `Read the message from ${sender}`, exact: true }).first();
+      const path = new URL((await link.getAttribute('href'))!, page.url()).pathname;
+      expect(path).toMatch(/^\/admin\/inbox\/\d+$/);
+      for (const viewport of VIEWPORTS) {
+        await page.setViewportSize(viewport);
+        await gotoSettled(page, path);
+        await expect(page.locator('#inbox-email')).toBeVisible();
+        const o = await overflow(page);
+        expect(o.scrollWidth, `${path} at ${viewport.width}: ${o.culprits.join(', ')}`).toBeLessThanOrEqual(o.width);
+      }
+    } finally {
+      await deleteContactMessages(page, sender);
+    }
+  });
 
   test('cleanup: the student, the type and the terminal go', async ({ page }) => {
     await signIn(page);
