@@ -540,6 +540,7 @@ namespace tasks
 
 	void settings_view::build_permissions(const settings_entry& current)
 	{
+		m_shown = current;
 		const auto perms = add_card(this, "tasks-settings-permissions", "What members may do");
 		ui::add_paragraph(perms.head, "Coaches and admins can always do all of these.")
 		  ->setStyleClass("settings-card-note");
@@ -784,11 +785,22 @@ namespace tasks
 			next.*(spec.member)   = box != nullptr && box->isChecked();
 		}
 
-		const auto result = m_db.update_settings(next, m_actor_id);
+		const auto result = m_db.update_settings(next, m_actor_id, m_shown);
 		if(!result)
 		{
 			m_status.report("The permissions could not be saved.");
 			return;
+		}
+
+		// What is stored now, another manager's changes included, becomes
+		// what the boxes show and the next save's baseline.
+		m_shown = m_db.settings();
+		for(const auto& spec: toggle_specs)
+		{
+			if(auto* const box = dynamic_cast<Wt::WCheckBox*>(find(std::string{spec.field_name})))
+			{
+				box->setChecked(m_shown.*(spec.member));
+			}
 		}
 
 		rebuild_log();

@@ -259,8 +259,16 @@ namespace tasks
 		// established convention. Only nested_transaction is ever the error
 		// here; the enum is task_error's because that is the vocabulary
 		// every other guarded write in this class already uses.
-		std::expected<std::size_t, task_error> update_settings(const settings_entry& next,
-		                                                       long long             actor_id);
+		//
+		// `seen`, when given, is what the caller's screen showed: only the
+		// fields where `requested` differs from it are applied, and every
+		// other field keeps the row's CURRENT value, decided inside this
+		// write's own lock. Without it a screen drawn before another
+		// manager's save posted that save's fields back at their old values
+		// and silently reverted them, logged as this actor's change.
+		std::expected<std::size_t, task_error> update_settings(const settings_entry&                requested,
+		                                                       long long                            actor_id,
+		                                                       const std::optional<settings_entry>& seen = std::nullopt);
 
 		// Every assignment row for this user, deleted through THIS task_db's
 		// own connection and transaction. For a direct caller that already

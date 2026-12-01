@@ -1367,6 +1367,14 @@ passes.
 
 ### The task board generally
 
+**Save permissions writes only the boxes this screen changed.** Board settings' "Save permissions"
+used to post every box's state, so a screen drawn before another manager's save put that save's
+fields back at their old values and logged the revert as this manager's change. The screen now
+keeps what it showed (`settings_view::m_shown`) and passes it as `update_settings`' `seen`: inside
+the write's own `BEGIN IMMEDIATE`, a field whose box was not changed keeps what is stored now. After
+a save the boxes redraw to what is stored, the other manager's changes included. Two managers
+changing the **same** box still end with the later one's choice, which is what each asked for.
+
 **The first real migration in this codebase now exists.** Every domain before Part B — content,
 accounts, revisions — ran with an empty migration list, which works only because a domain's
 whole schema is created at once on a database that has never been stamped; nothing in this
