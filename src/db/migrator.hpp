@@ -34,6 +34,15 @@ namespace db::migrator
 	// each in its own transaction; errors propagate (the transaction rolls back).
 	void run(Wt::Dbo::Session& session, const std::string& domain, const std::vector<migration>& migrations);
 
+	// First contact found tables already there: stamps the baseline only if no
+	// version is stored for `domain`, and returns the version that IS stored
+	// afterwards. Never overwrites one, because the usual reason the tables
+	// are there is another connection's concurrent first contact, which has
+	// already stamped the latest version; rewinding it would replay every
+	// delta against a current schema. run() calls this; it is public so the
+	// race's outcome can be tested without the race.
+	int adopt_untracked_schema(Wt::Dbo::Session& session, const std::string& domain);
+
 	// Current tracked version for `domain`, or 0 if it has never been stamped.
 	int current_version(Wt::Dbo::Session& session, const std::string& domain);
 } // namespace db::migrator

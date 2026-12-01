@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
-import { clickSettled } from './wt-helpers';
+import { clickSettled, waitForDomQuiet } from './wt-helpers';
 
 // "+ New task" (or a column's "+ Add to <column>"), pressed: the New task
 // popup, open with its title field. Since the layout overhaul the board has
@@ -41,9 +41,21 @@ export async function unarchiveTask(page: Page) {
 
 // The assignee picker's "Add a person…": types the name and presses the
 // match. Display names are usernames in every e2e fixture account.
+//
+// Typed only once the page is quiet, and typed again if the name does not
+// stay long enough for its match to appear: under a full run's load, a late
+// update from opening the New task popup replaced the field just after the
+// name went in, the field came back empty, no match ever showed, and the
+// timeline's setup failed (2 full runs in 5). A person cannot type that soon
+// after a popup appears; the helper could.
 export async function addAssignee(page: Page, name: string, picker = '#task-editor-assignees') {
-  await page.locator(`${picker}-search`).fill(name);
+  const search = page.locator(`${picker}-search`);
   const match = page.locator(`${picker}-matches`).getByRole('button', { name: `Add ${name}`, exact: true });
+  await expect(async () => {
+    await waitForDomQuiet(page);
+    await search.fill(name);
+    await expect(match).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
   await clickSettled(page, match);
   await expect(page.locator(`${picker}-chips`)).toContainText(name);
 }
