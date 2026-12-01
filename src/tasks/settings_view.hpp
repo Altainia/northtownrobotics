@@ -190,6 +190,10 @@ namespace tasks
 
 		status_region    m_status;
 		Wt::WPushButton* m_save{nullptr};
+		// What the permission boxes show, as loaded or as last saved: the
+		// baseline a save compares each box with, so only this screen's own
+		// changes are written (task_db::update_settings' `seen`).
+		settings_entry   m_shown;
 
 		Wt::WContainerWidget*           m_type_rows{nullptr};
 		Wt::WWidget*                    m_add_button{nullptr};

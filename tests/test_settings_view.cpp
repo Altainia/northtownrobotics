@@ -734,3 +734,34 @@ TEST_CASE("saving board settings after the sign-in ended writes nothing and touc
 	CHECK(view.live_message_for_test().empty());
 	CHECK(view.summary_for_test().empty());
 }
+
+TEST_CASE("Save permissions applies only the boxes this screen changed, never a stale one")
+{
+	// Coach A's screen showed every box ticked. Coach B, in another browser,
+	// then turned off "move between columns". A ticks nothing new there and
+	// turns off "edit details". A's post still carries the stale ticked move
+	// box, which used to turn B's restriction back on, logged as A's change.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"settings-stale-screen"};
+	tasks::task_db db{file.path()};
+
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+
+	tasks::settings_entry coach_b = db.settings();
+	coach_b.allow_member_move_columns = false;
+	REQUIRE(db.update_settings(coach_b, /*actor_id=*/2).has_value());
+
+	view.set_toggle_for_test("allow_member_edit_details", false);
+	view.save_for_test();
+
+	const auto stored = db.settings();
+	CHECK_FALSE(stored.allow_member_move_columns);
+	CHECK_FALSE(stored.allow_member_edit_details);
+	// Only A's own change is logged under A.
+	const auto events = db.settings_events();
+	CHECK(std::ranges::count_if(events, [](const auto& e) { return e.actor_id == 1; }) == 1);
+	// And the screen now shows what is stored, B's change included.
+	CHECK_FALSE(view.toggle_checked("allow_member_move_columns"));
+}

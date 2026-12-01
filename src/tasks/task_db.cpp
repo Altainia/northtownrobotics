@@ -1770,6 +1770,19 @@ namespace tasks
 		std::string bool_text(bool v) { return v ? "1" : "0"; }
 	} // namespace
 
+	namespace
+	{
+		// The one mapping from the stored row to what a screen reads.
+		settings_entry settings_of(const task_settings_record& row)
+		{
+			return settings_entry{.allow_member_move_columns    = row.allow_member_move_columns,
+			                      .allow_self_assign_unassigned = row.allow_self_assign_unassigned,
+			                      .allow_self_assign_assigned   = row.allow_self_assign_assigned,
+			                      .allow_abandon                = row.allow_abandon,
+			                      .allow_member_edit_details    = row.allow_member_edit_details};
+		}
+	} // namespace
+
 	settings_entry task_db::settings()
 	{
 		// Deliberately never writes, even though the row may not exist yet.
@@ -1796,19 +1809,14 @@ namespace tasks
 			return settings_entry{};
 		}
 
-		settings_entry s;
-		s.allow_member_move_columns    = row->allow_member_move_columns;
-		s.allow_self_assign_unassigned = row->allow_self_assign_unassigned;
-		s.allow_self_assign_assigned   = row->allow_self_assign_assigned;
-		s.allow_abandon                = row->allow_abandon;
-		s.allow_member_edit_details    = row->allow_member_edit_details;
-
+		const auto s = settings_of(*row);
 		t.commit();
 		return s;
 	}
 
-	std::expected<std::size_t, task_error> task_db::update_settings(const settings_entry& next,
-	                                                                 long long             actor_id)
+	std::expected<std::size_t, task_error> task_db::update_settings(const settings_entry&                requested,
+	                                                                 long long                            actor_id,
+	                                                                 const std::optional<settings_entry>& seen)
 	{
 		// Read-then-write: find the single row (or decide there isn't one
 		// yet) and then write it, so — like delete_type() — it takes
@@ -1832,6 +1840,23 @@ namespace tasks
 		if(!row)
 		{
 			row = m_dbo.add(std::make_unique<task_settings_record>());
+		}
+
+		// What this save means: every field the caller's screen changed, and
+		// for the rest whatever is stored NOW (see the header on `seen`).
+		settings_entry next = requested;
+		if(seen.has_value())
+		{
+			const auto stored = settings_of(*row);
+			for(const auto member: {&settings_entry::allow_member_move_columns, &settings_entry::allow_self_assign_unassigned,
+			                        &settings_entry::allow_self_assign_assigned, &settings_entry::allow_abandon,
+			                        &settings_entry::allow_member_edit_details})
+			{
+				if(requested.*member == (*seen).*member)
+				{
+					next.*member = stored.*member;
+				}
+			}
 		}
 
 		std::size_t changed = 0;
