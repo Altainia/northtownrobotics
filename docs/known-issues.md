@@ -2097,8 +2097,8 @@ which Wt can do (`WServer::post`) and which nothing in this codebase does yet.
 **A reset writes a `reset_requested` row, and nothing anywhere displays it.** The row is
 recorded, but no screen shows it: `auth::user_db::events_for`'s one screen caller, the Manage
 popup in `/admin/accounts` (`account_manage.cpp`), reads only `created` and `claim_reissued`
-rows, to say when an account's latest claim link was made (a reset's link included), and `/admin/history` is the content
-revision log, not the account audit trail. So the only way to
+rows, to say when an account's latest claim link was made (a reset's link included), and
+`/admin/history` is the content revision log, not the account audit trail. So the only way to
 see that somebody asked for a reset — including when it was not the account holder — is to
 open `northtown.db` with a SQLite client. Nobody is notified and no admin is shown anything.
 The row is there for the day a screen is built for it, not for anyone reading today.
