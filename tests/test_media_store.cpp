@@ -94,6 +94,7 @@ namespace
 		                      .session                = fixture.session,
 		                      .revisions              = fixture.revisions,
 		                      .tray                   = fixture.tray,
+		                      .drafts                 = fixture.drafts,
 		                      .login_ip_limiter       = fixture.login_ip_limiter,
 		                      .login_username_limiter = fixture.login_username_limiter,
 		                      .source_ip              = "127.0.0.1",

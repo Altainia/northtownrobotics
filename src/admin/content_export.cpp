@@ -241,6 +241,9 @@ namespace admin
 			for(auto& section: snapshot.sections)
 			{
 				section.ordinal = ++ordinal;
+				// A fixture names no identities, and the same content inserted in a
+				// different order must export the same bytes.
+				section.id = 0;
 			}
 
 			page_rows.push_back(Wt::Json::Value{fixture_page(snapshot)});

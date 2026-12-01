@@ -5,6 +5,7 @@
 #include <string>
 
 #include "admin/revision_db.hpp"
+#include "admin/draft_db.hpp"
 #include "media/tray_db.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
@@ -66,6 +67,8 @@ struct render_context
 	admin::revision_db&     revisions;
 	// The photo tray (drafts spec section 4): uploads not yet on the site.
 	media::tray_db&         tray;
+	// Saved-but-unpublished versions of pages, robots, sponsors and events.
+	admin::draft_db&        drafts;
 	// Sign-in attempts: two limiter instances, not one with two key
 	// namespaces, because the two caps are not the same size. Per-IP is a
 	// flood guard — this site's users are a school behind NAT, so one

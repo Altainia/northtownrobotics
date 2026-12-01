@@ -170,6 +170,8 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/terminals_view.cpp
@@ -1671,6 +1673,8 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   # revision_db.cpp calls entity_kind_from_string/to_string, which live in
   # entity_snapshot.cpp — an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
@@ -2085,3 +2089,20 @@ add_executable(test_scroll_region test_scroll_region.cpp)
 target_include_directories(test_scroll_region PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_scroll_region PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_scroll_region)
+
+# test_draft_payload — placements and album changes <-> JSON. No database.
+add_executable(test_draft_payload test_draft_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp)
+target_include_directories(test_draft_payload PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_payload PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_draft_payload)
+
+# test_draft_db — the drafts table: versioned saves, discard, keys in use.
+add_executable(test_draft_db test_draft_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_draft_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_draft_db)

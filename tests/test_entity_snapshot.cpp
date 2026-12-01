@@ -262,3 +262,25 @@ TEST_CASE("cross-type payloads are rejected by every parser but their own")
 	CHECK_FALSE(admin::robot_from_json(event_json).has_value());
 	CHECK_FALSE(admin::sponsor_from_json(event_json).has_value());
 }
+
+TEST_CASE("page_from_json reads section ids when present and 0 when absent")
+{
+	admin::page_snapshot snap;
+	snap.page.slug = "frc";
+	section_entry a;
+	a.id      = 41;
+	a.ordinal = 1;
+	a.type    = "text";
+	snap.sections.push_back(a);
+
+	const auto with_ids = admin::page_from_json(admin::to_json(snap));
+	REQUIRE(with_ids.has_value());
+	REQUIRE(with_ids->sections.size() == 1);
+	CHECK(with_ids->sections[0].id == 41);
+
+	const auto without = admin::page_from_json(
+	  R"({"entity_kind":"page","page":{"slug":"frc"},"sections":[{"ordinal":1,"type":"text"}]})");
+	REQUIRE(without.has_value());
+	REQUIRE(without->sections.size() == 1);
+	CHECK(without->sections[0].id == 0);
+}

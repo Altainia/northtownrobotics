@@ -163,6 +163,24 @@ namespace admin
 		return to_entry(row);
 	}
 
+	std::optional<long long> revision_db::latest_revision_id(entity_kind kind, long long entity_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const std::string kind_name{to_string(kind)};
+		const long long   id = m_dbo.query<long long>("select coalesce(max(id), 0) from content_revision")
+		                       .where("entity_kind = ?")
+		                       .bind(kind_name)
+		                       .where("entity_id = ?")
+		                       .bind(entity_id)
+		                       .resultValue();
+		if(id == 0)
+		{
+			return std::nullopt;
+		}
+		return id;
+	}
+
 	int revision_db::schema_version()
 	{
 		return db::migrator::current_version(m_dbo, "revision");
