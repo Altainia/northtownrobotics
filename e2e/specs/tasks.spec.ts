@@ -1660,8 +1660,14 @@ test.describe('the board, signed in as a coach', () => {
     await openNewTaskPopup(page);
     const search = page.locator('#task-assignees-search');
     const matches = page.locator('#task-assignees-matches');
-    await search.pressSequentially('a');
-    await expect(matches.locator('button').first()).toBeVisible();
+    // Typed once the popup has stopped updating, and again if a late update
+    // still wiped the field: addAssignee's reason (e2e/task-board.ts).
+    await expect(async () => {
+      await waitForDomQuiet(page);
+      await search.fill('');
+      await search.pressSequentially('a');
+      await expect(matches.locator('button').first()).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 20_000 });
 
     // The keyboard comes up to just under the field: the list goes above it.
     const field = (await search.boundingBox())!;
