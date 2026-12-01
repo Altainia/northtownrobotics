@@ -110,6 +110,16 @@ bool unlisted_resource::authorized(const auth::session_data& session)
 	return session.logged_in && auth::can(session.capabilities, auth::capability::administer_site);
 }
 
+bool unlisted_resource::is_tray_path(std::string_view request_path)
+{
+	return request_path.starts_with("/tray/") || request_path.starts_with("tray/");
+}
+
+bool unlisted_resource::request_allowed(const auth::session_data& session, std::string_view request_path)
+{
+	return is_tray_path(request_path) ? tray_authorized(session) : authorized(session);
+}
+
 bool unlisted_resource::tray_authorized(const auth::session_data& session)
 {
 	constexpr auth::capability_set allowed = auth::to_set(auth::capability::upload_photos) |
@@ -233,8 +243,8 @@ void unlisted_resource::handleRequest(const Wt::Http::Request& request, Wt::Http
 	// tray/ is open to anyone who may handle the tray; img/ and pending/ stay
 	// administer_site's, so a drafter cannot see an unlisted student photo.
 	const std::string_view path = request.pathInfo();
-	const bool             tray = path.starts_with("/tray/") || path.starts_with("tray/");
-	if(tray ? !tray_authorized(session) : !authorized(session))
+	const bool             tray = is_tray_path(path);
+	if(!request_allowed(session, path))
 	{
 		refuse(response);
 		return;

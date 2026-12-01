@@ -141,4 +141,50 @@ namespace media
 			return refused(unreadable);
 		}
 	}
+
+	prepared_upload prepare_upload(std::string_view bytes)
+	{
+		prepared_upload out;
+		if(bytes.size() > max_received_bytes)
+		{
+			out.error = "That file is larger than 40 MB. Nothing was uploaded.";
+			return out;
+		}
+		const auto kind = sniff(bytes);
+		if(!kind.has_value())
+		{
+			out.error = "That file is not a JPEG, PNG, WebP or SVG. The name it was given does not decide this — the "
+			            "contents do.";
+			return out;
+		}
+		out.kind      = *kind;
+		auto stripped = strip_metadata(bytes);
+		if(!stripped.error.empty())
+		{
+			out.error = stripped.error;
+			return out;
+		}
+		out.notes = stripped.notes;
+		out.bytes = std::move(stripped.bytes);
+		if(*kind != image_kind::svg)
+		{
+			auto shrunk = shrink_image(bytes);
+			if(!shrunk.error.empty())
+			{
+				out.error = shrunk.error;
+				out.bytes.clear();
+				return out;
+			}
+			if(shrunk.bytes.size() > max_upload_bytes)
+			{
+				out.error = "This photo is still over 8 MB after resizing. Nothing was uploaded.";
+				out.bytes.clear();
+				return out;
+			}
+			out.bytes  = std::move(shrunk.bytes);
+			out.width  = shrunk.width;
+			out.height = shrunk.height;
+		}
+		return out;
+	}
 } // namespace media

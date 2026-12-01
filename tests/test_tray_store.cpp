@@ -141,3 +141,38 @@ TEST_CASE("delete_tray_photo removes the file and then the row", "[tray_store]")
 	CHECK_FALSE(e.db.find(p.id).has_value());
 	CHECK_FALSE(media::delete_tray_photo(e.db, e.root, p.id).empty());
 }
+
+TEST_CASE("an upload never replaces a file already at its key's name", "[tray_store]")
+{
+	env e{"tray-store-collide"};
+	std::filesystem::create_directories(e.root / "tray");
+	// A file with no row (hand-copied, or left by a crash) at the first key's name.
+	{
+		std::ofstream f{e.root / "tray" / "2026-12-01-1.jpg", std::ios::binary};
+		f << "earlier file";
+	}
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
+	CHECK(p.key == "photo.2026-12-01-2");
+	CHECK(read(e.root / "tray" / "2026-12-01-1.jpg") == "earlier file");
+	CHECK(std::filesystem::exists(e.root / "tray" / p.file));
+	CHECK(e.db.list().size() == 1);
+}
+
+TEST_CASE("a key taken in the tray after the choice is skipped and the earlier photo survives", "[tray_store]")
+{
+	env e{"tray-store-race"};
+	media::tray_photo first;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &first).empty());
+	const auto before = read(e.root / "tray" / first.file);
+	media::tray_photo second;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(30, 30), "b.jpg", 6, "2026-12-01", &second).empty());
+	CHECK(second.key != first.key);
+	CHECK(read(e.root / "tray" / first.file) == before);
+	CHECK(e.db.list().size() == 2);
+	// No temp files left behind.
+	for(const auto& entry: std::filesystem::directory_iterator{e.root / "tray"})
+	{
+		CHECK(entry.path().filename().string().front() != '.');
+	}
+}

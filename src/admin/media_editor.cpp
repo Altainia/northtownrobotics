@@ -204,46 +204,17 @@ namespace admin
 				return out;
 			}
 
-			if(out.error = content_refusal(file_bytes.size(), file_bytes, media::max_received_bytes); !out.error.empty())
+			// The alt-free rules (size, type, strip, resize) are
+			// media::prepare_upload's, shared with the photo tray.
+			auto prepared = media::prepare_upload(file_bytes);
+			if(!prepared.error.empty())
 			{
+				out.error = prepared.error;
 				return out;
 			}
-			out.kind = *media::sniff(file_bytes);
-
-			// strip_metadata, never strip_jpeg or strip_png directly: it
-			// sniffs again internally and dispatches, so type is decided by
-			// magic bytes in exactly one place. It does not itself enforce
-			// max_upload_bytes, which is why the size check above runs
-			// first, before anything here is written.
-			out.stripped = media::strip_metadata(file_bytes);
-			if(!out.stripped.error.empty())
-			{
-				// The partial file is never written, so there is nothing to
-				// remove.
-				out.error = out.stripped.error;
-				return out;
-			}
-
-			// A raster is resized and re-encoded. Fed the ORIGINAL bytes, not
-			// the stripped ones: stripping removes the EXIF orientation and the
-			// ICC profile that resizing needs, and the re-encode drops all
-			// metadata itself. The strip above still ran first so a refusal is
-			// the same one as ever. An SVG is only ever the cleaner's output.
-			if(out.kind != media::image_kind::svg)
-			{
-				auto shrunk = media::shrink_image(file_bytes);
-				if(!shrunk.error.empty())
-				{
-					out.error = shrunk.error;
-					return out;
-				}
-				if(shrunk.bytes.size() > media::max_upload_bytes)
-				{
-					out.error = "This photo is still over 8 MB after resizing. Nothing was uploaded.";
-					return out;
-				}
-				out.stripped.bytes = std::move(shrunk.bytes);
-			}
+			out.kind           = prepared.kind;
+			out.stripped.bytes = std::move(prepared.bytes);
+			out.stripped.notes = std::move(prepared.notes);
 			return out;
 		}
 

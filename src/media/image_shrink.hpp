@@ -4,6 +4,9 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
+
+#include "media/upload_guard.hpp"
 
 namespace media
 {
@@ -44,4 +47,26 @@ namespace media
 	//
 	// libvips 8.15's API only (Ubuntu 24.04, the Docker runtime).
 	shrink_result shrink_image(std::string_view bytes);
+
+	struct prepared_upload
+	{
+		// Non-empty means refused (a sentence); nothing else is then set.
+		std::string error;
+		image_kind  kind{};
+		// What is stored: a raster re-encoded by shrink_image, an SVG as the
+		// cleaner rebuilt it.
+		std::string bytes;
+		// Raster pixel size; 0 for an SVG.
+		int         width{0};
+		int         height{0};
+		// strip_metadata's notes (what an SVG lost), for the announcement.
+		std::vector<std::string> notes;
+	};
+
+	// The alt-free half of every upload, written once: the 40 MB limit, the
+	// sniff, strip_metadata as the gate and the SVG cleaner, shrink_image on
+	// the ORIGINAL bytes for a raster (stripping removes the orientation and
+	// profile shrink needs), and the 8 MB limit on what is stored. Used by
+	// /admin/media's upload and the photo tray.
+	prepared_upload prepare_upload(std::string_view bytes);
 } // namespace media

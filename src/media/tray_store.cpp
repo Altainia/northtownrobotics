@@ -36,50 +36,11 @@ namespace media
 	                               std::string_view             date,
 	                               tray_photo*                  out)
 	{
-		if(bytes.size() > max_received_bytes)
+		auto prepared = prepare_upload(bytes);
+		if(!prepared.error.empty())
 		{
-			return "That file is larger than 40 MB. Nothing was uploaded.";
+			return prepared.error;
 		}
-		const auto kind = sniff(bytes);
-		if(!kind.has_value())
-		{
-			return "That file is not a JPEG, PNG, WebP or SVG. The name it was given does not decide this — the "
-			       "contents do.";
-		}
-
-		// The gate, and the SVG cleaner's output. A raster's stripped bytes are
-		// not stored: shrink_image needs the orientation and profile that
-		// stripping removes, and drops all metadata itself.
-		auto stored = strip_metadata(bytes);
-		if(!stored.error.empty())
-		{
-			return stored.error;
-		}
-		int width  = 0;
-		int height = 0;
-		if(*kind != image_kind::svg)
-		{
-			auto shrunk = shrink_image(bytes);
-			if(!shrunk.error.empty())
-			{
-				return shrunk.error;
-			}
-			if(shrunk.bytes.size() > max_upload_bytes)
-			{
-				return "This photo is still over 8 MB after resizing. Nothing was uploaded.";
-			}
-			stored.bytes = std::move(shrunk.bytes);
-			width        = shrunk.width;
-			height       = shrunk.height;
-		}
-
-		std::set<std::string> taken = taken_keys;
-		for(const auto& p: tray.list())
-		{
-			taken.insert(p.key);
-		}
-		const auto key  = next_tray_key(date, taken);
-		const auto file = key.substr(std::string_view{"photo."}.size()) + extension_for(*kind);
 
 		const auto dir = media_dir / std::string{tray_dirname};
 		std::error_code ec;
@@ -88,16 +49,13 @@ namespace media
 		{
 			return "The photo could not be saved. Nothing was uploaded.";
 		}
-		const auto final_path = resolve_within(media_dir, tray_dirname, std::string{tray_dirname} + "/" + file);
-		if(!final_path.has_value())
-		{
-			return "The photo could not be saved. Nothing was uploaded.";
-		}
+
+		// The temp file first, so every later step is a rename or a row.
 		static std::atomic<unsigned> serial{0};
 		const auto                   temp = dir / (".upload-" + std::to_string(::getpid()) + "-" + std::to_string(serial++));
 		{
 			std::ofstream f{temp, std::ios::binary};
-			f.write(stored.bytes.data(), static_cast<std::streamsize>(stored.bytes.size()));
+			f.write(prepared.bytes.data(), static_cast<std::streamsize>(prepared.bytes.size()));
 			f.close();
 			if(!f)
 			{
@@ -105,26 +63,61 @@ namespace media
 				return "The photo could not be saved. Nothing was uploaded.";
 			}
 		}
-		std::filesystem::rename(temp, *final_path, ec);
-		if(ec)
-		{
-			std::filesystem::remove(temp, ec);
-			return "The photo could not be saved. Nothing was uploaded.";
-		}
 
-		tray_photo row;
-		row.key           = key;
-		row.file          = file;
-		row.original_name = original_name;
-		row.uploaded_by   = uploader;
-		row.uploaded_at   = Wt::WDateTime::currentDateTime();
-		row.width         = width;
-		row.height        = height;
-		row.id            = tray.add(row);
-		if(row.id == 0)
+		// Reserve the row BEFORE the file takes its name: add() refuses a key
+		// already in the tray under BEGIN IMMEDIATE, so two uploads can never
+		// both own one, and a rename never replaces another upload's file. A
+		// refused key means someone else took it: choose again.
+		std::set<std::string> taken = taken_keys;
+		tray_photo            row;
+		bool                  placed = false;
+		for(int attempt = 0; attempt < 50; ++attempt)
 		{
-			std::filesystem::remove(*final_path, ec);
-			return "Another upload took that name at the same moment. Nothing was uploaded; try again.";
+			for(const auto& p: tray.list())
+			{
+				taken.insert(p.key);
+			}
+			row.key           = next_tray_key(date, taken);
+			row.file          = row.key.substr(std::string_view{"photo."}.size()) + extension_for(prepared.kind);
+			row.original_name = original_name;
+			row.uploaded_by   = uploader;
+			row.uploaded_at   = Wt::WDateTime::currentDateTime();
+			row.width         = prepared.width;
+			row.height        = prepared.height;
+			try
+			{
+				row.id = tray.add(row);
+			}
+			catch(...)
+			{
+				std::filesystem::remove(temp, ec);
+				throw;
+			}
+			if(row.id != 0)
+			{
+				// A hard link fails when the name exists, where rename would
+				// replace it: a file with no row (copied in by hand, or left
+				// by a crash) is never overwritten; its key is skipped.
+				const auto final_path =
+				  resolve_within(media_dir, tray_dirname, std::string{tray_dirname} + "/" + row.file);
+				if(final_path.has_value())
+				{
+					std::filesystem::create_hard_link(temp, *final_path, ec);
+					if(!ec)
+					{
+						placed = true;
+						break;
+					}
+				}
+				tray.remove(row.id);
+				row.id = 0;
+			}
+			taken.insert(row.key);
+		}
+		std::filesystem::remove(temp, ec);
+		if(!placed)
+		{
+			return "The photo could not be saved. Nothing was uploaded.";
 		}
 		if(out != nullptr)
 		{

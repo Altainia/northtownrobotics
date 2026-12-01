@@ -81,6 +81,13 @@ public:
 	// /unlisted/tray/<file>: the photo tray's files (drafts spec section 4).
 	// Held by anyone who may upload photos, draft content or administer the
 	// site; img/ and pending/ above stay administer_site's alone.
+	static bool is_tray_path(std::string_view request_path);
+
+	// The session half of the decision for a path: tray/ takes tray_authorized,
+	// everything else (img/, pending/, anything unrecognised) takes
+	// administer_site's authorized. handleRequest calls only this.
+	static bool request_allowed(const auth::session_data& session, std::string_view request_path);
+
 	static bool tray_authorized(const auth::session_data& session);
 
 	// The tray's half of resolve: "tray/<file>" only, one plain file name,

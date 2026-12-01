@@ -389,3 +389,25 @@ TEST_CASE("a symlink out of tray/ is 404", "[unlisted_resource]")
 	std::filesystem::create_directory_symlink(sb.base, sb.root / "tray" / "dir", ec);
 	CHECK_FALSE(unlisted_resource::resolve_tray(sb.root, "tray/dir/outside.png").has_value());
 }
+
+TEST_CASE("the dispatch keeps img/ and pending/ from an uploader or drafter", "[unlisted_resource]")
+{
+	const auto visitor  = auth::session_data{};
+	const auto uploader = with(auth::capability::upload_photos);
+	const auto drafter  = with(auth::capability::draft_content);
+	const auto coach    = with(auth::capability::administer_site);
+	for(const char* tray: {"/tray/a.png", "tray/a.png"})
+	{
+		CHECK_FALSE(unlisted_resource::request_allowed(visitor, tray));
+		CHECK(unlisted_resource::request_allowed(uploader, tray));
+		CHECK(unlisted_resource::request_allowed(drafter, tray));
+		CHECK(unlisted_resource::request_allowed(coach, tray));
+	}
+	for(const char* other: {"/img/a.png", "img/a.png", "/pending/a.png", "/other/a.png", "/traysibling/a.png"})
+	{
+		CHECK_FALSE(unlisted_resource::request_allowed(visitor, other));
+		CHECK_FALSE(unlisted_resource::request_allowed(uploader, other));
+		CHECK_FALSE(unlisted_resource::request_allowed(drafter, other));
+		CHECK(unlisted_resource::request_allowed(coach, other));
+	}
+}
