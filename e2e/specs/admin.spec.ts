@@ -3928,6 +3928,30 @@ test.describe('Save buttons follow the form', () => {
     }
   });
 
+  test('a picked image enables the robot Save with no typing', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await openSeededRobotEditor(page);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const save = page.locator('#save-robot');
+      await expect(save).toBeDisabled();
+      await clickSettled(page, '#robot-hero-asset-key-choose');
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await page.locator('#picker-search').fill('fixture.svg');
+      await waitForDomQuiet(page);
+      const tile = dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' });
+      await clickSettled(page, tile);
+      await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator('#robot-hero-asset-key')).toHaveValue('fixture.svg');
+      await expect(save).toBeEnabled();
+      await expect(save).toHaveText('Save');
+    } finally {
+      await context.close();
+    }
+  });
+
   test('sponsor Save is disabled until something changes', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
