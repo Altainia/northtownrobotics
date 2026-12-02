@@ -162,6 +162,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/upload_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/reply_mailto.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
@@ -263,6 +264,13 @@ catch_discover_tests(test_paths)
 add_executable(test_temp_path test_temp_path.cpp)
 target_link_libraries(test_temp_path PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_temp_path)
+
+# test_reply_mailto — contact::reply_mailto (src/contact/reply_mailto.cpp), no Wt.
+add_executable(test_reply_mailto test_reply_mailto.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/reply_mailto.cpp)
+target_include_directories(test_reply_mailto PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_reply_mailto PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_reply_mailto)
 
 add_executable(test_text test_text.cpp)
 target_include_directories(test_text PRIVATE ${CMAKE_SOURCE_DIR}/src)

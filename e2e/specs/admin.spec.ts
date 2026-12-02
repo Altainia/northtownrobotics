@@ -1247,6 +1247,47 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  test('reply by email link', async ({ browser }) => {
+    const name = 'E2E Reply Fixture';
+
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    await submitContactMessage(visitor, {
+      name,
+      email: 'reply-fixture@example.invalid',
+      subject: 'About the build',
+      body: 'Could we visit your shop?\nWe are a new team.',
+    });
+    await visitorContext.close();
+
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/inbox');
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }).first());
+      const reply = page.getByRole('link', { name: 'Reply by email' });
+      await expect(reply).toBeVisible();
+      await expect(reply).toHaveAttribute('id', 'inbox-reply');
+      const href = (await reply.getAttribute('href')) ?? '';
+      expect(href.startsWith('mailto:reply-fixture@example.invalid?')).toBe(true);
+      expect(href).toContain('subject=Re%3A%20About%20the%20build');
+      expect(href).toContain('%0D%0A%3E%20Could%20we%20visit%20your%20shop%3F%0D%0A%3E%20We%20are');
+      // Beside the toggle, before it; not an external link.
+      expect(await page.locator('#inbox-reply + #inbox-mark-handled').count()).toBe(1);
+      expect(await reply.getAttribute('target')).toBeNull();
+
+      // A mail app is not opened in the test; the point is that the link
+      // changes nothing on the site.
+      await page.reload();
+      await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
+      // The absent-link case for a stored empty address needs a row the
+      // contact form cannot produce and nothing in this suite writes the
+      // database directly; test_reply_mailto's "blank email" covers it.
+    } finally {
+      await deleteContactMessages(page, name);
+      await coach.close();
+    }
+  });
+
   test('the Inbox tab counts unhandled messages, and the handled view round-trips', async ({ browser }) => {
     const name = 'E2E Inbox Round Trip';
 

@@ -11,6 +11,7 @@
 #include "admin/editor_widgets.hpp"
 #include "admin/revocation.hpp"
 #include "attendance/team_clock.hpp"
+#include "contact/reply_mailto.hpp"
 #include "display/date_format.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
@@ -281,6 +282,30 @@ namespace admin
 
 			auto* const actions = m_host->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
+
+			// Opens the reader's own mail app; never marks anything handled,
+			// because the site cannot know whether a mail was sent. Not an
+			// external link (mailto:), so no target. Absent without an address.
+			{
+				const auto* const zone = attendance::team_zone().value_or(nullptr);
+				std::string received;
+				if(m_entry.received_at.isValid())
+				{
+					const auto instant = std::chrono::sys_seconds{std::chrono::seconds{m_entry.received_at.toTime_t()}};
+					const auto local   = zone != nullptr ? zone->to_local(instant)
+					                                     : std::chrono::local_seconds{instant.time_since_epoch()};
+					received = display::long_date(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(local)},
+					                              m_formats);
+				}
+				const auto href = contact::reply_mailto(m_entry.email, m_entry.subject, m_entry.body, received, m_entry.name);
+				if(!href.empty())
+				{
+					auto* const reply = actions->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::Url, href));
+					reply->setId("inbox-reply");
+					set_plain_text(reply, "Reply by email");
+					ui::style_as_button(reply, ui::button_kind::secondary);
+				}
+			}
 
 			auto* const toggle = ui::add_button(actions, m_entry.handled ? "Mark as unhandled" : "Mark as handled",
 			                                    ui::button_kind::primary, "inbox-mark-handled");
