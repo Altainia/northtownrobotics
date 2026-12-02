@@ -247,8 +247,8 @@ namespace admin
 		auto assets = loaded.document.assets;
 		if(m_drafter)
 		{
-			// Only what published content already shows, the tray and what
-			// drafts place: a staff photo's or an unused image's alt text is
+			// Only what published content already shows and the tray: a
+			// staff photo's or an unused image's alt text is
 			// never read by a drafter (drafts spec anti-goals).
 			const auto visible = drafter_visible_keys(m_ctx);
 			std::erase_if(assets, [&visible](const asset_entry& a) { return !visible.contains(a.key); });
@@ -842,7 +842,10 @@ namespace admin
 		{
 			keys.insert(photo.key);
 		}
-		keys.merge(ctx.drafts.keys_in_use());
+		// A photo a draft placed from the tray stays visible after a publish
+		// lists it. Never another key a draft places: a coach's draft may
+		// place a staff photo, and its alt text is not a drafter's to read.
+		keys.merge(ctx.drafts.tray_keys_in_use());
 		return keys;
 	}
 
@@ -937,73 +940,83 @@ namespace admin
 			ui::add_paragraph(preview, "No image has this key yet.", "field-help");
 		}
 
-		// The placement step the page editor's image fields finish with.
-		void build_placement_step(const picker_review& step, const render_context& ctx, const placement_hook& hook,
-		                          const std::string& key)
-		{
-			auto* const host = step.host;
-			ui::add_heading(host, "h3", "How it is used here", "placement-heading")->setId("placement-heading");
-			if(!step.removed.empty())
-			{
-				ui::add_paragraph(host, step.removed)->setId("placement-removed");
-			}
+	} // namespace
 
-			placement  initial{.where = hook.where, .key = key};
-			const auto loaded = ctx.manifest.load();
-			const auto found  = std::ranges::find(loaded.document.assets, key, &asset_entry::key);
-			std::vector<std::string> places;
-			if(found != loaded.document.assets.end())
+	// The placement step the page editor's image fields and albums finish with.
+	void build_placement_step(const picker_review& step, const render_context& ctx, const placement_hook& hook,
+	                          const std::string& key, const bool album)
+	{
+		auto* const host = step.host;
+		ui::add_heading(host, "h3", "How it is used here", "placement-heading")->setId("placement-heading");
+		if(step.key_is_new && !ctx.tray.find_by_key(key).has_value())
+		{
+			// The upload or adopt has already happened: closing from here
+			// leaves a listed image nothing uses, which the dashboard's
+			// Unused list shows. Saying so is what makes that no surprise.
+			ui::add_paragraph(host, key + " is now in the image list.")->setId("placement-lead");
+		}
+		if(!step.removed.empty())
+		{
+			ui::add_paragraph(host, step.removed)->setId("placement-removed");
+		}
+
+		placement  initial{.where = hook.where, .key = key};
+		const auto loaded = ctx.manifest.load();
+		const auto found  = std::ranges::find(loaded.document.assets, key, &asset_entry::key);
+		std::vector<std::string> places;
+		if(found != loaded.document.assets.end())
+		{
+			initial.alt_text = found->alt_text;
+			initial.base_alt = found->alt_text;
+			if(!media::is_pending_path(found->path))
 			{
-				initial.alt_text = found->alt_text;
-				initial.base_alt = found->alt_text;
-				if(!media::is_pending_path(found->path))
-				{
-					auto* const picture = host->addNew<Wt::WImage>(
-					  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + found->path},
-					  Wt::WString::fromUTF8(found->alt_text));
-					picture->setId("placement-picture");
-					picture->setStyleClass("album-step-picture");
-				}
-				// Published places only: a drafter never learns where an
-				// unpublished page, or a person's photo, uses it.
-				for(const auto& ref: collect_published_image_references(ctx.content, loaded.document))
-				{
-					if(ref.key == key && std::ranges::find(places, ref.label) == places.end())
-					{
-						places.push_back(ref.label);
-					}
-				}
-			}
-			else if(const auto photo = ctx.tray.find_by_key(key); photo.has_value())
-			{
-				initial.from_tray = true;
-				// Decorative: its alt text is what this step asks for, and its
-				// key is in the popup's title row beneath.
-				auto* const picture =
-				  host->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, std::string{tray_url_prefix} + photo->file}, "");
+				auto* const picture = host->addNew<Wt::WImage>(
+				  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + found->path},
+				  Wt::WString::fromUTF8(found->alt_text));
 				picture->setId("placement-picture");
 				picture->setStyleClass("album-step-picture");
 			}
-			ui::add_paragraph(host, key, "picker-tile-key")->setId("placement-key");
-
-			// This place's own words, when it has some for this image already.
-			if(const auto current = placement_for(hook, key); current.has_value())
+			// Published places only: a drafter never learns where an
+			// unpublished page, or a person's photo, uses it.
+			for(const auto& ref: collect_published_image_references(ctx.content, loaded.document))
 			{
-				initial.alt_text = current->alt_text;
-				initial.credit   = current->credit;
-				initial.caption  = current->caption;
-				initial.base_alt = current->base_alt;
+				if(ref.key == key && std::ranges::find(places, ref.label) == places.end())
+				{
+					places.push_back(ref.label);
+				}
 			}
-			add_placement_form(
-			  host, initial, false, places,
-			  [hook, step](placement chosen)
-			  {
-				  hook.placed(chosen);
-				  step.confirm();
-			  },
-			  step.back);
 		}
-	} // namespace
+		else if(const auto photo = ctx.tray.find_by_key(key); photo.has_value())
+		{
+			initial.from_tray = true;
+			// Decorative: its alt text is what this step asks for, and its
+			// key is in the popup's title row beneath.
+			auto* const picture =
+			  host->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, std::string{tray_url_prefix} + photo->file}, "");
+			picture->setId("placement-picture");
+			picture->setStyleClass("album-step-picture");
+		}
+		ui::add_paragraph(host, key, "picker-tile-key")->setId("placement-key");
+
+		// This place's own words, when it has some for this image already.
+		if(const auto current = placement_for(hook, key); current.has_value())
+		{
+			initial.alt_text = current->alt_text;
+			initial.credit   = current->credit;
+			initial.caption  = current->caption;
+			initial.base_alt = current->base_alt;
+		}
+		add_placement_form(
+		  host, initial, album, places,
+		  [hook, step](placement chosen)
+		  {
+			  if(hook.placed(chosen, step))
+			  {
+				  step.confirm();
+			  }
+		  },
+		  step.back);
+	}
 
 	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget* const             parent,
 	                                         ui::modal_dialog&                       dialog,

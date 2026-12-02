@@ -405,6 +405,31 @@ TEST_CASE("a drafter's preview draws an image they may not see as words, with no
 	CHECK(html.find("alt=\"The team on the field\"") != std::string::npos);
 }
 
+TEST_CASE("a staff photo a coach placed in a draft is still words in a drafter's preview",
+          "[draft_preview][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	coach_set_staff_photo(fixture);
+	// The coach's draft also places it: alt text as used there.
+	auto draft = fixture.drafts.find(admin::entity_kind::page, fixture.page_id);
+	REQUIRE(draft.has_value());
+	auto payload       = draft->payload;
+	payload.placements = {{.where = "section:new-1", .key = "staff.rivera", .alt_text = "Coach Rivera, placed"}};
+	REQUIRE(fixture.drafts.save(admin::entity_kind::page, fixture.page_id, payload, draft->version, 1, 0) ==
+	        admin::draft_save::saved);
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+
+	const auto widget = admin::make_page_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("An image a coach set here.") != std::string::npos);
+	CHECK(html.find("Coach Rivera") == std::string::npos);
+	CHECK(html.find("staff.png") == std::string::npos);
+}
+
 TEST_CASE("a coach's preview draws every image", "[draft_preview][drafter]")
 {
 	Wt::Test::WTestEnvironment env;

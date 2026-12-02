@@ -3,7 +3,6 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WEnvironment.h>
-#include <Wt/Core/observing_ptr.hpp>
 #include <Wt/WComboBox.h>
 #include <Wt/WImage.h>
 #include <Wt/WLineEdit.h>
@@ -13,7 +12,6 @@
 #include <Wt/WTextArea.h>
 
 #include <algorithm>
-#include <chrono>
 #include <format>
 #include <functional>
 #include <memory>
@@ -92,15 +90,6 @@ namespace admin
 				}
 			}
 			return std::string::npos;
-		}
-
-		// The year an album entry added now is dated: the calendar year in
-		// the server's local time, which is the year a coach adding a photo
-		// means.
-		int current_year()
-		{
-			const auto local = std::chrono::current_zone()->to_local(std::chrono::system_clock::now());
-			return static_cast<int>(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(local)}.year());
 		}
 
 		// A section's DOM id prefix, and the spelling of its place in a
@@ -378,17 +367,22 @@ namespace admin
 			void build_bar(Wt::WContainerWidget* parent);
 			void build_this_page(Wt::WContainerWidget* parent);
 
-			// A gallery section's album (spec §4): its photos, from a fresh
-			// manifest read for whatever the album field names now, and Add
-			// image to this album, which still writes a gallery entry
-			// straight away (albums in drafts are Task 11's).
+			// A gallery section's album (drafts spec §5): its photos as this
+			// draft has them, from a fresh manifest read for whatever the
+			// album field names now, with what the draft adds and removes
+			// marked; Add image to this album and each photo's Remove from
+			// this album, which write the draft, never the image list. Only
+			// Publish changes the album on the site.
 			void build_album(Wt::WContainerWidget* block, const std::string& prefix, Wt::WFormWidget* album_field,
 			                 int ordinal);
-			void render_album_photos(Wt::WContainerWidget* list, const std::string& album);
-			void open_album_picker(Wt::WFormWidget* album_field, Wt::WContainerWidget* list);
-			void build_album_step(const picker_review& step, const std::string& key,
-			                      const Wt::Core::observing_ptr<Wt::WFormWidget>& album_field,
-			                      const std::shared_ptr<std::string>& added_to);
+			void render_album_photos(Wt::WContainerWidget* list, const std::string& prefix, const std::string& album);
+			void open_album_picker(Wt::WFormWidget* album_field, const std::string& prefix);
+			// The album step's Done: the add (or the undoing of a removal)
+			// and its placement, written to the draft with what is typed.
+			// False, said in the popup, when refused.
+			bool add_to_album(const std::string& album, const placement& made, const picker_review& step);
+			void remove_from_album(const std::string& album, const std::string& key, const std::string& prefix);
+			std::vector<album_change> saved_album_changes() const;
 
 			void save_draft();
 			void add_section();
@@ -428,7 +422,9 @@ namespace admin
 			// After the key field changes: the fields follow the key.
 			void key_changed(long long id);
 			section_form* section_form_for(long long id);
-			write_result write_draft(const page_snapshot& state, std::vector<placement> placements);
+			// `album_changes`: the draft's own, unless given.
+			write_result write_draft(const page_snapshot& state, std::vector<placement> placements,
+			                         std::optional<std::vector<album_change>> album_changes = std::nullopt);
 			void report_stale();
 
 			void ask(confirmation question);
@@ -888,12 +884,13 @@ namespace admin
 							                 const auto found = std::ranges::find(m_placements, where, &placement::where);
 							                 return found != m_placements.end() ? std::optional{*found} : std::nullopt;
 						                 },
-						                 .placed = [this, id = section.id](const placement& made)
+						                 .placed = [this, id = section.id](const placement& made, const picker_review&)
 						                 {
 							                 std::erase_if(m_placements, [&made](const placement& p)
 							                               { return p.where == made.where; });
 							                 m_placements.push_back(made);
 							                 show_placement_fields(id, made.key, &made);
+							                 return true;
 						                 }});
 
 						// The same words as plain fields under the key, so a
@@ -1482,16 +1479,15 @@ namespace admin
 			return true;
 		}
 
-		page_editor_screen::write_result page_editor_screen::write_draft(const page_snapshot&   state,
-		                                                                 std::vector<placement> placements)
+		page_editor_screen::write_result
+		page_editor_screen::write_draft(const page_snapshot&                     state,
+		                                std::vector<placement>                   placements,
+		                                std::optional<std::vector<album_change>> album_changes)
 		{
 			draft_payload payload;
 			payload.snapshot_json = to_json(state);
 			payload.placements    = std::move(placements);
-			if(m_draft.has_value())
-			{
-				payload.album_changes = m_draft->payload.album_changes;
-			}
+			payload.album_changes = album_changes.has_value() ? std::move(*album_changes) : saved_album_changes();
 			// Version-checked: a draft someone else saved since this editor
 			// loaded it is refused rather than overwritten. The first Save
 			// draft records the revision it was started from.
@@ -1953,30 +1949,33 @@ namespace admin
 
 			auto* const list = album->addNew<Wt::WContainerWidget>();
 			list->setId(prefix + "-album-photos");
-			render_album_photos(list, trim(album_field->valueText().toUTF8()));
+			render_album_photos(list, prefix, trim(album_field->valueText().toUTF8()));
 			// The album the field names NOW, so a typed name shows what that
 			// album already holds before anything is added to it.
 			// It reads the image list on the server: the sign-in first, and
 			// nothing after a sign-out.
 			album_field->changed().connect(list,
-			                               [this, list, album_field]
+			                               [this, list, prefix, album_field]
 			                               {
 				                               if(refresh_actor(m_users, m_session, m_on_signed_out) ==
 				                                  actor_state::signed_out)
 				                               {
 					                               return;
 				                               }
-				                               render_album_photos(list, trim(album_field->valueText().toUTF8()));
+				                               render_album_photos(list, prefix,
+				                                                   trim(album_field->valueText().toUTF8()));
 			                               });
 
 			auto* const actions = album->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
 
-			// The editor's own render rule for a control that changes content.
-			if(may_edit_content(m_session))
+			// Whoever may write this draft: an album change waits for Publish
+			// like every other change made here (drafts spec §5).
+			if(may_draft(m_session))
 			{
+				const bool coach = may_edit_content(m_session);
 				actions->addNew<ui::scripted_slot>(
-				  [this, prefix, album_field, list, ordinal](Wt::WContainerWidget* const host)
+				  [this, prefix, album_field, ordinal](Wt::WContainerWidget* const host)
 				  {
 					  auto* const add = ui::add_button(host, "Add image to this album", ui::button_kind::secondary, prefix + "-album-add");
 					  add->setAttributeValue("aria-haspopup", "dialog");
@@ -1984,24 +1983,37 @@ namespace admin
 					  // a page of galleries has one of these per section.
 					  add->setAttributeValue("aria-label",
 					                         "Add image to this album: section " + std::to_string(ordinal));
-					  add->clicked().connect([this, album_field, list] { open_album_picker(album_field, list); });
+					  add->clicked().connect([this, prefix, album_field] { open_album_picker(album_field, prefix); });
 				  },
-				  [](Wt::WContainerWidget* const host)
+				  [coach](Wt::WContainerWidget* const host)
 				  {
 					  add_paragraph(host,
-					                "Adding an image to this album needs JavaScript, which is off in this browser. "
-					                "Add it on the Media screen instead.",
+					                coach ? "Adding an image to this album needs JavaScript, which is off in this "
+					                        "browser. Add it on the Media screen instead; it goes on the site at once "
+					                        "there."
+					                      : "Adding an image to this album needs JavaScript, which is off in this "
+					                        "browser.",
 					                "script-needed field-help");
 				  });
 			}
 
-			auto* const edit = actions->addNew<Wt::WAnchor>(
-			  ui::page_link(std::string{path_for(screen::media)}));
-			edit->setId(prefix + "-album-edit-link");
-			set_plain_text(edit, "Edit captions and order");
+			// /admin/media is a coach's screen, and its album editing is live.
+			if(may_edit_content(m_session))
+			{
+				auto* const edit = actions->addNew<Wt::WAnchor>(ui::page_link(std::string{path_for(screen::media)}));
+				edit->setId(prefix + "-album-edit-link");
+				set_plain_text(edit, "Edit captions and order");
+			}
 		}
 
-		void page_editor_screen::render_album_photos(Wt::WContainerWidget* const list, const std::string& album)
+		std::vector<album_change> page_editor_screen::saved_album_changes() const
+		{
+			return m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{};
+		}
+
+		void page_editor_screen::render_album_photos(Wt::WContainerWidget* const list,
+		                                             const std::string&          prefix,
+		                                             const std::string&          album)
 		{
 			list->clear();
 			if(album.empty())
@@ -2021,6 +2033,23 @@ namespace admin
 				return;
 			}
 
+			// The album as this draft has it: the live photos in album order,
+			// each this draft removes still listed and marked, then the ones
+			// it adds.
+			struct album_row
+			{
+				std::string key;
+				std::string caption;
+				bool        added{false};
+				bool        removed{false};
+			};
+			const auto changes = saved_album_changes();
+			const auto pending = [&changes, &album](const std::string& key, bool add)
+			{
+				return std::ranges::any_of(changes, [&](const album_change& c)
+				                           { return c.album == album && c.key == key && c.add == add; });
+			};
+
 			std::vector<media_item_entry> items;
 			for(const auto& item: loaded.document.media_items)
 			{
@@ -2029,31 +2058,89 @@ namespace admin
 					items.push_back(item);
 				}
 			}
-			if(items.empty())
+			std::ranges::stable_sort(items, {}, &media_item_entry::ordinal);
+			std::vector<album_row> rows;
+			for(const auto& item: items)
+			{
+				rows.push_back({.key = item.asset_key, .caption = item.caption, .removed = pending(item.asset_key, false)});
+			}
+			const auto where = "album:" + album;
+			for(const auto& change: changes)
+			{
+				if(change.album != album || !change.add ||
+				   std::ranges::find(rows, change.key, &album_row::key) != rows.end())
+				{
+					continue;
+				}
+				auto caption = change.caption;
+				if(caption.empty())
+				{
+					const auto placed = std::ranges::find_if(m_placements, [&](const placement& p)
+					                                         { return p.where == where && p.key == change.key; });
+					caption = placed != m_placements.end() ? placed->caption : std::string{};
+				}
+				rows.push_back({.key = change.key, .caption = caption, .added = true});
+			}
+			if(rows.empty())
 			{
 				add_paragraph(list, "No photos in this album yet.");
 				return;
 			}
-			// Album order, as the public gallery shows it.
-			std::ranges::stable_sort(items, {}, &media_item_entry::ordinal);
 
-			auto* const rows = list->addNew<Wt::WContainerWidget>();
-			rows->setHtmlTagName("ul");
-			rows->setStyleClass("worklist-list");
-			for(const auto& item: items)
+			// Without administer_site, only what drafter_visible_keys names
+			// (drafts spec §5): any other photo is a count, with no picture,
+			// alt text or caption — an album nothing published shows can
+			// hold a staff photo as well as any other.
+			const bool coach      = may_edit_content(m_session);
+			const auto visible    = coach ? std::set<std::string>{} : drafter_visible_keys(m_ctx);
+			const bool may_change = may_draft(m_session);
+			std::size_t           hidden = 0;
+			int                   buttons = 0;
+			Wt::WContainerWidget* ul      = nullptr;
+			for(const auto& row: rows)
 			{
-				auto* const row = rows->addNew<Wt::WContainerWidget>();
-				row->setHtmlTagName("li");
-				row->setStyleClass("worklist-row");
-
-				const auto asset = std::ranges::find(loaded.document.assets, item.asset_key, &asset_entry::key);
-				if(asset != loaded.document.assets.end() && !media::is_pending_path(asset->path))
+				if(!coach && !visible.contains(row.key))
 				{
-					// The image's own alt text: the picture is what this list
-					// is about, so it is what a screen reader should hear.
-					auto* const thumb = row->addNew<Wt::WImage>(
-					  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + asset->path},
-					  Wt::WString::fromUTF8(asset->alt_text));
+					++hidden;
+					continue;
+				}
+				if(ul == nullptr)
+				{
+					ul = list->addNew<Wt::WContainerWidget>();
+					ul->setHtmlTagName("ul");
+					ul->setStyleClass("worklist-list");
+				}
+				auto* const li = ul->addNew<Wt::WContainerWidget>();
+				li->setHtmlTagName("li");
+				li->setStyleClass("worklist-row");
+
+				// The words this draft gives the image here, else the image
+				// list's: the picture is what this list is about, so its alt
+				// text is what a screen reader should hear.
+				const auto placed = std::ranges::find_if(m_placements, [&](const placement& p)
+				                                         { return p.where == where && p.key == row.key; });
+				const auto asset  = std::ranges::find(loaded.document.assets, row.key, &asset_entry::key);
+				std::string url;
+				std::string alt = placed != m_placements.end() ? placed->alt_text : std::string{};
+				if(asset != loaded.document.assets.end())
+				{
+					if(!media::is_pending_path(asset->path))
+					{
+						url = std::string{paths::media_prefix} + asset->path;
+					}
+					if(alt.empty())
+					{
+						alt = asset->alt_text;
+					}
+				}
+				else if(const auto photo = m_ctx.tray.find_by_key(row.key); photo.has_value())
+				{
+					url = std::string{paths::unlisted_prefix} + "tray/" + photo->file;
+				}
+				if(!url.empty())
+				{
+					auto* const thumb =
+					  li->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, url}, Wt::WString::fromUTF8(alt));
 					thumb->setStyleClass("worklist-thumb");
 					thumb->setAttributeValue("width", "44");
 					thumb->setAttributeValue("height", "44");
@@ -2063,20 +2150,44 @@ namespace admin
 				{
 					// No public address yet (an unfinished upload), or no
 					// image under the key at all: words, never a broken image.
-					add_text(row, "No picture", "worklist-badge");
+					add_text(li, "No picture", "worklist-badge");
 				}
 
-				auto* const details = row->addNew<Wt::WContainerWidget>();
+				auto* const details = li->addNew<Wt::WContainerWidget>();
 				details->setStyleClass("worklist-details");
-				add_text(details, item.asset_key, "worklist-key");
-				if(!item.caption.empty())
+				add_text(details, row.key, "worklist-key");
+				if(!row.caption.empty())
 				{
-					add_text(details, item.caption, "worklist-meta");
+					add_text(details, row.caption, "worklist-meta");
 				}
+				if(row.added || row.removed)
+				{
+					// In words: what is pending is not a colour.
+					add_text(details, row.added ? "Added in this draft" : "Removed in this draft", "worklist-badge");
+				}
+
+				if(may_change && !row.removed)
+				{
+					auto* const remove = ui::add_button(li, "Remove from this album", ui::button_kind::destructive,
+					                                    prefix + "-album-remove-" + std::to_string(buttons++),
+					                                    ui::button_size::small);
+					// Every row's button would otherwise share one name.
+					remove->setAttributeValue("aria-label", "Remove " + row.key + " from this album");
+					remove->clicked().connect([this, album, prefix, key = row.key]
+					                          { remove_from_album(album, key, prefix); });
+				}
+			}
+			if(hidden > 0)
+			{
+				add_paragraph(list,
+				              hidden == 1 ? std::string{"1 other photo a coach added."}
+				                          : std::to_string(hidden) + " other photos a coach added.",
+				              "field-help")
+				  ->setId(prefix + "-album-hidden");
 			}
 		}
 
-		void page_editor_screen::open_album_picker(Wt::WFormWidget* const album_field, Wt::WContainerWidget* const list)
+		void page_editor_screen::open_album_picker(Wt::WFormWidget* const album_field, const std::string& prefix)
 		{
 			// The sign-in first, as every press that sends server data:
 			// signed out, the tab is already on /members and nothing below
@@ -2092,133 +2203,202 @@ namespace admin
 				return;
 			}
 
-			// Both live in m_body, which a build() clears. The popup is modal,
-			// so nothing should rebuild the editor while it is open — but a
-			// pointer that knows when its widget has gone costs nothing.
-			const Wt::Core::observing_ptr<Wt::WFormWidget>      field{album_field};
-			const Wt::Core::observing_ptr<Wt::WContainerWidget> photos{list};
-			// Set by Add to album: the album the entry was written to, and
-			// what an upload's SVG cleaner removed.
-			auto added_to = std::make_shared<std::string>();
-			auto removed  = std::make_shared<std::string>();
+			// What an upload's SVG cleaner removed, said with the result.
+			auto removed = std::make_shared<std::string>();
+			// Set by a Done the draft took.
+			auto added = std::make_shared<bool>(false);
 
-			open_image_picker(
-			  *m_picker, m_ctx,
-			  {.title       = "Add an image to " + album,
-			   // Empty: an adopt suggests its key from the filename, and the
-			   // field here names an album, never an image.
-			   .prefill_key = {},
-			   .removed     = [removed](const std::string& sentence) { *removed = sentence; },
-			   .finish_step = [this, field, added_to](const picker_review& step, const std::string& key)
-			   {
-				   build_album_step(step, key, field, added_to);
-			   }},
-			  [this, photos, added_to, removed](const std::string& key)
+			picker_options options{
+			  .title       = "Add an image to " + album,
+			  // Empty: an adopt suggests its key from the filename, and the
+			  // field here names an album, never an image.
+			  .prefill_key = {},
+			  .removed     = [removed](const std::string& sentence) { *removed = sentence; }};
+			// The tray as well: the placement carries the alt text a photo
+			// from it needs.
+			options.show_tray = true;
+			const placement_hook hook{
+			  .where   = "album:" + album,
+			  // A photo is added once, so there is never an earlier placement
+			  // here for the key chosen.
+			  .current = [] { return std::optional<placement>{}; },
+			  .placed  = [this, album, added](const placement& made, const picker_review& step)
 			  {
-				  if(added_to->empty())
-				  {
-					  return;
-				  }
-				  if(photos)
-				  {
-					  render_album_photos(photos.get(), *added_to);
-				  }
-				  auto message = "Added " + key + " to " + *added_to +
-				                 ". It's on the site now; the page's Save isn't needed for this.";
-				  if(!removed->empty())
-				  {
-					  message += " " + *removed;
-				  }
-				  announce(message);
-			  });
+				  *added = add_to_album(album, made, step);
+				  return *added;
+			  }};
+			options.finish_step = [ctx = m_ctx, hook](const picker_review& step, const std::string& key)
+			{ build_placement_step(step, ctx, hook, key, true); };
+
+			open_image_picker(*m_picker, m_ctx, options,
+			                  [this, prefix, added, removed](const std::string&)
+			                  {
+				                  if(!*added)
+				                  {
+					                  return;
+				                  }
+				                  // The editor was rebuilt from the draft: focus goes to
+				                  // this section's new Add button.
+				                  if(auto* const button = m_body->findById(prefix + "-album-add"); button != nullptr)
+				                  {
+					                  m_picker->return_focus_to(*button);
+				                  }
+				                  auto message = std::string{
+				                    "Added to the draft. It goes on the site when the page is published."};
+				                  if(!removed->empty())
+				                  {
+					                  message += " " + *removed;
+				                  }
+				                  announce(message);
+			                  });
 		}
 
-		void page_editor_screen::build_album_step(const picker_review&                            step,
-		                                          const std::string&                              key,
-		                                          const Wt::Core::observing_ptr<Wt::WFormWidget>& album_field,
-		                                          const std::shared_ptr<std::string>&             added_to)
+		bool page_editor_screen::add_to_album(const std::string& album, const placement& made, const picker_review& step)
 		{
-			// Gone only if the editor was rebuilt under a modal popup.
-			constexpr std::string_view rebuilt =
-			  "The page editor was reloaded while this was open, so nothing was added. Close this and try again.";
-			auto* const host = step.host;
-			if(!album_field)
+			// The actor as the database has it now, like every draft write;
+			// a refusal is said in the popup, where the press was.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
 			{
-				ui::add_paragraph(host, rebuilt);
-				return;
+				return false;
 			}
-			const auto album = trim(album_field->valueText().toUTF8());
-
-			if(step.key_is_new)
+			if(const auto refusal = draft_write_refusal(m_session, "added"); !refusal.empty())
 			{
-				// The upload or adopt has already happened: closing from here
-				// leaves a listed image nothing uses, which the dashboard's
-				// Unused list shows. Saying so is what makes that no surprise.
-				add_paragraph(host, key + " is now in the image list. Add it to " + album + "?")
-				  ->setId("album-step-lead");
-				// Here, not only in the announcement after Add to album: a
-				// Close from this step would otherwise never say it.
-				if(!step.removed.empty())
-				{
-					add_paragraph(host, step.removed)->setId("album-step-removed");
-				}
+				step.report(refusal);
+				return false;
 			}
-
+			if(!m_live.has_value() || !m_content.find_page_by_id(m_page_id).has_value())
+			{
+				step.report("This page no longer exists, so nothing was added.");
+				return false;
+			}
+			if(!may_edit_content(m_session) && !drafter_visible_keys(m_ctx).contains(made.key))
+			{
+				step.report("That image is not one you can add here.");
+				return false;
+			}
 			const auto loaded = m_ctx.manifest.load();
-			const auto asset  = std::ranges::find(loaded.document.assets, key, &asset_entry::key);
-			if(asset != loaded.document.assets.end() && !media::is_pending_path(asset->path))
+			if(loaded.parse_failed)
 			{
-				auto* const picture =
-				  host->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + asset->path},
-				                           Wt::WString::fromUTF8(asset->alt_text));
-				picture->setId("album-step-picture");
-				picture->setStyleClass("album-step-picture");
+				step.report("The image list could not be read, so nothing was added.");
+				return false;
+			}
+
+			auto       changes = saved_album_changes();
+			const auto change_for = [&](bool add)
+			{
+				return std::ranges::find_if(changes, [&](const album_change& c)
+				                            { return c.album == album && c.key == made.key && c.add == add; });
+			};
+			const bool live = std::ranges::any_of(loaded.document.media_items, [&](const media_item_entry& item)
+			                                      { return item.album == album && item.asset_key == made.key; });
+			if(const auto removal = change_for(false); removal != changes.end())
+			{
+				// Removed in this draft: adding it back undoes the removal.
+				changes.erase(removal);
+			}
+			else if(live || change_for(true) != changes.end())
+			{
+				step.report("That image is already in this album.");
+				return false;
 			}
 			else
 			{
-				add_paragraph(host, "There is no picture of " + key + " to show yet.", "field-help");
+				changes.push_back({.album = album, .key = made.key, .add = true, .caption = made.caption});
 			}
 
-			auto* const form = host->addNew<Wt::WContainerWidget>();
-			form->setStyleClass("admin-form");
-			const auto caption =
-			  add_form_field(form, "album-caption", "Caption", std::make_unique<Wt::WLineEdit>(), false);
+			// What is typed goes into the draft with it, as Add section does,
+			// so the rebuild from the draft loses nothing.
+			const auto state      = form_state();
+			auto       placements = placements_for(state);
+			std::erase_if(placements, [&made](const placement& p) { return p.where == made.where && p.key == made.key; });
+			placements.push_back(made);
+			switch(write_draft(state, std::move(placements), std::move(changes)))
+			{
+			case write_result::stale:
+				step.report("Someone else saved this draft since you opened it, so nothing was added. Close this, "
+				            "copy anything you need, then reload.");
+				return false;
+			case write_result::failed:
+				step.report("The image could not be added to the draft. Try again in a moment.");
+				return false;
+			case write_result::saved:
+				break;
+			}
+			load();
+			m_just_saved     = false;
+			m_just_published = false;
+			build();
+			mark_clean();
+			return true;
+		}
 
-			auto* const actions = host->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("admin-actions");
+		void page_editor_screen::remove_from_album(const std::string& album, const std::string& key,
+		                                           const std::string& prefix)
+		{
+			if(!may_write_draft("removed"))
+			{
+				return;
+			}
+			if(!may_edit_content(m_session) && !drafter_visible_keys(m_ctx).contains(key))
+			{
+				report("That photo is not one you can remove here.");
+				return;
+			}
 
-			auto* const back = ui::add_button(actions, "Back", ui::button_kind::secondary, "album-step-back");
-			back->clicked().connect(step.back);
+			auto       changes    = saved_album_changes();
+			const auto state      = form_state();
+			auto       placements = placements_for(state);
+			std::string message;
+			const auto  added = std::ranges::find_if(changes, [&](const album_change& c)
+			                                         { return c.album == album && c.key == key && c.add; });
+			if(added != changes.end())
+			{
+				// Added in this draft: taking it out undoes the add, and the
+				// words written for it go too.
+				changes.erase(added);
+				std::erase_if(placements,
+				              [&](const placement& p) { return p.where == "album:" + album && p.key == key; });
+				message = "Taken out of the draft.";
+			}
+			else if(std::ranges::any_of(changes, [&](const album_change& c)
+			                            { return c.album == album && c.key == key && !c.add; }))
+			{
+				report("That photo is already removed in this draft.");
+				return;
+			}
+			else
+			{
+				const auto loaded = m_ctx.manifest.load();
+				if(!std::ranges::any_of(loaded.document.media_items, [&](const media_item_entry& item)
+				                        { return item.album == album && item.asset_key == key; }))
+				{
+					report("That photo is no longer in this album.");
+					return;
+				}
+				changes.push_back({.album = album, .key = key, .add = false});
+				message = "Removed from the album in the draft. It leaves the site when the page is published.";
+			}
 
-			auto* const add = ui::add_button(actions, "Add to album", ui::button_kind::primary, "album-step-add");
-			add->clicked().connect(
-			  [this, step, key, album_field, caption, added_to, rebuilt]
-			  {
-				  if(!album_field)
-				  {
-					  step.report(std::string{rebuilt});
-					  return;
-				  }
-				  // The actor as the database has it now, like every admin write.
-				  if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out, "added");
-				     !refusal.empty())
-				  {
-					  step.report(refusal);
-					  return;
-				  }
-				  // The field's value at this click, trimmed: the dialog is
-				  // modal, so it is the one the step was opened on.
-				  const auto album_now = trim(album_field->valueText().toUTF8());
-				  const auto error     = add_gallery_entry(m_ctx, key, album_now,
-				                                           trim(caption.control->valueText().toUTF8()), current_year());
-				  if(!error.empty())
-				  {
-					  step.report(error);
-					  return;
-				  }
-				  *added_to = album_now;
-				  step.confirm();
-			  });
+			switch(write_draft(state, std::move(placements), std::move(changes)))
+			{
+			case write_result::stale:
+				report_stale();
+				return;
+			case write_result::failed:
+				report("The photo could not be removed in the draft. Try again in a moment.");
+				return;
+			case write_result::saved:
+				break;
+			}
+			load();
+			m_just_saved     = false;
+			m_just_published = false;
+			build();
+			mark_clean();
+			// The pressed button is gone with the rebuild: this album's Add,
+			// else its list.
+			ui::focus_in_place({prefix + "-album-add", prefix + "-album-photos"});
+			announce(message);
 		}
 
 	} // namespace

@@ -2968,8 +2968,9 @@ const states: PageState[] = [
   },
   {
     // Under a saved gallery section's Album field: the album's photos as a
-    // list of thumbnails with their alt text, Add image to this album and the
-    // link to Media. Rendered only for a section saved as a gallery.
+    // list of thumbnails with their alt text, each with Remove from this
+    // album, Add image to this album and the link to Media. Rendered only for
+    // a section saved as a gallery.
     name: 'gallery photo list',
     session: 'coach',
     reach: async (page) => {
@@ -2977,13 +2978,15 @@ const states: PageState[] = [
     },
     present: [
       '[id$="-album-photos"] ul.worklist-list > li.worklist-row img.worklist-thumb[alt]',
+      '[id$="-album-photos"] li.worklist-row button[id*="-album-remove-"][aria-label^="Remove "]',
       '[id$="-album-add"][aria-haspopup="dialog"]',
       'a[id$="-album-edit-link"][href$="/admin/media"]',
     ],
   },
   {
-    // The picker's finish step for an album, after Use: the picture, Caption
-    // and Add to album. Never confirmed, so the album is unchanged.
+    // The picker's placement step for an album, after Use: the picture, alt
+    // text as used here, credit, Caption and Use this image. Never confirmed,
+    // so the page has no draft.
     name: 'add-to-album step',
     session: 'coach',
     reach: async (page) => {
@@ -2993,16 +2996,17 @@ const states: PageState[] = [
       await expect(dialog).toBeVisible();
       await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
       await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
-      await expect(page.locator('#album-step-add')).toBeVisible();
+      await expect(page.locator('#placement-done')).toBeVisible();
     },
     present: [
       PICKER_DIALOG,
       '#picker-review',
-      '#album-step-picture[alt]',
-      'label[for="album-caption"]',
-      '#album-caption',
-      '#album-step-back',
-      '#album-step-add',
+      '#placement-picture[alt]',
+      'label[for="placement-alt"]',
+      'label[for="placement-caption"]',
+      '#placement-caption',
+      '#placement-back',
+      '#placement-done',
     ],
   },
   {
@@ -3029,15 +3033,15 @@ const states: PageState[] = [
         [['#picker-adopt-alt', 'A picture adopted into the image list for an album']],
         '#picker-adopt-submit',
       );
-      await expect(page.locator('#album-step-lead')).toContainText('is now in the image list');
+      await expect(page.locator('#placement-lead')).toContainText('is now in the image list');
     },
     present: [
       PICKER_DIALOG,
       '#picker-review',
-      '#album-step-lead',
-      '#album-step-picture[alt]',
-      'label[for="album-caption"]',
-      '#album-step-add',
+      '#placement-lead',
+      '#placement-picture[alt]',
+      'label[for="placement-caption"]',
+      '#placement-done',
     ],
     // The key the adopt form suggested from the file's name.
     undo: async (page, scheme) => {

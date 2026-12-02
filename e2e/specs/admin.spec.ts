@@ -2941,12 +2941,11 @@ test.describe('the editing cycle', () => {
     }
   });
 
-  // ── A gallery section's album (spec §4) ──────────────────────────────
+  // ── A gallery section's album (drafts spec §5) ───────────────────────
   //
-  // Add image to this album writes a gallery entry the moment Add to album is
-  // pressed: the public gallery shows it with no page Save.
-  // The gallery is published first (album adds move into drafts in Task 11).
-  test('add a photo to a gallery section\'s album from the page editor; a second add is refused', async ({
+  // Add image to this album records the add in the page's draft: the public
+  // gallery shows it only once the page is published.
+  test('a photo added to a gallery section\'s album reaches the public gallery only at Publish; a second add is refused', async ({
     browser,
   }) => {
     const { context: coach, page } = await coachBrowser(browser);
@@ -2999,35 +2998,53 @@ test.describe('the editing cycle', () => {
         });
         await clickSettled(page, tile);
         await clickSettled(page, dialog.getByRole('button', { name: `Use ${key}` }));
-        await expect(page.locator('#album-step-picture')).toBeVisible();
-        await expect(page.locator('#album-caption')).toBeVisible();
+        await expect(page.locator('#placement-picture')).toBeVisible();
+        await expect(page.locator('#placement-caption')).toBeVisible();
         return dialog;
       };
 
+      const visitorSees = async (shown: boolean) => {
+        const anonymous = await browser.newContext();
+        try {
+          const visitor = await anonymous.newPage();
+          await gotoSettled(visitor, `/${slug}`);
+          await expect(visitor.locator('.section-gallery figcaption', { hasText: caption })).toHaveCount(
+            shown ? 1 : 0,
+          );
+        } finally {
+          await anonymous.close();
+        }
+      };
+
       const dialog = await addToAlbum();
-      await page.locator('#album-caption').fill(caption);
-      await clickSettled(page, '#album-step-add');
-      // Before anything can fail: the entry may be written even if the close
-      // is never seen.
-      added = true;
+      await page.locator('#placement-caption').fill(caption);
+      await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
       await expect(page.locator('#page-editor-live')).toHaveText(
-        `Added ${key} to ${album}. It's on the site now; the page's Save isn't needed for this.`,
+        'Added to the draft. It goes on the site when the page is published.',
       );
       await expect(photos.locator('img[alt]')).toHaveCount(1);
       await expect(photos).toContainText(key);
       await expect(photos).toContainText(caption);
+      await expect(photos).toContainText('Added in this draft');
 
-      // The public gallery, with no page Save since the add.
-      const anonymous = await browser.newContext();
-      const visitor = await anonymous.newPage();
-      await gotoSettled(visitor, `/${slug}`);
-      await expect(visitor.locator('.section-gallery figcaption', { hasText: caption })).toBeVisible();
-      await anonymous.close();
+      // Not on the site yet.
+      await visitorSees(false);
+
+      // Publish names nothing else: no other page shows this album.
+      await clickSettled(page, '#publish-page');
+      await expect(page.locator('#publish-confirm')).toBeVisible();
+      await expect(page.locator('#publish-other-pages')).toHaveCount(0);
+      await clickSettled(page, '#publish-confirm');
+      // Before anything can fail: the entry is written now.
+      added = true;
+      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      await expect(photos).not.toContainText('Added in this draft');
+      await visitorSees(true);
 
       // The same image again: refused inside the popup, which stays open.
       const again = await addToAlbum();
-      await clickSettled(page, '#album-step-add');
+      await clickSettled(page, '#placement-done');
       await expect(page.locator('#picker-summary')).toHaveText('That image is already in this album.');
       await expect(again).toBeVisible();
     } finally {

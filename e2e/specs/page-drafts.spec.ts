@@ -493,6 +493,152 @@ test.describe('Page drafts', () => {
     }
   });
 
+  test('a drafter adds a tray photo to an album; the public gallery shows it only once a coach publishes', async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000);
+    const stamp = Date.now().toString(36);
+    const slug = `e2e-pdraft-album-${stamp}`;
+    const title = `E2E Album ${stamp}`;
+    const album = `e2e-pdraft-album-${stamp}`;
+    const alt = 'The drive team in the pit';
+    const caption = `Pit crew ${stamp}`;
+    const drafterContext = await newContext(browser);
+    const drafterPage = await drafterContext.newPage();
+    const coachContext = await newContext(browser);
+    const coachPage = await coachContext.newPage();
+    const visitor = await newContext(browser);
+    let live = '';
+    let photo: { key: string; file: string } | undefined;
+    let published = false;
+    let albumPublished = false;
+
+    const visitorSees = async (shown: boolean) => {
+      const v = await visitor.newPage();
+      try {
+        const response = await gotoSettled(v, `/${slug}`);
+        expect(response?.status()).toBe(200);
+        await expect(v.locator('.section-gallery figcaption', { hasText: caption })).toHaveCount(shown ? 1 : 0);
+        await expect(v.locator(`main img[alt="${alt}"]`)).toHaveCount(shown ? 1 : 0);
+      } finally {
+        await v.close();
+      }
+    };
+    const gallerySection = (page: Page) =>
+      page.locator('section.section-block').filter({ has: page.locator('[id$="-album-photos"]') });
+
+    try {
+      // The coach: a live page whose one section is a gallery naming an
+      // album with nothing in it yet.
+      await signIn(coachPage, coach);
+      await gotoSettled(coachPage, '/admin/pages');
+      await clickSettled(coachPage, '#new-page');
+      await coachPage.waitForURL(/\/admin\/pages\/new-page[^/]*$/);
+      live = new URL(coachPage.url()).pathname.split('/').pop()!;
+      await gotoSettled(coachPage, `/admin/pages/${live}`);
+      await clickSettled(coachPage, '#add-section');
+      await expect(coachPage.locator('#section-new-1-type')).toBeVisible();
+      await gotoSettled(coachPage, `/admin/pages/${live}`);
+      await coachPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await setForm(coachPage, [
+        ['#page-slug', slug],
+        ['#page-title', title],
+        ['#page-nav-label', title],
+        ['#section-new-1-type', { option: 'Gallery' }],
+        ['#section-new-1-asset-key', album],
+      ]);
+      await clickSettled(coachPage, '#save-draft');
+      await expect(coachPage.locator('#page-editor-live')).toHaveText('Saved.');
+      await clickSettled(coachPage, '#publish-page');
+      await clickSettled(coachPage, '#publish-confirm');
+      published = true;
+      await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
+      await visitorSees(false);
+
+      // The drafter: a photo in the tray, added to that album from the
+      // gallery section, with its alt text and a caption.
+      await signIn(drafterPage, drafter);
+      await uploadToTray(drafterPage, 'pit.jpg');
+      photo = newestTrayPhotoOf(drafter.username);
+      await gotoSettled(drafterPage, `/admin/pages/${slug}`);
+      await drafterPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const section = gallerySection(drafterPage);
+      const photos = section.locator('[id$="-album-photos"]');
+      await expect(photos).toHaveText('No photos in this album yet.');
+      // /admin/media is a coach's.
+      await expect(section.locator('[id$="-album-edit-link"]')).toHaveCount(0);
+      await clickSettled(drafterPage, section.locator('[id$="-album-add"]'));
+      const picker = drafterPage.locator('dialog#picker-dialog[open]');
+      await expect(picker).toBeVisible();
+      const tile = picker.locator('.picker-grid > li > button', { hasText: photo.key });
+      await expect(tile).toContainText('Not yet on the site');
+      await clickSettled(drafterPage, tile);
+      await clickSettled(drafterPage, '#picker-use');
+      await expect(picker.locator('#placement-caption')).toBeVisible();
+      await picker.locator('#placement-alt').fill(alt);
+      await picker.locator('#placement-caption').fill(caption);
+      await clickSettled(drafterPage, '#placement-done');
+      await expect(picker).toHaveCount(0);
+      await expect(drafterPage.locator('#page-editor-live')).toHaveText(
+        'Added to the draft. It goes on the site when the page is published.',
+      );
+      await expect(photos).toContainText('Added in this draft');
+      await expect(photos).toContainText(caption);
+      const thumb = photos.locator(`img[alt="${alt}"]`);
+      await expect(thumb).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
+      await expect(photos.getByRole('button', { name: `Remove ${photo.key} from this album` })).toBeVisible();
+      await scanBothSchemes(drafterPage, "a gallery section's album with a photo added in the draft");
+
+      // Not public: the album on the site is unchanged.
+      await visitorSees(false);
+
+      // The coach publishes the draft: the photo goes into the image list and
+      // the album, and the public gallery shows it.
+      await gotoSettled(coachPage, `/admin/pages/${slug}`);
+      await coachPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect(gallerySection(coachPage).locator('[id$="-album-photos"]')).toContainText('Added in this draft');
+      await clickSettled(coachPage, '#publish-page');
+      await expect(coachPage.locator('#publish-confirm')).toBeVisible();
+      await clickSettled(coachPage, '#publish-confirm');
+      albumPublished = true;
+      await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
+      await expect(gallerySection(coachPage).locator('[id$="-album-photos"]')).not.toContainText('in this draft');
+      await visitorSees(true);
+    } finally {
+      try {
+        if (albumPublished) {
+          // The album entry, through /admin/media, then the image itself.
+          await gotoSettled(coachPage, '/admin/media');
+          const remove = coachPage.locator(`[id^="item-delete-"][id$="--${album}"]`);
+          if ((await remove.count()) > 0) {
+            await clickSettled(coachPage, remove.first());
+            await expect(remove).toHaveCount(0);
+          }
+        }
+        if (live) {
+          await gotoSettled(coachPage, `/admin/pages/${published ? slug : live}`);
+          if ((await coachPage.locator('#delete-page').count()) > 0) {
+            await clickSettled(coachPage, '#delete-page');
+            await clickSettled(coachPage, '#delete-page-confirm');
+            await coachPage.waitForURL(/\/admin\/pages(\?|$)/);
+            await waitForDomQuiet(coachPage);
+          }
+        }
+        if (photo) {
+          if (albumPublished) {
+            await removeUnusedImage(coachPage, photo.key);
+          } else {
+            await deleteTrayPhoto(coachPage, photo.file);
+          }
+        }
+      } finally {
+        await drafterContext.close();
+        await coachContext.close();
+        await visitor.close();
+      }
+    }
+  });
+
   test("a drafter's picker: the tray in Choose, and Upload to the tray in place of Add", async ({ browser }) => {
     test.setTimeout(90_000);
     const context = await newContext(browser);

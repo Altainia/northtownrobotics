@@ -95,11 +95,13 @@ namespace admin
 		bool drafter_only{false};
 	};
 
-	// The keys a drafter may see in the picker or a key preview: those
-	// published content already shows (collect_published_image_references:
-	// their alt text is already in public HTML), every tray photo, and every
-	// key a draft places. Never a staff or alumni photo, an image nothing
-	// published uses, or one only an unpublished page shows.
+	// The keys a drafter may see in the picker, a key preview, a draft's
+	// preview or an album's list: those published content already shows
+	// (collect_published_image_references: their alt text is already in
+	// public HTML), every tray photo, and every key a draft placed from the
+	// tray. Never a staff or alumni photo, an image nothing published uses,
+	// one only an unpublished page shows, or a listed image only a draft
+	// places (a coach's draft may place a staff photo).
 	std::set<std::string> drafter_visible_keys(const render_context& ctx);
 
 	struct picker_options
@@ -182,13 +184,24 @@ namespace admin
 	// is "This key is not one you can preview."
 	struct placement_hook
 	{
-		// "section:<id>" or "section:new-<n>".
+		// "section:<id>", "section:new-<n>" or "album:<name>".
 		std::string where;
 		// The placement recorded for `where` now, if any.
 		std::function<std::optional<placement>()> current;
-		// A placement made in the step, replacing any earlier one for `where`.
-		std::function<void(const placement&)> placed;
+		// A placement made in the step. True closes the picker; false keeps
+		// it open, the hook having said why through `step.report` (or the
+		// sign-in having ended).
+		std::function<bool(const placement& made, const picker_review& step)> placed;
 	};
+
+	// The placement step itself, drawn in `step.host` for `key`: the picture,
+	// a lead line when an upload or adopt has just listed the key
+	// ("placement-lead"), what an SVG's cleaner removed, and
+	// add_placement_form, asking for a caption when `album`. Done calls
+	// `hook.placed`, then `step.confirm()` when that answers true. The page
+	// editor's album step is its second caller.
+	void build_placement_step(const picker_review& step, const render_context& ctx, const placement_hook& hook,
+	                          const std::string& key, bool album = false);
 
 	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget*                   parent,
 	                                         ui::modal_dialog&                       dialog,
