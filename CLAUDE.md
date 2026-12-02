@@ -457,7 +457,10 @@ but pushes no guard, raises no `beforeunload` and asks on no link: the popup ask
 A new editor that keeps unsaved typing uses it, never a second listener, and sets its attributes and
 calls through `src/widgets/dirty_form.hpp` (`ui::track_dirty`, `follow_dirty` for a Save button,
 `follow_dirty_label` / `disable_when_clean` for any other control, `mark_saved`, `mark_clean`,
-`mark_changed`), never by hand.
+`mark_changed`, `settle_clean`), never by hand. `clean(id)` is unconditional; `settle(id)` is ignored
+while the form holds an `input` since its last `change` (typing the server has not been sent), so a
+server that found nothing unsaved after one field's change cannot clean away a second field typed
+during that round trip.
 
 **`media/tasks/` holds task attachment files, outside git like the rest of `media/`.** A second
 directory alongside `media/img/` and `media/manifest.json`, created on first upload rather than
@@ -910,7 +913,9 @@ marks a form for `form_dirty.js` (the id must match `[A-Za-z0-9_-]+` or it throw
 `std::invalid_argument`); `ui::follow_dirty(button, id, ...)` makes a Save button disabled while the form
 is clean; `follow_dirty_label` / `disable_when_clean` do the same for any other control;
 `mark_saved` shows `saved_label` ("Saved ✓") until the next change, `mark_changed` and `mark_clean`
-set the state from the server. A field that must not count as typing (the task page's Status select,
+set the state from the server. `settle_clean` is the clean for "a field's change left nothing unsaved"
+(the task page's revert): the browser ignores it while typing since the last change is unsent; after
+a save or a discard use `mark_saved` / `mark_clean`, which always clean. A field that must not count as typing (the task page's Status select,
 Blocked by, assignee search and comment composer) is `data-dirty-ignore`. **A new Save button goes
 through these helpers**, never a hand-set attribute or a second listener. A form inside a `<dialog>`
 follows the labels and disabled state but gets no history guard (see the `form_dirty.js` hazard).
