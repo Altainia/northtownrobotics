@@ -902,35 +902,51 @@ test.describe('the board, signed in as a coach', () => {
   });
 
   test('Save type is disabled until the type form changes', async ({ page }) => {
-    await gotoSettled(page, '/tasks/settings');
-    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-    const dialog = page.locator('#type-dialog');
-    const save = page.locator('#type-form-save');
+    // A name of its own, and deleted however the test ends, so a failed run
+    // leaves nothing in Board settings for the next one to trip over.
+    const name = `E2E Save Type ${Date.now()}`;
+    let id: string | undefined;
+    try {
+      await gotoSettled(page, '/tasks/settings');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const dialog = page.locator('#type-dialog');
+      const save = page.locator('#type-form-save');
 
-    await clickSettled(page, '#tasks-settings-add-type');
-    await expect(dialog).toBeVisible();
-    await expect(save).toBeDisabled();
-    await expect(save).toHaveText('Add type');
-    await page.locator('#type-form-name').pressSequentially('E2E Save Type');
-    await expect(save).toBeEnabled();
-    await clickSettled(page, save);
-    await expect(dialog).toBeHidden();
-    const row = page.locator('#tasks-settings-types tbody tr', { hasText: 'E2E Save Type' });
-    const id = (await row.getAttribute('id'))!.replace('tasks-settings-type-', '');
+      await clickSettled(page, '#tasks-settings-add-type');
+      await expect(dialog).toBeVisible();
+      await expect(save).toBeDisabled();
+      await expect(save).toHaveText('Add type');
+      await page.locator('#type-form-name').pressSequentially(name);
+      await expect(save).toBeEnabled();
+      await clickSettled(page, save);
+      await expect(dialog).toBeHidden();
+      const row = page.locator('#tasks-settings-types tbody tr', { hasText: name });
+      id = (await row.getAttribute('id'))!.replace('tasks-settings-type-', '');
 
-    await clickSettled(page, `#tasks-settings-edit-${id}`);
-    await expect(dialog).toBeVisible();
-    await expect(save).toBeDisabled();
-    await expect(save).toHaveText('Save type');
-    await page.locator('#type-form-hex').fill('#2e9e6b');
-    await expect(save).toBeEnabled();
-    await clickSettled(page, save);
-    await expect(dialog).toBeHidden();
-    await expect(page.locator('.tasks-settings > [role="status"]')).toHaveText('Type saved.');
+      await clickSettled(page, `#tasks-settings-edit-${id}`);
+      await expect(dialog).toBeVisible();
+      await expect(save).toBeDisabled();
+      await expect(save).toHaveText('Save type');
+      await page.locator('#type-form-hex').fill('#2e9e6b');
+      await expect(save).toBeEnabled();
+      await clickSettled(page, save);
+      await expect(dialog).toBeHidden();
+      await expect(page.locator('.tasks-settings > [role="status"]')).toHaveText('Type saved.');
 
-    await clickSettled(page, `#tasks-settings-delete-${id}`);
-    await clickSettled(page, '#type-delete-confirm');
-    await expect(page.locator(`#tasks-settings-type-${id}`)).toHaveCount(0);
+      await clickSettled(page, `#tasks-settings-delete-${id}`);
+      await clickSettled(page, '#type-delete-confirm');
+      await expect(page.locator(`#tasks-settings-type-${id}`)).toHaveCount(0);
+    } finally {
+      // Still there after a failure: delete it on a fresh load.
+      await gotoSettled(page, '/tasks/settings');
+      const left = page.locator('#tasks-settings-types tbody tr', { hasText: name });
+      if ((await left.count()) > 0) {
+        const leftId = id ?? (await left.getAttribute('id'))!.replace('tasks-settings-type-', '');
+        await clickSettled(page, `#tasks-settings-delete-${leftId}`);
+        await clickSettled(page, '#type-delete-confirm');
+        await expect(page.locator(`#tasks-settings-type-${leftId}`)).toHaveCount(0);
+      }
+    }
   });
 
   test('board settings: the permission card in its own words, and a type added, renamed, recolored and deleted', async ({
@@ -2242,6 +2258,26 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('#task-editor-title')).toHaveValue('Task page save button fixture, edited again');
   });
 
+  test('a field typed and put back leaves Save changes disabled', async ({ page }) => {
+    await freshTask(page, 'Task page revert fixture');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const save = page.locator('#save-task');
+    const title = page.locator('#task-editor-title');
+    await title.fill('Task page revert fixture, edited');
+    await title.blur();
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title');
+    await expect(save).toBeEnabled();
+
+    // Back as loaded: the server's "No unsaved changes." and the form agree,
+    // so Save changes is disabled again and leaving does not ask.
+    await title.fill('Task page revert fixture');
+    await title.blur();
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await expect(save).toBeDisabled();
+    await expect(save).toHaveText('Save changes');
+    await expect(page.locator('#task-form')).not.toHaveAttribute('data-dirty', '1');
+  });
+
   test('typing a comment does not enable Save changes', async ({ page }) => {
     await freshTask(page, 'Task page comment box fixture');
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -2279,6 +2315,28 @@ test.describe('the board, signed in as a coach', () => {
     await clickSettled(page, saveEdit);
     await expect(page.locator(`#comment-${id}`)).toContainText('A comment to edit. Edited.');
     await expect(saveEdit).toHaveCount(0);
+  });
+
+  test("a refused comment edit keeps what was typed, and Save edit stays enabled", async ({ page }) => {
+    await freshTask(page, 'Task page comment edit refusal fixture');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await submitForm(page, [['#comment-body', 'A comment to blank.']], '#comment-post');
+    const item = page.locator('.comment-thread li', { hasText: 'A comment to blank.' });
+    await expect(item).toBeVisible();
+    const id = (await item.getAttribute('id'))!.replace('comment-', '');
+
+    await clickSettled(page, `#comment-edit-${id}`);
+    const input = page.locator(`#comment-edit-input-${id}`);
+    await input.fill('   ');
+    const saveEdit = page.locator(`#comment-save-${id}`);
+    await expect(saveEdit).toBeEnabled();
+    await clickSettled(page, saveEdit);
+    // Refused: the form is rebuilt with what was typed, still unsaved, so
+    // Save edit can be pressed again.
+    await expect(page.locator(`#comment-${id}`)).toContainText("A comment can't be empty.");
+    await expect(input).toHaveValue('   ');
+    await expect(saveEdit).toBeEnabled();
+    await expect(saveEdit).toHaveText('Save edit');
   });
 
   test('assignees are chips: Add a person… adds one, Remove takes them off', async ({ page }) => {
