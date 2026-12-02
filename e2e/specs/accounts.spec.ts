@@ -749,6 +749,57 @@ test.describe('accounts', () => {
     }
   });
 
+  // Save number follows the number row (admin polish spec §3): disabled on a
+  // clean row, enabled once the number is typed, "Saved ✓" after a save.
+  test('Save number is disabled until the number changes', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const coach = { username: `${PREFIX}save-number-coach`, password: 'northtown-accounts-save-number' };
+    const student = `${PREFIX}save-number-student`;
+    const { context, page: admin } = await adminContext(browser);
+    try {
+      const coachClaim = await createAccount(admin, coach.username, coach.username, 'Coach');
+      await createAccount(admin, student, student, 'Student');
+      const coachId = await openManagePage(admin, coach.username);
+      await clickSettled(admin, `#attendance-editor-${coachId}`);
+      await expect(manageStatus(admin)).toContainText(`'${coach.username}' can now edit attendance.`);
+
+      const coachContext = await browser.newContext();
+      try {
+        const page = await coachContext.newPage();
+        await claimAccount(page, coachClaim, coach.password);
+        await signIn(page, coach);
+        await openManagePopup(page, student);
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        const input = page.locator(`${ACCOUNT_DIALOG} input.attendance-number`);
+        const id = (await input.getAttribute('id'))!.replace('attendance-number-', '');
+        const save = page.locator(`#attendance-number-save-${id}`);
+        await expect(page.locator(`${ACCOUNT_DIALOG} #attendance-number-form-${id}`)).toHaveCount(1);
+        await expect(save).toBeDisabled();
+        await expect(save).toHaveText('Save number');
+
+        await input.pressSequentially('40419');
+        await expect(save).toBeEnabled();
+        await expect(save).toHaveText('Save number');
+        await clickSettled(page, save);
+        await expect(manageStatus(page)).toContainText(`'${student}' now has attendance number 40419.`);
+        await expect(save).toHaveText('Saved ✓');
+        await expect(save).toBeDisabled();
+        // Focus left the disabled button for the number, never <body>.
+        await expect(page.locator(`#attendance-number-${id}`)).toBeFocused();
+
+        await input.pressSequentially('0');
+        await expect(save).toBeEnabled();
+        await expect(save).toHaveText('Save number');
+      } finally {
+        await coachContext.close();
+      }
+    } finally {
+      await deleteAccountIfPresent(admin, student);
+      await deleteAccountIfPresent(admin, coach.username);
+      await context.close();
+    }
+  });
+
   test('a claimed account asks before a new claim link, and nobody mints one for themselves', async ({ browser }) => {
     const { context, page } = await adminContext(browser);
     const member = `${PREFIX}claimed`;

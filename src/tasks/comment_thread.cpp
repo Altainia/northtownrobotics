@@ -16,6 +16,7 @@
 #include "tasks/activity_feed.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -449,8 +450,16 @@ namespace tasks
 
 	void comment_thread::build_edit_form(Wt::WContainerWidget* item, const comment_entry& c)
 	{
-		auto field = add_form_field(item, "comment-edit-input-" + std::to_string(c.id), "Edit comment",
-		                            std::make_unique<Wt::WTextArea>(), false);
+		// Its own form for form_dirty.js, inside the task page's (closer, so
+		// typing here marks this one alone): Save edit follows it. Not
+		// "comment-edit-<id>", which is the Edit button this form replaces
+		// and which cancel_edit focuses again.
+		const auto  form_id = "comment-edit-form-" + std::to_string(c.id);
+		auto* const form    = item->addNew<Wt::WContainerWidget>();
+		ui::track_dirty(form, form_id);
+
+		const auto input_id = "comment-edit-input-" + std::to_string(c.id);
+		auto field = add_form_field(form, input_id, "Edit comment", std::make_unique<Wt::WTextArea>(), false);
 		auto* const input = dynamic_cast<Wt::WTextArea*>(field.control);
 		m_edit_input      = input;
 		m_edit_stored_body = c.body;
@@ -464,13 +473,23 @@ namespace tasks
 		{
 			set_field_error(field, *m_pending_edit_error);
 		}
+		// Re-shown after a refusal, what was typed is still unsaved: the
+		// new form starts dirty, so Save edit can be pressed again.
+		const bool unsaved = m_pending_edit_body.has_value() && *m_pending_edit_body != c.body;
 		m_pending_edit_body.reset();
 		m_pending_edit_error.reset();
 
-		auto* const actions = item->addNew<Wt::WContainerWidget>();
+		auto* const actions = form->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("comment-actions");
 		auto* const save_btn =
 		  ui::add_button(actions, "Save edit", ui::button_kind::primary, "comment-save-" + std::to_string(c.id));
+		// Disabled while the text is as stored; focus on it then goes to
+		// the text (this list has no summary of its own).
+		ui::follow_dirty(save_btn, form_id, "Save edit", input_id);
+		if(unsaved)
+		{
+			ui::mark_changed(form_id);
+		}
 		const long long comment_id = c.id;
 		// c.version is captured HERE, when the form is (re)built showing
 		// this comment's CURRENT state -- not re-derived inside
@@ -910,6 +929,11 @@ namespace tasks
 		// a green run.
 		auto* const form = addNew<Wt::WContainerWidget>();
 		form->setStyleClass("comment-form comment-box");
+		// Posted on its own, never by the task page's Save changes: typing a
+		// comment or choosing a file is not a change to the task's form
+		// (form_dirty.js). The feed above is not ignored, because a
+		// comment's edit form there is a form of its own.
+		form->setAttributeValue("data-dirty-ignore", "");
 
 		m_body_field = add_form_field(form, "comment-body", "Add a comment", std::make_unique<Wt::WTextArea>(), false);
 		m_body_input = dynamic_cast<Wt::WTextArea*>(m_body_field.control);

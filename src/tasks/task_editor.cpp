@@ -20,6 +20,7 @@
 #include "tasks/comment_thread.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -365,6 +366,14 @@ namespace tasks
 			return;
 		}
 
+		// The form form_dirty.js watches: the whole page, so typing in any
+		// field Save changes saves (the title, the description, the side
+		// panel's Type, dates and assignees) marks it. What saves the moment
+		// it changes is data-dirty-ignore (the Status select, Blocked by,
+		// the comment box), and a comment's own edit form is its own,
+		// closer form (comment_thread).
+		ui::track_dirty(parent, std::string{task_form_id});
+
 		m_save_bar = parent->addNew<Wt::WContainerWidget>();
 		m_save_bar->setId("task-save-bar");
 		m_save_bar->setStyleClass("task-save-bar");
@@ -375,6 +384,9 @@ namespace tasks
 		              [this](Wt::WContainerWidget* slot) {
 			              m_unsaved = ui::add_text(slot, "", "task-unsaved");
 			              m_unsaved->setId("task-unsaved");
+			              // Where focus goes when Save changes, holding it, is
+			              // disabled by a save: the summary is hidden then.
+			              m_unsaved->setAttributeValue("tabindex", "-1");
 
 			              m_discard = ui::add_button(slot, "Discard", ui::button_kind::secondary, "task-discard");
 			              m_discard->setAttributeValue("type", "button");
@@ -408,6 +420,10 @@ namespace tasks
 		  ->setStyleClass("task-save-bar-status");
 
 		m_save = ui::add_button(m_save_bar, "Save changes", ui::button_kind::primary, "save-task");
+		// Disabled while clean, focus on it then goes to "No unsaved
+		// changes." (with JavaScript, the only time it is disabled), never to
+		// the summary, which a successful save hides.
+		ui::follow_dirty(m_save, std::string{task_form_id}, "Save changes", "task-unsaved");
 		m_save->clicked().connect(this, &task_editor::save);
 	}
 
@@ -516,6 +532,10 @@ namespace tasks
 			m_discard_confirm->hide();
 		}
 		refresh_unsaved();
+		if(m_save != nullptr)
+		{
+			ui::mark_clean(std::string{task_form_id});
+		}
 		m_status.announce("Your changes were discarded.");
 		m_title.control->setFocus(true);
 		m_settled.emit();
@@ -995,6 +1015,7 @@ namespace tasks
 			}
 			refresh_meta();
 			refresh_unsaved();
+			ui::mark_saved(m_save, std::string{task_form_id});
 			m_status.announce(
 			  (moved_to.has_value() ? "Saved, and moved to " + std::string{status_label(*moved_to)} + "."
 			                        : std::string{"Saved."}) +

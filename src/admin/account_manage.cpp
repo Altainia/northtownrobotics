@@ -21,6 +21,7 @@
 #include "qr/qr.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
@@ -399,6 +400,10 @@ namespace admin
 
 		const auto  id  = std::to_string(user.id);
 		auto* const row = add_div(parent, "account-manage-row");
+		// The row is the form form_dirty.js tracks (inside the popup, so it
+		// asks nothing on leaving; ui::modal_dialog does).
+		const auto form_id = "attendance-number-form-" + id;
+		ui::track_dirty(row, form_id);
 
 		auto* const label = row->addNew<Wt::WLabel>();
 		ui::set_plain_text(label, "Attendance number");
@@ -417,6 +422,9 @@ namespace admin
 		auto* const save =
 		  ui::add_button(add_div(row, "account-manage-action"), "Save number", ui::button_kind::secondary, "attendance-number-save-" + id);
 		save->addStyleClass("attendance-number-save");
+		// Disabled by a save while it holds focus, focus goes to the number
+		// (the summary is hidden after a success).
+		ui::follow_dirty(save, form_id, "Save number", "attendance-number-" + id, m_number_saved);
 		save->clicked().connect([this, edit] { save_number(text::trim_copy(edit->valueText().toUTF8())); });
 	}
 
@@ -445,7 +453,9 @@ namespace admin
 			return;
 		}
 
-		const auto focus = "attendance-number-save-" + std::to_string(m_user_id);
+		// After a save, the number: the rebuilt Save number is disabled
+		// ("Saved ✓"), and focus set on it would be lost.
+		const auto focus = "attendance-number-" + std::to_string(m_user_id);
 		if(typed.empty())
 		{
 			// An emptied field is how a number is taken away.
@@ -460,7 +470,7 @@ namespace admin
 			else
 			{
 				m_status.announce("Removed the attendance number from '" + m_label + "'.");
-				refresh(focus);
+				refresh_saved_number(focus);
 				return;
 			}
 		}
@@ -471,10 +481,18 @@ namespace admin
 		else
 		{
 			m_status.announce("'" + m_label + "' now has attendance number " + typed + ".");
-			refresh(focus);
+			refresh_saved_number(focus);
 			return;
 		}
 		refresh();
+	}
+
+	void account_manage::refresh_saved_number(const std::string& focus_id)
+	{
+		// The rebuilt row is a new, clean form whose Save reads "Saved ✓".
+		m_number_saved = true;
+		refresh(focus_id);
+		m_number_saved = false;
 	}
 
 	void account_manage::build_grant(Wt::WContainerWidget* parent, const auth::user_entry& user)

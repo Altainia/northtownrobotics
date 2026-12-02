@@ -18,6 +18,7 @@
 #include "tasks/tasks_routes.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -29,6 +30,9 @@ namespace tasks
 {
 	namespace
 	{
+		// The permission card's id, and the form form_dirty.js tracks.
+		constexpr std::string_view permissions_form_id = "tasks-settings-permissions";
+
 		// One entry per toggle: the settings field (also its checkbox's
 		// objectName, the test seam), the label and the line under it a
 		// person reads, the change log's words for it, and a pointer-to-
@@ -138,7 +142,11 @@ namespace tasks
 			out.section->setId(id);
 			out.section->setAttributeValue("aria-labelledby", id + "-heading");
 			out.head = add_div(out.section, "settings-card-head");
-			ui::add_heading(out.head, "h2", title)->setId(id + "-heading");
+			auto* const heading = ui::add_heading(out.head, "h2", title);
+			heading->setId(id + "-heading");
+			// A place for focus to land (the permission card's Save, disabled
+			// by its own save).
+			heading->setAttributeValue("tabindex", "-1");
 			out.body = add_div(out.section, "settings-card-body");
 			return out;
 		}
@@ -337,6 +345,8 @@ namespace tasks
 	  m_preview_color{chip_color(color)}
 	{
 		setStyleClass("type-form");
+		// form_dirty.js: the Save button below follows what is typed here.
+		ui::track_dirty(this, "type-form");
 
 		m_name = add_form_field(this, "type-form-name", "Name", std::make_unique<Wt::WLineEdit>(), true);
 		m_name.control->setValueText(Wt::WString::fromUTF8(name));
@@ -384,6 +394,10 @@ namespace tasks
 		// required-field check would stop the press before the server could
 		// say what is missing in the site's words.
 		save->setAttributeValue("formnovalidate", "formnovalidate");
+		// Nothing typed, nothing to save. A successful save closes the popup
+		// (or leaves the page), so this form is never shown saved.
+		ui::follow_dirty(save, "type-form", is_new ? "Add type" : "Save type",
+		                 mode == type_form_mode::popup ? "type-dialog-summary" : "type-page-summary");
 		save->clicked().connect([this] {
 			if(m_on_save)
 			{
@@ -541,7 +555,10 @@ namespace tasks
 	void settings_view::build_permissions(const settings_entry& current)
 	{
 		m_shown = current;
-		const auto perms = add_card(this, "tasks-settings-permissions", "What members may do");
+		const auto perms = add_card(this, std::string{permissions_form_id}, "What members may do");
+		// The card is the form form_dirty.js tracks: ticking a box enables
+		// Save permissions.
+		ui::track_dirty(perms.section, std::string{permissions_form_id});
 		ui::add_paragraph(perms.head, "Coaches and admins can always do all of these.")
 		  ->setStyleClass("settings-card-note");
 
@@ -570,6 +587,10 @@ namespace tasks
 
 		auto* const foot = add_div(perms.section, "settings-card-foot");
 		m_save           = ui::add_button(foot, "Save permissions", ui::button_kind::primary, "tasks-settings-save");
+		// Focus on it when a save disables it goes to the card's heading:
+		// the summary is hidden after a success.
+		ui::follow_dirty(m_save, std::string{permissions_form_id}, "Save permissions",
+		                 std::string{permissions_form_id} + "-heading");
 		m_save->clicked().connect(this, &settings_view::save);
 	}
 
@@ -804,7 +825,9 @@ namespace tasks
 		}
 
 		rebuild_log();
-		// Focus stays on Save permissions: on a success there is nothing for
+		ui::mark_saved(m_save, std::string{permissions_form_id});
+		// Focus stays on Save permissions, until form_dirty.js disables it and
+		// sends focus to the card's heading: on a success there is nothing for
 		// a screen-reader user to be sent to read.
 		m_status.announce(*result == 0 ? "Nothing changed." : "Permissions saved.");
 		m_save->setFocus();

@@ -135,6 +135,8 @@ namespace admin
 
 		void change_role(int index);
 		void save_number(const std::string& typed);
+		// refresh(focus_id) after a saved number, its Save reading "Saved ✓".
+		void refresh_saved_number(const std::string& focus_id);
 		void toggle_grant(bool granted);
 		// The photo and drafting grants (drafts spec §1); `drafting` picks which.
 		void toggle_content_grant(bool drafting, bool granted);
@@ -157,6 +159,9 @@ namespace admin
 		hooks          m_on;
 		bool           m_found{false};
 		std::string    m_label; // the username, for the messages
+		// True for the build that follows a saved attendance number: Save
+		// number then reads "Saved ✓" until the next change.
+		bool           m_number_saved{false};
 		status_region  m_status;
 		Wt::WText*     m_heading{nullptr}; // page mode only
 		Wt::WContainerWidget* m_body{nullptr};
