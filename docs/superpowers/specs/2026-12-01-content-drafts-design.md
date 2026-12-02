@@ -74,7 +74,10 @@ And publishing a page does not change the nav bar until the next page load, beca
   Live / Draft pills and the bottom bar; every new popup through `ui::modal_dialog`; every new
   state in `e2e/specs/a11y-states.spec.ts`.
 - **Without JavaScript every action still works**: Save draft is always enabled (the server cannot
-  know what is typed), Publish and the confirmations are pages, Preview is a link.
+  know what is typed), Publish and the confirmations are pages, Preview is a link. *(Amended during
+  build: Publish, Unpublish, Discard draft, Delete page and Delete section confirm in an inline box
+  at the top of the form without JavaScript, as the Photos tab and `/admin/media/tasks` do, not on
+  pages of their own; there are no `/publish`, `/unpublish` or `/delete` routes.)*
 - **No public query may learn about drafts.** Public renderers keep reading the live tables.
 - `media/` is outside git; the tray lives there.
 - Mail stays optional; nothing here sends mail.
@@ -193,6 +196,10 @@ Behaviour:
      publisher ("Published Ava Quill's draft: changed …"); apply the snapshot; set Live. If it
      fails, **step 1 is undone** (the files moved back to the tray, their tray rows kept, the
      manifest entries removed and any alt-text rewrite restored), and nothing is published.
+     *(Amended during build: the History entry is recorded first, on the revision store's own
+     connection, before the content transaction opens, as a revert's is; a publish it cannot
+     record undoes step 1 and does not happen. A content write that then fails leaves that entry,
+     whose snapshot is still the live state, as a failed revert does; step 1 is undone.)*
   3. **Album changes, last**, because an album change shows at once on every live gallery using
      that album. If this step fails, the content stays live, the draft is kept holding only its
      album changes, and the editor says the gallery was not updated and offers Publish again.
@@ -202,7 +209,13 @@ Behaviour:
   (the summary), and a list of every field still holding a NEEDS-INPUT marker
   (`content::is_needs_input`), each saying what a visitor will see instead (the field is dropped,
   or — for a page title or robot name — the whole page is the 404). Publishing with markers is
-  allowed; the list is a warning.
+  allowed; the list is a warning. *(Amended during build: it also lists each key the draft
+  introduces that is neither in the image list nor in the tray — "Not in the image list yet: <key> —
+  the section shows nothing until it is added." — which is publishable, as a live edit naming such a
+  key is. The confirmation carries the draft version it described: a draft saved again meanwhile,
+  or one saved where there was none, is refused ("…so nothing was published. Look it over, then
+  publish again."), and the published draft is discarded only at that version, so one saved during
+  the publish is kept.)*
 - **Discard draft** (confirmed) deletes the row; tray photos it used stay in the tray. A drafter may
   discard any draft (it is shared); *builder may restrict to the draft's creator if that reads
   better in testing*.
@@ -244,8 +257,12 @@ Behaviour:
 - **The picker**: the Choose tab shows the tray to drafters (and coaches), marked "Not yet on the
   site". **Which listed images a drafter sees** (decided by the partner): only those that
   published content already shows, whose alt text is already in public HTML, plus the tray and
-  images other drafts place. Staff and alumni photos and images nothing published uses are not
-  shown to a drafter; coaches see every listed image, as today. Choosing a tray photo, or a listed
+  images other drafts place. *(Amended during build: "images other drafts place" is narrowed to
+  tray photos, because a listed image a coach places in a draft would otherwise show its picture and
+  alt text to every drafter. A drafter sees what published content shows plus the tray; a hidden key
+  a coach placed in a draft stays hidden, drawn in the drafter's preview as a stand-in, and a drafter
+  saving that draft keeps the hidden key the saved draft already holds for that section without
+  seeing it.)* Staff and alumni photos and images nothing published uses are not shown to a drafter; coaches see every listed image, as today. Choosing a tray photo, or a listed
   image, asks for **alt text as used here** (prefilled from the image list for a listed image,
   empty for a tray photo; required before Save draft for a tray photo), **credit** (empty by
   default; not filled from the uploader, since crediting a student publicly is the drafter's

@@ -279,8 +279,9 @@ and asks before any way out. **Preview** is `/admin/pages/<slug>/preview` (`draf
 public renderer over `draft_images`; a drafter sees images outside `drafter_visible_keys`
 (`image_picker.hpp`: what published content shows, plus the tray) as a stand-in with no picture or
 alt text (`withholding_images`). **Publish** (`admin::publish_page_draft`, `draft_publish.cpp`,
-`administer_site` only) records History, lists the draft's tray photos in the image list, writes the
-content, then applies album changes, undoing the media step if the content step fails; the nav of
+`administer_site` only) lists the draft's tray photos in the image list (media), records History,
+writes the content, then applies album changes, undoing the media step if History or the content
+step fails; the nav of
 this tab is rebuilt at once. A new page starts Not on site with a draft. The drafters' picker shows
 the tray ("Not yet on the site") and asks for alt text as used here; album adds and removes from the
 page editor are draft changes, coaches' included. The overview's "Drafts waiting for review" tile
@@ -894,10 +895,11 @@ visitor will see, and a drafter's preview starts showing what they may not read.
 sponsor renderers take one too.
 
 **`src/admin/draft_publish.hpp` — publishing a draft.** `publish_page_draft` is the one path from a
-draft to the live site: re-check the sign-in and `publish_refusal`, record History (a publish it
-cannot record does not happen), list the draft's tray photos (media), apply the snapshot (content,
-one immediate transaction; a failure undoes the media step), apply album changes, then delete the
-draft at the version published. An image key is listed before any content naming it is live. Its
+draft to the live site: re-check the sign-in and `publish_refusal`, list the draft's tray photos in
+the image list (media), record History (a publish it cannot record does not happen, and the media
+step is undone), apply the snapshot (content, one immediate transaction; a failure undoes the media
+step and leaves the History entry), apply album changes, then delete the draft at the version
+published. An image key is listed before any content naming it is live. Its
 steps (`plan_media`, `rewrite_alt_texts`, `apply_album_changes`, `write_content`) are file-local and
 page-shaped today; Part B lifts the media and album steps out and gives each kind its own content
 step under the same order and `publish_outcome`, never a second copy of the sequence.
