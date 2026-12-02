@@ -111,10 +111,11 @@ set(NTR_MAIL_SRC
 
 # The image guard: media::sniff and strip_metadata, and the SVG cleaner that
 # strip_metadata dispatches an SVG to. upload_guard.cpp calls clean_svg, so the
-# two travel together — and every target that lists this group links
-# LibXml2::LibXml2 PkgConfig::VIPS, which svg_clean.cpp parses with. 8 targets literally, and
-# every ${NTR_ADMIN_CORE_SRC} target through it. image_shrink.cpp (libvips)
-# rides along: every one of those targets also links PkgConfig::VIPS.
+# two travel together. image_shrink.cpp, which shrinks raster uploads, rides
+# along. So every target that lists this group links two libraries:
+# LibXml2::LibXml2, which svg_clean.cpp parses SVG with, and PkgConfig::VIPS,
+# which image_shrink.cpp resizes with. 13 targets list it literally, and every
+# ${NTR_ADMIN_CORE_SRC} target gets it through that group.
 set(NTR_IMAGE_GUARD_SRC
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/media/svg_clean.cpp
