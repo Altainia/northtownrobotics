@@ -3888,6 +3888,23 @@ async function expectSaveCycle(page: Page, field: string, save: string) {
   await expect(button).toHaveText('Save');
 }
 
+async function expectPickedImageEnablesSave(page: Page, choose: string, field: string, save: string) {
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  const button = page.locator(save);
+  await expect(button).toBeDisabled();
+  await clickSettled(page, choose);
+  const dialog = page.locator('dialog#picker-dialog[open]');
+  await expect(dialog).toBeVisible();
+  await page.locator('#picker-search').fill('fixture.svg');
+  await waitForDomQuiet(page);
+  await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
+  await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(field)).toHaveValue('fixture.svg');
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveText('Save');
+}
+
 test.describe('Save buttons follow the form', () => {
   test.describe.configure({ mode: 'default', retries: 0 });
 
@@ -3960,6 +3977,30 @@ test.describe('Save buttons follow the form', () => {
       expect(href, 'no sponsor to edit').toBeTruthy();
       await gotoSettled(page, new URL(href!, page.url()).pathname);
       await expectSaveCycle(page, '#sponsor-name', '#save-sponsor');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a picked image enables the sponsor Save with no typing', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/sponsors');
+      const href = await page.locator('main a[href*="/admin/sponsors/"]').first().getAttribute('href');
+      expect(href, 'no sponsor to edit').toBeTruthy();
+      await gotoSettled(page, new URL(href!, page.url()).pathname);
+      await expectPickedImageEnablesSave(page, '#sponsor-logo-asset-key-choose', '#sponsor-logo-asset-key', '#save-sponsor');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a picked image enables a staff row Save with no typing', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
+      await expectPickedImageEnablesSave(page, '#staff-asset-0-choose', '#staff-asset-0', '#staff-save-0');
     } finally {
       await context.close();
     }
