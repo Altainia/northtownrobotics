@@ -1526,7 +1526,9 @@ namespace admin
 
 			const auto preview = describe_publish(m_ctx, m_page_id);
 			// No draft: the page as it stands goes back on the site.
-			const auto version = m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
+			// What the question describes is what may be published: a draft
+			// saved before the press, where there was none, is refused.
+			const auto version = std::optional<int>{m_draft.has_value() ? m_draft->version : expect_no_draft};
 			ask({.title         = "Publish page",
 			     .question      = m_live->published ? "Publish this draft? The live page changes at once."
 			                                        : "Publish this page? It goes on the site at once.",

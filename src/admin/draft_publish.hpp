@@ -69,7 +69,12 @@ namespace admin
 	//
 	// `expected_version`, when given, is the draft version the confirmation
 	// described; a draft saved again since is refused rather than published
-	// unseen.
+	// unseen. `expect_no_draft` says the confirmation described the page as
+	// it stands (no draft): a draft saved since is refused the same way.
+	// Nullopt checks nothing (tests, and callers with no confirmation).
+	// Draft versions start at 1, so 0 can mean "there was no draft".
+	inline constexpr int expect_no_draft = 0;
+
 	publish_result publish_page_draft(const render_context& ctx,
 	                                  long long             page_id,
 	                                  const publish_hooks&  hooks            = {},

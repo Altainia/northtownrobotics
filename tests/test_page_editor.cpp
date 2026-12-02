@@ -995,3 +995,26 @@ TEST_CASE("a page unpublished with no draft can be published again from the edit
 	CHECK(fx.content.find_page_by_id(page)->published);
 	CHECK(nav_rebuilds == 2);
 }
+
+TEST_CASE("Publish… for a page with no draft refuses a draft saved before the press")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", false);
+	auto           ctx  = fx.context();
+	auto           ed   = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	click(*ed, "publish-page");
+	REQUIRE(find_by_id<ui::modal_dialog>(*ed, "editor-dialog")->is_open());
+	save_draft_as(fx, page, "Drafted meanwhile", me + 100);
+	click(*ed, "publish-confirm");
+
+	CHECK_FALSE(fx.content.find_page_by_id(page)->published);
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+	CHECK(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(text_of(*ed, "page-editor-summary").starts_with("Someone saved a draft of this page since you opened Publish"));
+}

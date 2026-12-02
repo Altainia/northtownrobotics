@@ -837,3 +837,55 @@ TEST_CASE("describe_publish names an image key the draft brings in that the imag
 	// Still publishable.
 	CHECK(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
 }
+
+// ── Fix round 2 ──────────────────────────────────────────────────────────────
+
+TEST_CASE("a draft saved after Publish described the page as it stands is not published unseen")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-expect-no-draft"};
+	const auto                 me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page = fx.add_page("frc", true);
+	auto                       ctx  = fx.context();
+	REQUIRE(admin::unpublish_page(ctx, page));
+
+	// The question describes the page as it stands...
+	REQUIRE(admin::describe_publish(ctx, page).summary == "Published the page 'frc'");
+	// ...then someone saves a draft before the press.
+	auto snap       = live_of(fx, page);
+	snap.page.title = "Drafted meanwhile";
+	save_draft(fx, page, snap, me + 100);
+
+	const auto result = admin::publish_page_draft(ctx, page, {}, admin::expect_no_draft);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message ==
+	      "Someone saved a draft of this page since you opened Publish, so nothing was published. Review it, then "
+	      "publish again.");
+	CHECK_FALSE(fx.content.find_page_by_id(page)->published);
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+	CHECK(fx.drafts.find(admin::entity_kind::page, page).has_value());
+
+	// With no draft there, the same press publishes.
+	REQUIRE(fx.drafts.discard(admin::entity_kind::page, page));
+	CHECK(admin::publish_page_draft(ctx, page, {}, admin::expect_no_draft).outcome ==
+	      admin::publish_outcome::published);
+}
+
+TEST_CASE("a failed republish with no draft does not claim a draft is kept")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-from-live-fails"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page = fx.add_page("frc", true);
+	auto       ctx  = fx.context();
+	REQUIRE(admin::unpublish_page(ctx, page));
+
+	const auto result = admin::publish_page_draft(
+	  ctx, page, {.during_content = [] { throw std::runtime_error{"locked"}; }, .before_albums = {}});
+	CHECK(result.outcome == admin::publish_outcome::content_failed);
+	CHECK(result.message.find("draft") == std::string::npos);
+	CHECK(result.message.find("nothing changed on the site") != std::string::npos);
+	CHECK_FALSE(fx.content.find_page_by_id(page)->published);
+}

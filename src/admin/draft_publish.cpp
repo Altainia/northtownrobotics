@@ -488,7 +488,13 @@ namespace admin
 		}
 		// What the confirmation described is what gets published: a draft
 		// saved again since it was asked is not published unseen.
-		if(expected_version.has_value() && (pd->from_live || *expected_version != pd->draft.version))
+		if(expected_version.has_value() && *expected_version == expect_no_draft && !pd->from_live)
+		{
+			return refused("Someone saved a draft of this page since you opened Publish, so nothing was published. "
+			               "Review it, then publish again.");
+		}
+		if(expected_version.has_value() && *expected_version != expect_no_draft &&
+		   (pd->from_live || *expected_version != pd->draft.version))
 		{
 			return refused("Someone saved this draft again after you asked to publish it, so nothing was published. "
 			               "Look it over, then publish again.");
@@ -551,8 +557,10 @@ namespace admin
 		const auto          content_failed = [&]
 		{
 			undo_media();
-			return refused("The page could not be published, so nothing changed on the site and the draft is kept. "
-			               "Try again in a moment.",
+			return refused(pd->from_live ? "The page could not be published, so nothing changed on the site. Try "
+			                               "again in a moment."
+			                             : "The page could not be published, so nothing changed on the site and the "
+			                               "draft is kept. Try again in a moment.",
 			               publish_outcome::content_failed);
 		};
 
