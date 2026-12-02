@@ -3,6 +3,7 @@
 #include <cmark.h>
 
 #include <cstdlib>
+#include <set>
 
 namespace content
 {
@@ -146,5 +147,53 @@ namespace content
 			}
 		}
 		return true;
+	}
+
+	std::string keep_link_items(std::string_view markdown, const std::function<bool(std::string_view url)>& keep)
+	{
+		if(!is_link_list(markdown))
+		{
+			return std::string{markdown};
+		}
+		const parsed_document doc{markdown};
+
+		// 1-based source lines to leave out. is_link_list has already said
+		// the document is one bullet list of items each holding one
+		// paragraph holding one link.
+		std::set<int>     dropped;
+		cmark_node* const list = cmark_node_first_child(doc.root);
+		for(cmark_node* item = cmark_node_first_child(list); item != nullptr; item = cmark_node_next(item))
+		{
+			cmark_node* const link = cmark_node_first_child(cmark_node_first_child(item));
+			const char* const url  = cmark_node_get_url(link);
+			if(keep(url == nullptr ? std::string_view{} : std::string_view{url}))
+			{
+				continue;
+			}
+			for(int line = cmark_node_get_start_line(item); line <= cmark_node_get_end_line(item); ++line)
+			{
+				dropped.insert(line);
+			}
+		}
+		if(dropped.empty())
+		{
+			return std::string{markdown};
+		}
+
+		std::string out;
+		int         line  = 1;
+		std::size_t start = 0;
+		while(start < markdown.size())
+		{
+			const auto end  = markdown.find('\n', start);
+			const auto stop = end == std::string_view::npos ? markdown.size() : end + 1;
+			if(!dropped.contains(line))
+			{
+				out.append(markdown.substr(start, stop - start));
+			}
+			start = stop;
+			++line;
+		}
+		return out;
 	}
 } // namespace content

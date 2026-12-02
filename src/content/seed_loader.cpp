@@ -29,6 +29,15 @@ namespace
 		return obj.contains(name) ? obj.get(name).toBool().orIfNull(false) : false;
 	}
 
+	// A robot's, sponsor's or event's `published`. Absent reads as true,
+	// unlike a page's: every fixture written before the column existed lists
+	// items that were on the site (admin/entity_snapshot.cpp reads a snapshot
+	// the same way).
+	bool get_published(const Wt::Json::Object& obj)
+	{
+		return obj.contains("published") ? obj.get("published").toBool().orIfNull(true) : true;
+	}
+
 	// Fixtures use "YYYY-MM-DDTHH:MM" so they stay readable in a diff.
 	Wt::WDateTime get_datetime(const Wt::Json::Object& obj, const char* name)
 	{
@@ -201,6 +210,7 @@ namespace content
 					robot.specs          = get_string(obj, "specs");
 					robot.awards         = get_string(obj, "awards");
 					robot.hero_asset_key = get_string(obj, "hero_asset_key");
+					robot.published      = get_published(obj);
 
 					if(robot.slug.empty() || robot.name.empty())
 					{
@@ -228,6 +238,7 @@ namespace content
 					sponsor.url            = get_string(obj, "url");
 					sponsor.logo_asset_key = get_string(obj, "logo_asset_key");
 					sponsor.sort_order     = get_int(obj, "sort_order");
+					sponsor.published      = get_published(obj);
 
 					if(sponsor.name.empty())
 					{
@@ -257,6 +268,7 @@ namespace content
 					event.description = get_string(obj, "description");
 					event.season      = get_int(obj, "season");
 					event.kind        = get_string(obj, "kind");
+					event.published   = get_published(obj);
 
 					if(event.title.empty())
 					{

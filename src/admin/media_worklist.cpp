@@ -73,7 +73,10 @@ namespace admin
 			}
 		}
 
-		// Robots have no draft state: every robot has a public page.
+		// Every robot, Live or Not on site: a Not-on-site robot's hero is still
+		// the one it shows the moment it is published. Its view is then its
+		// editor, as an unpublished page's is, because its public page is the
+		// 404.
 		for(const auto& robot: content.load_robots())
 		{
 			if(robot.hero_asset_key.empty())
@@ -84,7 +87,8 @@ namespace admin
 			  .kind      = reference_kind::robot,
 			  .key       = robot.hero_asset_key,
 			  .label     = std::format("Robot: {} ({})", robot.name, robot.year),
-			  .view_path = std::string{paths::robot_prefix} + robot.slug,
+			  .view_path = robot.published ? std::string{paths::robot_prefix} + robot.slug
+			                               : std::format("{}/{}", path_for(screen::robots), robot.id),
 			  .owner_id  = robot.id,
 			});
 		}
@@ -99,7 +103,9 @@ namespace admin
 			  .kind      = reference_kind::sponsor,
 			  .key       = sponsor.logo_asset_key,
 			  .label     = "Sponsor: " + sponsor.name,
-			  .view_path = sponsors_page.value_or(std::format("{}/{}", path_for(screen::sponsors), sponsor.id)),
+			  .view_path = sponsor.published && sponsors_page.has_value()
+			                 ? *sponsors_page
+			                 : std::format("{}/{}", path_for(screen::sponsors), sponsor.id),
 			  .owner_id  = sponsor.id,
 			});
 		}

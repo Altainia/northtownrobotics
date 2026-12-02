@@ -13,6 +13,8 @@ struct sponsor_entry
 	std::string url;
 	std::string logo_asset_key;
 	int         sort_order{0};
+	// As robot_entry::published.
+	bool        published{true};
 };
 
 struct sponsor_record
@@ -22,6 +24,7 @@ struct sponsor_record
 	std::string url;
 	std::string logo_asset_key;
 	int         sort_order{0};
+	bool        published{true};
 
 	template<class Action>
 	void persist(Action& a)
@@ -31,5 +34,6 @@ struct sponsor_record
 		Wt::Dbo::field(a, url, "url");
 		Wt::Dbo::field(a, logo_asset_key, "logo_asset_key");
 		Wt::Dbo::field(a, sort_order, "sort_order");
+		Wt::Dbo::field(a, published, "published");
 	}
 };

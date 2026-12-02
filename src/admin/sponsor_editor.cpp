@@ -122,9 +122,11 @@ namespace admin
 			// removed from it would create a sponsor that renders nowhere.
 			created.tier       = std::string{content::sponsor_tiers.front()};
 			created.sort_order = highest_order + 1;
-			const auto id      = m_content.add_sponsor(created);
+			// Not on site until it is published (robot_editor.cpp's create).
+			created.published = false;
+			const auto id     = m_content.add_sponsor(created);
 
-			report("Created a sponsor. It is already on the public site, so give it a name now.");
+			announce("Created a sponsor. It is not on the site until it is published.");
 
 			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
 			{

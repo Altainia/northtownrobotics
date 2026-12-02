@@ -116,9 +116,11 @@ namespace admin
 			// ends_at stays default-constructed: an event with no end time is the
 			// ordinary case, not a missing value to be filled in.
 			created.season = now.date().year();
-			const auto id  = m_content.add_event(created);
+			// Not on site until it is published (robot_editor.cpp's create).
+			created.published = false;
+			const auto id     = m_content.add_event(created);
 
-			report("Created an event. It is already on the public site, so give it a title and a date now.");
+			announce("Created an event. It is not on the site until it is published.");
 
 			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
 			{

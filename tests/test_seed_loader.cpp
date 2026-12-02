@@ -110,6 +110,44 @@ TEST_CASE("seeding loads robots, sponsors, and events")
 	REQUIRE(db.load_events_by_season().size() == 1);
 }
 
+TEST_CASE("seed_loader reads published, and a fixture without it reads as published")
+{
+	// Every fixture in content/ predates the column and lists items that are
+	// on the site, so an absent key is Live; an explicit false is Not on
+	// site, for each of the three kinds.
+	const auto dir = make_content_dir("published");
+	write_file(dir / "pages.json", R"({"pages":[]})");
+	write_file(dir / "robots.json", R"({"robots": [
+	  {"year":2025,"name":"Old","slug":"old-robot"},
+	  {"year":2026,"name":"Hidden","slug":"hidden-robot","published":false},
+	  {"year":2024,"name":"Live","slug":"live-robot","published":true}]})");
+	write_file(dir / "sponsors.json", R"({"sponsors": [
+	  {"name":"Old Inc","tier":"Business","sort_order":1},
+	  {"name":"Hidden Inc","tier":"Business","sort_order":2,"published":false}]})");
+	write_file(dir / "events.json", R"({"events": [
+	  {"title":"Old","starts_at":"2099-01-10T09:00","season":2099},
+	  {"title":"Hidden","starts_at":"2099-02-10T09:00","season":2099,"published":false}]})");
+
+	content_db db{":memory:"};
+	REQUIRE(content::seed_from_directory(db, dir).errors.empty());
+
+	CHECK(db.find_robot("old-robot").has_value());
+	CHECK(db.find_robot("live-robot").has_value());
+	CHECK_FALSE(db.find_robot("hidden-robot").has_value());
+	REQUIRE(db.find_robot("hidden-robot", false).has_value());
+
+	const auto sponsors = db.load_sponsors_by_tier("Business");
+	REQUIRE(sponsors.size() == 1);
+	CHECK(sponsors[0].name == "Old Inc");
+	CHECK(db.load_sponsors_all().size() == 2);
+
+	const auto seasons = db.load_events_by_season();
+	REQUIRE(seasons.size() == 1);
+	REQUIRE(seasons[0].second.size() == 1);
+	CHECK(seasons[0].second[0].title == "Old");
+	CHECK(db.load_events_all().size() == 2);
+}
+
 TEST_CASE("a malformed fixture is reported and leaves the database untouched")
 {
 	const auto dir = make_content_dir("malformed");

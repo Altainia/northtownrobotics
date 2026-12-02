@@ -488,7 +488,7 @@ through), every entry the terminal sent and every correction to them, which forg
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Five domains carry real migrations, and the `tasks` and `auth` ones are at version 6.** Two newer
+**Six domains carry real migrations, and the `tasks` and `auth` ones are at version 6.** Two newer
 domains, `draft` (`content_draft`, `admin::draft_db`) and `tray` (`photo_tray`, `media::tray_db`),
 come from `createTables()` at their baseline and have no migration yet; the first column added to
 either needs the `pragma_table_info` guard. The fifth is
@@ -516,7 +516,14 @@ that groups one browser's sign-ins, guarded on `pragma_table_info`; version 6,
 `contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
 4 is); `media` has one (version 2, `staff.asset_key`, a coach's photo, guarded on
 `pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,
-never rebuilt). **Every `tasks` migration must be idempotent** — version 2 generates its SQL from
+never rebuilt); `content` has one (version 2, "Robots, sponsors and events: published": a
+`published` column on `robot`, `sponsor` and `event`, default 1 so every existing row stays on the
+site, guarded on `pragma_table_info` per table, `content_migrations()` in `content_db.cpp`). The
+`published` flag is Live / Not on site: every public read filters on it (`find_robot`,
+`load_sponsors_by_tier`, `load_upcoming_events`, `load_events_by_season`, each with
+`published_only = true` as the one form; an admin or preview read passes false), a new item starts
+false, a fixture or snapshot without the key reads as true, and a History revert keeps the row's
+current value (a restored deleted item comes back false). **Every `tasks` migration must be idempotent** — version 2 generates its SQL from
 today's `persist()` definitions, so it already emits columns that later migrations add, and
 version 3 needs a `pragma_table_info` guard because of it.
 Version 4 creates a table rather than adding a column, so it cannot collide with what version 2's

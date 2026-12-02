@@ -16,6 +16,8 @@ struct event_entry
 	std::string   description;
 	int           season{0};
 	std::string   kind;
+	// As robot_entry::published.
+	bool          published{true};
 };
 
 struct event_record
@@ -27,6 +29,7 @@ struct event_record
 	std::string   description;
 	int           season{0};
 	std::string   kind;
+	bool          published{true};
 
 	template<class Action>
 	void persist(Action& a)
@@ -38,5 +41,6 @@ struct event_record
 		Wt::Dbo::field(a, description, "description");
 		Wt::Dbo::field(a, season, "season");
 		Wt::Dbo::field(a, kind, "kind");
+		Wt::Dbo::field(a, published, "published");
 	}
 };

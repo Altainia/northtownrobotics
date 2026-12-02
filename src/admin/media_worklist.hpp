@@ -87,9 +87,9 @@ namespace admin
 	// What a visitor can see today, and nothing else (drafts spec §4: the
 	// listed images a drafter may see are those whose alt text is already in
 	// public HTML). An image section on a page visitors reach
-	// (content::is_for_visitors); a robot's hero (every robot has a public
-	// page, unless its name is a NEEDS-INPUT marker); a sponsor's logo when a
-	// page visitors reach has a sponsors section; and a gallery entry whose
+	// (content::is_for_visitors); a Live robot's hero, unless its name is a
+	// NEEDS-INPUT marker (is_for_visitors again); a Live sponsor's logo when
+	// a page visitors reach has a sponsors section; and a gallery entry whose
 	// album a gallery section on such a page names, or a robot's page shows
 	// (the album named by its slug). Never a staff or alumni photo. Each
 	// label is the PLACE, for "Also shown on: Home, FRC": the page's title, or

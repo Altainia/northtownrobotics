@@ -290,3 +290,24 @@ TEST_CASE("a stored sponsor address that is not a web address is drawn as the na
 	}
 }
 
+
+TEST_CASE("a sponsor that is Not on site is not listed")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db    db{":memory:"};
+	media_db      media{":memory:"};
+	sponsor_entry hidden;
+	hidden.name      = "Untitled sponsor";
+	hidden.tier      = "Business";
+	hidden.published = false;
+	db.add_sponsor(hidden);
+
+	const auto widget = make_sponsors_section(heading_section(), db, media, "https://northtownrobotics.com");
+
+	std::vector<std::string> got;
+	collect_content(widget.get(), got);
+	CHECK(std::ranges::none_of(got, [](const std::string& line) { return line.find("Untitled sponsor") != std::string::npos; }));
+	CHECK(got.at(2) == "div:No sponsors listed yet.");
+}

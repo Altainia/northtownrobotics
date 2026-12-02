@@ -37,6 +37,14 @@ namespace
 		return obj.contains(name) ? obj.get(name).toBool().orIfNull(false) : false;
 	}
 
+	// A robot's, sponsor's or event's `published`. Absent reads as true:
+	// every snapshot written before the column existed describes a row that
+	// was on the site, and a missing key must not take one off it.
+	bool get_published(const Wt::Json::Object& obj)
+	{
+		return obj.contains("published") ? obj.get("published").toBool().orIfNull(true) : true;
+	}
+
 	// An absent or empty value stays an INVALID WDateTime rather than
 	// becoming the epoch — an event with no end time is ordinary, and a
 	// 1970 end date would render as a date range going backwards.
@@ -117,6 +125,7 @@ namespace
 		obj["specs"]          = put_string(e.specs);
 		obj["awards"]         = put_string(e.awards);
 		obj["hero_asset_key"] = put_string(e.hero_asset_key);
+		obj["published"]      = e.published;
 		return obj;
 	}
 
@@ -131,6 +140,7 @@ namespace
 		e.specs          = get_string(obj, "specs");
 		e.awards         = get_string(obj, "awards");
 		e.hero_asset_key = get_string(obj, "hero_asset_key");
+		e.published      = get_published(obj);
 		return e;
 	}
 } // namespace
@@ -223,6 +233,7 @@ namespace admin
 		obj["url"]            = put_string(e.url);
 		obj["logo_asset_key"] = put_string(e.logo_asset_key);
 		obj["sort_order"]     = e.sort_order;
+		obj["published"]      = e.published;
 		return Wt::Json::serialize(obj);
 	}
 
@@ -237,6 +248,7 @@ namespace admin
 		obj["description"] = put_string(e.description);
 		obj["season"]      = e.season;
 		obj["kind"]        = put_string(e.kind);
+		obj["published"]   = e.published;
 		return Wt::Json::serialize(obj);
 	}
 
@@ -310,6 +322,7 @@ namespace admin
 		e.url            = get_string(*root, "url");
 		e.logo_asset_key = get_string(*root, "logo_asset_key");
 		e.sort_order     = get_int(*root, "sort_order");
+		e.published      = get_published(*root);
 		return e;
 	}
 
@@ -329,6 +342,7 @@ namespace admin
 		e.description = get_string(*root, "description");
 		e.season      = get_int(*root, "season");
 		e.kind        = get_string(*root, "kind");
+		e.published   = get_published(*root);
 		return e;
 	}
 } // namespace admin

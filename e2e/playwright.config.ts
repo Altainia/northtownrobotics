@@ -310,6 +310,12 @@ export const draftsVisitorAdminCredentials = {
 };
 export const draftsVisitorAdminClaimLinkFile = path.join(TEST_DIR, 'drafts-visitor-admin-claim.txt');
 export const draftsVisitorAdminStateFile = path.join(TEST_DIR, 'drafts-visitor-admin-storage-state.json');
+// public.spec.ts's own: it creates a robot, which needs administer_site, and
+// every other bootstrap admin's single-use link is claimed by another file, in
+// another worker.
+const PUBLIC_ADMIN_USERNAME = 'e2e-public-admin';
+export const publicAdminCredentials = { username: PUBLIC_ADMIN_USERNAME, password: 'e2e-public-passphrase' };
+export const publicAdminClaimLinkFile = path.join(TEST_DIR, 'public-admin-claim.txt');
 // The saved sign-ins of the accounts that spec makes, one file each: each
 // account signs in once, because a username may sign in only ten times an
 // hour and the spec's tests each open a fresh browser.
@@ -404,6 +410,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PHOTO_TRAY_ADMIN_USERNAME} > ${TEST_DIR}/photo-tray-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PAGE_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/page-drafts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAFTS_VISITOR_ADMIN_USERNAME} > ${TEST_DIR}/drafts-visitor-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${PUBLIC_ADMIN_USERNAME} > ${TEST_DIR}/public-admin-claim.txt &&`,
       // In braces so the redirections below apply to the server alone.
       `{ ${BINARY}`,
       `--approot ${TEST_DIR}`,

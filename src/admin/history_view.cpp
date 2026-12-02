@@ -4,6 +4,7 @@
 
 #include <iostream>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -133,6 +134,20 @@ namespace admin
 			return slug_is_free(robot_slugs(content), slug, robot_id) && paths::slugify(slug) == slug;
 		}
 
+		// Whether a reverted robot, sponsor or event is on the site afterwards.
+		// A revert restores what the item SAID, never whether it is shown:
+		// the row keeps its current Live / Not on site, so going back to a
+		// snapshot taken while it was Live cannot put a Not-on-site item on
+		// the site behind its publish step. A deleted item has no current
+		// value, and comes back Not on site, as a new item starts; publishing
+		// it is the editor's step. What goes into the history for a restore
+		// is the row as restored, so the two never disagree.
+		template<class Entry>
+		bool published_after_revert(const std::optional<Entry>& live)
+		{
+			return live.has_value() && live->published;
+		}
+
 		// Restores a robot, sponsor or event: one row, no children.
 		//
 		// Deliberately shaped exactly like the page path below — parse, refuse
@@ -193,17 +208,18 @@ namespace admin
 					// deleted means — so what goes down is the state being
 					// restored, which is what the site will say once this
 					// succeeds.
-					revisions.record(entity_kind::robot,
-					                 revision.entity_id,
-					                 live.has_value() ? to_json(*live) : revision.snapshot_json,
-					                 actor_id,
-					                 live.has_value() ? revert_summary(revision) : restore_summary(revision));
-
 					auto restored = *snapshot;
 					// The snapshot carries no id: it describes what the row
 					// said, not which row it was. The revision is what says
 					// which row, and it is the only thing allowed to.
-					restored.id = revision.entity_id;
+					restored.id        = revision.entity_id;
+					restored.published = published_after_revert(live);
+
+					revisions.record(entity_kind::robot,
+					                 revision.entity_id,
+					                 live.has_value() ? to_json(*live) : to_json(restored),
+					                 actor_id,
+					                 live.has_value() ? revert_summary(revision) : restore_summary(revision));
 					if(live.has_value())
 					{
 						return content.update_robot(restored) ? true : gone_meanwhile();
@@ -224,14 +240,15 @@ namespace admin
 					// See the robot branch: with the row gone there is no
 					// current state to record, so the restored state is what
 					// goes down.
+					auto restored      = *snapshot;
+					restored.id        = revision.entity_id;
+					restored.published = published_after_revert(live);
+
 					revisions.record(entity_kind::sponsor,
 					                 revision.entity_id,
-					                 live.has_value() ? to_json(*live) : revision.snapshot_json,
+					                 live.has_value() ? to_json(*live) : to_json(restored),
 					                 actor_id,
 					                 live.has_value() ? revert_summary(revision) : restore_summary(revision));
-
-					auto restored = *snapshot;
-					restored.id   = revision.entity_id;
 					if(live.has_value())
 					{
 						return content.update_sponsor(restored) ? true : gone_meanwhile();
@@ -252,14 +269,15 @@ namespace admin
 					// See the robot branch: with the row gone there is no
 					// current state to record, so the restored state is what
 					// goes down.
+					auto restored      = *snapshot;
+					restored.id        = revision.entity_id;
+					restored.published = published_after_revert(live);
+
 					revisions.record(entity_kind::event,
 					                 revision.entity_id,
-					                 live.has_value() ? to_json(*live) : revision.snapshot_json,
+					                 live.has_value() ? to_json(*live) : to_json(restored),
 					                 actor_id,
 					                 live.has_value() ? revert_summary(revision) : restore_summary(revision));
-
-					auto restored = *snapshot;
-					restored.id   = revision.entity_id;
 					if(live.has_value())
 					{
 						return content.update_event(restored) ? true : gone_meanwhile();

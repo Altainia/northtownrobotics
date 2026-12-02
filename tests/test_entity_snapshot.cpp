@@ -284,3 +284,47 @@ TEST_CASE("page_from_json reads section ids when present and 0 when absent")
 	REQUIRE(without->sections.size() == 1);
 	CHECK(without->sections[0].id == 0);
 }
+
+TEST_CASE("entity_snapshot: robot, sponsor and event json without \"published\" reads as published; with false reads false")
+{
+	// Every snapshot in the history was written before the column existed,
+	// and described a row that was on the site.
+	const auto robot = admin::robot_from_json(R"({"entity_kind":"robot","slug":"tim-2016","name":"Tim"})");
+	REQUIRE(robot.has_value());
+	CHECK(robot->published);
+	const auto sponsor = admin::sponsor_from_json(R"({"entity_kind":"sponsor","name":"Alpha Inc"})");
+	REQUIRE(sponsor.has_value());
+	CHECK(sponsor->published);
+	const auto event = admin::event_from_json(R"({"entity_kind":"event","title":"Kickoff"})");
+	REQUIRE(event.has_value());
+	CHECK(event->published);
+
+	// And Not on site is written and read back, for each kind.
+	robot_entry hidden_robot;
+	hidden_robot.slug      = "new-robot";
+	hidden_robot.name      = "Untitled robot";
+	hidden_robot.published = false;
+	const auto r           = admin::robot_from_json(admin::to_json(hidden_robot));
+	REQUIRE(r.has_value());
+	CHECK_FALSE(r->published);
+
+	sponsor_entry hidden_sponsor;
+	hidden_sponsor.name      = "Untitled sponsor";
+	hidden_sponsor.published = false;
+	const auto s             = admin::sponsor_from_json(admin::to_json(hidden_sponsor));
+	REQUIRE(s.has_value());
+	CHECK_FALSE(s->published);
+
+	event_entry hidden_event;
+	hidden_event.title     = "Untitled event";
+	hidden_event.published = false;
+	const auto e           = admin::event_from_json(admin::to_json(hidden_event));
+	REQUIRE(e.has_value());
+	CHECK_FALSE(e->published);
+
+	// An explicit false in hand-written JSON too, not only our own output.
+	const auto explicit_false =
+	  admin::robot_from_json(R"({"entity_kind":"robot","slug":"x","name":"X","published":false})");
+	REQUIRE(explicit_false.has_value());
+	CHECK_FALSE(explicit_false->published);
+}

@@ -57,7 +57,8 @@ namespace content
 		return {};
 	}
 
-	// A robot's name is its page's h1 and identity: one named with a marker is
-	// the ordinary 404.
-	inline bool is_for_visitors(const robot_entry& robot) { return !is_needs_input(robot.name); }
+	// Whether a visitor may reach this robot's page: published (Live, not Not
+	// on site), and named with text. A robot's name is its page's h1 and
+	// identity, so one named with a marker is the ordinary 404 too.
+	inline bool is_for_visitors(const robot_entry& robot) { return robot.published && !is_needs_input(robot.name); }
 } // namespace content

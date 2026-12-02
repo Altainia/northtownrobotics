@@ -489,8 +489,13 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 	auto both = fx.content.load_robots();
 	REQUIRE(both.size() == 2);
 	CHECK(both.front().slug != both.back().slug);
-	CHECK(fx.content.find_robot("new-robot").has_value());
-	CHECK(fx.content.find_robot("new-robot-2").has_value());
+	CHECK(fx.content.find_robot("new-robot", false).has_value());
+	CHECK(fx.content.find_robot("new-robot-2", false).has_value());
+	// Both start Not on site: no "Untitled robot" is live from the moment it
+	// is created, so the public read finds neither.
+	CHECK_FALSE(both.front().published);
+	CHECK_FALSE(both.back().published);
+	CHECK_FALSE(fx.content.find_robot("new-robot").has_value());
 
 	auto ed = admin::make_robot_editor(created.front().id, ctx);
 	REQUIRE(ed != nullptr);
@@ -737,6 +742,9 @@ TEST_CASE("the sponsors list creates a sponsor and the editor deletes it")
 	// Created into a tier the site renders. A new sponsor defaulted to an empty
 	// tier would be invisible from the moment it existed.
 	CHECK(admin::tier_is_renderable(created.front().tier));
+	// Not on site until it is published.
+	CHECK_FALSE(created.front().published);
+	CHECK(fx.content.load_sponsors_by_tier(created.front().tier).empty());
 
 	auto ed = admin::make_sponsor_editor(created.front().id, ctx);
 	REQUIRE(ed != nullptr);
@@ -893,6 +901,8 @@ TEST_CASE("the events list creates an event and the editor deletes it")
 	// no start is absent from both event views at once.
 	CHECK(created.front().starts_at.isValid());
 	CHECK_FALSE(created.front().ends_at.isValid());
+	// Not on site until it is published.
+	CHECK_FALSE(created.front().published);
 
 	auto ed = admin::make_event_editor(created.front().id, ctx);
 	REQUIRE(ed != nullptr);

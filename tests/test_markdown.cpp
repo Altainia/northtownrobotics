@@ -96,3 +96,20 @@ TEST_CASE("is_link_list is true only for a list of lone links")
 	CHECK_FALSE(content::is_link_list("- [One](/a)\n  - [Nested](/b)\n"));
 	CHECK_FALSE(content::is_link_list("- [![logo](/l.png)](/a)\n"));
 }
+
+TEST_CASE("keep_link_items drops only the refused lines of a link list")
+{
+	const auto refuse_b = [](std::string_view url) { return url != "/robots/b"; };
+
+	CHECK(content::keep_link_items("- [A](/robots/a)\n- [B](/robots/b)\n- [C](/robots/c)\n", refuse_b) ==
+	      "- [A](/robots/a)\n- [C](/robots/c)\n");
+	// The last line, with no newline after it.
+	CHECK(content::keep_link_items("- [A](/robots/a)\n- [B](/robots/b)", refuse_b) == "- [A](/robots/a)\n");
+	// Nothing refused: the text as it was.
+	CHECK(content::keep_link_items("- [A](/robots/a)\n", refuse_b) == "- [A](/robots/a)\n");
+	// Not a link list: never thinned, even when it holds a refused link.
+	const std::string prose = "See [B](/robots/b) for more.\n";
+	CHECK(content::keep_link_items(prose, refuse_b) == prose);
+	const std::string cards = "- **B**\n\n  [B](/robots/b)\n";
+	CHECK(content::keep_link_items(cards, refuse_b) == cards);
+}

@@ -7,6 +7,7 @@
 #include <ranges>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 #include "content/section_types.hpp"
 #include "db/collect.hpp"
@@ -54,6 +55,7 @@ namespace
 		e.specs          = r->specs;
 		e.awards         = r->awards;
 		e.hero_asset_key = r->hero_asset_key;
+		e.published      = r->published;
 		return e;
 	}
 
@@ -66,6 +68,7 @@ namespace
 		e.url            = r->url;
 		e.logo_asset_key = r->logo_asset_key;
 		e.sort_order     = r->sort_order;
+		e.published      = r->published;
 		return e;
 	}
 
@@ -80,6 +83,7 @@ namespace
 		e.description = r->description;
 		e.season      = r->season;
 		e.kind        = r->kind;
+		e.published   = r->published;
 		return e;
 	}
 
@@ -102,6 +106,34 @@ namespace
 		}
 		return to_entry(r);
 	}
+
+	// The content domain's first migration. Every deployed northtown.db is
+	// stamped "content" = 1 with robot, sponsor and event tables that have no
+	// published column, and every row in them is on the public site today, so
+	// each gains the column defaulting to 1: nothing visible changes on the
+	// day this ships. Guarded per table on pragma_table_info, as media
+	// version 2 is: a new column on an existing table, and SQLite answers a
+	// second ADD COLUMN with an error rather than a no-op. Wt::Dbo maps a
+	// bool to "boolean", which SQLite stores as an integer.
+	std::vector<db::migrator::migration> content_migrations()
+	{
+		return {db::migrator::migration{
+		  2, "Robots, sponsors and events: published", [](Wt::Dbo::Session& session) {
+			  for(const char* table: {"robot", "sponsor", "event"})
+			  {
+				  const auto already =
+				    session
+				      .query<int>(std::string{"select count(*) from pragma_table_info('"} + table +
+				                  "') where name = 'published'")
+				      .resultValue();
+				  if(already == 0)
+				  {
+					  session.execute(std::string{"alter table \""} + table +
+					                  "\" add column \"published\" boolean not null default 1");
+				  }
+			  }
+		  }}};
+	}
 } // namespace
 
 content_db::content_db(const std::string& db_path)
@@ -114,7 +146,7 @@ content_db::content_db(const std::string& db_path)
 		session.mapClass<robot_record>("robot");
 		session.mapClass<sponsor_record>("sponsor");
 		session.mapClass<event_record>("event");
-	});
+	}, content_migrations());
 }
 
 long long content_db::add_page(const page_entry& e)
@@ -201,6 +233,7 @@ long long content_db::add_robot(const robot_entry& e)
 	r->specs               = e.specs;
 	r->awards              = e.awards;
 	r->hero_asset_key      = e.hero_asset_key;
+	r->published           = e.published;
 	const auto p           = m_dbo.add(std::move(r));
 	// Session::flush() runs the pending INSERT so the auto-generated id is
 	// populated on p. Without it, id() returns the unset sentinel: Dbo only
@@ -219,6 +252,7 @@ long long content_db::add_sponsor(const sponsor_entry& e)
 	r->url                 = e.url;
 	r->logo_asset_key      = e.logo_asset_key;
 	r->sort_order          = e.sort_order;
+	r->published           = e.published;
 	const auto p           = m_dbo.add(std::move(r));
 	// Session::flush() runs the pending INSERT so the auto-generated id is
 	// populated on p. Without it, id() returns the unset sentinel: Dbo only
@@ -239,6 +273,7 @@ long long content_db::add_event(const event_entry& e)
 	r->description         = e.description;
 	r->season              = e.season;
 	r->kind                = e.kind;
+	r->published           = e.published;
 	const auto p           = m_dbo.add(std::move(r));
 	// Session::flush() runs the pending INSERT so the auto-generated id is
 	// populated on p. Without it, id() returns the unset sentinel: Dbo only
@@ -256,10 +291,15 @@ std::vector<robot_entry> content_db::load_robots()
 	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
-std::optional<robot_entry> content_db::find_robot(const std::string& slug)
+std::optional<robot_entry> content_db::find_robot(const std::string& slug, bool published_only)
 {
 	Wt::Dbo::Transaction t{m_dbo};
-	const auto           r = m_dbo.find<robot_record>().where("slug = ?").bind(slug).resultValue();
+	auto                 query = m_dbo.find<robot_record>().where("slug = ?").bind(slug);
+	if(published_only)
+	{
+		query.where("published = ?").bind(true);
+	}
+	const auto r = query.resultValue();
 	if(!r)
 	{
 		return std::nullopt;
@@ -267,28 +307,41 @@ std::optional<robot_entry> content_db::find_robot(const std::string& slug)
 	return to_entry(r);
 }
 
-std::vector<sponsor_entry> content_db::load_sponsors_by_tier(const std::string& tier)
+std::vector<sponsor_entry> content_db::load_sponsors_by_tier(const std::string& tier, bool published_only)
 {
 	Wt::Dbo::Transaction t{m_dbo};
-	const auto           results =
-	  m_dbo.find<sponsor_record>().where("tier = ?").bind(tier).orderBy("sort_order, name").resultList();
+	auto                 query = m_dbo.find<sponsor_record>().where("tier = ?").bind(tier);
+	if(published_only)
+	{
+		query.where("published = ?").bind(true);
+	}
+	const auto results = query.orderBy("sort_order, name").resultList();
 
 	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
-std::vector<event_entry> content_db::load_upcoming_events(const Wt::WDateTime& now)
+std::vector<event_entry> content_db::load_upcoming_events(const Wt::WDateTime& now, bool published_only)
 {
 	Wt::Dbo::Transaction t{m_dbo};
-	const auto           results =
-	  m_dbo.find<event_record>().where("starts_at >= ?").bind(now).orderBy("starts_at").resultList();
+	auto                 query = m_dbo.find<event_record>().where("starts_at >= ?").bind(now);
+	if(published_only)
+	{
+		query.where("published = ?").bind(true);
+	}
+	const auto results = query.orderBy("starts_at").resultList();
 
 	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
-std::vector<std::pair<int, std::vector<event_entry>>> content_db::load_events_by_season()
+std::vector<std::pair<int, std::vector<event_entry>>> content_db::load_events_by_season(bool published_only)
 {
 	Wt::Dbo::Transaction t{m_dbo};
-	const auto           results = m_dbo.find<event_record>().orderBy("season desc, starts_at").resultList();
+	auto                 query = m_dbo.find<event_record>();
+	if(published_only)
+	{
+		query.where("published = ?").bind(true);
+	}
+	const auto results = query.orderBy("season desc, starts_at").resultList();
 
 	std::vector<std::pair<int, std::vector<event_entry>>> out;
 	for(const auto& r: results)
@@ -363,6 +416,7 @@ bool content_db::update_robot(const robot_entry& e)
 	row.modify()->specs          = e.specs;
 	row.modify()->awards         = e.awards;
 	row.modify()->hero_asset_key = e.hero_asset_key;
+	row.modify()->published      = e.published;
 
 	t.commit();
 	return true;
@@ -383,6 +437,7 @@ bool content_db::update_sponsor(const sponsor_entry& e)
 	row.modify()->url            = e.url;
 	row.modify()->logo_asset_key = e.logo_asset_key;
 	row.modify()->sort_order     = e.sort_order;
+	row.modify()->published      = e.published;
 
 	t.commit();
 	return true;
@@ -405,6 +460,7 @@ bool content_db::update_event(const event_entry& e)
 	row.modify()->description = e.description;
 	row.modify()->season      = e.season;
 	row.modify()->kind        = e.kind;
+	row.modify()->published   = e.published;
 
 	t.commit();
 	return true;
@@ -718,7 +774,7 @@ bool content_db::restore_robot(const robot_entry& e, long long id)
 	}
 
 	m_dbo.execute("insert into robot (id, version, year, name, slug, season, description, specs, "
-	              "awards, hero_asset_key) values (?, 0, ?, ?, ?, ?, ?, ?, ?, ?)")
+	              "awards, hero_asset_key, published) values (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 	  .bind(id)
 	  .bind(e.year)
 	  .bind(e.name)
@@ -727,7 +783,8 @@ bool content_db::restore_robot(const robot_entry& e, long long id)
 	  .bind(e.description)
 	  .bind(e.specs)
 	  .bind(e.awards)
-	  .bind(e.hero_asset_key);
+	  .bind(e.hero_asset_key)
+	  .bind(e.published);
 
 	t.commit();
 	return true;
@@ -741,14 +798,15 @@ bool content_db::restore_sponsor(const sponsor_entry& e, long long id)
 		return false;
 	}
 
-	m_dbo.execute("insert into sponsor (id, version, name, tier, url, logo_asset_key, sort_order) "
-	              "values (?, 0, ?, ?, ?, ?, ?)")
+	m_dbo.execute("insert into sponsor (id, version, name, tier, url, logo_asset_key, sort_order, published) "
+	              "values (?, 0, ?, ?, ?, ?, ?, ?)")
 	  .bind(id)
 	  .bind(e.name)
 	  .bind(e.tier)
 	  .bind(e.url)
 	  .bind(e.logo_asset_key)
-	  .bind(e.sort_order);
+	  .bind(e.sort_order)
+	  .bind(e.published);
 
 	t.commit();
 	return true;
@@ -763,7 +821,7 @@ bool content_db::restore_event(const event_entry& e, long long id)
 	}
 
 	m_dbo.execute("insert into event (id, version, title, starts_at, ends_at, location, description, "
-	              "season, kind) values (?, 0, ?, ?, ?, ?, ?, ?, ?)")
+	              "season, kind, published) values (?, 0, ?, ?, ?, ?, ?, ?, ?, ?)")
 	  .bind(id)
 	  .bind(e.title)
 	  .bind(e.starts_at)
@@ -771,7 +829,8 @@ bool content_db::restore_event(const event_entry& e, long long id)
 	  .bind(e.location)
 	  .bind(e.description)
 	  .bind(e.season)
-	  .bind(e.kind);
+	  .bind(e.kind)
+	  .bind(e.published);
 
 	t.commit();
 	return true;

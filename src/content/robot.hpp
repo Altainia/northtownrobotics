@@ -16,6 +16,11 @@ struct robot_entry
 	std::string specs;
 	std::string awards;
 	std::string hero_asset_key;
+	// Live (true) or Not on site (false). Every public read filters on it;
+	// a new item starts false (its create flow), and a fixture or snapshot
+	// without the key reads as true, which is what every row was before the
+	// column existed (content migration version 2).
+	bool        published{true};
 };
 
 struct robot_record
@@ -28,6 +33,7 @@ struct robot_record
 	std::string specs;
 	std::string awards;
 	std::string hero_asset_key;
+	bool        published{true};
 
 	template<class Action>
 	void persist(Action& a)
@@ -40,5 +46,6 @@ struct robot_record
 		Wt::Dbo::field(a, specs, "specs");
 		Wt::Dbo::field(a, awards, "awards");
 		Wt::Dbo::field(a, hero_asset_key, "hero_asset_key");
+		Wt::Dbo::field(a, published, "published");
 	}
 };

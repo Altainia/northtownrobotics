@@ -321,6 +321,14 @@ namespace
 	}
 
 	// One page holding one section, rendered.
+	void add_live_robot(editor_fixture& fixture, const std::string& slug, const std::string& name)
+	{
+		robot_entry robot;
+		robot.slug = slug;
+		robot.name = name;
+		fixture.content.add_robot(robot);
+	}
+
 	std::string render_one_section(editor_fixture& fixture, const section_entry& section)
 	{
 		page_entry page;
@@ -422,6 +430,8 @@ TEST_CASE("a cards section that is only a list of links is a compact link list",
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	add_live_robot(fixture, "unnamed-robot-2025", "Unnamed Robot");
+	add_live_robot(fixture, "tim-v2-2019", "Tim V2");
 
 	section_entry robots;
 	robots.type    = "cards";
@@ -437,6 +447,84 @@ TEST_CASE("a cards section that is only a list of links is a compact link list",
 	resources.type = "cards";
 	resources.body = "- **FIRST Robotics**\n\n  [https://www.firstinspires.org/](https://www.firstinspires.org/)\n";
 	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, resources), "section-cards"), "section-links"));
+}
+
+namespace
+{
+	// "Our robots" with three lines: a Live robot, a Not-on-site one, and a
+	// link to a robot that does not exist.
+	section_entry robots_link_list()
+	{
+		section_entry robots;
+		robots.type    = "cards";
+		robots.heading = "Our Robots";
+		robots.body    = "- [Live Robot (2025)](/robots/live-robot)\n"
+		                 "- [Hidden Robot (2024)](/robots/hidden-robot)\n"
+		                 "- [Ghost Robot (2023)](/robots/ghost-robot)\n";
+		return robots;
+	}
+
+	// A page holding `section`, rendered as an editor's preview draws it.
+	std::string render_one_section_preview(editor_fixture& fixture, const section_entry& section)
+	{
+		page_entry page;
+		page.slug      = "preview-" + std::to_string(fixture.content.load_pages(false).size());
+		page.title     = "Preview";
+		page.published = true;
+		page.id        = fixture.content.add_page(page);
+
+		auto placed    = section;
+		placed.page_id = page.id;
+		placed.ordinal = 1;
+
+		auto         ctx = fixture.context();
+		live_images  images{fixture.media};
+		content_page view{page, {placed}, ctx, images, {}, render_mode::preview};
+		return render(view);
+	}
+} // namespace
+
+TEST_CASE("link list drops a link to a Not-on-site robot for a visitor", "[content_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	add_live_robot(fixture, "live-robot", "Live Robot");
+	auto hidden      = robot_entry{};
+	hidden.slug      = "hidden-robot";
+	hidden.name      = "Hidden Robot";
+	hidden.published = false;
+	fixture.content.add_robot(hidden);
+
+	const auto html = render_one_section(fixture, robots_link_list());
+	// The line goes, never the list: the Live robot is still linked, in the
+	// same compact list.
+	CHECK(has_class(section_classes(html, "section-cards"), "section-links"));
+	CHECK(html.find(R"(href="/robots/live-robot")") != std::string::npos);
+	CHECK(html.find("Hidden Robot") == std::string::npos);
+	CHECK(html.find("/robots/hidden-robot") == std::string::npos);
+	// A link to no robot at all is the 404 too.
+	CHECK(html.find("Ghost Robot") == std::string::npos);
+}
+
+TEST_CASE("link list keeps a link to a Not-on-site robot in an administrator's preview", "[content_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	add_live_robot(fixture, "live-robot", "Live Robot");
+	auto hidden      = robot_entry{};
+	hidden.slug      = "hidden-robot";
+	hidden.name      = "Hidden Robot";
+	hidden.published = false;
+	fixture.content.add_robot(hidden);
+
+	const auto html = render_one_section_preview(fixture, robots_link_list());
+	CHECK(html.find(R"(href="/robots/live-robot")") != std::string::npos);
+	CHECK(html.find(R"(href="/robots/hidden-robot")") != std::string::npos);
+	CHECK(html.find("Ghost Robot") != std::string::npos);
 }
 
 // ── Public sections show only what is there ─────────────────────────────────

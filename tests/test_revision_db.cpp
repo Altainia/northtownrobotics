@@ -1362,3 +1362,100 @@ TEST_CASE("latest_revision_id is the newest id for that entity, nullopt when non
 	CHECK(db.latest_revision_id(admin::entity_kind::page, 1) == b);
 	CHECK_FALSE(db.latest_revision_id(admin::entity_kind::robot, 1).has_value());
 }
+
+TEST_CASE("a revert keeps a robot's, sponsor's and event's current Live / Not on site")
+{
+	// A snapshot taken while the item was Live, reverted after it was taken
+	// off the site: the content comes back, the item stays Not on site. And
+	// the other way: a Live item reverted to a Not-on-site snapshot stays
+	// Live. Only the publish step changes it.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	robot_entry r;
+	r.name = "Hydra";
+	r.slug = "hydra";
+	r.id   = content.add_robot(r);
+	const auto robot_rev =
+	  revisions.record(admin::entity_kind::robot, r.id, admin::to_json(*content.find_robot_by_id(r.id)), 7, "Live");
+	auto hidden_robot      = *content.find_robot_by_id(r.id);
+	hidden_robot.name      = "Hydra II";
+	hidden_robot.published = false;
+	REQUIRE(content.update_robot(hidden_robot));
+
+	sponsor_entry s;
+	s.name      = "Acme";
+	s.tier      = "Business";
+	s.published = false;
+	s.id        = content.add_sponsor(s);
+	const auto sponsor_rev = revisions.record(admin::entity_kind::sponsor, s.id,
+	                                          admin::to_json(*content.find_sponsor_by_id(s.id)), 7, "Not on site");
+	auto live_sponsor      = *content.find_sponsor_by_id(s.id);
+	live_sponsor.name      = "Acme Tooling";
+	live_sponsor.published = true;
+	REQUIRE(content.update_sponsor(live_sponsor));
+
+	event_entry e;
+	e.title = "Kickoff";
+	e.id    = content.add_event(e);
+	const auto event_rev =
+	  revisions.record(admin::entity_kind::event, e.id, admin::to_json(*content.find_event_by_id(e.id)), 7, "Live");
+	auto hidden_event      = *content.find_event_by_id(e.id);
+	hidden_event.title     = "Kickoff II";
+	hidden_event.published = false;
+	REQUIRE(content.update_event(hidden_event));
+
+	REQUIRE(admin::revert_to(robot_rev, content, revisions, 7));
+	REQUIRE(admin::revert_to(sponsor_rev, content, revisions, 7));
+	REQUIRE(admin::revert_to(event_rev, content, revisions, 7));
+
+	CHECK(content.find_robot_by_id(r.id)->name == "Hydra");
+	CHECK_FALSE(content.find_robot_by_id(r.id)->published);
+	CHECK(content.find_sponsor_by_id(s.id)->name == "Acme");
+	CHECK(content.find_sponsor_by_id(s.id)->published);
+	CHECK(content.find_event_by_id(e.id)->title == "Kickoff");
+	CHECK_FALSE(content.find_event_by_id(e.id)->published);
+}
+
+TEST_CASE("restoring a deleted robot, sponsor or event brings it back Not on site")
+{
+	// No current value to keep: it comes back as a new item starts, and the
+	// restore's own revision says so.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	robot_entry r;
+	r.name = "Hydra";
+	r.slug = "hydra";
+	r.id   = content.add_robot(r);
+	const auto robot_rev =
+	  revisions.record(admin::entity_kind::robot, r.id, admin::to_json(*content.find_robot_by_id(r.id)), 7, "Live");
+	REQUIRE(content.delete_robot(r.id));
+
+	sponsor_entry s;
+	s.name = "Acme";
+	s.id   = content.add_sponsor(s);
+	const auto sponsor_rev = revisions.record(admin::entity_kind::sponsor, s.id,
+	                                          admin::to_json(*content.find_sponsor_by_id(s.id)), 7, "Live");
+	REQUIRE(content.delete_sponsor(s.id));
+
+	event_entry e;
+	e.title = "Kickoff";
+	e.id    = content.add_event(e);
+	const auto event_rev =
+	  revisions.record(admin::entity_kind::event, e.id, admin::to_json(*content.find_event_by_id(e.id)), 7, "Live");
+	REQUIRE(content.delete_event(e.id));
+
+	REQUIRE(admin::revert_to(robot_rev, content, revisions, 7));
+	REQUIRE(admin::revert_to(sponsor_rev, content, revisions, 7));
+	REQUIRE(admin::revert_to(event_rev, content, revisions, 7));
+
+	REQUIRE(content.find_robot_by_id(r.id).has_value());
+	CHECK_FALSE(content.find_robot_by_id(r.id)->published);
+	CHECK_FALSE(content.find_sponsor_by_id(s.id)->published);
+	CHECK_FALSE(content.find_event_by_id(e.id)->published);
+
+	const auto recorded = admin::robot_from_json(revisions.history_for(admin::entity_kind::robot, r.id)[0].snapshot_json);
+	REQUIRE(recorded.has_value());
+	CHECK_FALSE(recorded->published);
+}

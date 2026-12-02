@@ -22,6 +22,7 @@
 #include "widgets/ui_text.hpp"
 #include "widgets/section_heading.hpp"
 #include "content/needs_input.hpp"
+#include "paths.hpp"
 
 namespace
 {
@@ -174,6 +175,31 @@ namespace
 		return container;
 	}
 
+	// The section as a visitor reads it: a link list ("Our robots") loses the
+	// line of each link to a robot page that is the 404 for them (Not on
+	// site, named with a marker, or no robot at all), so the list never
+	// offers a page a visitor cannot open. Only the line goes, never the
+	// list. Read through ctx.content as the sponsors and schedule sections
+	// already are, rather than through a callback every render_context
+	// builder would have to remember: a forgotten one would show the links.
+	section_entry for_visitors(const section_entry& section, content_db& store)
+	{
+		section_entry shown = section;
+		shown.body          = content::keep_link_items(section.body,
+		                                               [&store](std::string_view url)
+		                                               {
+			                                               if(!url.starts_with(paths::robot_prefix))
+			                                               {
+				                                               return true;
+			                                               }
+			                                               auto slug = url.substr(paths::robot_prefix.size());
+			                                               slug      = slug.substr(0, slug.find_first_of("/?#"));
+			                                               const auto robot = store.find_robot(std::string{slug});
+			                                               return robot.has_value() && content::is_for_visitors(*robot);
+		                                               });
+		return shown;
+	}
+
 	// A gallery section names an album in its asset_key field; the images come
 	// from media_item rows, so no image reference lives in tier 1.
 	// A preview's stand-in for a section that acts (render_mode::preview):
@@ -267,7 +293,10 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	}
 	if(section.type == "cards")
 	{
-		return render_cards(section, images, ctx.site_url);
+		// An administrator's preview keeps every line, so the robot a coach
+		// is about to publish is still in the list they are reviewing.
+		return render_cards(mode == render_mode::live ? for_visitors(section, ctx.content) : section, images,
+		                    ctx.site_url);
 	}
 	if(section.type == "gallery")
 	{

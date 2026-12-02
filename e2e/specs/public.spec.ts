@@ -1,7 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { publishedRoutes } from '../routes';
 import { STAFF_WITH_PHOTO, STAFF_WITH_PORTRAIT } from '../global-setup';
-import { gotoSettled } from '../wt-helpers';
+import { publicAdminClaimLinkFile, publicAdminCredentials } from '../playwright.config';
+import { CLAIM_LINK } from '../accounts';
+import { claimAccount } from '../claim-flow';
+import { clickSettled, gotoSettled, submitForm } from '../wt-helpers';
 
 // The public pages' layout (spec 2026-11-27-layout-overhaul, section 8): one
 // centered column, a section with body text and one image side by side on a
@@ -177,5 +181,62 @@ test.describe('at 1000px', () => {
     const words = (await section.locator('.section-split-text').boundingBox())!;
     const picture = (await section.locator('.section-split-media').boundingBox())!;
     expect(picture.y).toBeGreaterThanOrEqual(words.y + words.height);
+  });
+});
+
+// Live or Not on site (drafts Part B): a robot created in the admin starts Not
+// on site, so its public page is the ordinary 404 until it is published.
+//
+// Serial, retries 0: the first test spends this file's own single-use claim
+// link, and a retry of the group would find it spent.
+test.describe('a new robot', () => {
+  test.describe.configure({ mode: 'serial', retries: 0 });
+
+  test('the public admin claims the account', async ({ page }) => {
+    const claim = readFileSync(publicAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
+    expect(claim, 'no claim link in the --create-admin output').toMatch(CLAIM_LINK);
+    await claimAccount(page, claim, publicAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+  });
+
+  test("a newly created robot's page is the ordinary 404", async ({ page, browser }) => {
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', publicAdminCredentials.username],
+        ['#signin-password', publicAdminCredentials.password],
+      ],
+      '.button-primary',
+    );
+    await expect(page.locator('.account-panel')).toBeVisible();
+
+    let robotPath = '';
+    try {
+      await gotoSettled(page, '/admin/robots');
+      await clickSettled(page, '#new-robot');
+      await page.waitForURL(/\/admin\/robots\/\d+/);
+      robotPath = new URL(page.url()).pathname;
+      await gotoSettled(page, robotPath);
+      const slug = await page.locator('#robot-slug').inputValue();
+      expect(slug).toMatch(/^new-robot(-\d+)?$/);
+
+      // A visitor: no session, so nothing an administrator may preview.
+      const visitor = await browser.newContext();
+      try {
+        const visit = await visitor.newPage();
+        const response = await gotoSettled(visit, `/robots/${slug}`);
+        expect(response?.status()).toBe(404);
+        await expect(visit.locator('main h1')).toContainText('Page not found');
+        await expect(visit.locator('main')).not.toContainText('Untitled robot');
+      } finally {
+        await visitor.close();
+      }
+    } finally {
+      if (robotPath) {
+        await gotoSettled(page, robotPath);
+        await clickSettled(page, '#delete-robot');
+        await page.waitForURL(/\/admin\/robots(\?|$)/);
+      }
+    }
   });
 });

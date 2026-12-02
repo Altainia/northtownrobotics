@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -23,4 +24,12 @@ namespace content
 	// shape is judged; the links themselves are still rendered by
 	// markdown_to_html, so its scheme rules hold.
 	bool is_link_list(std::string_view markdown);
+
+	// `markdown` without the items of a link list (is_link_list) whose link
+	// `keep` refuses, given the link's destination as written. The source
+	// lines of each refused item are removed and every other byte is kept,
+	// so what remains renders exactly as it did. Anything that is not a link
+	// list is returned unchanged: only "Our robots"' shape is ever thinned,
+	// never prose that happens to hold a link.
+	std::string keep_link_items(std::string_view markdown, const std::function<bool(std::string_view url)>& keep);
 } // namespace content

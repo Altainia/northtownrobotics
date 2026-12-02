@@ -123,23 +123,20 @@ namespace admin
 			// descending, and a robot created at 0 sorts below every real one —
 			// so the row a coach just made is the last one on the screen.
 			created.year = Wt::WDate::currentDate().year();
-			m_content.add_robot(created);
+			// Not on site until it is published, as a new page is: an
+			// "Untitled robot" is never live from the moment it is created.
+			created.published = false;
+			const auto id     = m_content.add_robot(created);
 
-			// Said plainly, because there is nothing this screen can do about it:
-			// the robot table has no published column, so unlike a new page there
-			// is no draft state to create it in.
-			report("Created a robot. It is already on the public site, so give it a name and a slug now.");
+			announce("Created a robot. It is not on the site until it is published.");
 
 			// Straight into the editor: the point of the control is to start
 			// editing, and a coach left on the list has to find the row they just
 			// made.
 			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
 			{
-				if(const auto found = m_content.find_robot(slug); found.has_value())
-				{
-					app->setInternalPath(editor_path(found->id), true);
-					return;
-				}
+				app->setInternalPath(editor_path(id), true);
+				return;
 			}
 			build();
 		}

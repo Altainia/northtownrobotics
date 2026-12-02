@@ -33,16 +33,25 @@ public:
 	long long add_sponsor(const sponsor_entry& e);
 	long long add_event(const event_entry& e);
 
-	std::vector<robot_entry>   load_robots(); // newest year first
-	std::optional<robot_entry> find_robot(const std::string& slug);
-	std::vector<sponsor_entry> load_sponsors_by_tier(const std::string& tier);
+	// Every robot, Live or Not on site: the admin and export read.
+	std::vector<robot_entry> load_robots(); // newest year first
+
+	// ── Public reads, and the one form for an unfiltered one ──────────────
+	// Each takes `published_only`, defaulting to true, as load_pages takes
+	// it: a visitor's read leaves the default and sees only Live rows (Not
+	// on site is the ordinary 404 for a robot, and absent from a list); an
+	// administrator's preview, or an admin screen that must find a Not-on-
+	// site row by slug, passes false. One spelling for "unfiltered", so a
+	// reader never has to know a second function exists.
+	std::optional<robot_entry> find_robot(const std::string& slug, bool published_only = true);
+	std::vector<sponsor_entry> load_sponsors_by_tier(const std::string& tier, bool published_only = true);
 
 	// Events with starts_at >= now, soonest first. Backs /upcoming-events.
-	std::vector<event_entry> load_upcoming_events(const Wt::WDateTime& now);
+	std::vector<event_entry> load_upcoming_events(const Wt::WDateTime& now, bool published_only = true);
 
 	// (season, events) newest season first, events chronological within a
 	// season. Backs /schedule, which retains past events.
-	std::vector<std::pair<int, std::vector<event_entry>>> load_events_by_season();
+	std::vector<std::pair<int, std::vector<event_entry>>> load_events_by_season(bool published_only = true);
 
 	// Every non-empty image key mentioned by tier 1 content, sorted and
 	// de-duplicated — never a gallery section's album name
@@ -57,6 +66,10 @@ public:
 	// Every one matches on the entry's `id` and returns false when no row
 	// has it — an update must never turn into an insert, or a stale editor
 	// tab resurrects a page a coach deleted.
+	//
+	// Each writes every field of the entry, `published` included, as
+	// update_page does: a caller changing other fields starts from the row as
+	// read, so a Save never puts a Not-on-site item on the site.
 	bool update_page(const page_entry& e);
 	bool update_section(const section_entry& e);
 	bool update_robot(const robot_entry& e);

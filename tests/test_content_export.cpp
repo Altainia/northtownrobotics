@@ -274,6 +274,73 @@ TEST_CASE("every field the seed loader reads survives the round trip")
 	CHECK(events[0].kind == "outreach");
 }
 
+TEST_CASE("seed_loader reads published and export writes it")
+{
+	// Not on site must survive the round trip for each of the three kinds:
+	// an export that dropped the flag would re-seed every hidden robot,
+	// sponsor and event onto the public site, because a missing key reads as
+	// published.
+	const auto dir = make_dir("published");
+	content_db original{":memory:"};
+
+	for(const bool published: {true, false})
+	{
+		const std::string tag = published ? "live" : "hidden";
+
+		robot_entry r;
+		r.year      = 2020;
+		r.name      = "Robot " + tag;
+		r.slug      = "robot-" + tag;
+		r.published = published;
+		original.add_robot(r);
+
+		sponsor_entry s;
+		s.name      = "Sponsor " + tag;
+		s.tier      = "Business";
+		s.published = published;
+		original.add_sponsor(s);
+
+		event_entry e;
+		e.title     = "Event " + tag;
+		e.starts_at = Wt::WDateTime{Wt::WDate{2026, 3, published ? 4 : 5}, Wt::WTime{8, 30}};
+		e.season    = 2026;
+		e.published = published;
+		original.add_event(e);
+	}
+
+	REQUIRE(admin::export_content(original, dir).errors.empty());
+	for(const char* file: {"robots.json", "sponsors.json", "events.json"})
+	{
+		INFO(file);
+		auto text = read_file(dir / file);
+		std::erase_if(text, [](char c) { return c == ' ' || c == '\n' || c == '\t'; });
+		CHECK(text.find(R"("published":false)") != std::string::npos);
+		CHECK(text.find(R"("published":true)") != std::string::npos);
+	}
+
+	content_db reseeded{":memory:"};
+	REQUIRE(content::seed_from_directory(reseeded, dir).errors.empty());
+
+	const auto robots = reseeded.load_robots();
+	REQUIRE(robots.size() == 2);
+	for(const auto& robot: robots)
+	{
+		CHECK(robot.published == (robot.slug == "robot-live"));
+	}
+	const auto sponsors = reseeded.load_sponsors_all();
+	REQUIRE(sponsors.size() == 2);
+	for(const auto& sponsor: sponsors)
+	{
+		CHECK(sponsor.published == (sponsor.name == "Sponsor live"));
+	}
+	const auto events = reseeded.load_events_all();
+	REQUIRE(events.size() == 2);
+	for(const auto& event: events)
+	{
+		CHECK(event.published == (event.title == "Event live"));
+	}
+}
+
 TEST_CASE("NEEDS-INPUT markers are exported verbatim")
 {
 	const auto dir = make_dir("markers");

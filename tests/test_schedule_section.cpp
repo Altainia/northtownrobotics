@@ -311,3 +311,26 @@ TEST_CASE("an event's title, location and description are shown as typed, never 
 	CHECK(out.find("&lt;i&gt;Kickoff") != std::string::npos);
 	CHECK(out.find("R&amp;amp;D") != std::string::npos);
 }
+
+TEST_CASE("an event that is Not on site is in neither view")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db  db{":memory:"};
+	event_entry hidden;
+	hidden.title     = "Untitled event";
+	hidden.starts_at = Wt::WDateTime{Wt::WDate{2099, 3, 14}, Wt::WTime{9, 0}};
+	hidden.season    = 2099;
+	hidden.published = false;
+	db.add_event(hidden);
+
+	CHECK(headings_without_section_heading("schedule", db).empty());
+
+	section_entry upcoming;
+	upcoming.type     = "upcoming";
+	const auto widget = make_schedule_section(upcoming, db, display::date_format{});
+	const auto html   = text_of(widget.get());
+	CHECK(html.find("Untitled event") == std::string::npos);
+	CHECK(html.find("No upcoming events are scheduled right now.") != std::string::npos);
+}
