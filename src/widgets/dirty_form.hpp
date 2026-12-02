@@ -117,6 +117,8 @@ namespace ui
 	// until the next change. `save` may be null (the form is still cleaned).
 	inline void mark_saved(Wt::WPushButton* save, const std::string& form_id)
 	{
+		// Checked before the button is touched, so a refused id changes nothing.
+		detail::checked_form_id(form_id);
 		if(save != nullptr)
 		{
 			save->setAttributeValue("data-clean-label", detail::utf8(saved_label));

@@ -826,11 +826,10 @@ namespace tasks
 
 		rebuild_log();
 		ui::mark_saved(m_save, std::string{permissions_form_id});
-		// Focus stays on Save permissions, until form_dirty.js disables it and
-		// sends focus to the card's heading: on a success there is nothing for
-		// a screen-reader user to be sent to read.
+		// No setFocus: form_dirty.js disables Save permissions on the clean form
+		// and sends focus to the card's heading, and on a success there is
+		// nothing for a screen-reader user to be sent to read.
 		m_status.announce(*result == 0 ? "Nothing changed." : "Permissions saved.");
-		m_save->setFocus();
 	}
 
 	void settings_view::open_type_form(std::optional<long long> id)

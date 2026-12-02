@@ -105,3 +105,16 @@ TEST_CASE("mark_saved relabels the Save button for the clean form", "[dirty_form
 	CHECK(has(render(*save), R"(data-clean-label="Saved ✓")"));
 	CHECK_NOTHROW(ui::mark_saved(nullptr, "f"));
 }
+
+TEST_CASE("mark_saved with a refused id leaves the Save button as it was", "[dirty_form]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	auto* const save = root.addNew<Wt::WPushButton>("Save");
+	ui::follow_dirty(save, "f", "Save", "s");
+	CHECK_THROWS_AS(ui::mark_saved(save, "x');alert(1);('"), std::invalid_argument);
+	const auto html = render(*save);
+	CHECK(has(html, R"(data-clean-label="Save")"));
+	CHECK_FALSE(has(html, R"(data-clean-label="Saved ✓")"));
+}
