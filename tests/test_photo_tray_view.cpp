@@ -220,3 +220,34 @@ TEST_CASE("the upload control accepts several files", "[photo_tray_view]")
 	auto widget = f.open();
 	CHECK(render(*widget).find("multiple") != std::string::npos);
 }
+
+TEST_CASE("a draft is named by the title it holds, and a key only its snapshot names counts", "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	tray_fixture f;
+	const auto   mine = f.add_photo("2026-11-19-1", f.ada, 19);
+	page_entry   page;
+	page.slug          = "frc";
+	page.title         = "FRC";
+	page.nav_label     = "FRC";
+	page.published     = true;
+	const auto page_id = f.fixture.content.add_page(page);
+	admin::page_snapshot snap;
+	snap.page       = page;
+	snap.page.title = "FRC, renamed in the draft";
+	section_entry hero;
+	hero.type      = "hero";
+	hero.asset_key = "photo.2026-11-19-1";
+	snap.sections  = {hero};
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(snap);
+	REQUIRE(f.fixture.drafts.save(admin::entity_kind::page, page_id, payload, std::nullopt, f.coach, 0)
+	        == admin::draft_save::saved);
+	f.sign_in(f.coach);
+
+	auto widget = f.open();
+	CHECK_FALSE(has_button(*widget, "photo-delete-" + std::to_string(mine)));
+	CHECK(render(*widget).find("Used in a draft: FRC, renamed in the draft") != std::string::npos);
+}

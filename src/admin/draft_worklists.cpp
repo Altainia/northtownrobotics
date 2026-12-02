@@ -11,7 +11,6 @@
 #include "admin/page_editor.hpp"
 #include "auth/user_db.hpp"
 #include "content/content_db.hpp"
-#include "content/section_types.hpp"
 #include "media/tray_db.hpp"
 #include "widgets/render_context.hpp"
 
@@ -23,40 +22,6 @@ namespace admin
 		{
 			std::ranges::stable_sort(refs, [](const image_reference& a, const image_reference& b)
 			                         { return std::tie(a.key, a.label) < std::tie(b.key, b.label); });
-		}
-
-		// The image keys one draft uses: its snapshot's image sections (its
-		// raw placements alone when the snapshot will not parse), each
-		// placement, and each photo an album change adds. A removal is not
-		// a use: the draft takes that photo away.
-		std::set<std::string> keys_of(const draft_entry& draft)
-		{
-			std::set<std::string> keys;
-			if(const auto snap = page_from_json(draft.payload.snapshot_json); snap.has_value())
-			{
-				for(const auto& section: snap->sections)
-				{
-					if(!section.asset_key.empty() && content::section_asset_key_is_image(section.type))
-					{
-						keys.insert(section.asset_key);
-					}
-				}
-			}
-			for(const auto& placement: draft.payload.placements)
-			{
-				if(!placement.key.empty())
-				{
-					keys.insert(placement.key);
-				}
-			}
-			for(const auto& change: draft.payload.album_changes)
-			{
-				if(change.add && !change.key.empty())
-				{
-					keys.insert(change.key);
-				}
-			}
-			return keys;
 		}
 	} // namespace
 
@@ -83,7 +48,7 @@ namespace admin
 				continue;
 			}
 			const auto title = draft_title(draft, *page);
-			for(const auto& key: keys_of(draft))
+			for(const auto& key: image_keys_of(draft))
 			{
 				if(in_tray.contains(key))
 				{

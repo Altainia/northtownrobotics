@@ -712,14 +712,14 @@ namespace admin
 
 			// A History revert (or any other recorded change to the live page)
 			// since the draft was started: the draft still holds the page as
-			// it was then, and its Publish replaces what the revert put back
-			// (drafts spec §3).
+			// it was then, and its Publish replaces the current page (drafts
+			// spec §3). Neutral wording, because a revert is only one way here.
 			if(!m_draft_unreadable &&
 			   m_revisions.latest_revision_id(entity_kind::page, m_page_id).value_or(0) != m_draft->based_on_revision)
 			{
 				ui::add_text(banner,
-				             "This draft was started from an older version of the page. Publishing it replaces the "
-				             "reverted version.",
+				             "The page has changed since this draft was started. Publishing the draft replaces the "
+				             "current page.",
 				             "editor-draft-banner-text")
 				  ->setId("draft-banner-older");
 			}

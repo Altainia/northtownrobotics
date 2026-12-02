@@ -4075,3 +4075,44 @@ TEST_CASE("with JavaScript, Change password opens the popup, and a change is con
 	CHECK(f.db.verify_session_token(f.raw_token, check));
 	CHECK_FALSE(f.db.verify_session_token(other, check));
 }
+
+TEST_CASE("a drafter and an uploader get Site admin, linking to /admin")
+{
+	// Their admin access comes from a grant, not from administer_site: the
+	// drafter lands on the overview, the uploader on Photos (/admin sends
+	// them there). Built by hand: the links follow capabilities.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db         tasks_store{":memory:"};
+	mail::config           mail_cfg;
+	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	for(const auto& held: {auth::to_set(auth::capability::draft_content) | auth::to_set(auth::capability::upload_photos),
+	                       auth::to_set(auth::capability::upload_photos)})
+	{
+		auth::session_data session;
+		session.logged_in    = true;
+		session.user_id      = 1;
+		session.username     = "ava";
+		session.display_name = "Ava";
+		session.user_role    = auth::role::student;
+		session.capabilities = held;
+		db.create_session_token(session);
+
+		const auto widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+		  tasks_store, mail_service, "https://northtownrobotics.com");
+
+		auto* const site = dynamic_cast<Wt::WAnchor*>(find_by_style_class(widget.get(), "account-site-admin"));
+		REQUIRE(site != nullptr);
+		CHECK(site->text().toUTF8() == "Site admin");
+		CHECK(site->link().url().ends_with("admin"));
+		CHECK(find_by_style_class(widget.get(), "account-manage") == nullptr);
+	}
+}

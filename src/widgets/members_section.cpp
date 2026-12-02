@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "admin/admin_routes.hpp"
 #include "display/date_format.hpp"
 #include "form_field.hpp"
 #include "mail/reset_mail.hpp"
@@ -729,17 +730,20 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 
 	// m_session.capabilities, live: signing in rebuilds in place without
 	// reconstructing this widget. Capability checks, never role ones.
-	// administer_site gets the admin itself, whose Accounts tab reaches the
-	// list too; Manage accounts is for a manage_users holder who cannot
-	// open the admin, so nobody gets two links to one place.
-	if(auth::can(m_session.capabilities, auth::capability::administer_site))
+	// Anyone the admin opens for gets it (admin::access_of): administer_site
+	// the whole admin, whose Accounts tab reaches the list too; a drafter the
+	// overview and Pages; an uploader Photos, where /admin sends them.
+	// Manage accounts is for a manage_users holder without administer_site,
+	// so nobody gets two links to one place.
+	if(admin::access_of(m_session) != admin::admin_access::none)
 	{
 		auto* const site =
 		  actions->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::admin_path}), "Site admin");
 		ui::style_as_button(site, ui::button_kind::secondary);
 		site->addStyleClass("account-site-admin");
 	}
-	else if(auth::can(m_session.capabilities, auth::capability::manage_users))
+	if(!auth::can(m_session.capabilities, auth::capability::administer_site) &&
+	   auth::can(m_session.capabilities, auth::capability::manage_users))
 	{
 		auto* const manage =
 		  actions->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::accounts_path}), "Manage accounts");

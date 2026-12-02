@@ -72,6 +72,15 @@ namespace admin
 		}
 	};
 
+	// The image keys one draft uses: for a page draft, its snapshot's image
+	// sections (content::section_asset_key_is_image: never a gallery's
+	// album name); every placement's key; and every photo an album change
+	// adds. A removal is not a use, the draft takes that photo away. A
+	// snapshot that does not parse contributes nothing. The one derivation
+	// of "keys a draft uses": the worklists, the Photos tab's "in a draft"
+	// and the tray's key uniqueness all read it.
+	std::set<std::string> image_keys_of(const draft_entry& draft);
+
 	// The only class that touches content_draft (domain "draft"): at most one
 	// draft per (entity_kind, entity_id).
 	class draft_db
@@ -98,7 +107,7 @@ namespace admin
 
 		// Keys of from_tray placements over every draft.
 		std::set<std::string> tray_keys_in_use();
-		// Every placement key and album_change key over every draft.
+		// image_keys_of over every draft.
 		std::set<std::string> keys_in_use();
 
 	private:

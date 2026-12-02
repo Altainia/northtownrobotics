@@ -1227,7 +1227,7 @@ TEST_CASE("after a History revert the editor's banner says the draft was started
 	auto ed = admin::make_page_editor("frc", ctx);
 	REQUIRE(ed != nullptr);
 	CHECK(text_of(*ed, "draft-banner-older") ==
-	      "This draft was started from an older version of the page. Publishing it replaces the reverted version.");
+	      "The page has changed since this draft was started. Publishing the draft replaces the current page.");
 	CHECK(html_of(*ed, "draft-banner").find("draft-banner-older") != std::string::npos);
 	CHECK(value_of(*ed, "page-title") == "Drafted title");
 }

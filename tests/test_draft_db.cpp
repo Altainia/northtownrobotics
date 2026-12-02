@@ -113,3 +113,62 @@ TEST_CASE("tray_keys_in_use is the union over drafts of from_tray placements", "
 	CHECK(db.tray_keys_in_use() == std::set<std::string>{"photo.1", "photo.2"});
 	CHECK(db.keys_in_use() == std::set<std::string>{"photo.1", "photo.2", "photo.3", "site.key"});
 }
+
+TEST_CASE("image_keys_of: a page snapshot's image sections, every placement, album adds and never a removal",
+          "[draft_db]")
+{
+	admin::page_snapshot snap;
+	snap.page.slug  = "frc";
+	snap.page.title = "FRC";
+	section_entry text_section;
+	text_section.id        = 4;
+	text_section.type      = "text";
+	text_section.asset_key = "site.text-image";
+	section_entry gallery;
+	gallery.id        = 5;
+	gallery.type      = "gallery";
+	gallery.asset_key = "an-album";
+	section_entry empty;
+	empty.id   = 6;
+	empty.type = "text";
+	snap.sections = {text_section, gallery, empty};
+
+	admin::draft_entry page_draft;
+	page_draft.kind                  = admin::entity_kind::page;
+	page_draft.payload.snapshot_json = admin::to_json(snap);
+	page_draft.payload.placements    = {{"section:new-1", "photo.1", "alt", "", "", true},
+	                                    {"album:an-album", "", "alt", "", "", false}};
+	page_draft.payload.album_changes = {{"an-album", "photo.2", true, ""}, {"an-album", "site.removed", false, ""}};
+
+	CHECK(admin::image_keys_of(page_draft) == std::set<std::string>{"photo.1", "photo.2", "site.text-image"});
+
+	// Another kind's snapshot is not read as a page: its placements and adds.
+	admin::draft_entry robot_draft;
+	robot_draft.kind                  = admin::entity_kind::robot;
+	robot_draft.payload.snapshot_json = admin::to_json(snap);
+	robot_draft.payload.placements    = {{"robot-hero", "photo.3", "alt", "", "", true}};
+	CHECK(admin::image_keys_of(robot_draft) == std::set<std::string>{"photo.3"});
+
+	// A snapshot that does not parse: the placements alone.
+	admin::draft_entry broken;
+	broken.payload.snapshot_json = "{not json";
+	broken.payload.placements    = {{"section:1", "photo.4", "alt", "", "", true}};
+	CHECK(admin::image_keys_of(broken) == std::set<std::string>{"photo.4"});
+}
+
+TEST_CASE("keys_in_use is image_keys_of over every draft", "[draft_db]")
+{
+	auto          db = make_db();
+	admin::page_snapshot snap;
+	snap.page.slug  = "frc";
+	snap.page.title = "FRC";
+	section_entry hero;
+	hero.id        = 1;
+	hero.type      = "hero";
+	hero.asset_key = "site.hero";
+	snap.sections  = {hero};
+	admin::draft_payload a = payload(admin::to_json(snap), {{"section:1", "photo.1", "x", "", "", true}});
+	a.album_changes.push_back({"frc", "site.gone", false, ""});
+	db.save(admin::entity_kind::page, 1, a, std::nullopt, 7, 0);
+	CHECK(db.keys_in_use() == std::set<std::string>{"photo.1", "site.hero"});
+}

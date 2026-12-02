@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "db/immediate_transaction.hpp"
+#include "content/section_types.hpp"
 #include "db/open.hpp"
 
 namespace admin
@@ -191,11 +192,37 @@ namespace admin
 		std::set<std::string> keys;
 		for(const auto& d: all())
 		{
-			for(const auto& p: d.payload.placements)
+			keys.merge(image_keys_of(d));
+		}
+		return keys;
+	}
+
+	std::set<std::string> image_keys_of(const draft_entry& draft)
+	{
+		std::set<std::string> keys;
+		if(draft.kind == entity_kind::page)
+		{
+			if(const auto snap = page_from_json(draft.payload.snapshot_json); snap.has_value())
+			{
+				for(const auto& section: snap->sections)
+				{
+					if(!section.asset_key.empty() && content::section_asset_key_is_image(section.type))
+					{
+						keys.insert(section.asset_key);
+					}
+				}
+			}
+		}
+		for(const auto& p: draft.payload.placements)
+		{
+			if(!p.key.empty())
 			{
 				keys.insert(p.key);
 			}
-			for(const auto& c: d.payload.album_changes)
+		}
+		for(const auto& c: draft.payload.album_changes)
+		{
+			if(c.add && !c.key.empty())
 			{
 				keys.insert(c.key);
 			}

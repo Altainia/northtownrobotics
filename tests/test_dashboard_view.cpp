@@ -507,3 +507,50 @@ TEST_CASE("a drafter's overview shows only the drafts tile", "[dashboard][drafts
 	CHECK(html.find("robot.missing") == std::string::npos);
 	CHECK(find_by_id<Wt::WWidget>(*page, "tile-needs-input") == nullptr);
 }
+
+TEST_CASE("the Missing tile names a draft as well as the site", "[dashboard][drafts]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture{"dashboard-drafts-missing-tile"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	fixture.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto frc = fixture.add_page("frc", true);
+	// A key only the draft names, which nothing holds.
+	save_page_draft(fixture, frc,
+	                [](admin::page_snapshot& snap)
+	                {
+		                section_entry hero;
+		                hero.type      = "hero";
+		                hero.asset_key = "robot.only-in-a-draft";
+		                snap.sections.push_back(hero);
+	                });
+
+	auto        ctx    = fixture.context();
+	const auto  screen = overview(ctx);
+	auto* const tile   = find_by_id<Wt::WAnchor>(*screen, "tile-missing");
+	REQUIRE(tile != nullptr);
+	CHECK(render(*tile).find("Named on the site or in a draft but not in the image list") != std::string::npos);
+}
+
+TEST_CASE("a drafter's read error does not mention an Export they never see", "[dashboard][drafts]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture{"dashboard-drafts-read-error"};
+	sign_in_content_drafter(fixture);
+	fixture.add_page("frc", true);
+	{
+		std::ofstream out{fixture.db_path, std::ios::binary | std::ios::trunc};
+		out << "this is not a database";
+	}
+
+	auto                         ctx = fixture.context();
+	std::unique_ptr<Wt::WWidget> screen;
+	REQUIRE_NOTHROW(screen = admin::render_admin_screen("/admin", ctx));
+	REQUIRE(screen != nullptr);
+	const auto message = text_of(*screen, "dashboard-read-error");
+	CHECK(message.find("could not be read") != std::string::npos);
+	CHECK(message.find("Export") == std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "export-content") == nullptr);
+}

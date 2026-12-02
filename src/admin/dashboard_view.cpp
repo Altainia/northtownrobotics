@@ -443,7 +443,7 @@ namespace admin
 				// drawn with zeroes in them: zero is a number a coach would act
 				// on.
 				add_paragraph(m_body,
-				              m_page.has_value()
+				              m_page.has_value() || m_drafts_only
 				                ? "The site's content could not be read, so there is nothing to show here: " + read_error
 				                : "The site's content could not be read, so there is nothing to show here and the "
 				                  "Export button below will refuse: " +
@@ -1290,7 +1290,7 @@ namespace admin
 				if(!m_images_unreadable)
 				{
 					tiles.push_back({"count-unresolved", "tile-missing", "Missing images",
-					                 "Named on the site but not in the image list", "Fix them",
+					                 "Named on the site or in a draft but not in the image list", "Fix them",
 					                 list_path(worklist::missing), count_of(m_missing, m_missing_count)});
 					tiles.push_back({"count-orphans", "tile-unlisted", "Unlisted files",
 					                 "On the server but named by nothing", "Review them", list_path(worklist::unlisted),

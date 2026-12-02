@@ -20,6 +20,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/draft_db.hpp"
+#include "admin/draft_worklists.hpp"
 #include "admin/revocation.hpp"
 #include "admin/upload_form.hpp"
 #include "attendance/team_clock.hpp"
@@ -164,6 +165,7 @@ namespace admin
 
 		std::map<std::string, std::string> photo_tray_screen::draft_uses()
 		{
+			// The worklists' naming (draft_title) and keys (image_keys_of).
 			std::map<std::string, std::string> uses;
 			for(const auto& draft: m_drafts.all())
 			{
@@ -172,19 +174,12 @@ namespace admin
 				{
 					if(const auto page = m_content.find_page_by_id(draft.entity_id); page.has_value())
 					{
-						label = page->title;
+						label = draft_title(draft, *page);
 					}
 				}
-				for(const auto& p: draft.payload.placements)
+				for(const auto& key: image_keys_of(draft))
 				{
-					uses.emplace(p.key, label);
-				}
-				for(const auto& c: draft.payload.album_changes)
-				{
-					if(c.add)
-					{
-						uses.emplace(c.key, label);
-					}
+					uses.emplace(key, label);
 				}
 			}
 			return uses;

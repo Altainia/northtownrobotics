@@ -208,8 +208,9 @@ Behaviour:
   better in testing*.
 - **Delete** (publish rights) deletes the item and its draft, as today, recorded in History.
 - **A revert from History while a draft exists** reverts the live item and leaves the draft; the
-  editor's banner then says "This draft was started from an older version of the page. Publishing
-  it replaces the reverted version." (detected by `based_on_revision` no longer being the latest).
+  editor's banner then says "The page has changed since this draft was started. Publishing the
+  draft replaces the current page." (detected by `based_on_revision` no longer being the latest,
+  which any recorded change to the live page does, not only a revert, hence the neutral wording).
 - **Every image worklist counts drafts**: a key a draft uses is not Unused; a tray photo a draft
   uses is listed in Unlisted as "in a draft (FRC page)" with delete refused while it is; a key a
   draft names that nothing holds is Missing, labelled as the draft's; NEEDS-INPUT in a draft is

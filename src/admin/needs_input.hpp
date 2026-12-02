@@ -45,7 +45,8 @@ namespace admin
 	};
 
 	// Every page (its own fields, then each section in order), robot,
-	// sponsor and event that carries the marker, drafts included.
+	// sponsor and event that carries the marker: the live content only
+	// (the overload below adds the drafts).
 	//
 	// Counted over exactly the text content_export would write for each one
 	// (entity_snapshot's to_json), so the hits always add up to the count of
