@@ -2011,7 +2011,9 @@ test.describe('the editing cycle', () => {
   // editor proves by showing the stored value unchanged.
 
   // Picks `key` on the open picker's Choose tab and presses Use.
-  async function chooseInPicker(page: Page, key: string) {
+  // `placed`: a page section's field, where Use goes on to the placement step
+  // (alt text as used here, drafts spec §4), answered with what it holds.
+  async function chooseInPicker(page: Page, key: string, placed = false) {
     const dialog = page.locator('dialog#picker-dialog[open]');
     await expect(dialog).toBeVisible();
     await page.locator('#picker-search').fill(key);
@@ -2020,6 +2022,10 @@ test.describe('the editing cycle', () => {
     await clickSettled(page, tile);
     await expect(tile).toHaveAttribute('aria-pressed', 'true');
     await clickSettled(page, dialog.getByRole('button', { name: `Use ${key}` }));
+    if (placed) {
+      await expect(dialog.locator('#placement-alt')).not.toHaveValue('');
+      await clickSettled(page, '#placement-done');
+    }
     await expect(dialog).toHaveCount(0);
   }
 
@@ -2131,7 +2137,7 @@ test.describe('the editing cycle', () => {
       const field = page.locator(`#${prefix}-asset-key`);
       // A new section is a hero, whose key names an image.
       await clickSettled(page, `#${prefix}-asset-key-choose`);
-      await chooseInPicker(page, 'fixture.svg');
+      await chooseInPicker(page, 'fixture.svg', true);
       await expect(field).toHaveValue('fixture.svg');
       // A picked image is a change the browser did not type: it counts as
       // unsaved, so reloading asks first (accepted here).

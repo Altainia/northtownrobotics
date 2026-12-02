@@ -82,6 +82,13 @@
   overflow-wrap: anywhere;
 }
 
+// "Not yet on the site", under a tray photo's key: in words, so the
+// difference from a listed image is not a colour alone.
+.picker-tile-note {
+  display: block;
+  font-size: 0.875rem;
+}
+
 // Held at the bottom of the scrolling dialog while the grid scrolls under it,
 // so Use is never out of sight once a tile is picked.
 .picker-use-row {
@@ -107,7 +114,8 @@
 }
 
 .picker-unlisted-heading,
-.picker-adopt-heading {
+.picker-adopt-heading,
+.placement-heading {
   font-size: 1.125rem;
   margin: 0 0 v.$space-sm;
   overflow-wrap: anywhere;

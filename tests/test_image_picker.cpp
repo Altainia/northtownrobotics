@@ -7,6 +7,7 @@
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <vips/vips.h>
 #include <algorithm>
 #include <chrono>
 #include <tuple>
@@ -14,6 +15,8 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -27,6 +30,8 @@
 #include "admin/sponsor_editor.hpp"
 #include "admin/upload_form.hpp"
 #include "admin_test_fixture.hpp"
+#include "auth/capability.hpp"
+#include "media/image_shrink.hpp"
 #include "paths.hpp"
 #include "png_fixtures.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -2172,4 +2177,541 @@ TEST_CASE("opening the picker after the sign-in ended builds nothing and loads n
 	CHECK_FALSE(host.dialog->is_open());
 	CHECK(host.dialog->content()->count() == 0);
 	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-tile-0") == nullptr);
+}
+
+// ── The drafters' picker and placements (drafts spec §4) ─────────────────────
+//
+// A drafter sees only the listed images published content already shows (their
+// alt text is already in public HTML), the tray, and what drafts place; never a
+// staff or alumni photo, an unused image, or one only an unpublished page uses.
+// Choosing asks for alt text as used here, a credit, and where else a listed
+// image is shown.
+
+namespace
+{
+	struct vips_once
+	{
+		vips_once() { media::init_vips(); }
+	} const vips_ready;
+
+	std::string make_jpeg(int width, int height)
+	{
+		VipsImage* base = nullptr;
+		REQUIRE(vips_black(&base, width, height, "bands", 3, nullptr) == 0);
+		void*       data = nullptr;
+		std::size_t size = 0;
+		REQUIRE(vips_jpegsave_buffer(base, &data, &size, "Q", 80, nullptr) == 0);
+		std::string out(static_cast<const char*>(data), size);
+		g_free(data);
+		g_object_unref(base);
+		return out;
+	}
+
+	// A student holding the "May draft site content" grant, signed in.
+	long long sign_in_drafter(editor_fixture& fx)
+	{
+		const auto granter = fx.users.create_user("granter", "Granter", auth::role::admin, auth::actor::system());
+		REQUIRE(granter.has_value());
+		const auto created = fx.users.create_user("drafter", "Ava Quill", auth::role::student, auth::actor::system());
+		REQUIRE(created.has_value());
+		REQUIRE(fx.users.set_content_drafter(auth::actor::user(granter->user_id), created->user_id, true));
+		REQUIRE(sign_in_for_test(fx.users, created->user_id, fx.session));
+		REQUIRE(auth::can(fx.session.capabilities, auth::capability::draft_content));
+		REQUIRE_FALSE(auth::can(fx.session.capabilities, auth::capability::administer_site));
+		return created->user_id;
+	}
+
+	constexpr const char* tray_key  = "photo.2026-12-01-1";
+	constexpr const char* tray_file = "2026-12-01-1.jpg";
+
+	long long add_section_with(editor_fixture& fx, long long page, int ordinal, const std::string& type,
+	                           const std::string& key)
+	{
+		section_entry s;
+		s.page_id   = page;
+		s.ordinal   = ordinal;
+		s.type      = type;
+		s.asset_key = key;
+		return fx.content.add_section(s);
+	}
+
+	// The site a drafter's picker is tested against.
+	struct drafter_world
+	{
+		long long home{0};
+		long long home_hero{0};
+		long long frc{0};
+		long long frc_hero{0};
+		long long frc_second{0};
+		long long hidden{0};
+	};
+
+	drafter_world build_drafter_world(editor_fixture& fx)
+	{
+		media::manifest_document doc;
+		const auto add_asset = [&](const std::string& key, const std::string& file, const std::string& alt)
+		{
+			fx.write_media_file("img/" + file);
+			asset_entry a;
+			a.key      = key;
+			a.path     = "img/" + file;
+			a.alt_text = alt;
+			doc.assets.push_back(a);
+		};
+		add_asset("home.hero", "home.png", "Home hero alt");
+		add_asset("staff.rivera", "staff.png", "Coach Rivera smiling");
+		add_asset("unused.shot", "unused.png", "An unused shot");
+		add_asset("hidden.page", "hidden.png", "On an unpublished page");
+		add_asset("gallery.kickoff", "kickoff.png", "Kickoff photo");
+		add_asset("gallery.secret", "secret.png", "A photo in an album nothing shows");
+		add_asset("draft.placed", "placed.png", "Placed by a draft");
+
+		media_item_entry shown;
+		shown.year      = 2024;
+		shown.album     = "2024";
+		shown.asset_key = "gallery.kickoff";
+		shown.ordinal   = 1;
+		media_item_entry unshown;
+		unshown.year      = 2024;
+		unshown.album     = "secret-album";
+		unshown.asset_key = "gallery.secret";
+		unshown.ordinal   = 1;
+		doc.media_items = {shown, unshown};
+
+		staff_entry rivera;
+		rivera.name      = "Coach Rivera";
+		rivera.role      = "Head coach";
+		rivera.published = true;
+		rivera.asset_key = "staff.rivera";
+		doc.staff        = {rivera};
+		REQUIRE(fx.seed_manifest(doc).ok);
+
+		// An unlisted file, which only a coach's picker offers.
+		plant(fx, "img/stray.png", valid_png());
+
+		drafter_world w;
+		w.home      = fx.add_page("home", true);
+		w.home_hero = add_section_with(fx, w.home, 1, "hero", "home.hero");
+		add_section_with(fx, w.home, 2, "gallery", "2024");
+		w.frc        = fx.add_page("frc", true);
+		w.frc_hero   = add_section_with(fx, w.frc, 1, "hero", "");
+		w.frc_second = add_section_with(fx, w.frc, 2, "hero", "");
+		w.hidden     = fx.add_page("hidden", false);
+		add_section_with(fx, w.hidden, 1, "hero", "hidden.page");
+
+		// A photo in the tray, as an upload leaves it.
+		std::filesystem::create_directories(fx.media_root / "tray");
+		{
+			std::ofstream out{fx.media_root / "tray" / tray_file, std::ios::binary};
+			out << make_jpeg(8, 8);
+		}
+		media::tray_photo photo;
+		photo.key           = tray_key;
+		photo.file          = tray_file;
+		photo.original_name = "ava-at-the-library.jpg";
+		photo.uploaded_by   = 1;
+		photo.uploaded_at   = Wt::WDateTime::currentDateTime();
+		photo.width         = 8;
+		photo.height        = 8;
+		REQUIRE(fx.tray.add(photo) != 0);
+
+		// Another page's draft places draft.placed.
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(
+		  admin::page_snapshot{*fx.content.find_page_by_id(w.hidden), fx.content.load_sections(w.hidden)});
+		payload.placements = {{.where = "section:1", .key = "draft.placed", .alt_text = "Placed by a draft"}};
+		REQUIRE(fx.drafts.save(admin::entity_kind::page, w.hidden, payload, std::nullopt, 1, 0) ==
+		        admin::draft_save::saved);
+		return w;
+	}
+
+	std::string button_text(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const button = find_by_id<Wt::WPushButton>(root, id);
+		REQUIRE(button != nullptr);
+		return button->text().toUTF8();
+	}
+
+	std::string asset_field(long long section)
+	{
+		return "section-" + std::to_string(section) + "-asset-key";
+	}
+
+	std::optional<admin::placement> placement_in_draft(editor_fixture& fx, long long page, const std::string& where)
+	{
+		const auto draft = fx.drafts.find(admin::entity_kind::page, page);
+		if(!draft.has_value())
+		{
+			return std::nullopt;
+		}
+		const auto found = std::ranges::find(draft->payload.placements, where, &admin::placement::where);
+		if(found == draft->payload.placements.end())
+		{
+			return std::nullopt;
+		}
+		return *found;
+	}
+} // namespace
+
+TEST_CASE("drafter_visible_keys is what published content shows, the tray, and what drafts place",
+          "[picker][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	build_drafter_world(fixture);
+
+	// A robot is public, and so is the album named by its slug.
+	robot_entry robot;
+	robot.name           = "Tim";
+	robot.slug           = "tim-2025";
+	robot.year           = 2025;
+	robot.hero_asset_key = "unused.shot";
+	fixture.content.add_robot(robot);
+
+	// A published page titled with a NEEDS-INPUT marker is the ordinary 404,
+	// so what it shows is shown to nobody.
+	page_entry marked;
+	marked.slug      = "marked";
+	marked.title     = "NEEDS-INPUT: a title";
+	marked.published = true;
+	const auto marked_id = fixture.content.add_page(marked);
+	add_section_with(fixture, marked_id, 1, "hero", "staff.rivera");
+
+	auto       ctx  = fixture.context();
+	const auto keys = admin::drafter_visible_keys(ctx);
+	CHECK(keys == std::set<std::string>{"home.hero", "gallery.kickoff", "unused.shot", tray_key, "draft.placed"});
+}
+
+TEST_CASE("a drafter's Choose tab lists published-shown images and tray photos, and not a staff photo or an "
+          "unused image",
+          "[picker][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	build_drafter_world(fixture);
+	sign_in_drafter(fixture);
+
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+	const auto html = render(*host.dialog);
+
+	for(const auto* const key: {"home.hero", "gallery.kickoff", "draft.placed", tray_key})
+	{
+		INFO(key);
+		tile_for(host.root, key);
+	}
+	CHECK(html.find("Home hero alt") != std::string::npos);
+	for(const auto* const hidden: {"staff.rivera", "Coach Rivera smiling", "unused.shot", "An unused shot",
+	                               "hidden.page", "On an unpublished page", "gallery.secret", "nothing shows"})
+	{
+		INFO(hidden);
+		CHECK(html.find(hidden) == std::string::npos);
+	}
+	// No unlisted files either: those are a coach's to adopt.
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-unlisted") == nullptr);
+	CHECK(html.find("stray.png") == std::string::npos);
+
+	// The search covers only what is shown.
+	search(host.root, "Rivera");
+	CHECK(text_of(host.root, "picker-matches") == "No image's key or alt text contains \"Rivera\".");
+}
+
+TEST_CASE("tray photos are marked 'Not yet on the site'", "[picker][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	build_drafter_world(fixture);
+	sign_in_drafter(fixture);
+
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+	const auto tray_tile = render(*find_by_id<Wt::WWidget>(host.root, tile_for(host.root, tray_key)));
+	CHECK(tray_tile.find("Not yet on the site") != std::string::npos);
+	CHECK(tray_tile.find("/unlisted/tray/" + std::string{tray_file}) != std::string::npos);
+	// Its original name stays on the tray row.
+	CHECK(render(*host.dialog).find("ava-at-the-library") == std::string::npos);
+
+	const auto listed_tile = render(*find_by_id<Wt::WWidget>(host.root, tile_for(host.root, "home.hero")));
+	CHECK(listed_tile.find("Not yet on the site") == std::string::npos);
+}
+
+TEST_CASE("a drafter's picker has no Add tab; it has 'Upload to the tray'", "[picker][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	build_drafter_world(fixture);
+	const auto drafter = sign_in_drafter(fixture);
+
+	auto        ctx = fixture.context();
+	bare_picker host;
+	std::string chosen;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"},
+	                         [&chosen](const std::string& key) { chosen = key; });
+	const auto html = render(*host.dialog);
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-tab-add") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-upload-key") == nullptr);
+	CHECK(html.find("Add a new image") == std::string::npos);
+	CHECK(button_text(host.root, "picker-tab-tray") == "Upload to the tray");
+	click(host.root, "picker-tab-tray");
+	CHECK(shown(host.root, "picker-panel-tray"));
+
+	// An upload goes to the tray under a neutral key, and is then chosen.
+	auto* const picker = find_by_id<admin::image_picker>(host.root, "image-picker");
+	REQUIRE(picker != nullptr);
+	picker->receive_tray_upload(make_jpeg(20, 20), "sam-at-kickoff.jpg");
+	CHECK_FALSE(host.dialog->is_open());
+	const auto photos = fixture.tray.list();
+	REQUIRE(photos.size() == 2);
+	CHECK(photos.front().uploaded_by == drafter);
+	CHECK(photos.front().key.starts_with("photo."));
+	CHECK(photos.front().key != tray_key);
+	CHECK(chosen == photos.front().key);
+	// Nothing went into the image list.
+	for(const auto& asset: fixture.manifest.load().document.assets)
+	{
+		CHECK(asset.key != chosen);
+	}
+
+	// A refusal stays in the popup.
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+	find_by_id<admin::image_picker>(host.root, "image-picker")->receive_tray_upload("not an image", "a.jpg");
+	CHECK(host.dialog->is_open());
+	CHECK_FALSE(text_of(host.root, "picker-summary").empty());
+	CHECK(fixture.tray.list().size() == 2);
+}
+
+TEST_CASE("choosing a tray photo requires alt text before Save draft", "[picker][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	const auto                 w = build_drafter_world(fixture);
+	sign_in_drafter(fixture);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_page_editor("frc", ctx);
+	REQUIRE(editor != nullptr);
+	const auto field  = asset_field(w.frc_hero);
+	auto* const dialog = find_by_id<ui::modal_dialog>(*editor, "picker-dialog");
+	REQUIRE(dialog != nullptr);
+
+	click(*editor, field + "-choose");
+	press(*editor, tile_for(*editor, tray_key));
+	click(*editor, "picker-use");
+	// The placement step, in the popup.
+	CHECK(dialog->is_open());
+	CHECK(shown(*editor, "picker-review"));
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-alt")->valueText().empty());
+	CHECK(find_by_id<Wt::WWidget>(*editor, "placement-caption") == nullptr);
+	click(*editor, "placement-done");
+	CHECK(dialog->is_open());
+
+	type_into(*editor, "placement-alt", "Students at the library");
+	type_into(*editor, "placement-credit", "Photo: Ava");
+	click(*editor, "placement-done");
+	CHECK_FALSE(dialog->is_open());
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, field)->valueText().toUTF8() == tray_key);
+	// The placement's alt text beneath the field, with the tray picture.
+	const auto preview = preview_html(*editor, field);
+	CHECK(preview.find("Students at the library") != std::string::npos);
+	CHECK(preview.find("/unlisted/tray/" + std::string{tray_file}) != std::string::npos);
+
+	click(*editor, "save-draft");
+	const auto placed = placement_in_draft(fixture, w.frc, "section:" + std::to_string(w.frc_hero));
+	REQUIRE(placed.has_value());
+	CHECK(placed->key == tray_key);
+	CHECK(placed->alt_text == "Students at the library");
+	CHECK(placed->credit == "Photo: Ava");
+	CHECK(placed->from_tray);
+
+	// A tray photo typed into a field, with no alt text anywhere: Save draft
+	// refuses, on that field.
+	const auto second = asset_field(w.frc_second);
+	set_key_and_leave(*editor, second, tray_key);
+	click(*editor, "save-draft");
+	CHECK(text_of(*editor, second + "-error").find("alt text") != std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(*editor, second)->attributeValue("aria-invalid") == "true");
+	CHECK_FALSE(placement_in_draft(fixture, w.frc, "section:" + std::to_string(w.frc_second)).has_value());
+	const auto draft = fixture.drafts.find(admin::entity_kind::page, w.frc);
+	REQUIRE(draft.has_value());
+	CHECK(draft->payload.snapshot_json.find("\"" + std::string{tray_key} + "\"") != std::string::npos);
+	// Only the first section's key is in the saved draft.
+	const auto snap = admin::page_from_json(draft->payload.snapshot_json);
+	REQUIRE(snap.has_value());
+	CHECK(snap->sections.at(1).asset_key.empty());
+}
+
+TEST_CASE("choosing a listed image prefills its alt text and names where else it is shown", "[picker][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	const auto                 w = build_drafter_world(fixture);
+	sign_in_drafter(fixture);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_page_editor("frc", ctx);
+	REQUIRE(editor != nullptr);
+	const auto field = asset_field(w.frc_hero);
+
+	click(*editor, field + "-choose");
+	press(*editor, tile_for(*editor, "home.hero"));
+	click(*editor, "picker-use");
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-alt")->valueText().toUTF8() == "Home hero alt");
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-credit")->valueText().empty());
+	CHECK(text_of(*editor, "placement-also-shown") == "Also shown on: Title home");
+
+	type_into(*editor, "placement-alt", "The team on the home page");
+	click(*editor, "placement-done");
+	CHECK(preview_html(*editor, field).find("The team on the home page") != std::string::npos);
+	click(*editor, "save-draft");
+	const auto placed = placement_in_draft(fixture, w.frc, "section:" + std::to_string(w.frc_hero));
+	REQUIRE(placed.has_value());
+	CHECK(placed->key == "home.hero");
+	CHECK(placed->alt_text == "The team on the home page");
+	CHECK_FALSE(placed->from_tray);
+
+	// Choosing again for the same section replaces that placement.
+	click(*editor, field + "-choose");
+	press(*editor, tile_for(*editor, "gallery.kickoff"));
+	click(*editor, "picker-use");
+	CHECK(text_of(*editor, "placement-also-shown") == "Also shown on: Title home");
+	click(*editor, "placement-done");
+	click(*editor, "save-draft");
+	const auto draft = fixture.drafts.find(admin::entity_kind::page, w.frc);
+	REQUIRE(draft.has_value());
+	REQUIRE(draft->payload.placements.size() == 1);
+	CHECK(draft->payload.placements.front().key == "gallery.kickoff");
+	CHECK(draft->payload.placements.front().alt_text == "Kickoff photo");
+}
+
+TEST_CASE("a drafter's typed key previews only a key they may see", "[picker][drafter][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	const auto                 w = build_drafter_world(fixture);
+	sign_in_drafter(fixture);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_page_editor("frc", ctx);
+	REQUIRE(editor != nullptr);
+	const auto field = asset_field(w.frc_hero);
+
+	for(const auto* const key: {"staff.rivera", "unused.shot", "hidden.page", "no.such.key"})
+	{
+		INFO(key);
+		set_key_and_leave(*editor, field, key);
+		const auto html = preview_html(*editor, field);
+		CHECK(html.find("This key is not one you can preview.") != std::string::npos);
+		CHECK(html.find("<img") == std::string::npos);
+		CHECK(html.find("Coach Rivera") == std::string::npos);
+		CHECK(html.find("An unused shot") == std::string::npos);
+		CHECK(html.find("unpublished page") == std::string::npos);
+	}
+	set_key_and_leave(*editor, field, "home.hero");
+	CHECK(preview_html(*editor, field).find("Home hero alt") != std::string::npos);
+
+	// And on a page load, for a key already in the field: the unpublished
+	// page's own section, which no visitor sees.
+	{
+		const auto hidden = admin::make_page_editor("hidden", ctx);
+		REQUIRE(hidden != nullptr);
+		const auto section = fixture.content.load_sections(w.hidden).front().id;
+		const auto html    = preview_html(*hidden, asset_field(section));
+		CHECK(html.find("This key is not one you can preview.") != std::string::npos);
+		CHECK(html.find("unpublished page") == std::string::npos);
+		CHECK(html.find("<img") == std::string::npos);
+		// A key the live section already shows is not the drafter's choice,
+		// so it does not stop their Save draft.
+		click(*hidden, "save-draft");
+		CHECK(text_of(*hidden, asset_field(section) + "-error").empty());
+		CHECK(fixture.drafts.find(admin::entity_kind::page, w.hidden)->version == 2);
+	}
+	const auto reloaded = admin::make_page_editor("frc", ctx);
+
+	// Typed, a key they may not see is not saved into their draft.
+	set_key_and_leave(*reloaded, field, "unused.shot");
+	click(*reloaded, "save-draft");
+	CHECK(text_of(*reloaded, field + "-error").find("not one you can use") != std::string::npos);
+	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
+}
+
+TEST_CASE("a coach's picker is unchanged", "[picker][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	build_drafter_world(fixture);
+	fixture.sign_in_as(auth::role::coach);
+
+	robot_entry robot;
+	robot.name = "Tim";
+	robot.slug = "tim-2025";
+	robot.year = 2025;
+	robot.id   = fixture.content.add_robot(robot);
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_robot_editor(robot.id, ctx);
+	REQUIRE(editor != nullptr);
+
+	click(*editor, "robot-hero-asset-key-choose");
+	const auto html = render(*find_by_id<ui::modal_dialog>(*editor, "picker-dialog"));
+	// Every listed image, the Add tab and the unlisted files; no tray.
+	for(const auto* const key: {"home.hero", "staff.rivera", "unused.shot", "hidden.page", "gallery.secret"})
+	{
+		INFO(key);
+		tile_for(*editor, key);
+	}
+	CHECK(button_text(*editor, "picker-tab-add") == "Add a new image");
+	CHECK(find_by_id<Wt::WWidget>(*editor, "picker-tab-tray") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*editor, "picker-unlisted") != nullptr);
+	CHECK(html.find("Not yet on the site") == std::string::npos);
+	CHECK(html.find(tray_key) == std::string::npos);
+
+	// Use fills the field at once: no placement step.
+	press(*editor, tile_for(*editor, "staff.rivera"));
+	click(*editor, "picker-use");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*editor, "picker-dialog")->is_open());
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "robot-hero-asset-key")->valueText().toUTF8() == "staff.rivera");
+	CHECK(preview_html(*editor, "robot-hero-asset-key").find("Coach Rivera smiling") != std::string::npos);
+}
+
+TEST_CASE("a coach choosing in the page editor keeps the Add tab and records a placement", "[picker][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	const auto                 w = build_drafter_world(fixture);
+	fixture.sign_in_as(auth::role::coach);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_page_editor("frc", ctx);
+	REQUIRE(editor != nullptr);
+	const auto field = asset_field(w.frc_hero);
+
+	click(*editor, field + "-choose");
+	CHECK(button_text(*editor, "picker-tab-add") == "Add a new image");
+	CHECK(find_by_id<Wt::WWidget>(*editor, "picker-unlisted") != nullptr);
+	// Every listed image, and the tray.
+	tile_for(*editor, "staff.rivera");
+	tile_for(*editor, tray_key);
+
+	press(*editor, tile_for(*editor, "unused.shot"));
+	click(*editor, "picker-use");
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-alt")->valueText().toUTF8() == "An unused shot");
+	// Nothing published shows it.
+	CHECK(find_by_id<Wt::WWidget>(*editor, "placement-also-shown") == nullptr);
+	type_into(*editor, "placement-alt", "A better description");
+	click(*editor, "placement-done");
+	click(*editor, "save-draft");
+	const auto placed = placement_in_draft(fixture, w.frc, "section:" + std::to_string(w.frc_hero));
+	REQUIRE(placed.has_value());
+	CHECK(placed->key == "unused.shot");
+	CHECK(placed->alt_text == "A better description");
 }

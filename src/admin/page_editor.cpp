@@ -35,6 +35,7 @@
 #include "auth/user_db.hpp"
 #include "content/section_types.hpp"
 #include "paths.hpp"
+#include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
@@ -402,6 +403,16 @@ namespace admin
 			// reported) when it may not go ahead.
 			bool may_write_draft(const std::string& verb);
 			bool valid_page_fields(const page_snapshot& state);
+			// The placements a write of `state` carries (drafts spec §4): the
+			// album ones, and each section's only while that section is in
+			// `state` showing the key it was written for.
+			std::vector<placement> placements_for(const page_snapshot& state) const;
+			// Save draft's and Save & publish's check of the image fields:
+			// a photo from the tray needs its alt text, and a drafter may put
+			// in a field only a key drafter_visible_keys names (one the live
+			// section already shows stays). False, with the fields marked and
+			// the reason reported, when it may not go ahead.
+			bool valid_images(const page_snapshot& state);
 			write_result write_draft(const page_snapshot& state, std::vector<placement> placements);
 			void report_stale();
 
@@ -434,6 +445,9 @@ namespace admin
 			std::optional<draft_entry> m_draft;
 			page_snapshot              m_base;
 			bool                       m_draft_unreadable{false};
+			// The draft's placements, and any made in the picker since it was
+			// loaded: what the next write carries (placements_for).
+			std::vector<placement>     m_placements;
 			// True between a Save draft and the next rebuild from elsewhere:
 			// Save draft's clean label is then "Saved ✓".
 			bool                       m_just_saved{false};
@@ -517,6 +531,7 @@ namespace admin
 			m_live  = m_content.find_page_by_id(m_page_id);
 			m_draft = m_drafts.find(entity_kind::page, m_page_id);
 			m_draft_unreadable = false;
+			m_placements       = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
 			if(!m_live.has_value())
 			{
 				return;
@@ -844,10 +859,26 @@ namespace admin
 					// album name.
 					if(content::section_asset_key_is_image(section.type))
 					{
-						add_choose_image_button(block, *m_picker, m_ctx, fields.asset_key,
-						                        "Image for section " + std::to_string(section.ordinal) + " of " +
-						                          m_title_text->text().toUTF8(),
-						                        [this](const std::string& message) { announce(message); });
+						// What is chosen is placed: its alt text as used
+						// here, kept in the draft against this section.
+						const auto where = placement_where(section.id);
+						add_choose_image_button(
+						  block, *m_picker, m_ctx, fields.asset_key,
+						  "Image for section " + std::to_string(section.ordinal) + " of " +
+						    m_title_text->text().toUTF8(),
+						  [this](const std::string& message) { announce(message); },
+						  placement_hook{.where   = where,
+						                 .current = [this, where]() -> std::optional<placement>
+						                 {
+							                 const auto found = std::ranges::find(m_placements, where, &placement::where);
+							                 return found != m_placements.end() ? std::optional{*found} : std::nullopt;
+						                 },
+						                 .placed = [this](const placement& made)
+						                 {
+							                 std::erase_if(m_placements, [&made](const placement& p)
+							                               { return p.where == made.where; });
+							                 m_placements.push_back(made);
+						                 }});
 						// A picked image changes the field on the server, which
 						// the browser's own dirty marking never sees.
 						fields.asset_key.control->changed().connect(this, [this] { mark_dirty(); });
@@ -1211,6 +1242,90 @@ namespace admin
 			return true;
 		}
 
+		std::vector<placement> page_editor_screen::placements_for(const page_snapshot& state) const
+		{
+			std::vector<placement> out;
+			for(const auto& p: m_placements)
+			{
+				if(!p.where.starts_with("section:"))
+				{
+					out.push_back(p);
+					continue;
+				}
+				const auto shown = std::ranges::any_of(state.sections, [&p](const section_entry& section)
+				                                       { return placement_where(section.id) == p.where &&
+				                                                section.asset_key == p.key; });
+				if(shown)
+				{
+					out.push_back(p);
+				}
+			}
+			return out;
+		}
+
+		bool page_editor_screen::valid_images(const page_snapshot& state)
+		{
+			const auto placements = placements_for(state);
+			const bool drafter    = !may_edit_content(m_session);
+			std::optional<std::set<std::string>> visible;
+			std::vector<section_entry>           live;
+			if(drafter)
+			{
+				visible = drafter_visible_keys(m_ctx);
+				live    = m_content.load_sections(m_page_id);
+			}
+
+			std::optional<std::string> first_problem;
+			for(const auto& fields: m_sections)
+			{
+				if(fields.asset_key.control == nullptr)
+				{
+					continue;
+				}
+				clear_field_error(fields.asset_key);
+				const auto section = std::ranges::find(state.sections, fields.id, &section_entry::id);
+				if(section == state.sections.end() || section->asset_key.empty() ||
+				   !content::section_asset_key_is_image(section->type))
+				{
+					continue;
+				}
+				const auto& key = section->asset_key;
+				const auto  label = "Section " + std::to_string(section->ordinal);
+
+				if(drafter && !visible->contains(key))
+				{
+					const auto was = std::ranges::find(live, section->id, &section_entry::id);
+					if(was == live.end() || was->asset_key != key)
+					{
+						set_field_error(fields.asset_key,
+						                "That key is not one you can use here. Choose an image with Choose image….");
+						first_problem = first_problem.value_or(label + "'s image key is not one you can use.");
+						continue;
+					}
+				}
+
+				// A photo still in the tray goes on the site only with the alt
+				// text its placement carries (drafts spec §4).
+				if(m_ctx.tray.find_by_key(key).has_value())
+				{
+					const auto placed = std::ranges::find(placements, placement_where(section->id), &placement::where);
+					if(placed == placements.end() || text::is_blank(placed->alt_text))
+					{
+						set_field_error(fields.asset_key,
+						                "This photo is not on the site yet, so it needs alt text. Choose it with "
+						                "Choose image… and say what it shows.");
+						first_problem = first_problem.value_or(label + "'s photo needs alt text.");
+					}
+				}
+			}
+			if(first_problem.has_value())
+			{
+				report("The draft was not saved: " + *first_problem);
+				return false;
+			}
+			return true;
+		}
+
 		page_editor_screen::write_result page_editor_screen::write_draft(const page_snapshot&   state,
 		                                                                 std::vector<placement> placements)
 		{
@@ -1261,12 +1376,11 @@ namespace admin
 				return;
 			}
 			const auto state = form_state();
-			if(!valid_page_fields(state))
+			if(!valid_page_fields(state) || !valid_images(state))
 			{
 				return;
 			}
-			const auto placements = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
-			switch(write_draft(state, placements))
+			switch(write_draft(state, placements_for(state)))
 			{
 			case write_result::stale:
 				report_stale();
@@ -1309,8 +1423,7 @@ namespace admin
 			created.type = std::string{content::section_types.front().id};
 			state.sections.push_back(created);
 
-			const auto placements = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
-			switch(write_draft(state, placements))
+			switch(write_draft(state, placements_for(state)))
 			{
 			case write_result::stale:
 				report_stale();
@@ -1350,11 +1463,9 @@ namespace admin
 				section.ordinal = ++renumbered;
 			}
 
-			// An image the draft placed in that section goes with it.
-			auto placements = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
-			std::erase_if(placements, [where = placement_where(section_id)](const placement& p) { return p.where == where; });
-
-			switch(write_draft(state, std::move(placements)))
+			// An image the draft placed in that section goes with it: the
+			// section is no longer in `state`, so placements_for drops it.
+			switch(write_draft(state, placements_for(state)))
 			{
 			case write_result::stale:
 				report_stale();
@@ -1487,14 +1598,17 @@ namespace admin
 			// server cannot see the browser's dirty mark, so it compares the
 			// form with what it loaded — which is also how a browser without
 			// JavaScript, whose Publish… is always enabled, gets the same.
-			const auto state = form_state();
-			if(to_json(state) != to_json(m_base))
+			// A placement made since the draft was saved (alt text written in
+			// the picker for a key the field already named) is unsaved too.
+			const auto state      = form_state();
+			const auto placements = placements_for(state);
+			const auto saved      = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
+			if(to_json(state) != to_json(m_base) || placements != saved)
 			{
-				if(!valid_page_fields(state))
+				if(!valid_page_fields(state) || !valid_images(state))
 				{
 					return;
 				}
-				const auto placements = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
 				switch(write_draft(state, placements))
 				{
 				case write_result::stale:

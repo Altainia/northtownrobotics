@@ -1018,3 +1018,124 @@ TEST_CASE("Publish… for a page with no draft refuses a draft saved before the 
 	CHECK(fx.drafts.find(admin::entity_kind::page, page).has_value());
 	CHECK(text_of(*ed, "page-editor-summary").starts_with("Someone saved a draft of this page since you opened Publish"));
 }
+
+// ── Placements across saves (drafts spec §4) ────────────────────────────────
+
+namespace
+{
+	long long add_image_section(editor_fixture& fx, long long page_id, int ordinal, const std::string& key)
+	{
+		section_entry s;
+		s.page_id   = page_id;
+		s.ordinal   = ordinal;
+		s.type      = "hero";
+		s.asset_key = key;
+		return fx.content.add_section(s);
+	}
+
+	std::string where_of(long long section)
+	{
+		return "section:" + std::to_string(section);
+	}
+
+	// A draft of the page as it stands, holding `placements` and `changes`.
+	void seed_draft(editor_fixture& fx, long long page_id, std::vector<admin::placement> placements,
+	                std::vector<admin::album_change> changes = {})
+	{
+		admin::draft_payload payload;
+		payload.snapshot_json =
+		  admin::to_json(admin::page_snapshot{*fx.content.find_page_by_id(page_id), fx.content.load_sections(page_id)});
+		payload.placements    = std::move(placements);
+		payload.album_changes = std::move(changes);
+		REQUIRE(fx.drafts.save(admin::entity_kind::page, page_id, payload, std::nullopt, 1, 0) ==
+		        admin::draft_save::saved);
+	}
+
+	std::vector<admin::placement> placements_of(editor_fixture& fx, long long page_id)
+	{
+		const auto draft = fx.drafts.find(admin::entity_kind::page, page_id);
+		REQUIRE(draft.has_value());
+		return draft->payload.placements;
+	}
+} // namespace
+
+TEST_CASE("Save draft keeps the draft's placements and album changes")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page = fx.add_page("frc", true);
+	const auto hero = add_image_section(fx, page, 1, "frc.hero");
+	const admin::placement section_placement{.where = where_of(hero), .key = "frc.hero", .alt_text = "Placed alt"};
+	const admin::placement album_placement{.where = "album:2024", .key = "kickoff", .caption = "Kickoff"};
+	const admin::album_change change{.album = "2024", .key = "kickoff", .add = true, .caption = "Kickoff"};
+	seed_draft(fx, page, {section_placement, album_placement}, {change});
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "page-title", "A new title");
+	click(*ed, "save-draft");
+
+	const auto draft = fx.drafts.find(admin::entity_kind::page, page);
+	REQUIRE(draft.has_value());
+	CHECK(draft_of(fx, page).page.title == "A new title");
+	CHECK(draft->payload.placements == std::vector<admin::placement>{section_placement, album_placement});
+	CHECK(draft->payload.album_changes == std::vector<admin::album_change>{change});
+
+	// And again, from the rebuilt form.
+	type_into(*ed, "page-title", "Another title");
+	click(*ed, "save-draft");
+	CHECK(placements_of(fx, page) == std::vector<admin::placement>{section_placement, album_placement});
+}
+
+TEST_CASE("a section's placement goes when its key is typed over, and stays while the key does")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page  = fx.add_page("frc", true);
+	const auto first = add_image_section(fx, page, 1, "first.key");
+	const auto other = add_image_section(fx, page, 2, "other.key");
+	const admin::placement kept{.where = where_of(other), .key = "other.key", .alt_text = "Other alt"};
+	seed_draft(fx, page, {{.where = where_of(first), .key = "first.key", .alt_text = "First alt"}, kept});
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "section-" + std::to_string(first) + "-asset-key", "replaced.key");
+	click(*ed, "save-draft");
+	// The alt text was written for first.key, not for whatever replaced it.
+	CHECK(placements_of(fx, page) == std::vector<admin::placement>{kept});
+}
+
+TEST_CASE("Delete section erases that section's placements and keeps the others")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	const auto page   = fx.add_page("frc", true);
+	const auto doomed = add_image_section(fx, page, 1, "doomed.key");
+	const auto kept   = add_image_section(fx, page, 2, "kept.key");
+	const admin::placement keep{.where = where_of(kept), .key = "kept.key", .alt_text = "Kept alt"};
+	const admin::placement album{.where = "album:2024", .key = "kickoff", .caption = "Kickoff"};
+	seed_draft(fx, page, {{.where = where_of(doomed), .key = "doomed.key", .alt_text = "Doomed alt"}, keep, album},
+	           {{.album = "2024", .key = "kickoff"}});
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto prefix = "section-" + std::to_string(doomed);
+	click(*ed, prefix + "-delete");
+	click(*ed, prefix + "-delete-confirm");
+
+	CHECK(draft_of(fx, page).sections.size() == 1);
+	CHECK(placements_of(fx, page) == std::vector<admin::placement>{keep, album});
+	CHECK(fx.drafts.find(admin::entity_kind::page, page)->payload.album_changes.size() == 1);
+}

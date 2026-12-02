@@ -15,7 +15,7 @@ import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
-import { newestTrayPhotoOf, placeInPageDraft } from '../draft-fixtures';
+import { newestTrayPhotoOf } from '../draft-fixtures';
 import { openSeededRobotEditor } from '../robot-editor';
 import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
@@ -511,6 +511,48 @@ async function deleteTrayPhotos(page: Page) {
     await clickSettled(page, '#photo-delete-confirm');
     await expect(mine).toHaveCount(left - 1);
   }
+}
+
+// The image picker's placement step (drafts spec §4) for `key`, from the
+// Choose image… beside the image-key field `field` (its DOM id).
+async function openPlacementStep(page: Page, field: string, key: string) {
+  await clickSettled(page, `#${field}-choose`);
+  const picker = page.locator('dialog#picker-dialog[open]');
+  await expect(picker).toBeVisible();
+  await clickSettled(page, picker.locator('.picker-grid > li > button', { hasText: key }));
+  await clickSettled(page, '#picker-use');
+  await expect(picker.locator('#placement-alt')).toBeVisible();
+}
+
+// A new section on `slug`'s draft, adding it and opening the editor again; the
+// new section's DOM id prefix ("section-new-<n>").
+async function addDraftSection(page: Page, slug: string): Promise<string> {
+  await openPageEditorScripted(page, slug);
+  await clickSettled(page, '#add-section');
+  const added = page.locator('select[id^="section-new-"][id$="-type"]').last();
+  await expect(added).toBeVisible();
+  const prefix = (await added.getAttribute('id'))!.replace(/-type$/, '');
+  await openPageEditorScripted(page, slug);
+  return prefix;
+}
+
+// A draft of `slug` whose new section shows a photo uploaded to the tray now,
+// placed through the picker with `alt`; the other fields as given. Undo with
+// discardPageDraft, then deleteTrayPhotos.
+async function draftWithTrayPhoto(page: Page, slug: string, alt: string, fields: [string, string][]) {
+  await uploadTrayPhoto(page);
+  const photo = newestTrayPhotoOf(a11yCoachCredentials.username);
+  const prefix = await addDraftSection(page, slug);
+  await setForm(
+    page,
+    fields.map(([id, value]) => [id.replace('<new>', prefix), value] as [string, string]),
+  );
+  await openPlacementStep(page, `${prefix}-asset-key`, photo.key);
+  await page.locator('#placement-alt').fill(alt);
+  await clickSettled(page, '#placement-done');
+  await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
+  await page.locator('#save-draft').click();
+  await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
 }
 
 const states: PageState[] = [
@@ -2293,51 +2335,75 @@ const states: PageState[] = [
     },
   },
   {
-    // /admin/pages/<slug>/preview of a saved draft. A draft with changed text
-    // only: placing a tray photo needs the drafters' picker (Task 10), which
-    // adds the photo to this state then.
+    // /admin/pages/<slug>/preview of a saved draft: a changed title, and a new
+    // section showing a photo from the tray, placed through the picker with
+    // its alt text, drawn through /unlisted/tray/.
     name: 'page preview of a draft',
     session: 'coach',
     reach: async (page, scheme) => {
-      await savePageDraft(page, 'ftc-1', `A11y preview ${scheme}`, 'A11y drafted title');
+      await draftWithTrayPhoto(page, 'ftc-1', 'A photo from the tray, in a preview', [
+        ['#page-title', 'A11y drafted title'],
+        ['#<new>-body', `A11y preview ${scheme}`],
+      ]);
       await gotoSettled(page, '/admin/pages/ftc-1/preview');
       await expect(page.locator('h1.page-title')).toHaveText('A11y drafted title');
     },
-    present: ['[role="note"]#preview-note h2', '#preview-back', 'h1.page-title'],
+    present: [
+      '[role="note"]#preview-note h2',
+      '#preview-back',
+      'h1.page-title',
+      'img[alt="A photo from the tray, in a preview"][src*="/unlisted/tray/"]',
+    ],
     undo: async (page) => {
       await discardPageDraft(page, 'ftc-1');
+      await deleteTrayPhotos(page);
+    },
+  },
+  {
+    // The picker's placement step (drafts spec §4) for a photo still in the
+    // tray: "Not yet on the site", alt text as used here (refused empty, so
+    // its error shows), credit, Back and Use this image. On ftc-1, a draft
+    // section added for it; nothing is chosen. Undo closes the picker,
+    // discards the draft and empties the tray.
+    name: 'picker placement step',
+    session: 'coach',
+    reach: async (page) => {
+      await uploadTrayPhoto(page);
+      const photo = newestTrayPhotoOf(a11yCoachCredentials.username);
+      const prefix = await addDraftSection(page, 'ftc-1');
+      await openPlacementStep(page, `${prefix}-asset-key`, photo.key);
+      await clickSettled(page, '#placement-done');
+      await expect(page.locator('#placement-alt-error')).toContainText('needs alt text');
+    },
+    present: [
+      'dialog#picker-dialog[open] #placement-heading',
+      'dialog#picker-dialog[open] #placement-picture',
+      'dialog#picker-dialog[open] #placement-tray-note',
+      'dialog#picker-dialog[open] #placement-alt[aria-invalid="true"]',
+      'dialog#picker-dialog[open] #placement-alt-error',
+      'dialog#picker-dialog[open] #placement-credit',
+      'dialog#picker-dialog[open] #placement-back',
+      'dialog#picker-dialog[open] #placement-done',
+    ],
+    undo: async (page) => {
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
+      await discardPageDraft(page, 'ftc-1');
+      await deleteTrayPhotos(page);
     },
   },
   {
     // Publish…'s question (drafts spec §3): the summary, the list of fields
     // still saying NEEDS-INPUT, and a photo from the tray going on the site.
-    // On ftc-1, a draft adding a section that shows a tray photo, its
-    // placement written as the drafters' picker will (draft-fixtures.ts), and
-    // a NEEDS-INPUT body. Nothing is published: undo keeps editing, discards
-    // the draft and empties the tray.
+    // On ftc-1, a draft adding a section that shows a tray photo, placed
+    // through the picker with its alt text, and a NEEDS-INPUT body. Nothing is
+    // published: undo keeps editing, discards the draft and empties the tray.
     name: 'publish confirmation with NEEDS-INPUT and new photos',
     session: 'coach',
     reach: async (page, scheme) => {
-      await uploadTrayPhoto(page);
-      const photo = newestTrayPhotoOf(a11yCoachCredentials.username);
-      await openPageEditorScripted(page, 'ftc-1');
-      await clickSettled(page, '#add-section');
-      const added = page.locator('select[id^="section-new-"][id$="-type"]').last();
-      await expect(added).toBeVisible();
-      const prefix = (await added.getAttribute('id'))!.replace(/-type$/, '');
-      await openPageEditorScripted(page, 'ftc-1');
-      await setForm(page, [
-        [`#${prefix}-body`, `NEEDS-INPUT: a11y ${scheme}`],
-        [`#${prefix}-asset-key`, photo.key],
+      await draftWithTrayPhoto(page, 'ftc-1', 'A photo from the tray, going on the site', [
+        ['#<new>-body', `NEEDS-INPUT: a11y ${scheme}`],
       ]);
-      await page.locator('#save-draft').click();
-      await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
-      placeInPageDraft('ftc-1', {
-        where: 'section:' + prefix.slice('section-'.length),
-        key: photo.key,
-        alt_text: 'A photo from the tray, going on the site',
-        from_tray: true,
-      });
       await openPageEditorScripted(page, 'ftc-1');
       await clickSettled(page, '#publish-page');
       await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();

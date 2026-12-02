@@ -202,12 +202,7 @@ namespace admin
 
 		std::set<std::string> photo_tray_screen::taken_keys()
 		{
-			std::set<std::string> taken = m_drafts.keys_in_use();
-			for(const auto& asset: m_manifest.load().document.assets)
-			{
-				taken.insert(asset.key);
-			}
-			return taken;
+			return tray_taken_keys(m_manifest, m_drafts);
 		}
 
 		void photo_tray_screen::build_list()
@@ -404,12 +399,7 @@ namespace admin
 				return;
 			}
 
-			const auto now  = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-			const auto zone = attendance::team_zone().value_or(nullptr);
-			const auto day  = zone != nullptr
-			                    ? attendance::local_day(now, zone)
-			                    : std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(now)};
-			const auto date = attendance::iso_day(day);
+			const auto date = tray_upload_date();
 
 			std::size_t              added = 0;
 			std::vector<std::string> refusals;
@@ -449,6 +439,25 @@ namespace admin
 			report(message);
 		}
 	} // namespace
+
+	std::set<std::string> tray_taken_keys(media::manifest_writer& manifest, draft_db& drafts)
+	{
+		std::set<std::string> taken = drafts.keys_in_use();
+		for(const auto& asset: manifest.load().document.assets)
+		{
+			taken.insert(asset.key);
+		}
+		return taken;
+	}
+
+	std::string tray_upload_date()
+	{
+		const auto now  = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+		const auto zone = attendance::team_zone().value_or(nullptr);
+		const auto day  = zone != nullptr ? attendance::local_day(now, zone)
+		                                  : std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(now)};
+		return attendance::iso_day(day);
+	}
 
 	std::unique_ptr<Wt::WWidget> make_photo_tray_view(const render_context& ctx)
 	{

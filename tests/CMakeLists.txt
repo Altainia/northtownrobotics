@@ -156,6 +156,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/media_review.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/key_chooser.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/image_picker.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/placement_form.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/upload_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
@@ -2086,6 +2087,15 @@ add_executable(test_photo_tray_view test_photo_tray_view.cpp
 target_include_directories(test_photo_tray_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_photo_tray_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_photo_tray_view)
+
+# test_placement_form — the step after choosing an image for a place (drafts
+# spec section 4): alt text as used here, credit, a caption for an album
+# photo, and where else a listed image is shown.
+add_executable(test_placement_form test_placement_form.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_placement_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_placement_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_placement_form)
 
 # test_image_source — live_images and the draft overlay (draft_images): tray
 # photos, per-placement alt text, album changes.

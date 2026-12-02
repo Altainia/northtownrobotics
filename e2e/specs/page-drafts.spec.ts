@@ -12,7 +12,7 @@ import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
-import { newestTrayPhotoOf, placeInPageDraft } from '../draft-fixtures';
+import { newestTrayPhotoOf } from '../draft-fixtures';
 import { removeUnusedImage } from '../media-cleanup';
 
 // A 16 x 16 JPEG, for the tray.
@@ -329,22 +329,46 @@ test.describe('Page drafts', () => {
       await clickSettled(drafterPage, '#add-section');
       await expect(drafterPage.locator('#section-new-1-type')).toBeVisible();
       await gotoSettled(drafterPage, `/admin/pages/${live}`);
-      await submitForm(
-        drafterPage,
-        [
-          ['#page-slug', slug],
-          ['#page-title', title],
-          ['#page-nav-label', title],
-          ['#section-new-1-heading', 'At the library'],
-          ['#section-new-1-body', 'NEEDS-INPUT: what the outreach team did'],
-          ['#section-new-1-asset-key', photo.key],
-        ],
-        '#save-draft',
-      );
+      await drafterPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await setForm(drafterPage, [
+        ['#page-slug', slug],
+        ['#page-title', title],
+        ['#page-nav-label', title],
+        ['#section-new-1-heading', 'At the library'],
+        ['#section-new-1-body', 'NEEDS-INPUT: what the outreach team did'],
+      ]);
+
+      // The photo, through the drafters' picker (drafts spec §4): the tray's
+      // tile says it is not on the site yet, and choosing it asks for its alt
+      // text as used here.
+      await clickSettled(drafterPage, '#section-new-1-asset-key-choose');
+      const picker = drafterPage.locator('dialog#picker-dialog[open]');
+      await expect(picker).toBeVisible();
+      await expect(picker.locator('#picker-tab-add')).toHaveCount(0);
+      await expect(picker.locator('#picker-tab-tray')).toHaveText('Upload to the tray');
+      const tile = picker.locator('.picker-grid > li > button', { hasText: photo.key });
+      await expect(tile).toContainText('Not yet on the site');
+      await clickSettled(drafterPage, tile);
+      await clickSettled(drafterPage, '#picker-use');
+      await expect(picker.locator('#placement-alt')).toBeVisible();
+      await expect(picker.locator('#placement-alt')).toHaveValue('');
+      await expect(picker.locator('#placement-credit')).toHaveValue('');
+      // Done refuses until the photo has words.
+      await clickSettled(drafterPage, '#placement-done');
+      await expect(picker.locator('#placement-alt-error')).toContainText('needs alt text');
+      await picker.locator('#placement-alt').fill(alt);
+      await clickSettled(drafterPage, '#placement-done');
+      await expect(picker).toHaveCount(0);
+      await expect(drafterPage.locator('#section-new-1-asset-key')).toHaveValue(photo.key);
+      await expect(drafterPage.locator('#section-new-1-asset-key-preview')).toContainText(alt);
+      await clickSettled(drafterPage, '#save-draft');
       await expect(drafterPage.locator('#page-editor-live')).toHaveText('Saved.');
-      // The alt text the drafter writes for the photo where it is used (the
-      // picker's step, Task 10).
-      placeInPageDraft(live, { where: 'section:new-1', key: photo.key, alt_text: alt, from_tray: true });
+
+      // The drafter previews it: the tray photo with the alt text they wrote.
+      await gotoSettled(drafterPage, `/admin/pages/${live}/preview`);
+      const previewed = drafterPage.locator(`main img[alt="${alt}"]`);
+      await expect(previewed).toBeVisible();
+      await expect(previewed).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
       // Nothing of it is public.
       expect((await visitor.request.get(`/${slug}`)).status()).toBe(404);
       expect((await visitor.request.get(`/${live}`)).status()).toBe(404);

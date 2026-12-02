@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Wt/WContainerWidget.h>
+#include <Wt/WFileUpload.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
@@ -8,9 +9,11 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
+#include "admin/draft_payload.hpp"
 #include "admin/key_chooser.hpp"
 #include "admin/upload_form.hpp"
 #include "media/asset.hpp"
@@ -81,6 +84,24 @@ namespace admin
 		std::string removed;
 	};
 
+	// Who the picker is for. A drafter (drafts spec §4) sees only the listed
+	// images drafter_visible_keys names, and the tray, each tray photo marked
+	// "Not yet on the site"; in place of the Add tab, "Upload to the tray"
+	// (media::accept_tray_upload: no alt text, no key asked for); and no
+	// unlisted files, which are a coach's to adopt. A session without
+	// administer_site always gets this, whatever the caller passes.
+	struct picker_scope
+	{
+		bool drafter_only{false};
+	};
+
+	// The keys a drafter may see in the picker or a key preview: those
+	// published content already shows (collect_published_image_references:
+	// their alt text is already in public HTML), every tray photo, and every
+	// key a draft places. Never a staff or alumni photo, an image nothing
+	// published uses, or one only an unpublished page shows.
+	std::set<std::string> drafter_visible_keys(const render_context& ctx);
+
 	struct picker_options
 	{
 		std::string title;       // "Hero image for Unnamed Robot (2025)"
@@ -110,6 +131,11 @@ namespace admin
 		// drawn in the picker_review host — for the album flow (Task 7). `review` still runs first
 		// for Use when both are set. After an upload or adopt the dialog is mark_clean()ed first.
 		std::function<void(const picker_review& step, const std::string& key)> finish_step{};
+		picker_scope scope{};
+		// Whether the Choose tab offers the tray too (always, for a drafter).
+		// Only where the choice carries its alt text in a placement — the page
+		// editor — since a tray photo has none of its own.
+		bool show_tray{false};
 	};
 
 	// Opens the picker in `dialog`. `chosen(key)` fires on Use <key> or after
@@ -145,12 +171,32 @@ namespace admin
 	// adopt whose SVG had something visible removed says so there, after the
 	// picker closes ("Added <key> to the image list. Removed from the SVG:
 	// …", picker_options::removed).
+	//
+	// With `placements` (the page editor's image sections), a choice records
+	// where its image is used (drafts spec §4): the Choose tab offers the tray,
+	// and choosing, uploading or adopting goes on to the placement step
+	// (placement_form.hpp) — alt text as used here, credit, and where else a
+	// listed image is shown — whose Done calls `placed` before the field is
+	// set. The preview then shows the placement's alt text. For a drafter the
+	// preview names only drafter_visible_keys; any other key, listed or not,
+	// is "This key is not one you can preview."
+	struct placement_hook
+	{
+		// "section:<id>" or "section:new-<n>".
+		std::string where;
+		// The placement recorded for `where` now, if any.
+		std::function<std::optional<placement>()> current;
+		// A placement made in the step, replacing any earlier one for `where`.
+		std::function<void(const placement&)> placed;
+	};
+
 	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget*                   parent,
 	                                         ui::modal_dialog&                       dialog,
 	                                         const render_context&                   ctx,
 	                                         const form_field&                       field,
 	                                         std::string                             title,
-	                                         std::function<void(const std::string&)> announce);
+	                                         std::function<void(const std::string&)> announce,
+	                                         std::optional<placement_hook>           placements = std::nullopt);
 
 	// The picker's content, with DOM id "image-picker". Declared here rather
 	// than hidden in the .cpp for one reason: receive_upload(), which is what
@@ -170,6 +216,11 @@ namespace admin
 		// (nullopt: no file). A refusal stays in the popup; a success closes
 		// it and fires chosen() with the new key.
 		void receive_upload(const std::optional<std::string>& bytes);
+
+		// A drafter's "Upload to the tray": the same, for the bytes and the
+		// name the browser gave. A success puts the photo in the tray under a
+		// neutral key and chooses it, as an upload on the Add tab does.
+		void receive_tray_upload(const std::optional<std::string>& bytes, const std::string& original_name);
 
 	private:
 		struct tile
@@ -200,6 +251,9 @@ namespace admin
 		void build_choose(Wt::WContainerWidget* panel);
 		void build_unlisted(Wt::WContainerWidget* panel, const media::manifest_document& doc);
 		void build_add(Wt::WContainerWidget* panel, const std::string& prefill_key);
+		void build_tray_upload(Wt::WContainerWidget* panel);
+		void add_tile(Wt::WContainerWidget* grid, const std::string& key, const std::string& picture_url,
+		              const std::string& alt_text, bool from_tray);
 		void select_tab(picker_tab tab, bool clear_status);
 		void filter();
 		void pick(std::size_t index);
@@ -224,6 +278,10 @@ namespace admin
 		void finish(const std::string& key);
 
 		ui::modal_dialog& m_dialog;
+		// picker_scope, or a session without administer_site.
+		bool              m_drafter{false};
+		bool              m_show_tray{false};
+		Wt::WFileUpload*  m_tray_file{nullptr};
 		// A COPY of the context, for media_editor_screen's m_ctx reason: the
 		// handlers here fire long after the render that built the editor has
 		// returned, and every member is a reference to a session-scoped
