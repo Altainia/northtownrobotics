@@ -340,8 +340,10 @@ namespace admin
 		}
 
 		// ── Step 2: content ───────────────────────────────────────────────
-		const auto history        = ops.history();
-		const auto content_failed = [&]
+		// Read inside the History step's try: a kind's history() that throws
+		// is a History failure, and undoes the media step like one.
+		publish_history history;
+		const auto      content_failed = [&]
 		{
 			media->undo();
 			return refused(source->from_live ? ops.words.content_failed_from_live : ops.words.content_failed,
@@ -356,6 +358,7 @@ namespace admin
 		// (its snapshot is still the live state).
 		try
 		{
+			history = ops.history();
 			if(hooks.before_record)
 			{
 				hooks.before_record();
@@ -380,6 +383,31 @@ namespace admin
 
 		media->commit();
 
+		// What the content's change obliges elsewhere, once it is live and
+		// before the album step: a robot draft's album changes name its new
+		// slug, so its album moves there first. Never thrown past: the
+		// content is live, so a failure here is a sentence, not an outcome.
+		std::string note;
+		if(ops.after_content)
+		{
+			try
+			{
+				note = ops.after_content();
+			}
+			catch(const std::exception& e)
+			{
+				std::cerr << "admin: the follow-up step of publishing " << what << " failed: " << e.what() << "\n";
+				note = ops.words.after_content_failed;
+			}
+			catch(...)
+			{
+				std::cerr << "admin: the follow-up step of publishing " << what << " failed\n";
+				note = ops.words.after_content_failed;
+			}
+		}
+		const auto with_note = [&note](std::string message)
+		{ return note.empty() ? message : message + " " + note; };
+
 		// ── Step 3: album changes, last ───────────────────────────────────
 		std::string album_error;
 		if(!payload.album_changes.empty())
@@ -398,12 +426,6 @@ namespace admin
 				album_error = "something went wrong saving the image list";
 			}
 		}
-
-		// What the content's change obliges elsewhere, once it is live,
-		// whether or not the albums were updated.
-		const auto note = ops.after_content ? ops.after_content() : std::string{};
-		const auto with_note = [&note](std::string message)
-		{ return note.empty() ? message : message + " " + note; };
 
 		if(!album_error.empty())
 		{

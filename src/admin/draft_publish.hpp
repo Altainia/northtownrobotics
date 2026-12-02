@@ -132,4 +132,26 @@ namespace admin
 	};
 
 	publish_preview describe_publish(const render_context& ctx, long long page_id);
+
+	// A robot's draft through the same sequence (draft_publish_steps.hpp):
+	// its fields re-checked (name, slug: not empty, a URL segment, no other
+	// robot's), and a slug change refused when the new slug's album already
+	// holds photos (robot_album_move_refusal) — the draft kept, nothing
+	// written. Once the robot is live under its new slug its album moves
+	// there (move_robot_album), BEFORE the draft's album changes, which name
+	// the draft's slug, are applied. A robot not on the site with no draft is
+	// published as it stands. `expected_version` as for a page.
+	publish_result publish_robot_draft(const render_context& ctx,
+	                                   long long             robot_id,
+	                                   const publish_hooks&  hooks            = {},
+	                                   std::optional<int>    expected_version = std::nullopt);
+
+	// Takes a live robot off the site (its page is the ordinary 404), keeping
+	// it and its draft. Records "Unpublished the robot '<name>'". False when
+	// it was not live, is gone, or the actor may not publish.
+	bool unpublish_robot(const render_context& ctx, long long robot_id);
+
+	// What the robot's publish confirmation shows (other_pages_with_album:
+	// live pages whose gallery shows the robot's album).
+	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id);
 } // namespace admin

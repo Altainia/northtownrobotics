@@ -69,15 +69,61 @@ namespace admin
 		// words in its place, with no picture and no alt text (drafts spec
 		// anti-goals). Every image is looked up while the renderer is built,
 		// so this lives only as long as that call.
+		// The live image list with one album shown under another name: a
+		// robot draft's new slug names the album its gallery will have once
+		// published (the album moves on publish, before the draft's album
+		// changes, which name the new slug, are applied), so the preview
+		// reads the live album the robot has now under that name.
+		class renamed_album final: public image_source
+		{
+		public:
+			renamed_album(image_source& base, std::string live_name, std::string draft_name):
+			  m_base{base}, m_live_name{std::move(live_name)}, m_draft_name{std::move(draft_name)}
+			{}
+
+			std::optional<asset_entry> find_asset(const std::string& key) override { return m_base.find_asset(key); }
+			std::vector<media_item_entry> load_album(const std::string& album) override
+			{
+				if(album != m_draft_name)
+				{
+					return m_base.load_album(album);
+				}
+				auto items = m_base.load_album(m_live_name);
+				for(auto& item: items)
+				{
+					item.album = m_draft_name;
+				}
+				return items;
+			}
+			std::string url_for(const asset_entry& a) override { return m_base.url_for(a); }
+			void        begin_section(long long id) override { m_base.begin_section(id); }
+			void        begin_item(const std::string& where) override { m_base.begin_item(where); }
+			std::optional<std::string> withheld(const std::string& key) override { return m_base.withheld(key); }
+
+		private:
+			image_source& m_base;
+			std::string   m_live_name;
+			std::string   m_draft_name;
+		};
+
 		class preview_images
 		{
 		public:
-			preview_images(const render_context& ctx, const draft_payload* payload): m_live{ctx.media}
+			// `album_rename`: {live name, draft name}, a robot draft's slug
+			// change (renamed_album).
+			preview_images(const render_context& ctx, const draft_payload* payload,
+			               std::optional<std::pair<std::string, std::string>> album_rename = std::nullopt):
+			  m_live{ctx.media}
 			{
 				m_top = &m_live;
+				if(album_rename.has_value() && album_rename->first != album_rename->second)
+				{
+					m_renamed.emplace(m_live, album_rename->first, album_rename->second);
+					m_top = &*m_renamed;
+				}
 				if(payload != nullptr)
 				{
-					m_draft.emplace(m_live, ctx.tray, *payload);
+					m_draft.emplace(*m_top, ctx.tray, *payload);
 					m_top = &*m_draft;
 				}
 				if(!auth::can(ctx.session.capabilities, auth::capability::administer_site))
@@ -93,6 +139,7 @@ namespace admin
 
 		private:
 			live_images                       m_live;
+			std::optional<renamed_album>      m_renamed;
 			std::optional<draft_images>       m_draft;
 			std::optional<withholding_images> m_withholding;
 			image_source*                     m_top{nullptr};
@@ -203,14 +250,14 @@ namespace admin
 			return nullptr;
 		}
 
-		auto subject = subject_of(ctx, entity_kind::robot, *live, robot_from_json);
-		// The gallery is the album named by the slug the robot has now; a
-		// draft's new slug moves it only on publish (move_robot_album).
-		subject.entry.slug = live->slug;
+		const auto subject = subject_of(ctx, entity_kind::robot, *live, robot_from_json);
 
 		auto view = make_screen();
 		add_note(view.get(), subject.note, item_editor_path(screen::robots, id));
-		preview_images images{ctx, subject.payload()};
+		// The gallery as publishing will leave it: the live album (under the
+		// slug the robot has now) moved to the draft's slug, with the draft's
+		// album changes, which name the draft's slug.
+		preview_images images{ctx, subject.payload(), std::pair{live->slug, subject.entry.slug}};
 		view->addNew<robot_page>(subject.entry, images.get(), ctx.site_url);
 		return view;
 	}

@@ -999,3 +999,271 @@ TEST_CASE("describe_publish shows the alt text a draft rewrites, where else it s
 	CHECK(preview.tray_photos.front().alt_text == "Students at the pit");
 	CHECK(preview.tray_photos.front().credit == "Ava");
 }
+
+// ── Robots ────────────────────────────────────────────────────────────────
+
+namespace
+{
+	long long add_robot(editor_fixture& fx, const std::string& slug, bool published = true)
+	{
+		robot_entry r;
+		r.year      = 2025;
+		r.name      = "Rex";
+		r.slug      = slug;
+		r.season    = "Reefscape";
+		r.published = published;
+		return fx.content.add_robot(r);
+	}
+
+	void save_robot_draft(editor_fixture& fx, const robot_entry& snap, long long by,
+	                      std::vector<admin::placement> placements = {}, std::vector<admin::album_change> albums = {})
+	{
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(snap);
+		payload.placements    = std::move(placements);
+		payload.album_changes = std::move(albums);
+		const auto existing   = fx.drafts.find(admin::entity_kind::robot, snap.id);
+		REQUIRE(fx.drafts.save(admin::entity_kind::robot, snap.id, payload,
+		                       existing ? std::optional<int>{existing->version} : std::nullopt, by, 0) ==
+		        admin::draft_save::saved);
+	}
+
+	// "robot.hero" listed, with one photo of it in each named album.
+	void seed_albums(editor_fixture& fx, const std::vector<std::string>& albums)
+	{
+		fx.write_media_file("img/robot-hero.png");
+		media::manifest_document doc;
+		doc.assets.push_back(asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png",
+		                                 .alt_text = "The robot", .credit = {}, .width = 0, .height = 0});
+		int ordinal = 0;
+		for(const auto& album: albums)
+		{
+			doc.media_items.push_back(media_item_entry{.id = 0, .year = 2025, .album = album, .caption = "In " + album,
+			                                           .asset_key = "robot.hero", .ordinal = ++ordinal});
+		}
+		REQUIRE(fx.seed_manifest(doc).ok);
+	}
+
+	std::vector<std::string> album_keys(editor_fixture& fx, const std::string& album)
+	{
+		std::vector<std::string> keys;
+		for(const auto& item: fx.manifest.load().document.media_items)
+		{
+			if(item.album == album)
+			{
+				keys.push_back(item.asset_key);
+			}
+		}
+		return keys;
+	}
+} // namespace
+
+TEST_CASE("publish_robot_draft writes the robot and records History")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"robot-publish"};
+	const auto                 robot   = add_robot(fx, "rex");
+	const auto                 drafter = make_drafter(fx);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	const auto photo = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
+
+	auto snap           = *fx.content.find_robot_by_id(robot);
+	snap.description    = "Rex lifts.";
+	snap.hero_asset_key = photo.key;
+	save_robot_draft(fx, snap, drafter,
+	                 {admin::placement{.where     = "robot-hero",
+	                                   .key       = photo.key,
+	                                   .alt_text  = "Rex at the pit",
+	                                   .credit    = "Ava",
+	                                   .caption   = {},
+	                                   .from_tray = true}});
+	sign_in(fx, coach);
+	auto       ctx     = fx.context();
+	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
+
+	const auto result = admin::publish_robot_draft(ctx, robot, {}, version);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(result.message == "Published. The robot's page on the site now shows this version.");
+	CHECK(result.summary == "Published Ava Quill's draft: changed description and hero image");
+
+	const auto live = fx.content.find_robot_by_id(robot);
+	CHECK(live->description == "Rex lifts.");
+	CHECK(live->hero_asset_key == photo.key);
+	CHECK(live->published);
+	// The tray photo is listed with the words written where it is used.
+	const auto loaded = fx.manifest.load();
+	REQUIRE(listed(loaded, photo.key) != nullptr);
+	CHECK(listed(loaded, photo.key)->alt_text == "Rex at the pit");
+	CHECK_FALSE(fx.tray.find_by_key(photo.key).has_value());
+
+	const auto history = fx.revisions.history_for(admin::entity_kind::robot, robot);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary == result.summary);
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+}
+
+TEST_CASE("publish_robot_draft refuses a slug whose album already has photos and keeps the draft")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"robot-publish-album-refused"};
+	seed_albums(fx, {"rex", "taken"});
+	const auto robot = add_robot(fx, "rex");
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+
+	auto snap = *fx.content.find_robot_by_id(robot);
+	snap.slug = "taken";
+	snap.name = "Rex II";
+	save_robot_draft(fx, snap, coach);
+	auto ctx = fx.context();
+
+	const auto result = admin::publish_robot_draft(ctx, robot);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message.starts_with("The draft was not published. Photos are already filed under 'taken'"));
+	// Not half-applied: the robot, both albums, History and the draft as
+	// they were.
+	const auto live = fx.content.find_robot_by_id(robot);
+	CHECK(live->slug == "rex");
+	CHECK(live->name == "Rex");
+	CHECK(album_keys(fx, "rex").size() == 1);
+	CHECK(album_keys(fx, "taken").size() == 1);
+	CHECK(fx.revisions.history_for(admin::entity_kind::robot, robot).empty());
+	CHECK(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+}
+
+TEST_CASE("publish_robot_draft moves the album on a slug change, then applies the draft's album changes")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"robot-publish-album-move"};
+	seed_albums(fx, {"rex"});
+	const auto robot = add_robot(fx, "rex");
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	const auto photo = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
+
+	// The draft renames the robot and adds a photo: its album changes name
+	// the draft's slug.
+	auto snap = *fx.content.find_robot_by_id(robot);
+	snap.slug = "rex-2025";
+	save_robot_draft(fx, snap, coach,
+	                 {admin::placement{.where     = "album:rex-2025",
+	                                   .key       = photo.key,
+	                                   .alt_text  = "Rex on the field",
+	                                   .credit    = {},
+	                                   .caption   = "Week one",
+	                                   .from_tray = true}},
+	                 {admin::album_change{.album = "rex-2025", .key = photo.key, .add = true, .caption = "Week one"}});
+	auto ctx = fx.context();
+
+	const auto result = admin::publish_robot_draft(ctx, robot);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(fx.content.find_robot_by_id(robot)->slug == "rex-2025");
+	// The old photo moved with the robot, and the new one joined it.
+	CHECK(album_keys(fx, "rex").empty());
+	CHECK(album_keys(fx, "rex-2025") == std::vector<std::string>{"robot.hero", photo.key});
+}
+
+TEST_CASE("publish_robot_draft refuses a stale expected_version")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"robot-publish-stale"};
+	const auto                 robot = add_robot(fx, "rex");
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	auto snap = *fx.content.find_robot_by_id(robot);
+	snap.name = "Rex, asked about";
+	save_robot_draft(fx, snap, coach);
+	const auto asked = fx.drafts.find(admin::entity_kind::robot, robot)->version;
+	// Saved again after the confirmation was drawn.
+	snap.name = "Rex, saved since";
+	save_robot_draft(fx, snap, coach);
+	auto ctx = fx.context();
+
+	const auto result = admin::publish_robot_draft(ctx, robot, {}, asked);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(fx.content.find_robot_by_id(robot)->name == "Rex");
+	const auto kept = fx.drafts.find(admin::entity_kind::robot, robot);
+	REQUIRE(kept.has_value());
+	CHECK(admin::robot_from_json(kept->payload.snapshot_json)->name == "Rex, saved since");
+
+	// A robot described as it stands (no draft) is not published once a draft exists.
+	const auto none = admin::publish_robot_draft(ctx, robot, {}, admin::expect_no_draft);
+	CHECK(none.outcome == admin::publish_outcome::refused);
+	CHECK(fx.revisions.history_for(admin::entity_kind::robot, robot).empty());
+}
+
+TEST_CASE("unpublish_robot takes it off, and a robot off the site with no draft publishes again as it stands")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"robot-unpublish"};
+	const auto                 robot = add_robot(fx, "rex");
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	auto ctx = fx.context();
+
+	REQUIRE(admin::unpublish_robot(ctx, robot));
+	CHECK_FALSE(fx.content.find_robot_by_id(robot)->published);
+	CHECK_FALSE(fx.content.find_robot("rex").has_value());
+	const auto history = fx.revisions.history_for(admin::entity_kind::robot, robot);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary == "Unpublished the robot 'Rex'");
+	// Already off: nothing to do.
+	CHECK_FALSE(admin::unpublish_robot(ctx, robot));
+
+	const auto again = admin::publish_robot_draft(ctx, robot, {}, admin::expect_no_draft);
+	REQUIRE(again.outcome == admin::publish_outcome::published);
+	CHECK(again.summary == "Published the robot 'Rex'");
+	CHECK(fx.content.find_robot("rex").has_value());
+}
+
+TEST_CASE("a drafter may not unpublish or publish a robot")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"robot-drafter-refused"};
+	const auto                 robot   = add_robot(fx, "rex");
+	const auto                 drafter = make_drafter(fx);
+	auto                       snap    = *fx.content.find_robot_by_id(robot);
+	snap.name                          = "Rex, drafted";
+	save_robot_draft(fx, snap, drafter);
+	sign_in(fx, drafter);
+	auto ctx = fx.context();
+
+	CHECK_FALSE(admin::unpublish_robot(ctx, robot));
+	CHECK(admin::publish_robot_draft(ctx, robot).outcome == admin::publish_outcome::refused);
+	CHECK(fx.content.find_robot_by_id(robot)->name == "Rex");
+	CHECK(fx.content.find_robot_by_id(robot)->published);
+}
+
+TEST_CASE("describe_robot_publish says what a robot's publish will do")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"robot-describe"};
+	const auto                 robot = add_robot(fx, "rex", false);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	const auto photo = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
+	auto       snap  = *fx.content.find_robot_by_id(robot);
+	snap.awards      = "NEEDS-INPUT: the awards";
+	snap.hero_asset_key = photo.key;
+	save_robot_draft(fx, snap, coach,
+	                 {admin::placement{.where     = "robot-hero",
+	                                   .key       = photo.key,
+	                                   .alt_text  = "Rex at the pit",
+	                                   .credit    = "Ava",
+	                                   .caption   = {},
+	                                   .from_tray = true}});
+	auto ctx = fx.context();
+
+	const auto preview = admin::describe_robot_publish(ctx, robot);
+	CHECK(preview.summary == "Published the new robot 'Rex'");
+	CHECK(preview.needs_input == std::vector<std::string>{"Awards: hidden from visitors"});
+	REQUIRE(preview.tray_photos.size() == 1);
+	CHECK(preview.tray_photos.front().alt_text == "Rex at the pit");
+}

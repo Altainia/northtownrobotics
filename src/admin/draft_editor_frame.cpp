@@ -4,12 +4,15 @@
 #include <Wt/WApplication.h>
 #include <Wt/WDateTime.h>
 #include <Wt/WEnvironment.h>
+#include <Wt/WImage.h>
+#include <Wt/WLink.h>
 #include <Wt/WText.h>
 
 #include <utility>
 
 #include "attendance/team_clock.hpp"
 #include "auth/user_db.hpp"
+#include "text.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -362,5 +365,96 @@ namespace admin
 	void draft_editor_frame::mark_dirty()
 	{
 		ui::mark_changed(m_form_id);
+	}
+
+	void add_publish_details(Wt::WContainerWidget* host, const publish_preview& preview)
+	{
+		auto* const details = host->addNew<Wt::WContainerWidget>();
+		details->setId("publish-details");
+		details->setStyleClass("publish-details");
+
+		ui::add_paragraph(details, preview.summary, "publish-summary")->setId("publish-summary");
+
+		// A list under a lead sentence, each a <ul> a screen reader
+		// counts; plain text, because every entry is typed text.
+		const auto add_list = [details](const std::string& id, const std::string& lead,
+		                                const std::vector<std::string>& entries)
+		{
+			if(entries.empty())
+			{
+				return;
+			}
+			ui::add_paragraph(details, lead, "publish-list-lead")->setId(id + "-lead");
+			auto* const list = details->addNew<Wt::WContainerWidget>();
+			list->setHtmlTagName("ul");
+			list->setId(id);
+			list->setAttributeValue("aria-labelledby", id + "-lead");
+			for(const auto& entry: entries)
+			{
+				auto* const item = list->addNew<Wt::WContainerWidget>();
+				item->setHtmlTagName("li");
+				ui::add_text(item, entry);
+			}
+		};
+		add_list("publish-needs-input", "These fields still say NEEDS-INPUT:", preview.needs_input);
+		add_list("publish-other-pages", "This also changes the gallery on:", preview.other_pages_with_album);
+		add_list("publish-not-listed", "Images that will not show yet:", preview.not_listed);
+
+		if(!preview.tray_photos.empty())
+		{
+			ui::add_paragraph(details, "New photos going on the site:", "publish-list-lead")->setId("publish-photos-lead");
+			auto* const list = details->addNew<Wt::WContainerWidget>();
+			list->setHtmlTagName("ul");
+			list->setId("publish-photos");
+			list->setStyleClass("publish-photos");
+			list->setAttributeValue("aria-labelledby", "publish-photos-lead");
+			for(const auto& photo: preview.tray_photos)
+			{
+				auto* const item = list->addNew<Wt::WContainerWidget>();
+				item->setHtmlTagName("li");
+				// Through /unlisted/tray/, which serves only someone who
+				// may see the tray: the photo is not public until this
+				// press publishes it.
+				auto* const img = item->addNew<Wt::WImage>(
+				  Wt::WLink{Wt::LinkType::Url, "/unlisted/tray/" + photo.file}, Wt::WString::fromUTF8(photo.alt_text));
+				img->setStyleClass("publish-photo");
+				img->setAttributeValue("width", "88");
+				img->setAttributeValue("height", "88");
+				// The words going on the site with it, as visible text: an
+				// alt attribute is read by nobody who can see the picture.
+				auto* const words = item->addNew<Wt::WContainerWidget>();
+				words->setStyleClass("publish-photo-words");
+				ui::add_paragraph(words, "Alt text: " + photo.alt_text);
+				if(!text::is_blank(photo.credit))
+				{
+					ui::add_paragraph(words, "Credit: " + photo.credit);
+				}
+			}
+		}
+
+		// Model A: one alt text per image, so a listed image re-described
+		// in this draft changes on every page that shows it.
+		if(!preview.alt_changes.empty())
+		{
+			ui::add_paragraph(details, "Alt text that will change:", "publish-list-lead")
+			  ->setId("publish-alt-changes-lead");
+			auto* const list = details->addNew<Wt::WContainerWidget>();
+			list->setHtmlTagName("ul");
+			list->setId("publish-alt-changes");
+			list->setStyleClass("publish-alt-changes");
+			list->setAttributeValue("aria-labelledby", "publish-alt-changes-lead");
+			for(const auto& change: preview.alt_changes)
+			{
+				auto* const item = list->addNew<Wt::WContainerWidget>();
+				item->setHtmlTagName("li");
+				ui::add_paragraph(item, change.key, "publish-alt-key");
+				ui::add_paragraph(item, "Now: " + (change.old_alt.empty() ? std::string{"(none)"} : change.old_alt));
+				ui::add_paragraph(item, "After publishing: " + change.new_alt);
+				if(!change.also_shown_on.empty())
+				{
+					ui::add_paragraph(item, "Also shown on: " + text::join(change.also_shown_on, ", "));
+				}
+			}
+		}
 	}
 } // namespace admin

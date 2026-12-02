@@ -42,6 +42,15 @@
 
 namespace
 {
+	// The robot editor places its hero (drafts spec §4): a choice goes on to
+	// the placement step, whose Done (the alt text prefilled) sets the field.
+	void finish_placement(Wt::WWidget& root)
+	{
+		if(find_by_id<Wt::WPushButton>(root, "placement-done") != nullptr)
+		{
+			click(root, "placement-done");
+		}
+	}
 	// A tile is a <button> container, not a WPushButton, so the fixture's
 	// click() cannot press it.
 	void press(Wt::WWidget& root, const std::string& id)
@@ -176,6 +185,11 @@ TEST_CASE("choosing a tile and Use fills the field and saves nothing", "[picker]
 	field->changed().connect([&changed] { changed = true; });
 
 	click(*editor, "picker-use");
+	// The hero is placed (drafts spec §4): its alt text as used here, the
+	// image list's offered first, then Done.
+	CHECK(dialog->is_open());
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-alt")->valueText().toUTF8() == "Tim lifting a cone");
+	click(*editor, "placement-done");
 	CHECK_FALSE(dialog->is_open());
 	CHECK(field->valueText().toUTF8() == "robot.tim.hero");
 	// Marked changed as a typed edit would be.
@@ -621,7 +635,7 @@ TEST_CASE("the picker's Add tab refuses a key that is already an image", "[picke
 
 // R12 end to end: what the picker fills in is what the editor's own Save
 // stores.
-TEST_CASE("a key chosen in the robot editor's picker is what Save stores", "[picker]")
+TEST_CASE("a key chosen in the robot editor's picker is what Save draft stores, with its placement", "[picker]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -643,11 +657,18 @@ TEST_CASE("a key chosen in the robot editor's picker is what Save stores", "[pic
 	click(*editor, "robot-hero-asset-key-choose");
 	press(*editor, tile_for(*editor, "robot.tim.hero"));
 	click(*editor, "picker-use");
-	click(*editor, "save-robot");
+	type_into(*editor, "placement-alt", "Tim lifting a cone, on the robot's page");
+	click(*editor, "placement-done");
+	click(*editor, "save-draft");
 
-	const auto stored = fixture.content.find_robot_by_id(robot.id);
-	REQUIRE(stored.has_value());
-	CHECK(stored->hero_asset_key == "robot.tim.hero");
+	const auto draft = fixture.drafts.find(admin::entity_kind::robot, robot.id);
+	REQUIRE(draft.has_value());
+	CHECK(admin::robot_from_json(draft->payload.snapshot_json)->hero_asset_key == "robot.tim.hero");
+	REQUIRE(draft->payload.placements.size() == 1);
+	CHECK(draft->payload.placements.front().where == "robot-hero");
+	CHECK(draft->payload.placements.front().alt_text == "Tim lifting a cone, on the robot's page");
+	// A draft: the live robot is unchanged until it is published.
+	CHECK(fixture.content.find_robot_by_id(robot.id)->hero_asset_key == "old.key");
 }
 
 namespace
@@ -735,6 +756,8 @@ TEST_CASE("the robot editor announces what an SVG uploaded from its picker lost"
 	type_into(*editor, "picker-upload-key", "robot.drawing");
 	type_into(*editor, "picker-upload-alt", "A drawing of the robot");
 	find_by_id<admin::image_picker>(*editor, "image-picker")->receive_upload(svg_with_picture);
+	// The hero's placement step, then Done.
+	click(*editor, "placement-done");
 
 	CHECK(find_by_id<Wt::WLineEdit>(*editor, "robot-hero-asset-key")->valueText().toUTF8() == "robot.drawing");
 	CHECK(live_text(*editor) == "Added robot.drawing to the image list. Removed from the SVG: an embedded picture.");
@@ -989,6 +1012,7 @@ TEST_CASE("Add and use adopts and fires chosen(key)", "[picker][unlisted]")
 		type_into(editor, "picker-adopt-alt", "Tim on the field");
 		type_into(editor, "picker-adopt-credit", "A parent");
 		click(editor, "picker-adopt-submit");
+		finish_placement(editor);
 
 		CHECK_FALSE(find_by_id<ui::modal_dialog>(editor, "picker-dialog")->is_open());
 		CHECK(find_by_id<Wt::WLineEdit>(editor, "robot-hero-asset-key")->valueText().toUTF8() == "robot.waiting");
@@ -1408,6 +1432,7 @@ TEST_CASE("the robot editor announces an adopted SVG's removals as an addition, 
 	press(editor, unlisted_tile_for(editor, "img/drawing.svg"));
 	type_into(editor, "picker-adopt-alt", "A drawing of the robot");
 	click(editor, "picker-adopt-submit");
+	finish_placement(editor);
 
 	CHECK(find_by_id<Wt::WLineEdit>(editor, "robot-hero-asset-key")->valueText().toUTF8() == "drawing");
 	const auto said = live_text(editor);
@@ -2171,12 +2196,14 @@ TEST_CASE("a pick refreshes the preview, including a pick of the key already the
 	click(editor, "robot-hero-asset-key-choose");
 	press(editor, tile_for(editor, "robot.tim.hero"));
 	click(editor, "picker-use");
+	finish_placement(editor);
 	CHECK(preview_html(editor, "robot-hero-asset-key").find("Tim lifting a cone") != std::string::npos);
 
 	// The same key again: still matches.
 	click(editor, "robot-hero-asset-key-choose");
 	press(editor, tile_for(editor, "robot.tim.hero"));
 	click(editor, "picker-use");
+	finish_placement(editor);
 	const auto html = preview_html(editor, "robot-hero-asset-key");
 	CHECK(html.find("Tim lifting a cone") != std::string::npos);
 	CHECK(html.find("No image") == std::string::npos);
@@ -2199,6 +2226,7 @@ TEST_CASE("a key uploaded from the picker's Add tab previews at once", "[picker]
 	type_into(editor, "picker-upload-key", "brand.new");
 	type_into(editor, "picker-upload-alt", "A brand new photo");
 	find_by_id<admin::image_picker>(editor, "image-picker")->receive_upload(valid_png());
+	finish_placement(editor);
 
 	const auto html = preview_html(editor, "robot-hero-asset-key");
 	CHECK(html.find("A brand new photo") != std::string::npos);
@@ -2905,7 +2933,44 @@ TEST_CASE("a drafter's Add section and Delete section do not save a key they may
 	CHECK(text_of(*fresh, field + "-error").empty());
 }
 
-TEST_CASE("a coach's picker is unchanged", "[picker][drafter]")
+TEST_CASE("a coach's picker with no placement is unchanged", "[picker][drafter]")
+{
+	// A staff row's Photo on /admin/media/people: no placement (a person's
+	// photo is never a tray photo), so no tray and no placement step. The
+	// robot's hero, a section's image and an album photo are placed.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	build_drafter_world(fixture);
+	fixture.sign_in_as(auth::role::coach);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_people_editor(ctx);
+	REQUIRE(editor != nullptr);
+	REQUIRE(find_by_id<Wt::WFormWidget>(*editor, "staff-asset-0") != nullptr);
+
+	click(*editor, "staff-asset-0-choose");
+	const auto html = render(*find_by_id<ui::modal_dialog>(*editor, "picker-dialog"));
+	// Every listed image, the Add tab and the unlisted files; no tray.
+	for(const auto* const key: {"home.hero", "staff.rivera", "unused.shot", "hidden.page", "gallery.secret"})
+	{
+		INFO(key);
+		tile_for(*editor, key);
+	}
+	CHECK(button_text(*editor, "picker-tab-add") == "Add a new image");
+	CHECK(find_by_id<Wt::WWidget>(*editor, "picker-tab-tray") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*editor, "picker-unlisted") != nullptr);
+	CHECK(html.find("Not yet on the site") == std::string::npos);
+	CHECK(html.find(tray_key) == std::string::npos);
+
+	// Use fills the field at once: no placement step.
+	press(*editor, tile_for(*editor, "home.hero"));
+	click(*editor, "picker-use");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*editor, "picker-dialog")->is_open());
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "staff-asset-0")->valueText().toUTF8() == "home.hero");
+}
+
+TEST_CASE("a coach's robot hero picker offers the tray and asks for the alt text as used there", "[picker][drafter]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2924,24 +2989,17 @@ TEST_CASE("a coach's picker is unchanged", "[picker][drafter]")
 
 	click(*editor, "robot-hero-asset-key-choose");
 	const auto html = render(*find_by_id<ui::modal_dialog>(*editor, "picker-dialog"));
-	// Every listed image, the Add tab and the unlisted files; no tray.
-	for(const auto* const key: {"home.hero", "staff.rivera", "unused.shot", "hidden.page", "gallery.secret"})
-	{
-		INFO(key);
-		tile_for(*editor, key);
-	}
-	CHECK(button_text(*editor, "picker-tab-add") == "Add a new image");
-	CHECK(find_by_id<Wt::WWidget>(*editor, "picker-tab-tray") == nullptr);
-	CHECK(find_by_id<Wt::WWidget>(*editor, "picker-unlisted") != nullptr);
-	CHECK(html.find("Not yet on the site") == std::string::npos);
-	CHECK(html.find(tray_key) == std::string::npos);
+	CHECK(html.find("Not yet on the site") != std::string::npos);
+	CHECK(html.find(tray_key) != std::string::npos);
 
-	// Use fills the field at once: no placement step.
-	press(*editor, tile_for(*editor, "staff.rivera"));
+	press(*editor, tile_for(*editor, tray_key));
 	click(*editor, "picker-use");
+	// A tray photo has no words yet: Done is refused without them.
+	type_into(*editor, "placement-alt", "Tim on the practice field");
+	click(*editor, "placement-done");
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*editor, "picker-dialog")->is_open());
-	CHECK(find_by_id<Wt::WFormWidget>(*editor, "robot-hero-asset-key")->valueText().toUTF8() == "staff.rivera");
-	CHECK(preview_html(*editor, "robot-hero-asset-key").find("Coach Rivera smiling") != std::string::npos);
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "robot-hero-asset-key")->valueText().toUTF8() == tray_key);
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "robot-hero-alt")->valueText().toUTF8() == "Tim on the practice field");
 }
 
 TEST_CASE("a coach choosing in the page editor keeps the Add tab and records a placement", "[picker][drafter]")

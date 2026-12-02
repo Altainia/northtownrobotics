@@ -124,6 +124,9 @@ namespace admin
 		std::string albums_failed_lead;
 		// The published message when no newer draft was left behind.
 		std::string published;
+		// Added to the message when after_content throws (the content is
+		// live by then, so it is said, never thrown past).
+		std::string after_content_failed{"Something went wrong after the content went live; look it over."};
 	};
 
 	// A kind's part of the sequence. Every function is called at most once,
@@ -139,7 +142,8 @@ namespace admin
 		std::function<std::string()> field_refusal;
 		// The image keys the content shows once live (see plan_media).
 		std::function<std::set<std::string>()> used_keys;
-		// What History records, read after the media step.
+		// What History records, read after the media step, inside the
+		// History step: a throw is a History failure (media undone).
 		std::function<publish_history()> history;
 		// The content step: writes the item in one transaction, calling
 		// `hooks.during_content` inside it before it commits. Throws on any
@@ -148,10 +152,11 @@ namespace admin
 		// The item as it is live now, in to_json's format, for the draft an
 		// album failure leaves holding only the album changes.
 		std::function<std::string()> live_json;
-		// Optional. Runs once the content is live and the album step has run
-		// (whether or not it failed): what the content's change obliges
-		// elsewhere (a robot's slug change moves its album). A non-empty
-		// sentence is added to the message.
+		// Optional. Runs once the content is live, BEFORE the album step:
+		// what the content's change obliges elsewhere (a robot's slug change
+		// moves its album, and the draft's album changes already name the
+		// new slug). A non-empty sentence is added to the message; a throw
+		// adds words.after_content_failed instead and is never passed on.
 		std::function<std::string()> after_content{};
 		publish_words                words;
 	};
@@ -165,9 +170,9 @@ namespace admin
 	//   5. ops.write_content (a failure undoes the media step and keeps the
 	//      History entry, a truthful no-op: content_failed);
 	//   6. the listed photos' tray rows removed;
-	//   7. album changes (a failure: albums_failed, the draft rewritten to
+	//   7. ops.after_content (never throws past: a failure is a sentence);
+	//   8. album changes (a failure: albums_failed, the draft rewritten to
 	//      hold only its album changes over ops.live_json);
-	//   8. ops.after_content;
 	//   9. the draft deleted at the version published (a newer one stays).
 	publish_result run_publish(const render_context&   ctx,
 	                           entity_kind             kind,

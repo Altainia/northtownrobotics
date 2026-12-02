@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "admin/draft_db.hpp"
+#include "admin/draft_publish.hpp"
 #include "widgets/button.hpp"
 
 struct render_context; // widgets/render_context.hpp
@@ -38,6 +39,13 @@ namespace admin
 	void add_pill(Wt::WContainerWidget* parent, std::string_view words, std::string_view modifier);
 	// The Live / Not on site pill.
 	void add_state_pill(Wt::WContainerWidget* parent, bool live);
+
+	// The Publish confirmation's details (confirmation::details): what
+	// History will record, then each list publish_preview holds, under its
+	// own lead sentence (#publish-details, #publish-summary,
+	// #publish-needs-input, #publish-other-pages, #publish-not-listed,
+	// #publish-photos, #publish-alt-changes).
+	void add_publish_details(Wt::WContainerWidget* host, const publish_preview& preview);
 
 	// A question asked before a destructive press acts: in the screen's popup
 	// with JavaScript, in a box at the top of the form without (the same ids

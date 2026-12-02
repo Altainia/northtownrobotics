@@ -2,7 +2,11 @@
 #include <algorithm>
 #include <string>
 
+#include <Wt/WAnchor.h>
+
 #include "admin/admin_shell.hpp"
+#include "admin/draft_db.hpp"
+#include "admin/entity_snapshot.hpp"
 #include "admin/event_editor.hpp"
 #include "admin/robot_editor.hpp"
 #include "admin/sponsor_editor.hpp"
@@ -53,6 +57,19 @@ namespace
 			}
 		}
 		return levels;
+	}
+	// A robot editor's Publish… and its confirmation, as a browser without
+	// JavaScript answers them (the question is in #editor-confirm).
+	void publish_robot(Wt::WWidget& editor)
+	{
+		click(editor, "publish-robot");
+		click(editor, "publish-confirm");
+	}
+
+	void delete_robot(Wt::WWidget& editor)
+	{
+		click(editor, "delete-robot");
+		click(editor, "delete-robot-confirm");
 	}
 } // namespace
 
@@ -251,7 +268,7 @@ TEST_CASE("the three entity editors answer on their own paths and nowhere else")
 // editor can rewrite the row it opened. Those are below, and each was confirmed
 // to fail with the guard it covers removed.
 
-TEST_CASE("a robot save records the state it replaced, not the state it produced")
+TEST_CASE("a robot publish records the state it replaced, not the state it produced")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -270,7 +287,11 @@ TEST_CASE("a robot save records the state it replaced, not the state it produced
 	REQUIRE(ed != nullptr);
 
 	type_into(*ed, "robot-name", "Robbie the Second");
-	click(*ed, "save-robot");
+	click(*ed, "save-draft");
+	// A draft: the live robot is as it was until it is published.
+	CHECK(fx.content.find_robot_by_id(r.id)->name == "Robbie");
+	CHECK(fx.revisions.history_for(admin::entity_kind::robot, r.id).empty());
+	publish_robot(*ed);
 
 	const auto saved = fx.content.find_robot_by_id(r.id);
 	REQUIRE(saved.has_value());
@@ -317,7 +338,9 @@ TEST_CASE("a duplicate robot slug is refused and leaves the robot untouched")
 	// their pages down with a 500, not one of them quietly off the site.
 	type_into(*ed, "robot-slug", "robbie-2014");
 	type_into(*ed, "robot-name", "Should not be written either");
-	click(*ed, "save-robot");
+	click(*ed, "save-draft");
+	// Not even into a draft.
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, second.id).has_value());
 
 	const auto after = fx.content.find_robot_by_id(second.id);
 	REQUIRE(after.has_value());
@@ -376,7 +399,10 @@ TEST_CASE("renaming a robot's slug takes its gallery with it")
 	auto ed  = admin::make_robot_editor(robot.id, ctx);
 	REQUIRE(ed != nullptr);
 	type_into(*ed, "robot-slug", "tim-2024");
-	click(*ed, "save-robot");
+	click(*ed, "save-draft");
+	// The draft does not move it: the robot's page still shows it.
+	CHECK(photos_in(fx, "tim") == 2);
+	publish_robot(*ed);
 
 	CHECK(fx.content.find_robot_by_id(robot.id)->slug == "tim-2024");
 	CHECK(photos_in(fx, "tim") == 0);
@@ -408,8 +434,9 @@ TEST_CASE("a robot slug whose album already holds photos is refused")
 	auto ed  = admin::make_robot_editor(robot.id, ctx);
 	REQUIRE(ed != nullptr);
 	type_into(*ed, "robot-slug", "old-tim");
-	click(*ed, "save-robot");
+	click(*ed, "save-draft");
 
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot.id).has_value());
 	CHECK(fx.content.find_robot_by_id(robot.id)->slug == "tim");
 	CHECK(photos_in(fx, "tim") == 1);
 	CHECK(photos_in(fx, "old-tim") == 1);
@@ -438,7 +465,8 @@ TEST_CASE("a robot slug carrying a separator is refused")
 	// all. slugify() is what derived every existing slug, so anything it would
 	// change is something no URL can carry.
 	type_into(*ed, "robot-slug", "Robbie/../admin");
-	click(*ed, "save-robot");
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, r.id).has_value());
 
 	CHECK(fx.content.find_robot_by_id(r.id)->slug == "robbie-2014");
 	CHECK_FALSE(text_of(*ed, "robot-slug-error").empty());
@@ -447,7 +475,7 @@ TEST_CASE("a robot slug carrying a separator is refused")
 	// An empty name is refused on its own field, not silently written.
 	type_into(*ed, "robot-slug", "robbie-2014");
 	type_into(*ed, "robot-name", "   ");
-	click(*ed, "save-robot");
+	click(*ed, "save-draft");
 	CHECK(fx.content.find_robot_by_id(r.id)->name == "Robbie");
 	CHECK_FALSE(text_of(*ed, "robot-name-error").empty());
 }
@@ -499,7 +527,12 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 
 	auto ed = admin::make_robot_editor(created.front().id, ctx);
 	REQUIRE(ed != nullptr);
+	// Asked first: nothing is deleted by the first press.
 	click(*ed, "delete-robot");
+	CHECK(fx.content.load_robots().size() == 2);
+	CHECK(text_of(*ed, "editor-confirm-question") ==
+	      "Delete the robot 'Untitled robot'? It leaves the site at once, with its draft.");
+	click(*ed, "delete-robot-confirm");
 
 	// Only the one whose editor was open. delete_robot matches on id alone, so
 	// "the other robot is still here" is the half of the assertion that would
@@ -1094,7 +1127,7 @@ TEST_CASE("a demotion between the render and the press deletes no robot")
 	// this tab still says admin, exactly as it does in production.
 	fx.demote(editor_id, auth::role::student);
 
-	click(*ed, "delete-robot");
+	delete_robot(*ed);
 
 	CHECK(fx.content.find_robot_by_id(r.id).has_value());
 	CHECK(text_of(*ed, "robot-editor-summary").find("access changed") != std::string::npos);
@@ -1167,7 +1200,7 @@ TEST_CASE("an account removed between the render and the press is signed out, no
 
 	fx.remove_account(editor_id);
 
-	click(*ed, "delete-robot");
+	delete_robot(*ed);
 
 	CHECK(fx.content.find_robot_by_id(r.id).has_value());
 	CHECK(fx.signed_out);
@@ -1322,4 +1355,193 @@ TEST_CASE("a demotion between the render and the press creates no sponsor")
 
 	CHECK(fx.content.load_sponsors_all().empty());
 	CHECK(text_of(*list, "sponsor-list-summary").starts_with("Nothing was created: you are no longer permitted"));
+}
+
+// ── The robot editor on drafts (Part B) ───────────────────────────────────────
+
+namespace
+{
+	// A student holding "Allow drafting site content", signed in.
+	long long sign_in_drafter(editor_fixture& fx)
+	{
+		const auto granter = fx.users.create_user("granter", "Granter", auth::role::admin, auth::actor::system());
+		REQUIRE(granter.has_value());
+		const auto drafter = fx.users.create_user("drafter", "Ava Quill", auth::role::student, auth::actor::system());
+		REQUIRE(drafter.has_value());
+		REQUIRE(fx.users.set_content_drafter(auth::actor::user(granter->user_id), drafter->user_id, true));
+		REQUIRE(sign_in_for_test(fx.users, drafter->user_id, fx.session));
+		return drafter->user_id;
+	}
+
+	long long add_sparky(editor_fixture& fx)
+	{
+		robot_entry r;
+		r.name = "Sparky";
+		r.slug = "sparky";
+		r.year = 2026;
+		return fx.content.add_robot(r);
+	}
+} // namespace
+
+TEST_CASE("a drafter's robot editor saves a draft, with Preview but no Publish, Unpublish or Delete")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	sign_in_drafter(fx);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot, ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "save-draft") != nullptr);
+	CHECK(find_by_id<Wt::WAnchor>(*ed, "preview-draft") != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "publish-robot") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "unpublish-robot") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "delete-robot") == nullptr);
+	CHECK(render(*ed).find("admin/robots/" + std::to_string(robot) + "/preview") != std::string::npos);
+
+	type_into(*ed, "robot-description", "Sparky climbs.");
+	click(*ed, "save-draft");
+	const auto draft = fx.drafts.find(admin::entity_kind::robot, robot);
+	REQUIRE(draft.has_value());
+	CHECK(admin::robot_from_json(draft->payload.snapshot_json)->description == "Sparky climbs.");
+	// The live robot is untouched until a coach publishes.
+	CHECK(fx.content.find_robot_by_id(robot)->description.empty());
+	CHECK(text_of(*ed, "robot-editor-summary").empty());
+}
+
+TEST_CASE("a drafter may create a robot from the list, and it starts Not on site with no draft")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	auto ctx  = fx.context();
+	auto list = admin::make_robot_list(ctx);
+	REQUIRE(list != nullptr);
+	click(*list, "new-robot");
+
+	const auto created = fx.content.load_robots();
+	REQUIRE(created.size() == 1);
+	CHECK_FALSE(created.front().published);
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, created.front().id).has_value());
+}
+
+TEST_CASE("a second Save draft over a newer robot draft is refused and keeps the typing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	fx.sign_in_as(auth::role::admin);
+	auto ctx   = fx.context();
+	auto first = admin::make_robot_editor(robot, ctx);
+	auto other = admin::make_robot_editor(robot, ctx);
+	REQUIRE(first != nullptr);
+	REQUIRE(other != nullptr);
+
+	type_into(*first, "robot-season", "Reefscape");
+	click(*first, "save-draft");
+	REQUIRE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+
+	// The second editor loaded before that save: its save is stale.
+	type_into(*other, "robot-season", "Crescendo");
+	click(*other, "save-draft");
+	CHECK(text_of(*other, "robot-editor-summary").find("Someone else saved this draft") != std::string::npos);
+	CHECK(value_of(*other, "robot-season") == "Crescendo");
+	CHECK(admin::robot_from_json(fx.drafts.find(admin::entity_kind::robot, robot)->payload.snapshot_json)->season ==
+	      "Reefscape");
+}
+
+TEST_CASE("a gallery photo added in the robot's draft names the draft's slug, and a renamed slug takes it along")
+{
+	// Without JavaScript: the album's own fields, and the confirmations in
+	// the page.
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	robot_entry robot;
+	robot.name = "Tim";
+	robot.slug = "tim";
+	robot.year = 2024;
+	robot.id   = fx.content.add_robot(robot);
+	media::manifest_document doc;
+	seed_album_photo(fx, doc, "tim", 1);
+	seed_album_photo(fx, doc, "elsewhere", 2);
+	REQUIRE(fx.seed_manifest(doc).ok);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot.id, ctx);
+	REQUIRE(ed != nullptr);
+	// The live album is listed, and the no-JavaScript fields add to it.
+	CHECK(render(*ed).find("robot.photo.tim.1") != std::string::npos);
+	type_into(*ed, "robot-gallery-album-new-key", "robot.photo.elsewhere.2");
+	type_into(*ed, "robot-gallery-album-new-caption", "Week one");
+	click(*ed, "robot-gallery-album-new-submit");
+
+	auto draft = fx.drafts.find(admin::entity_kind::robot, robot.id);
+	REQUIRE(draft.has_value());
+	REQUIRE(draft->payload.album_changes.size() == 1);
+	CHECK(draft->payload.album_changes.front().album == "tim");
+	// Not on the site: the image list's album is as it was.
+	CHECK(photos_in(fx, "tim") == 1);
+
+	type_into(*ed, "robot-slug", "tim-2024");
+	click(*ed, "save-draft");
+	draft = fx.drafts.find(admin::entity_kind::robot, robot.id);
+	REQUIRE(draft->payload.album_changes.size() == 1);
+	CHECK(draft->payload.album_changes.front().album == "tim-2024");
+	for(const auto& p: draft->payload.placements)
+	{
+		CHECK((!p.where.starts_with("album:") || p.where == "album:tim-2024"));
+	}
+
+	// Published: the old photo moved, the new one joined it.
+	publish_robot(*ed);
+	CHECK(photos_in(fx, "tim") == 0);
+	CHECK(photos_in(fx, "tim-2024") == 2);
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot.id).has_value());
+}
+
+TEST_CASE("a tray photo as the robot's hero needs its alt text before the draft saves")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	sign_in_drafter(fx);
+	media::tray_photo photo;
+	photo.key           = "photo.2026-12-02-1";
+	photo.file          = "2026-12-02-1.jpg";
+	photo.original_name = "IMG_1.jpg";
+	photo.uploaded_by   = 1;
+	photo.width         = 64;
+	photo.height        = 48;
+	REQUIRE(fx.tray.add(photo) > 0);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "robot-hero-asset-key", photo.key);
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+	CHECK(text_of(*ed, "robot-hero-asset-key-error").find("needs alt text") != std::string::npos);
+
+	// The fields to write it in are shown now; with words, it saves.
+	type_into(*ed, "robot-hero-alt", "Sparky at the pit");
+	click(*ed, "save-draft");
+	const auto draft = fx.drafts.find(admin::entity_kind::robot, robot);
+	REQUIRE(draft.has_value());
+	REQUIRE(draft->payload.placements.size() == 1);
+	CHECK(draft->payload.placements.front().where == "robot-hero");
+	CHECK(draft->payload.placements.front().alt_text == "Sparky at the pit");
+	CHECK(draft->payload.placements.front().from_tray);
 }

@@ -207,7 +207,16 @@ namespace admin
 		// open the row whose slug is the problem.
 		if(path.starts_with("/admin/robots/"))
 		{
-			const auto id = parse_id(std::string_view{path}.substr(std::string_view{"/admin/robots/"}.size()));
+			auto rest = std::string_view{path}.substr(std::string_view{"/admin/robots/"}.size());
+			// <id>/preview, and nothing else after an id: the draft (or the
+			// live robot) drawn by the public robot page.
+			constexpr std::string_view preview = "/preview";
+			if(rest.ends_with(preview))
+			{
+				const auto id = parse_id(rest.substr(0, rest.size() - preview.size()));
+				return id.has_value() ? make_robot_preview(*id, ctx) : nullptr;
+			}
+			const auto id = parse_id(rest);
 			return id.has_value() ? make_robot_editor(*id, ctx) : nullptr;
 		}
 

@@ -552,6 +552,38 @@ TEST_CASE("a robot's preview draws the gallery the robot has now, under a drafte
 	CHECK(html.find("img/pits.jpg") != std::string::npos);
 }
 
+TEST_CASE("a robot's preview after a rename and an added photo shows the old photos and the new one",
+          "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+	fixture.media.upsert_asset({.key = "robot.pits", .path = "img/pits.jpg", .alt_text = "In the pits"});
+	fixture.media.upsert_media_item({.year = 2026, .album = "live-robot", .caption = "", .asset_key = "robot.pits", .ordinal = 1});
+	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
+	robot.slug = "drafted-slug";
+	// The draft's album change names the draft's slug, as the editor writes it.
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(robot);
+	payload.placements    = {{.where     = "album:drafted-slug",
+	                          .key       = "photo.2026-12-01-1",
+	                          .alt_text  = "Week one on the field",
+	                          .caption   = "Week one",
+	                          .from_tray = true}};
+	payload.album_changes = {{.album = "drafted-slug", .key = "photo.2026-12-01-1", .add = true, .caption = "Week one"}};
+	REQUIRE(fixture.drafts.save(admin::entity_kind::robot, fixture.robot_id, payload, std::nullopt, 1, 0) ==
+	        admin::draft_save::saved);
+
+	const auto html = render(*admin::make_robot_preview(fixture.robot_id, fixture.context()));
+	CHECK(html.find(">Gallery<") != std::string::npos);
+	CHECK(html.find("img/pits.jpg") != std::string::npos);
+	CHECK(html.find("/unlisted/tray/2026-12-01-1.jpg") != std::string::npos);
+	CHECK(html.find("alt=\"Week one on the field\"") != std::string::npos);
+	CHECK(html.find("Week one") != std::string::npos);
+}
+
 TEST_CASE("a robot's preview with no draft, or an unreadable one, draws the live row and says so", "[draft_preview][items]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -678,4 +710,24 @@ TEST_CASE("an item preview is not built for an unknown id or a viewer without th
 		CHECK(admin::make_sponsor_preview(fixture.sponsor_id, fixture.context()) == nullptr);
 		CHECK(admin::make_event_preview(fixture.event_id, fixture.context()) == nullptr);
 	}
+}
+
+TEST_CASE("a robot's preview is routed at /admin/robots/<id>/preview and nothing longer", "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+	auto robot                   = *fixture.content.find_robot_by_id(fixture.robot_id);
+	robot.name                   = "Routed robot";
+	fixture.save(admin::entity_kind::robot, fixture.robot_id, admin::to_json(robot));
+
+	const auto base   = "/admin/robots/" + std::to_string(fixture.robot_id);
+	const auto widget = admin::render_admin_screen(base + "/preview", fixture.context());
+	REQUIRE(widget != nullptr);
+	CHECK(render(*widget).find("Routed robot") != std::string::npos);
+	CHECK(admin::render_admin_screen(base + "/preview/x", fixture.context()) == nullptr);
+	CHECK(admin::render_admin_screen(base + "/previews", fixture.context()) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/robots/999999/preview", fixture.context()) == nullptr);
 }

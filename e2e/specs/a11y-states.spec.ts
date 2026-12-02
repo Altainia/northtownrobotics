@@ -265,6 +265,32 @@ async function discardPageDraft(page: Page, slug: string) {
   await expect(page.locator('#discard-draft')).toHaveCount(0);
 }
 
+// The robot editor on drafts, on the seeded King Scott robot, which no other
+// spec edits. Every state that saves a draft discards it in undo().
+async function openRobotDraftEditor(page: Page) {
+  await gotoSettled(page, '/admin/robots');
+  const href = await page.locator('main a', { hasText: /^King Scott$/ }).getAttribute('href');
+  expect(href, 'no King Scott on /admin/robots').toBeTruthy();
+  await gotoSettled(page, new URL(href!, page.url()).pathname);
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  await expect(page.locator('#editor-bar')).toBeVisible();
+}
+
+async function saveRobotDraft(page: Page, season: string) {
+  await openRobotDraftEditor(page);
+  await setForm(page, [['#robot-season', season]]);
+  await page.locator('#save-draft').click();
+  await expect(page.locator('#robot-editor-live')).toHaveText('Saved.');
+}
+
+async function discardRobotDraft(page: Page) {
+  await openRobotDraftEditor(page);
+  if ((await page.locator('#discard-draft').count()) === 0) return;
+  await clickSettled(page, '#discard-draft');
+  await clickSettled(page, '#discard-draft-confirm');
+  await expect(page.locator('#discard-draft')).toHaveCount(0);
+}
+
 // A gallery section's album controls (page_editor.cpp), on the seeded Media
 // page: the one gallery section whose album global-setup.ts gave a photo
 // ("2025"). Nothing here presses Add to album, so no gallery entry is written.
@@ -2456,6 +2482,66 @@ const states: PageState[] = [
       await clickSettled(page, '#confirm-keep');
       await discardPageDraft(page, 'ftc-1');
       await deleteTrayPhotos(page);
+    },
+  },
+  {
+    // The robot editor on drafts: a draft's banner, its Preview link, the bar
+    // with Discard draft…, the gallery and "This robot", on a page load.
+    name: 'robot editor with a draft banner',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await saveRobotDraft(page, `A11y robot banner ${scheme}`);
+      await openRobotDraftEditor(page);
+    },
+    present: [
+      '#draft-banner[role="status"]',
+      '#draft-banner-preview',
+      '#editor-bar',
+      '#discard-draft',
+      '#robot-gallery-album-photos',
+      '#this-robot',
+      '#unpublish-robot',
+    ],
+    undo: async (page) => {
+      await discardRobotDraft(page);
+    },
+  },
+  {
+    // Publish…'s question for a robot's draft, with its summary. Answered
+    // Keep editing; the draft is discarded.
+    name: 'robot publish confirmation',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await saveRobotDraft(page, `NEEDS-INPUT: a11y robot ${scheme}`);
+      await openRobotDraftEditor(page);
+      await clickSettled(page, '#publish-robot');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-needs-input li',
+      'dialog#editor-dialog[open] #publish-confirm',
+      'dialog#editor-dialog[open] #confirm-keep',
+    ],
+    undo: async (page) => {
+      await clickSettled(page, '#confirm-keep');
+      await discardRobotDraft(page);
+    },
+  },
+  {
+    // Delete robot…'s question, in the editor's popup. Answered Keep
+    // editing: the robot stays.
+    name: 'robot delete confirmation',
+    session: 'coach',
+    reach: async (page) => {
+      await openRobotDraftEditor(page);
+      await clickSettled(page, '#delete-robot');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#editor-dialog[open] #delete-robot-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    undo: async (page) => {
+      await clickSettled(page, '#confirm-keep');
+      await expect(page.locator('dialog#editor-dialog[open]')).toHaveCount(0);
     },
   },
   {

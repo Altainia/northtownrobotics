@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -332,4 +333,82 @@ TEST_CASE("run_publish runs after_content when the album step fails, and keeps i
 	CHECK(kept->payload.snapshot_json == "{\"live\":\"after\"}");
 	CHECK(kept->payload.album_changes.size() == 1);
 	CHECK(kept->payload.placements.empty());
+}
+
+TEST_CASE("run_publish runs after_content before the album step")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"steps-after-before-albums"};
+	const auto                 coach = sign_in_coach(fx);
+	seed_listed_image(fx);
+	auto ctx = fx.context();
+
+	fake_kind            kind;
+	admin::draft_payload payload;
+	payload.snapshot_json = "{}";
+	payload.album_changes = {admin::album_change{.album = "rex", .key = "robot.hero", .add = true, .caption = {}}};
+	REQUIRE(fx.drafts.save(admin::entity_kind::robot, kind.id, payload, std::nullopt, coach, 0) ==
+	        admin::draft_save::saved);
+	kind.draft = *fx.drafts.find(admin::entity_kind::robot, kind.id);
+
+	// A robot draft's album changes name its new slug: the album must have
+	// moved there before they are applied.
+	bool moved_first = false;
+	const auto result = admin::run_publish(
+	  ctx, admin::entity_kind::robot, kind.id, std::nullopt,
+	  {.during_content = {},
+	   .before_albums  = [&] { moved_first = std::ranges::find(kind.calls, "after_content") != kind.calls.end(); }},
+	  kind.ops("robot.hero"));
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(moved_first);
+}
+
+TEST_CASE("an after_content that throws is a sentence in the result, never an exception")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"steps-after-throws"};
+	const auto                 coach = sign_in_coach(fx);
+	const auto                 photo = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
+	auto                       kind  = make_kind(fx, photo, coach);
+	auto                       ctx   = fx.context();
+
+	auto ops                       = kind.ops(photo.key);
+	ops.after_content              = []() -> std::string { throw std::runtime_error{"the album move broke"}; };
+	ops.words.after_content_failed = "The gallery could not be moved.";
+
+	admin::publish_result result;
+	REQUIRE_NOTHROW(result = admin::run_publish(ctx, admin::entity_kind::robot, kind.id, std::nullopt, {}, ops));
+	// The content is live, so it is published, and says what did not happen.
+	CHECK(result.outcome == admin::publish_outcome::published);
+	CHECK(result.message == "Published the robot. The gallery could not be moved.");
+	CHECK(kind.live == "after");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, kind.id).has_value());
+}
+
+TEST_CASE("a history() that throws undoes the media step and writes nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"steps-history-throws"};
+	const auto                 coach = sign_in_coach(fx);
+	const auto                 photo = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
+	auto                       kind  = make_kind(fx, photo, coach);
+	auto                       ctx   = fx.context();
+
+	auto ops    = kind.ops(photo.key);
+	ops.history = []() -> admin::publish_history { throw std::runtime_error{"the live row could not be read"}; };
+
+	admin::publish_result result;
+	REQUIRE_NOTHROW(result = admin::run_publish(ctx, admin::entity_kind::robot, kind.id, std::nullopt, {}, ops));
+	CHECK(result.outcome == admin::publish_outcome::content_failed);
+	CHECK(result.message == "content failed");
+	CHECK(kind.live == "before");
+	CHECK(std::ranges::find(kind.calls, "write_content") == kind.calls.end());
+	// The photo is back in the tray, and the draft and History are as they were.
+	CHECK(listed(fx.manifest.load(), photo.key) == nullptr);
+	CHECK(fx.tray.find_by_key(photo.key).has_value());
+	CHECK(fx.drafts.find(admin::entity_kind::robot, kind.id).has_value());
+	CHECK(fx.revisions.history_for(admin::entity_kind::robot, kind.id).empty());
 }

@@ -26,7 +26,7 @@ import {
 import { createAccount, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { removeUnusedImage } from '../media-cleanup';
-import { openSeededRobotEditor } from '../robot-editor';
+import { deleteRobotAt, openSeededRobotEditor, publishRobot } from '../robot-editor';
 import { openNewTaskPopup } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
@@ -2160,7 +2160,8 @@ test.describe('the editing cycle', () => {
       await gotoSettled(page, editor);
       const preview = page.locator('#robot-hero-asset-key-preview');
       await clickSettled(page, '#robot-hero-asset-key-choose');
-      await chooseInPicker(page, 'fixture.svg');
+      // The hero is placed: Done in its placement step.
+      await chooseInPicker(page, 'fixture.svg', true);
       await expect(page.locator('#robot-hero-asset-key')).toHaveValue('fixture.svg');
       await expect(preview.locator('img')).toBeVisible();
       // The picture's own alt text is all a screen reader gets: the caption is aria-hidden.
@@ -2173,7 +2174,7 @@ test.describe('the editing cycle', () => {
     }
   });
 
-  test('the picker fills the robot hero field; an edit typed elsewhere survives; nothing saves until Save', async ({
+  test('the picker fills the robot hero field; an edit typed elsewhere survives; nothing saves until Save draft', async ({
     browser,
   }) => {
     const { context: coach, page } = await coachBrowser(browser);
@@ -2209,7 +2210,7 @@ test.describe('the editing cycle', () => {
       await expect(chooseTab).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('#picker-panel-choose')).toBeVisible();
 
-      await chooseInPicker(page, 'fixture.svg');
+      await chooseInPicker(page, 'fixture.svg', true);
       await expect(hero).toHaveValue('fixture.svg');
       await expect(hero).toBeFocused();
       await expect(season).toHaveValue('E2E typed and never saved');
@@ -2734,10 +2735,9 @@ test.describe('the editing cycle', () => {
   // names, adopted and chosen in one step. Each test plants its own file and
   // works on a robot or page it made itself.
 
-  // A new robot starts Not on site (drafts Part B, Task 3), and its public
-  // page, which this checks, is the 404 until it is published: restored by
-  // Task 5, the robot editor's Publish.
-  test.fixme("adopting an unlisted file from the robot editor's picker fills the hero field, and Save shows it", async ({
+  // A new robot starts Not on site, so its public page, which this checks, is
+  // the 404 until it is published: the robot editor's Publish puts it there.
+  test("adopting an unlisted file from the robot editor's picker fills the hero field, and Publish shows it", async ({
     browser,
   }) => {
     const file = 'img/e2e-picker-adopt.png';
@@ -2753,14 +2753,11 @@ test.describe('the editing cycle', () => {
       await page.waitForURL(/\/admin\/robots\/\d+/);
       robotPath = new URL(page.url()).pathname;
       await gotoSettled(page, robotPath);
-      await saveForm(
-        page,
-        [
-          ['#robot-name', 'E2E Picker Adopt'],
-          ['#robot-slug', slug],
-        ],
-        '#save-robot',
-      );
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await setForm(page, [
+        ['#robot-name', 'E2E Picker Adopt'],
+        ['#robot-slug', slug],
+      ]);
 
       await clickSettled(page, '#robot-hero-asset-key-choose');
       const dialog = page.locator('dialog#picker-dialog[open]');
@@ -2775,12 +2772,16 @@ test.describe('the editing cycle', () => {
       await page.locator('#picker-adopt-key-other').fill(key);
       await page.locator('#picker-adopt-alt').fill(alt);
       await clickSettled(page, '#picker-adopt-submit');
+      // The hero is placed: the alt text as used on the robot's page, the
+      // words just given offered first.
+      await expect(page.locator('#placement-alt')).toHaveValue(alt);
+      await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
 
       const hero = page.locator('#robot-hero-asset-key');
       await expect(hero).toHaveValue(key);
       await expect(hero).toBeFocused();
-      await saveForm(page, [['#robot-hero-asset-key', key]], '#save-robot');
+      await publishRobot(page);
 
       await gotoSettled(page, `/robots/${slug}`);
       const picture = page.locator(`main img[alt="${alt}"]`);
@@ -2792,10 +2793,7 @@ test.describe('the editing cycle', () => {
       // the image unused, and then the image goes.
       try {
         if (robotPath) {
-          await gotoSettled(page, robotPath);
-          await clickSettled(page, '#delete-robot');
-          await page.waitForURL(/\/admin\/robots(\?|$)/);
-          await waitForDomQuiet(page);
+          await deleteRobotAt(page, robotPath);
         }
         // Whether or not the adopt got as far as listing it.
         if (!(await removeUnusedImage(page, key))) {
@@ -2978,15 +2976,14 @@ test.describe('the editing cycle', () => {
       await page.waitForURL(/\/admin\/robots\/\d+/);
       robotPath = new URL(page.url()).pathname;
       await gotoSettled(page, robotPath);
-      await saveForm(
-        page,
-        [
-          ['#robot-name', robotName],
-          ['#robot-slug', 'e2e-repoint-robot'],
-          ['#robot-hero-asset-key', missing],
-        ],
-        '#save-robot',
-      );
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      // Published, so the live robot is what names the missing key.
+      await setForm(page, [
+        ['#robot-name', robotName],
+        ['#robot-slug', 'e2e-repoint-robot'],
+        ['#robot-hero-asset-key', missing],
+      ]);
+      await publishRobot(page);
 
       await gotoSettled(page, '/admin/history');
       const robotBefore = await historyRows(robotName, 'Changed hero image').count();
@@ -3039,10 +3036,7 @@ test.describe('the editing cycle', () => {
       // which leaves the image unused, and then the image goes.
       try {
         if (robotPath) {
-          await gotoSettled(page, robotPath);
-          await clickSettled(page, '#delete-robot');
-          await page.waitForURL(/\/admin\/robots(\?|$)/);
-          await waitForDomQuiet(page);
+          await deleteRobotAt(page, robotPath);
         }
         if (pageMade) {
           await deletePage(page, slug, 'E2E Repoint');
@@ -3911,49 +3905,60 @@ async function expectPickedImageEnablesSave(page: Page, choose: string, field: s
 test.describe('Save buttons follow the form', () => {
   test.describe.configure({ mode: 'default', retries: 0 });
 
-  test('robot Save is disabled until something changes', async ({ browser }) => {
+  // The robot editor's bar is the drafts frame's (page-drafts.spec.ts and
+  // robot-drafts.spec.ts drive its saves); these press nothing that writes, so
+  // the seeded robot keeps no draft.
+  test('robot Save draft is disabled until something changes', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await openSeededRobotEditor(page);
-      await expectSaveCycle(page, '#robot-season', '#save-robot');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const save = page.locator('#save-draft');
+      await expect(save).toBeDisabled();
+      await expect(save).toHaveText('Save draft');
+      await page.locator('#robot-season').pressSequentially(' ');
+      await expect(save).toBeEnabled();
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      await expect(page.locator('#publish-robot')).toHaveText('Save & publish…');
     } finally {
       await context.close();
     }
   });
 
-  test('a refused robot save stays dirty', async ({ browser }) => {
+  test('a refused robot Save draft stays dirty', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await openSeededRobotEditor(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await page.locator('#robot-name').fill('');
-      await expect(page.locator('#save-robot')).toBeEnabled();
-      await clickSettled(page, '#save-robot');
-      await expect(page.locator('#robot-editor-summary')).toContainText('The robot was not saved: it needs a name.');
-      await expect(page.locator('#save-robot')).toBeEnabled();
-      await expect(page.locator('#save-robot')).toHaveText('Save');
+      await expect(page.locator('#save-draft')).toBeEnabled();
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#robot-editor-summary')).toContainText('The draft was not saved: the robot needs a name.');
+      await expect(page.locator('#save-draft')).toBeEnabled();
+      await expect(page.locator('#save-draft')).toHaveText('Save draft');
+      await expect(page.locator('#discard-draft')).toHaveCount(0);
     } finally {
       await context.close();
     }
   });
 
-  test('with JavaScript off the robot Save is enabled', async ({ browser }) => {
+  test('with JavaScript off the robot Save draft is enabled', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     try {
       await openSeededRobotEditor(page);
-      await expect(page.locator('#save-robot')).toBeEnabled();
-      await expect(page.locator('#save-robot')).toHaveText('Save');
+      await expect(page.locator('#save-draft')).toBeEnabled();
+      await expect(page.locator('#save-draft')).toHaveText('Save draft');
     } finally {
       await context.close();
     }
   });
 
-  test('a picked image enables the robot Save with no typing', async ({ browser }) => {
+  test('a picked image enables the robot Save draft with no typing', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await openSeededRobotEditor(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      const save = page.locator('#save-robot');
+      const save = page.locator('#save-draft');
       await expect(save).toBeDisabled();
       await clickSettled(page, '#robot-hero-asset-key-choose');
       const dialog = page.locator('dialog#picker-dialog[open]');
@@ -3963,10 +3968,12 @@ test.describe('Save buttons follow the form', () => {
       const tile = dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' });
       await clickSettled(page, tile);
       await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+      // The hero's placement step: the image list's words, then Done.
+      await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
       await expect(page.locator('#robot-hero-asset-key')).toHaveValue('fixture.svg');
       await expect(save).toBeEnabled();
-      await expect(save).toHaveText('Save');
+      await expect(save).toHaveText('Save draft');
     } finally {
       await context.close();
     }

@@ -6,6 +6,7 @@ import { publicAdminClaimLinkFile, publicAdminCredentials } from '../playwright.
 import { CLAIM_LINK } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, submitForm } from '../wt-helpers';
+import { deleteRobotAt } from '../robot-editor';
 
 // The public pages' layout (spec 2026-11-27-layout-overhaul, section 8): one
 // centered column, a section with body text and one image side by side on a
@@ -233,9 +234,7 @@ test.describe('a new robot', () => {
       }
     } finally {
       if (robotPath) {
-        await gotoSettled(page, robotPath);
-        await clickSettled(page, '#delete-robot');
-        await page.waitForURL(/\/admin\/robots(\?|$)/);
+        await deleteRobotAt(page, robotPath);
       }
     }
   });
