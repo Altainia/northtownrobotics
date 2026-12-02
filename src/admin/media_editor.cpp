@@ -34,6 +34,7 @@
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/page_link.hpp"
@@ -42,6 +43,30 @@ namespace admin
 {
 	namespace
 	{
+		// An asset's key as an element id the dirty-form helpers accept
+		// (letters, digits, '_' and '-'). Keys may hold '.', and the one-to-one
+		// rule keeps two keys from sharing a form: every other character, and
+		// '_' itself, becomes '_' and its two hex digits.
+		std::string form_id_part(const std::string& key)
+		{
+			static constexpr char hex[] = "0123456789abcdef";
+			std::string           out;
+			for(const unsigned char c: key)
+			{
+				if((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-')
+				{
+					out += static_cast<char>(c);
+				}
+				else
+				{
+					out += '_';
+					out += hex[c >> 4];
+					out += hex[c & 15];
+				}
+			}
+			return out;
+		}
+
 		// Both of the "the file cannot be parsed at all" refusals — a reload
 		// at the top of a mutation, and save()'s unreadable_on_disk — are the
 		// same failure caught at two different moments, and both need the
@@ -260,7 +285,7 @@ namespace admin
 			void show_asset_actions(Wt::WContainerWidget* actions, std::string key, bool confirming);
 			void save_item(const std::string& asset_key, const std::string& original_album,
 			               Wt::WFormWidget* album_control, Wt::WFormWidget* year_control,
-			               Wt::WFormWidget* ordinal_control);
+			               Wt::WFormWidget* ordinal_control, const std::string& form_id);
 			void delete_item(const std::string& asset_key, const std::string& album);
 
 			// Applies `mutate` to a fresh load of the manifest and saves the
@@ -286,6 +311,12 @@ namespace admin
 			// rendered.
 			template<class Mutate, class Confirm>
 			void apply(Mutate mutate, Confirm confirm);
+
+			// The row form a Save is writing (set around save_asset's and
+			// save_item's apply(), empty otherwise), and the one apply() hands
+			// the rebuild after a successful write, whose Save reads "Saved ✓".
+			std::string m_saving_form;
+			std::string m_saved_form;
 
 			// report(hand_repair_message(detail)); see that function.
 			void report_needs_hand_repair(const std::vector<std::string>& detail);
@@ -474,6 +505,7 @@ namespace admin
 
 				auto* const row = m_host->addNew<Wt::WContainerWidget>();
 				row->setStyleClass("admin-form media-asset-row");
+				ui::track_dirty(row, "asset-form-" + form_id_part(key));
 
 				add_heading(row, "h3", key);
 
@@ -510,6 +542,8 @@ namespace admin
 			{
 				auto* const save_button =
 				  ui::add_button(actions, "Save", ui::button_kind::primary, "asset-save-" + key);
+				const auto form_id = "asset-form-" + form_id_part(key);
+				ui::follow_dirty(save_button, form_id, "Save", "media-editor-summary", m_saved_form == form_id);
 				save_button->clicked().connect([this, key] { save_asset(key); });
 
 				auto* const delete_button =
@@ -579,6 +613,8 @@ namespace admin
 
 				auto* const row = m_host->addNew<Wt::WContainerWidget>();
 				row->setStyleClass("admin-form media-item-row");
+				const auto form_id = "item-form-" + suffix;
+				ui::track_dirty(row, form_id);
 
 				add_heading(row, "h3", asset_key);
 
@@ -608,6 +644,7 @@ namespace admin
 				actions->setStyleClass("admin-actions");
 
 				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "item-save-" + suffix);
+				ui::follow_dirty(save_button, form_id, "Save", "media-editor-summary", m_saved_form == form_id);
 				// Album, year and ordinal have no error target, so they are
 				// captured by pointer straight into the handler rather than
 				// routed through a member map the way the alt/credit/caption
@@ -616,8 +653,8 @@ namespace admin
 				auto* const year_control    = year_field.control;
 				auto* const ordinal_control = ordinal_field.control;
 				save_button->clicked().connect(
-				  [this, asset_key, album, album_control, year_control, ordinal_control]
-				  { save_item(asset_key, album, album_control, year_control, ordinal_control); });
+				  [this, asset_key, album, album_control, year_control, ordinal_control, form_id]
+				  { save_item(asset_key, album, album_control, year_control, ordinal_control, form_id); });
 
 				auto* const delete_button = ui::add_button(actions, "Delete", ui::button_kind::destructive, "item-delete-" + suffix);
 				delete_button->clicked().connect([this, asset_key, album] { delete_item(asset_key, album); });
@@ -662,6 +699,7 @@ namespace admin
 
 			const auto credit = trim(credit_it->second.control->valueText().toUTF8());
 
+			m_saving_form = "asset-form-" + form_id_part(key);
 			apply(
 			  [this, key, alt, credit](media::manifest_document& document) -> bool
 			  {
@@ -683,6 +721,7 @@ namespace admin
 				  return false;
 			  },
 			  [key] { return "Saved the alt text and credit for " + key + "."; });
+			m_saving_form.clear();
 		}
 
 		void media_editor_screen::delete_asset(const std::string& key)
@@ -736,7 +775,7 @@ namespace admin
 
 		void media_editor_screen::save_item(const std::string& asset_key, const std::string& original_album,
 		                                    Wt::WFormWidget* album_control, Wt::WFormWidget* year_control,
-		                                    Wt::WFormWidget* ordinal_control)
+		                                    Wt::WFormWidget* ordinal_control, const std::string& form_id)
 		{
 			// The sign-in first, as every admin write: signed out, the tab is
 			// already on /members and nothing below may run.
@@ -766,6 +805,7 @@ namespace admin
 			const auto year_text    = year_control->valueText().toUTF8();
 			const auto ordinal_text = ordinal_control->valueText().toUTF8();
 
+			m_saving_form = form_id;
 			apply(
 			  [this, asset_key, original_album, caption, album, year_text, ordinal_text](
 			    media::manifest_document& document) -> bool
@@ -804,6 +844,7 @@ namespace admin
 				  return false;
 			  },
 			  [asset_key] { return "Saved the gallery entry for " + asset_key + "."; });
+			m_saving_form.clear();
 		}
 
 		void media_editor_screen::delete_item(const std::string& asset_key, const std::string& album)
@@ -891,7 +932,9 @@ namespace admin
 			{
 				announce(confirm());
 			}
+			m_saved_form = m_saving_form;
 			build();
+			m_saved_form.clear();
 		}
 	} // namespace
 

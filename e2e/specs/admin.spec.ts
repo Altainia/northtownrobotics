@@ -3861,3 +3861,126 @@ test.describe('accessibility across the admin surface', () => {
     });
   }
 });
+
+// ── Save in every editor knows when there is nothing to save ────────────────
+
+// The same cycle for each editor kind: disabled and reading Save on a clean
+// form, enabled once something is typed, "Saved ✓" and disabled straight after
+// a save, and Save again after the next change. What is typed is the field's
+// own value plus a trailing space, which every one of these saves trims, so
+// the stored data never changes.
+async function expectSaveCycle(page: Page, field: string, save: string) {
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  const button = page.locator(save);
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveText('Save');
+  const input = page.locator(field);
+  const before = await input.inputValue();
+  await input.pressSequentially(' ');
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveText('Save');
+  await clickSettled(page, button);
+  await expect(button).toHaveText('Saved ✓');
+  await expect(button).toBeDisabled();
+  await expect(input).toHaveValue(before);
+  await input.pressSequentially(' ');
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveText('Save');
+}
+
+test.describe('Save buttons follow the form', () => {
+  test.describe.configure({ mode: 'default', retries: 0 });
+
+  test('robot Save is disabled until something changes', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await openSeededRobotEditor(page);
+      await expectSaveCycle(page, '#robot-season', '#save-robot');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a refused robot save stays dirty', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await openSeededRobotEditor(page);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#robot-name').fill('');
+      await expect(page.locator('#save-robot')).toBeEnabled();
+      await clickSettled(page, '#save-robot');
+      await expect(page.locator('#robot-editor-summary')).toContainText('The robot was not saved: it needs a name.');
+      await expect(page.locator('#save-robot')).toBeEnabled();
+      await expect(page.locator('#save-robot')).toHaveText('Save');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('with JavaScript off the robot Save is enabled', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+    try {
+      await openSeededRobotEditor(page);
+      await expect(page.locator('#save-robot')).toBeEnabled();
+      await expect(page.locator('#save-robot')).toHaveText('Save');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('sponsor Save is disabled until something changes', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/sponsors');
+      const href = await page.locator('main a[href*="/admin/sponsors/"]').first().getAttribute('href');
+      expect(href, 'no sponsor to edit').toBeTruthy();
+      await gotoSettled(page, new URL(href!, page.url()).pathname);
+      await expectSaveCycle(page, '#sponsor-name', '#save-sponsor');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('event Save is disabled until something changes', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await createEvent(page, 'E2E Save Button Event');
+      await gotoSettled(page, new URL(page.url()).pathname);
+      await expectSaveCycle(page, '#event-title', '#save-event');
+      await clickSettled(page, '#delete-event');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a staff row Save follows its own row', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
+      await expectSaveCycle(page, '#staff-role-0', '#staff-save-0');
+      // Another row's button is untouched by the first one's typing.
+      const others = page.locator('button[id^="staff-save-"]:not(#staff-save-0)');
+      for (let i = 0; i < (await others.count()); i++) {
+        await expect(others.nth(i)).toBeDisabled();
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a media asset Save follows its own row', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    const key = 'e2e-save-button';
+    try {
+      await uploadImage(page, key, 'A save button test image');
+      await expectSaveCycle(page, `#asset-credit-${key}`, `#asset-save-${key}`);
+    } finally {
+      try {
+        await removeUnusedImage(page, key);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+});

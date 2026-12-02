@@ -21,6 +21,7 @@
 #include "paths.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
 #include "widgets/page_link.hpp"
@@ -195,6 +196,10 @@ namespace admin
 			Wt::WText*            m_title_text{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
 
+			// True for the build() that follows a successful save: Save then
+			// reads "Saved ✓" until the next change.
+			bool m_just_saved{false};
+
 			form_field m_title;
 			form_field m_starts_at;
 			form_field m_ends_at;
@@ -242,6 +247,7 @@ namespace admin
 			// A <div>, never a nested <form>: Wt's progressive-bootstrap fallback
 			// already wraps the page body in one, and HTML5 forbids nesting.
 			form->setStyleClass("admin-form event-fields");
+			ui::track_dirty(form, "event-form");
 
 			m_title = add_form_field(form, "event-title", "Title", std::make_unique<Wt::WLineEdit>(), true);
 			m_title.control->setValueText(Wt::WString::fromUTF8(event->title));
@@ -303,6 +309,8 @@ namespace admin
 			actions->setStyleClass("admin-actions");
 
 			auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "save-event");
+			ui::follow_dirty(save_button, "event-form", "Save", "event-editor-summary", m_just_saved);
+			m_just_saved = false;
 			save_button->clicked().connect([this] { save(); });
 
 			// Not offered at all to a session that may no longer edit this
@@ -428,6 +436,7 @@ namespace admin
 			m_revisions.record(entity_kind::event, m_event_id, to_json(before), m_session.user_id, summary);
 
 			announce("Saved. " + summary);
+			m_just_saved = true;
 			build();
 		}
 
