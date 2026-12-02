@@ -722,6 +722,32 @@ TEST_CASE("the sponsors list says which sponsors the site cannot show")
 	CHECK_FALSE(admin::tier_is_renderable(""));
 }
 
+TEST_CASE("the sponsors list says a Not-on-site sponsor is not on the site, and the list screens say new ones start so")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sponsor_entry  hidden;
+	hidden.name      = "Hidden Inc";
+	hidden.tier      = "Business";
+	hidden.published = false;
+	fx.content.add_sponsor(hidden);
+
+	auto       ctx  = fx.context();
+	const auto html = render(*admin::make_sponsor_list(ctx));
+	// A renderable tier is no longer enough to say "Yes".
+	CHECK(html.find("No — not on site") != std::string::npos);
+	CHECK(html.find(">Yes<") == std::string::npos);
+	CHECK(html.find("A new sponsor starts Not on site") != std::string::npos);
+	CHECK(html.find("from the moment it is created") == std::string::npos);
+
+	const auto robots = render(*admin::make_robot_list(ctx));
+	CHECK(robots.find("A new robot starts Not on site") != std::string::npos);
+	CHECK(robots.find("from the moment it is created") == std::string::npos);
+	CHECK(render(*admin::make_event_list(ctx)).find("A new event starts Not on site") != std::string::npos);
+}
+
 TEST_CASE("the sponsors list creates a sponsor and the editor deletes it")
 {
 	Wt::Test::WTestEnvironment env;

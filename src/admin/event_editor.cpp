@@ -136,7 +136,8 @@ namespace admin
 
 			add_paragraph(m_body,
 			              "Every event, newest first — past events included, so a date typed wrongly can still be "
-			              "corrected after the date it named has passed.");
+			              "corrected after the date it named has passed. A new event starts Not on site, and is "
+			              "left off the schedule until it is published.");
 
 			auto* const create = ui::add_button(m_body, "New event", ui::button_kind::primary, "new-event");
 			create->clicked().connect([this] { create_event(); });

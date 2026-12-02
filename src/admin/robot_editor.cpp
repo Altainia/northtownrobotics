@@ -146,8 +146,8 @@ namespace admin
 			m_body->clear();
 
 			add_paragraph(m_body,
-			              "Every robot the site has a page for, newest first. Robots have no draft state: a robot "
-			              "exists on the public site from the moment it is created.");
+			              "Every robot, newest first, whether it is on the site or not. A new robot starts Not on "
+			              "site: its public page is “page not found” until it is published.");
 
 			auto* const create = ui::add_button(m_body, "New robot", ui::button_kind::primary, "new-robot");
 			create->clicked().connect([this] { create_robot(); });

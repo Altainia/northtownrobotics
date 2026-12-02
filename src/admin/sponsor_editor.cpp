@@ -55,9 +55,17 @@ namespace admin
 
 		// The word, never a colour. WCAG 1.4.1, and a screen reader reads
 		// nothing at all off a red dot.
-		std::string shown_word(const std::string& tier)
+		// Whether the sponsors page shows this sponsor: Live, in a tier it
+		// draws.
+		bool is_shown(const sponsor_entry& sponsor) { return sponsor.published && tier_is_renderable(sponsor.tier); }
+
+		std::string shown_word(const sponsor_entry& sponsor)
 		{
-			return tier_is_renderable(tier) ? "Yes" : "No — tier not shown";
+			if(!sponsor.published)
+			{
+				return "No — not on site";
+			}
+			return tier_is_renderable(sponsor.tier) ? "Yes" : "No — tier not shown";
 		}
 
 		// ── The sponsors list ─────────────────────────────────────────────────
@@ -141,8 +149,9 @@ namespace admin
 			m_body->clear();
 
 			add_paragraph(m_body,
-			              "Every sponsor, including any whose tier the site cannot show. Sponsors have no draft "
-			              "state: a sponsor is on the public site from the moment it is created.");
+			              "Every sponsor, including any whose tier the site cannot show and any that is Not on "
+			              "site. A new sponsor starts Not on site, and is left off the sponsors page until it is "
+			              "published.");
 
 			auto* const create = ui::add_button(m_body, "New sponsor", ui::button_kind::primary, "new-sponsor");
 			create->clicked().connect([this] { create_sponsor(); });
@@ -173,8 +182,8 @@ namespace admin
 				// the public page and indistinguishable on this one. The style
 				// class beside the word is decoration only.
 				add_cell(row,
-				         shown_word(sponsor.tier),
-				         tier_is_renderable(sponsor.tier) ? "state state-published" : "state state-draft");
+				         shown_word(sponsor),
+				         is_shown(sponsor) ? "state state-published" : "state state-draft");
 			}
 		}
 
