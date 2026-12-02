@@ -705,6 +705,9 @@ test.describe('accounts', () => {
       await createAccount(admin, student, student, 'Student');
       const coachId = await openManagePage(admin, coach.username);
       await clickSettled(admin, `#attendance-editor-${coachId}`);
+      // Wait for the grant to be saved: moving on at once can leave the press
+      // unanswered, and the coach then signs in without the number row.
+      await expect(manageStatus(admin)).toContainText(`'${coach.username}' can now edit attendance.`);
 
       // A coach target seen by the admin: role and attendance editing.
       await openManagePopup(admin, coach.username);
@@ -719,6 +722,7 @@ test.describe('accounts', () => {
         await claimAccount(coachPage, coachClaim, coach.password);
         await signIn(coachPage, coach);
         await openManagePopup(coachPage, student);
+        await expect(coachPage.locator(`${ACCOUNT_DIALOG} .account-manage-controls button`)).toHaveCount(4);
         const xs = await column(coachPage);
         expect(xs.length).toBe(4);
         for (const x of xs) expect(Math.abs(x - xs[0])).toBeLessThanOrEqual(1);
