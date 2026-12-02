@@ -172,6 +172,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/draft_editor_frame.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_publish.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_publish_steps.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_album.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
@@ -952,6 +953,15 @@ add_executable(test_draft_publish test_draft_publish.cpp
 target_include_directories(test_draft_publish PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_draft_publish PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_draft_publish)
+
+# test_draft_publish_steps — the publish sequence every kind shares
+# (run_publish), its media step and its undo, driven by a kind that is not a
+# page.
+add_executable(test_draft_publish_steps test_draft_publish_steps.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_draft_publish_steps PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_publish_steps PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_draft_publish_steps)
 
 # test_tray_listing — a tray photo moved into the image list on publish, and
 # back out again when the publish's content step fails.

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <chrono>
 #include <exception>
 #include <iostream>
 #include <optional>
@@ -11,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/draft_publish_steps.hpp"
 #include "admin/media_worklist.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/revocation.hpp"
@@ -18,7 +18,6 @@
 #include "content/needs_input.hpp"
 #include "content/section_types.hpp"
 #include "media/media_store.hpp"
-#include "media/tray_listing.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 
@@ -120,235 +119,6 @@ namespace admin
 				}
 			}
 			return keys;
-		}
-
-		bool is_listed(const media::manifest_document& doc, const std::string& key)
-		{
-			return std::ranges::any_of(doc.assets, [&key](const asset_entry& a) { return a.key == key; });
-		}
-
-		struct tray_listing
-		{
-			media::tray_photo photo;
-			std::string       alt_text;
-			std::string       credit;
-		};
-
-		struct alt_rewrite
-		{
-			std::string key;
-			std::string alt_text;
-		};
-
-		// Step 1's work, worked out before anything is written.
-		struct media_plan
-		{
-			std::vector<tray_listing> tray;
-			std::vector<alt_rewrite>  rewrites;
-			// Non-empty: nothing may be published.
-			std::string refusal;
-		};
-
-		media_plan plan_media(const render_context& ctx, const page_draft& pd, const media::manifest_document& doc)
-		{
-			media_plan plan;
-
-			// Every key the content will show once live: its sections' images
-			// and the photos its album changes add.
-			auto used = section_image_keys(pd.snap);
-			for(const auto& change: pd.draft.payload.album_changes)
-			{
-				if(change.add)
-				{
-					used.insert(change.key);
-				}
-			}
-
-			std::set<std::string> planned;
-			for(const auto& p: pd.draft.payload.placements)
-			{
-				// A placement whose image the content no longer shows (the
-				// section's key changed since) puts nothing on the site.
-				if(!used.contains(p.key) || planned.contains(p.key))
-				{
-					continue;
-				}
-				if(is_listed(doc, p.key))
-				{
-					// Listed already — a listed image re-described here, or a
-					// tray photo an earlier publish listed. Only the alt text
-					// this draft wrote for it can change.
-					planned.insert(p.key);
-					const auto entry = std::ranges::find(doc.assets, p.key, &asset_entry::key);
-					const auto alt   = std::string{text::trim(p.alt_text)};
-					// Only words this person changed: a placement that kept
-					// the alt text it was prefilled with leaves the image
-					// list's as it is now, however it was improved since.
-					const bool changed_here = p.base_alt.empty() || alt != text::trim(p.base_alt);
-					if(!alt.empty() && changed_here && alt != entry->alt_text)
-					{
-						plan.rewrites.push_back({p.key, alt});
-					}
-					continue;
-				}
-				if(!p.from_tray)
-				{
-					continue;
-				}
-				const auto photo = ctx.tray.find_by_key(p.key);
-				if(!photo.has_value())
-				{
-					plan.refusal = "A photo this draft places is no longer in the tray (someone deleted it), so nothing "
-					               "was published. Choose another image for it.";
-					return plan;
-				}
-				if(text::is_blank(p.alt_text))
-				{
-					plan.refusal = "A photo from the tray that this draft places has no alt text, so nothing was "
-					               "published. Describe it in the picker first.";
-					return plan;
-				}
-				planned.insert(p.key);
-				plan.tray.push_back({*photo, p.alt_text, p.credit});
-			}
-
-			// What the anti-goal forbids: a published page naming a tray
-			// photo that is not being listed (no placement gave it alt text),
-			// or an album gaining a photo the image list does not hold.
-			for(const auto& key: used)
-			{
-				if(planned.contains(key) || is_listed(doc, key))
-				{
-					continue;
-				}
-				if(ctx.tray.find_by_key(key).has_value())
-				{
-					plan.refusal = "This draft uses a photo from the tray that has no alt text yet, so nothing was "
-					               "published. Choose it with the picker and describe it, then publish.";
-					return plan;
-				}
-			}
-			for(const auto& change: pd.draft.payload.album_changes)
-			{
-				if(change.add && !planned.contains(change.key) && !is_listed(doc, change.key))
-				{
-					plan.refusal = "This draft adds an image to the album '" + change.album +
-					               "' that is not in the image list, so nothing was published.";
-					return plan;
-				}
-			}
-			return plan;
-		}
-
-		// Alt-text rewrites in one save. `previous` receives what each key
-		// said before, for the undo.
-		std::string rewrite_alt_texts(const render_context&           ctx,
-		                              const std::vector<alt_rewrite>& rewrites,
-		                              std::vector<alt_rewrite>*       previous)
-		{
-			if(rewrites.empty())
-			{
-				return {};
-			}
-			const auto held   = ctx.manifest.hold_writes();
-			auto       loaded = ctx.manifest.load();
-			if(!loaded.errors.empty())
-			{
-				return "The image list could not be read or has errors, so the alt text could not be changed and "
-				       "nothing was published.";
-			}
-			std::vector<alt_rewrite> before;
-			for(const auto& rewrite: rewrites)
-			{
-				const auto entry = std::ranges::find(loaded.document.assets, rewrite.key, &asset_entry::key);
-				if(entry == loaded.document.assets.end())
-				{
-					continue;
-				}
-				before.push_back({rewrite.key, entry->alt_text});
-				entry->alt_text = rewrite.alt_text;
-			}
-			const auto saved = ctx.manifest.save(loaded.document, loaded.on_disk_text);
-			if(!saved.ok)
-			{
-				return "The image list was not updated, so the alt text could not be changed and nothing was "
-				       "published.";
-			}
-			if(previous != nullptr)
-			{
-				*previous = std::move(before);
-			}
-			return {};
-		}
-
-		int current_year()
-		{
-			const auto local = std::chrono::current_zone()->to_local(std::chrono::system_clock::now());
-			return static_cast<int>(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(local)}.year());
-		}
-
-		// Step 3: every album change in one save.
-		std::string apply_album_changes(const render_context& ctx, const draft_payload& payload)
-		{
-			const auto held   = ctx.manifest.hold_writes();
-			auto       loaded = ctx.manifest.load();
-			if(!loaded.errors.empty())
-			{
-				return "the image list could not be read or has errors";
-			}
-			auto& items = loaded.document.media_items;
-			for(const auto& change: payload.album_changes)
-			{
-				const auto same = [&change](const media_item_entry& item)
-				{ return item.album == change.album && item.asset_key == change.key; };
-				if(!change.add)
-				{
-					std::erase_if(items, same);
-					continue;
-				}
-				if(!is_listed(loaded.document, change.key))
-				{
-					return "an image added to the album '" + change.album + "' is not in the image list";
-				}
-				if(std::ranges::any_of(items, same))
-				{
-					continue;
-				}
-				// The caption written in the picker, if the change carries none.
-				auto caption = change.caption;
-				if(caption.empty())
-				{
-					for(const auto& p: payload.placements)
-					{
-						if(p.key == change.key && p.where == "album:" + change.album)
-						{
-							caption = p.caption;
-							break;
-						}
-					}
-				}
-				int highest = 0;
-				for(const auto& item: items)
-				{
-					if(item.album == change.album)
-					{
-						highest = std::max(highest, item.ordinal);
-					}
-				}
-				media_item_entry entry;
-				entry.album     = change.album;
-				entry.asset_key = change.key;
-				entry.caption   = caption;
-				entry.year      = current_year();
-				entry.ordinal   = highest + 1;
-				items.push_back(std::move(entry));
-			}
-			const auto saved = ctx.manifest.save(loaded.document, loaded.on_disk_text);
-			if(!saved.ok)
-			{
-				return "the image list refused the change";
-			}
-			return {};
 		}
 
 		std::string lower_first(std::string sentence)
@@ -471,210 +241,46 @@ namespace admin
 	                                  const publish_hooks&  hooks,
 	                                  std::optional<int>    expected_version)
 	{
-		const auto refused = [](std::string why, publish_outcome outcome = publish_outcome::refused)
-		{ return publish_result{.outcome = outcome, .message = std::move(why), .summary = {}}; };
+		// The page's part of the one sequence; `pd` and `after` are
+		// filled as run_publish reaches each step.
+		std::optional<page_draft>    pd;
+		std::optional<page_snapshot> after;
 
-		// The actor as the database has it now: a drafter's forged press, or a
-		// coach demoted since the render, publishes nothing.
-		if(refresh_actor(ctx.users, ctx.session, ctx.on_signed_out) == actor_state::signed_out)
+		publish_kind_ops ops;
+		ops.read = [&](std::string& why) -> std::optional<publish_source>
 		{
-			return refused(signed_out_message("published"));
-		}
-		if(auto refusal = publish_refusal(ctx.session, "published"); !refusal.empty())
-		{
-			return refused(std::move(refusal));
-		}
-
-		std::string why;
-		const auto  pd = read_page_draft(ctx, page_id, why);
-		if(!pd.has_value())
-		{
-			return refused(why);
-		}
-		// What the confirmation described is what gets published: a draft
-		// saved again since it was asked is not published unseen.
-		if(expected_version.has_value() && *expected_version == expect_no_draft && !pd->from_live)
-		{
-			return refused("Someone saved a draft of this page since you opened Publish, so nothing was published. "
-			               "Review it, then publish again.");
-		}
-		if(expected_version.has_value() && *expected_version != expect_no_draft &&
-		   (pd->from_live || *expected_version != pd->draft.version))
-		{
-			return refused("Someone saved this draft again after you asked to publish it, so nothing was published. "
-			               "Look it over, then publish again.");
-		}
-		if(auto refusal = field_refusal(ctx.content, pd->snap, page_id); !refusal.empty())
-		{
-			return refused(std::move(refusal));
-		}
-
-		// ── Step 1: media, first ──────────────────────────────────────────
-		const auto loaded = ctx.manifest.load();
-		if(loaded.parse_failed)
-		{
-			return refused("The image list (media/manifest.json) could not be read, so nothing was published.",
-			               publish_outcome::media_failed);
-		}
-		const auto plan = plan_media(ctx, *pd, loaded.document);
-		if(!plan.refusal.empty())
-		{
-			return refused(plan.refusal);
-		}
-
-		std::vector<media::tray_photo> listed_now;
-		std::vector<alt_rewrite>       previous_alts;
-		const auto                     undo_media = [&]
-		{
-			if(!previous_alts.empty())
+			pd = read_page_draft(ctx, page_id, why);
+			if(!pd.has_value())
 			{
-				rewrite_alt_texts(ctx, previous_alts, nullptr);
+				return std::nullopt;
 			}
-			for(auto it = listed_now.rbegin(); it != listed_now.rend(); ++it)
-			{
-				if(const auto error = media::unlist_tray_photo(ctx.manifest, ctx.media_dir, *it); !error.empty())
-				{
-					std::cerr << "admin: a publish could not put a photo back in the tray: " << error << "\n";
-				}
-			}
+			return publish_source{.draft = pd->draft, .from_live = pd->from_live};
 		};
-		for(const auto& listing: plan.tray)
+		ops.field_refusal = [&] { return field_refusal(ctx.content, pd->snap, page_id); };
+		ops.used_keys     = [&] { return section_image_keys(pd->snap); };
+		ops.history       = [&]
 		{
-			const auto error =
-			  media::list_tray_photo(ctx.manifest, ctx.media_dir, ctx.tray, listing.photo, listing.alt_text, listing.credit);
-			if(!error.empty())
-			{
-				undo_media();
-				return refused(error, publish_outcome::media_failed);
-			}
-			listed_now.push_back(listing.photo);
-		}
-		if(const auto error = rewrite_alt_texts(ctx, plan.rewrites, &previous_alts); !error.empty())
-		{
-			undo_media();
-			return refused(error, publish_outcome::media_failed);
-		}
-
-		// ── Step 2: content ───────────────────────────────────────────────
-		const page_snapshot before{pd->live, ctx.content.load_sections(page_id)};
-		const auto          after   = published_state(*pd);
-		const auto          summary = publish_summary(ctx, *pd, before, after);
-		const auto          content_failed = [&]
-		{
-			undo_media();
-			return refused(pd->from_live ? "The page could not be published, so nothing changed on the site. Try "
-			                               "again in a moment."
-			                             : "The page could not be published, so nothing changed on the site and the "
-			                               "draft is kept. Try again in a moment.",
-			               publish_outcome::content_failed);
+			const page_snapshot before{pd->live, ctx.content.load_sections(page_id)};
+			after = published_state(*pd);
+			return publish_history{.before_json = to_json(before), .summary = publish_summary(ctx, *pd, before, *after)};
 		};
-
-		// What the page was, recorded FIRST, as admin::revert_to does: History
-		// is the only undo for a publish, so a publish it cannot record does
-		// not happen. revision_db is a separate connection, and recording
-		// inside the content scope would wait on the lock that scope holds.
-		// Should the content write then fail, this entry is a truthful no-op
-		// (its snapshot is still the live state).
-		try
+		ops.write_content = [&](const publish_hooks& h) { write_content(ctx, page_id, *after, h); };
+		ops.live_json     = [&]
 		{
-			if(hooks.before_record)
-			{
-				hooks.before_record();
-			}
-			ctx.revisions.record(entity_kind::page, page_id, to_json(before), ctx.session.user_id, summary);
-		}
-		catch(const std::exception& e)
-		{
-			std::cerr << "admin: publishing page " << page_id << " could not record its history: " << e.what() << "\n";
-			return content_failed();
-		}
-
-		try
-		{
-			write_content(ctx, page_id, after, hooks);
-		}
-		catch(const std::exception& e)
-		{
-			std::cerr << "admin: publishing page " << page_id << " failed and was rolled back: " << e.what() << "\n";
-			return content_failed();
-		}
-
-		// The listed photos leave the tray now that content names them.
-		for(const auto& photo: listed_now)
-		{
-			ctx.tray.remove(photo.id);
-		}
-
-		// ── Step 3: album changes, last ───────────────────────────────────
-		if(!pd->draft.payload.album_changes.empty())
-		{
-			std::string album_error;
-			try
-			{
-				if(hooks.before_albums)
-				{
-					hooks.before_albums();
-				}
-				album_error = apply_album_changes(ctx, pd->draft.payload);
-			}
-			catch(const std::exception& e)
-			{
-				std::cerr << "admin: the album step of publishing page " << page_id << " failed: " << e.what() << "\n";
-				album_error = "something went wrong saving the image list";
-			}
-			if(!album_error.empty())
-			{
-				// The content is live; the draft keeps the album changes and
-				// nothing else, so Publish again does exactly what is left.
-				draft_payload rest;
-				const auto    live_now = ctx.content.find_page_by_id(page_id);
-				rest.snapshot_json     = to_json(page_snapshot{live_now.value_or(after.page), ctx.content.load_sections(page_id)});
-				rest.album_changes     = pd->draft.payload.album_changes;
-				std::string kept = ". The draft now holds only the gallery change; publish it again.";
-				if(pd->from_live)
-				{
-					kept = ".";
-				}
-				else
-				{
-					switch(ctx.drafts.save(entity_kind::page, page_id, rest, pd->draft.version, ctx.session.user_id,
-					                       ctx.revisions.latest_revision_id(entity_kind::page, page_id).value_or(0)))
-					{
-					case draft_save::saved:
-						break;
-					case draft_save::stale:
-						kept = ". Someone saved the draft again while it was publishing, so their newer draft is still "
-						       "here and the gallery change is not in it: add it again.";
-						break;
-					case draft_save::failed:
-						kept = ". The gallery change could not be kept in the draft either: add it again.";
-						break;
-					}
-				}
-				return {.outcome = publish_outcome::albums_failed,
-				        .message = "The page is published, but the gallery was not updated: " + album_error + kept,
-				        .summary = summary};
-			}
-		}
-
-		if(hooks.before_discard)
-		{
-			hooks.before_discard();
-		}
-		// Only the draft that was published: one saved again while this ran
-		// (after the version check, during the file moves and saves) is newer
-		// work, and stays.
-		if(!pd->from_live && !ctx.drafts.discard(entity_kind::page, page_id, pd->draft.version) &&
-		   ctx.drafts.find(entity_kind::page, page_id).has_value())
-		{
-			return {.outcome = publish_outcome::published,
-			        .message = "Published. Someone saved the draft again while it was publishing; their newer draft is "
-			                   "still here.",
-			        .summary = summary};
-		}
-		return {.outcome = publish_outcome::published,
-		        .message = "Published. The page on the site now shows this version.",
-		        .summary = summary};
+			const auto live_now = ctx.content.find_page_by_id(page_id);
+			return to_json(page_snapshot{live_now.value_or(after->page), ctx.content.load_sections(page_id)});
+		};
+		ops.words = {
+		  .draft_saved_since        = "Someone saved a draft of this page since you opened Publish, so nothing was "
+		                              "published. Review it, then publish again.",
+		  .content_failed           = "The page could not be published, so nothing changed on the site and the draft "
+		                              "is kept. Try again in a moment.",
+		  .content_failed_from_live = "The page could not be published, so nothing changed on the site. Try again in "
+		                              "a moment.",
+		  .albums_failed_lead       = "The page is published, but the gallery was not updated: ",
+		  .published                = "Published. The page on the site now shows this version.",
+		};
+		return run_publish(ctx, entity_kind::page, page_id, expected_version, hooks, ops);
 	}
 
 	bool unpublish_page(const render_context& ctx, long long page_id)
@@ -781,7 +387,7 @@ namespace admin
 		const auto loaded = ctx.manifest.load();
 		if(!loaded.parse_failed)
 		{
-			const auto plan = plan_media(ctx, *pd, loaded.document);
+			const auto plan = plan_media(ctx, pd->draft.payload, section_image_keys(pd->snap), loaded.document);
 			for(const auto& listing: plan.tray)
 			{
 				preview.tray_photos.push_back({listing.photo.file, listing.alt_text, listing.credit});
@@ -826,7 +432,7 @@ namespace admin
 			const auto already = section_image_keys(before);
 			for(const auto& key: section_image_keys(pd->snap))
 			{
-				if(!already.contains(key) && !is_listed(loaded.document, key) &&
+				if(!already.contains(key) && !image_list_holds(loaded.document, key) &&
 				   !ctx.tray.find_by_key(key).has_value())
 				{
 					preview.not_listed.push_back("Not in the image list yet: " + key +

@@ -1,0 +1,458 @@
+#include "draft_publish_steps.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <exception>
+#include <iostream>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "admin/revocation.hpp"
+#include "media/media_store.hpp"
+#include "media/tray_listing.hpp"
+#include "text.hpp"
+
+namespace admin
+{
+	namespace
+	{
+		int current_year()
+		{
+			const auto local = std::chrono::current_zone()->to_local(std::chrono::system_clock::now());
+			return static_cast<int>(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(local)}.year());
+		}
+	} // namespace
+
+	bool image_list_holds(const media::manifest_document& doc, const std::string& key)
+	{
+		return std::ranges::any_of(doc.assets, [&key](const asset_entry& a) { return a.key == key; });
+	}
+
+	media_plan plan_media(const render_context&           ctx,
+	                      const draft_payload&            payload,
+	                      const std::set<std::string>&    used_keys,
+	                      const media::manifest_document& doc)
+	{
+		media_plan plan;
+
+		// Every key the content will show once live: what the kind's content
+		// shows, and the photos its album changes add.
+		auto used = used_keys;
+		for(const auto& change: payload.album_changes)
+		{
+			if(change.add)
+			{
+				used.insert(change.key);
+			}
+		}
+
+		std::set<std::string> planned;
+		for(const auto& p: payload.placements)
+		{
+			// A placement whose image the content no longer shows (the
+			// section's key changed since) puts nothing on the site.
+			if(!used.contains(p.key) || planned.contains(p.key))
+			{
+				continue;
+			}
+			if(image_list_holds(doc, p.key))
+			{
+				// Listed already — a listed image re-described here, or a
+				// tray photo an earlier publish listed. Only the alt text
+				// this draft wrote for it can change.
+				planned.insert(p.key);
+				const auto entry = std::ranges::find(doc.assets, p.key, &asset_entry::key);
+				const auto alt   = std::string{text::trim(p.alt_text)};
+				// Only words this person changed: a placement that kept
+				// the alt text it was prefilled with leaves the image
+				// list's as it is now, however it was improved since.
+				const bool changed_here = p.base_alt.empty() || alt != text::trim(p.base_alt);
+				if(!alt.empty() && changed_here && alt != entry->alt_text)
+				{
+					plan.rewrites.push_back({p.key, alt});
+				}
+				continue;
+			}
+			if(!p.from_tray)
+			{
+				continue;
+			}
+			const auto photo = ctx.tray.find_by_key(p.key);
+			if(!photo.has_value())
+			{
+				plan.refusal = "A photo this draft places is no longer in the tray (someone deleted it), so nothing "
+				               "was published. Choose another image for it.";
+				return plan;
+			}
+			if(text::is_blank(p.alt_text))
+			{
+				plan.refusal = "A photo from the tray that this draft places has no alt text, so nothing was "
+				               "published. Describe it in the picker first.";
+				return plan;
+			}
+			planned.insert(p.key);
+			plan.tray.push_back({*photo, p.alt_text, p.credit});
+		}
+
+		// What the anti-goal forbids: published content naming a tray photo
+		// that is not being listed (no placement gave it alt text), or an
+		// album gaining a photo the image list does not hold.
+		for(const auto& key: used)
+		{
+			if(planned.contains(key) || image_list_holds(doc, key))
+			{
+				continue;
+			}
+			if(ctx.tray.find_by_key(key).has_value())
+			{
+				plan.refusal = "This draft uses a photo from the tray that has no alt text yet, so nothing was "
+				               "published. Choose it with the picker and describe it, then publish.";
+				return plan;
+			}
+		}
+		for(const auto& change: payload.album_changes)
+		{
+			if(change.add && !planned.contains(change.key) && !image_list_holds(doc, change.key))
+			{
+				plan.refusal = "This draft adds an image to the album '" + change.album +
+				               "' that is not in the image list, so nothing was published.";
+				return plan;
+			}
+		}
+		return plan;
+	}
+
+	std::string rewrite_alt_texts(const render_context&           ctx,
+	                              const std::vector<alt_rewrite>& rewrites,
+	                              std::vector<alt_rewrite>*       previous)
+	{
+		if(rewrites.empty())
+		{
+			return {};
+		}
+		const auto held   = ctx.manifest.hold_writes();
+		auto       loaded = ctx.manifest.load();
+		if(!loaded.errors.empty())
+		{
+			return "The image list could not be read or has errors, so the alt text could not be changed and "
+			       "nothing was published.";
+		}
+		std::vector<alt_rewrite> before;
+		for(const auto& rewrite: rewrites)
+		{
+			const auto entry = std::ranges::find(loaded.document.assets, rewrite.key, &asset_entry::key);
+			if(entry == loaded.document.assets.end())
+			{
+				continue;
+			}
+			before.push_back({rewrite.key, entry->alt_text});
+			entry->alt_text = rewrite.alt_text;
+		}
+		const auto saved = ctx.manifest.save(loaded.document, loaded.on_disk_text);
+		if(!saved.ok)
+		{
+			return "The image list was not updated, so the alt text could not be changed and nothing was "
+			       "published.";
+		}
+		if(previous != nullptr)
+		{
+			*previous = std::move(before);
+		}
+		return {};
+	}
+
+	std::string apply_album_changes(const render_context& ctx, const draft_payload& payload)
+	{
+		const auto held   = ctx.manifest.hold_writes();
+		auto       loaded = ctx.manifest.load();
+		if(!loaded.errors.empty())
+		{
+			return "the image list could not be read or has errors";
+		}
+		auto& items = loaded.document.media_items;
+		for(const auto& change: payload.album_changes)
+		{
+			const auto same = [&change](const media_item_entry& item)
+			{ return item.album == change.album && item.asset_key == change.key; };
+			if(!change.add)
+			{
+				std::erase_if(items, same);
+				continue;
+			}
+			if(!image_list_holds(loaded.document, change.key))
+			{
+				return "an image added to the album '" + change.album + "' is not in the image list";
+			}
+			if(std::ranges::any_of(items, same))
+			{
+				continue;
+			}
+			// The caption written in the picker, if the change carries none.
+			auto caption = change.caption;
+			if(caption.empty())
+			{
+				for(const auto& p: payload.placements)
+				{
+					if(p.key == change.key && p.where == "album:" + change.album)
+					{
+						caption = p.caption;
+						break;
+					}
+				}
+			}
+			int highest = 0;
+			for(const auto& item: items)
+			{
+				if(item.album == change.album)
+				{
+					highest = std::max(highest, item.ordinal);
+				}
+			}
+			media_item_entry entry;
+			entry.album     = change.album;
+			entry.asset_key = change.key;
+			entry.caption   = caption;
+			entry.year      = current_year();
+			entry.ordinal   = highest + 1;
+			items.push_back(std::move(entry));
+		}
+		const auto saved = ctx.manifest.save(loaded.document, loaded.on_disk_text);
+		if(!saved.ok)
+		{
+			return "the image list refused the change";
+		}
+		return {};
+	}
+
+	std::optional<media_step> media_step::apply(const render_context& ctx, const media_plan& plan, std::string& why)
+	{
+		media_step step{ctx};
+		for(const auto& listing: plan.tray)
+		{
+			const auto error =
+			  media::list_tray_photo(ctx.manifest, ctx.media_dir, ctx.tray, listing.photo, listing.alt_text, listing.credit);
+			if(!error.empty())
+			{
+				step.undo();
+				why = error;
+				return std::nullopt;
+			}
+			step.m_listed.push_back(listing.photo);
+		}
+		if(const auto error = rewrite_alt_texts(ctx, plan.rewrites, &step.m_previous_alts); !error.empty())
+		{
+			step.undo();
+			why = error;
+			return std::nullopt;
+		}
+		return step;
+	}
+
+	void media_step::undo() const
+	{
+		if(!m_previous_alts.empty())
+		{
+			rewrite_alt_texts(*m_ctx, m_previous_alts, nullptr);
+		}
+		for(auto it = m_listed.rbegin(); it != m_listed.rend(); ++it)
+		{
+			if(const auto error = media::unlist_tray_photo(m_ctx->manifest, m_ctx->media_dir, *it); !error.empty())
+			{
+				std::cerr << "admin: a publish could not put a photo back in the tray: " << error << "\n";
+			}
+		}
+	}
+
+	void media_step::commit() const
+	{
+		// The listed photos leave the tray now that content names them.
+		for(const auto& photo: m_listed)
+		{
+			m_ctx->tray.remove(photo.id);
+		}
+	}
+
+	publish_result run_publish(const render_context&   ctx,
+	                           entity_kind             kind,
+	                           long long               id,
+	                           std::optional<int>      expected_version,
+	                           const publish_hooks&    hooks,
+	                           const publish_kind_ops& ops)
+	{
+		const auto refused = [](std::string why, publish_outcome outcome = publish_outcome::refused)
+		{ return publish_result{.outcome = outcome, .message = std::move(why), .summary = {}}; };
+		const auto what = std::string{to_string(kind)} + " " + std::to_string(id);
+
+		// The actor as the database has it now: a drafter's forged press, or a
+		// coach demoted since the render, publishes nothing.
+		if(refresh_actor(ctx.users, ctx.session, ctx.on_signed_out) == actor_state::signed_out)
+		{
+			return refused(signed_out_message("published"));
+		}
+		if(auto refusal = publish_refusal(ctx.session, "published"); !refusal.empty())
+		{
+			return refused(std::move(refusal));
+		}
+
+		std::string why;
+		const auto  source = ops.read(why);
+		if(!source.has_value())
+		{
+			return refused(why);
+		}
+		// What the confirmation described is what gets published: a draft
+		// saved again since it was asked is not published unseen.
+		if(expected_version.has_value() && *expected_version == expect_no_draft && !source->from_live)
+		{
+			return refused(ops.words.draft_saved_since);
+		}
+		if(expected_version.has_value() && *expected_version != expect_no_draft &&
+		   (source->from_live || *expected_version != source->draft.version))
+		{
+			return refused("Someone saved this draft again after you asked to publish it, so nothing was published. "
+			               "Look it over, then publish again.");
+		}
+		if(auto refusal = ops.field_refusal(); !refusal.empty())
+		{
+			return refused(std::move(refusal));
+		}
+		const auto& payload = source->draft.payload;
+
+		// ── Step 1: media, first ──────────────────────────────────────────
+		const auto loaded = ctx.manifest.load();
+		if(loaded.parse_failed)
+		{
+			return refused("The image list (media/manifest.json) could not be read, so nothing was published.",
+			               publish_outcome::media_failed);
+		}
+		const auto plan = plan_media(ctx, payload, ops.used_keys(), loaded.document);
+		if(!plan.refusal.empty())
+		{
+			return refused(plan.refusal);
+		}
+		std::string media_error;
+		const auto  media = media_step::apply(ctx, plan, media_error);
+		if(!media.has_value())
+		{
+			return refused(media_error, publish_outcome::media_failed);
+		}
+
+		// ── Step 2: content ───────────────────────────────────────────────
+		const auto history        = ops.history();
+		const auto content_failed = [&]
+		{
+			media->undo();
+			return refused(source->from_live ? ops.words.content_failed_from_live : ops.words.content_failed,
+			               publish_outcome::content_failed);
+		};
+
+		// What the item was, recorded FIRST, as admin::revert_to does: History
+		// is the only undo for a publish, so a publish it cannot record does
+		// not happen. revision_db is a separate connection, and recording
+		// inside the content scope would wait on the lock that scope holds.
+		// Should the content write then fail, this entry is a truthful no-op
+		// (its snapshot is still the live state).
+		try
+		{
+			if(hooks.before_record)
+			{
+				hooks.before_record();
+			}
+			ctx.revisions.record(kind, id, history.before_json, ctx.session.user_id, history.summary);
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "admin: publishing " << what << " could not record its history: " << e.what() << "\n";
+			return content_failed();
+		}
+
+		try
+		{
+			ops.write_content(hooks);
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "admin: publishing " << what << " failed and was rolled back: " << e.what() << "\n";
+			return content_failed();
+		}
+
+		media->commit();
+
+		// ── Step 3: album changes, last ───────────────────────────────────
+		std::string album_error;
+		if(!payload.album_changes.empty())
+		{
+			try
+			{
+				if(hooks.before_albums)
+				{
+					hooks.before_albums();
+				}
+				album_error = apply_album_changes(ctx, payload);
+			}
+			catch(const std::exception& e)
+			{
+				std::cerr << "admin: the album step of publishing " << what << " failed: " << e.what() << "\n";
+				album_error = "something went wrong saving the image list";
+			}
+		}
+
+		// What the content's change obliges elsewhere, once it is live,
+		// whether or not the albums were updated.
+		const auto note = ops.after_content ? ops.after_content() : std::string{};
+		const auto with_note = [&note](std::string message)
+		{ return note.empty() ? message : message + " " + note; };
+
+		if(!album_error.empty())
+		{
+			// The content is live; the draft keeps the album changes and
+			// nothing else, so Publish again does exactly what is left.
+			std::string kept = ". The draft now holds only the gallery change; publish it again.";
+			if(source->from_live)
+			{
+				kept = ".";
+			}
+			else
+			{
+				draft_payload rest;
+				rest.snapshot_json = ops.live_json();
+				rest.album_changes = payload.album_changes;
+				switch(ctx.drafts.save(kind, id, rest, source->draft.version, ctx.session.user_id,
+				                       ctx.revisions.latest_revision_id(kind, id).value_or(0)))
+				{
+				case draft_save::saved:
+					break;
+				case draft_save::stale:
+					kept = ". Someone saved the draft again while it was publishing, so their newer draft is still "
+					       "here and the gallery change is not in it: add it again.";
+					break;
+				case draft_save::failed:
+					kept = ". The gallery change could not be kept in the draft either: add it again.";
+					break;
+				}
+			}
+			return {.outcome = publish_outcome::albums_failed,
+			        .message = with_note(ops.words.albums_failed_lead + album_error + kept),
+			        .summary = history.summary};
+		}
+
+		if(hooks.before_discard)
+		{
+			hooks.before_discard();
+		}
+		// Only the draft that was published: one saved again while this ran
+		// (after the version check, during the file moves and saves) is newer
+		// work, and stays.
+		if(!source->from_live && !ctx.drafts.discard(kind, id, source->draft.version) &&
+		   ctx.drafts.find(kind, id).has_value())
+		{
+			return {.outcome = publish_outcome::published,
+			        .message = with_note("Published. Someone saved the draft again while it was publishing; their "
+			                             "newer draft is still here."),
+			        .summary = history.summary};
+		}
+		return {.outcome = publish_outcome::published, .message = with_note(ops.words.published), .summary = history.summary};
+	}
+} // namespace admin
