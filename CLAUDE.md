@@ -77,6 +77,8 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-01-content-drafts-design.md` — sub-project 14, drafts, review and the
   photo tray: the two grants, a draft as a saved copy (never a flag on live rows), publish's three
   steps, the tray's neutral keys, and its Part A (pages) / Part B (robots, sponsors, events) split
+- `docs/superpowers/specs/2026-12-02-admin-polish-design.md` — the inbox's Handled / Unhandled marks and
+  "Reply by email", Manage's grid and Permissions block, and one Save rule for every editor
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -289,6 +291,18 @@ and `/admin/worklists/drafts` list every draft; every image worklist, delete and
 drafts. **Raster uploads are shrunk** (`src/media/image_shrink.cpp`, libvips): up to 40 MB received,
 over 2400 px on the long side scaled down, oriented, converted to sRGB, re-encoded (JPEG and WebP at
 85), refused over 100 megapixels before decoding, and the stored result held to 8 MB.
+
+Admin polish (spec `2026-12-02-admin-polish-design.md`) is complete. **The inbox**: a handled row is
+`.inbox-row-handled`, muted, with a grey "Handled" tag, an unhandled one a filled "Unhandled" tag, and
+the view toggle is a `ui::in_session` link so it does not jump to the top. **"Reply by email"** on a
+message (`#inbox-reply`) is a `mailto:` link built by `contact::reply_mailto`
+(`src/contact/reply_mailto.{hpp,cpp}`, pure, RFC 6068 encoding, the quoted message cut at 1,500 code
+points with "> […]"); it does not mark the message handled. **Manage** is one three-column grid
+(label, value, action) with an `h3` "Permissions" block (Yes / No / "Included with drafting", Allow /
+Remove buttons whose full names survive through `ui::set_button_label`). **Every Save follows its
+form** (`src/widgets/dirty_form.hpp`): disabled with nothing to save, then "Save", and "Saved ✓" after
+a save, in the page editor, the robot, sponsor and event editors, People and Media rows, the task page
+(`task-form`), Board settings, comment edit and Manage's attendance number.
 
 ## Project-specific hazards
 
@@ -524,7 +538,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Twenty-nine headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Thirty headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -548,7 +562,7 @@ system, when about a hundred and ten hand-built buttons had drifted into a dozen
 twenty-seventh to twenty-ninth, `image_source`, `draft_publish` and `draft_db`'s `image_keys_of`, came
 with drafts (sub-project 14), so that Part B's robots, sponsors and events reuse them rather than
 copy them; `image_keys_of` replaced four derivations of "the keys a draft uses" that had already
-started to disagree. Adding another copy of any of these is the specific mistake they exist to prevent.
+started to disagree. The thirtieth, `dirty_form`, came with the admin polish, so that every Save shares the page editor's rule. Adding another copy of any of these is the specific mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -855,7 +869,8 @@ the box), and pin the hidden names inside to that frame's corner instead.
 any page that scrolls sideways or any box that scrolls outside a named region; a new signed-in
 route goes in its list.
 
-**`src/widgets/button.hpp` and `resources/scss/_buttons.scss` — every button.** A button is built
+**`src/widgets/button.hpp` and `resources/scss/_buttons.scss` — every button.** A button whose visible word is shorter than its full name keeps the name through `ui::set_button_label`
+(the visible word, then the rest as `.visually-hidden`). A button is built
 with `ui::add_button(parent, label, kind, id, size)` (or `make_button`, `style_as_button` for a link
 drawn as one). **Three kinds**: `primary` (ink on brand, the one action a screen is for),
 `secondary` (raised fill, link text, brand outline, the default for the rest) and `destructive` (red
@@ -889,6 +904,16 @@ wrapper returning what one built, such as `image_picker.cpp`'s `add_tab`), wheth
 and called from another file is not followed. The hooks are collected from C++ by a
 static approximation documented in the test, which follows a hook handed in as a parameter to the
 literals that function's calls pass, and fails when it cannot.
+
+**`src/widgets/dirty_form.hpp` — when a Save is enabled, and what it says.** `ui::track_dirty(form, id)`
+marks a form for `form_dirty.js` (the id must match `[A-Za-z0-9_-]+` or it throws
+`std::invalid_argument`); `ui::follow_dirty(button, id, ...)` makes a Save button disabled while the form
+is clean; `follow_dirty_label` / `disable_when_clean` do the same for any other control;
+`mark_saved` shows `saved_label` ("Saved ✓") until the next change, `mark_changed` and `mark_clean`
+set the state from the server. A field that must not count as typing (the task page's Status select,
+Blocked by, assignee search and comment composer) is `data-dirty-ignore`. **A new Save button goes
+through these helpers**, never a hand-set attribute or a second listener. A form inside a `<dialog>`
+follows the labels and disabled state but gets no history guard (see the `form_dirty.js` hazard).
 
 **`src/media/image_source.hpp` — where a renderer's images come from.** Every section renderer takes
 an `image_source`: `live_images` (the image list, for visitors), `draft_images` (a draft's overlay:

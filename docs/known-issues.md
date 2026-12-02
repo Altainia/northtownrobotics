@@ -3471,6 +3471,26 @@ ends on a step with the picture, a **Caption** and **Add to album**
 - **Not recorded in the admin history**, like every gallery-entry edit; the manifest backups are
   the record. The year is the server's current local calendar year, editable on `/admin/media`.
 
+## Admin polish
+
+### A dirty form inside a popup has no history or page-leave guard
+
+`form_dirty.js` gives a form inside a `<dialog>` its Save label and disabled state but no history guard,
+no `beforeunload` and no question on a link. The popup's own "Discard what you've entered?" is the only
+question, so a reload with a popup half-filled in loses it without asking.
+
+### "Reply by email" can make a long address
+
+`contact::reply_mailto` percent-encodes the subject and the quoted message, cut at 1,500 code points
+with "> […]". A message in a non-ASCII script encodes to three or more bytes a character, so the link
+can still run to several thousand characters, which some mail apps refuse to open. The reply then
+starts empty or not at all; the message itself is on screen to copy from.
+
+### Adding or removing an album item shows no "Saved ✓"
+
+The page editor's album change is a draft change that does not touch the form's fields, so its Save
+stays as it was and shows no "Saved ✓". The album list redrawing is the confirmation.
+
 ## Person photos (sub-project 12)
 
 Design: `docs/superpowers/specs/2026-11-25-person-photos-design.md`.
