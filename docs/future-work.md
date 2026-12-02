@@ -29,6 +29,52 @@ commit on a quiet branch (no other change in it), correct the alignment and brac
 known-issues entry lists, and format automatically from then on (a hook or a CI check). Then remove
 the warning at the top of `.clang-format` and the "By design" entry.
 
+## Drafts for robots, sponsors and events (sub-project 14 Part B)
+
+**From:** the drafts design (spec `2026-12-01-content-drafts-design.md`, "Phasing"). Part A built
+drafts for pages only. Part B gives robots, sponsors and events the same: a `published` column
+(the content domain's first migration, version 2, guarded on `pragma_table_info`, existing rows set
+to 1 so nothing visible changes), every public read filtering on it (the robot list and pages, the
+sponsor list, the schedule and Upcoming Events; Not on site is the ordinary 404), `--export-content`
+writing the flag and the seed loader reading it; drafts in the three editors with the same banner,
+bottom bar, "This" block, preview, publish, unpublish and discard; a new item starting Not on site
+with a draft (no more "Untitled robot" live at creation); the picker's placements for a robot's hero
+(`robot-hero`) and a sponsor's logo (`sponsor-logo`); and a robot's gallery (the album named by its
+slug) edited in the draft, a slug change moving the album on publish through `move_robot_album`.
+Until then `may_open` keeps `/admin/robots`, `/admin/sponsors` and `/admin/events` from drafters.
+
+What is ready for it:
+
+- **`image_source`** (`src/media/image_source.hpp`): every page section renderer already takes one,
+  and `draft_images` (tray photos, placement alt text, album changes) and `withholding_images` (a
+  drafter's stand-ins) wrap any of them. A robot or sponsor renderer that takes an `image_source`
+  previews a draft through the same overlay; `draft_images::placement_for` matches `section:` and
+  `album:` placements today and needs the `robot-hero` and `sponsor-logo` cases that
+  `draft_payload.hpp` already names.
+- **`draft_db` is kind-agnostic**: `content_draft` is keyed on `(entity_kind, entity_id)`,
+  `draft_payload` and `image_keys_of` read any kind's placements and album changes (only the
+  snapshot's sections are read for a page), and `snapshot_json` is `admin::to_json`'s format, which
+  already covers all four kinds. The worklists' `collect_draft_references` and the drafts list skip a
+  non-page draft today; they gain a label per kind.
+- **The publish steps** (`src/admin/draft_publish.cpp`): the media step (list tray photos through
+  pending → publish → flip, rewrite alt text only where a person changed it, undo on a later
+  failure) and the album step do not depend on the page; lift them out of the file's anonymous
+  namespace and add a content step per kind, recorded in History first as the page's is.
+- **The routes** (`admin::may_open`) open a drafter's paths by a list; add the three editors and
+  their `/preview` there.
+
+## The editor's bar and confirmations, shared before Part B
+
+**From:** sub-project 14 Part A, where the page editor grew the bottom bar (status, Discard draft…,
+Preview, Save draft, Publish…, with `form_dirty.js` driving its labels), the banner, the "This page"
+block and one confirmation host (a `ui::modal_dialog` with JavaScript, the inline `#editor-confirm`
+box without) inside `page_editor.cpp`. Part B needs the same in three more editors. **Extract them
+first**, into a shared editor frame (the bar, its dirty wiring and labels, the banner, the
+confirmation host and its no-JS box) that the page editor then uses, before the robot, sponsor and
+event editors are written against it; otherwise Part B makes three copies of the part that already
+had the most fixes. The a11y states for the bar, banner and confirmations then cover the frame once
+plus one per editor.
+
 ## Alt text per use
 
 **From:** the drafts design (spec `2026-12-01-content-drafts-design.md`, option B), which kept alt

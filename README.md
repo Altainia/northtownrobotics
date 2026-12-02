@@ -405,19 +405,21 @@ It is gated on the `administer_site` capability, which `coach` and `admin` hold 
 they get the site's ordinary 404, the same answer the claim page gives an unknown token, so
 the surface does not announce itself.
 
-The tab bar has eleven tabs, one row that scrolls sideways on a phone (`admin::admin_screens` in
+The tab bar has twelve tabs, one row that scrolls sideways on a phone (`admin::admin_screens` in
 `src/admin/admin_routes.hpp` is the single table routing and navigation both read):
 
 | Tab | Path | What it does |
 |---|---|---|
 | Overview | `/admin` | "Needs attention" tiles, each a count linking to its own page (below), the last five changes, and **Export the text** |
-| Pages | `/admin/pages` | Page metadata, publish state, and the section editor |
+| Pages | `/admin/pages` | Page metadata and sections, saved as a draft; Preview, Publish and Unpublish |
 | Robots | `/admin/robots` | Robot entries |
 | Sponsors | `/admin/sponsors` | Sponsor entries and tier |
 | Events | `/admin/events` | Event entries |
 | Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/tasks` for every file attached to a task |
+| Photos | `/admin/photos` | The photo tray: photos uploaded without alt text, waiting for a draft to use them |
 | People | `/admin/media/people` | Staff and alumni, and a coach's photo |
-| Accounts | `/admin/accounts` | Every account: search, role filters, **+ Create account**, and **Manage** for the role, attendance number and editing grant, a new claim link and its QR (asking first for an account already set up, never on your own), and deleting the account. `manage_users` only (coaches and admins) |
+| Accounts | `/admin/accounts` | Every account: search, role filters, **+ Create account**, and **Manage** for the role, attendance number, the attendance editing grant and the two drafting
+grants, a new claim link and its QR (asking first for an account already set up, never on your own), and deleting the account. `manage_users` only (coaches and admins) |
 | Terminals | `/attendance/terminals` | The door terminals and their refused entries. Admins by role only |
 | History | `/admin/history` | Every recorded change, with Revert — or Restore, if the content was deleted |
 | Inbox | `/admin/inbox` | Contact form submissions: list, view, mark handled, delete. The tab shows a count badge of unhandled messages |
@@ -429,6 +431,30 @@ refused terminal entries in the last 7 days. Each list is a page of its own,
 popups; "Needs input" lists each marker with a link to its editor. With none, the overview says
 "Nothing needs attention right now." Without JavaScript, Accounts' popups are pages:
 `/admin/accounts/new`, `/admin/accounts/<id>` and `/admin/accounts/<id>/delete`.
+The overview also has **Drafts waiting for review** when any page has a saved draft, listing each at
+`/admin/worklists/drafts`.
+
+### Drafts, and letting students work on the site
+
+Every change to a page is saved as a **draft** first: **Save draft** in the bar at the bottom of the
+editor keeps it without changing the public page, **Preview** shows the page as it will look (a link,
+so it opens in a new tab), and **Publish draft…** (coaches and admins only) asks once, lists any
+`NEEDS-INPUT` text a visitor will not see, and puts it live. **Discard draft…** throws a draft away.
+A new page starts **Not on site**; **Unpublish…** takes a live page off the site and keeps it.
+Robots, sponsors and events do not have drafts yet: their Save is still live at once.
+
+**Granting a student.** On `/admin/accounts`, open the student's **Manage** and use one of the two
+grants (offered on student, mentor and parent accounts only; a coach or admin already has both):
+
+- **Allow uploading photos** — the Photos tab only: they can upload photos to the tray, see
+  everyone's, and delete their own while no draft uses them. Nothing they upload is on the site.
+- **Allow drafting site content** — includes uploading photos, and adds Pages: they can edit any
+  page and save a draft, start a new page, place tray photos (writing each photo's alt text where it
+  is used), add photos to a gallery's album, and preview. They cannot publish, unpublish or delete,
+  and see none of the inbox, People, Accounts, History or the media list.
+
+The same row removes a grant. A coach publishes what a student drafted; a tray photo goes into the
+image list, under a neutral key such as `photo.2026-12-01-3`, only when a draft using it is published.
 
 **Media and Inbox edit tier-2 data — real people's names, emails and photographs — so unlike
 the tier-1 screens above, neither one gets a revision history.** There is nothing to revert to:
@@ -446,16 +472,14 @@ an image — not a per-row Upload button:
   never taken from the uploaded filename.
 - **Alt text is required and cannot be empty.** The same accessibility gate that refuses to
   start the server on an asset with empty alt text applies here at upload time.
-- **8 MB, JPEG or PNG only.** Type is checked by magic bytes, never by file extension or the
-  browser's claimed content type — a `.png` that isn't actually a PNG is refused. SVG is still
-  served (existing logos keep working) but cannot be uploaded through this screen; see
-  `docs/known-issues.md` for why.
+- **JPEG, PNG, WebP or SVG.** Type is checked by magic bytes, never by file extension or the
+  browser's claimed content type — a `.png` that isn't actually a PNG is refused. An SVG (1 MB at
+  most) is rebuilt by the site's own allow-list; `docs/known-issues.md` has why.
+- **A photo straight off a camera is fine**: up to 40 MB is accepted, and anything over 2400 pixels
+  on its long side is scaled down (turned upright from the camera's orientation and converted to
+  sRGB) before it is stored, which must then be 8 MB or less.
 - **Every camera detail is stripped** — GPS coordinates, timestamps, camera make/model/serial,
-  all of it — by copying only the image-critical segments and chunks verbatim into a new file and
-  discarding everything else, rather than re-encoding the image or trusting an external tool to
-  scrub it. One consequence of stripping GPS this way: Exif *Orientation* goes with it too, so a
-  portrait photo taken sideways can render sideways after upload even though it looked upright on
-  the phone. `docs/known-issues.md` has the detail.
+  all of it. `docs/known-issues.md` has the detail.
 - **Uploading needs JavaScript.** It's the one admin flow that does, and the screen says so
   (`#upload-nojs`) with the manual alternative: drop the file in `media/img/` and add the
   matching line to `media/manifest.json` by hand — the site only re-reads the manifest when it

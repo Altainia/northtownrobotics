@@ -74,6 +74,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   one restyled table with explicit roles rather than a second phone list
 - `docs/superpowers/specs/2026-11-30-board-drag-design.md` — dragging a board card to another column
   (mouse, pen, touch long press), the phone's drop bar, and why a drop is `perform_move`
+- `docs/superpowers/specs/2026-12-01-content-drafts-design.md` — sub-project 14, drafts, review and the
+  photo tray: the two grants, a draft as a saved copy (never a flag on live rows), publish's three
+  steps, the tray's neutral keys, and its Part A (pages) / Part B (robots, sponsors, events) split
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -249,12 +252,50 @@ card no longer bumps the versions of the other tasks in its destination column
 (`task_db::renumber_column_locked`). The suite is Chromium-only: a real phone's long press is a
 hand check before release (`docs/known-issues.md`).
 
+Sub-project 14 (drafts, review and the photo tray; spec `2026-12-01-content-drafts-design.md`) is
+**Part A complete: pages**. Part B (robots, sponsors and events: their `published` column, drafts in
+their editors, robot galleries) is in `docs/future-work.md`. **Two per-person grants**, given in
+`/admin/accounts`' Manage popup to a student, mentor or parent (`auth::may_hold_content_grant`;
+cleared by a role change to anything else): "Allow uploading photos" (`upload_photos`,
+`auth_user.photo_uploader`) and "Allow drafting site content" (`draft_content`,
+`auth_user.content_drafter`), which implies uploading in the session set. Both are OR-ed into the
+session like `edit_attendance`, never returned by `capabilities_for()`. **Who opens what in `/admin`
+is one table**, `admin::access_of` / `may_open` (`admin_routes.hpp`): `administer_site` everything; a
+drafter `/admin` (the drafts tile only), `/admin/pages`, a page's editor and `/preview`, `/admin/photos`
+and `/admin/worklists/drafts`; an uploader `/admin/photos` alone (and `/admin` sends them there);
+anything else the ordinary 404. The member area's Admin link and My account's "Site admin" follow
+`access_of`. **The photo tray** is the Photos tab, `/admin/photos` (`src/admin/photo_tray_view.cpp`):
+several files at once, no alt text asked, every upload stored under a **neutral key and file name**
+(`photo.YYYY-MM-DD-N`, `YYYY-MM-DD-N.<ext>`, never the uploaded name, which only the `photo_tray` row
+keeps), served to tray users at `/unlisted/tray/<file>`. **A page's edits are a draft**: one
+`content_draft` row per page (`admin::draft_db`, domain `draft`), holding the page in `to_json`'s
+format with section ids, its placements (the alt text, credit and caption written where a photo is
+used) and its album changes; version-checked, so a second save over a newer one is refused and keeps
+the typing. Public renderers read only the live tables. The editor (`page_editor.cpp`) has the draft
+banner, a Live / Not on site pill, the bottom bar (Discard draft…, Preview, Save draft, Publish… with
+its label saying what it does), and a "This page" block (Unpublish…, Delete page…); Add and Delete
+section write the draft and keep what was typed; `resources/js/form_dirty.js` tracks unsaved typing
+and asks before any way out. **Preview** is `/admin/pages/<slug>/preview` (`draft_preview.cpp`), the
+public renderer over `draft_images`; a drafter sees images outside `drafter_visible_keys`
+(`image_picker.hpp`: what published content shows, plus the tray) as a stand-in with no picture or
+alt text (`withholding_images`). **Publish** (`admin::publish_page_draft`, `draft_publish.cpp`,
+`administer_site` only) records History, lists the draft's tray photos in the image list, writes the
+content, then applies album changes, undoing the media step if the content step fails; the nav of
+this tab is rebuilt at once. A new page starts Not on site with a draft. The drafters' picker shows
+the tray ("Not yet on the site") and asks for alt text as used here; album adds and removes from the
+page editor are draft changes, coaches' included. The overview's "Drafts waiting for review" tile
+and `/admin/worklists/drafts` list every draft; every image worklist, delete and takedown counts
+drafts. **Raster uploads are shrunk** (`src/media/image_shrink.cpp`, libvips): up to 40 MB received,
+over 2400 px on the long side scaled down, oriented, converted to sRGB, re-encoded (JPEG and WebP at
+85), refused over 100 megapixels before decoding, and the stored result held to 8 MB.
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
 staff contacts, and alumni entries. Nothing renders images until you run
 `./scripts/provision-media.sh media` and write `media/manifest.json` by hand — or, on a running
-site, upload through `/admin/media` (JPEG, PNG, WebP or SVG, 8 MB and an SVG 1 MB, alt text
+site, upload through `/admin/media` (JPEG, PNG, WebP or SVG; a photo up to 40 MB, shrunk and then
+held to 8 MB, and an SVG 1 MB; alt text
 required, every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
 through `/admin/media/people`. An asset with empty alt text is refused at startup — that is the
 accessibility gate, not a warning. A key that names nothing renders **nothing** on a public page (no
@@ -295,7 +336,12 @@ and must reach the app over a reverse proxy in production, never be file-served 
 (`src/media/unlisted_resource.cpp`), gated on `administer_site`, re-checked against a fresh read of
 the manifest on every request, and served only when its bytes sniff as a JPEG, PNG, WebP or SVG (an
 SVG uncleaned, inert under the media CSP) — and, like `attachment`, it must reach the app over the
-reverse proxy and never be file-served. `attendance` is the third such **cutover blocker**:
+reverse proxy and never be file-served. **`/unlisted/tray/<file>`** is the photo tray's half of the
+same resource: a plain file name under `media/tray/`, contained by `media::resolve_within`, sniffed,
+and served to a session holding `upload_photos`, `draft_content` or `administer_site`, re-checked on
+every request (`img/` and `pending/` stay `administer_site`'s alone). It needs no prefix of its own,
+and like the rest of `/unlisted/` it must never be file-served: a tray photo is what a student shot
+and nobody has published. `attendance` is the third such **cutover blocker**:
 `POST /attendance/terminal` is the door terminal's endpoint (`src/attendance/terminal_resource.cpp`,
 a mounted resource answering before any session), authenticated by the terminal's key on every
 request, so `/attendance/*` must reach the app over `reverse_proxy` (the `Caddyfile`'s catch-all
@@ -363,6 +409,36 @@ deletes its file too, unless another entry names it. See `docs/known-issues.md`.
 
 **`media/tray/` holds the photo tray's files (sub-project 14), outside git like the rest of `media/`.** Created on first upload, never provisioned; served only through `/unlisted/tray/<file>` (`upload_photos`, `draft_content` or `administer_site`), keyed by neutral names (`photo.<date>-<n>`) and never by an uploaded file's name.
 
+**`media/tray/` holds the photo tray, outside git like the rest of `media/`.** Created on first
+upload; one `photo_tray` row each (domain `tray`, `media::tray_db`), with the uploader, the original
+file name and the pixel size (0 × 0 for an SVG, which has none to read). Nothing public serves it:
+only `/unlisted/tray/` above, and a publish moves a placed photo's file to `media/img/` through the
+pending → publish → flip sequence and deletes its row. **Do not hand-copy files in or out**: a file
+with no row is not in the tray, and a row with no file draws nothing. A photo a draft uses cannot be
+deleted from the Photos tab. The key stays neutral on purpose: it ends up in History and in
+`--export-content`, and a student's file name would put their name there for good.
+
+**libvips 8.15's API only.** Raster uploads are decoded and re-encoded by libvips
+(`src/media/image_shrink.cpp`: `vips_image_new_from_buffer` for the header and the 100-megapixel
+bound, then `vips_thumbnail_buffer` with `export_profile` sRGB, which also applies the orientation,
+then the format's own save). The Docker runtime is Ubuntu 24.04's 8.15 (`libvips42t64`) while a
+development host may have newer, so, as with libxml2 2.9, nothing newer is called, and
+`test_image_shrink` is run once in an `ubuntu:24.04` container before a release that touches it.
+`media::init_vips()` (a `call_once`) runs in `main()`, and `shrink_image` calls it itself. The shrink
+reads the uploaded bytes, not `strip_metadata`'s output, because stripping drops the orientation
+and the colour profile it needs; the re-encode keeps no metadata anyway.
+
+**`resources/js/form_dirty.js` guards a dirty editor form, and adds a history entry while it is
+dirty.** A form marked `data-dirty-form` is dirty after typing and clean after the server's
+`window.ntrFormDirty.clean(id)`; controls naming it in `data-dirty-for` take their label and disabled
+state from it (the server renders the clean words, enabled, which a browser without JavaScript
+keeps). While a form is dirty: a same-tab link asks "Discard what you've entered?" in the capture
+phase (before `in_session.js` and Wt's own handlers), `beforeunload` asks the browser's own question,
+and **a guard copy of the page's history entry** is pushed with the native `pushState` (past
+`history_path.js`'s wrapper), so Back lands on the page's own entry and asks before Wt sees it. It
+is made for one step back; Forward, a multi-step jump and the extra entry left after typing are
+`docs/known-issues.md`'s. A new editor that keeps unsaved typing uses it, never a second listener.
+
 **`media/tasks/` holds task attachment files, outside git like the rest of `media/`.** A second
 directory alongside `media/img/` and `media/manifest.json`, created on first upload rather than
 provisioned up front — a `media/` tree copied from elsewhere without it works until the first
@@ -382,13 +458,17 @@ holds the team's entire task board — every task, its full edit history, the se
 change log, every comment and its edit history, every watch row, notification preference and
 digest time, every notification and whether it was read, every attachment row, and every blocker link — alongside every
 contact submission, every contact read mark, every account's email address and verification
-state, every member's Dates and times setting, the mail outbox, and attendance: every student's
+state, every member's Dates and times setting, every draft of a page and the photo tray's rows (without
+which the files in `media/tray/` are nobody's), the mail outbox, and attendance: every student's
 attendance number and who held each number when (the history every terminal entry is credited
 through), every entry the terminal sent and every correction to them, which forgotten sign-out
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Five domains carry real migrations, and the `tasks` one is at version 6.** The fifth is
+**Five domains carry real migrations, and the `tasks` and `auth` ones are at version 6.** Two newer
+domains, `draft` (`content_draft`, `admin::draft_db`) and `tray` (`photo_tray`, `media::tray_db`),
+come from `createTables()` at their baseline and have no migration yet; the first column added to
+either needs the `pragma_table_info` guard. The fifth is
 `attendance` (sub-project 13, `src/attendance/`): every one of its tables comes from
 `createTables()` at the baseline, and it has two migrations (version 2,
 `attendance_refused.client_entry_id`, so a resent refusal is stored once, guarded on
@@ -402,12 +482,14 @@ one stored notification per recipient, guarded on `sqlite_master`, and
 `task_user_prefs.show_read_notifications`, guarded on `pragma_table_info`) and version 6 (each
 member's unread set under the old per-task watermark backfilled into `task_notification`, then
 `task_read_mark` dropped, guarded on that table existing); `auth` has
-four (version 2, the account email columns and the verification-token table; version 3,
+five (version 2, the account email columns and the verification-token table; version 3,
 `auth_user.attendance_editor`, the per-person `edit_attendance` grant, guarded on
 `pragma_table_info`; version 4, `auth_user.clock_24h` and `auth_user.date_order`, a member's
 Dates and times setting, each guarded on `pragma_table_info`; version 5,
 `auth_session_token.browser_id`, the browser id cookie (`__Host-northtown_browser` over HTTPS)
-that groups one browser's sign-ins, guarded on `pragma_table_info`); `contact` has one (version 2,
+that groups one browser's sign-ins, guarded on `pragma_table_info`; version 6,
+`auth_user.photo_uploader` and `auth_user.content_drafter`, the two drafting grants, each guarded on
+`pragma_table_info`, default 0); `contact` has one (version 2,
 `contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
 4 is); `media` has one (version 2, `staff.asset_key`, a coach's photo, guarded on
 `pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,
@@ -436,7 +518,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Twenty-six headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Twenty-nine headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -456,7 +538,11 @@ work, when the task board, the bell, the attendance sort and My account each nee
 editors' sign-in re-check at a press. The twenty-fourth and twenty-fifth, `content/needs_input.hpp`
 and `section_heading`, came with the public pages' gap fixes, so that every public renderer asks
 the same two questions. The twenty-sixth, `button`, with `_buttons.scss`, came with the button
-system, when about a hundred and ten hand-built buttons had drifted into a dozen looks. Adding another copy of any of these is the specific mistake they exist to prevent.
+system, when about a hundred and ten hand-built buttons had drifted into a dozen looks. The
+twenty-seventh to twenty-ninth, `image_source`, `draft_publish` and `draft_db`'s `image_keys_of`, came
+with drafts (sub-project 14), so that Part B's robots, sponsors and events reuse them rather than
+copy them; `image_keys_of` replaced four derivations of "the keys a draft uses" that had already
+started to disagree. Adding another copy of any of these is the specific mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -609,7 +695,7 @@ stop asking the same question.
 
 **`src/admin/upload_form.hpp` — the image upload form.** `/admin/media`'s "Add an image" and the
 picker's Add tab are the same fields, copy and `accept_upload` rules (JPEG, PNG, WebP or SVG,
-8 MB, alt text required, camera details stripped) through `add_upload_rules` / `add_upload_form` /
+40 MB received and 8 MB stored after shrinking, alt text required, camera details stripped) through `add_upload_rules` / `add_upload_form` /
 `submit_upload`. Two upload forms are two places for those rules to drift apart in. What an SVG
 lost to the cleaner reaches every success announcement through `notes_out` and
 `admin::notes_sentence` ("Removed from the SVG: an embedded picture.") — an upload or adoption
@@ -797,6 +883,32 @@ wrapper returning what one built, such as `image_picker.cpp`'s `add_tab`), wheth
 and called from another file is not followed. The hooks are collected from C++ by a
 static approximation documented in the test, which follows a hook handed in as a parameter to the
 literals that function's calls pass, and fails when it cannot.
+
+**`src/media/image_source.hpp` — where a renderer's images come from.** Every section renderer takes
+an `image_source`: `live_images` (the image list, for visitors), `draft_images` (a draft's overlay:
+its tray photos at `/unlisted/tray/`, the alt text written for each placement, its album changes) and
+`withholding_images` (a drafter's preview: a key outside `drafter_visible_keys` drawn as words with
+no picture and no alt text, its album rows without captions). That is why a preview is the public
+page's own code. **A renderer never reads `media_db` directly**, or the preview stops being what a
+visitor will see, and a drafter's preview starts showing what they may not read. Part B's robot and
+sponsor renderers take one too.
+
+**`src/admin/draft_publish.hpp` — publishing a draft.** `publish_page_draft` is the one path from a
+draft to the live site: re-check the sign-in and `publish_refusal`, record History (a publish it
+cannot record does not happen), list the draft's tray photos (media), apply the snapshot (content,
+one immediate transaction; a failure undoes the media step), apply album changes, then delete the
+draft at the version published. An image key is listed before any content naming it is live. Its
+steps (`plan_media`, `rewrite_alt_texts`, `apply_album_changes`, `write_content`) are file-local and
+page-shaped today; Part B lifts the media and album steps out and gives each kind its own content
+step under the same order and `publish_outcome`, never a second copy of the sequence.
+
+**`admin::image_keys_of` (`src/admin/draft_db.hpp`) — the image keys a draft uses.** A page draft's
+image sections (`content::section_asset_key_is_image`: never a gallery's album name), every
+placement's key, and every photo an album change adds; a removal is not a use. The worklists
+(`collect_draft_references`), the Photos tab's "Used in a draft" and the tray's key uniqueness
+(`draft_db::keys_in_use`) read it. `tray_keys_in_use` is a different question (tray placements
+only) and stays separate. Name a draft by `draft_title` / `draft_label` (`draft_worklists.hpp`): the
+title the draft holds, so a renamed or new page is called what its editor shows.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a
