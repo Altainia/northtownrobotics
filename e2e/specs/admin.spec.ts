@@ -330,71 +330,102 @@ function removePlanted(relativePaths: string[]) {
   }
 }
 
-// Creates a page through the CMS and returns once it is saved.
+// Creates a page through the CMS and returns its LIVE slug, once the fields
+// are saved into its draft.
 //
 // Every test here works on a page it made itself rather than on one of the
 // seeded fixtures. The suite runs three workers against ONE server and ONE
-// database, so a spec that changed a seeded page's published state would
-// affect what another worker sees, intermittently and confusingly. (This
-// comment used to warn specifically about /schedule breaking
-// routes.spec.ts's unpublished gate — Task 17 published /schedule and
-// /alumni in the test content copy by design and moved that gate to its own
-// dedicated fixture, /e2e-draft-gate, so the specific claim is stale; the
-// general reason to keep hands off the seeded pages still holds.)
+// database, so a spec that changed a seeded page would affect what another
+// worker sees, intermittently and confusingly.
+//
+// Since the editor works on drafts (drafts spec §3), "New page" makes a page
+// that is not on the site, slugged new-page[-N], with an empty draft, and Save
+// draft writes the slug, title and navigation label here into that draft only.
+// The page keeps its generated slug, and its editor its address, until a
+// Publish. So without `published` the slug returned is the generated one, read
+// off the editor's Preview link, and `fields.slug` is the one the draft holds;
+// with `published: true` the draft is published (publishDraft), the page is
+// live under `fields.slug`, and that is what is returned.
 async function createPage(
   page: Page,
-  fields: { slug: string; title: string; published: boolean },
+  fields: { slug: string; title: string; published?: boolean },
   options: { scripted?: boolean } = {},
-) {
+): Promise<string> {
   const scripted = options.scripted ?? true;
 
   await gotoSettled(page, '/admin/pages');
   await clickSettled(page, '#new-page');
-
-  // "New page" routes straight into the editor for the draft it just made —
-  // and on the scripted path this then reloads that editor before touching it.
-  //
-  // Two DIFFERENT races are being closed here, and conflating them is what
-  // made an earlier version of this file wrong. The reload answers the first:
-  // a Wt handler that reports and then rebuilds sends both in one response,
-  // the browser applies that response in pieces, and a field filled mid-patch
-  // is silently cleared while a button clicked mid-patch is about to be
-  // replaced. Navigating away from the half-applied update is what escapes it.
-  //
-  // The reload does NOT answer the second — the bootstrap upgrade that lands
-  // after `load`. gotoSettled is what answers that, which is why the reload is
-  // written as gotoSettled and not as a bare goto. A reload alone is not a
-  // settle point; see gotoSettled.
-  //
-  // The no-JS path needs neither, and must not take this branch: there every
-  // click is already a full navigation, so nothing is half-applied and there
-  // is no upgrade — and the internal-path change that the scripted path shows
-  // in the address bar is not reflected there until the save, so waiting for
-  // that URL would simply hang.
-  if (scripted) {
-    await page.waitForURL(/\/admin\/pages\/[^/?]+/);
-    await gotoSettled(page, new URL(page.url()).pathname);
-  }
+  // "New page" routes straight into the editor for the page it just made.
+  if (scripted) await page.waitForURL(/\/admin\/pages\/[^/?]+/);
   await expect(page.locator('#page-title')).toHaveValue('Untitled page');
+  const href = (await page.locator('#preview-draft').getAttribute('href')) ?? '';
+  const live = href.match(/\/admin\/pages\/([^/?]+)\/preview/)?.[1];
+  expect(live, `no page slug in the Preview link '${href}'`).toBeTruthy();
 
-  // The checkbox is in the group, and it is stated even when it is false. A
-  // draft asserting that Published is UNticked is not redundant: it is the same
-  // re-query that catches a tree swap, and a stray tick would otherwise publish
-  // a page that other specs expect to 404.
+  // From a fresh load of the editor's own address: a Wt handler that reports
+  // and rebuilds sends both in one response, and a field filled mid-patch is
+  // silently cleared (gotoSettled has the detail). saveForm re-fetches this
+  // same address to read the draft back.
+  await openPageEditor(page, live!, 'Untitled page');
   await saveForm(
     page,
     [
       ['#page-slug', fields.slug],
       ['#page-title', fields.title],
       ['#page-nav-label', fields.title],
-      ['#page-published', { checked: fields.published }],
     ],
-    '#save-page',
+    '#save-draft',
   );
-  // The renamed slug, in the address bar. Anchored loosely on purpose: with
-  // JavaScript off there is no history API, so Wt carries the session in a
-  // ?wtd= query string that the scripted path never shows.
-  await expect(page).toHaveURL(new RegExp(`/admin/pages/${fields.slug}(\\?|$)`));
+  if (fields.published) {
+    await publishDraft(page, live!);
+    return fields.slug;
+  }
+  return live!;
+}
+
+// Publishes the saved draft of the page whose LIVE slug is `slug`, from a
+// fresh load of its editor, and returns once the editor says it is published.
+// The same presses with or without JavaScript: Publish… asks first, in a popup
+// or (without) in a box at the top of the form, and Publish confirms.
+async function publishDraft(page: Page, slug: string) {
+  await gotoSettled(page, `/admin/pages/${slug}`);
+  await clickSettled(page, '#publish-page');
+  await expect(page.locator('#publish-confirm')).toBeVisible();
+  await clickSettled(page, '#publish-confirm');
+  await expect(page.locator('#page-editor-live')).toContainText('Published.');
+}
+
+// Deletes a page from its editor, through its confirmation, and waits for the
+// move to the pages list: navigating sooner cancels the delete in flight.
+async function deletePage(page: Page, slug: string, title: string) {
+  await openPageEditor(page, slug, title);
+  await clickSettled(page, '#delete-page');
+  await clickSettled(page, '#delete-page-confirm');
+  await page.waitForURL(/\/admin\/pages(\?|$)/);
+  await waitForDomQuiet(page);
+}
+
+// A live page whose one section (a hero, the first type) names the image
+// `key`: made, given the section, and published, since the image worklists
+// and re-pointing read live content. Returns the section's id prefix as the
+// published page's editor has it (a draft-only section's prefix changes once
+// Publish gives it a row).
+async function publishedPageNamingImage(
+  page: Page,
+  fields: { slug: string; title: string },
+  key: string,
+): Promise<string> {
+  const live = await createPage(page, fields);
+  await clickSettled(page, '#add-section');
+  const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
+  await expect(ordinal).toHaveCount(1);
+  await openPageEditor(page, live, fields.title);
+  await expect(ordinal).toHaveCount(1);
+  const draftPrefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+  await saveForm(page, [[`#${draftPrefix}-asset-key`, key]], '#save-draft');
+  await publishDraft(page, live);
+  await openPageEditor(page, fields.slug, fields.title);
+  return (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
 }
 
 // Opens a saved page's editor from scratch. Every caller that edits a page it
@@ -795,117 +826,71 @@ test.describe('the authorization boundary, revoked mid-session', () => {
 test.describe('the editing cycle', () => {
   test.describe.configure({ mode: 'default', retries: 0 });
 
-  // Every checkbox built through add_form_field (grep -rn "WCheckBox>()" src
-  // finds exactly one: the page editor's Published; the other four WCheckBox
-  // sites build their own rows, task-preference-row / task-editor-assignee /
-  // tasks-settings-toggle, and never go through .field). It must sit BESIDE
-  // its label and line up with the label's FIRST line, including when the
-  // label wraps at 320px — a checkbox centred against a wrapped label floats
-  // between its lines.
-  test('the page editor\'s Published checkbox sits beside its label, at 320px with a wrapping label too', async ({
-    browser,
-  }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-    await createPage(page, { slug: 'e2e-checkbox-layout', title: 'E2E Checkbox Layout', published: false });
-    await gotoSettled(page, '/admin/pages/e2e-checkbox-layout');
-
-    const measure = () =>
-      page.evaluate(() => {
-        const box = document.querySelector('#page-published') as HTMLElement;
-        const label = document.querySelector('label[for="page-published"]') as HTMLElement;
-        const range = document.createRange();
-        range.selectNodeContents(label);
-        const firstLine = range.getClientRects()[0];
-        const b = box.getBoundingClientRect();
-        return {
-          boxRight: b.right,
-          boxLeft: b.left,
-          boxMid: (b.top + b.bottom) / 2,
-          labelLeft: label.getBoundingClientRect().left,
-          lineTop: firstLine.top,
-          lineBottom: firstLine.bottom,
-          lines: new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size,
-          scrollWidth: document.documentElement.scrollWidth,
-        };
-      });
-    const expectBeside = (m: Awaited<ReturnType<typeof measure>>) => {
-      // Beside, not below: the label starts to the right of the box...
-      expect(m.labelLeft).toBeGreaterThanOrEqual(m.boxRight - 0.5);
-      // ...and the box's vertical centre lies within the label's first line.
-      expect(m.boxMid).toBeGreaterThanOrEqual(m.lineTop);
-      expect(m.boxMid).toBeLessThanOrEqual(m.lineBottom);
-    };
-
-    expectBeside(await measure());
-
-    await page.setViewportSize({ width: 320, height: 640 });
-    await page.evaluate(() => {
-      const label = document.querySelector('label[for="page-published"]') as HTMLElement;
-      label.textContent =
-        'Published, which puts this page in the navigation and on the public site for every visitor to read';
-    });
-    const wrapped = await measure();
-    expect(wrapped.lines).toBeGreaterThan(1);
-    expectBeside(wrapped);
-    expect(wrapped.scrollWidth).toBeLessThanOrEqual(320);
-
-    await coach.close();
-  });
-
   test('a coach can draft a page, publish it, and see it on the public site', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
+    const live = await createPage(page, { slug: 'e2e-cms-cycle', title: 'E2E Draft Title' });
+    let published = false;
+    try {
+      // Not on the site, with a draft: the list says so in words, never a colour.
+      await gotoSettled(page, '/admin/pages');
+      const row = page.locator('tr', { has: page.locator(`a[aria-label="Edit ${live}"]`) });
+      await expect(row.locator('.page-row-state')).toContainText('Not on site');
+      await expect(row.locator('.page-row-state')).toContainText('Draft');
 
-    await createPage(page, { slug: 'e2e-cms-cycle', title: 'E2E Draft Title', published: false });
-
-    // Still a draft: the list says so in a word, never a colour.
-    await gotoSettled(page, '/admin/pages');
-    const row = page.locator('tr', { has: page.locator('a[aria-label="Edit e2e-cms-cycle"]') });
-    await expect(row.locator('.state')).toHaveText('Draft');
-
-    // Retitle and publish in one save, which is the ordinary way this happens.
-    //
-    // The tick belongs in the same submitForm call as the two text fields, and
-    // this exact site is why the helper takes checkboxes at all. Written as
-    // "fill, verify, THEN tick, then save" it lost a run under load: a tree swap
-    // between the verification and the tick reset the checkbox and nothing else,
-    // so the save genuinely changed the title, announced "Saved", satisfied
-    // expectSaved — and left the page a Draft, which surfaced below as a stable
-    // "Expected Published, Received Draft" with nothing still in flight to blame.
-    await openPageEditor(page, 'e2e-cms-cycle', 'E2E Draft Title');
-    await saveForm(
-      page,
-      [
+      // Retitle and publish in one press, which is the ordinary way this
+      // happens: Publish's label says it saves first.
+      await openPageEditor(page, live, 'E2E Draft Title');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await setForm(page, [
         ['#page-title', 'E2E Published Title'],
         ['#page-nav-label', 'E2E Published'],
-        ['#page-published', { checked: true }],
-      ],
-      '#save-page',
-    );
+      ]);
+      await expect(page.locator('#publish-page')).toHaveText('Save & publish…');
+      await clickSettled(page, '#publish-page');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+      await expect(page.locator('#publish-summary')).toHaveText("Published the new page 'e2e-cms-cycle'");
+      await clickSettled(page, '#publish-confirm');
+      published = true;
+      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      await expect(page.locator('#publish-page')).toHaveText('Published ✓');
+      await expect(page.locator('#publish-page')).toBeDisabled();
+      // The address follows the page to its published slug.
+      await expect(page).toHaveURL(/\/admin\/pages\/e2e-cms-cycle$/);
+      // This tab's own nav has the page, without a reload.
+      await expect(page.locator('nav[aria-label="Main"] a[href$="/e2e-cms-cycle"]')).toHaveCount(1);
 
-    await gotoSettled(page, '/admin/pages');
-    await expect(row.locator('.state')).toHaveText('Published');
+      await gotoSettled(page, '/admin/pages');
+      const liveRow = page.locator('tr', { has: page.locator('a[aria-label="Edit e2e-cms-cycle"]') });
+      await expect(liveRow.locator('.page-row-state')).toHaveText('Live');
 
-    // The public route, anonymously: a real 200 with the NEW title as its h1.
-    const anonymous = await browser.newContext();
-    const visitor = await anonymous.newPage();
-    const response = await gotoSettled(visitor, '/e2e-cms-cycle');
-    expect(response?.status()).toBe(200);
-    await expect(visitor.locator('main h1')).toHaveText('E2E Published Title');
+      // The public route, anonymously: a real 200 with the NEW title as its h1.
+      const anonymous = await browser.newContext();
+      const visitor = await anonymous.newPage();
+      const response = await gotoSettled(visitor, '/e2e-cms-cycle');
+      expect(response?.status()).toBe(200);
+      await expect(visitor.locator('main h1')).toHaveText('E2E Published Title');
 
-    // And in the navigation, which is built from the published pages — the half
-    // of "published" that a status code alone does not cover.
-    await expect(
-      visitor.locator('nav[aria-label="Main"] a[href$="/e2e-cms-cycle"]'),
-    ).toHaveCount(1);
-    await anonymous.close();
-    await coach.close();
+      // And in the navigation, which is built from the published pages — the half
+      // of "published" that a status code alone does not cover.
+      await expect(
+        visitor.locator('nav[aria-label="Main"] a[href$="/e2e-cms-cycle"]'),
+      ).toHaveCount(1);
+      await anonymous.close();
+    } finally {
+      try {
+        await deletePage(page, published ? 'e2e-cms-cycle' : live, published ? 'E2E Published Title' : 'E2E Draft Title');
+      } finally {
+        await coach.close();
+      }
+    }
   });
 
   test('an unpublished page 404s anonymously and previews with its banner for a coach', async ({
     browser,
   }) => {
     const { context: coach, page } = await coachBrowser(browser);
-    await createPage(page, { slug: 'e2e-cms-draft', title: 'E2E Draft Preview', published: false });
+    // Not on the site, under its generated slug; its draft holds the title.
+    const live = await createPage(page, { slug: 'e2e-cms-draft', title: 'E2E Draft Preview' });
 
     // Both halves in one test on purpose. Asserted apart, either half can regress
     // into the other — a preview that leaks to everyone, or a gate that also
@@ -913,18 +898,23 @@ test.describe('the editing cycle', () => {
     // test keeps passing.
     const anonymous = await browser.newContext();
     const visitor = await anonymous.newPage();
-    const refused = await gotoSettled(visitor, '/e2e-cms-draft');
+    const refused = await gotoSettled(visitor, `/${live}`);
     expect(refused?.status(), 'an unpublished page must 404 for a stranger').toBe(404);
     await expect(visitor.locator('main h1')).toContainText('Page not found');
     await expect(visitor.locator('main')).not.toContainText('E2E Draft Preview');
+    await expect(visitor.locator('main')).not.toContainText('Untitled page');
     await expect(
-      visitor.locator('nav[aria-label="Main"] a[href$="/e2e-cms-draft"]'),
+      visitor.locator(`nav[aria-label="Main"] a[href$="/${live}"]`),
     ).toHaveCount(0);
+    // Nor is the draft's slug a page.
+    expect((await anonymous.request.get('/e2e-cms-draft')).status()).toBe(404);
     await anonymous.close();
 
-    const preview = await gotoSettled(page, '/e2e-cms-draft');
+    // The live (Not on site) page, previewed at its address: the draft's
+    // title is not on it, because the draft is not live.
+    const preview = await gotoSettled(page, `/${live}`);
     expect(preview?.status(), 'a coach previewing a draft must get a real page').toBe(200);
-    await expect(page.locator('main h1')).toHaveText('E2E Draft Preview');
+    await expect(page.locator('main h1')).toHaveText('Untitled page');
     const banner = page.locator('p.draft-banner');
     await expect(banner).toBeVisible();
     await expect(banner).toContainText('Not published');
@@ -939,7 +929,8 @@ test.describe('the editing cycle', () => {
     await createPage(page, { slug: 'e2e-cms-revert', title: 'E2E Revert One', published: true });
 
     await openPageEditor(page, 'e2e-cms-revert', 'E2E Revert One');
-    await saveForm(page, [['#page-title', 'E2E Revert Two']], '#save-page');
+    await saveForm(page, [['#page-title', 'E2E Revert Two']], '#save-draft');
+    await publishDraft(page, 'e2e-cms-revert');
 
     const anonymous = await browser.newContext();
     const visitor = await anonymous.newPage();
@@ -950,12 +941,12 @@ test.describe('the editing cycle', () => {
     const rows = page.locator('table.admin-table tbody tr');
     const before = await rows.count();
 
-    // The revision recorded by the second save holds the state BEFORE it, i.e.
-    // the title "E2E Revert One" — a revision records what a page used to be,
-    // which is what makes reverting to it a restore.
+    // The revision recorded by the second publish holds the state BEFORE it,
+    // i.e. the title "E2E Revert One" — a revision records what a page used to
+    // be, which is what makes reverting to it a restore.
     //
     // Selected by its SUMMARY rather than by being the newest row. Only the
-    // second save moved the title alone, so "Changed title" identifies exactly
+    // second publish moved the title alone, so "Changed title" identifies exactly
     // one revision, whereas "newest for this entity" silently picks a different
     // one the moment anything else records a revision against this page — which
     // an extra "Saved with no changes" would do, and whose snapshot is the state
@@ -988,14 +979,16 @@ test.describe('the editing cycle', () => {
     // the same argument routes.spec.ts makes about the contact form.
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
 
-    await createPage(page, { slug: 'e2e-cms-order', title: 'E2E Order', published: true }, { scripted: false });
+    // A draft, reordered and read back through its Preview: the live page
+    // only changes at Publish (Task 9).
+    const live = await createPage(page, { slug: 'e2e-cms-order', title: 'E2E Order' }, { scripted: false });
 
     const ordinals = page.locator('input[id^="section-"][id$="-ordinal"]');
     await clickSettled(page, '#add-section');
     await expect(ordinals).toHaveCount(1);
     await clickSettled(page, '#add-section');
     await expect(ordinals).toHaveCount(2);
-    await openPageEditor(page, 'e2e-cms-order', 'E2E Order');
+    await openPageEditor(page, live, 'E2E Order');
 
     // Ids are keyed on the stable row id, never the ordinal, so they have to be
     // read off the DOM rather than guessed — which is exactly the property that
@@ -1013,30 +1006,30 @@ test.describe('the editing cycle', () => {
         [`#${second}-heading`, 'Beta Section'],
         [`#${second}-body`, 'Beta words.'],
       ],
-      '#save-page',
+      '#save-draft',
     );
 
-    const anonymous = await browser.newContext();
-    const visitor = await anonymous.newPage();
-    await gotoSettled(visitor, '/e2e-cms-order');
-    await expect(visitor.locator('main h2')).toHaveText(['Alpha Section', 'Beta Section']);
+    // The sections' own headings, below the preview's note (an h2 too).
+    const headings = page.locator('.content-page section h2');
+    await gotoSettled(page, `/admin/pages/${live}/preview`);
+    await expect(headings).toHaveText(['Alpha Section', 'Beta Section']);
 
     // Swap the two ordinals and save. Nothing is dragged, nothing is scripted.
-    await openPageEditor(page, 'e2e-cms-order', 'E2E Order');
+    await openPageEditor(page, live, 'E2E Order');
     await expect(page.locator(`#${first}-heading`)).toHaveValue('Alpha Section');
-    await saveForm(
+    await submitForm(
       page,
       [
         [`#${first}-ordinal`, '2'],
         [`#${second}-ordinal`, '1'],
       ],
-      '#save-page',
+      '#save-draft',
     );
+    await expectSaved(page);
 
-    await gotoSettled(visitor, '/e2e-cms-order');
-    await expect(visitor.locator('main h2')).toHaveText(['Beta Section', 'Alpha Section']);
+    await gotoSettled(page, `/admin/pages/${live}/preview`);
+    await expect(headings).toHaveText(['Beta Section', 'Alpha Section']);
 
-    await anonymous.close();
     await context.close();
   });
 
@@ -1057,7 +1050,7 @@ test.describe('the editing cycle', () => {
     try {
       const tabs = page.locator('nav[aria-label="Admin sections"] .admin-tab-label');
       // A coach is not offered Terminals, which is an admin's alone by role.
-      const expected = ['Overview', 'Pages', 'Robots', 'Sponsors', 'Events', 'Media', 'People', 'Accounts', 'History', 'Inbox'];
+      const expected = ['Overview', 'Pages', 'Robots', 'Sponsors', 'Events', 'Media', 'Photos', 'People', 'Accounts', 'History', 'Inbox'];
       for (const [path, current] of [
         ['/admin', 'Overview'],
         ['/admin/worklists/needs-input', 'Overview'],
@@ -2018,7 +2011,9 @@ test.describe('the editing cycle', () => {
   // editor proves by showing the stored value unchanged.
 
   // Picks `key` on the open picker's Choose tab and presses Use.
-  async function chooseInPicker(page: Page, key: string) {
+  // `placed`: a page section's field, where Use goes on to the placement step
+  // (alt text as used here, drafts spec §4), answered with what it holds.
+  async function chooseInPicker(page: Page, key: string, placed = false) {
     const dialog = page.locator('dialog#picker-dialog[open]');
     await expect(dialog).toBeVisible();
     await page.locator('#picker-search').fill(key);
@@ -2027,6 +2022,10 @@ test.describe('the editing cycle', () => {
     await clickSettled(page, tile);
     await expect(tile).toHaveAttribute('aria-pressed', 'true');
     await clickSettled(page, dialog.getByRole('button', { name: `Use ${key}` }));
+    if (placed) {
+      await expect(dialog.locator('#placement-alt')).not.toHaveValue('');
+      await clickSettled(page, '#placement-done');
+    }
     await expect(dialog).toHaveCount(0);
   }
 
@@ -2127,20 +2126,24 @@ test.describe('the editing cycle', () => {
   test("the picker fills a page section's image field without saving it", async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
-      await createPage(page, { slug: 'e2e-picker-section', title: 'E2E Picker Section', published: false });
+      const live = await createPage(page, { slug: 'e2e-picker-section', title: 'E2E Picker Section' });
       await clickSettled(page, '#add-section');
       const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
       await expect(ordinal).toHaveCount(1);
       // Reloaded before it is touched: see createPage.
-      await openPageEditor(page, 'e2e-picker-section', 'E2E Picker Section');
+      await openPageEditor(page, live, 'E2E Picker Section');
       await expect(ordinal).toHaveCount(1);
       const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
       const field = page.locator(`#${prefix}-asset-key`);
       // A new section is a hero, whose key names an image.
       await clickSettled(page, `#${prefix}-asset-key-choose`);
-      await chooseInPicker(page, 'fixture.svg');
+      await chooseInPicker(page, 'fixture.svg', true);
       await expect(field).toHaveValue('fixture.svg');
-      await openPageEditor(page, 'e2e-picker-section', 'E2E Picker Section');
+      // A picked image is a change the browser did not type: it counts as
+      // unsaved, so reloading asks first (accepted here).
+      await expect(page.locator('#save-draft')).toBeEnabled();
+      page.once('dialog', (dialog) => dialog.accept());
+      await openPageEditor(page, live, 'E2E Picker Section');
       await expect(field).toHaveValue('');
     } finally {
       await coach.close();
@@ -2430,7 +2433,7 @@ test.describe('the editing cycle', () => {
     });
   }
 
-  test("with JavaScript off, unticking a page's Published box unpublishes it", async ({ browser }) => {
+  test('with JavaScript off, Unpublish… takes a page off the site and keeps it', async ({ browser }) => {
     const slug = 'e2e-nojs-unpublish';
     const title = 'E2E NoJS Unpublish';
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
@@ -2442,19 +2445,23 @@ test.describe('the editing cycle', () => {
       pageMade = true;
       expect((await anonymous.request.get(`/${slug}`)).status()).toBe(200);
 
+      // Asked first, in a box at the top of the form: nothing changes yet.
       await openPageEditor(page, slug, title);
-      await expect(page.locator('#page-published')).toBeChecked();
-      // saveForm reads the box back from a freshly loaded editor, so a tick
-      // the server ignored fails here rather than passing on "Saved".
-      await saveForm(page, [['#page-published', { checked: false }]], '#save-page');
+      await clickSettled(page, '#unpublish-page');
+      await expect(page.locator('#editor-confirm')).toContainText(
+        `Take ${title} off the site? It stays here and can be published again.`,
+      );
+      expect((await anonymous.request.get(`/${slug}`)).status()).toBe(200);
+
+      await clickSettled(page, '#unpublish-confirm');
+      await expect(page.locator('#page-state-text')).toHaveText('This page is not on the site.');
       expect((await anonymous.request.get(`/${slug}`)).status()).toBe(404);
+      // Kept here: the editor still opens it.
+      await openPageEditor(page, slug, title);
     } finally {
       try {
         if (pageMade) {
-          await openPageEditor(coachPage, slug, title);
-          await clickSettled(coachPage, '#delete-page');
-          await coachPage.waitForURL(/\/admin\/pages(\?|$)/);
-          await waitForDomQuiet(coachPage);
+          await deletePage(coachPage, slug, title);
         }
       } finally {
         await anonymous.close();
@@ -2469,16 +2476,11 @@ test.describe('the editing cycle', () => {
     const slug = 'e2e-picker-missing-page';
     const { context: coach, page } = await coachBrowser(browser);
     let uploaded = false;
+    let pageMade = false;
     try {
-      // A page section that refers to an image nobody has uploaded.
-      await createPage(page, { slug, title: 'E2E Picker Missing', published: false });
-      await clickSettled(page, '#add-section');
-      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
-      await expect(ordinal).toHaveCount(1);
-      await openPageEditor(page, slug, 'E2E Picker Missing');
-      await expect(ordinal).toHaveCount(1);
-      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
-      await saveForm(page, [[`#${prefix}-asset-key`, key]], '#save-page');
+      // A live page section that refers to an image nobody has uploaded.
+      await publishedPageNamingImage(page, { slug, title: 'E2E Picker Missing' }, key);
+      pageMade = true;
 
       await gotoSettled(page, '/admin/worklists/missing');
       const rows = page.locator('#dashboard-missing > ul > li');
@@ -2535,12 +2537,9 @@ test.describe('the editing cycle', () => {
       // Leave nothing behind, through the app: the page goes, which leaves
       // the image unused, and then the image goes.
       try {
-        await openPageEditor(page, slug, 'E2E Picker Missing');
-        await clickSettled(page, '#delete-page');
-        // A delete moves to the pages list; wait for it, or the navigation
-        // below cancels the delete in flight.
-        await page.waitForURL(/\/admin\/pages(\?|$)/);
-        await waitForDomQuiet(page);
+        if (pageMade) {
+          await deletePage(page, slug, 'E2E Picker Missing');
+        }
         if (uploaded) {
           await gotoSettled(page, '/admin/worklists/unused');
           const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
@@ -2561,15 +2560,10 @@ test.describe('the editing cycle', () => {
     const slug = 'e2e-review-missing-key-page';
     plantUnlisted([file]);
     const { context: coach, page } = await coachBrowser(browser);
+    let pageMade = false;
     try {
-      await createPage(page, { slug, title: 'E2E Review Missing', published: false });
-      await clickSettled(page, '#add-section');
-      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
-      await expect(ordinal).toHaveCount(1);
-      await openPageEditor(page, slug, 'E2E Review Missing');
-      await expect(ordinal).toHaveCount(1);
-      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
-      await saveForm(page, [[`#${prefix}-asset-key`, key]], '#save-page');
+      await publishedPageNamingImage(page, { slug, title: 'E2E Review Missing' }, key);
+      pageMade = true;
 
       await gotoSettled(page, '/admin/worklists/missing');
       const missingRow = page.locator('#dashboard-missing > ul > li').filter({ hasText: key });
@@ -2604,10 +2598,9 @@ test.describe('the editing cycle', () => {
       expect((await page.request.get('/asset/' + file)).status()).toBe(200);
     } finally {
       try {
-        await openPageEditor(page, slug, 'E2E Review Missing');
-        await clickSettled(page, '#delete-page');
-        await page.waitForURL(/\/admin\/pages(\?|$)/);
-        await waitForDomQuiet(page);
+        if (pageMade) {
+          await deletePage(page, slug, 'E2E Review Missing');
+        }
         // Whether or not the adopt got as far as listing it.
         if (!(await removeUnusedImage(page, key))) {
           removePlanted([file]);
@@ -2702,15 +2695,8 @@ test.describe('the editing cycle', () => {
     const { context: coach, page } = await coachBrowser(browser);
     let pageMade = false;
     try {
-      await createPage(page, { slug, title: 'E2E Picker Missing Adopt', published: false });
+      await publishedPageNamingImage(page, { slug, title: 'E2E Picker Missing Adopt' }, key);
       pageMade = true;
-      await clickSettled(page, '#add-section');
-      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
-      await expect(ordinal).toHaveCount(1);
-      await openPageEditor(page, slug, 'E2E Picker Missing Adopt');
-      await expect(ordinal).toHaveCount(1);
-      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
-      await saveForm(page, [[`#${prefix}-asset-key`, key]], '#save-page');
 
       await gotoSettled(page, '/admin/worklists/unlisted');
       const unlistedRow = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
@@ -2741,10 +2727,7 @@ test.describe('the editing cycle', () => {
     } finally {
       try {
         if (pageMade) {
-          await openPageEditor(page, slug, 'E2E Picker Missing Adopt');
-          await clickSettled(page, '#delete-page');
-          await page.waitForURL(/\/admin\/pages(\?|$)/);
-          await waitForDomQuiet(page);
+          await deletePage(page, slug, 'E2E Picker Missing Adopt');
         }
         // Whether or not the adopt got as far as listing it.
         if (!(await removeUnusedImage(page, key))) {
@@ -2867,15 +2850,8 @@ test.describe('the editing cycle', () => {
       uploaded = true;
 
       // A page section and a robot, both referring to a key nothing provides.
-      await createPage(page, { slug, title: 'E2E Repoint', published: false });
+      const prefix = await publishedPageNamingImage(page, { slug, title: 'E2E Repoint' }, missing);
       pageMade = true;
-      await clickSettled(page, '#add-section');
-      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
-      await expect(ordinal).toHaveCount(1);
-      await openPageEditor(page, slug, 'E2E Repoint');
-      await expect(ordinal).toHaveCount(1);
-      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
-      await saveForm(page, [[`#${prefix}-asset-key`, missing]], '#save-page');
 
       await gotoSettled(page, '/admin/robots');
       await clickSettled(page, '#new-robot');
@@ -2949,10 +2925,7 @@ test.describe('the editing cycle', () => {
           await waitForDomQuiet(page);
         }
         if (pageMade) {
-          await openPageEditor(page, slug, 'E2E Repoint');
-          await clickSettled(page, '#delete-page');
-          await page.waitForURL(/\/admin\/pages(\?|$)/);
-          await waitForDomQuiet(page);
+          await deletePage(page, slug, 'E2E Repoint');
         }
         if (uploaded) {
           await gotoSettled(page, '/admin/worklists/unused');
@@ -2968,11 +2941,11 @@ test.describe('the editing cycle', () => {
     }
   });
 
-  // ── A gallery section's album (spec §4) ──────────────────────────────
+  // ── A gallery section's album (drafts spec §5) ───────────────────────
   //
-  // Add image to this album writes a gallery entry the moment Add to album is
-  // pressed: the public gallery shows it with no page Save.
-  test('add a photo to a gallery section\'s album from the page editor; a second add is refused', async ({
+  // Add image to this album records the add in the page's draft: the public
+  // gallery shows it only once the page is published.
+  test('a photo added to a gallery section\'s album reaches the public gallery only at Publish; a second add is refused', async ({
     browser,
   }) => {
     const { context: coach, page } = await coachBrowser(browser);
@@ -2984,26 +2957,31 @@ test.describe('the editing cycle', () => {
     // another test in this file reads while this one runs.
     const key = 'logo.site';
     let added = false;
+    let pageMade = false;
     try {
-      await createPage(page, { slug, title: 'E2E Album Add', published: true });
+      const live = await createPage(page, { slug, title: 'E2E Album Add' });
       await clickSettled(page, '#add-section');
       const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
       await expect(ordinal).toHaveCount(1);
-      await openPageEditor(page, slug, 'E2E Album Add');
-      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      await openPageEditor(page, live, 'E2E Album Add');
+      const draftPrefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
 
       // Saved as a gallery naming the album: the controls are built from the
       // saved type, so they appear only after this Save.
-      await expect(page.locator(`#${prefix}-album-add`)).toHaveCount(0);
+      await expect(page.locator(`#${draftPrefix}-album-add`)).toHaveCount(0);
       await saveForm(
         page,
         [
-          [`#${prefix}-type`, { option: 'Gallery' }],
-          [`#${prefix}-asset-key`, album],
+          [`#${draftPrefix}-type`, { option: 'Gallery' }],
+          [`#${draftPrefix}-asset-key`, album],
         ],
-        '#save-page',
+        '#save-draft',
       );
+      await publishDraft(page, live);
+      pageMade = true;
       await openPageEditor(page, slug, 'E2E Album Add');
+      // The section has its row now, and its prefix with it.
+      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
       const photos = page.locator(`#${prefix}-album-photos`);
       await expect(photos).toHaveText('No photos in this album yet.');
       await expect(page.locator(`#${prefix}-album-edit-link`)).toHaveAttribute('href', /\/admin\/media$/);
@@ -3020,35 +2998,53 @@ test.describe('the editing cycle', () => {
         });
         await clickSettled(page, tile);
         await clickSettled(page, dialog.getByRole('button', { name: `Use ${key}` }));
-        await expect(page.locator('#album-step-picture')).toBeVisible();
-        await expect(page.locator('#album-caption')).toBeVisible();
+        await expect(page.locator('#placement-picture')).toBeVisible();
+        await expect(page.locator('#placement-caption')).toBeVisible();
         return dialog;
       };
 
+      const visitorSees = async (shown: boolean) => {
+        const anonymous = await browser.newContext();
+        try {
+          const visitor = await anonymous.newPage();
+          await gotoSettled(visitor, `/${slug}`);
+          await expect(visitor.locator('.section-gallery figcaption', { hasText: caption })).toHaveCount(
+            shown ? 1 : 0,
+          );
+        } finally {
+          await anonymous.close();
+        }
+      };
+
       const dialog = await addToAlbum();
-      await page.locator('#album-caption').fill(caption);
-      await clickSettled(page, '#album-step-add');
-      // Before anything can fail: the entry may be written even if the close
-      // is never seen.
-      added = true;
+      await page.locator('#placement-caption').fill(caption);
+      await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
       await expect(page.locator('#page-editor-live')).toHaveText(
-        `Added ${key} to ${album}. It's on the site now; the page's Save isn't needed for this.`,
+        'Added to the draft. It goes on the site when the page is published.',
       );
       await expect(photos.locator('img[alt]')).toHaveCount(1);
       await expect(photos).toContainText(key);
       await expect(photos).toContainText(caption);
+      await expect(photos).toContainText('Added in this draft');
 
-      // The public gallery, with no page Save since the add.
-      const anonymous = await browser.newContext();
-      const visitor = await anonymous.newPage();
-      await gotoSettled(visitor, `/${slug}`);
-      await expect(visitor.locator('.section-gallery figcaption', { hasText: caption })).toBeVisible();
-      await anonymous.close();
+      // Not on the site yet.
+      await visitorSees(false);
+
+      // Publish names nothing else: no other page shows this album.
+      await clickSettled(page, '#publish-page');
+      await expect(page.locator('#publish-confirm')).toBeVisible();
+      await expect(page.locator('#publish-other-pages')).toHaveCount(0);
+      await clickSettled(page, '#publish-confirm');
+      // Before anything can fail: the entry is written now.
+      added = true;
+      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      await expect(photos).not.toContainText('Added in this draft');
+      await visitorSees(true);
 
       // The same image again: refused inside the popup, which stays open.
       const again = await addToAlbum();
-      await clickSettled(page, '#album-step-add');
+      await clickSettled(page, '#placement-done');
       await expect(page.locator('#picker-summary')).toHaveText('That image is already in this album.');
       await expect(again).toBeVisible();
     } finally {
@@ -3059,10 +3055,9 @@ test.describe('the editing cycle', () => {
           await clickSettled(page, '#item-delete-logo-site--e2e-album-add');
           await expect(page.locator('#item-delete-logo-site--e2e-album-add')).toHaveCount(0);
         }
-        await openPageEditor(page, slug, 'E2E Album Add');
-        await clickSettled(page, '#delete-page');
-        await page.waitForURL(/\/admin\/pages(\?|$)/);
-        await waitForDomQuiet(page);
+        if (pageMade) {
+          await deletePage(page, slug, 'E2E Album Add');
+        }
       } finally {
         await coach.close();
       }
@@ -3144,7 +3139,7 @@ test.describe('the editing cycle', () => {
     await clickSettled(page, '#upload-submit');
     await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
 
-    await createPage(page, { slug: 'e2e-cms-media-upload', title: 'E2E Media Upload', published: true });
+    const live = await createPage(page, { slug: 'e2e-cms-media-upload', title: 'E2E Media Upload' });
     await clickSettled(page, '#add-section');
     const ordinals = page.locator('input[id^="section-"][id$="-ordinal"]');
     await expect(ordinals).toHaveCount(1);
@@ -3152,7 +3147,7 @@ test.describe('the editing cycle', () => {
     // records: the "Add section" response reports and rebuilds in one
     // message, and navigating away from the half-applied update is what
     // escapes it.
-    await openPageEditor(page, 'e2e-cms-media-upload', 'E2E Media Upload');
+    await openPageEditor(page, live, 'E2E Media Upload');
 
     const ordinalIds = await ordinals.evaluateAll((nodes) => nodes.map((n) => n.id));
     const [sectionPrefix] = ordinalIds.map((id) => id.replace(/-ordinal$/, ''));
@@ -3166,8 +3161,9 @@ test.describe('the editing cycle', () => {
         [`#${sectionPrefix}-heading`, 'Uploaded image'],
         [`#${sectionPrefix}-asset-key`, key],
       ],
-      '#save-page',
+      '#save-draft',
     );
+    await publishDraft(page, live);
 
     const anonymous = await browser.newContext();
     const visitor = await anonymous.newPage();
@@ -3430,14 +3426,13 @@ test.describe('accessibility across the admin surface', () => {
     test.setTimeout(180_000);
 
     const { context, page } = await coachBrowser(browser);
-    // Creating a page records a revision, which is the only thing
-    // /admin/history needs to have rows. Unpublished on purpose: a published
-    // one would add a nav entry that other specs see in another worker, and it
-    // buys nothing here.
+    // A page with a draft, so /admin/pages lists a Draft pill. It records no
+    // revision (only a Publish changes the live page); createEvent's save
+    // below is what puts rows on /admin/history. Not on the site on purpose: a
+    // live one would add a nav entry that other specs see in another worker.
     await createPage(page, {
       slug: 'e2e-cms-a11y',
       title: 'E2E A11y Fixture',
-      published: false,
     });
     // content/events.json ships EMPTY, so nothing else would put a row on
     // /admin/events.

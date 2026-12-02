@@ -9,6 +9,7 @@
 #include <tuple>
 
 #include "admin/admin_routes.hpp"
+#include "content/needs_input.hpp"
 #include "content/section_types.hpp"
 #include "display/date_format.hpp"
 #include "paths.hpp"
@@ -158,6 +159,117 @@ namespace admin
 		return refs;
 	}
 
+	std::vector<image_reference> collect_published_image_references(content_db&                     content,
+	                                                                const media::manifest_document& doc)
+	{
+		std::vector<image_reference> refs;
+		// The places that show each album, by the place's name.
+		std::vector<std::pair<std::string, std::string>> album_places;
+		std::optional<std::string>                         sponsors_place;
+		std::optional<std::string>                         sponsors_path;
+
+		for(const auto& page: content.load_pages(true))
+		{
+			if(!content::is_for_visitors(page))
+			{
+				continue;
+			}
+			const auto place = page.title;
+			for(const auto& section: content.load_sections(page.id))
+			{
+				if(section.type == "sponsors" && !sponsors_place.has_value())
+				{
+					sponsors_place = place;
+					sponsors_path  = public_page_path(page.slug);
+				}
+				if(section.type == "gallery" && !section.asset_key.empty())
+				{
+					album_places.emplace_back(section.asset_key, place);
+				}
+				if(section.asset_key.empty() || !content::section_asset_key_is_image(section.type))
+				{
+					continue;
+				}
+				refs.push_back({.kind      = reference_kind::section,
+				                .key       = section.asset_key,
+				                .label     = place,
+				                .view_path = public_page_path(page.slug),
+				                .owner_id  = section.id});
+			}
+		}
+
+		for(const auto& robot: content.load_robots())
+		{
+			if(!content::is_for_visitors(robot))
+			{
+				continue;
+			}
+			const auto place = std::format("{} ({})", robot.name, robot.year);
+			album_places.emplace_back(robot.slug, place);
+			if(!robot.hero_asset_key.empty())
+			{
+				refs.push_back({.kind      = reference_kind::robot,
+				                .key       = robot.hero_asset_key,
+				                .label     = place,
+				                .view_path = std::string{paths::robot_prefix} + robot.slug,
+				                .owner_id  = robot.id});
+			}
+		}
+
+		if(sponsors_place.has_value())
+		{
+			// As the sponsors section draws them (sponsors_section.cpp): the
+			// known tiers only, and never a sponsor named with a marker.
+			std::vector<sponsor_entry> shown;
+			for(const auto tier: content::sponsor_tiers)
+			{
+				for(auto& sponsor: content.load_sponsors_by_tier(std::string{tier}))
+				{
+					if(content::is_shown_text(sponsor.name))
+					{
+						shown.push_back(std::move(sponsor));
+					}
+				}
+			}
+			for(const auto& sponsor: shown)
+			{
+				if(sponsor.logo_asset_key.empty())
+				{
+					continue;
+				}
+				refs.push_back({.kind      = reference_kind::sponsor,
+				                .key       = sponsor.logo_asset_key,
+				                .label     = *sponsors_place,
+				                .view_path = *sponsors_path,
+				                .owner_id  = sponsor.id});
+			}
+		}
+
+		for(const auto& item: doc.media_items)
+		{
+			if(item.asset_key.empty())
+			{
+				continue;
+			}
+			for(const auto& [album, place]: album_places)
+			{
+				if(album == item.album)
+				{
+					refs.push_back({.kind      = reference_kind::gallery_entry,
+					                .key       = item.asset_key,
+					                .label     = place,
+					                .view_path = std::string{path_for(screen::media)},
+					                .owner_id  = 0});
+				}
+			}
+		}
+
+		std::ranges::stable_sort(refs,
+		                         [](const image_reference& a, const image_reference& b)
+		                         { return std::tie(a.key, a.label) < std::tie(b.key, b.label); });
+		return refs;
+	}
+
 	bool photo_used_only_by_its_person(const std::vector<image_reference>& refs, const std::string& key)
 	{
 		return std::ranges::count_if(refs, [&key](const image_reference& ref) { return ref.key == key; }) == 1;
@@ -189,16 +301,6 @@ namespace admin
 
 		std::ranges::stable_sort(missing, {}, &missing_image::key);
 		return missing;
-	}
-
-	std::vector<missing_image> current_missing_images(const render_context& ctx)
-	{
-		const auto loaded = ctx.manifest.load();
-		if(loaded.parse_failed)
-		{
-			return {};
-		}
-		return find_missing_images(collect_image_references(ctx.content, loaded.document), loaded.document);
 	}
 
 	std::vector<asset_entry> find_unused_images(const std::vector<image_reference>& refs,

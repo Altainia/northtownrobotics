@@ -262,6 +262,37 @@ namespace
 		t.commit();
 	}
 
+	// auth_user as it stood at version 5: everything user_record has but the two
+	// content grants. Mirrored by hand for the reason pre_email_user_record is.
+	struct pre_content_user_record
+	{
+		std::string   username;
+		std::string   display_name;
+		std::string   password_hash;
+		std::string   role_name;
+		Wt::WDateTime created_at;
+		std::string   email;
+		Wt::WDateTime email_verified_at;
+		bool          attendance_editor{false};
+		int           clock_24h{0};
+		std::string   date_order{"browser"};
+
+		template<class Action>
+		void persist(Action& act)
+		{
+			Wt::Dbo::field(act, username, "username");
+			Wt::Dbo::field(act, display_name, "display_name");
+			Wt::Dbo::field(act, password_hash, "password_hash");
+			Wt::Dbo::field(act, role_name, "role_name");
+			Wt::Dbo::field(act, created_at, "created_at");
+			Wt::Dbo::field(act, email, "email");
+			Wt::Dbo::field(act, email_verified_at, "email_verified_at");
+			Wt::Dbo::field(act, attendance_editor, "attendance_editor");
+			Wt::Dbo::field(act, clock_24h, "clock_24h");
+			Wt::Dbo::field(act, date_order, "date_order");
+		}
+	};
+
 	// auth_session_token as it stood at version 4: no browser_id. Mirrored by
 	// hand for the reason pre_email_user_record is.
 	struct pre_browser_session_token_record
@@ -285,7 +316,7 @@ namespace
 	{
 		Wt::Dbo::Session s;
 		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		s.mapClass<user_record>("auth_user");
+		s.mapClass<pre_content_user_record>("auth_user");
 		s.mapClass<pre_browser_session_token_record>("auth_session_token");
 		s.mapClass<claim_token_record>("auth_claim_token");
 		s.mapClass<auth_event_record>("auth_event");
@@ -296,7 +327,7 @@ namespace
 		db::migrator::run(s, "auth", migrations);
 
 		Wt::Dbo::Transaction t{s};
-		auto                 u = std::make_unique<user_record>();
+		auto                 u = std::make_unique<pre_content_user_record>();
 		u->username            = "ada";
 		u->display_name        = "Ada";
 		u->role_name           = "student";
@@ -319,7 +350,7 @@ TEST_CASE("a fresh auth database is stamped at the current version")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 5);
+		CHECK(db.schema_version() == 6);
 	}
 
 	std::filesystem::remove(path);
@@ -342,7 +373,7 @@ TEST_CASE("an auth database created before the email columns is upgraded in plac
 	{
 		// Opening it runs the migration.
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 5);
+		CHECK(db.schema_version() == 6);
 
 		// And the rows that were there before still work.
 		const auto created = db.create_user("rivera", "Coach Rivera", auth::role::coach, auth::actor::system());
@@ -393,13 +424,13 @@ TEST_CASE("an upgraded auth database has the same columns as a fresh one")
 
 	{
 		auth::user_db fresh{fresh_path.string()};
-		CHECK(fresh.schema_version() == 5);
+		CHECK(fresh.schema_version() == 6);
 	}
 
 	build_baseline_database(upgraded_path.string());
 	{
 		auth::user_db upgraded{upgraded_path.string()};
-		CHECK(upgraded.schema_version() == 5);
+		CHECK(upgraded.schema_version() == 6);
 	}
 
 	CHECK(columns_of(fresh_path.string(), "auth_user") == columns_of(upgraded_path.string(), "auth_user"));
@@ -426,7 +457,7 @@ TEST_CASE("the verification-token table matches Wt::Dbo's own generated shape")
 
 	{
 		auth::user_db db{path.string()};
-		REQUIRE(db.schema_version() == 5);
+		REQUIRE(db.schema_version() == 6);
 	}
 
 	Wt::Dbo::Session session;
@@ -470,7 +501,7 @@ TEST_CASE("the auth migration adds the grant on an existing database")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 5);
+		CHECK(db.schema_version() == 6);
 
 		const auto coach = db.find_user("rivera");
 		REQUIRE(coach.has_value());
@@ -497,7 +528,7 @@ TEST_CASE("the auth migration adds the grant on an existing database")
 	// Reopening runs nothing twice.
 	{
 		auth::user_db again{path.string()};
-		CHECK(again.schema_version() == 5);
+		CHECK(again.schema_version() == 6);
 	}
 
 	std::filesystem::remove(path);
@@ -515,7 +546,7 @@ TEST_CASE("migration 4 adds the display preference columns to a version-3 databa
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 5);
+		CHECK(db.schema_version() == 6);
 
 		// The existing row reads the defaults.
 		const auto ada = db.find_user("ada");
@@ -549,7 +580,7 @@ TEST_CASE("migration 4 adds the display preference columns to a version-3 databa
 	// Reopening runs nothing twice.
 	{
 		auth::user_db again{path.string()};
-		CHECK(again.schema_version() == 5);
+		CHECK(again.schema_version() == 6);
 	}
 
 	std::filesystem::remove(path);
@@ -566,7 +597,7 @@ TEST_CASE("migration 5 adds the browser id to a version-4 database's sign-ins")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 5);
+		CHECK(db.schema_version() == 6);
 		// The existing sign-in is kept.
 		CHECK(db.session_token_count() == 1);
 
@@ -612,7 +643,7 @@ TEST_CASE("migration 5 adds the browser id to a version-4 database's sign-ins")
 	// Reopening runs nothing twice.
 	{
 		auth::user_db again{path.string()};
-		CHECK(again.schema_version() == 5);
+		CHECK(again.schema_version() == 6);
 		CHECK(again.session_token_count() == 2);
 	}
 
@@ -636,7 +667,49 @@ TEST_CASE("migration 5 is a no-op where the column already exists")
 	}
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 5);
+		CHECK(db.schema_version() == 6);
 	}
+	std::filesystem::remove(path);
+}
+
+TEST_CASE("auth version 6 adds photo_uploader and content_drafter, default 0, and is idempotent")
+{
+	const auto path = temp_path("auth-content-grants");
+	std::filesystem::remove(path);
+	build_version_4_database(path.string());
+	REQUIRE_FALSE(column_names_of(path.string(), "auth_user").contains("photo_uploader"));
+	REQUIRE_FALSE(column_names_of(path.string(), "auth_user").contains("content_drafter"));
+
+	// A database stuck between one ALTER and the stamp must not raise
+	// "duplicate column name" on the second.
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		Wt::Dbo::Transaction t{session};
+		session.execute("alter table \"auth_user\" add column \"photo_uploader\" boolean not null default 0");
+		t.commit();
+	}
+
+	const auto count_of = [&path](const char* name) {
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		Wt::Dbo::Transaction t{session};
+		return session.query<int>("select count(*) from pragma_table_info('auth_user') where name = ?")
+		  .bind(std::string{name})
+		  .resultValue();
+	};
+
+	for(int run = 0; run < 2; ++run)
+	{
+		auth::user_db db{path.string()};
+		CHECK(db.schema_version() == 6);
+		const auto ada = db.find_user("ada");
+		REQUIRE(ada.has_value());
+		CHECK_FALSE(ada->photo_uploader);
+		CHECK_FALSE(ada->content_drafter);
+		CHECK(count_of("photo_uploader") == 1);
+		CHECK(count_of("content_drafter") == 1);
+	}
+
 	std::filesystem::remove(path);
 }

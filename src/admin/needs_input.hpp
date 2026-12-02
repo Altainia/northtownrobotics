@@ -9,6 +9,9 @@
 
 namespace admin
 {
+	class draft_db;
+	struct draft_entry;
+
 	// The marker the recreation uses for something the live site does not
 	// publish. Spelled once, in content/needs_input.hpp, because README.md and
 	// docs/known-issues.md both carry a `grep -rn` count of it, the overview's
@@ -36,10 +39,14 @@ namespace admin
 		std::string editor_path;
 		// Markers in that place: at least 1.
 		int count{0};
+		// The place is a saved draft ("Draft of the FRC page"), not the live
+		// item: a marker a publish would put on the site.
+		bool in_draft{false};
 	};
 
 	// Every page (its own fields, then each section in order), robot,
-	// sponsor and event that carries the marker, drafts included.
+	// sponsor and event that carries the marker: the live content only
+	// (the overload below adds the drafts).
 	//
 	// Counted over exactly the text content_export would write for each one
 	// (entity_snapshot's to_json), so the hits always add up to the count of
@@ -49,6 +56,17 @@ namespace admin
 	// sponsors and events, each in the order content_db loads them. Throws
 	// what content_db throws on an unreadable database.
 	std::vector<needs_input_hit> find_needs_input(content_db& content);
+
+	// find_needs_input, then one hit per page draft that carries the marker
+	// ("Draft of the FRC page", its editor, in_draft), newest saved first.
+	// Its total is an export's markers plus the drafts': the overview's
+	// Needs input count, since a draft's marker is still owed.
+	std::vector<needs_input_hit> find_needs_input(content_db& content, draft_db& drafts);
+
+	// Markers in a draft's snapshot, counted over the text to_json writes
+	// for it (its raw text, when it will not parse): the count its hit in
+	// find_needs_input and its row in the drafts list both show.
+	int needs_input_in_draft(const draft_entry& draft);
 
 	// The total over `hits`.
 	int needs_input_total(const std::vector<needs_input_hit>& hits);

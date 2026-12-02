@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "admin/admin_shell.hpp"
+#include "admin/draft_worklists.hpp"
 #include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
@@ -162,6 +163,9 @@ namespace admin
 				std::string                key;
 				// The box was ticked, but the fresh check found another use.
 				bool kept_in_use{false};
+				// The box was ticked, and the only other use is a saved
+				// draft's (drafts spec §3): the titles of those drafts' pages.
+				std::vector<std::string> kept_for_drafts;
 				// The box was ticked, but the person's photo is no longer the
 				// one it was offered for (changed in another tab): the box
 				// never said anything about the new one.
@@ -486,7 +490,7 @@ namespace admin
 
 			// Once per build, not per row: it reads every page, robot and
 			// sponsor.
-			m_built_refs = collect_image_references(m_ctx.content, m_document);
+			m_built_refs = collect_image_references(m_ctx, m_document);
 
 			build_staff();
 			build_alumni();
@@ -997,9 +1001,20 @@ namespace admin
 			{
 				return photo;
 			}
-			if(!photo_used_only_by_its_person(collect_image_references(m_ctx.content, document), key))
+			// Drafts included: a draft that places the photo shows it the
+			// moment it is published, so a takedown keeps it and says which.
+			const auto refs = collect_image_references(m_ctx, document);
+			if(!photo_used_only_by_its_person(refs, key))
 			{
-				photo.kept_in_use = true;
+				auto drafts = drafts_using(refs, key);
+				if(!drafts.empty() && photo_used_only_by_its_person(live_references(refs), key))
+				{
+					photo.kept_for_drafts = std::move(drafts);
+				}
+				else
+				{
+					photo.kept_in_use = true;
+				}
 				return photo;
 			}
 			photo.path = detach_asset(document, key);
@@ -1020,6 +1035,11 @@ namespace admin
 			{
 				return "Removed " + name + ". Their photo is now also used elsewhere, so it was kept.";
 			}
+			if(!photo.kept_for_drafts.empty())
+			{
+				return "Removed " + name + ". Their photo was kept because a draft uses it: " +
+				       text::join(photo.kept_for_drafts, ", ") + ".";
+			}
 			return "Removed. Their details are gone from the site and from every backup.";
 		}
 
@@ -1038,7 +1058,12 @@ namespace admin
 			}
 			if(!photo_used_only_by_its_person(m_built_refs, asset_key))
 			{
-				auto* const kept = add_paragraph(row, "Their photo is also used elsewhere, so it will be kept.");
+				const auto drafts = drafts_using(m_built_refs, asset_key);
+				const bool only_drafts =
+				  !drafts.empty() && photo_used_only_by_its_person(live_references(m_built_refs), asset_key);
+				auto* const kept = add_paragraph(row, only_drafts ? "Their photo is used in a draft (" +
+				                                                      text::join(drafts, ", ") + "), so it will be kept."
+				                                                  : "Their photo is also used elsewhere, so it will be kept.");
 				kept->setId(prefix + "-photo-kept-" + index_text);
 				return {};
 			}
@@ -1120,6 +1145,11 @@ namespace admin
 			if(photo.kept_in_use)
 			{
 				return "Saved. Their previous photo is now also used elsewhere, so it was kept.";
+			}
+			if(!photo.kept_for_drafts.empty())
+			{
+				return "Saved. Their previous photo was kept because a draft uses it: " +
+				       text::join(photo.kept_for_drafts, ", ") + ".";
 			}
 			return "Saved.";
 		}

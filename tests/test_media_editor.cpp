@@ -15,6 +15,9 @@
 
 #include "admin/media_editor.hpp"
 #include "admin_test_fixture.hpp"
+#include <vips/vips.h>
+
+#include "media/image_shrink.hpp"
 #include "media/media_store.hpp"
 #include "media/upload_guard.hpp"
 #include "png_fixtures.hpp"
@@ -52,11 +55,7 @@ namespace
 	// verification actually accepts.
 	std::string valid_png()
 	{
-		png_builder builder;
-		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
-		builder.chunk("IDAT", "compressed image data");
-		builder.chunk("IEND", "");
-		return builder.bytes;
+		return decodable_png();
 	}
 
 	// The same image, carrying an eXIf chunk with something that looks
@@ -65,12 +64,7 @@ namespace
 	// checks it is gone from the file that lands on disk.
 	std::string png_with_exif()
 	{
-		png_builder builder;
-		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
-		builder.chunk("eXIf", "GPSLatitude 41.8781");
-		builder.chunk("IDAT", "compressed image data");
-		builder.chunk("IEND", "");
-		return builder.bytes;
+		return decodable_png(0x80, png_chunk("eXIf", "GPSLatitude 41.8781"));
 	}
 } // namespace
 
@@ -784,10 +778,52 @@ TEST_CASE("an upload refuses a file over the size cap", "[media_editor][upload]"
 
 	auto        ctx  = fixture.context();
 	std::string huge = valid_png();
-	huge.resize(media::max_upload_bytes + 1, 'x');
+	huge.resize(media::max_received_bytes + 1, 'x');
 	const auto refused = admin::accept_upload(ctx, "logo.new", "Described", huge);
 	CHECK_FALSE(refused.empty());
 	CHECK(fixture.manifest.load().document.assets.empty());
+}
+
+TEST_CASE("an upload still over 8 MB after resizing is refused", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-size-after-resize"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	// Noise does not compress: 2400x1800 of it is far over 8 MB as a PNG.
+	media::init_vips();
+	VipsImage* bands[3] = {};
+	for(auto& band: bands)
+	{
+		REQUIRE(vips_gaussnoise(&band, 2400, 1800, "mean", 128.0, "sigma", 60.0, nullptr) == 0);
+	}
+	VipsImage* pair = nullptr;
+	REQUIRE(vips_bandjoin2(bands[0], bands[1], &pair, nullptr) == 0);
+	VipsImage* noise = nullptr;
+	REQUIRE(vips_bandjoin2(pair, bands[2], &noise, nullptr) == 0);
+	for(auto* band: {bands[0], bands[1], bands[2], pair})
+	{
+		g_object_unref(band);
+	}
+	VipsImage* bytes8 = nullptr;
+	REQUIRE(vips_cast(noise, &bytes8, VIPS_FORMAT_UCHAR, nullptr) == 0);
+	void*       encoded = nullptr;
+	std::size_t size    = 0;
+	REQUIRE(vips_pngsave_buffer(bytes8, &encoded, &size, nullptr) == 0);
+	g_object_unref(noise);
+	g_object_unref(bytes8);
+	const std::string png(static_cast<const char*>(encoded), size);
+	g_free(encoded);
+	REQUIRE(png.size() > media::max_upload_bytes);
+	REQUIRE(png.size() < media::max_received_bytes);
+
+	auto       ctx     = fixture.context();
+	const auto refused = admin::accept_upload(ctx, "logo.new", "Described", png);
+	CHECK(refused.find("still over 8 MB after resizing") != std::string::npos);
+	CHECK(fixture.manifest.load().document.assets.empty());
+	CHECK(unlisted_paths(fixture).empty());
 }
 
 TEST_CASE("an accepted upload writes a stripped file and then the manifest entry", "[media_editor][upload]")
@@ -1279,19 +1315,17 @@ TEST_CASE("re-uploading an existing key replaces its image", "[media_editor][upl
 	editor_fixture fixture{"upload-replaces-image"};
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 
-	png_builder second_image;
-	second_image.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
-	second_image.chunk("IDAT", "a different photograph entirely");
-	second_image.chunk("IEND", "");
+	const std::string second_image = decodable_png(0x10);
 
 	auto ctx = fixture.context();
 	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png()).empty());
-	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", second_image.bytes).empty());
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", second_image).empty());
 
 	std::ifstream     in{fixture.media_root / "img/robot-tim-hero.png", std::ios::binary};
 	std::stringstream buffer;
 	buffer << in.rdbuf();
-	CHECK(buffer.str() == second_image.bytes);
+	CHECK(buffer.str() == media::shrink_image(second_image).bytes);
+	CHECK(buffer.str() != media::shrink_image(valid_png()).bytes);
 
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.assets.size() == 1);
@@ -1600,9 +1634,20 @@ TEST_CASE("adopting an unlisted WebP strips its EXIF", "[media_editor][review][w
 	editor_fixture fixture{"review-adopt-webp"};
 	auto           ctx = fixture.context();
 
-	const auto webp = webp_file({{"VP8X", std::string{"\x08\0\0\0\0\0\0\0\0\0", 10}},
-	                             {"VP8 ", "lossy picture data"},
-	                             {"EXIF", "GPSLatitude 41.8781"}});
+	// A real WebP carrying EXIF (an orientation tag), made by libvips: the
+	// adoption now decodes and re-encodes the picture.
+	media::init_vips();
+	VipsImage* picture = nullptr;
+	REQUIRE(vips_black(&picture, 64, 48, "bands", 3, nullptr) == 0);
+	vips_image_set_int(picture, VIPS_META_ORIENTATION, 1);
+	vips_image_set_string(picture, "exif-ifd0-Make", "GPSLatitude 41.8781");
+	void*       encoded = nullptr;
+	std::size_t encoded_size = 0;
+	REQUIRE(vips_webpsave_buffer(picture, &encoded, &encoded_size, nullptr) == 0);
+	g_object_unref(picture);
+	const std::string webp(static_cast<const char*>(encoded), encoded_size);
+	g_free(encoded);
+	REQUIRE(webp.find("EXIF") != std::string::npos);
 	write_bytes_to(fixture.media_root / "img" / "field.webp", webp);
 	std::vector<std::string> notes{"stale"};
 	REQUIRE(admin::adopt_unlisted_file(ctx, "img/field.webp", "field.photo", "The field", "", &notes).empty());
@@ -1612,7 +1657,6 @@ TEST_CASE("adopting an unlisted WebP strips its EXIF", "[media_editor][review][w
 	CHECK(media::sniff(stripped) == media::image_kind::webp);
 	CHECK(stripped.find("EXIF") == std::string::npos);
 	CHECK(stripped.find("GPSLatitude") == std::string::npos);
-	CHECK(stripped.find("lossy picture data") != std::string::npos);
 }
 
 TEST_CASE("removing an unused image deletes entry and file", "[media_editor][review]")
@@ -2155,4 +2199,33 @@ TEST_CASE("detach_asset removes the entry and its gallery entries in memory and 
 
 	CHECK_FALSE(admin::detach_asset(doc, "person.photo").has_value());
 	CHECK(doc.assets.size() == 1);
+}
+
+TEST_CASE("an upload or an adoption refuses a key that belongs to a photo in the tray", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-tray-key"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	media::tray_photo photo;
+	photo.key         = "photo.2026-12-01-1";
+	photo.file        = "2026-12-01-1.jpg";
+	photo.uploaded_by = 1;
+	REQUIRE(fixture.tray.add(photo) != 0);
+	auto ctx = fixture.context();
+
+	const std::string sentence = "That key belongs to a photo in the tray. Choose another key.";
+	CHECK(admin::accept_upload(ctx, " photo.2026-12-01-1 ", "A coach's photo", valid_png()) == sentence);
+	CHECK(admin::accept_upload(ctx, "photo.2026-12-01-1", "A coach's photo", valid_png(),
+	                           admin::existing_key::refuse) == sentence);
+
+	write_bytes_to(fixture.media_root / "img" / "found.png", valid_png());
+	CHECK(admin::adopt_unlisted_file(ctx, "img/found.png", "photo.2026-12-01-1", "A found photo", "") == sentence);
+
+	// Nothing was listed under it, and the file is still unlisted.
+	CHECK(fixture.manifest.load().document.assets.empty());
+	CHECK(admin::is_still_unlisted(ctx, "img/found.png"));
+	// Any other key is fine.
+	CHECK(admin::accept_upload(ctx, "logo.new", "The team logo", valid_png()).empty());
 }

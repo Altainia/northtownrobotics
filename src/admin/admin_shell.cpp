@@ -16,11 +16,13 @@
 #include "admin/accounts_view.hpp"
 #include "admin/attachment_review.hpp"
 #include "admin/dashboard_view.hpp"
+#include "admin/draft_preview.hpp"
 #include "admin/event_editor.hpp"
 #include "admin/history_view.hpp"
 #include "admin/inbox_view.hpp"
 #include "admin/media_editor.hpp"
 #include "admin/page_editor.hpp"
+#include "admin/photo_tray_view.hpp"
 #include "admin/people_editor.hpp"
 #include "admin/robot_editor.hpp"
 #include "admin/sponsor_editor.hpp"
@@ -178,7 +180,20 @@ namespace admin
 			// The remainder is a slug, not a path: a slug containing '/' cannot
 			// exist (slugify strips it), so anything with a further separator is
 			// a probe and resolves to nullptr — which routing turns into a 404.
-			const std::string slug = path.substr(std::string_view{"/admin/pages/"}.size());
+			const std::string rest = path.substr(std::string_view{"/admin/pages/"}.size());
+			// <slug>/preview, and nothing else after a slug: the draft (or
+			// the live page) drawn by the public renderers.
+			constexpr std::string_view preview = "/preview";
+			if(rest.ends_with(preview))
+			{
+				const std::string slug = rest.substr(0, rest.size() - preview.size());
+				if(slug.empty() || slug.find('/') != std::string::npos)
+				{
+					return nullptr;
+				}
+				return make_page_preview(slug, ctx);
+			}
+			const std::string& slug = rest;
 			if(slug.empty() || slug.find('/') != std::string::npos)
 			{
 				return nullptr;
@@ -232,6 +247,12 @@ namespace admin
 		// match, so /admin/worklists/missing/x resolves to nothing.
 		if(const auto* const list = find_worklist(path); list != nullptr)
 		{
+			// The route gate already asked may_open; asked again here, so no
+			// caller can hand a drafter an image list or the Needs input page.
+			if(is_limited(access_of(ctx.session)) && list->id != worklist::drafts)
+			{
+				return nullptr;
+			}
 			return make_worklist_page(list->id, ctx);
 		}
 
@@ -254,6 +275,9 @@ namespace admin
 		{
 			case screen::dashboard:
 			{
+				// A drafter's overview holds only the drafts tile: the image
+				// worklists and the glance read the media and contact stores a
+				// drafter does not manage (dashboard_view.cpp).
 				return make_dashboard(ctx);
 			}
 			case screen::pages:
@@ -275,6 +299,10 @@ namespace admin
 			case screen::history:
 			{
 				return make_history_view(ctx);
+			}
+			case screen::photos:
+			{
+				return make_photo_tray_view(ctx);
 			}
 			case screen::media:
 			{
@@ -339,15 +367,23 @@ namespace admin
 
 	void admin_shell::set_viewer(const auth::session_data& viewer)
 	{
+		const auto access = access_of(viewer);
 		for(std::size_t i = 0; i < admin_screens.size(); ++i)
 		{
 			const auto id      = admin_screens[i].id;
-			const bool allowed = id == screen::terminals ? viewer.user_role == auth::role::admin
+			const bool allowed = access != admin_access::full ? may_open(access, admin_screens[i].path)
+			                   : id == screen::terminals ? viewer.user_role == auth::role::admin
 			                   : id == screen::accounts
 			                     ? auth::can(viewer.capabilities, auth::capability::manage_users)
 			                     : true;
 			if(!allowed && m_tabs[i] != nullptr)
 			{
+				if(id == screen::inbox)
+				{
+					// The anchor goes with its <li>; set_inbox_unhandled
+					// must not reach it afterwards.
+					m_inbox_link = nullptr;
+				}
 				m_tab_list->removeWidget(std::exchange(m_tabs[i], nullptr));
 			}
 		}
@@ -386,6 +422,12 @@ namespace admin
 			// broken database still renders /admin, where a coach goes to
 			// find out what is wrong, and a 500 from the tab label would
 			// undo it. The inbox itself, opened, says what it can.
+			// Only for a viewer who has the Inbox tab: a drafter or uploader
+			// may not read the contact domain at all.
+			if(access_of(ctx.session) != admin_access::full)
+			{
+				return screen;
+			}
 			try
 			{
 				shell->set_inbox_unhandled(ctx.contact_store.unhandled_count());

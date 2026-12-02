@@ -10,13 +10,21 @@
 
 namespace admin
 {
-	// The pages screen: every page, with the word "Published" or "Draft" and a
-	// link into the editor.
+	// /admin/pages/<slug>: a page's editor. The slug is the LIVE one; a draft
+	// may hold another until it is published.
+	std::string editor_path(const std::string& slug);
+	// /admin/pages/<slug>/preview (draft_preview.hpp).
+	std::string preview_path(const std::string& slug);
+
+	// The pages screen: every page, with "Live" or "Not on site", "Draft"
+	// beside a page that has one, and a link into the editor.
 	std::unique_ptr<Wt::WWidget> make_page_list(const render_context& ctx);
 
-	// One page's own fields and its sections, edited inline. Null when no page
-	// has that slug, which routing turns into the site's 404 rather than an
-	// empty frame that looks like a working screen.
+	// One page's own fields and its sections, edited as a draft (drafts spec
+	// §3, §7): Save draft, Add section and Delete section write the page's
+	// draft, never the live page. Null when no page has that slug, which
+	// routing turns into the site's 404 rather than an empty frame that looks
+	// like a working screen.
 	std::unique_ptr<Wt::WWidget> make_page_editor(const std::string& slug, const render_context& ctx);
 
 	// The revision summary: which fields a save actually changed.

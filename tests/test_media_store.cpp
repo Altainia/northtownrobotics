@@ -13,6 +13,9 @@
 #include "admin/media_editor.hpp"
 #include "admin_test_fixture.hpp"
 #include "media/manifest_document.hpp"
+#include <vips/vips.h>
+
+#include "media/image_shrink.hpp"
 #include "media/media_store.hpp"
 #include "png_fixtures.hpp"
 
@@ -20,11 +23,9 @@ namespace
 {
 	std::string valid_png(const std::string& image_data = "compressed image data")
 	{
-		png_builder builder;
-		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
-		builder.chunk("IDAT", image_data);
-		builder.chunk("IEND", "");
-		return builder.bytes;
+		// A real, decodable image (uploads are resized now); the data's length
+		// picks its shade, so two different strings are two different images.
+		return decodable_png(static_cast<std::uint8_t>(image_data.size() * 7));
 	}
 
 	std::string read_bytes(const std::filesystem::path& path)
@@ -92,6 +93,8 @@ namespace
 		                      .users                  = fixture.users,
 		                      .session                = fixture.session,
 		                      .revisions              = fixture.revisions,
+		                      .tray                   = fixture.tray,
+		                      .drafts                 = fixture.drafts,
 		                      .login_ip_limiter       = fixture.login_ip_limiter,
 		                      .login_username_limiter = fixture.login_username_limiter,
 		                      .source_ip              = "127.0.0.1",
@@ -155,7 +158,8 @@ TEST_CASE("a finished upload names img/ and leaves nothing in pending/", "[media
 	REQUIRE(reloaded.errors.empty());
 	REQUIRE(reloaded.document.assets.size() == 1);
 	CHECK(reloaded.document.assets[0].path == "img/robot-tim-hero.png");
-	CHECK(read_bytes(fixture.media_root / "img" / "robot-tim-hero.png") == valid_png());
+	// The stored file is the resized re-encode, not the received bytes.
+	CHECK(read_bytes(fixture.media_root / "img" / "robot-tim-hero.png") == media::shrink_image(valid_png()).bytes);
 	CHECK(empty_or_absent(fixture.media_root / media::pending_dirname));
 
 	// The derived store agrees, so the page renders the image now.
@@ -544,26 +548,18 @@ TEST_CASE("entry_naming finds the entry for a path by its spelling or by the fil
 
 namespace
 {
-	// The smallest JPEG strip_jpeg accepts: quantisation, frame, Huffman,
-	// one scan.
+	// A real, decodable JPEG (uploads are resized now), made by libvips.
 	std::string valid_jpeg()
 	{
-		std::string bytes{"\xFF\xD8", 2};
-		const auto  segment = [&bytes](unsigned char marker, const std::string& payload)
-		{
-			bytes.push_back('\xFF');
-			bytes.push_back(static_cast<char>(marker));
-			const auto length = payload.size() + 2;
-			bytes.push_back(static_cast<char>((length >> 8) & 0xFF));
-			bytes.push_back(static_cast<char>(length & 0xFF));
-			bytes += payload;
-		};
-		segment(0xDB, std::string(64, '\x10'));
-		segment(0xC0, std::string(15, '\x08'));
-		segment(0xC4, std::string(20, '\x00'));
-		segment(0xDA, std::string(4, '\x01'));
-		bytes += "entropy coded scan data";
-		bytes += std::string{"\xFF\xD9", 2};
+		media::init_vips();
+		VipsImage* picture = nullptr;
+		REQUIRE(vips_black(&picture, 16, 16, "bands", 3, nullptr) == 0);
+		void*       encoded = nullptr;
+		std::size_t size    = 0;
+		REQUIRE(vips_jpegsave_buffer(picture, &encoded, &size, nullptr) == 0);
+		g_object_unref(picture);
+		std::string bytes(static_cast<const char*>(encoded), size);
+		g_free(encoded);
 		return bytes;
 	}
 

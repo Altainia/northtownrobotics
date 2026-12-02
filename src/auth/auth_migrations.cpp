@@ -169,6 +169,31 @@ namespace auth
 				  "alter table \"auth_session_token\" add column \"browser_id\" text not null default ''");
 			}
 		}
+
+		// auth_user gains the upload_photos and draft_content grants (drafts
+		// spec §1). Two columns, each guarded on pragma_table_info exactly as
+		// versions 3 and 4 are, for the same reasons: a re-run, or a database
+		// stuck between one ALTER and the stamp, must not raise "duplicate
+		// column name". Every existing account starts without either.
+		void apply_version_6(Wt::Dbo::Session& session)
+		{
+			const auto has_column = [&session](const char* name) {
+				return session
+				         .query<int>("select count(*) from pragma_table_info('auth_user') where name = ?")
+				         .bind(std::string{name})
+				         .resultValue() != 0;
+			};
+			if(!has_column("photo_uploader"))
+			{
+				session.execute(
+				  "alter table \"auth_user\" add column \"photo_uploader\" boolean not null default 0");
+			}
+			if(!has_column("content_drafter"))
+			{
+				session.execute(
+				  "alter table \"auth_user\" add column \"content_drafter\" boolean not null default 0");
+			}
+		}
 	} // namespace
 
 	std::vector<db::migrator::migration> part_b_migrations()
@@ -181,6 +206,8 @@ namespace auth
 		    &apply_version_2},
 		  db::migrator::migration{3, "auth_user gains the per-person edit_attendance grant", &apply_version_3},
 		  db::migrator::migration{4, "auth_user gains date and time display preferences", &apply_version_4},
-		  db::migrator::migration{5, "auth_session_token gains the browser id", &apply_version_5}};
+		  db::migrator::migration{5, "auth_session_token gains the browser id", &apply_version_5},
+		  db::migrator::migration{6, "auth_user gains the per-person upload_photos and draft_content grants",
+		                          &apply_version_6}};
 	}
 } // namespace auth

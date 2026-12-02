@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "admin/content_export.hpp"
+#include "media/image_shrink.hpp"
 #include "attendance/team_clock.hpp"
 #include "attendance/terminal_resource.hpp"
 #include "auth/user_db.hpp"
@@ -193,6 +194,9 @@ int main(int argc, char** argv)
 {
 	try
 	{
+		// libvips, once, before any thread can reach an upload.
+		media::init_vips();
+
 		// One-shot: create the first administrator and exit. Handled here,
 		// before Wt::WServer is even constructed — not just before
 		// server.run() — because WServer's constructor unconditionally

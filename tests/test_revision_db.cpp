@@ -1282,3 +1282,83 @@ TEST_CASE("each refusal reason has its own sentence and none of them is empty")
 	CHECK(slug_message.find("deleted") == std::string::npos);
 	CHECK(slug_message.find("could not be read") == std::string::npos);
 }
+
+TEST_CASE("a revision written before ids existed still reverts")
+{
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "Original title";
+	p.id    = content.add_page(p);
+
+	section_entry s;
+	s.page_id = p.id;
+	s.ordinal = 1;
+	s.type    = "text";
+	s.body    = "Original body.";
+	s.id      = content.add_section(s);
+
+	// The snapshot format before section ids: no "id" on a section.
+	const auto rev = revisions.record(
+	  admin::entity_kind::page, p.id,
+	  R"({"entity_kind":"page","page":{"slug":"frc","title":"Original title","nav_label":"","meta_description":"","nav_order":0,"published":false},"sections":[{"ordinal":1,"type":"text","heading":"","body":"Original body.","asset_key":""}]})",
+	  7, "Old snapshot");
+
+	auto edited  = *content.find_page_by_id(p.id);
+	edited.title = "Changed title";
+	content.update_page(edited);
+	auto edited_section = content.load_sections(p.id)[0];
+	edited_section.body = "Changed body.";
+	content.update_section(edited_section);
+
+	REQUIRE(admin::revert_to(rev, content, revisions, 7));
+	CHECK(content.find_page_by_id(p.id)->title == "Original title");
+	const auto sections = content.load_sections(p.id);
+	REQUIRE(sections.size() == 1);
+	CHECK(sections[0].body == "Original body.");
+}
+
+TEST_CASE("a revision carrying section ids reverts without trusting them")
+{
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "Original title";
+	p.id    = content.add_page(p);
+	section_entry s;
+	s.page_id = p.id;
+	s.ordinal = 1;
+	s.type    = "text";
+	s.body    = "Original body.";
+	s.id      = content.add_section(s);
+
+	admin::page_snapshot before;
+	before.page     = *content.find_page_by_id(p.id);
+	before.sections = content.load_sections(p.id);
+	before.sections[0].id = 99999; // an identity that matches no live row
+	const auto rev = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "With ids");
+
+	auto edited_section = content.load_sections(p.id)[0];
+	edited_section.body = "Changed body.";
+	content.update_section(edited_section);
+
+	REQUIRE(admin::revert_to(rev, content, revisions, 7));
+	const auto sections = content.load_sections(p.id);
+	REQUIRE(sections.size() == 1);
+	CHECK(sections[0].body == "Original body.");
+}
+
+TEST_CASE("latest_revision_id is the newest id for that entity, nullopt when none")
+{
+	admin::revision_db db{":memory:"};
+	CHECK_FALSE(db.latest_revision_id(admin::entity_kind::page, 1).has_value());
+	db.record(admin::entity_kind::page, 1, "{}", 7, "a");
+	const auto b = db.record(admin::entity_kind::page, 1, "{}", 7, "b");
+	db.record(admin::entity_kind::page, 2, "{}", 7, "c");
+	CHECK(db.latest_revision_id(admin::entity_kind::page, 1) == b);
+	CHECK_FALSE(db.latest_revision_id(admin::entity_kind::robot, 1).has_value());
+}

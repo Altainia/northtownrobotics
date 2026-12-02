@@ -54,19 +54,9 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	navigation->setId("site-nav");
 	navigation->setAttributeValue("aria-label", "Main");
 
-	auto* const list = navigation->addNew<Wt::WContainerWidget>();
-	list->setHtmlTagName("ul");
-
-	for(const auto& item: m_items)
-	{
-		auto* const li = list->addNew<Wt::WContainerWidget>();
-		li->setHtmlTagName("li");
-
-		const std::string path = item.slug == "home" ? "/" : "/" + item.slug;
-		auto* const       link = li->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, path}, item.label);
-		link->setAttributeValue("data-slug", item.slug);
-		m_links.push_back(link);
-	}
+	m_list = navigation->addNew<Wt::WContainerWidget>();
+	m_list->setHtmlTagName("ul");
+	build_links();
 
 	// A separate landmark, not part of #site-nav: it must stay visible beside
 	// the Menu toggle at narrow widths, and it holds nothing public.
@@ -116,8 +106,38 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// ui::in_session's click handler (page_link.hpp), with the page for the
 	// same reason.
 	app->require("/js/in_session.js?v=" BUILD_VERSION);
+	// An editor's "nothing unsaved" marking (the page editor's bar, and the
+	// Leave page? prompt), with the page for the same reason. After
+	// in_session.js, whose links it may stop first.
+	app->require("/js/form_dirty.js?v=" BUILD_VERSION);
 	// Dragging a task board card between columns (board_view's ntrBoardDrop).
 	app->require("/js/board_drag.js?v=" BUILD_VERSION);
+}
+
+void site_shell::build_links()
+{
+	m_list->clear();
+	m_links.clear();
+	for(const auto& item: m_items)
+	{
+		auto* const li = m_list->addNew<Wt::WContainerWidget>();
+		li->setHtmlTagName("li");
+
+		const std::string path = item.slug == "home" ? "/" : "/" + item.slug;
+		auto* const       link = li->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, path});
+		link->setAttributeValue("data-slug", item.slug);
+		// Plain: the page table's label is whatever an editor typed.
+		const auto relabelled = m_label_overrides.find(item.slug);
+		ui::set_plain_text(link, relabelled != m_label_overrides.end() ? relabelled->second : item.label);
+		m_links.push_back(link);
+	}
+}
+
+void site_shell::set_items(std::vector<nav_item> items)
+{
+	m_items = std::move(items);
+	build_links();
+	set_active(m_active);
 }
 
 void site_shell::show_member_area(bool shown)
@@ -127,6 +147,7 @@ void site_shell::show_member_area(bool shown)
 
 void site_shell::set_active(const std::string& slug)
 {
+	m_active = slug;
 	for(auto* const link: m_links)
 	{
 		if(link->attributeValue("data-slug") == slug)
@@ -148,6 +169,14 @@ void site_shell::set_active(const std::string& slug)
 
 void site_shell::set_nav_label(const std::string& slug, const std::optional<std::string>& label)
 {
+	if(label.has_value())
+	{
+		m_label_overrides[slug] = *label;
+	}
+	else
+	{
+		m_label_overrides.erase(slug);
+	}
 	for(std::size_t i = 0; i < m_links.size() && i < m_items.size(); ++i)
 	{
 		if(m_items[i].slug == slug)

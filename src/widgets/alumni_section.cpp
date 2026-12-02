@@ -10,6 +10,12 @@
 
 std::unique_ptr<Wt::WWidget> make_alumni_section(const section_entry& section, media_db& media)
 {
+	live_images live{media};
+	return make_alumni_section(section, media, live);
+}
+
+std::unique_ptr<Wt::WWidget> make_alumni_section(const section_entry& section, media_db& media, image_source& images)
+{
 	auto container = std::make_unique<Wt::WContainerWidget>();
 	container->setHtmlTagName("section");
 	container->setStyleClass("section section-alumni");
@@ -39,7 +45,7 @@ std::unique_ptr<Wt::WWidget> make_alumni_section(const section_entry& section, m
 
 		if(!person.asset_key.empty())
 		{
-			if(auto photo = make_asset_image(media, person.asset_key))
+			if(auto photo = make_asset_image(images, person.asset_key))
 			{
 				card->addWidget(std::move(photo));
 			}

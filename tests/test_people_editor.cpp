@@ -269,6 +269,8 @@ namespace
 		                      .users = fixture.users,
 		                      .session = fixture.session,
 		                      .revisions = fixture.revisions,
+		                      .tray = fixture.tray,
+		                      .drafts = fixture.drafts,
 		                      .login_ip_limiter = fixture.login_ip_limiter,
 		                      .login_username_limiter = fixture.login_username_limiter,
 		                      .source_ip = "127.0.0.1",
@@ -2038,4 +2040,63 @@ TEST_CASE("a demotion between the render and a photo-changing Save saves nothing
 			CHECK(text_of(*widget, "people-editor-summary").find("access changed") != std::string::npos);
 		}
 	}
+}
+
+TEST_CASE("deleting a person whose photo a draft places keeps the photo and says why", "[people_editor][person_photo][drafts]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-draft-use"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+			const auto page = fixture.add_page("frc", true);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
+			REQUIRE(box != nullptr);
+			REQUIRE(box->isChecked());
+
+			// A draft places the photo after this screen offered to delete it.
+			save_page_draft(fixture, page, {},
+			                {{.where = "section:new-1", .key = row.key, .alt_text = "A photo", .from_tray = false}});
+
+			click(*widget, row.prefix + "-delete-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			// The person is still removed...
+			CHECK_FALSE(person_listed(reloaded, row));
+			// ...and the photo the draft will show is not.
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(text_of(*widget, "people-editor-live") ==
+			      "Removed " + row.name + ". Their photo was kept because a draft uses it: Title frc.");
+		}
+	}
+}
+
+TEST_CASE("a row whose photo a draft uses says so and offers no box", "[people_editor][person_photo][drafts]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-draft-row"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+	const auto page = fixture.add_page("frc", true);
+	save_page_draft(fixture, page, {},
+	                {{.where = "section:new-1", .key = staff_row.key, .alt_text = "A photo", .from_tray = false}});
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	CHECK(find_by_id<Wt::WCheckBox>(*widget, staff_row.prefix + "-delete-photo-0") == nullptr);
+	CHECK(text_of(*widget, staff_row.prefix + "-photo-kept-0") ==
+	      "Their photo is used in a draft (Title frc), so it will be kept.");
 }

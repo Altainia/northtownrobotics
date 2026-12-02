@@ -27,6 +27,11 @@ namespace
 		return obj.contains(name) ? static_cast<int>(obj.get(name).toNumber().orIfNull(0)) : 0;
 	}
 
+	long long get_int64(const Wt::Json::Object& obj, const char* name)
+	{
+		return obj.contains(name) ? static_cast<long long>(obj.get(name).toNumber().orIfNull(0)) : 0;
+	}
+
 	bool get_bool(const Wt::Json::Object& obj, const char* name)
 	{
 		return obj.contains(name) ? obj.get(name).toBool().orIfNull(false) : false;
@@ -183,6 +188,10 @@ namespace admin
 		for(const auto& section: snap.sections)
 		{
 			Wt::Json::Object section_obj;
+			// The section's identity, so a draft can name a section that
+			// already exists. A revert ignores it: it restores content, not
+			// identities.
+			section_obj["id"]        = static_cast<int64_t>(section.id);
 			section_obj["ordinal"]   = section.ordinal;
 			section_obj["type"]      = put_string(section.type);
 			section_obj["heading"]   = put_string(section.heading);
@@ -256,6 +265,7 @@ namespace admin
 				const Wt::Json::Object& section_obj = value;
 
 				section_entry section;
+				section.id        = get_int64(section_obj, "id");
 				section.ordinal   = get_int(section_obj, "ordinal");
 				section.type      = get_string(section_obj, "type");
 				section.heading   = get_string(section_obj, "heading");

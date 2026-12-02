@@ -2,8 +2,11 @@
 
 #include <Wt/WAnchor.h>
 
+#include "attendance/team_clock.hpp"
 #include "widgets/button.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/page_link.hpp"
+#include "widgets/scroll_region.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
@@ -66,6 +69,49 @@ namespace admin
 			// The visible word starts the accessible name (WCAG 2.5.3); the
 			// rest tells the list's Edit links apart.
 			add_text(edit, " " + hit.where, "visually-hidden");
+		}
+	}
+
+	void add_drafts_list(Wt::WContainerWidget* parent, const std::vector<draft_row>& rows,
+	                     const display::date_format& formats)
+	{
+		auto* const section = add_section(parent, "dashboard-drafts", "Saved drafts");
+		if(rows.empty())
+		{
+			add_paragraph(section, "No drafts are waiting for review.")->setId("dashboard-drafts-empty");
+			return;
+		}
+
+		add_paragraph(section,
+		              "Each draft below is saved work that is not on the site yet. Open one to read it, change it or "
+		              "preview it; a coach publishes it.");
+
+		auto* const body = ui::add_scrolling_table(
+		  section, "Every saved draft, newest first",
+		  {"Item", "On the site", "Last saved by", "Saved", "Tray photos", "NEEDS-INPUT"});
+		const auto* const zone = attendance::team_zone().value_or(nullptr);
+		for(const auto& row: rows)
+		{
+			const auto id = std::to_string(row.page_id);
+			auto* const tr = ui::add_row(body);
+			tr->setId("draft-row-" + id);
+
+			// The row is named by its page, as a row header.
+			auto* const item = tr->addNew<Wt::WContainerWidget>();
+			item->setHtmlTagName("th");
+			item->setAttributeValue("scope", "row");
+			// A page link: it works without JavaScript and in a new tab.
+			auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(row.editor_path));
+			add_text(link, row.title);
+
+			auto* const state = ui::add_data_cell(tr);
+			add_text(state, row.live ? "Live" : "Not on site",
+			         row.live ? "state-pill state-pill-live" : "state-pill state-pill-off");
+
+			ui::add_cell(tr, row.saved_by);
+			ui::add_cell(tr, ui::short_when(row.saved_at, formats, zone));
+			ui::add_cell(tr, std::to_string(row.tray_photos))->setId("draft-tray-" + id);
+			ui::add_cell(tr, std::to_string(row.needs_input))->setId("draft-needs-input-" + id);
 		}
 	}
 

@@ -10,8 +10,11 @@
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
 #include "admin/media_worklist.hpp"
+#include "admin/photo_tray_view.hpp"
+#include "admin/placement_form.hpp"
 #include "admin/revocation.hpp"
 #include "media/media_store.hpp"
+#include "media/tray_store.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
@@ -26,6 +29,10 @@ namespace admin
 		constexpr const char* add_tab_id      = "picker-tab-add";
 		constexpr const char* choose_panel_id = "picker-panel-choose";
 		constexpr const char* add_panel_id    = "picker-panel-add";
+		constexpr const char* tray_tab_id     = "picker-tab-tray";
+		constexpr const char* tray_panel_id   = "picker-panel-tray";
+		// Served only to someone who may draft or upload (drafts spec §4).
+		constexpr std::string_view tray_url_prefix = "/unlisted/tray/";
 
 		Wt::WPushButton* add_tab(Wt::WContainerWidget* list, const char* id, const char* panel_id,
 		                         const std::string& label)
@@ -85,7 +92,8 @@ namespace admin
 	                           const render_context&                       ctx,
 	                           const picker_options&                       options,
 	                           std::function<void(const std::string& key)> chosen):
-	  m_dialog{dialog}, m_ctx{ctx}, m_chosen{std::move(chosen)}, m_review_step{options.review},
+	  m_dialog{dialog}, m_drafter{options.scope.drafter_only || !may_edit_content(ctx.session)},
+	  m_show_tray{options.show_tray || m_drafter}, m_ctx{ctx}, m_chosen{std::move(chosen)}, m_review_step{options.review},
 	  m_finish_step{options.finish_step}, m_on_adopted{options.on_adopted}, m_prefill_key{options.prefill_key},
 	  m_removed{options.removed}
 	{
@@ -130,8 +138,16 @@ namespace admin
 		{
 			// One way in, so no tabs: a tablist of one tab is a control
 			// that does nothing.
-			m_add_panel = add_panel(this, add_panel_id, nullptr, false);
-			build_add(m_add_panel, add_key);
+			if(m_drafter)
+			{
+				m_add_panel = add_panel(this, tray_panel_id, nullptr, false);
+				build_tray_upload(m_add_panel);
+			}
+			else
+			{
+				m_add_panel = add_panel(this, add_panel_id, nullptr, false);
+				build_add(m_add_panel, add_key);
+			}
 		}
 		else
 		{
@@ -155,14 +171,25 @@ namespace admin
 		list->setAttributeValue("role", "tablist");
 		list->setAttributeValue("aria-label", "Where the image comes from");
 		m_choose_tab = add_tab(list, choose_tab_id, choose_panel_id, "Choose an existing image");
-		m_add_tab    = add_tab(list, add_tab_id, add_panel_id, "Add a new image");
+		// A drafter's second tab puts a photo in the tray; a coach's adds an
+		// image to the image list, with its alt text, as it always has.
+		m_add_tab = m_drafter ? add_tab(list, tray_tab_id, tray_panel_id, "Upload to the tray")
+		                      : add_tab(list, add_tab_id, add_panel_id, "Add a new image");
 		m_choose_tab->clicked().connect(this, [this] { select_tab(picker_tab::choose, true); });
 		m_add_tab->clicked().connect(this, [this] { select_tab(picker_tab::add, true); });
 
 		m_choose_panel = add_panel(this, choose_panel_id, choose_tab_id, true);
-		m_add_panel    = add_panel(this, add_panel_id, add_tab_id, true);
+		m_add_panel    = m_drafter ? add_panel(this, tray_panel_id, tray_tab_id, true)
+		                           : add_panel(this, add_panel_id, add_tab_id, true);
 		build_choose(m_choose_panel);
-		build_add(m_add_panel, add_key);
+		if(m_drafter)
+		{
+			build_tray_upload(m_add_panel);
+		}
+		else
+		{
+			build_add(m_add_panel, add_key);
+		}
 		select_tab(options.initial_tab, false);
 
 		// The adopt form, in place of the tabs and panels while it is open.
@@ -218,8 +245,24 @@ namespace admin
 		}
 
 		auto assets = loaded.document.assets;
-		if(assets.empty())
+		if(m_drafter)
 		{
+			// Only what published content already shows and the tray: a
+			// staff photo's or an unused image's alt text is
+			// never read by a drafter (drafts spec anti-goals).
+			const auto visible = drafter_visible_keys(m_ctx);
+			std::erase_if(assets, [&visible](const asset_entry& a) { return !visible.contains(a.key); });
+		}
+		const auto tray = m_show_tray ? m_ctx.tray.list() : std::vector<media::tray_photo>{};
+		if(assets.empty() && tray.empty())
+		{
+			if(m_drafter)
+			{
+				ui::add_paragraph(panel, "There are no images you can choose yet. Upload a photo on the "
+				                         "\"Upload to the tray\" tab.")
+				  ->setId("picker-empty");
+				return;
+			}
 			ui::add_paragraph(panel, "The image list is empty, so there is nothing to choose yet. Add one on the "
 			                         "\"Add a new image\" tab.")
 			  ->setId("picker-empty");
@@ -252,38 +295,20 @@ namespace admin
 		grid->setStyleClass("picker-grid");
 		grid->setAttributeValue("aria-label", "Images");
 
-		for(std::size_t i = 0; i < assets.size(); ++i)
+		// The tray first, newest first: what someone has just uploaded is
+		// what they are most likely looking for.
+		for(const auto& photo: tray)
 		{
-			const auto& asset = assets[i];
-			auto* const item  = grid->addNew<Wt::WContainerWidget>();
-			item->setHtmlTagName("li");
-
-			auto* const button = ui::add_container_button(item, ui::button_family::tile);
-			button->setId("picker-tile-" + std::to_string(i));
-			button->setAttributeValue("aria-pressed", "false");
-
-			if(media::is_pending_path(asset.path))
-			{
-				// An entry still naming pending/ has no public address until
-				// its upload is finished, so a picture here would be a broken
-				// image. Words in its place, the same footprint.
-				ui::add_text(button, "Not finished uploading, so no picture yet", "picker-thumb picker-no-picture");
-			}
-			else
-			{
-				// The image's own alt text: this is the one place the picture
-				// is the thing being chosen, so it is what a screen reader
-				// should hear.
-				auto* const picture = button->addNew<Wt::WImage>(
-				  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + asset.path},
-				  Wt::WString::fromUTF8(asset.alt_text));
-				picture->setStyleClass("picker-thumb");
-				picture->setAttributeValue("loading", "lazy");
-			}
-			ui::add_text(button, asset.key, "picker-tile-key");
-
-			button->clicked().connect(this, [this, i] { pick(i); });
-			m_tiles.push_back(tile{button, asset.key, asset.alt_text});
+			add_tile(grid, photo.key, std::string{tray_url_prefix} + photo.file, "", true);
+		}
+		for(const auto& asset: assets)
+		{
+			// An entry still naming pending/ has no public address until its
+			// upload is finished: "" asks add_tile for words in its place.
+			add_tile(grid, asset.key,
+			         media::is_pending_path(asset.path) ? std::string{}
+			                                            : std::string{paths::media_prefix} + asset.path,
+			         asset.alt_text, false);
 		}
 
 		// Below the grid in the markup and held in view by CSS (_picker.scss),
@@ -302,7 +327,7 @@ namespace admin
 		// The gate every content edit has. Every route to a picker already
 		// needs administer_site, so this hides nothing from anyone who could
 		// otherwise reach it; the adopt re-checks the actor itself.
-		if(!may_edit_content(m_ctx.session))
+		if(m_drafter || !may_edit_content(m_ctx.session))
 		{
 			return;
 		}
@@ -372,6 +397,74 @@ namespace admin
 		  panel, "picker-upload", [this](const upload_form& form) { receive_upload(received_bytes(*form.file)); },
 		  [this](const std::string& message) { m_status.report(message); });
 		m_upload.key.control->setValueText(Wt::WString::fromUTF8(prefill_key));
+	}
+
+	void image_picker::add_tile(Wt::WContainerWidget* const grid, const std::string& key,
+	                            const std::string& picture_url, const std::string& alt_text, const bool from_tray)
+	{
+		const auto  i    = m_tiles.size();
+		auto* const item = grid->addNew<Wt::WContainerWidget>();
+		item->setHtmlTagName("li");
+
+		auto* const button = ui::add_container_button(item, ui::button_family::tile);
+		button->setId("picker-tile-" + std::to_string(i));
+		button->setAttributeValue("aria-pressed", "false");
+
+		if(picture_url.empty())
+		{
+			// No public address yet, so a picture here would be a broken
+			// image. Words in its place, the same footprint.
+			ui::add_text(button, "Not finished uploading, so no picture yet", "picker-thumb picker-no-picture");
+		}
+		else
+		{
+			// A listed image's own alt text: this is the one place the
+			// picture is the thing being chosen, so it is what a screen reader
+			// should hear. A tray photo has none yet, so it is decorative, and
+			// its key and "Not yet on the site" beneath name it.
+			auto* const picture =
+			  button->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, picture_url}, Wt::WString::fromUTF8(alt_text));
+			picture->setStyleClass("picker-thumb");
+			picture->setAttributeValue("loading", "lazy");
+		}
+		ui::add_text(button, key, "picker-tile-key");
+		if(from_tray)
+		{
+			ui::add_text(button, "Not yet on the site", "picker-tile-note");
+		}
+
+		button->clicked().connect(this, [this, i] { pick(i); });
+		m_tiles.push_back(tile{button, key, alt_text});
+	}
+
+	void image_picker::build_tray_upload(Wt::WContainerWidget* const panel)
+	{
+		ui::add_paragraph(panel,
+		                  "A photo uploaded here waits in the tray, and goes on the site only when a page that uses "
+		                  "it is published. Large photos are resized, and camera details are removed. Then it is "
+		                  "chosen here, and you write its alt text.");
+		auto* const host = panel->addNew<Wt::WContainerWidget>();
+		host->setStyleClass("admin-form");
+		// The <label> wraps the control, for upload_form.cpp's reason: under
+		// Ajax the <input> is inside a <form> whose id is not the control's.
+		auto* const group = host->addNew<Wt::WContainerWidget>();
+		group->setHtmlTagName("label");
+		group->setStyleClass("field");
+		group->setId("picker-tray-file-group");
+		ui::add_text(group, "Photo to upload", "field-caption");
+		m_tray_file = group->addNew<Wt::WFileUpload>();
+		m_tray_file->setId("picker-tray-file");
+		m_tray_file->setFilters("image/png,image/jpeg,image/webp,image/svg+xml");
+		hide_upload_iframe(group, m_tray_file);
+
+		auto* const submit = ui::add_button(host, "Upload and use", ui::button_kind::primary, "picker-tray-submit");
+		submit->clicked().connect(this, [this] { m_tray_file->upload(); });
+		m_tray_file->uploaded().connect(
+		  this, [this]
+		  { receive_tray_upload(received_bytes(*m_tray_file), m_tray_file->clientFileName().toUTF8()); });
+		m_tray_file->fileTooLarge().connect(
+		  this, [this](::int64_t)
+		  { m_status.report("That file is larger than the server accepts (50 MB). Nothing was uploaded."); });
 	}
 
 	void image_picker::filter()
@@ -682,6 +775,36 @@ namespace admin
 		complete(trim(m_upload.key.control->valueText().toUTF8()), route::upload);
 	}
 
+	void image_picker::receive_tray_upload(const std::optional<std::string>& bytes, const std::string& original_name)
+	{
+		if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
+		if(const auto refusal = upload_refusal(m_ctx.session, "uploaded"); !refusal.empty())
+		{
+			m_status.report(refusal);
+			return;
+		}
+		if(!bytes.has_value())
+		{
+			m_status.report("No file was received. Nothing was uploaded.");
+			return;
+		}
+		media::tray_photo photo;
+		const auto        error =
+		  media::accept_tray_upload(m_ctx.tray, m_ctx.media_dir, tray_taken_keys(m_ctx.manifest, m_ctx.drafts), *bytes,
+		                            original_name, m_ctx.session.user_id, tray_upload_date(), &photo);
+		if(!error.empty())
+		{
+			m_status.report(error);
+			return;
+		}
+		m_list_changed = true;
+		m_finished_removed.clear();
+		complete(photo.key, route::upload);
+	}
+
 	void image_picker::finish(const std::string& key)
 	{
 		m_finished_key = key;
@@ -707,39 +830,192 @@ namespace admin
 		dialog.open();
 	}
 
-	static void fill_key_preview(Wt::WContainerWidget* const preview, const render_context& ctx, const std::string& raw_key)
+	std::set<std::string> drafter_visible_keys(const render_context& ctx)
 	{
-		preview->clear();
-		const std::string key{text::trim(raw_key)};
-		if(key.empty())
+		std::set<std::string> keys;
+		const auto            loaded = ctx.manifest.load();
+		for(const auto& ref: collect_published_image_references(ctx.content, loaded.document))
 		{
-			return;
+			keys.insert(ref.key);
 		}
-		// The manifest, not media_db: it is what the picker's own tiles read,
-		// and it is current the instant an upload on the Add tab has written
-		// it, where media_db's tables lag whenever a rescan was incomplete.
+		for(const auto& photo: ctx.tray.list())
+		{
+			keys.insert(photo.key);
+		}
+		// A photo a draft placed from the tray stays visible after a publish
+		// lists it. Never another key a draft places: a coach's draft may
+		// place a staff photo, and its alt text is not a drafter's to read.
+		keys.merge(ctx.drafts.tray_keys_in_use());
+		return keys;
+	}
+
+	namespace
+	{
+		// The placement `hook` holds for `key`, when it is for that key: one
+		// written for an image the field no longer names says nothing about
+		// the one it names now.
+		std::optional<placement> placement_for(const std::optional<placement_hook>& hook, const std::string& key)
+		{
+			if(!hook.has_value() || !hook->current)
+			{
+				return std::nullopt;
+			}
+			auto placed = hook->current();
+			if(!placed.has_value() || placed->key != key)
+			{
+				return std::nullopt;
+			}
+			return placed;
+		}
+
+		void add_preview_thumb(Wt::WContainerWidget* const preview, const std::string& url, const std::string& alt)
+		{
+			auto* const thumb =
+			  preview->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, url}, Wt::WString::fromUTF8(alt));
+			thumb->setStyleClass("worklist-thumb");
+			thumb->setAttributeValue("width", "44");
+			thumb->setAttributeValue("height", "44");
+		}
+
+		void fill_key_preview(Wt::WContainerWidget* const preview, const render_context& ctx, const std::string& raw_key,
+		                      const std::optional<placement_hook>& hook)
+		{
+			preview->clear();
+			const std::string key{text::trim(raw_key)};
+			if(key.empty())
+			{
+				return;
+			}
+			// A drafter reads no alt text, and sees no picture, of an image no
+			// published page shows (drafts spec anti-goals) — and is not told
+			// whether a key they may not see is listed at all.
+			if(!may_edit_content(ctx.session) && !drafter_visible_keys(ctx).contains(key))
+			{
+				ui::add_paragraph(preview, "This key is not one you can preview.", "field-help");
+				return;
+			}
+			const auto placed = placement_for(hook, key);
+			// The manifest, not media_db: it is what the picker's own tiles
+			// read, and it is current the instant an upload on the Add tab has
+			// written it, where media_db's tables lag whenever a rescan was
+			// incomplete.
+			const auto loaded = ctx.manifest.load();
+			const auto found  = std::ranges::find(loaded.document.assets, key, &asset_entry::key);
+			if(found != loaded.document.assets.end())
+			{
+				if(media::is_pending_path(found->path))
+				{
+					ui::add_paragraph(preview, "This image's upload hasn't finished yet.", "field-help");
+					return;
+				}
+				// The words as used here, when this place has its own.
+				const auto& alt = placed.has_value() ? placed->alt_text : found->alt_text;
+				add_preview_thumb(preview, std::string{paths::media_prefix} + found->path, alt);
+				// The picture already carries the alt text for a screen reader;
+				// the visible caption is for everyone else, so it is not read
+				// twice.
+				ui::add_text(preview, alt, "key-preview-caption field-help")->setAttributeValue("aria-hidden", "true");
+				return;
+			}
+			// A tray photo, only where a placement can carry its words.
+			if(hook.has_value())
+			{
+				if(const auto photo = ctx.tray.find_by_key(key); photo.has_value())
+				{
+					const auto alt = placed.has_value() ? placed->alt_text : std::string{};
+					add_preview_thumb(preview, std::string{tray_url_prefix} + photo->file, alt);
+					if(!alt.empty())
+					{
+						ui::add_text(preview, alt, "key-preview-caption field-help")
+						  ->setAttributeValue("aria-hidden", "true");
+					}
+					ui::add_paragraph(preview,
+					                  alt.empty() ? "Not yet on the site, and it has no alt text yet: choose it with "
+					                                "Choose image… to write some."
+					                              : "Not yet on the site.",
+					                  "field-help");
+					return;
+				}
+			}
+			ui::add_paragraph(preview, "No image has this key yet.", "field-help");
+		}
+
+	} // namespace
+
+	// The placement step the page editor's image fields and albums finish with.
+	void build_placement_step(const picker_review& step, const render_context& ctx, const placement_hook& hook,
+	                          const std::string& key, const bool album)
+	{
+		auto* const host = step.host;
+		ui::add_heading(host, "h3", "How it is used here", "placement-heading")->setId("placement-heading");
+		if(step.key_is_new && !ctx.tray.find_by_key(key).has_value())
+		{
+			// The upload or adopt has already happened: closing from here
+			// leaves a listed image nothing uses, which the dashboard's
+			// Unused list shows. Saying so is what makes that no surprise.
+			ui::add_paragraph(host, key + " is now in the image list.")->setId("placement-lead");
+		}
+		if(!step.removed.empty())
+		{
+			ui::add_paragraph(host, step.removed)->setId("placement-removed");
+		}
+
+		placement  initial{.where = hook.where, .key = key};
 		const auto loaded = ctx.manifest.load();
 		const auto found  = std::ranges::find(loaded.document.assets, key, &asset_entry::key);
-		if(found == loaded.document.assets.end())
+		std::vector<std::string> places;
+		if(found != loaded.document.assets.end())
 		{
-			ui::add_paragraph(preview, "No image has this key yet.", "field-help");
-			return;
+			initial.alt_text = found->alt_text;
+			initial.base_alt = found->alt_text;
+			if(!media::is_pending_path(found->path))
+			{
+				auto* const picture = host->addNew<Wt::WImage>(
+				  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + found->path},
+				  Wt::WString::fromUTF8(found->alt_text));
+				picture->setId("placement-picture");
+				picture->setStyleClass("album-step-picture");
+			}
+			// Published places only: a drafter never learns where an
+			// unpublished page, or a person's photo, uses it.
+			for(const auto& ref: collect_published_image_references(ctx.content, loaded.document))
+			{
+				if(ref.key == key && std::ranges::find(places, ref.label) == places.end())
+				{
+					places.push_back(ref.label);
+				}
+			}
 		}
-		if(media::is_pending_path(found->path))
+		else if(const auto photo = ctx.tray.find_by_key(key); photo.has_value())
 		{
-			ui::add_paragraph(preview, "This image's upload hasn't finished yet.", "field-help");
-			return;
+			initial.from_tray = true;
+			// Decorative: its alt text is what this step asks for, and its
+			// key is in the popup's title row beneath.
+			auto* const picture =
+			  host->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, std::string{tray_url_prefix} + photo->file}, "");
+			picture->setId("placement-picture");
+			picture->setStyleClass("album-step-picture");
 		}
-		auto* const thumb = preview->addNew<Wt::WImage>(
-		  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + found->path},
-		  Wt::WString::fromUTF8(found->alt_text));
-		thumb->setStyleClass("worklist-thumb");
-		thumb->setAttributeValue("width", "44");
-		thumb->setAttributeValue("height", "44");
-		// The picture already carries the alt text for a screen reader; the
-		// visible caption is for everyone else, so it is not read twice.
-		ui::add_text(preview, found->alt_text, "key-preview-caption field-help")
-		  ->setAttributeValue("aria-hidden", "true");
+		ui::add_paragraph(host, key, "picker-tile-key")->setId("placement-key");
+
+		// This place's own words, when it has some for this image already.
+		if(const auto current = placement_for(hook, key); current.has_value())
+		{
+			initial.alt_text = current->alt_text;
+			initial.credit   = current->credit;
+			initial.caption  = current->caption;
+			initial.base_alt = current->base_alt;
+		}
+		add_placement_form(
+		  host, initial, album, places,
+		  [hook, step](placement chosen)
+		  {
+			  if(hook.placed(chosen, step))
+			  {
+				  step.confirm();
+			  }
+		  },
+		  step.back);
 	}
 
 	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget* const             parent,
@@ -747,7 +1023,8 @@ namespace admin
 	                                         const render_context&                   ctx,
 	                                         const form_field&                       field,
 	                                         std::string                             title,
-	                                         std::function<void(const std::string&)> announce)
+	                                         std::function<void(const std::string&)> announce,
+	                                         std::optional<placement_hook>           placements)
 	{
 		auto* const control = field.control;
 
@@ -770,24 +1047,24 @@ namespace admin
 		preview->setAttributeValue("role", "status");
 		preview->setAttributeValue("aria-live", "polite");
 		preview->setAttributeValue("aria-atomic", "true");
-		fill_key_preview(preview, ctx, control->valueText().toUTF8());
+		fill_key_preview(preview, ctx, control->valueText().toUTF8(), placements);
 		// A key typed, then left; and a pick, which emits changed() itself
 		// (even for the key already in the field).
 		// The preview reads the image list on the server: the sign-in first,
 		// and nothing after a sign-out.
 		control->changed().connect(preview,
-		                           [preview, ctx, control]
+		                           [preview, ctx, control, placements]
 		                           {
 			                           if(refresh_actor(ctx.users, ctx.session, ctx.on_signed_out) ==
 			                              actor_state::signed_out)
 			                           {
 				                           return;
 			                           }
-			                           fill_key_preview(preview, ctx, control->valueText().toUTF8());
+			                           fill_key_preview(preview, ctx, control->valueText().toUTF8(), placements);
 		                           });
 
 		auto slot = std::make_unique<ui::scripted_slot>(
-		  [&dialog, ctx, control, title, announce](Wt::WContainerWidget* const host)
+		  [&dialog, ctx, control, title, announce, placements](Wt::WContainerWidget* const host)
 		  {
 			  auto* const button = ui::add_button(host, "Choose image…", ui::button_kind::secondary, control->id() + "-choose");
 			  button->addStyleClass("picker-open");
@@ -796,15 +1073,23 @@ namespace admin
 			  // the four on a page of sections are told apart.
 			  button->setAttributeValue("aria-label", "Choose image: " + title);
 			  button->clicked().connect(
-			    [&dialog, ctx, control, title, announce]
+			    [&dialog, ctx, control, title, announce, placements]
 			    {
 				    // What an upload's or adopt's cleaner removed: set inside the
 				    // close just before chosen(), which says it with the key.
-				    auto removed = std::make_shared<std::string>();
-				    open_image_picker(dialog, ctx,
-				                      {.title       = title,
-				                       .prefill_key = control->valueText().toUTF8(),
-				                       .removed = [removed](const std::string& sentence) { *removed = sentence; }},
+				    auto           removed = std::make_shared<std::string>();
+				    picker_options options{.title       = title,
+				                           .prefill_key = control->valueText().toUTF8(),
+				                           .removed = [removed](const std::string& sentence) { *removed = sentence; }};
+				    if(placements.has_value())
+				    {
+					    // Every route ends in the placement step: Use, an
+					    // upload, an adopt, a tray upload.
+					    options.show_tray   = true;
+					    options.finish_step = [ctx, hook = *placements](const picker_review& step, const std::string& key)
+					    { build_placement_step(step, ctx, hook, key); };
+				    }
+				    open_image_picker(dialog, ctx, options,
 				                      [&dialog, control, announce, removed](const std::string& key)
 				                      {
 					                      // Either route put the image in the list, so one

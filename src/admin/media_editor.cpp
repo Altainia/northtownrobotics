@@ -24,9 +24,11 @@
 
 #include "admin/revocation.hpp"
 #include "admin/admin_shell.hpp"
+#include "admin/draft_worklists.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/media_worklist.hpp"
 #include "admin/upload_form.hpp"
+#include "media/image_shrink.hpp"
 #include "media/media_store.hpp"
 #include "media/upload_guard.hpp"
 #include "paths.hpp"
@@ -103,6 +105,19 @@ namespace admin
 				return outcome;
 			}
 
+			// A draft names it: publishing that draft would show nothing
+			// where the image was (drafts spec §3, every worklist counts
+			// drafts), so the image stays until the draft lets go of it.
+			if(const auto drafts = drafts_using(collect_draft_references(ctx.drafts, ctx.content, ctx.tray), key);
+			   !drafts.empty())
+			{
+				outcome.error = (drafts.size() == 1 ? "A draft of the " + drafts.front() + " page uses"
+				                                    : "Drafts of the " + text::join(drafts, ", ") + " pages use") +
+				                " that image, so it was not deleted. Take it out of the draft, or publish or discard "
+				                "the draft, first.";
+				return outcome;
+			}
+
 			// Counted before detach_asset removes them, for the confirmation.
 			outcome.gallery_entries = static_cast<int>(std::ranges::count_if(
 			  loaded.document.media_items, [&key](const media_item_entry& item) { return item.asset_key == key; }));
@@ -158,11 +173,17 @@ namespace admin
 
 		// The size and type rules alone: what decides whether a file could
 		// EVER be listed, whatever key and alt text it is given.
-		std::string content_refusal(std::uintmax_t size, std::string_view head)
+		//
+		// `limit` is what may be received: max_received_bytes for an upload,
+		// which is then resized and held to max_upload_bytes once stored, and
+		// max_upload_bytes for a file already on disk.
+		std::string content_refusal(std::uintmax_t size, std::string_view head,
+		                            std::uintmax_t limit = media::max_upload_bytes)
 		{
-			if(size > media::max_upload_bytes)
+			if(size > limit)
 			{
-				return "That file is larger than 8 MB. Nothing was uploaded.";
+				return limit == media::max_upload_bytes ? "That file is larger than 8 MB. Nothing was uploaded."
+				                                        : "That file is larger than 40 MB. Nothing was uploaded.";
 			}
 			if(!media::sniff(head).has_value())
 			{
@@ -197,24 +218,17 @@ namespace admin
 				return out;
 			}
 
-			if(out.error = content_refusal(file_bytes.size(), file_bytes); !out.error.empty())
+			// The alt-free rules (size, type, strip, resize) are
+			// media::prepare_upload's, shared with the photo tray.
+			auto prepared = media::prepare_upload(file_bytes);
+			if(!prepared.error.empty())
 			{
+				out.error = prepared.error;
 				return out;
 			}
-			out.kind = *media::sniff(file_bytes);
-
-			// strip_metadata, never strip_jpeg or strip_png directly: it
-			// sniffs again internally and dispatches, so type is decided by
-			// magic bytes in exactly one place. It does not itself enforce
-			// max_upload_bytes, which is why the size check above runs
-			// first, before anything here is written.
-			out.stripped = media::strip_metadata(file_bytes);
-			if(!out.stripped.error.empty())
-			{
-				// The partial file is never written, so there is nothing to
-				// remove.
-				out.error = out.stripped.error;
-			}
+			out.kind           = prepared.kind;
+			out.stripped.bytes = std::move(prepared.bytes);
+			out.stripped.notes = std::move(prepared.notes);
 			return out;
 		}
 
@@ -886,6 +900,16 @@ namespace admin
 		return std::make_unique<media_editor_screen>(ctx);
 	}
 
+	namespace
+	{
+		// A key the tray holds is a drafter's photo waiting for a publish
+		// (drafts spec §3-4). Listed under it by someone else, the publish
+		// would take the drafter's placement for a re-description of that
+		// image, and drafters would see an image that is not theirs.
+		constexpr std::string_view tray_key_message =
+		  "That key belongs to a photo in the tray. Choose another key.";
+	} // namespace
+
 	// accept_upload, with the strip's notes handed back through `notes`
 	// whatever the outcome; accept_upload passes them on only on success.
 	static std::string store_upload(const render_context&     ctx,
@@ -901,6 +925,10 @@ namespace admin
 			return checked.error;
 		}
 		notes = checked.stripped.notes;
+		if(ctx.tray.find_by_key(checked.key).has_value())
+		{
+			return std::string{tray_key_message};
+		}
 		const auto& key         = checked.key;
 		const auto& description = checked.alt_text;
 		const auto& stripped    = checked.stripped;
@@ -1487,6 +1515,10 @@ namespace admin
 			return checked.error;
 		}
 		notes = checked.stripped.notes;
+		if(ctx.tray.find_by_key(checked.key).has_value())
+		{
+			return std::string{tray_key_message};
+		}
 		if(key_is_listed(target.loaded.document, checked.key))
 		{
 			return key_taken_message(checked.key);
@@ -1631,7 +1663,7 @@ namespace admin
 			return "That image is no longer in the image list — someone else removed it since this page loaded. "
 			       "Nothing was changed.";
 		}
-		for(const auto& use: collect_image_references(ctx.content, loaded.document))
+		for(const auto& use: collect_image_references(ctx, loaded.document))
 		{
 			if(use.key == key)
 			{
@@ -1664,7 +1696,7 @@ namespace admin
 		{
 			return false;
 		}
-		const auto refs = collect_image_references(ctx.content, loaded.document);
+		const auto refs = collect_image_references(ctx, loaded.document);
 		return std::ranges::none_of(refs, [&key](const image_reference& r) { return r.key == key; });
 	}
 

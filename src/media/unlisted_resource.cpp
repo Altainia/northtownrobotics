@@ -12,6 +12,7 @@
 #include "media/manifest_document.hpp"
 #include "media/media_scanner.hpp"
 #include "media/media_store.hpp"
+#include "media/resolve_within.hpp"
 #include "media/upload_guard.hpp"
 #include "text.hpp"
 
@@ -65,6 +66,33 @@ namespace
 		}
 		return "image/jpeg";
 	}
+	// A picture the site accepts, by its bytes, read from the handle that is
+	// then served.
+	std::optional<unlisted_resource::preview> open_sniffed(const std::filesystem::path& file)
+	{
+		unlisted_resource::preview out;
+		out.stream.open(file, std::ios::binary);
+		if(!out.stream)
+		{
+			return std::nullopt;
+		}
+		std::string head(media::sniff_prefix_bytes, '\0');
+		out.stream.read(head.data(), static_cast<std::streamsize>(head.size()));
+		head.resize(static_cast<std::size_t>(out.stream.gcount()));
+		const auto kind = media::sniff(head);
+		if(!kind.has_value())
+		{
+			return std::nullopt;
+		}
+		out.stream.clear();
+		out.stream.seekg(0);
+		if(!out.stream)
+		{
+			return std::nullopt;
+		}
+		out.mime = mime_for(*kind);
+		return out;
+	}
 } // namespace
 
 unlisted_resource::unlisted_resource(std::filesystem::path media_dir, std::string db_path):
@@ -80,6 +108,56 @@ unlisted_resource::~unlisted_resource()
 bool unlisted_resource::authorized(const auth::session_data& session)
 {
 	return session.logged_in && auth::can(session.capabilities, auth::capability::administer_site);
+}
+
+bool unlisted_resource::is_tray_path(std::string_view request_path)
+{
+	return request_path.starts_with("/tray/") || request_path.starts_with("tray/");
+}
+
+bool unlisted_resource::request_allowed(const auth::session_data& session, std::string_view request_path)
+{
+	return is_tray_path(request_path) ? tray_authorized(session) : authorized(session);
+}
+
+bool unlisted_resource::tray_authorized(const auth::session_data& session)
+{
+	constexpr auth::capability_set allowed = auth::to_set(auth::capability::upload_photos) |
+	                                         auth::to_set(auth::capability::draft_content) |
+	                                         auth::to_set(auth::capability::administer_site);
+	return session.logged_in && (session.capabilities & allowed) != 0;
+}
+
+std::optional<unlisted_resource::preview> unlisted_resource::resolve_tray(const std::filesystem::path& media_dir,
+                                                                          std::string_view             request_path)
+{
+	if(request_path.starts_with('/'))
+	{
+		request_path.remove_prefix(1);
+	}
+	const std::string prefix{std::string{media::tray_dirname} + "/"};
+	if(!request_path.starts_with(prefix))
+	{
+		return std::nullopt;
+	}
+	const std::string relative{request_path};
+
+	// One plain file name under tray/: no empty, "." or ".." segment, no
+	// backslash, no subdirectory. resolve_within then checks the canonical
+	// file, so a symlink out of tray/ is refused too.
+	const std::string_view name = request_path.substr(prefix.size());
+	if(name.empty() || name == "." || name == ".." || name.find('/') != std::string_view::npos ||
+	   name.find('\\') != std::string_view::npos || name.find('\0') != std::string_view::npos)
+	{
+		return std::nullopt;
+	}
+	const auto      candidate = media::resolve_within(media_dir, media::tray_dirname, relative);
+	std::error_code ec;
+	if(!candidate.has_value() || !std::filesystem::is_regular_file(*candidate, ec) || ec)
+	{
+		return std::nullopt;
+	}
+	return open_sniffed(*candidate);
 }
 
 std::vector<std::pair<std::string, std::string>> unlisted_resource::hardened_headers()
@@ -135,30 +213,7 @@ std::optional<unlisted_resource::preview> unlisted_resource::resolve(const std::
 		return std::nullopt;
 	}
 
-	// A picture the site accepts, by its bytes, read from the handle that is
-	// then served.
-	preview out;
-	out.stream.open(*candidate, std::ios::binary);
-	if(!out.stream)
-	{
-		return std::nullopt;
-	}
-	std::string head(media::sniff_prefix_bytes, '\0');
-	out.stream.read(head.data(), static_cast<std::streamsize>(head.size()));
-	head.resize(static_cast<std::size_t>(out.stream.gcount()));
-	const auto kind = media::sniff(head);
-	if(!kind.has_value())
-	{
-		return std::nullopt;
-	}
-	out.stream.clear();
-	out.stream.seekg(0);
-	if(!out.stream)
-	{
-		return std::nullopt;
-	}
-	out.mime = mime_for(*kind);
-	return out;
+	return open_sniffed(*candidate);
 }
 
 void unlisted_resource::refuse(Wt::Http::Response& response)
@@ -166,6 +221,19 @@ void unlisted_resource::refuse(Wt::Http::Response& response)
 	response.setStatus(404);
 	response.setMimeType("text/plain");
 	response.out() << "Not found";
+}
+
+std::optional<unlisted_resource::preview> unlisted_resource::serve(const auth::session_data&    session,
+                                                                  const std::filesystem::path& media_dir,
+                                                                  std::string                  request_path)
+{
+	// tray/ is open to anyone who may handle the tray; img/ and pending/ stay
+	// administer_site's, so a drafter cannot see an unlisted student photo.
+	if(!request_allowed(session, request_path))
+	{
+		return std::nullopt;
+	}
+	return is_tray_path(request_path) ? resolve_tray(media_dir, request_path) : resolve(media_dir, request_path);
 }
 
 void unlisted_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
@@ -185,13 +253,7 @@ void unlisted_resource::handleRequest(const Wt::Http::Request& request, Wt::Http
 		auth::user_db users{m_db_path, auth::read_only_session_lookup};
 		users.verify_session_token(*raw_token, session);
 	}
-	if(!authorized(session))
-	{
-		refuse(response);
-		return;
-	}
-
-	auto served = resolve(m_media_dir, request.pathInfo());
+	auto served = serve(session, m_media_dir, request.pathInfo());
 	if(!served.has_value())
 	{
 		refuse(response);

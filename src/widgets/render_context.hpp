@@ -5,6 +5,8 @@
 #include <string>
 
 #include "admin/revision_db.hpp"
+#include "admin/draft_db.hpp"
+#include "media/tray_db.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_db.hpp"
@@ -63,6 +65,10 @@ struct render_context
 	// sub-project 3 adds a dependency without another signature change
 	// across every renderer.
 	admin::revision_db&     revisions;
+	// The photo tray (drafts spec section 4): uploads not yet on the site.
+	media::tray_db&         tray;
+	// Saved-but-unpublished versions of pages, robots, sponsors and events.
+	admin::draft_db&        drafts;
 	// Sign-in attempts: two limiter instances, not one with two key
 	// namespaces, because the two caps are not the same size. Per-IP is a
 	// flood guard — this site's users are a school behind NAT, so one
@@ -163,4 +169,10 @@ struct render_context
 	// last, so the contexts tests build field by field need not name it: null
 	// renders no number field.
 	attendance::attendance_db* attendance{nullptr};
+
+	// Called after a Publish, Unpublish or Delete of a page (drafts spec
+	// §8): the application rebuilds the public nav in this tab from the
+	// published pages. Last and defaulted, like `attendance`, so the
+	// contexts tests build need not name it; empty-callable safe.
+	std::function<void()> on_nav_changed{};
 };

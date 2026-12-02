@@ -912,6 +912,71 @@ TEST_CASE("a demoted admin's stale Manage cannot grant attendance editing")
 	CHECK(manage_failure(*f.widget) == "You cannot change attendance editing for 'cass'.");
 }
 
+// ── The photo and drafting grants ───────────────────────────────────────────
+
+TEST_CASE("Manage shows the two content-grant rows for a student, mentor or parent to an admin only")
+{
+	grant_fixture f;
+	const auto    key = [](const char* stem, long long id) { return std::string{stem} + std::to_string(id); };
+	for(const auto id: {f.student_id, f.mentor_id, f.parent_id})
+	{
+		INFO("account " << id);
+		f.view(f.admin_id, id);
+		auto* const drafting = find_by_id<Wt::WPushButton>(*f.widget, key("content-drafter-", id));
+		auto* const photos   = find_by_id<Wt::WPushButton>(*f.widget, key("photo-uploader-", id));
+		REQUIRE(drafting != nullptr);
+		REQUIRE(photos != nullptr);
+		CHECK(drafting->text().toUTF8() == "Allow drafting site content");
+		CHECK(photos->text().toUTF8() == "Allow uploading photos");
+	}
+	for(const auto id: {f.coach_id, f.admin_id})
+	{
+		f.view(f.admin_id, id);
+		CHECK(find_by_id<Wt::WPushButton>(*f.widget, key("content-drafter-", id)) == nullptr);
+		CHECK(find_by_id<Wt::WPushButton>(*f.widget, key("photo-uploader-", id)) == nullptr);
+	}
+	// A viewer without manage_users never sees them.
+	f.view(f.mentor_id, f.student_id);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, key("content-drafter-", f.student_id)) == nullptr);
+}
+
+TEST_CASE("an admin grants and removes drafting and photo uploading from Manage")
+{
+	grant_fixture f;
+	const auto    id = std::to_string(f.student_id);
+	f.view(f.admin_id, f.student_id);
+
+	click(*f.widget, "photo-uploader-" + id);
+	CHECK(f.db.find_user_by_id(f.student_id)->photo_uploader);
+	CHECK(text_of(*f.widget, "photo-uploader-state-" + id) == "Can upload photos");
+	CHECK(manage_success(*f.widget) == "'sam' can now upload photos.");
+	click(*f.widget, "photo-uploader-" + id);
+	CHECK_FALSE(f.db.find_user_by_id(f.student_id)->photo_uploader);
+
+	click(*f.widget, "content-drafter-" + id);
+	CHECK(f.db.find_user_by_id(f.student_id)->content_drafter);
+	CHECK(text_of(*f.widget, "content-drafter-state-" + id) == "Can draft site content");
+	CHECK(manage_success(*f.widget) == "'sam' can now draft site content.");
+	// Photos are included with drafting: no button, and the sentence says so.
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "photo-uploader-" + id) == nullptr);
+	CHECK(text_of(*f.widget, "photo-uploader-state-" + id) == "Included with drafting");
+
+	click(*f.widget, "content-drafter-" + id);
+	CHECK_FALSE(f.db.find_user_by_id(f.student_id)->content_drafter);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "photo-uploader-" + id) != nullptr);
+}
+
+TEST_CASE("a demoted admin's stale Manage cannot grant drafting")
+{
+	grant_fixture f;
+	f.view(f.admin_id, f.student_id);
+	const auto other = f.db.create_user("other", "Other", auth::role::admin, auth::actor::system())->user_id;
+	REQUIRE(f.db.change_role(f.admin_id, auth::role::mentor, auth::actor::user(other)) == auth::admin_error::none);
+
+	click(*f.widget, "content-drafter-" + std::to_string(f.student_id));
+	CHECK_FALSE(f.db.find_user_by_id(f.student_id)->content_drafter);
+}
+
 // ── The attendance number ──────────────────────────────────────────────────
 
 namespace

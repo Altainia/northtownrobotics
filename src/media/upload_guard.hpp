@@ -34,9 +34,10 @@ namespace media
 	// "not an image" for a file that is one.
 	inline constexpr std::size_t sniff_prefix_bytes = 4096;
 
-	// 8 MB. Above a full-resolution phone photograph, below the
-	// max-request-size in wt_config.template.xml — so this refusal, which can
-	// explain itself, is what a coach hits first rather than Wt's, which cannot.
+	// 8 MB: what may be STORED, checked after a raster is resized
+	// (image_shrink.hpp's max_received_bytes is what may be received, below the
+	// max-request-size in wt_config.template.xml — so the refusal, which can
+	// explain itself, is what a coach hits first rather than Wt's, which cannot).
 	inline constexpr std::size_t max_upload_bytes = 8u * 1024u * 1024u;
 
 	std::string extension_for(image_kind kind);

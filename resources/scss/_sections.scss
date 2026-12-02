@@ -33,6 +33,39 @@ $reading-width: 35rem;
   margin-top: v.$space-lg;
 }
 
+// /admin/pages/<slug>/preview: the note above a page drawn from its draft
+// ("Preview of a draft — not on the site"), in the draft banner's amber pair,
+// in the page's own column. Its heading and link take the note's text colour,
+// so the one measured pair (warning-text on warning-tint) covers all of it.
+.preview-note {
+  // The sections' side gutter on a phone, their column on a wide screen.
+  margin: v.$space-lg max(#{v.$space-lg}, calc((100% - #{$content-width}) / 2)) 0;
+  padding: v.$space-sm v.$space-md;
+  border-left: 4px solid v.role(warning-ink);
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
+
+  > h2 {
+    margin: 0 0 v.$space-xs;
+    font-size: 1.125rem;
+    color: inherit;
+  }
+
+  > a {
+    color: inherit;
+    font-weight: 600;
+  }
+}
+
+// A drafter's preview: an image they may not see (withholding_images), as
+// words in a dashed frame of the text's own colour, where the picture would be.
+.image-withheld {
+  margin: v.$space-sm 0;
+  padding: v.$space-md;
+  border: 2px dashed currentColor;
+  text-align: center;
+}
+
 // Headings, text and forms at the reading width, centered. Not the members
 // gate: My account lays out its own panels (_members.scss).
 .content-page .section:not(.section-members) > :is(h2, .prose, .event-list, .contact-form, .empty-state),

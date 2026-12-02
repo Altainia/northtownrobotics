@@ -1,0 +1,205 @@
+#include <vips/vips.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+#include "media/image_shrink.hpp"
+#include "media/tray_store.hpp"
+#include "media/upload_guard.hpp"
+#include "temp_path.hpp"
+
+namespace
+{
+	struct vips_init_once
+	{
+		vips_init_once() { media::init_vips(); }
+	} const init_once;
+
+	// A JPEG of the given size carrying an EXIF block (orientation 1 is written
+	// as EXIF by libvips), so the stored file's lack of one is a real change.
+	std::string make_jpeg(int width, int height)
+	{
+		VipsImage* base = nullptr;
+		REQUIRE(vips_black(&base, width, height, "bands", 3, nullptr) == 0);
+		vips_image_set_int(base, VIPS_META_ORIENTATION, 1);
+		void*       data = nullptr;
+		std::size_t size = 0;
+		REQUIRE(vips_jpegsave_buffer(base, &data, &size, "Q", 80, nullptr) == 0);
+		std::string out(static_cast<const char*>(data), size);
+		g_free(data);
+		g_object_unref(base);
+		return out;
+	}
+
+	std::string read(const std::filesystem::path& p)
+	{
+		std::ifstream f{p, std::ios::binary};
+		return {std::istreambuf_iterator<char>{f}, {}};
+	}
+
+	struct env
+	{
+		std::filesystem::path root;
+		media::tray_db        db;
+		env(const std::string& stem):
+		  root{test_support::unique_temp_path(stem)}, db{root.string() + ".sqlite3"}
+		{
+			std::filesystem::create_directories(root);
+		}
+	};
+} // namespace
+
+TEST_CASE("next_tray_key skips taken keys", "[tray_store]")
+{
+	CHECK(media::next_tray_key("2026-12-01", {"photo.2026-12-01-1", "photo.2026-12-01-2"}) == "photo.2026-12-01-3");
+	CHECK(media::next_tray_key("2026-12-01", {}) == "photo.2026-12-01-1");
+	// The lowest unused, not the highest plus one.
+	CHECK(media::next_tray_key("2026-12-01", {"photo.2026-12-01-2"}) == "photo.2026-12-01-1");
+	CHECK(media::next_tray_key("2026-12-02", {"photo.2026-12-01-1"}) == "photo.2026-12-02-1");
+}
+
+TEST_CASE("a tray upload never uses the uploaded name", "[tray_store]")
+{
+	env e{"tray-store-name"};
+	media::tray_photo p;
+	const auto err = media::accept_tray_upload(e.db, e.root, {}, make_jpeg(40, 30), "ava-quill-headshot.jpg", 5,
+	                                           "2026-12-01", &p);
+	REQUIRE(err.empty());
+	CHECK(p.key.find("ava") == std::string::npos);
+	CHECK(p.file.find("ava") == std::string::npos);
+	CHECK(p.key == "photo.2026-12-01-1");
+	CHECK(p.file == "2026-12-01-1.jpg");
+	CHECK(p.original_name == "ava-quill-headshot.jpg");
+	CHECK(e.db.find_by_key(p.key)->uploaded_by == 5);
+	CHECK(std::filesystem::exists(e.root / "tray" / p.file));
+}
+
+TEST_CASE("a tray upload is stripped and shrunk", "[tray_store]")
+{
+	env e{"tray-store-shrink"};
+	const auto input = make_jpeg(4000, 3000);
+	REQUIRE(input.find(std::string("Exif\0\0", 6)) != std::string::npos);
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, input, "a.jpg", 5, "2026-12-01", &p).empty());
+	CHECK(p.width == 2400);
+	CHECK(p.height == 1800);
+	const auto stored = read(e.root / "tray" / p.file);
+	CHECK(stored.find(std::string("Exif\0\0", 6)) == std::string::npos);
+	VipsImage* img = vips_image_new_from_buffer(stored.data(), stored.size(), "", nullptr);
+	REQUIRE(img != nullptr);
+	CHECK(vips_image_get_width(img) == 2400);
+	g_object_unref(img);
+}
+
+TEST_CASE("no alt text is asked for, and a taken key is skipped", "[tray_store]")
+{
+	env e{"tray-store-taken"};
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {"photo.2026-12-01-1"}, make_jpeg(20, 20), "a.jpg", 5,
+	                                  "2026-12-01", &p)
+	          .empty());
+	CHECK(p.key == "photo.2026-12-01-2");
+	// The tray's own rows count too.
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "b.jpg", 5, "2026-12-01", &p).empty());
+	CHECK(p.key == "photo.2026-12-01-1");
+}
+
+TEST_CASE("a refused upload leaves no file and no row", "[tray_store]")
+{
+	env e{"tray-store-refused"};
+	const auto err = media::accept_tray_upload(e.db, e.root, {}, "not an image at all", "a.jpg", 5, "2026-12-01");
+	CHECK_FALSE(err.empty());
+	CHECK(e.db.list().empty());
+	const auto dir = e.root / "tray";
+	if(std::filesystem::exists(dir))
+	{
+		CHECK(std::filesystem::is_empty(dir));
+	}
+}
+
+TEST_CASE("an SVG is accepted cleaned and is not shrunk", "[tray_store]")
+{
+	env e{"tray-store-svg"};
+	const std::string svg = R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>)";
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, svg, "logo.svg", 5, "2026-12-01", &p).empty());
+	CHECK(p.file == "2026-12-01-1.svg");
+	CHECK(read(e.root / "tray" / p.file).find("<rect") != std::string::npos);
+}
+
+TEST_CASE("delete_tray_photo removes the file and then the row", "[tray_store]")
+{
+	env e{"tray-store-delete"};
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
+	REQUIRE(std::filesystem::exists(e.root / "tray" / p.file));
+	CHECK(media::delete_tray_photo(e.db, e.root, p.id).empty());
+	CHECK_FALSE(std::filesystem::exists(e.root / "tray" / p.file));
+	CHECK_FALSE(e.db.find(p.id).has_value());
+	CHECK_FALSE(media::delete_tray_photo(e.db, e.root, p.id).empty());
+}
+
+TEST_CASE("delete_tray_photo drops a row whose file was removed by hand, and frees its key", "[tray_store]")
+{
+	env e{"tray-store-gone"};
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
+	std::filesystem::remove(e.root / "tray" / p.file);
+	CHECK(media::delete_tray_photo(e.db, e.root, p.id).empty());
+	CHECK_FALSE(e.db.find(p.id).has_value());
+	media::tray_photo q;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "b.jpg", 5, "2026-12-01", &q).empty());
+	CHECK(q.key == p.key);
+}
+
+TEST_CASE("delete_tray_photo refuses a row naming a path outside tray/", "[tray_store]")
+{
+	env e{"tray-store-outside"};
+	media::tray_photo bad;
+	bad.key = "photo.2026-12-01-9";
+	bad.file = "../img/x.jpg";
+	bad.uploaded_by = 5;
+	bad.uploaded_at = Wt::WDateTime::currentDateTime();
+	bad.id = e.db.add(bad);
+	REQUIRE(bad.id != 0);
+	CHECK_FALSE(media::delete_tray_photo(e.db, e.root, bad.id).empty());
+	CHECK(e.db.find(bad.id).has_value());
+}
+
+TEST_CASE("an upload never replaces a file already at its key's name", "[tray_store]")
+{
+	env e{"tray-store-collide"};
+	std::filesystem::create_directories(e.root / "tray");
+	// A file with no row (hand-copied, or left by a crash) at the first key's name.
+	{
+		std::ofstream f{e.root / "tray" / "2026-12-01-1.jpg", std::ios::binary};
+		f << "earlier file";
+	}
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
+	CHECK(p.key == "photo.2026-12-01-2");
+	CHECK(read(e.root / "tray" / "2026-12-01-1.jpg") == "earlier file");
+	CHECK(std::filesystem::exists(e.root / "tray" / p.file));
+	CHECK(e.db.list().size() == 1);
+}
+
+TEST_CASE("a key taken in the tray after the choice is skipped and the earlier photo survives", "[tray_store]")
+{
+	env e{"tray-store-race"};
+	media::tray_photo first;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &first).empty());
+	const auto before = read(e.root / "tray" / first.file);
+	media::tray_photo second;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(30, 30), "b.jpg", 6, "2026-12-01", &second).empty());
+	CHECK(second.key != first.key);
+	CHECK(read(e.root / "tray" / first.file) == before);
+	CHECK(e.db.list().size() == 2);
+	// No temp files left behind.
+	for(const auto& entry: std::filesystem::directory_iterator{e.root / "tray"})
+	{
+		CHECK(entry.path().filename().string().front() != '.');
+	}
+}

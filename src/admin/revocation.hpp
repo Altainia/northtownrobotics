@@ -197,4 +197,39 @@ namespace admin
 		         ? signed_out_message(what_did_not_happen)
 		         : access_changed_message(what_did_not_happen, "edit this site's content");
 	}
+
+	// The three write guards of the drafts feature, each in the shape of
+	// content_write_refusal: EMPTY means go ahead. A drafter's saves test
+	// draft_write_refusal, publishing and unpublishing test publish_refusal,
+	// and a photo upload tests upload_refusal. content_write_refusal is
+	// unchanged for the editors that stay with administer_site.
+	inline std::string draft_write_refusal(const auth::session_data& session, const std::string& what_did_not_happen)
+	{
+		if(auth::can(session.capabilities, auth::capability::draft_content)
+		   || auth::can(session.capabilities, auth::capability::administer_site))
+		{
+			return {};
+		}
+		return access_changed_message(what_did_not_happen, "draft changes to this site's content");
+	}
+
+	inline std::string publish_refusal(const auth::session_data& session, const std::string& what_did_not_happen)
+	{
+		if(auth::can(session.capabilities, auth::capability::administer_site))
+		{
+			return {};
+		}
+		return access_changed_message(what_did_not_happen, "publish this site's content");
+	}
+
+	inline std::string upload_refusal(const auth::session_data& session, const std::string& what_did_not_happen)
+	{
+		if(auth::can(session.capabilities, auth::capability::upload_photos)
+		   || auth::can(session.capabilities, auth::capability::draft_content)
+		   || auth::can(session.capabilities, auth::capability::administer_site))
+		{
+			return {};
+		}
+		return access_changed_message(what_did_not_happen, "upload photos");
+	}
 } // namespace admin

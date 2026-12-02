@@ -1,0 +1,461 @@
+#include "photo_tray_view.hpp"
+
+#include <Wt/WApplication.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WEnvironment.h>
+#include <Wt/WFileUpload.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+
+#include <chrono>
+#include <filesystem>
+#include <format>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "admin/admin_shell.hpp"
+#include "admin/draft_db.hpp"
+#include "admin/draft_worklists.hpp"
+#include "admin/revocation.hpp"
+#include "admin/upload_form.hpp"
+#include "attendance/team_clock.hpp"
+#include "auth/display_name.hpp"
+#include "auth/user_db.hpp"
+#include "display/date_format.hpp"
+#include "media/tray_store.hpp"
+#include "text.hpp"
+#include "widgets/button.hpp"
+#include "widgets/date_text.hpp"
+#include "widgets/modal_dialog.hpp"
+#include "widgets/scripted_slot.hpp"
+#include "widgets/ui_text.hpp"
+
+namespace admin
+{
+	namespace
+	{
+		constexpr std::string_view tray_url_prefix = "/unlisted/tray/";
+
+		class photo_tray_screen: public admin_shell
+		{
+		public:
+			explicit photo_tray_screen(const render_context& ctx);
+
+		private:
+			void build_upload();
+			void build_list();
+			void build_card(Wt::WContainerWidget* list, const media::tray_photo& photo, std::size_t position,
+			                const std::map<std::string, std::string>& used_by);
+
+			void handle_uploaded();
+			void ask_to_delete(long long id);
+			void delete_now(long long id);
+
+			// Each draft's use of a tray key, as the page title it sits on.
+			std::map<std::string, std::string> draft_uses();
+			bool may_delete(const media::tray_photo& photo) const;
+			std::set<std::string> taken_keys();
+
+			media::tray_db&               m_tray;
+			draft_db&                     m_drafts;
+			content_db&                   m_content;
+			auth::user_db&                m_users;
+			auth::session_data&           m_session;
+			media::manifest_writer&       m_manifest;
+			std::filesystem::path         m_media_dir;
+			const display::date_format&   m_formats;
+			std::function<void()>         m_on_signed_out;
+			const std::chrono::time_zone* m_zone{nullptr};
+
+			Wt::WFileUpload*      m_file{nullptr};
+			Wt::WContainerWidget* m_list_host{nullptr};
+			Wt::WText*            m_list_heading{nullptr};
+			ui::modal_dialog*     m_dialog{nullptr};
+			// The photo whose confirmation is open: in the popup with
+			// JavaScript, inline on the card without it.
+			std::optional<long long> m_confirming;
+			bool                     m_inline_confirm{false};
+		};
+
+		photo_tray_screen::photo_tray_screen(const render_context& ctx):
+		  admin_shell{screen::photos, "Photos"},
+		  m_tray{ctx.tray},
+		  m_drafts{ctx.drafts},
+		  m_content{ctx.content},
+		  m_users{ctx.users},
+		  m_session{ctx.session},
+		  m_manifest{ctx.manifest},
+		  m_media_dir{ctx.media_dir},
+		  m_formats{ctx.formats},
+		  m_on_signed_out{ctx.on_signed_out}
+		{
+			attach_status("photo-tray-summary");
+			status().live()->setId("photo-tray-live");
+
+			ui::add_paragraph(body(),
+			                  "Photos uploaded here wait until a page that uses them is published. Large photos are "
+			                  "resized.");
+
+			// Built once, here: a <dialog> cannot be created in an Ajax update.
+			m_dialog = body()->addNew<ui::modal_dialog>("photo-tray-dialog", "Delete this photo?");
+
+			build_upload();
+
+			m_list_host = body()->addNew<Wt::WContainerWidget>();
+			build_list();
+		}
+
+		void photo_tray_screen::build_upload()
+		{
+			auto* const slot = body()->addNew<ui::scripted_slot>(
+			  [this](Wt::WContainerWidget* const parent)
+			  {
+				  auto* const host = parent->addNew<Wt::WContainerWidget>();
+				  host->setStyleClass("admin-form");
+				  auto* const group = host->addNew<Wt::WContainerWidget>();
+				  group->setHtmlTagName("label");
+				  group->setStyleClass("field");
+				  group->setId("photo-tray-file-group");
+				  ui::add_text(group, "Photos to add", "field-caption");
+				  m_file = group->addNew<Wt::WFileUpload>();
+				  m_file->setId("photo-tray-file");
+				  m_file->setMultiple(true);
+				  m_file->setFilters("image/png,image/jpeg,image/webp,image/svg+xml");
+				  hide_upload_iframe(group, m_file);
+
+				  auto* const submit =
+				    ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
+				  submit->clicked().connect([this] { m_file->upload(); });
+				  m_file->uploaded().connect([this] { handle_uploaded(); });
+				  m_file->fileTooLarge().connect(
+				    [this](::int64_t)
+				    { report("That file is larger than the server accepts (50 MB). Nothing was uploaded."); });
+			  },
+			  [this](Wt::WContainerWidget* const parent)
+			  {
+				  // Without JavaScript, Wt posts the whole page as a multipart
+				  // form on the button press and uploaded() fires on the
+				  // server: one file at a time.
+				  auto* const host = parent->addNew<Wt::WContainerWidget>();
+				  host->setStyleClass("admin-form");
+				  auto* const group = host->addNew<Wt::WContainerWidget>();
+				  group->setHtmlTagName("label");
+				  group->setStyleClass("field");
+				  group->setId("photo-tray-file-group");
+				  ui::add_text(group, "Photo to add", "field-caption");
+				  m_file = group->addNew<Wt::WFileUpload>();
+				  m_file->setId("photo-tray-file");
+				  m_file->setFilters("image/png,image/jpeg,image/webp,image/svg+xml");
+				  auto* const submit =
+				    ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
+				  submit->clicked().connect([this] { m_file->upload(); });
+				  m_file->uploaded().connect([this] { handle_uploaded(); });
+				  m_file->fileTooLarge().connect(
+				    [this](::int64_t)
+				    { report("That file is larger than the server accepts (50 MB). Nothing was uploaded."); });
+				  ui::add_paragraph(host, "Without JavaScript, photos are added one at a time.", "script-needed");
+			  });
+			slot->setId("photo-tray-upload");
+		}
+
+		std::map<std::string, std::string> photo_tray_screen::draft_uses()
+		{
+			// The worklists' naming (draft_title) and keys (image_keys_of).
+			std::map<std::string, std::string> uses;
+			for(const auto& draft: m_drafts.all())
+			{
+				std::string label{to_string(draft.kind)};
+				if(draft.kind == entity_kind::page)
+				{
+					if(const auto page = m_content.find_page_by_id(draft.entity_id); page.has_value())
+					{
+						label = draft_title(draft, *page);
+					}
+				}
+				for(const auto& key: image_keys_of(draft))
+				{
+					uses.emplace(key, label);
+				}
+			}
+			return uses;
+		}
+
+		bool photo_tray_screen::may_delete(const media::tray_photo& photo) const
+		{
+			if(auth::can(m_session.capabilities, auth::capability::administer_site))
+			{
+				return true;
+			}
+			return photo.uploaded_by == m_session.user_id && m_session.user_id != 0
+			       && upload_refusal(m_session, "deleted").empty();
+		}
+
+		std::set<std::string> photo_tray_screen::taken_keys()
+		{
+			return tray_taken_keys(m_manifest, m_drafts);
+		}
+
+		void photo_tray_screen::build_list()
+		{
+			m_zone = attendance::team_zone().value_or(nullptr);
+			m_list_host->clear();
+
+			m_list_heading = ui::add_heading(m_list_host, "h2", "Photos in the tray");
+			m_list_heading->setId("photo-tray-heading");
+			// So focus can return here when the card that opened a popup is gone.
+			m_list_heading->setAttributeValue("tabindex", "-1");
+
+			const auto photos = m_tray.list();
+			if(photos.empty())
+			{
+				ui::add_paragraph(m_list_host, "No photos are waiting in the tray.")->setId("photo-tray-empty");
+				return;
+			}
+
+			const auto used_by = draft_uses();
+			auto* const list   = m_list_host->addNew<Wt::WContainerWidget>();
+			list->setHtmlTagName("ul");
+			list->setStyleClass("photo-tray-grid");
+			std::size_t position = 1;
+			for(const auto& photo: photos)
+			{
+				build_card(list, photo, position++, used_by);
+			}
+		}
+
+		void photo_tray_screen::build_card(Wt::WContainerWidget* list, const media::tray_photo& photo,
+		                                   std::size_t position,
+		                                   const std::map<std::string, std::string>& used_by)
+		{
+			const auto id_text = std::to_string(photo.id);
+			auto* const card   = list->addNew<Wt::WContainerWidget>();
+			card->setHtmlTagName("li");
+			card->setStyleClass("photo-tray-card");
+			card->setId("photo-card-" + id_text);
+
+			auto* const img = card->addNew<Wt::WContainerWidget>();
+			img->setHtmlTagName("img");
+			img->setStyleClass("photo-tray-thumb");
+			img->setId("photo-thumb-" + id_text);
+			// A plain path, like the attachment thumbnails: an image URL never
+			// carries this tab's ?wtd=. The file name is "<date>-<n>.<ext>",
+			// nothing that needs encoding.
+			img->setAttributeValue("src", std::string{tray_url_prefix} + photo.file);
+			img->setAttributeValue("alt", "Uploaded photo " + std::to_string(position));
+			img->setAttributeValue("loading", "lazy");
+			if(photo.width > 0 && photo.height > 0)
+			{
+				img->setAttributeValue("width", std::to_string(photo.width));
+				img->setAttributeValue("height", std::to_string(photo.height));
+			}
+
+			ui::add_block(card, auth::display_name_for(m_users, photo.uploaded_by), "photo-tray-uploader");
+			ui::add_block(card, ui::short_when(photo.uploaded_at, m_formats, m_zone), "photo-tray-date");
+
+			const auto used = used_by.find(photo.key);
+			ui::add_block(card, used == used_by.end() ? std::string{"Not used in a draft"}
+			                                          : "Used in a draft: " + used->second,
+			              "photo-tray-uses")
+			  ->setId("photo-uses-" + id_text);
+
+			if(used != used_by.end() || !may_delete(photo))
+			{
+				return;
+			}
+
+			if(m_confirming == photo.id && m_inline_confirm)
+			{
+				auto* const box = card->addNew<Wt::WContainerWidget>();
+				box->setStyleClass("delete-warning");
+				box->setId("photo-delete-box-" + id_text);
+				ui::add_paragraph(box, "Delete this photo? It is removed from the server and cannot be undone.");
+				auto* const actions = box->addNew<Wt::WContainerWidget>();
+				actions->setStyleClass("admin-actions");
+				ui::add_button(actions, "Delete", ui::button_kind::destructive, "photo-delete-confirm",
+				               ui::button_size::small)
+				  ->clicked()
+				  .connect([this, id = photo.id] { delete_now(id); });
+				ui::add_button(actions, "Cancel", ui::button_kind::secondary, "photo-delete-cancel",
+				               ui::button_size::small)
+				  ->clicked()
+				  .connect(
+				    [this]
+				    {
+					    m_confirming.reset();
+					    build_list();
+				    });
+				return;
+			}
+
+			ui::add_button(card, "Delete", ui::button_kind::destructive, "photo-delete-" + id_text,
+			               ui::button_size::small)
+			  ->clicked()
+			  .connect([this, id = photo.id] { ask_to_delete(id); });
+		}
+
+		void photo_tray_screen::ask_to_delete(long long id)
+		{
+			m_confirming = id;
+			// A scripted page confirms in the popup; a plain one on the card.
+			m_inline_confirm = !Wt::WApplication::instance()->environment().ajax();
+			if(m_inline_confirm)
+			{
+				build_list();
+				return;
+			}
+
+			auto* const content = m_dialog->content();
+			content->clear();
+			ui::add_paragraph(content,
+			                  "This deletes the photo from the tray and from the server. It cannot be undone.");
+			auto* const actions = content->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("admin-actions");
+			ui::add_button(actions, "Delete", ui::button_kind::destructive, "photo-delete-confirm")
+			  ->clicked()
+			  .connect([this, id] { delete_now(id); });
+			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "photo-delete-cancel");
+			cancel->setAttributeValue("type", "button");
+			cancel->setAttributeValue("data-dialog-action", "request-close");
+			m_dialog->on_next_close([this] { m_confirming.reset(); });
+			m_dialog->open();
+		}
+
+		void photo_tray_screen::delete_now(long long id)
+		{
+			m_confirming.reset();
+			const auto finish = [this](bool refused, const std::string& message)
+			{
+				// The card that opened the popup may be gone: focus the heading.
+				if(m_dialog->is_open())
+				{
+					m_dialog->return_focus_to(*m_list_heading);
+					m_dialog->close();
+				}
+				build_list();
+				if(refused)
+				{
+					report(message);
+				}
+				else
+				{
+					announce(message);
+				}
+			};
+
+			// Signed out: the tab has already moved, nothing app-level follows.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			if(const auto refusal = upload_refusal(m_session, "deleted"); !refusal.empty())
+			{
+				finish(true, refusal);
+				return;
+			}
+			const auto photo = m_tray.find(id);
+			if(!photo.has_value())
+			{
+				finish(true, "That photo is no longer in the tray.");
+				return;
+			}
+			if(!may_delete(*photo))
+			{
+				finish(true, "Nothing was deleted: you can delete only photos you uploaded.");
+				return;
+			}
+			const auto used_by = draft_uses();
+			if(const auto used = used_by.find(photo->key); used != used_by.end())
+			{
+				finish(true, "Nothing was deleted. Used in a draft: " + used->second + ".");
+				return;
+			}
+			if(const auto error = media::delete_tray_photo(m_tray, m_media_dir, id); !error.empty())
+			{
+				finish(true, error);
+				return;
+			}
+			finish(false, "Deleted the photo.");
+		}
+
+		void photo_tray_screen::handle_uploaded()
+		{
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			if(const auto refusal = upload_refusal(m_session, "uploaded"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
+
+			const auto date = tray_upload_date();
+
+			std::size_t              added = 0;
+			std::vector<std::string> refusals;
+			const auto&              files = m_file->uploadedFiles();
+			if(files.empty())
+			{
+				report("No file was received. Nothing was uploaded.");
+				return;
+			}
+			for(const auto& file: files)
+			{
+				const auto bytes = text::read_file(file.spoolFileName()).value_or(std::string{});
+				const auto error = media::accept_tray_upload(m_tray, m_media_dir, taken_keys(), bytes,
+				                                             file.clientFileName(), m_session.user_id, date);
+				if(error.empty())
+				{
+					++added;
+				}
+				else
+				{
+					refusals.push_back(file.clientFileName() + ": " + error);
+				}
+			}
+
+			build_list();
+
+			std::string message = added == 1 ? std::string{"Added 1 photo."} : std::format("Added {} photos.", added);
+			if(refusals.empty())
+			{
+				announce(message);
+				return;
+			}
+			for(const auto& line: refusals)
+			{
+				message += " " + line;
+			}
+			report(message);
+		}
+	} // namespace
+
+	std::set<std::string> tray_taken_keys(media::manifest_writer& manifest, draft_db& drafts)
+	{
+		std::set<std::string> taken = drafts.keys_in_use();
+		for(const auto& asset: manifest.load().document.assets)
+		{
+			taken.insert(asset.key);
+		}
+		return taken;
+	}
+
+	std::string tray_upload_date()
+	{
+		const auto now  = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+		const auto zone = attendance::team_zone().value_or(nullptr);
+		const auto day  = zone != nullptr ? attendance::local_day(now, zone)
+		                                  : std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(now)};
+		return attendance::iso_day(day);
+	}
+
+	std::unique_ptr<Wt::WWidget> make_photo_tray_view(const render_context& ctx)
+	{
+		return std::make_unique<photo_tray_screen>(ctx);
+	}
+} // namespace admin

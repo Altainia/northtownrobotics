@@ -47,6 +47,16 @@ namespace auth
 		// promoting an admin. See docs/superpowers/specs/
 		// 2026-11-25-attendance-design.md §1.
 		edit_attendance = 1U << 5,
+		// Uploading photos to the tray (drafts spec §1). NO ROLE HOLDS THIS,
+		// for the reason edit_attendance is kept out of capabilities_for(): a
+		// per-person grant (user_db::set_photo_uploader) OR-ed into the
+		// session by session_capabilities, given by someone holding
+		// manage_users to a student, mentor or parent.
+		upload_photos   = 1U << 6,
+		// Drafting changes to site content for review (drafts spec §1). A
+		// per-person grant like upload_photos (user_db::set_content_drafter),
+		// and it implies upload_photos in the session set.
+		draft_content   = 1U << 7,
 	};
 
 	using capability_set = std::uint32_t;

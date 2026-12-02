@@ -61,7 +61,17 @@ namespace
 		// directory a person reads by hand. seed_loader.cpp ignores it: it
 		// reads a fixed named list per entity and never enumerates keys.
 		out["entity_kind"] = root.get("entity_kind");
-		out["sections"]    = root.get("sections");
+		// A snapshot names its sections' ids; a fixture names no identities, and
+		// the same content inserted in a different order must export the same
+		// bytes, so the key is left out.
+		Wt::Json::Array sections = root.get("sections");
+		for(Wt::Json::Value& value: sections)
+		{
+			Wt::Json::Object section = value;
+			section.erase("id");
+			value = Wt::Json::Value{section};
+		}
+		out["sections"] = sections;
 		return out;
 	}
 

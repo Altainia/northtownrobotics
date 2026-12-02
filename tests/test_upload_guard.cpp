@@ -88,7 +88,7 @@ TEST_CASE("distinct asset keys can slugify to the same filename", "[upload_guard
 TEST_CASE("the size cap is a real number and smaller than what Wt will spool", "[upload_guard]")
 {
 	// 8 MB: comfortably above a full-resolution phone photograph and well
-	// below the 10 MB max-request-size in wt_config.template.xml, so the
+	// below the 50 MB max-request-size in wt_config.template.xml, so the
 	// guard's refusal — which can explain itself — is what a coach hits first,
 	// not Wt's, which cannot.
 	CHECK(media::max_upload_bytes == 8u * 1024u * 1024u);

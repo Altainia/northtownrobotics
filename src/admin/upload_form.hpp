@@ -33,6 +33,12 @@ namespace admin
 		Wt::WPushButton* submit{nullptr};
 	};
 
+	// Names the hidden <iframe> Wt builds inside a WFileUpload under Ajax
+	// (aria-hidden, no tab stop), once it exists. `file_group` is the stable
+	// wrapper around `file_upload` and must already have its id. Shared by
+	// every upload control, which is why it is not inlined in one of them.
+	void hide_upload_iframe(Wt::WContainerWidget* file_group, Wt::WFileUpload* file_upload);
+
 	// What is accepted, and what is removed before anything is stored: the
 	// paragraph above the form.
 	void add_upload_rules(Wt::WContainerWidget* parent);

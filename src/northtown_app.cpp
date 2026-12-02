@@ -128,6 +128,8 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
                                                                                        m_contact{std::make_unique<contact_db>(db_path)},
                                                                                        m_users{std::make_unique<auth::user_db>(db_path)},
                                                                                        m_revisions{std::make_unique<admin::revision_db>(db_path)},
+                                                                                       m_tray{std::make_unique<media::tray_db>(db_path)},
+                                                                                       m_drafts{std::make_unique<admin::draft_db>(db_path)},
                                                                                        m_tasks{std::make_unique<tasks::task_db>(db_path)},
                                                                                        m_attendance{std::make_unique<attendance::attendance_db>(db_path)},
                                                                                        m_manifest{manifest},
@@ -693,7 +695,7 @@ void northtown_app::populate_member_area()
 		area->addNew<Wt::WAnchor>(
 		  Wt::WLink{Wt::LinkType::InternalPath, std::string{attendance::own_record_path}}, "Attendance");
 	}
-	if(auth::can(m_session.capabilities, auth::capability::administer_site))
+	if(admin::access_of(m_session) != admin::admin_access::none)
 	{
 		area->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path}}, "Admin");
 	}
@@ -771,6 +773,8 @@ render_context northtown_app::make_render_context()
 	                      .users = *m_users,
 	                      .session = m_session,
 	                      .revisions = *m_revisions,
+	                      .tray = *m_tray,
+	                      .drafts = *m_drafts,
 	                      .login_ip_limiter = shared_login_ip_limiter(),
 	                      .login_username_limiter = shared_login_username_limiter(),
 	                      .source_ip = m_source_ip,
@@ -841,7 +845,11 @@ render_context northtown_app::make_render_context()
 		                      refresh_badge();
 	                      },
 	                      .sign_in_notice = m_sign_in_notice,
-	                      .attendance = m_attendance.get()};
+	                      .attendance = m_attendance.get(),
+	                      // A page published, unpublished or deleted: this
+	                      // tab's public nav follows at once (drafts spec §8);
+	                      // other sessions on their next page load.
+	                      .on_nav_changed = [this] { m_shell->set_items(nav::build(m_content->load_pages(false))); }};
 }
 
 void northtown_app::show_not_found()
@@ -977,7 +985,17 @@ bool northtown_app::try_admin_path(const std::string& path)
 		return true;
 	}
 
-	if(!auth::can(m_session.capabilities, auth::capability::administer_site))
+	const auto access = admin::access_of(m_session);
+	// An uploader's only screen is the photo tray; /admin goes there (My
+	// account's Site admin and the Admin link both name /admin). Before the
+	// route gate, which opens only /admin/photos to an uploader. The change
+	// is emitted so handle_path renders it and the address follows.
+	if(access == admin::admin_access::uploader && path == paths::admin_path)
+	{
+		setInternalPath("/admin/photos", true);
+		return true;
+	}
+	if(!admin::may_open(access, path))
 	{
 		show_not_found();
 		return true;

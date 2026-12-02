@@ -1,0 +1,217 @@
+@use 'variables' as v;
+
+// The page editor on drafts (drafts spec §7, approved mockup A): the draft
+// banner, the groups of the form, the bar fixed to the bottom of the viewport,
+// and the Live / Not on site / Draft pills.
+
+// So a field scrolled into view by focus is never left under the bar.
+html:has(.editor-bar) {
+  scroll-padding-bottom: 7rem;
+}
+
+.editor-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-md;
+
+  .admin-entity-title {
+    margin: 0;
+  }
+}
+
+.editor-title-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+}
+
+// The words carry the state; the fill repeats it (WCAG 1.4.1). Each is its
+// own measured pair in both palettes.
+.state-pill {
+  display: inline-block;
+  padding: 0.125rem v.$space-sm;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.state-pill-live {
+  background: v.role(pill-live-tint);
+  color: v.role(pill-live);
+}
+
+.state-pill-off {
+  background: v.role(pill-off-tint);
+  color: v.role(pill-off);
+}
+
+.state-pill-draft {
+  background: v.role(pill-draft-tint);
+  color: v.role(pill-draft);
+}
+
+.page-row-state {
+  .state-pill + .state-pill {
+    margin-left: v.$space-xs;
+  }
+}
+
+// "Draft — Ava Quill saved this …", on the amber pair every draft notice
+// uses; its link inherits the measured warning text.
+.editor-draft-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: v.$space-xs v.$space-md;
+  padding: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-lg;
+  border-left: 4px solid v.role(warning-ink);
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
+  font-weight: 600;
+
+  a,
+  a:hover {
+    color: inherit;
+  }
+}
+
+// A confirmation without JavaScript, at the top of the form.
+.editor-confirm {
+  padding: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-lg;
+  border-left: 4px solid v.role(warning-ink);
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
+
+  .editor-confirm-question {
+    margin: 0;
+    font-weight: 600;
+  }
+}
+
+// Publish's confirmation: what changes, then the lists (NEEDS-INPUT fields,
+// other pages with a changed gallery, new photos), then the buttons.
+.publish-details {
+  margin: v.$space-sm 0 v.$space-md;
+
+  .publish-list-lead {
+    margin: v.$space-sm 0 0;
+    font-weight: 600;
+  }
+
+  ul {
+    margin: v.$space-xs 0 0;
+  }
+}
+
+// Each new photo is its thumbnail with its alt text and credit beside it.
+.publish-photos {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    display: flex;
+    gap: v.$space-sm;
+    align-items: flex-start;
+  }
+}
+
+.publish-photo-words,
+.publish-alt-changes > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  p {
+    margin: 0;
+  }
+}
+
+.publish-alt-changes > li + li {
+  margin-top: v.$space-xs;
+}
+
+.publish-alt-key {
+  font-weight: 600;
+}
+
+.publish-photo {
+  display: block;
+  width: 5.5rem;
+  height: 5.5rem;
+  flex: none;
+  object-fit: cover;
+}
+
+// "Page details", "Sections" and "This page" are visibly separate groups: a
+// rule and a gap larger than the one between two sections.
+.editor-group {
+  margin-top: v.$space-lg;
+  padding-top: v.$space-md;
+  border-top: 2px solid v.role(divider);
+
+  > h3 {
+    margin-top: 0;
+  }
+}
+
+.editor-group-details {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.editor-page-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+}
+
+// Fixed to the bottom of the viewport while the form is on screen; the task
+// page's save bar is the precedent. Status on the left, actions on the right.
+.editor-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-sm v.$space-md;
+  margin-top: v.$space-lg;
+  padding: v.$space-sm 0;
+  background: v.role(page-bg);
+  border-top: 1px solid v.role(divider);
+}
+
+.editor-bar-status {
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.editor-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: v.$space-sm;
+}
+
+// A phone: two rows, Publish on its own.
+@media (max-width: v.$bp-mobile) {
+  .editor-bar-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .editor-bar-publish {
+    flex-basis: 100%;
+  }
+}

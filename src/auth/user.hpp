@@ -48,6 +48,14 @@ struct user_record
 	// migration.
 	bool          attendance_editor{false};
 
+	// The upload_photos and draft_content grants (drafts spec §1): per-person,
+	// given through user_db::set_photo_uploader / set_content_drafter,
+	// honoured only for a student, mentor or parent
+	// (auth::may_hold_content_grant), and cleared by change_role otherwise.
+	// Added by the auth domain's version-6 migration.
+	bool          photo_uploader{false};
+	bool          content_drafter{false};
+
 	// The Dates and times setting (attendance display spec, "The setting"),
 	// added by the auth domain's version-4 migration. clock_24h is an integer,
 	// 1 for the 24-hour clock and anything else the 12-hour default;
@@ -68,6 +76,8 @@ struct user_record
 		Wt::Dbo::field(a, email, "email");
 		Wt::Dbo::field(a, email_verified_at, "email_verified_at");
 		Wt::Dbo::field(a, attendance_editor, "attendance_editor");
+		Wt::Dbo::field(a, photo_uploader, "photo_uploader");
+		Wt::Dbo::field(a, content_drafter, "content_drafter");
 		Wt::Dbo::field(a, clock_24h, "clock_24h");
 		Wt::Dbo::field(a, date_order, "date_order");
 	}

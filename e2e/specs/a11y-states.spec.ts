@@ -15,6 +15,7 @@ import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
+import { newestTrayPhotoOf } from '../draft-fixtures';
 import { openSeededRobotEditor } from '../robot-editor';
 import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
@@ -237,6 +238,33 @@ async function openRobotEditor(page: Page) {
 
 const PICKER_DIALOG = 'dialog#picker-dialog[open][aria-labelledby="picker-dialog-title"]';
 
+// The page editor on drafts: a page's editor after a page load, once scripts
+// run (the bar's states are the browser's: form_dirty.js).
+async function openPageEditorScripted(page: Page, slug: string) {
+  await gotoSettled(page, `/admin/pages/${slug}`);
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  await expect(page.locator('#editor-bar')).toBeVisible();
+}
+
+// Saves a draft of `slug` with this meta description (and title, if given).
+async function savePageDraft(page: Page, slug: string, meta: string, title?: string) {
+  await openPageEditorScripted(page, slug);
+  const entries: [string, string][] = [['#page-meta-description', meta]];
+  if (title) entries.push(['#page-title', title]);
+  await setForm(page, entries);
+  await page.locator('#save-draft').click();
+  await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+}
+
+// Discards `slug`'s draft, if it has one.
+async function discardPageDraft(page: Page, slug: string) {
+  await openPageEditorScripted(page, slug);
+  if ((await page.locator('#discard-draft').count()) === 0) return;
+  await clickSettled(page, '#discard-draft');
+  await clickSettled(page, '#discard-draft-confirm');
+  await expect(page.locator('#discard-draft')).toHaveCount(0);
+}
+
 // A gallery section's album controls (page_editor.cpp), on the seeded Media
 // page: the one gallery section whose album global-setup.ts gave a photo
 // ("2025"). Nothing here presses Add to album, so no gallery entry is written.
@@ -456,6 +484,77 @@ async function onNotificationsAs(page: Page, username: string, claim: string) {
   await expect(page.locator('#notifications-heading')).toBeVisible();
 }
 
+// A one-pixel photo uploaded to the tray through its own control, leaving the
+// page on /admin/photos with the card showing. The tray is global to the shared
+// server, so these states put every photo they add back through
+// deleteTrayPhotos.
+async function uploadTrayPhoto(page: Page) {
+  await gotoSettled(page, '/admin/photos');
+  await page.locator('#photo-tray-file-group input[type="file"]').setInputFiles({
+    name: 'a11y-state.png',
+    mimeType: 'image/png',
+    buffer: REVIEW_PNG,
+  });
+  await clickSettled(page, '#photo-tray-submit');
+  await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+}
+
+// Deletes every card on /admin/photos this session may: the coach holds
+// administer_site, so any photo this state's own upload left, and no other
+// state's, because the states of this file run one after another per worker.
+async function deleteTrayPhotos(page: Page) {
+  await gotoSettled(page, '/admin/photos');
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  const mine = page.locator('li.photo-tray-card').filter({ hasText: a11yCoachCredentials.username });
+  for (let left = await mine.count(); left > 0; left--) {
+    await clickSettled(page, mine.first().locator('button[id^="photo-delete-"]'));
+    await clickSettled(page, '#photo-delete-confirm');
+    await expect(mine).toHaveCount(left - 1);
+  }
+}
+
+// The image picker's placement step (drafts spec §4) for `key`, from the
+// Choose image… beside the image-key field `field` (its DOM id).
+async function openPlacementStep(page: Page, field: string, key: string) {
+  await clickSettled(page, `#${field}-choose`);
+  const picker = page.locator('dialog#picker-dialog[open]');
+  await expect(picker).toBeVisible();
+  await clickSettled(page, picker.locator('.picker-grid > li > button', { hasText: key }));
+  await clickSettled(page, '#picker-use');
+  await expect(picker.locator('#placement-alt')).toBeVisible();
+}
+
+// A new section on `slug`'s draft, adding it and opening the editor again; the
+// new section's DOM id prefix ("section-new-<n>").
+async function addDraftSection(page: Page, slug: string): Promise<string> {
+  await openPageEditorScripted(page, slug);
+  await clickSettled(page, '#add-section');
+  const added = page.locator('select[id^="section-new-"][id$="-type"]').last();
+  await expect(added).toBeVisible();
+  const prefix = (await added.getAttribute('id'))!.replace(/-type$/, '');
+  await openPageEditorScripted(page, slug);
+  return prefix;
+}
+
+// A draft of `slug` whose new section shows a photo uploaded to the tray now,
+// placed through the picker with `alt`; the other fields as given. Undo with
+// discardPageDraft, then deleteTrayPhotos.
+async function draftWithTrayPhoto(page: Page, slug: string, alt: string, fields: [string, string][]) {
+  await uploadTrayPhoto(page);
+  const photo = newestTrayPhotoOf(a11yCoachCredentials.username);
+  const prefix = await addDraftSection(page, slug);
+  await setForm(
+    page,
+    fields.map(([id, value]) => [id.replace('<new>', prefix), value] as [string, string]),
+  );
+  await openPlacementStep(page, `${prefix}-asset-key`, photo.key);
+  await page.locator('#placement-alt').fill(alt);
+  await clickSettled(page, '#placement-done');
+  await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
+  await page.locator('#save-draft').click();
+  await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+}
+
 const states: PageState[] = [
   {
     // The attendance number field in a student's Manage popup (attendance
@@ -500,6 +599,19 @@ const states: PageState[] = [
     session: 'admin',
     reach: async (page) => openManagePopup(page, a11yCoachCredentials.username),
     present: [`${ACCOUNT_DIALOG} button.attendance-editor`, `${ACCOUNT_DIALOG} .account-manage-grant-state`],
+  },
+  {
+    // The upload_photos and draft_content grant rows (drafts spec §1): for a
+    // viewer holding manage_users, on a student, mentor or parent. Not
+    // pressed, so the shared student fixture keeps its grants.
+    name: '/admin/accounts, the Manage popup with the photo and drafting grant rows',
+    session: 'admin',
+    reach: async (page) => openManagePopup(page, A11Y_STUDENT),
+    present: [
+      `${ACCOUNT_DIALOG} button[id^="content-drafter-"]`,
+      `${ACCOUNT_DIALOG} button[id^="photo-uploader-"]`,
+      `${ACCOUNT_DIALOG} [id^="content-drafter-state-"]`,
+    ],
   },
   {
     // Delete account… pressed: the confirmation in place of the sections.
@@ -2138,6 +2250,232 @@ const states: PageState[] = [
     ],
   },
   {
+    // /admin/photos with a photo in the tray (admin/photo_tray_view.cpp): the
+    // card grid, its thumbnail, the uploader and date, and Delete. The empty
+    // tray renders one sentence, which is all the route sweep ever saw of it.
+    // The photo is uploaded through the real control and removed again in
+    // undo(), because the tray is global to the shared server.
+    name: 'photo tray with photos',
+    session: 'coach',
+    reach: async (page) => {
+      await uploadTrayPhoto(page);
+    },
+    present: ['li.photo-tray-card img[alt^="Uploaded photo"]', 'li.photo-tray-card button[id^="photo-delete-"]'],
+    undo: async (page) => {
+      await deleteTrayPhotos(page);
+    },
+  },
+  {
+    // /admin/pages/<slug>/preview with no draft: the live page under the
+    // "There is no draft; this is the live page" note. No screen makes a
+    // draft yet; the page editor's Save draft (Task 8) adds the
+    // "page preview of a draft" state.
+    name: 'page preview with no draft',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages/frc/preview');
+    },
+    present: ['[role="note"]#preview-note h2', '#preview-back', 'h1.page-title'],
+  },
+  // The page editor on drafts (drafts spec §7), on the seeded ftc-1 page,
+  // which page-drafts.spec.ts (on frc) never touches. Every one that saves a
+  // draft discards it in undo(), so the page is left with none.
+  {
+    // A draft's banner, its Preview link and the bar with Discard draft…, on
+    // a page load of an editor that has a draft.
+    name: 'page editor with a draft banner',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await savePageDraft(page, 'ftc-1', `A11y banner ${scheme}`);
+      await openPageEditorScripted(page, 'ftc-1');
+    },
+    present: ['#draft-banner[role="status"]', '#draft-banner-preview', '#editor-bar', '#discard-draft', '#this-page'],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // /admin/worklists/drafts with a row in it (drafts spec §9): the tiles
+    // with Drafts waiting for review current, and the table of drafts. With
+    // no draft anywhere the page is one sentence, so reach() saves one.
+    name: 'drafts worklist',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await savePageDraft(page, 'ftc-1', `A11y drafts list ${scheme}`);
+      await gotoSettled(page, '/admin/worklists/drafts');
+    },
+    present: [
+      '#tile-drafts[aria-current="page"]',
+      '#dashboard-drafts table caption',
+      '#dashboard-drafts tr[id^="draft-row-"] th a',
+    ],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // Typed and not saved: Save draft enabled, "Unsaved changes", and Publish
+    // relabelled "Save & publish…". Nothing reaches the server.
+    name: 'page editor dirty bar',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await openPageEditorScripted(page, 'ftc-1');
+      await setForm(page, [['#page-meta-description', `A11y dirty ${scheme}`]]);
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+    },
+    present: ['#save-draft:enabled', '#publish-page', '#preview-draft'],
+  },
+  {
+    // Right after a save: Save draft disabled and reading "Saved ✓".
+    name: 'page editor saved bar',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await savePageDraft(page, 'ftc-1', `A11y saved ${scheme}`);
+      await expect(page.locator('#save-draft')).toHaveText('Saved ✓');
+    },
+    present: ['#save-draft:disabled', '#editor-bar-status', '#draft-banner'],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // Discard draft…'s question, in the editor's popup.
+    name: 'discard draft confirmation',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await savePageDraft(page, 'ftc-1', `A11y discard ${scheme}`);
+      await clickSettled(page, '#discard-draft');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#editor-dialog[open] #discard-draft-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    undo: async (page) => {
+      await clickSettled(page, '#discard-draft-confirm');
+      await expect(page.locator('#discard-draft')).toHaveCount(0);
+    },
+  },
+  {
+    // /admin/pages/<slug>/preview of a saved draft: a changed title, and a new
+    // section showing a photo from the tray, placed through the picker with
+    // its alt text, drawn through /unlisted/tray/.
+    name: 'page preview of a draft',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await draftWithTrayPhoto(page, 'ftc-1', 'A photo from the tray, in a preview', [
+        ['#page-title', 'A11y drafted title'],
+        ['#<new>-body', `A11y preview ${scheme}`],
+      ]);
+      await gotoSettled(page, '/admin/pages/ftc-1/preview');
+      await expect(page.locator('h1.page-title')).toHaveText('A11y drafted title');
+    },
+    present: [
+      '[role="note"]#preview-note h2',
+      '#preview-back',
+      'h1.page-title',
+      'img[alt="A photo from the tray, in a preview"][src*="/unlisted/tray/"]',
+    ],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+      await deleteTrayPhotos(page);
+    },
+  },
+  {
+    // The picker's placement step (drafts spec §4) for a photo still in the
+    // tray: "Not yet on the site", alt text as used here (refused empty, so
+    // its error shows), credit, Back and Use this image. On ftc-1, a draft
+    // section added for it; nothing is chosen. Undo closes the picker,
+    // discards the draft and empties the tray.
+    name: 'picker placement step',
+    session: 'coach',
+    reach: async (page) => {
+      await uploadTrayPhoto(page);
+      const photo = newestTrayPhotoOf(a11yCoachCredentials.username);
+      const prefix = await addDraftSection(page, 'ftc-1');
+      await openPlacementStep(page, `${prefix}-asset-key`, photo.key);
+      await clickSettled(page, '#placement-done');
+      await expect(page.locator('#placement-alt-error')).toContainText('needs alt text');
+    },
+    present: [
+      'dialog#picker-dialog[open] #placement-heading',
+      'dialog#picker-dialog[open] #placement-picture',
+      'dialog#picker-dialog[open] #placement-tray-note',
+      'dialog#picker-dialog[open] #placement-alt[aria-invalid="true"]',
+      'dialog#picker-dialog[open] #placement-alt-error',
+      'dialog#picker-dialog[open] #placement-credit',
+      'dialog#picker-dialog[open] #placement-back',
+      'dialog#picker-dialog[open] #placement-done',
+    ],
+    undo: async (page) => {
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
+      await discardPageDraft(page, 'ftc-1');
+      await deleteTrayPhotos(page);
+    },
+  },
+  {
+    // Publish…'s question (drafts spec §3): the summary, the list of fields
+    // still saying NEEDS-INPUT, and a photo from the tray going on the site.
+    // On ftc-1, a draft adding a section that shows a tray photo, placed
+    // through the picker with its alt text, and a NEEDS-INPUT body. Nothing is
+    // published: undo keeps editing, discards the draft and empties the tray.
+    name: 'publish confirmation with NEEDS-INPUT and new photos',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await draftWithTrayPhoto(page, 'ftc-1', 'A photo from the tray, going on the site', [
+        ['#<new>-body', `NEEDS-INPUT: a11y ${scheme}`],
+      ]);
+      await openPageEditorScripted(page, 'ftc-1');
+      await clickSettled(page, '#publish-page');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-needs-input li',
+      'dialog#editor-dialog[open] #publish-photos img[alt]',
+      // The alt text written for the photo, as visible words beside it.
+      'dialog#editor-dialog[open] #publish-photos .publish-photo-words p',
+      'dialog#editor-dialog[open] #publish-confirm',
+      'dialog#editor-dialog[open] #confirm-keep',
+    ],
+    undo: async (page) => {
+      await clickSettled(page, '#confirm-keep');
+      await discardPageDraft(page, 'ftc-1');
+      await deleteTrayPhotos(page);
+    },
+  },
+  {
+    // Unpublish…'s question, in the editor's popup, on the live ftc-1 page.
+    // Answered Keep editing: the page stays live.
+    name: 'unpublish confirmation',
+    session: 'coach',
+    reach: async (page) => {
+      await openPageEditorScripted(page, 'ftc-1');
+      await clickSettled(page, '#unpublish-page');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#editor-dialog[open] #unpublish-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    undo: async (page) => {
+      await clickSettled(page, '#confirm-keep');
+      await expect(page.locator('dialog#editor-dialog[open]')).toHaveCount(0);
+    },
+  },
+  {
+    // The Delete confirmation, a popup over the grid.
+    name: 'photo tray delete confirmation',
+    session: 'coach',
+    reach: async (page) => {
+      await uploadTrayPhoto(page);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, page.locator('li.photo-tray-card button[id^="photo-delete-"]').first());
+      await expect(page.locator('dialog#photo-tray-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#photo-tray-dialog[open] #photo-delete-confirm', 'dialog#photo-tray-dialog[open] #photo-delete-cancel'],
+    undo: async (page) => {
+      // The popup is still open: Cancel it, then remove the photo.
+      await clickSettled(page, '#photo-delete-cancel');
+      await deleteTrayPhotos(page);
+    },
+  },
+  {
     // /admin/media/tasks with its ORPHAN REPORT in its noisy state.
     //
     // Same shape as the five recorded blind spots: the route is already in
@@ -2651,8 +2989,9 @@ const states: PageState[] = [
   },
   {
     // Under a saved gallery section's Album field: the album's photos as a
-    // list of thumbnails with their alt text, Add image to this album and the
-    // link to Media. Rendered only for a section saved as a gallery.
+    // list of thumbnails with their alt text, each with Remove from this
+    // album, Add image to this album and the link to Media. Rendered only for
+    // a section saved as a gallery.
     name: 'gallery photo list',
     session: 'coach',
     reach: async (page) => {
@@ -2660,13 +2999,35 @@ const states: PageState[] = [
     },
     present: [
       '[id$="-album-photos"] ul.worklist-list > li.worklist-row img.worklist-thumb[alt]',
+      '[id$="-album-photos"] li.worklist-row button[id*="-album-remove-"][aria-label^="Remove "]',
       '[id$="-album-add"][aria-haspopup="dialog"]',
       'a[id$="-album-edit-link"][href$="/admin/media"]',
     ],
   },
   {
-    // The picker's finish step for an album, after Use: the picture, Caption
-    // and Add to album. Never confirmed, so the album is unchanged.
+    // Without JavaScript a gallery section's album gets a plain form under
+    // its list in place of Add image to this album: a key, alt text as used
+    // here, credit and caption. Never submitted, so the page has no draft.
+    name: 'gallery album form without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages/media');
+      await expect(page.locator('[id$="-album-new"]').first()).toBeVisible();
+    },
+    present: [
+      '[id$="-album-new"] h6',
+      'label[for$="-album-new-key"]',
+      'label[for$="-album-new-alt"]',
+      'label[for$="-album-new-credit"]',
+      'label[for$="-album-new-caption"]',
+      '[id$="-album-new-submit"]',
+    ],
+  },
+  {
+    // The picker's placement step for an album, after Use: the picture, alt
+    // text as used here, credit, Caption and Use this image. Never confirmed,
+    // so the page has no draft.
     name: 'add-to-album step',
     session: 'coach',
     reach: async (page) => {
@@ -2676,16 +3037,17 @@ const states: PageState[] = [
       await expect(dialog).toBeVisible();
       await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
       await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
-      await expect(page.locator('#album-step-add')).toBeVisible();
+      await expect(page.locator('#placement-done')).toBeVisible();
     },
     present: [
       PICKER_DIALOG,
       '#picker-review',
-      '#album-step-picture[alt]',
-      'label[for="album-caption"]',
-      '#album-caption',
-      '#album-step-back',
-      '#album-step-add',
+      '#placement-picture[alt]',
+      'label[for="placement-alt"]',
+      'label[for="placement-caption"]',
+      '#placement-caption',
+      '#placement-back',
+      '#placement-done',
     ],
   },
   {
@@ -2712,15 +3074,15 @@ const states: PageState[] = [
         [['#picker-adopt-alt', 'A picture adopted into the image list for an album']],
         '#picker-adopt-submit',
       );
-      await expect(page.locator('#album-step-lead')).toContainText('is now in the image list');
+      await expect(page.locator('#placement-lead')).toContainText('is now in the image list');
     },
     present: [
       PICKER_DIALOG,
       '#picker-review',
-      '#album-step-lead',
-      '#album-step-picture[alt]',
-      'label[for="album-caption"]',
-      '#album-step-add',
+      '#placement-lead',
+      '#placement-picture[alt]',
+      'label[for="placement-caption"]',
+      '#placement-done',
     ],
     // The key the adopt form suggested from the file's name.
     undo: async (page, scheme) => {

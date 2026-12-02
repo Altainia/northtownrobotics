@@ -90,6 +90,8 @@ set(NTR_TASK_PAGE_SRC
 # is the CMS write path and only the admin targets link it.
 set(NTR_MEDIA_SRC
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp)
 
@@ -109,12 +111,15 @@ set(NTR_MAIL_SRC
 
 # The image guard: media::sniff and strip_metadata, and the SVG cleaner that
 # strip_metadata dispatches an SVG to. upload_guard.cpp calls clean_svg, so the
-# two travel together — and every target that lists this group links
-# LibXml2::LibXml2, which svg_clean.cpp parses with. 8 targets literally, and
-# every ${NTR_ADMIN_CORE_SRC} target through it.
+# two travel together. image_shrink.cpp, which shrinks raster uploads, rides
+# along. So every target that lists this group links two libraries:
+# LibXml2::LibXml2, which svg_clean.cpp parses SVG with, and PkgConfig::VIPS,
+# which image_shrink.cpp resizes with. 13 targets list it literally, and every
+# ${NTR_ADMIN_CORE_SRC} target gets it through that group.
 set(NTR_IMAGE_GUARD_SRC
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/svg_clean.cpp)
+  ${CMAKE_SOURCE_DIR}/src/media/svg_clean.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/image_shrink.cpp)
 
 # The QR encoder stack. qr::svg_for calls into matrix, which calls encoder,
 # which calls galois — an undefined reference at link time without all four,
@@ -138,11 +143,9 @@ set(NTR_QR_SRC
 # manifest_writer.cpp and media_store.cpp; dashboard_view.cpp reads the inbox count through
 # contact_db.cpp; render_context holds a tasks::task_db&.
 #
-# 23 targets. Exactly one of them, test_revision_db, links this and nothing
-# else. The other 22 link ${NTR_ADMIN_SCREEN_SRC} below: sixteen with only
-# their own test file beside it, test_admin_shell with the public-site widgets
-# its preview test renders, and the five attendance-screen targets with the
-# attendance sources they test.
+# Every target that links it does so through ${NTR_ADMIN_SCREEN_SRC} below:
+# most with only their own test file beside it, and the five
+# attendance-screen targets with the attendance sources they test.
 set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
@@ -151,22 +154,30 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_repoint.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_worklists.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_review.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/key_chooser.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/image_picker.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/placement_form.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/upload_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/photo_tray_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_listing.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_publish.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_album.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/terminals_view.cpp
@@ -203,12 +214,39 @@ set(NTR_ADMIN_CORE_SRC
 # test_image_picker, test_inbox_view, test_key_chooser, test_media_editor,
 # test_media_store, test_media_worklist, test_page_editor, test_people_editor,
 # test_terminals_view); six more add sources of their own.
+# test_photo_tray_view also links it.
 # test_revision_db links ${NTR_ADMIN_CORE_SRC} without these; it stands up no
 # render_context.
+#
+# The public renderers come with it: /admin/pages/<slug>/preview
+# (draft_preview.cpp) draws a page through content_page and every section
+# renderer the live site uses, so admin_shell.cpp's dispatcher reaches all of
+# them, and the members gate behind them reaches the mail module. That is why
+# test_revision_db links this group too now, and why every target holding it
+# links cmark (the loop at the bottom of this file).
+set(NTR_PUBLIC_RENDER_SRC
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_preview.cpp
+  ${CMAKE_SOURCE_DIR}/src/pages/content_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/section_renderers.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  # build_reset_form() composes its message through
+  # mail::compose_password_reset.
+  ${CMAKE_SOURCE_DIR}/src/mail/reset_mail.cpp)
 set(NTR_ADMIN_SCREEN_SRC
   ${NTR_ADMIN_CORE_SRC}
   ${NTR_MAIL_SRC}
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp)
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${NTR_PUBLIC_RENDER_SRC})
 # ---------------------------------------------------------------------------
 
 # test_paths — header-only, no extra libs
@@ -495,6 +533,8 @@ add_executable(test_sponsors_section test_sponsors_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_sponsors_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_sponsors_section PRIVATE PkgConfig::CMARK Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
@@ -507,6 +547,8 @@ add_executable(test_robot_routing test_robot_routing.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_robot_routing PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_robot_routing PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK)
@@ -702,7 +744,7 @@ catch_discover_tests(test_account_manage)
 add_executable(test_accounts_view test_accounts_view.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_accounts_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_accounts_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
+target_link_libraries(test_accounts_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_accounts_view)
 
 # test_claim_page — the page's three states, each of which must carry exactly
@@ -853,9 +895,9 @@ catch_discover_tests(test_content_export)
 # its own translation unit purely to shorten this list would put the write path
 # somewhere other than the screen that drives it, which is worse.
 add_executable(test_revision_db test_revision_db.cpp
-  ${NTR_ADMIN_CORE_SRC})
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_revision_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_revision_db)
 
 # test_history_view — the /admin/history screen and the wiring between its
@@ -865,7 +907,7 @@ catch_discover_tests(test_revision_db)
 add_executable(test_history_view test_history_view.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_history_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_history_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
+target_link_libraries(test_history_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_history_view)
 
 # test_admin_shell — the admin frame's structure and the routing function
@@ -877,31 +919,12 @@ catch_discover_tests(test_history_view)
 # /admin/* paths answer and which become the site's 404 means standing all of
 # them up. Tasks 10-13 reuse the same fixture.
 add_executable(test_admin_shell test_admin_shell.cpp
-  ${NTR_ADMIN_SCREEN_SRC}
-  # content_page.cpp and its section renderers, pulled in by Task 9's preview
-  # test: a page is rendered through the same dispatcher the live site uses,
-  # not a stub, so the h1/banner ordering check is real.
-  ${CMAKE_SOURCE_DIR}/src/pages/content_page.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/section_renderers.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
-  # account_manage.cpp, attendance_routes.cpp and the QR encoder come with
-  # ${NTR_ADMIN_SCREEN_SRC}, for /admin/accounts.
-  ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
-  # Part C: build_reset_form() composes its message through
-  # mail::compose_password_reset — an undefined reference at link time
-  # without this, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/mail/reset_mail.cpp)
+  # The public renderers its preview tests draw come with the group
+  # (NTR_PUBLIC_RENDER_SRC): a page is rendered through the same dispatcher
+  # the live site uses, not a stub, so the h1/banner ordering check is real.
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_admin_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK LibXml2::LibXml2)
+target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_admin_shell)
 
 # test_page_editor — which fields render for which section type, and that
@@ -909,8 +932,25 @@ catch_discover_tests(test_admin_shell)
 add_executable(test_page_editor test_page_editor.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_page_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
+target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_page_editor)
+
+# test_draft_publish — Publish's three steps for a page draft (media,
+# content, albums), the undo of each, Unpublish, and the confirmation's
+# preview.
+add_executable(test_draft_publish test_draft_publish.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_draft_publish PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_publish PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_draft_publish)
+
+# test_tray_listing — a tray photo moved into the image list on publish, and
+# back out again when the publish's content step fails.
+add_executable(test_tray_listing test_tray_listing.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_tray_listing PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_tray_listing PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_tray_listing)
 
 # test_entity_editors — the robot, sponsor and event editors. Three screens
 # rather than one engine, so the shape each guard protects is different: a
@@ -924,14 +964,14 @@ catch_discover_tests(test_page_editor)
 add_executable(test_entity_editors test_entity_editors.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_entity_editors PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_entity_editors PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
+target_link_libraries(test_entity_editors PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_entity_editors)
 
 # test_inbox_view — the contact inbox, including its plain-text rendering rule.
 add_executable(test_inbox_view test_inbox_view.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_inbox_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_inbox_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
+target_link_libraries(test_inbox_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_inbox_view)
 
 # test_image_picker — the two-tab image picker (admin/image_picker.hpp), the
@@ -941,7 +981,7 @@ catch_discover_tests(test_inbox_view)
 add_executable(test_image_picker test_image_picker.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_image_picker PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_image_picker PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
+target_link_libraries(test_image_picker PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_image_picker)
 
 # test_media_editor — the assets and media items screen. Threads::Threads is
@@ -953,7 +993,7 @@ find_package(Threads REQUIRED)
 add_executable(test_media_editor test_media_editor.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_media_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_media_editor)
 
 # test_media_store — media/pending/, where an upload waits until its entry
@@ -962,7 +1002,7 @@ catch_discover_tests(test_media_editor)
 add_executable(test_media_store test_media_store.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_media_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_media_store PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_media_store PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_media_store)
 
 # test_media_worklist — the dashboard's three image worklists as pure
@@ -974,7 +1014,7 @@ catch_discover_tests(test_media_store)
 add_executable(test_media_worklist test_media_worklist.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_media_worklist PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_media_worklist PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_media_worklist PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_media_worklist)
 
 # test_people_editor — the staff and alumni screen, and the takedown.
@@ -984,7 +1024,7 @@ catch_discover_tests(test_media_worklist)
 add_executable(test_people_editor test_people_editor.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_people_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_people_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_people_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_people_editor)
 
 # test_attachment_review — /admin/media/tasks: the board-wide list of every
@@ -992,7 +1032,7 @@ catch_discover_tests(test_people_editor)
 add_executable(test_attachment_review test_attachment_review.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_attachment_review PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_attachment_review PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_attachment_review PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_attachment_review)
 
 # test_admin_routes — the admin tab bar's order and labels, which tab each
@@ -1001,7 +1041,7 @@ catch_discover_tests(test_attachment_review)
 add_executable(test_admin_routes test_admin_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_admin_routes PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_admin_routes PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_admin_routes PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_admin_routes)
 
 # test_dashboard_view — the /admin overview's tiles (Unhandled messages, Needs
@@ -1011,19 +1051,21 @@ catch_discover_tests(test_admin_routes)
 add_executable(test_dashboard_view test_dashboard_view.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_dashboard_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_dashboard_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_dashboard_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_dashboard_view)
 
 # test_needs_input — where each NEEDS-INPUT marker is, and that the places add
 # up to the markers an export holds.
 add_executable(test_needs_input test_needs_input.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_needs_input PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_needs_input PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+target_link_libraries(test_needs_input PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_needs_input)
 
 # test_terminals_view — /attendance/terminals: register (the key shown once),
@@ -1032,7 +1074,7 @@ catch_discover_tests(test_needs_input)
 add_executable(test_terminals_view test_terminals_view.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_terminals_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_terminals_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_terminals_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_terminals_view)
 
 # test_attendance_view — /attendance and /attendance/by-day (the coach table,
@@ -1045,7 +1087,7 @@ add_executable(test_attendance_view test_attendance_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_attendance_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_attendance_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_attendance_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_attendance_view)
 
 # test_student_record_view — /attendance/student/<id>: days, totals, set-aside
@@ -1058,7 +1100,7 @@ add_executable(test_student_record_view test_student_record_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_student_record_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_student_record_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_student_record_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_student_record_view)
 
 # test_correct_day — correcting one day: the preview sentence, the record's
@@ -1072,7 +1114,7 @@ add_executable(test_correct_day test_correct_day.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_correct_day PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_correct_day PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_correct_day PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_correct_day)
 
 # test_day_chart — the chart Team by day leads with: which days get a bar,
@@ -1082,7 +1124,7 @@ add_executable(test_day_chart test_day_chart.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_day_chart PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_day_chart PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_day_chart PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_day_chart)
 
 # test_disclosure — ui::add_disclosure: its details/summary markup, and the
@@ -1090,7 +1132,7 @@ catch_discover_tests(test_day_chart)
 add_executable(test_disclosure test_disclosure.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_disclosure PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_disclosure PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_disclosure PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_disclosure)
 
 # test_year_calendar — the calendar a student's record leads with: each
@@ -1100,7 +1142,7 @@ add_executable(test_year_calendar test_year_calendar.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_year_calendar PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_year_calendar PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_year_calendar PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_year_calendar)
 
 # test_manifest_document — the manifest as a value: parse, validate, serialise.
@@ -1122,6 +1164,32 @@ target_include_directories(test_manifest_writer PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_manifest_writer PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_manifest_writer)
 
+# test_tray_db — the photo tray's table.
+add_executable(test_tray_db test_tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_tray_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_tray_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_tray_db)
+
+# test_tray_store — next_tray_key, accept_tray_upload and delete_tray_photo.
+add_executable(test_tray_store test_tray_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
+  ${NTR_IMAGE_GUARD_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_tray_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_tray_store PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_tray_store)
+
+# test_image_shrink — media::shrink_image against libvips-made fixtures.
+add_executable(test_image_shrink test_image_shrink.cpp
+  ${NTR_IMAGE_GUARD_SRC})
+target_include_directories(test_image_shrink PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_image_shrink PRIVATE Catch2::Catch2WithMain Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_image_shrink)
+
 # test_upload_guard — sniffing, the size cap, and metadata stripping. This
 # parses untrusted binary; per the spec it is the most important test group in
 # the sub-project. Threads::Threads is needed for the concurrent-CRC-table
@@ -1131,7 +1199,7 @@ catch_discover_tests(test_manifest_writer)
 add_executable(test_upload_guard test_upload_guard.cpp
   ${NTR_IMAGE_GUARD_SRC})
 target_include_directories(test_upload_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_upload_guard PRIVATE Catch2::Catch2WithMain Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_upload_guard PRIVATE Catch2::Catch2WithMain Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 # Real-encoder WebP files (tests/fixtures/webp/make_fixtures.py), read from the
 # source tree so the committed bytes are what is tested.
 target_compile_definitions(test_upload_guard PRIVATE
@@ -1146,7 +1214,7 @@ catch_discover_tests(test_upload_guard)
 add_executable(test_svg_clean test_svg_clean.cpp
   ${NTR_IMAGE_GUARD_SRC})
 target_include_directories(test_svg_clean PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_svg_clean PRIVATE Catch2::Catch2WithMain Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_svg_clean PRIVATE Catch2::Catch2WithMain Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 target_compile_definitions(test_svg_clean PRIVATE
   NTR_SVG_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/svg_corpus")
 catch_discover_tests(test_svg_clean)
@@ -1342,7 +1410,7 @@ add_executable(test_board_view test_board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_board_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_board_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
-  PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
+  PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_board_view)
 
 # test_quick_look — a task's editor in a popup over a host's page (the board
@@ -1367,7 +1435,7 @@ add_executable(test_quick_look test_quick_look.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_quick_look PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_quick_look PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
-  PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
+  PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_quick_look)
 
 # test_assignee_picker — the task page's and the New task form's one
@@ -1411,7 +1479,7 @@ add_executable(test_task_editor test_task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_editor PRIVATE
-  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_task_editor)
 
 # test_blockers_section — the task editor's Blocked-by fieldset: what it lists,
@@ -1439,7 +1507,7 @@ add_executable(test_blockers_section test_blockers_section.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_blockers_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_blockers_section PRIVATE
-  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_blockers_section)
 
 # test_comment_thread — Task 9's comment thread: markdown bodies, the
@@ -1467,7 +1535,7 @@ add_executable(test_comment_thread test_comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_comment_thread PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_comment_thread PRIVATE
-  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_comment_thread)
 
 # test_settings_view — the /tasks/settings screen: the five toggles, task
@@ -1525,7 +1593,7 @@ add_executable(test_timeline_view test_timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_timeline_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_timeline_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
-  PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
+  PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_timeline_view)
 
 # test_timeline_layout — the pure model behind the timeline: grouping by
@@ -1642,6 +1710,8 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   # revision_db.cpp calls entity_kind_from_string/to_string, which live in
   # entity_snapshot.cpp — an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
@@ -1650,7 +1720,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${NTR_MAIL_SRC})
 target_include_directories(test_tasks_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_tasks_shell PRIVATE
-  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK LibXml2::LibXml2)
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_tasks_shell)
 
 # test_attachment_guard — Task 13's allow-list: size, then sniff (reusing
@@ -1662,7 +1732,7 @@ add_executable(test_attachment_guard test_attachment_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
   ${NTR_IMAGE_GUARD_SRC})
 target_include_directories(test_attachment_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_attachment_guard PRIVATE Catch2::Catch2WithMain LibXml2::LibXml2)
+target_link_libraries(test_attachment_guard PRIVATE Catch2::Catch2WithMain LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_attachment_guard)
 
 # test_attachment_resource — Task 14's containment rule and membership gate.
@@ -1705,7 +1775,7 @@ add_executable(test_unlisted_resource test_unlisted_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_unlisted_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_unlisted_resource PRIVATE
-  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_unlisted_resource)
 
 # test_archive_view — the /tasks/archive screen: the archived rows and only
@@ -1994,6 +2064,7 @@ foreach(ntr_target IN LISTS ntr_test_targets)
       list(APPEND ntr_seen ${ntr_source})
     endif()
   endforeach()
+
   if(ntr_dupes)
     list(REMOVE_DUPLICATES ntr_dupes)
     string(REPLACE ";" "\n    " ntr_dupes_text "${ntr_dupes}")
@@ -2011,8 +2082,41 @@ endforeach()
 add_executable(test_key_chooser test_key_chooser.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_key_chooser PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_key_chooser PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+target_link_libraries(test_key_chooser PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_key_chooser)
+
+# test_photo_tray_view — /admin/photos: the tray's grid, uploads and deletes.
+add_executable(test_photo_tray_view test_photo_tray_view.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_photo_tray_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_photo_tray_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_photo_tray_view)
+
+# test_placement_form — the step after choosing an image for a place (drafts
+# spec section 4): alt text as used here, credit, a caption for an album
+# photo, and where else a listed image is shown.
+add_executable(test_placement_form test_placement_form.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_placement_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_placement_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_placement_form)
+
+# test_image_source — live_images and the draft overlay (draft_images): tray
+# photos, per-placement alt text, album changes.
+add_executable(test_image_source test_image_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
+  ${NTR_MEDIA_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_image_source PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_image_source PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_image_source)
+
+# test_draft_preview — /admin/pages/<slug>/preview.
+add_executable(test_draft_preview test_draft_preview.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_draft_preview PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_preview PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_draft_preview)
 
 # Every test target that compiles auth::hash_password links libxcrypt. Done by
 # looking at each target's sources rather than per target, because two dozen
@@ -2022,6 +2126,16 @@ foreach(ntr_target IN LISTS ntr_test_targets)
   get_target_property(ntr_sources ${ntr_target} SOURCES)
   if(ntr_sources AND "${ntr_sources}" MATCHES "src/auth/password_hash\\.cpp")
     target_link_libraries(${ntr_target} PRIVATE ${CRYPT_LIBRARY})
+  endif()
+endforeach()
+
+# Every target whose sources include the Markdown wrapper links cmark: the
+# admin screen group carries it (NTR_PUBLIC_RENDER_SRC), so two dozen targets
+# need it at once.
+foreach(ntr_target IN LISTS ntr_test_targets)
+  get_target_property(ntr_sources ${ntr_target} SOURCES)
+  if(ntr_sources AND "${ntr_sources}" MATCHES "src/content/markdown\\.cpp")
+    target_link_libraries(${ntr_target} PRIVATE PkgConfig::CMARK)
   endif()
 endforeach()
 
@@ -2056,3 +2170,20 @@ add_executable(test_scroll_region test_scroll_region.cpp)
 target_include_directories(test_scroll_region PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_scroll_region PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_scroll_region)
+
+# test_draft_payload — placements and album changes <-> JSON. No database.
+add_executable(test_draft_payload test_draft_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp)
+target_include_directories(test_draft_payload PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_payload PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_draft_payload)
+
+# test_draft_db — the drafts table: versioned saves, discard, keys in use.
+add_executable(test_draft_db test_draft_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_draft_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_draft_db)

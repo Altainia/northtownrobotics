@@ -38,6 +38,10 @@ namespace admin
 		gallery_entry,
 		alumni,
 		staff_photo,
+		// A saved draft (admin/draft_worklists.hpp): what it will show once
+		// published. Never re-pointed (repoint_references leaves it alone):
+		// a draft is changed in its own editor.
+		draft,
 	};
 
 	// One place an image key is used, and where to go to see it.
@@ -57,8 +61,12 @@ namespace admin
 		// /admin/media for a gallery entry and /admin/media/people for an
 		// alumni or staff photo.
 		std::string view_path;
-		// The section, robot or sponsor id; 0 for the manifest-held kinds.
+		// The section, robot or sponsor id; the page id for a draft; 0 for
+		// the manifest-held kinds.
 		long long owner_id{0};
+		// A draft's item title ("FRC"), for a sentence naming the draft;
+		// empty for every other kind.
+		std::string draft_of{};
 	};
 
 	// Every image reference on the site: page sections whose type shows an
@@ -67,6 +75,27 @@ namespace admin
 	// the database, and gallery entries and alumni and staff photos (published
 	// or not) from `doc`. Empty keys are skipped. Sorted by key, then by label.
 	std::vector<image_reference> collect_image_references(content_db& content, const media::manifest_document& doc);
+
+	// The same, plus every saved draft's references
+	// (admin::collect_draft_references), sorted as above: what the worklists,
+	// the takedowns and the deletes ask, because a key a draft uses is still
+	// in use. Defined in draft_worklists.cpp, so the targets that link this
+	// file for the URL builder need not link the draft store.
+	std::vector<image_reference> collect_image_references(const render_context&           ctx,
+	                                                      const media::manifest_document& doc);
+
+	// What a visitor can see today, and nothing else (drafts spec §4: the
+	// listed images a drafter may see are those whose alt text is already in
+	// public HTML). An image section on a page visitors reach
+	// (content::is_for_visitors); a robot's hero (every robot has a public
+	// page, unless its name is a NEEDS-INPUT marker); a sponsor's logo when a
+	// page visitors reach has a sponsors section; and a gallery entry whose
+	// album a gallery section on such a page names, or a robot's page shows
+	// (the album named by its slug). Never a staff or alumni photo. Each
+	// label is the PLACE, for "Also shown on: Home, FRC": the page's title, or
+	// "<robot name> (<year>)". Sorted by key, then label.
+	std::vector<image_reference> collect_published_image_references(content_db&                     content,
+	                                                                const media::manifest_document& doc);
 
 	// Whether a person's photo `key` is used by nothing else: exactly one
 	// reference in `refs` names it, which is the person's own row. References
@@ -90,7 +119,8 @@ namespace admin
 	                                               const media::manifest_document&     doc);
 
 	// find_missing_images over a fresh read of the manifest and the content
-	// it refers to: the keys a key_chooser offers. Empty when the manifest
+	// and drafts that refer to it: the keys a key_chooser offers. Defined in
+	// draft_worklists.cpp. Empty when the manifest
 	// will not parse — "Another key…" still works then, and the adopt
 	// itself says what is wrong.
 	std::vector<missing_image> current_missing_images(const render_context& ctx);

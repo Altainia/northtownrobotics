@@ -23,6 +23,7 @@
 #include "admin/revocation.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/content_export.hpp"
+#include "admin/draft_worklists.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/history_view.hpp"
 #include "admin/image_picker.hpp"
@@ -224,6 +225,11 @@ namespace admin
 			void export_now();
 
 			std::optional<worklist> m_page;
+			// A drafter's overview and drafts list (drafts spec §1, §9): the
+			// drafts tile and nothing else, because every other count reads a
+			// store (the image list, the inbox, the terminals) a drafter does
+			// not manage.
+			bool m_drafts_only{false};
 
 			// References to the stores, never to the render_context: that
 			// struct is built on the stack by the page controller and lives
@@ -277,6 +283,7 @@ namespace admin
 			// or read but failed validation, and how.
 			int                        m_markers{0};
 			std::size_t                m_unhandled{0};
+			std::size_t                m_drafts{0};
 			std::optional<long long>   m_refused;
 			bool                       m_images_unreadable{false};
 			bool                       m_images_invalid{false};
@@ -296,6 +303,7 @@ namespace admin
 		  admin_shell{screen::dashboard,
 		              page.has_value() ? std::string{worklist_for(*page).title} : std::string{"Site administration"}},
 		  m_page{page},
+		  m_drafts_only{is_limited(access_of(ctx.session))},
 		  m_content{ctx.content},
 		  m_manifest{ctx.manifest},
 		  m_revisions{ctx.revisions},
@@ -306,7 +314,8 @@ namespace admin
 			attach_status("dashboard-summary");
 
 			m_body = body()->addNew<Wt::WContainerWidget>();
-			if(m_page == worklist::missing || m_page == worklist::unlisted || m_page == worklist::unused)
+			if(!m_drafts_only &&
+			   (m_page == worklist::missing || m_page == worklist::unlisted || m_page == worklist::unused))
 			{
 				m_dialog = body()->addNew<ui::modal_dialog>("review-dialog", "Review");
 			}
@@ -347,6 +356,7 @@ namespace admin
 			// This is precisely the state in which a coach opens /admin to find
 			// out what is wrong, so it has to render something rather than 500.
 			std::vector<needs_input_hit> hits;
+			std::vector<draft_row>       drafts;
 			image_worklists              images;
 			std::vector<std::string>     image_errors;
 			std::vector<revision_entry>  revisions;
@@ -355,64 +365,71 @@ namespace admin
 			std::string                  read_error;
 			try
 			{
-				// Counted over exactly the text an export would write
-				// (admin/needs_input.hpp), so this number is the one `grep -c
-				// NEEDS-INPUT` finds in the exported files.
-				hits      = find_needs_input(m_content);
-				unhandled = m_ctx.contact_store.unhandled_count();
-
-				// The door terminals are an admin's alone, by role (attendance
-				// spec §1), so a coach is not offered a tile that 404s.
-				if(m_ctx.attendance != nullptr && m_ctx.session.user_role == auth::role::admin)
+				// Only page titles, names, times and counts: what a drafter
+				// may see too.
+				drafts = collect_draft_rows(m_ctx);
+				if(!m_drafts_only)
 				{
-					const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-					refused        = m_ctx.attendance->refused_since(now - refused_window);
-				}
+					// Counted over exactly the text an export would write
+					// (admin/needs_input.hpp), plus each draft's own markers, which
+					// a publish would put on the site.
+					hits      = find_needs_input(m_content, m_ctx.drafts);
+					unhandled = m_ctx.contact_store.unhandled_count();
 
-				// An entry still naming pending/ is an upload interrupted
-				// after its entry was saved (media/media_store.hpp). Finished
-				// here as well as at startup, BEFORE the lists are worked out,
-				// so a finished upload is listed as the image it now is rather
-				// than as a file nothing serves yet.
-				images.unfinished_uploads = media::finish_pending_uploads(m_manifest, m_media_dir);
+					// The door terminals are an admin's alone, by role (attendance
+					// spec §1), so a coach is not offered a tile that 404s.
+					if(m_ctx.attendance != nullptr && m_ctx.session.user_role == auth::role::admin)
+					{
+						const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+						refused        = m_ctx.attendance->refused_since(now - refused_window);
+					}
 
-				// The manifest as it is on disk now, not the database derived
-				// from it: the manifest is authoritative, and the derived
-				// tables lag it whenever a rescan was incomplete.
-				//
-				// Only a PARSE failure stops the lists. load() also reports
-				// validate_manifest's errors (an entry whose file was removed
-				// by hand, empty alt text), and then returns the whole parsed
-				// document on purpose — so the lists are still right, and one
-				// bad entry must not hide all three. The entry's own fault is
-				// said in a sentence pointing at Media, which can fix it.
-				const auto loaded = m_manifest.load();
-				images.invalid    = !loaded.errors.empty() && !loaded.parse_failed;
-				image_errors      = loaded.errors;
-				if(loaded.parse_failed)
-				{
-					images.unreadable = true;
-				}
-				else
-				{
-					// Assets are absent at build time by design, so content
-					// pointing at an image the media store does not provide is
-					// invisible everywhere except startup's stderr — which
-					// nobody reads on a running server. This is where a coach
-					// sees it.
-					const auto refs = collect_image_references(m_content, loaded.document);
-					images.missing  = find_missing_images(refs, loaded.document);
-					images.unused   = find_unused_images(refs, loaded.document);
-					// The other direction: a file on disk that no entry names.
-					// One under img/ is PUBLIC — served from disk without the
-					// manifest being consulted — and might be a photograph of
-					// a student.
-					images.unlisted = media::find_unlisted_files(loaded.document, m_media_dir);
-				}
+					// An entry still naming pending/ is an upload interrupted
+					// after its entry was saved (media/media_store.hpp). Finished
+					// here as well as at startup, BEFORE the lists are worked out,
+					// so a finished upload is listed as the image it now is rather
+					// than as a file nothing serves yet.
+					images.unfinished_uploads = media::finish_pending_uploads(m_manifest, m_media_dir);
 
-				if(!m_page.has_value())
-				{
-					revisions = m_revisions.recent(dashboard_revision_limit);
+					// The manifest as it is on disk now, not the database derived
+					// from it: the manifest is authoritative, and the derived
+					// tables lag it whenever a rescan was incomplete.
+					//
+					// Only a PARSE failure stops the lists. load() also reports
+					// validate_manifest's errors (an entry whose file was removed
+					// by hand, empty alt text), and then returns the whole parsed
+					// document on purpose — so the lists are still right, and one
+					// bad entry must not hide all three. The entry's own fault is
+					// said in a sentence pointing at Media, which can fix it.
+					const auto loaded = m_manifest.load();
+					images.invalid    = !loaded.errors.empty() && !loaded.parse_failed;
+					image_errors      = loaded.errors;
+					if(loaded.parse_failed)
+					{
+						images.unreadable = true;
+					}
+					else
+					{
+						// Assets are absent at build time by design, so content
+						// pointing at an image the media store does not provide is
+						// invisible everywhere except startup's stderr — which
+						// nobody reads on a running server. This is where a coach
+						// sees it. Drafts included: a key a draft uses is not
+						// unused, and one it names that nothing holds is missing.
+						const auto refs = collect_image_references(m_ctx, loaded.document);
+						images.missing  = find_missing_images(refs, loaded.document);
+						images.unused   = find_unused_images(refs, loaded.document);
+						// The other direction: a file on disk that no entry names.
+						// One under img/ is PUBLIC — served from disk without the
+						// manifest being consulted — and might be a photograph of
+						// a student.
+						images.unlisted = media::find_unlisted_files(loaded.document, m_media_dir);
+					}
+
+					if(!m_page.has_value())
+					{
+						revisions = m_revisions.recent(dashboard_revision_limit);
+					}
 				}
 			}
 			catch(const std::exception& e)
@@ -426,7 +443,7 @@ namespace admin
 				// drawn with zeroes in them: zero is a number a coach would act
 				// on.
 				add_paragraph(m_body,
-				              m_page.has_value()
+				              m_page.has_value() || m_drafts_only
 				                ? "The site's content could not be read, so there is nothing to show here: " + read_error
 				                : "The site's content could not be read, so there is nothing to show here and the "
 				                  "Export button below will refuse: " +
@@ -438,7 +455,7 @@ namespace admin
 				// catches its own failures, and a screen that offered nothing
 				// at all would send a coach to the command line with no idea
 				// what to run.
-				if(!m_page.has_value())
+				if(!m_page.has_value() && !m_drafts_only)
 				{
 					add_export_section(m_body);
 				}
@@ -456,6 +473,7 @@ namespace admin
 			glance->setAttributeValue("aria-labelledby", "dashboard-glance-heading");
 			m_glance            = glance->addNew<Wt::WContainerWidget>();
 			m_markers           = needs_input_total(hits);
+			m_drafts            = drafts.size();
 			m_unhandled         = unhandled;
 			m_refused           = refused;
 			m_images_unreadable = images.unreadable;
@@ -477,7 +495,15 @@ namespace admin
 				report(text::join(images.unfinished_uploads, " "));
 			}
 
-			if(m_page == worklist::needs_input)
+			if(m_page == worklist::drafts)
+			{
+				add_drafts_list(m_body, drafts, m_ctx.formats);
+			}
+			else if(m_drafts_only)
+			{
+				// A drafter's overview: the tile alone.
+			}
+			else if(m_page == worklist::needs_input)
 			{
 				add_needs_input_list(m_body, hits);
 			}
@@ -492,7 +518,7 @@ namespace admin
 			// After the worklists: the tiles count their rows.
 			rebuild_glance();
 
-			if(!m_page.has_value())
+			if(!m_page.has_value() && !m_drafts_only)
 			{
 				// Side by side where there is room for both (_admin.scss).
 				auto* const cards = m_body->addNew<Wt::WContainerWidget>();
@@ -911,13 +937,20 @@ namespace admin
 			std::vector<image_reference> editable;
 			std::size_t                  gallery = 0;
 			bool                         person  = false;
-			for(const auto& ref: collect_image_references(m_content, loaded.document))
+			std::size_t drafts = 0;
+			for(const auto& ref: collect_image_references(m_ctx, loaded.document))
 			{
 				if(ref.key != missing_key)
 				{
 					continue;
 				}
 				shown.uses.push_back(ref);
+				if(ref.kind == reference_kind::draft)
+				{
+					// Changed in the draft's own editor, never from here.
+					++drafts;
+					continue;
+				}
 				if(ref.kind == reference_kind::gallery_entry)
 				{
 					++gallery;
@@ -936,15 +969,28 @@ namespace admin
 			group->setAttributeValue("role", "group");
 			group->setAttributeValue("aria-labelledby", "repoint-question");
 
+			// A draft keeps its own copy of the page, changed in its editor.
+			const auto drafts_sentence = (drafts == 1 ? std::string{"A draft also uses "}
+			                                          : std::to_string(drafts) + " drafts also use ") +
+			                             quoted_missing +
+			                             ". Drafts are not changed here: change the image in the draft's editor.";
 			if(editable.empty())
 			{
-				add_paragraph(group, gallery == 0
+				add_paragraph(group, gallery == 0 && drafts == 0
 				                       ? "Nothing refers to " + quoted_missing + " any more, so there is nothing to "
 				                                                                 "change."
+				                       : gallery == 0
+				                       ? "Only " + std::string{drafts == 1 ? "a draft uses " : "drafts use "} +
+				                           quoted_missing + ", and drafts are not changed here: change the image in "
+				                                            "the draft's editor."
 				                       : "Only " + gallery_words + " " + (gallery == 1 ? "uses " : "use ") +
 				                           quoted_missing +
 				                           ", and gallery entries are not changed here: change them on Media.")
 				  ->setId("repoint-question");
+				if(gallery > 0 && drafts > 0)
+				{
+					add_paragraph(group, drafts_sentence)->setId("repoint-drafts");
+				}
 				auto* const row  = add_button_row(group);
 				auto* const back = ui::add_button(row, "Choose a different image", ui::button_kind::secondary, "repoint-back");
 				back->clicked().connect(step.back);
@@ -974,6 +1020,10 @@ namespace admin
 				                       ". Gallery entries are not changed here: change them on Media. Until they are, " +
 				                       quoted_missing + " stays in the list.")
 				  ->setId("repoint-gallery");
+			}
+			if(drafts > 0)
+			{
+				add_paragraph(group, drafts_sentence)->setId("repoint-drafts");
 			}
 			add_paragraph(group, std::string{"A page, robot or sponsor changed here is recorded in the history, where "
 			                                 "it can be reverted."} +
@@ -1061,7 +1111,7 @@ namespace admin
 			bool       still_used = true;
 			if(!loaded.parse_failed)
 			{
-				const auto refs = collect_image_references(m_content, loaded.document);
+				const auto refs = collect_image_references(m_ctx, loaded.document);
 				still_used      = std::ranges::any_of(refs, [&missing_key](const image_reference& r)
 				                                      { return r.key == missing_key; });
 			}
@@ -1141,7 +1191,7 @@ namespace admin
 				return;
 			}
 
-			const auto refs    = collect_image_references(m_content, loaded.document);
+			const auto refs    = collect_image_references(m_ctx, loaded.document);
 			const auto missing = find_missing_images(refs, loaded.document);
 			const auto unused  = find_unused_images(refs, loaded.document);
 
@@ -1229,46 +1279,54 @@ namespace admin
 			// The count ids are the ones the glance's rows have always had, so
 			// a bookmark or a test addressing a count keeps working.
 			std::vector<tile> tiles;
-			tiles.push_back({"count-unhandled", "tile-unhandled", "Unhandled messages", "From the contact form",
-			                 "Open the inbox", std::string{path_for(screen::inbox)}, m_unhandled});
-			if(!m_images_unreadable)
+			const tile drafts_tile{"count-drafts", "tile-drafts", "Drafts waiting for review",
+			                       "Saved but not yet on the site", "Review them", list_path(worklist::drafts),
+			                       m_drafts};
+			// A drafter sees the drafts tile alone.
+			if(!m_drafts_only)
 			{
-				tiles.push_back({"count-unresolved", "tile-missing", "Missing images",
-				                 "Named on the site but not in the image list", "Fix them",
-				                 list_path(worklist::missing), count_of(m_missing, m_missing_count)});
-				tiles.push_back({"count-orphans", "tile-unlisted", "Unlisted files",
-				                 "On the server but named by nothing", "Review them", list_path(worklist::unlisted),
-				                 count_of(m_unlisted, m_unlisted_count)});
-				tiles.push_back({"count-unused", "tile-unused", "Unused images",
-				                 "In the image list but used nowhere", "Review them", list_path(worklist::unused),
-				                 count_of(m_unused, m_unused_count)});
+				tiles.push_back({"count-unhandled", "tile-unhandled", "Unhandled messages", "From the contact form",
+				                 "Open the inbox", std::string{path_for(screen::inbox)}, m_unhandled});
+				if(!m_images_unreadable)
+				{
+					tiles.push_back({"count-unresolved", "tile-missing", "Missing images",
+					                 "Named on the site or in a draft but not in the image list", "Fix them",
+					                 list_path(worklist::missing), count_of(m_missing, m_missing_count)});
+					tiles.push_back({"count-orphans", "tile-unlisted", "Unlisted files",
+					                 "On the server but named by nothing", "Review them", list_path(worklist::unlisted),
+					                 count_of(m_unlisted, m_unlisted_count)});
+					tiles.push_back({"count-unused", "tile-unused", "Unused images",
+					                 "In the image list but used nowhere", "Review them", list_path(worklist::unused),
+					                 count_of(m_unused, m_unused_count)});
+				}
+				tiles.push_back({"count-needs-input", "tile-needs-input", "Needs input", "Text still marked NEEDS-INPUT",
+				                 "See where", list_path(worklist::needs_input), static_cast<std::size_t>(m_markers)});
+				// An unreadable image list is itself a to-do. Its three counts
+				// cannot be worked out, so without this tile a broken
+				// manifest.json would read as "nothing needs attention" — the one
+				// thing the tiles must never claim while something is wrong. An
+				// image list that parses but fails validation is the same: its
+				// counts are real, but no change to it can be saved until it is
+				// fixed.
+				if(m_images_unreadable)
+				{
+					tiles.push_back({"count-problems", "glance-images-unreadable", "Image list has problems",
+					                 "The image list can't be read", "See what's wrong", list_path(worklist::problems), 1});
+				}
+				else if(m_images_invalid)
+				{
+					tiles.push_back({"count-problems", "glance-images-invalid", "Image list has problems",
+					                 "The image list has errors", "See what's wrong", list_path(worklist::problems),
+					                 std::max<std::size_t>(m_image_errors, 1)});
+				}
+				if(m_refused.has_value())
+				{
+					tiles.push_back({"count-refused", "tile-refused", "Refused terminal entries", "In the last 7 days",
+					                 "Check terminals", std::string{paths::attendance_terminals_path},
+					                 static_cast<std::size_t>(std::max<long long>(*m_refused, 0))});
+				}
 			}
-			tiles.push_back({"count-needs-input", "tile-needs-input", "Needs input", "Text still marked NEEDS-INPUT",
-			                 "See where", list_path(worklist::needs_input), static_cast<std::size_t>(m_markers)});
-			// An unreadable image list is itself a to-do. Its three counts
-			// cannot be worked out, so without this tile a broken
-			// manifest.json would read as "nothing needs attention" — the one
-			// thing the tiles must never claim while something is wrong. An
-			// image list that parses but fails validation is the same: its
-			// counts are real, but no change to it can be saved until it is
-			// fixed.
-			if(m_images_unreadable)
-			{
-				tiles.push_back({"count-problems", "glance-images-unreadable", "Image list has problems",
-				                 "The image list can't be read", "See what's wrong", list_path(worklist::problems), 1});
-			}
-			else if(m_images_invalid)
-			{
-				tiles.push_back({"count-problems", "glance-images-invalid", "Image list has problems",
-				                 "The image list has errors", "See what's wrong", list_path(worklist::problems),
-				                 std::max<std::size_t>(m_image_errors, 1)});
-			}
-			if(m_refused.has_value())
-			{
-				tiles.push_back({"count-refused", "tile-refused", "Refused terminal entries", "In the last 7 days",
-				                 "Check terminals", std::string{paths::attendance_terminals_path},
-				                 static_cast<std::size_t>(std::max<long long>(*m_refused, 0))});
-			}
+			tiles.push_back(drafts_tile);
 			std::erase_if(tiles, [](const tile& t) { return t.count == 0; });
 
 			const bool has_rows = !tiles.empty();
@@ -1288,7 +1346,9 @@ namespace admin
 			if(!has_rows)
 			{
 				// Not an empty grid: this is the answer a coach came for.
-				add_paragraph(m_glance, "Nothing needs attention right now.")->setId("dashboard-glance-empty");
+				add_paragraph(m_glance, m_drafts_only ? "No drafts are waiting for review."
+				                                      : "Nothing needs attention right now.")
+				  ->setId("dashboard-glance-empty");
 				return;
 			}
 

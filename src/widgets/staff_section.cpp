@@ -15,6 +15,12 @@
 
 std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, media_db& media)
 {
+	live_images live{media};
+	return make_staff_section(section, media, live);
+}
+
+std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, media_db& media, image_source& images)
+{
 	auto container = std::make_unique<Wt::WContainerWidget>();
 	container->setHtmlTagName("section");
 	container->setStyleClass("section section-staff");
@@ -43,8 +49,8 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 	// the section there is no row of names to line up, only blank blocks.
 	// A key that names nothing counts as no key: only a photo that resolves
 	// makes a row worth levelling.
-	const auto resolves = [&media](const staff_entry& person) {
-		return !person.asset_key.empty() && resolve_image(media, person.asset_key).resolved;
+	const auto resolves = [&images](const staff_entry& person) {
+		return !person.asset_key.empty() && resolve_image(images, person.asset_key).resolved;
 	};
 	const bool any_photo = std::ranges::any_of(people, resolves);
 
@@ -61,7 +67,7 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 		// technology because it shows nothing, but only when another coach in
 		// the section has a photo that resolves: it is there only to keep the
 		// row level. With no photo anywhere, the card starts at the name.
-		auto photo = person.asset_key.empty() ? nullptr : make_asset_image(media, person.asset_key);
+		auto photo = person.asset_key.empty() ? nullptr : make_asset_image(images, person.asset_key);
 		if(photo)
 		{
 			photo->addStyleClass("staff-photo");

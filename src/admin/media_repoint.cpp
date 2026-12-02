@@ -270,6 +270,9 @@ namespace admin
 				case reference_kind::alumni: alumni.push_back(ref); break;
 				case reference_kind::staff_photo: staff.push_back(ref); break;
 				case reference_kind::gallery_entry: out.not_editable.push_back(ref); break;
+				// A draft is changed in its own editor, and its use stays
+				// until it is; the summary said so before the confirm.
+				case reference_kind::draft: break;
 				}
 			}
 			// A section deleted since the summary was drawn.

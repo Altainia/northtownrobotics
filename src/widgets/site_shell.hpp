@@ -4,6 +4,7 @@
 #include <Wt/WContainerWidget.h>
 #include <Wt/WWidget.h>
 
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -59,8 +60,21 @@ public:
 	// the page relabels the link without a reload. No such link, no change.
 	void set_nav_label(const std::string& slug, const std::optional<std::string>& label);
 
+	// Replaces the public nav's links with `items` (drafts spec §8: after a
+	// page is published, unpublished or deleted, from nav::build of the
+	// published pages). The current-page marker and any set_nav_label
+	// relabelling carry over to the new links.
+	void set_items(std::vector<nav_item> items);
+
 private:
+	void build_links();
+
 	std::vector<nav_item>     m_items;
+	// The public nav's <ul>, rebuilt by set_items.
+	Wt::WContainerWidget*     m_list{nullptr};
+	// What set_active and set_nav_label last said, so a rebuild keeps both.
+	std::string                        m_active;
+	std::map<std::string, std::string> m_label_overrides;
 	Wt::WContainerWidget*     m_main{nullptr};
 	Wt::WContainerWidget*     m_member_area{nullptr};
 	std::vector<Wt::WAnchor*> m_links;

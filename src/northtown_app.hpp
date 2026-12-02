@@ -16,6 +16,8 @@
 #include "mail/mail_service.hpp"
 #include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
+#include "admin/draft_db.hpp"
+#include "media/tray_db.hpp"
 #include "tasks/task_db.hpp"
 #include "theme.hpp"
 #include "widgets/render_context.hpp"
@@ -46,6 +48,9 @@ private:
 	// screen. Opened here beside the other databases so make_render_context()
 	// can hand out a reference without any renderer owning a connection.
 	std::unique_ptr<admin::revision_db> m_revisions;
+	// The photo tray, beside the other domains on the shared database.
+	std::unique_ptr<media::tray_db>     m_tray;
+	std::unique_ptr<admin::draft_db>    m_drafts;
 	// The tasks store. Opened here, alongside the other databases, so
 	// make_render_context() can hand out a reference the same way it does
 	// for content, media, contact and revisions.

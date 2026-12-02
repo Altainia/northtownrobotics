@@ -344,12 +344,13 @@ renamed. `revert_error::id_taken` is defence in depth: the content tables declar
 and never hand a deleted row's id back out (which also means `delete_page`'s comment about orphaned
 sections reappearing "under whatever page next takes that id" is wrong).
 
-**Only pages have a draft state.** A page can be `published: false` and is then visible at
-its normal URL to administrators only. Robots, sponsors and events have no such column:
-saving one publishes it immediately. Sponsors come closest — `tier_is_renderable` means a
-sponsor in a non-renderable tier does not appear — but that is a tier decision, not a draft
-toggle, and it is not what an editor reaching for "save this without showing it yet" will
-expect. There is no way to stage a robot, sponsor or event.
+**Only pages have drafts (sub-project 14 Part A).** A page's edits are a saved draft until
+someone with `administer_site` publishes them, and a page that is Not on site is visible at its
+normal URL to administrators only. Robots, sponsors and events have neither yet: saving one
+publishes it immediately, and a new one is live from the moment it is created ("Untitled robot").
+Sponsors come closest — `tier_is_renderable` means a sponsor in a non-renderable tier does not
+appear — but that is a tier decision, not a draft. Part B (`docs/future-work.md`) gives the three
+kinds a `published` column and drafts; until then a drafter cannot open their editors at all.
 
 **Any manifest error blocks all tier-2 reconciliation.** Removing someone from
 `media/manifest.json` removes them from the site — that is how a takedown is honoured. But
@@ -764,24 +765,23 @@ non-essential rather than causing a refusal — refusing every JPEG carrying an 
 marker would refuse real photographs for no privacy benefit, so this is a deliberate choice,
 recorded here so "dropped silently" isn't later mistaken for "inspected and rejected."
 
-**Stripping JPEG metadata strips Exif Orientation along with GPS — a coach will hit this.** A
-phone held sideways records the true orientation in the Exif APP1 segment and stores pixels in
-landscape regardless; a viewer reads the Orientation tag (values 3, 6 and 8 are the
-sideways/upside-down cases) and rotates the *display* accordingly. `strip_jpeg` drops APP1
-entirely, by design, in order to remove GPS — there is no way to keep Orientation without
-keeping the rest of Exif. A portrait photo that looks upright everywhere else will render
-sideways once it goes through `/admin/media`. No workaround exists today beyond rotating the
-photo before upload.
-photo before upload.
+**Exif Orientation is applied, not kept, so an upload is upright but its original is gone.** A
+phone held sideways records the true orientation in the Exif APP1 segment; `strip_jpeg` drops APP1
+(to remove GPS), which on its own would render a portrait sideways. An upload (`/admin/media`, the
+picker, adopting an unlisted file) now goes through `media::shrink_image`, which rotates the
+pixels by the tag before the re-encode drops it, so the stored file is upright everywhere. The
+strip alone is still what a file placed in `media/img/` by hand gets: such a file is stored as it
+is, tag and all, until it is adopted. An SVG is rebuilt by `clean_svg` and untouched by this.
 
-**An embedded ICC colour profile is stripped, so a wide-gamut photo shows in sRGB.** JPEG's APP2
-`ICC_PROFILE`, PNG's `iCCP` and WebP's `ICCP` all go: a profile carries free-text names (the
-device's maker and model among them), and keeping one means keeping that text. A Display P3 phone
-photo therefore renders slightly desaturated. What *is* kept is colour data with no room for text:
-JPEG's Adobe APP14 marker, rebuilt from its transform byte alone (without it a CMYK or YCCK JPEG,
-typically a logo exported from Photoshop, decodes with garbled colours), and PNG's `sRGB`, `gAMA`,
-`cHRM` and `cICP` chunks at their fixed sizes (a chunk of the wrong size is dropped). Exporting a
-wide-gamut image as sRGB before upload avoids the shift.
+**An embedded ICC colour profile is converted to sRGB, then dropped.** A profile carries free-text
+names (the device's maker and model among them), so none is kept. `shrink_image` converts the pixels
+to sRGB through the profile first, so a Display P3 phone photo keeps its colours rather than
+shifting desaturated. Limits: an image with no profile is assumed to be sRGB; a file hand-placed in
+`media/img/` is not converted until it is adopted; an SVG's colours are its own. What *is* kept by
+the strip is colour data with no room for text: JPEG's Adobe APP14 marker, rebuilt from its
+transform byte alone (without it a CMYK or YCCK JPEG, typically a logo exported from Photoshop,
+decodes with garbled colours), and PNG's `sRGB`, `gAMA`, `cHRM` and `cICP` chunks at their fixed
+sizes (a chunk of the wrong size is dropped); the re-encode in `shrink_image` writes none of them.
 
 **The manifest write's atomicity is implemented but not proven by any test.**
 `manifest_writer` writes to a temp file, `fsync`s it, and renames it over the live manifest —
@@ -793,9 +793,10 @@ distinguishes "atomic" from "not atomic" except reading the code.
 **The upload size cap is enforced twice, and neither enforcement is a stream cap.**
 `Wt::WFileUpload` spools an upload's entire body to a temp file before any application code
 sees it, so there is no hook to reject an oversized upload mid-stream. `<max-request-size>` in
-`wt_config.template.xml` (`10240`, i.e. 10 MB) is what actually stops an oversized request —
-Wt refuses it before the spooled file is handed to the app at all. `media::max_upload_bytes`
-(`8u * 1024u * 1024u`, 8 MB) is a second, independent check against the already-spooled file,
+`wt_config.template.xml` (`51200`, i.e. 50 MB) is what actually stops an oversized request —
+Wt refuses it before the spooled file is handed to the app at all. `media::max_received_bytes`
+(40 MB) is a second, independent check against the already-spooled file (a raster is then resized
+by libvips and the stored result held to `media::max_upload_bytes`, 8 MB),
 deliberately set under the Wt limit so a coach hits this project's own explaining message
 rather than Wt's opaque request-too-large behaviour. "Applied to the stream, before the file is
 written" is not achievable through `WFileUpload` at all — both checks are necessarily
@@ -1356,7 +1357,12 @@ student photograph nobody chose to publish. `unlisted_resource` answers only a s
 `administer_site`, only for a path under `img/` or `pending/` that canonicalises inside that
 directory, only for a file no entry names at that instant (the manifest is re-read on every
 request, and one that does not parse refuses everything), and only with bytes `media::sniff`
-recognises as a JPEG or PNG; anyone or anything else gets the ordinary 404. Every one of those
+recognises as a JPEG or PNG; anyone or anything else gets the ordinary 404. **`/unlisted/tray/<file>`**
+is the photo tray's half (`media/tray/`, sub-project 14): a plain file name only, contained by
+`media::resolve_within`, sniffed before it is sent, and open to a session holding `upload_photos`,
+`draft_content` or `administer_site`, re-read on every request; `img/` and `pending/` stay
+`administer_site`'s alone, so a drafter never sees an unlisted student photo. It adds no claimed
+prefix and needs no `Caddyfile` change, and must never be file-served either. Every one of those
 checks runs in the app, so `/unlisted/*` must reach it over `reverse_proxy` and **never** get a
 `file_server` block. The `Caddyfile` gives it its own `handle` block with `header_down` for the
 CSP, `nosniff` and `Cache-Control: no-store, private`, for the reason `/attachment/*` has one.
@@ -3561,7 +3567,7 @@ with the terminal's builders. What it deliberately does, and does not do:
   `malformed`, and `record` / `add_entry` refuse one too, so a terminal can never "resend" a
   correction.
 - **The 256 KB body limit is checked after Wt has buffered the request.** Wt reads a body up to
-  `max-request-size` (10 MB in `wt_config.template.xml`, raised for image uploads) before
+  `max-request-size` (50 MB in `wt_config.template.xml`, raised for image uploads) before
   `handleRequest` runs, and only then does the endpoint refuse anything past 256 KB with a `400`.
   In production the `Caddyfile` caps the body at the reverse proxy
   (`request_body @attendance_terminal { max_size 256KB }`), so an oversized request never reaches
@@ -4158,3 +4164,91 @@ quick look.
 - **A new lift stops the last drop's outcome watch and removes its strip**, and the strip is
   `pointer-events: none`: a strip drawn over a later lift's bar turned that bar's drops into
   cancels.
+
+## Drafts and the photo tray (sub-project 14 Part A)
+
+The spec is `docs/superpowers/specs/2026-12-01-content-drafts-design.md`; CLAUDE.md has the shape.
+What follows is what the gates do not show.
+
+### The history guard handles one step back
+
+`resources/js/form_dirty.js` pushes a copy of the editor's history entry while the form is dirty,
+so the first Back lands on the page's own entry, which Wt cannot tell from staying put, and asks
+"Discard what you've entered?" before anything moves. It is built for exactly that press.
+
+- **Forward, or a jump of several entries** (the Back button's long-press menu), is answered as one
+  Back. Declined, the guard is pushed again on top of whichever entry the browser moved to, so the
+  address bar can name that entry while the editor is still on screen; accepted, the script goes
+  one entry back from there rather than to the entry chosen. Nothing typed is lost without the
+  question being asked; the address and the destination can be off by the jump.
+- **The guard stays after a save.** Typing pushes it, and saving cleans the form without taking
+  it out of the history, so the next Back after a save (or after typing and then undoing it) lands on
+  the page's own entry and seems to do nothing: the person presses Back twice.
+- A tab press inside the admin (`ui::in_session`) and every other same-tab link ask through the
+  capture-phase click listener; closing the tab, typing an address or a plain form post get the
+  browser's own "Leave page?" prompt (`beforeunload`), whose wording we cannot set.
+
+### Publishing is not one transaction
+
+The image list is a file and content is in SQLite, so a publish is three steps (media, content,
+albums) with an undo for the first, not one transaction. A failure inside a step is undone as the
+spec says (tested in `test_draft_publish`); a crash of the process between steps is not. After the
+media step, the draft's tray photos are already in the image list with no live content naming them
+yet (Unused counts a key a draft uses as used, so they do not show there while the draft is kept),
+and a Publish pressed again finds those keys listed and does not list them twice. After the
+content step, the page is live and the draft still holds its album changes, which "Publish draft…"
+applies. Each media step leaves a valid manifest, as every `media_store` write does. After a crash
+mid-publish, look at the Photos tab and the Unlisted list for a photo left in both places.
+
+**A content write that fails still leaves its History entry.** History is recorded before the
+content is written, as a revert does, so that a publish History could not record never happens. If
+the content write then fails, the entry stays: its snapshot is the live state, which is still the
+live state, so reverting to it changes nothing. History can therefore show "Published …" for a
+publish that the editor reported as failed.
+
+### Confirmations without JavaScript are an inline box
+
+The spec says Publish, Unpublish, Discard draft and Delete page "are pages" without JavaScript.
+They are an inline box at the top of the form (`#editor-confirm`), as the Photos tab's and
+`/admin/media/tasks`' confirmations are, so there are no `/admin/pages/<slug>/publish`,
+`/unpublish` or `/delete` routes and nothing to add to `claimed_prefixes`. The box carries the same
+content as the popup, the NEEDS-INPUT list and the new photos included.
+
+### A tray SVG has no size
+
+`photo_tray.width` and `height` are 0 × 0 for an SVG: the upload reads no pixel size from one, and a
+publish lists it with that size. `make_asset_image` already treats 0 × 0 as "unknown" and sets no
+`width` or `height`; anything else that reads the size must do the same, not draw an empty image.
+
+### What a drafter's picker shows is narrower than the spec's
+
+The spec says a drafter sees listed images that published content shows "plus the tray and images
+other drafts place". **The last part is not built.** A listed image that only an unpublished draft
+uses would, under that rule, show a coach's staff photo and its alt text to every drafter the moment
+a coach placed it in a draft, which is the anti-goal the rule exists for. So `drafter_visible_keys`
+is what published content shows plus the tray (tray placements included). The cost: a drafter
+cannot reuse a listed image that only another unpublished draft uses until that draft is published.
+A drafter's preview draws any other key as "An image a coach set here." with no picture and no alt
+text (`withholding_images`), so a drafter does not see the whole page exactly as a visitor will
+where a coach set a staff photo.
+
+### Grants and links
+
+The grants are given in `/admin/accounts`' Manage popup and only to a student, mentor or parent;
+a role change to coach or admin clears them (those roles hold everything already), and a stored grant
+on any other role reads false. An uploader's `/admin` goes to `/admin/photos`, and My account's
+"Site admin" link and the member area's "Admin" link are shown to anyone `/admin` opens for, so
+neither leads a drafter or an uploader to a 404.
+
+### The release gates for drafts
+
+`e2e/specs/drafts-visitor.spec.ts` drafts a live page of its own (not FRC, which `page-drafts.spec.ts`
+drafts in another worker: a page has one shared draft) and a page that is not on the site, and
+checks a visitor sees none of it until a coach publishes, then all of it; and that a drafter gets the
+ordinary 404 on every coach-only admin route and on `/unlisted/` outside the tray. **It cannot prove
+the negative in general**: it checks the places the spec names (the page, its gallery, the nav,
+`/unlisted/tray/` and the future `/asset/img/` address). A new public renderer that reads drafts
+would pass it unless it also showed up there; the rule is in CLAUDE.md ("a renderer never reads
+`media_db` directly", and public queries read only live tables). Each account in that spec signs
+in once and the tests reuse its saved sign-in, because a username may sign in only ten times an hour
+and a full run would otherwise hit it.
