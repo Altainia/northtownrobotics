@@ -169,6 +169,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/photo_tray_view.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_store.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_listing.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_editor_frame.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_publish.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
@@ -2125,6 +2126,14 @@ add_executable(test_image_source test_image_source.cpp
 target_include_directories(test_image_source PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_image_source PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_image_source)
+
+# test_draft_editor_frame — the draft banner, bottom bar, "This …" block and
+# confirmations every draft editor shares (draft_editor_frame.hpp).
+add_executable(test_draft_editor_frame test_draft_editor_frame.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_draft_editor_frame PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_editor_frame PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_draft_editor_frame)
 
 # test_draft_preview — /admin/pages/<slug>/preview.
 add_executable(test_draft_preview test_draft_preview.cpp

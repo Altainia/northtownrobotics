@@ -23,6 +23,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/draft_db.hpp"
+#include "admin/draft_editor_frame.hpp"
 #include "admin/draft_publish.hpp"
 #include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
@@ -61,18 +62,6 @@ namespace admin
 		// The id of the editor's form: what form_dirty.js marks dirty and
 		// what every control it relabels names (data-dirty-for).
 		const std::string form_id = "page-editor-form";
-
-		// Words, never a colour (WCAG 1.4.1): a pill is its text on a fill,
-		// and the fill only repeats what the text says.
-		void add_pill(Wt::WContainerWidget* parent, std::string_view words, std::string_view modifier)
-		{
-			ui::add_text(parent, words, "state-pill state-pill-" + std::string{modifier});
-		}
-
-		void add_state_pill(Wt::WContainerWidget* parent, bool live)
-		{
-			add_pill(parent, live ? "Live" : "Not on site", live ? "live" : "off");
-		}
 
 		// Index into content::section_types for a stored type id, or npos.
 		//
@@ -334,24 +323,6 @@ namespace admin
 				std::string           place_key;
 			};
 
-			// A question asked before a destructive press acts: in the
-			// screen's popup with JavaScript, in a box at the top of the form
-			// without (the same ids either way).
-			struct confirmation
-			{
-				std::string           title;
-				std::string           question;
-				std::string           confirm_label;
-				std::string           confirm_id;
-				std::function<void()> action;
-				// Destructive for a delete, discard or unpublish; primary for
-				// Publish, the one action the screen is for.
-				ui::button_kind       confirm_kind{ui::button_kind::destructive};
-				// What else the question shows, between it and its buttons
-				// (Publish's summary and lists).
-				std::function<void(Wt::WContainerWidget*)> details{};
-			};
-
 			enum class write_result
 			{
 				saved,
@@ -362,11 +333,11 @@ namespace admin
 			void load();
 			void build();
 			void build_title();
-			void build_banner(Wt::WContainerWidget* parent);
+			// What the shared frame shows: the live row, the draft, and this
+			// session's rights as they are now.
+			frame_state frame_now() const;
 			void build_page_fields(Wt::WContainerWidget* parent);
 			void build_sections(Wt::WContainerWidget* parent);
-			void build_bar(Wt::WContainerWidget* parent);
-			void build_this_page(Wt::WContainerWidget* parent);
 
 			// A gallery section's album (drafts spec §5): its photos as this
 			// draft has them, from a fresh manifest read for whatever the
@@ -449,14 +420,6 @@ namespace admin
 			                         std::optional<std::vector<album_change>> album_changes = std::nullopt);
 			void report_stale();
 
-			void ask(confirmation question);
-			void fill_confirmation(Wt::WContainerWidget* host, bool in_popup);
-
-			// form_dirty.js: the form is clean after a save, and dirty after a
-			// change the browser did not type (a picked image).
-			void mark_clean();
-			void mark_dirty();
-
 			// See page_list_screen: references to the stores, never to the
 			// render_context, which is a stack temporary.
 			content_db&           m_content;
@@ -491,7 +454,6 @@ namespace admin
 			Wt::WText*            m_title_text{nullptr};
 			Wt::WContainerWidget* m_title_pills{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
-			Wt::WContainerWidget* m_confirm_host{nullptr};
 
 			form_field                m_slug;
 			form_field                m_title;
@@ -500,20 +462,17 @@ namespace admin
 			form_field                m_nav_order;
 			std::vector<section_form> m_sections;
 
-			Wt::WPushButton* m_save{nullptr};
-			// Publish… (publish rights only).
-			Wt::WPushButton* m_publish{nullptr};
-
 			// A COPY of the context, for media_editor_screen's m_ctx reason:
 			// the image picker's handlers fire long after the render that
 			// built this screen has returned.
 			render_context            m_ctx;
-			// One picker for every image-key field here, and one popup for
-			// this screen's confirmations, both outside m_body, which build()
-			// clears, and both built here, never in an Ajax update.
+			// One picker for every image-key field here, outside m_body,
+			// which build() clears, and built here, never in an Ajax update.
 			ui::modal_dialog*         m_picker{nullptr};
-			ui::modal_dialog*         m_dialog{nullptr};
-			std::optional<confirmation> m_confirm;
+			// The draft banner, the bottom bar, "This page" and the
+			// confirmations (draft_editor_frame.hpp), over m_body and the
+			// screen's one confirmation popup.
+			std::unique_ptr<draft_editor_frame> m_frame;
 		};
 
 		page_editor_screen::page_editor_screen(const page_entry& page, const render_context& ctx):
@@ -547,13 +506,20 @@ namespace admin
 			status().live()->setId("page-editor-live");
 
 			m_body = body()->addNew<Wt::WContainerWidget>();
-			// The form form_dirty.js watches: typing anywhere inside marks it
-			// dirty, and the bar's controls follow the mark.
-			ui::track_dirty(m_body, form_id);
 			m_body->setStyleClass("page-editor-form");
 			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
-			m_dialog = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
-			m_dialog->closed().connect([this] { m_confirm.reset(); });
+			// The confirmation popup, like the picker outside m_body.
+			auto* const dialog = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
+			m_frame            = std::make_unique<draft_editor_frame>(m_body, form_id,
+			                                                          frame_words{.kind_noun    = "page",
+			                                                                      .this_heading = "This page",
+			                                                                      .delete_label = "Delete page…",
+			                                                                      .publish_id   = "publish-page",
+			                                                                      .this_id      = "this-page"},
+			                                                          *dialog, ctx);
+			// The page's title: the control that opened a confirmation may be
+			// rebuilt away.
+			m_frame->set_focus_target(m_title_text);
 			load();
 			build();
 		}
@@ -661,9 +627,6 @@ namespace admin
 			m_nav_label        = {};
 			m_meta_description = {};
 			m_nav_order        = {};
-			m_save             = nullptr;
-			m_publish          = nullptr;
-			m_confirm_host     = nullptr;
 			m_title_pills->clear();
 
 			if(!m_live.has_value())
@@ -677,15 +640,38 @@ namespace admin
 			}
 
 			build_title();
-			build_banner(m_body);
+			const auto state = frame_now();
+			m_frame->add_banner(m_body, state);
 			// Without JavaScript a confirmation is part of the page, here at
 			// the top, where a page load puts the reader.
-			m_confirm_host = m_body->addNew<Wt::WContainerWidget>();
-			m_confirm_host->setId("editor-confirm-host");
+			m_frame->add_confirm_host(m_body);
 			build_page_fields(m_body);
 			build_sections(m_body);
-			build_bar(m_body);
-			build_this_page(m_body);
+			m_frame->add_bar(
+			  m_body, state, [this] { save_draft(); }, [this] { start_publish(); },
+			  [this](int version) { discard_draft(version); });
+			m_frame->add_this_block(
+			  m_body, state, [this] { unpublish_now(); }, [this] { remove_page(); },
+			  "Take " + m_live->title + " off the site? It stays here and can be published again.",
+			  "Delete the page '" + m_live->slug + "'? It leaves the site at once, with its sections and its draft.");
+		}
+
+		frame_state page_editor_screen::frame_now() const
+		{
+			return frame_state{
+			  .live             = m_live->published,
+			  .draft            = m_draft,
+			  .draft_unreadable = m_draft_unreadable,
+			  // A History revert (or any other recorded change to the live
+			  // page) since the draft was started.
+			  .draft_older = m_draft.has_value() &&
+			                 m_revisions.latest_revision_id(entity_kind::page, m_page_id).value_or(0) !=
+			                   m_draft->based_on_revision,
+			  .just_saved     = m_just_saved,
+			  .just_published = m_just_published,
+			  .publisher      = publish_refusal(m_session, {}).empty(),
+			  .may_delete     = true,
+			  .preview_path   = preview_path(m_live->slug)};
 		}
 
 		void page_editor_screen::build_title()
@@ -696,51 +682,6 @@ namespace admin
 			{
 				add_pill(m_title_pills, "Draft", "draft");
 			}
-		}
-
-		void page_editor_screen::build_banner(Wt::WContainerWidget* parent)
-		{
-			if(!m_draft.has_value())
-			{
-				return;
-			}
-			auto* const banner = parent->addNew<Wt::WContainerWidget>();
-			banner->setId("draft-banner");
-			banner->setStyleClass("editor-draft-banner");
-			banner->setAttributeValue("role", "status");
-
-			std::string words;
-			if(m_draft_unreadable)
-			{
-				words = "The saved draft could not be read, so this shows the live page. Save draft replaces it.";
-			}
-			else
-			{
-				const auto who  = m_draft->saved_by == m_session.user_id ? std::string{"you"}
-				                                                         : auth::display_name_for(m_users, m_draft->saved_by);
-				const auto when = ui::short_when(m_draft->saved_at, m_ctx.formats, attendance::team_zone().value_or(nullptr));
-				words           = "Draft — " + who + " saved this " + when + ". " +
-				        (m_live->published ? "The live page has not changed." : "This page is not on the site yet.");
-			}
-			ui::add_text(banner, words, "editor-draft-banner-text")->setId("draft-banner-text");
-
-			// A History revert (or any other recorded change to the live page)
-			// since the draft was started: the draft still holds the page as
-			// it was then, and its Publish replaces the current page (drafts
-			// spec §3). Neutral wording, because a revert is only one way here.
-			if(!m_draft_unreadable &&
-			   m_revisions.latest_revision_id(entity_kind::page, m_page_id).value_or(0) != m_draft->based_on_revision)
-			{
-				ui::add_text(banner,
-				             "The page has changed since this draft was started. Publishing the draft replaces the "
-				             "current page.",
-				             "editor-draft-banner-text")
-				  ->setId("draft-banner-older");
-			}
-
-			auto* const preview = banner->addNew<Wt::WAnchor>(ui::page_link(preview_path(m_live->slug)));
-			preview->setId("draft-banner-preview");
-			ui::add_text(preview, "Preview the draft");
 		}
 
 		void page_editor_screen::build_page_fields(Wt::WContainerWidget* parent)
@@ -960,7 +901,7 @@ namespace admin
 						fields.asset_key.control->changed().connect(this, [this, id = section.id] { key_changed(id); });
 						// A picked image changes the field on the server, which
 						// the browser's own dirty marking never sees.
-						fields.asset_key.control->changed().connect(this, [this] { mark_dirty(); });
+						fields.asset_key.control->changed().connect(this, [this] { m_frame->mark_dirty(); });
 					}
 
 					// From the SAVED type, like every field here: a section
@@ -984,7 +925,7 @@ namespace admin
 					remove->clicked().connect(
 					  [this, target, ordinal, prefix]
 					  {
-						  ask({.title         = "Delete section " + std::to_string(ordinal),
+						  m_frame->ask({.title         = "Delete section " + std::to_string(ordinal),
 						       .question      = "Delete section " + std::to_string(ordinal) +
 						                   " from this draft? The live page keeps it until the draft is published.",
 						       .confirm_label = "Delete section",
@@ -1002,246 +943,7 @@ namespace admin
 			add->clicked().connect([this] { add_section(); });
 		}
 
-		void page_editor_screen::build_bar(Wt::WContainerWidget* parent)
-		{
-			// Fixed to the bottom of the viewport while the form is on screen
-			// (_editor_bar.scss; the task page's save bar is the precedent):
-			// the status on the left, the actions on the right.
-			auto* const bar = parent->addNew<Wt::WContainerWidget>();
-			bar->setId("editor-bar");
-			bar->setStyleClass("editor-bar");
-
-			// The status, and every label below, are the server's words for
-			// a clean form; form_dirty.js swaps in the dirty ones while the
-			// form holds unsaved typing. Without JavaScript the clean words
-			// stay, Save draft is always enabled and Publish reads "Publish…".
-			std::string clean_status = "No unsaved changes";
-			const auto  zone         = attendance::team_zone().value_or(nullptr);
-			if(m_just_saved && m_draft.has_value())
-			{
-				clean_status = "Saved by you, " + ui::short_when(m_draft->saved_at, m_ctx.formats, zone);
-			}
-			else if(m_just_published)
-			{
-				clean_status = "Published by you, " +
-				               ui::short_when(Wt::WDateTime::currentDateTime(), m_ctx.formats, zone);
-			}
-			auto* const status = ui::add_text(bar, clean_status, "editor-bar-status");
-			status->setId("editor-bar-status");
-			ui::follow_dirty_label(status, form_id, "Unsaved changes", clean_status);
-			// Where focus goes when the button holding it is disabled.
-			status->setAttributeValue("tabindex", "-1");
-
-			auto* const actions = bar->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("editor-bar-actions");
-
-			if(m_draft.has_value())
-			{
-				auto* const discard =
-				  ui::add_button(actions, "Discard draft…", ui::button_kind::destructive, "discard-draft");
-				discard->clicked().connect(
-				  [this]
-				  {
-					  // What the question asks about is the draft as it is
-					  // now: one saved again before the confirm is kept.
-					  const int version = m_draft.has_value() ? m_draft->version : 0;
-					  ask({.title         = "Discard draft",
-					       .question      = "Discard this draft? The live page is not affected.",
-					       .confirm_label = "Discard draft",
-					       .confirm_id    = "discard-draft-confirm",
-					       .action        = [this, version] { discard_draft(version); }});
-				  });
-			}
-
-			// A page link: it opens in a new tab, bookmarked and without
-			// JavaScript, and never carries this tab's session id.
-			auto* const preview = actions->addNew<Wt::WAnchor>(ui::page_link(preview_path(m_live->slug)));
-			preview->setId("preview-draft");
-			ui::style_as_button(preview, ui::button_kind::secondary);
-			ui::add_text(preview, "Preview");
-
-			const bool publisher = publish_refusal(m_session, {}).empty();
-			// The one action a drafter's screen is for; a coach's is Publish.
-			m_save = ui::add_button(actions, "Save draft",
-			                        publisher ? ui::button_kind::secondary : ui::button_kind::primary, "save-draft");
-			ui::follow_dirty(m_save, form_id, "Save draft", "editor-bar-status", m_just_saved);
-			m_save->clicked().connect([this] { save_draft(); });
-
-			if(!publisher)
-			{
-				return;
-			}
-			// Publish's label says what it does (drafts spec §7): "Publish
-			// draft…" with a draft, "Save & publish…" with unsaved typing,
-			// a disabled "Published ✓" right after publishing, and a disabled
-			// "Publish…" with nothing new. The server renders "Publish…"
-			// enabled, which is what a browser without JavaScript keeps: the
-			// press then saves anything typed before it asks.
-			m_publish = ui::add_button(actions, "Publish…", ui::button_kind::primary, "publish-page");
-			m_publish->addStyleClass("editor-bar-publish");
-			ui::follow_dirty_label(m_publish, form_id, "Save & publish…",
-			                       m_just_published      ? "Published ✓"
-			                       : m_draft.has_value() ? "Publish draft…"
-			                                             : "Publish…");
-			// A page not on the site, with no draft, can still be published as
-			// it stands: that is how an Unpublish is undone.
-			const bool publishable = m_draft.has_value() || !m_live->published;
-			ui::disable_when_clean(m_publish, "editor-bar-status", !(publishable && !m_just_published));
-			m_publish->clicked().connect([this] { start_publish(); });
-		}
-
-		void page_editor_screen::build_this_page(Wt::WContainerWidget* parent)
-		{
-			auto* const group = parent->addNew<Wt::WContainerWidget>();
-			group->setStyleClass("editor-group editor-group-this-page");
-			group->setId("this-page");
-			add_heading(group, "h3", "This page");
-
-			auto* const state = group->addNew<Wt::WContainerWidget>();
-			state->setHtmlTagName("p");
-			state->setStyleClass("editor-page-state");
-			add_state_pill(state, m_live->published);
-			ui::add_text(state, m_live->published ? "This page is live on the site." : "This page is not on the site.")
-			  ->setId("page-state-text");
-
-			if(!publish_refusal(m_session, {}).empty())
-			{
-				return;
-			}
-			auto* const actions = group->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("admin-actions");
-			if(m_live->published)
-			{
-				// Takes the page off the site and keeps it, and its draft,
-				// here.
-				auto* const unpublish =
-				  ui::add_button(actions, "Unpublish…", ui::button_kind::destructive, "unpublish-page");
-				unpublish->clicked().connect(
-				  [this]
-				  {
-					  ask({.title         = "Unpublish page",
-					       .question      = "Take " + m_live->title +
-					                   " off the site? It stays here and can be published again.",
-					       .confirm_label = "Unpublish",
-					       .confirm_id    = "unpublish-confirm",
-					       .action        = [this] { unpublish_now(); }});
-				  });
-			}
-			auto* const remove = ui::add_button(actions, "Delete page…", ui::button_kind::destructive, "delete-page");
-			remove->clicked().connect(
-			  [this]
-			  {
-				  ask({.title         = "Delete page",
-				       .question      = "Delete the page '" + m_live->slug +
-				                   "'? It leaves the site at once, with its sections and its draft.",
-				       .confirm_label = "Delete page",
-				       .confirm_id    = "delete-page-confirm",
-				       .action        = [this] { remove_page(); }});
-			  });
-		}
-
-		// ── Confirmations ─────────────────────────────────────────────────────
-
-		void page_editor_screen::ask(confirmation question)
-		{
-			m_confirm = std::move(question);
-			// A scripted page asks in the popup; a plain one in the form, at
-			// its top, where the page load after this press puts the reader.
-			// Decided at the press: a page's first render is plain HTML even
-			// for a browser that runs scripts.
-			const bool in_popup = Wt::WApplication::instance()->environment().ajax();
-			if(in_popup)
-			{
-				m_dialog->set_title(m_confirm->title);
-				fill_confirmation(m_dialog->content(), true);
-				m_dialog->open();
-				return;
-			}
-			if(m_confirm_host != nullptr)
-			{
-				fill_confirmation(m_confirm_host, false);
-			}
-		}
-
-		void page_editor_screen::fill_confirmation(Wt::WContainerWidget* host, bool in_popup)
-		{
-			host->clear();
-			auto* box = host;
-			if(!in_popup)
-			{
-				box = host->addNew<Wt::WContainerWidget>();
-				box->setId("editor-confirm");
-				box->setStyleClass("editor-confirm");
-				box->setAttributeValue("role", "group");
-				box->setAttributeValue("aria-labelledby", "editor-confirm-question");
-			}
-			ui::add_paragraph(box, m_confirm->question, "editor-confirm-question")->setId("editor-confirm-question");
-			if(m_confirm->details)
-			{
-				m_confirm->details(box);
-			}
-
-			auto* const actions = box->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("admin-actions");
-			auto* const keep = ui::add_button(actions, "Keep editing", ui::button_kind::secondary, "confirm-keep");
-			keep->clicked().connect(
-			  [this, in_popup]
-			  {
-				  if(in_popup)
-				  {
-					  m_dialog->close();
-					  return;
-				  }
-				  m_confirm.reset();
-				  if(m_confirm_host != nullptr)
-				  {
-					  m_confirm_host->clear();
-				  }
-			  });
-			auto* const yes =
-			  ui::add_button(actions, m_confirm->confirm_label, m_confirm->confirm_kind, m_confirm->confirm_id);
-			yes->clicked().connect(
-			  [this, in_popup]
-			  {
-				  if(!m_confirm.has_value())
-				  {
-					  return;
-				  }
-				  const auto action = m_confirm->action;
-				  m_confirm.reset();
-				  if(in_popup)
-				  {
-					  // The control that opened it may be rebuilt away.
-					  m_dialog->return_focus_to(*m_title_text);
-					  m_dialog->close();
-				  }
-				  else if(m_confirm_host != nullptr)
-				  {
-					  // Asked and answered, whatever the action then says.
-					  m_confirm_host->clear();
-				  }
-				  action();
-			  });
-		}
-
 		// ── Writing the draft ─────────────────────────────────────────────────
-
-		void page_editor_screen::mark_clean()
-		{
-			// After a Save draft the bar was rebuilt reading "Saved ✓"
-			// (m_just_saved); mark_saved says the same of the new button.
-			if(m_just_saved)
-			{
-				ui::mark_saved(m_save, form_id);
-				return;
-			}
-			ui::mark_clean(form_id);
-		}
-
-		void page_editor_screen::mark_dirty()
-		{
-			ui::mark_changed(form_id);
-		}
 
 		bool page_editor_screen::may_write_draft(const std::string& verb)
 		{
@@ -1591,7 +1293,7 @@ namespace admin
 			m_just_saved     = true;
 			m_just_published = false;
 			build();
-			mark_clean();
+			m_frame->mark_clean();
 			announce("Saved.");
 		}
 
@@ -1638,7 +1340,7 @@ namespace admin
 			m_just_saved     = false;
 			m_just_published = false;
 			build();
-			mark_clean();
+			m_frame->mark_clean();
 			announce("Added a section to the draft. Choose its type.");
 		}
 
@@ -1686,7 +1388,7 @@ namespace admin
 			m_just_saved     = false;
 			m_just_published = false;
 			build();
-			mark_clean();
+			m_frame->mark_clean();
 			announce("Deleted section " + std::to_string(ordinal) + " from the draft.");
 		}
 
@@ -1712,7 +1414,7 @@ namespace admin
 				m_just_saved     = false;
 				m_just_published = false;
 				build();
-				mark_clean();
+				m_frame->mark_clean();
 				report("Someone saved this draft again, so it was not discarded.");
 				return;
 			}
@@ -1720,7 +1422,7 @@ namespace admin
 			m_just_saved     = false;
 			m_just_published = false;
 			build();
-			mark_clean();
+			m_frame->mark_clean();
 			announce("Discarded the draft. This is the live page.");
 		}
 
@@ -1762,7 +1464,7 @@ namespace admin
 
 			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
 			{
-				mark_clean();
+				m_frame->mark_clean();
 				app->setInternalPath(std::string{path_for(screen::pages)}, true);
 				return;
 			}
@@ -1842,7 +1544,7 @@ namespace admin
 				m_just_saved     = true;
 				m_just_published = false;
 				build();
-				mark_clean();
+				m_frame->mark_clean();
 			}
 			if(!m_draft.has_value() && m_live->published)
 			{
@@ -1861,7 +1563,7 @@ namespace admin
 			// What the question describes is what may be published: a draft
 			// saved before the press, where there was none, is refused.
 			const auto version = std::optional<int>{m_draft.has_value() ? m_draft->version : expect_no_draft};
-			ask({.title         = "Publish page",
+			m_frame->ask({.title         = "Publish page",
 			     .question      = m_live->published ? "Publish this draft? The live page changes at once."
 			                                        : "Publish this page? It goes on the site at once.",
 			     .confirm_label = "Publish",
@@ -1979,7 +1681,7 @@ namespace admin
 				m_just_saved     = false;
 				m_just_published = result.outcome == publish_outcome::published;
 				build();
-				mark_clean();
+				m_frame->mark_clean();
 				if(result.outcome == publish_outcome::published)
 				{
 					announce(result.message);
@@ -2527,7 +2229,7 @@ namespace admin
 			m_just_saved     = false;
 			m_just_published = false;
 			build();
-			mark_clean();
+			m_frame->mark_clean();
 			return true;
 		}
 
@@ -2593,7 +2295,7 @@ namespace admin
 			m_just_saved     = false;
 			m_just_published = false;
 			build();
-			mark_clean();
+			m_frame->mark_clean();
 			// The pressed button is gone with the rebuild: this album's Add,
 			// else its list.
 			ui::focus_in_place({prefix + "-album-add", prefix + "-album-photos"});
