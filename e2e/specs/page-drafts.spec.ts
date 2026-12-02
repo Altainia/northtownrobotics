@@ -14,6 +14,7 @@ import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { newestTrayPhotoOf } from '../draft-fixtures';
 import { removeUnusedImage } from '../media-cleanup';
+import { scanBothSchemes } from '../axe-scan';
 
 // A 16 x 16 JPEG, for the tray.
 const JPEG = Buffer.from(
@@ -66,6 +67,40 @@ async function drafterAccount(browser: Browser) {
     await admin.context.close();
   }
   return member;
+}
+
+// A photo in the tray, uploaded by whoever `page` is signed in as; scripted
+// or not, the Photos tab's own form.
+async function uploadToTray(page: Page, name: string) {
+  await gotoSettled(page, '/admin/photos');
+  await page.locator('#photo-tray-file-group input[type="file"]').setInputFiles({
+    name,
+    mimeType: 'image/jpeg',
+    buffer: JPEG,
+  });
+  await clickSettled(page, '#photo-tray-submit');
+  await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+}
+
+// Deletes the tray photo stored as `file`, through the Photos tab (scripted).
+async function deleteTrayPhoto(page: Page, file: string) {
+  await gotoSettled(page, '/admin/photos');
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  const card = page.locator('li.photo-tray-card').filter({ has: page.locator(`img[src$="/${file}"]`) });
+  if ((await card.count()) === 0) return;
+  await clickSettled(page, card.locator('button[id^="photo-delete-"]'));
+  await clickSettled(page, '#photo-delete-confirm');
+  await expect(card).toHaveCount(0);
+}
+
+// The id of frc's first image-key field that names nothing.
+async function emptyImageField(page: Page): Promise<string> {
+  const id = await page.evaluate(() => {
+    const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[id^="section-"][id$="-asset-key"]'));
+    return inputs.find((input) => input.value === '' && document.getElementById(`${input.id}-preview`))?.id ?? '';
+  });
+  expect(id, 'frc has an image section with no key').not.toBe('');
+  return id;
 }
 
 test.describe('Page drafts', () => {
@@ -454,6 +489,94 @@ test.describe('Page drafts', () => {
         await drafterContext.close();
         await coachContext.close();
         await visitor.close();
+      }
+    }
+  });
+
+  test("a drafter's picker: the tray in Choose, and Upload to the tray in place of Add", async ({ browser }) => {
+    test.setTimeout(90_000);
+    const context = await newContext(browser);
+    const page = await context.newPage();
+    let photo: { key: string; file: string } | undefined;
+    try {
+      await signIn(page, drafter);
+      await uploadToTray(page, 'picker-state.jpg');
+      photo = newestTrayPhotoOf(drafter.username);
+      await openEditor(page);
+      const field = await emptyImageField(page);
+      await clickSettled(page, `#${field}-choose`);
+      const picker = page.locator('dialog#picker-dialog[open]');
+      await expect(picker).toBeVisible();
+      await expect(picker.locator('.picker-grid > li > button', { hasText: photo.key })).toContainText(
+        'Not yet on the site',
+      );
+      await scanBothSchemes(page, "a drafter's picker, Choose tab with a tray photo");
+      await clickSettled(page, '#picker-tab-tray');
+      await expect(page.locator('#picker-tab-tray')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#picker-panel-tray')).toBeVisible();
+      await expect(page.locator('#picker-tray-file-group')).toBeVisible();
+      await expect(picker.locator('#picker-tab-add')).toHaveCount(0);
+      await scanBothSchemes(page, "a drafter's picker, Upload to the tray tab");
+      await page.keyboard.press('Escape');
+      await expect(picker).toHaveCount(0);
+    } finally {
+      try {
+        if (photo) await deleteTrayPhoto(page, photo.file);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  test('without JavaScript a drafter places a tray photo by its key and writes its alt text', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const context = await newContext(browser, false);
+    const page = await context.newPage();
+    const alt = `Students at the library, without scripts ${Date.now().toString(36)}`;
+    let photo: { key: string; file: string } | undefined;
+    try {
+      await signIn(page, drafter);
+      await uploadToTray(page, 'no-script.jpg');
+      photo = newestTrayPhotoOf(drafter.username);
+      await gotoSettled(page, EDITOR);
+      const field = await emptyImageField(page);
+      const prefix = field.replace(/-asset-key$/, '');
+      // No alt text yet: refused, on the field, and the fields to write it in
+      // are on the page now.
+      await submitForm(page, [[`#${field}`, photo.key]], '#save-draft');
+      await expect(page.locator(`#${field}-error`)).toContainText('alt text');
+      await expect(page.locator(`#${prefix}-alt`)).toBeVisible();
+      await submitForm(
+        page,
+        [
+          [`#${prefix}-alt`, alt],
+          [`#${prefix}-credit`, ''],
+        ],
+        '#save-draft',
+      );
+      await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+      await gotoSettled(page, EDITOR);
+      await expect(page.locator(`#${field}`)).toHaveValue(photo.key);
+      await expect(page.locator(`#${prefix}-alt`)).toHaveValue(alt);
+      // And the preview draws it with those words.
+      await gotoSettled(page, '/admin/pages/frc/preview');
+      await expect(page.locator(`main img[alt="${alt}"]`)).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
+    } finally {
+      await context.close();
+      // The draft goes first (a placed photo cannot be deleted), as a coach.
+      const coachContext = await newContext(browser);
+      const coachPage = await coachContext.newPage();
+      try {
+        await signIn(coachPage, coach);
+        await openEditor(coachPage);
+        if ((await coachPage.locator('#discard-draft').count()) > 0) {
+          await clickSettled(coachPage, '#discard-draft');
+          await clickSettled(coachPage, '#discard-draft-confirm');
+          await expect(coachPage.locator('#discard-draft')).toHaveCount(0);
+        }
+        if (photo) await deleteTrayPhoto(coachPage, photo.file);
+      } finally {
+        await coachContext.close();
       }
     }
   });

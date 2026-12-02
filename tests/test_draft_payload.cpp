@@ -7,6 +7,7 @@ TEST_CASE("placements round-trip through JSON", "[draft_payload]")
 	std::vector<admin::placement> v;
 	v.push_back({"section:12", "photo.2026-12-01-1", "A \"robot\"\nin a pit", "Credit <b>", "", true});
 	v.push_back({"album:frc-2026", "robot.frc.2026.a", "Alt", "", "Caption text", false});
+	v.push_back({"section:3", "robot.hero", "New words", "", "", false, "The words it was chosen with"});
 	CHECK(admin::placements_from_json(admin::placements_to_json(v)) == v);
 	CHECK(admin::placements_from_json(admin::placements_to_json({})).empty());
 }
@@ -28,4 +29,13 @@ TEST_CASE("malformed payload JSON reads as empty and never throws", "[draft_payl
 		CHECK(admin::placements_from_json(bad).empty());
 		CHECK(admin::album_changes_from_json(bad).empty());
 	}
+}
+
+TEST_CASE("a placement saved without base_alt reads back with it empty", "[draft_payload]")
+{
+	const auto v = admin::placements_from_json(
+	  R"([{"where":"section:1","key":"k","alt_text":"A","credit":"","caption":"","from_tray":false}])");
+	REQUIRE(v.size() == 1);
+	CHECK(v.front().base_alt.empty());
+	CHECK(v.front().alt_text == "A");
 }

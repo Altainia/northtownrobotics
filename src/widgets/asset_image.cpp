@@ -16,6 +16,11 @@ resolved_image resolve_image(image_source& images, const std::string& asset_key)
 		return out;
 	}
 
+	if(images.withheld(asset_key).has_value())
+	{
+		out.alt = "Image not available";
+		return out;
+	}
 	const auto asset = images.find_asset(asset_key);
 	if(!asset.has_value())
 	{
@@ -45,6 +50,18 @@ std::unique_ptr<Wt::WWidget> make_asset_image(media_db& media, const std::string
 
 std::unique_ptr<Wt::WWidget> make_asset_image(image_source& images, const std::string& asset_key)
 {
+	// Withheld from this viewer: words in its place, no picture and no alt
+	// text, and nothing logged — the key is not missing.
+	if(const auto words = images.withheld(asset_key); words.has_value())
+	{
+		// Plain before the text, so it is escaped (ui_text.hpp's rule).
+		auto stand_in = std::make_unique<Wt::WText>();
+		stand_in->setTextFormat(Wt::TextFormat::Plain);
+		stand_in->setText(Wt::WString::fromUTF8(*words));
+		stand_in->setInline(false);
+		stand_in->setStyleClass("image-withheld");
+		return stand_in;
+	}
 	const auto image = resolve_image(images, asset_key);
 
 	if(!image.resolved)

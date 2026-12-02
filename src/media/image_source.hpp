@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,14 @@ public:
 	// it.
 	virtual void begin_section(long long /*section_id*/)
 	{}
+
+	// Words drawn in place of the image `key` names, for a viewer who may not
+	// see it (withholding_images); nullopt to draw it as usual. A withheld
+	// image is not missing: make_asset_image draws the words and logs nothing.
+	virtual std::optional<std::string> withheld(const std::string& /*key*/)
+	{
+		return std::nullopt;
+	}
 };
 
 // The image list as visitors see it: media_db, addressed under
@@ -83,4 +92,26 @@ private:
 	std::optional<long long>    m_section;
 	// The album load_album last returned within the current section.
 	std::optional<std::string>  m_album;
+};
+
+// `base` for a viewer who may see only the keys in `shown` (a drafter's
+// preview, drafts spec anti-goals): any other key is withheld, drawn as
+// `words` with no picture and no alt text, and its album rows lose their
+// captions. Everything else is `base`'s. Holds a reference: it lives for one
+// render.
+class withholding_images final: public image_source
+{
+public:
+	withholding_images(image_source& base, std::set<std::string> shown, std::string words);
+
+	std::optional<asset_entry>    find_asset(const std::string& key) override;
+	std::vector<media_item_entry> load_album(const std::string& album) override;
+	std::string                   url_for(const asset_entry& a) override;
+	void                          begin_section(long long section_id) override;
+	std::optional<std::string>    withheld(const std::string& key) override;
+
+private:
+	image_source&         m_base;
+	std::set<std::string> m_shown;
+	std::string           m_words;
 };

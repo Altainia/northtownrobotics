@@ -955,6 +955,7 @@ namespace admin
 			if(found != loaded.document.assets.end())
 			{
 				initial.alt_text = found->alt_text;
+				initial.base_alt = found->alt_text;
 				if(!media::is_pending_path(found->path))
 				{
 					auto* const picture = host->addNew<Wt::WImage>(
@@ -991,6 +992,7 @@ namespace admin
 				initial.alt_text = current->alt_text;
 				initial.credit   = current->credit;
 				initial.caption  = current->caption;
+				initial.base_alt = current->base_alt;
 			}
 			add_placement_form(
 			  host, initial, false, places,

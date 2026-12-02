@@ -861,3 +861,29 @@ TEST_CASE("a file's last change is in the reader's format and the zone", "[workl
 
 	CHECK(admin::format_modified(std::filesystem::file_time_type{}, display::date_format{}, nullptr) == "date unknown");
 }
+
+TEST_CASE("published references take sponsor logos as the sponsors section draws them", "[worklist][drafter]")
+{
+	editor_fixture fx;
+	const auto     page = add_page(fx.content, "sponsors", "Our sponsors", true);
+	add_section(fx.content, page, 1, "sponsors", "");
+
+	const auto add = [&fx](const std::string& name, const std::string& tier, const std::string& key)
+	{
+		sponsor_entry s;
+		s.name           = name;
+		s.tier           = tier;
+		s.logo_asset_key = key;
+		fx.content.add_sponsor(s);
+	};
+	add("Atlas Tube", "Business", "logo.shown");
+	add("NEEDS-INPUT: the sponsor's name", "Business", "logo.marked");
+	add("Mystery Co", "Platinum", "logo.unknown-tier");
+
+	std::vector<std::string> keys;
+	for(const auto& ref: admin::collect_published_image_references(fx.content, media::manifest_document{}))
+	{
+		keys.push_back(ref.key);
+	}
+	CHECK(keys == std::vector<std::string>{"logo.shown"});
+}

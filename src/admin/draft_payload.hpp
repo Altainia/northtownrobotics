@@ -18,6 +18,13 @@ namespace admin
 		std::string credit;
 		std::string caption; // album placements only
 		bool        from_tray{false};
+		// The image list's alt text the step was prefilled from, for a listed
+		// image: Publish rewrites the image's alt text only when `alt_text`
+		// differs from this — a change this person made — so an alt text
+		// improved on /admin/media since the pick is not reverted. Empty for a
+		// tray photo, and in a placement saved before this field existed
+		// (whose differing alt text is then still applied, as it always was).
+		std::string base_alt;
 
 		bool operator==(const placement&) const = default;
 	};

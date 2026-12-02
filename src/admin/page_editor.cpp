@@ -334,6 +334,14 @@ namespace admin
 				form_field heading;
 				form_field body;
 				form_field asset_key;
+				// An image section's placement fields (drafts spec §4), plain
+				// form fields so they work without JavaScript: shown while the
+				// key is a tray photo or this section has a placement for it,
+				// and read for the key they were shown for (`place_key`) only.
+				Wt::WContainerWidget* place_box{nullptr};
+				form_field            place_alt;
+				form_field            place_credit;
+				std::string           place_key;
 			};
 
 			// A question asked before a destructive press acts: in the
@@ -413,6 +421,13 @@ namespace admin
 			// section already shows stays). False, with the fields marked and
 			// the reason reported, when it may not go ahead.
 			bool valid_images(const page_snapshot& state);
+			// The placement fields under section `id`'s key: shown for `key`
+			// with `with`'s words (empty without one), or hidden.
+			void show_placement_fields(long long id, const std::string& key, const placement* with);
+			void hide_placement_fields(long long id);
+			// After the key field changes: the fields follow the key.
+			void key_changed(long long id);
+			section_form* section_form_for(long long id);
 			write_result write_draft(const page_snapshot& state, std::vector<placement> placements);
 			void report_stale();
 
@@ -873,12 +888,39 @@ namespace admin
 							                 const auto found = std::ranges::find(m_placements, where, &placement::where);
 							                 return found != m_placements.end() ? std::optional{*found} : std::nullopt;
 						                 },
-						                 .placed = [this](const placement& made)
+						                 .placed = [this, id = section.id](const placement& made)
 						                 {
 							                 std::erase_if(m_placements, [&made](const placement& p)
 							                               { return p.where == made.where; });
 							                 m_placements.push_back(made);
+							                 show_placement_fields(id, made.key, &made);
 						                 }});
+
+						// The same words as plain fields under the key, so a
+						// photo from the tray can be described without
+						// JavaScript too; the picker's step fills them.
+						fields.place_box = block->addNew<Wt::WContainerWidget>();
+						fields.place_box->setId(prefix + "-placement");
+						fields.place_box->setStyleClass("placement-fields");
+						fields.place_alt    = add_form_field(fields.place_box, prefix + "-alt", "Alt text, as used here",
+						                                     std::make_unique<Wt::WLineEdit>(), false);
+						fields.place_credit = add_form_field(fields.place_box, prefix + "-credit", "Credit",
+						                                     std::make_unique<Wt::WLineEdit>(), false);
+						fields.place_box->hide();
+						const auto placed = std::ranges::find_if(m_placements, [&](const placement& p)
+						                                         { return p.where == where && p.key == section.asset_key; });
+						if(!section.asset_key.empty() &&
+						   (placed != m_placements.end() || m_ctx.tray.find_by_key(section.asset_key).has_value()))
+						{
+							fields.place_key = section.asset_key;
+							fields.place_box->show();
+							if(placed != m_placements.end())
+							{
+								fields.place_alt.control->setValueText(Wt::WString::fromUTF8(placed->alt_text));
+								fields.place_credit.control->setValueText(Wt::WString::fromUTF8(placed->credit));
+							}
+						}
+						fields.asset_key.control->changed().connect(this, [this, id = section.id] { key_changed(id); });
 						// A picked image changes the field on the server, which
 						// the browser's own dirty marking never sees.
 						fields.asset_key.control->changed().connect(this, [this] { mark_dirty(); });
@@ -1244,6 +1286,23 @@ namespace admin
 
 		std::vector<placement> page_editor_screen::placements_for(const page_snapshot& state) const
 		{
+			// The placement fields, when shown for the key the section has.
+			const auto typed = [this](const section_entry& section) -> const section_form*
+			{
+				const auto form = std::ranges::find(m_sections, section.id, &section_form::id);
+				if(form == m_sections.end() || form->place_box == nullptr || form->place_box->isHidden() ||
+				   section.asset_key.empty() || form->place_key != section.asset_key)
+				{
+					return nullptr;
+				}
+				return &*form;
+			};
+			const auto from_fields = [](placement& p, const section_form& form)
+			{
+				p.alt_text = trim(form.place_alt.control->valueText().toUTF8());
+				p.credit   = trim(form.place_credit.control->valueText().toUTF8());
+			};
+
 			std::vector<placement> out;
 			for(const auto& p: m_placements)
 			{
@@ -1252,15 +1311,105 @@ namespace admin
 					out.push_back(p);
 					continue;
 				}
-				const auto shown = std::ranges::any_of(state.sections, [&p](const section_entry& section)
-				                                       { return placement_where(section.id) == p.where &&
-				                                                section.asset_key == p.key; });
-				if(shown)
+				// Only while its section is in `state` showing the key it was
+				// written for.
+				const auto section = std::ranges::find_if(state.sections, [&p](const section_entry& s)
+				                                          { return placement_where(s.id) == p.where; });
+				if(section == state.sections.end() || section->asset_key != p.key)
 				{
-					out.push_back(p);
+					continue;
 				}
+				auto kept = p;
+				if(const auto* const form = typed(*section))
+				{
+					from_fields(kept, *form);
+				}
+				out.push_back(std::move(kept));
+			}
+			// Words typed for a key with no placement yet (a tray photo named
+			// without the picker).
+			for(const auto& section: state.sections)
+			{
+				const auto* const form = typed(section);
+				if(form == nullptr)
+				{
+					continue;
+				}
+				const auto where = placement_where(section.id);
+				if(std::ranges::any_of(out, [&where](const placement& p) { return p.where == where; }))
+				{
+					continue;
+				}
+				placement made{.where     = where,
+				               .key       = section.asset_key,
+				               .from_tray = m_ctx.tray.find_by_key(section.asset_key).has_value()};
+				from_fields(made, *form);
+				out.push_back(std::move(made));
 			}
 			return out;
+		}
+
+		page_editor_screen::section_form* page_editor_screen::section_form_for(long long id)
+		{
+			const auto found = std::ranges::find(m_sections, id, &section_form::id);
+			return found != m_sections.end() ? &*found : nullptr;
+		}
+
+		void page_editor_screen::show_placement_fields(long long id, const std::string& key, const placement* with)
+		{
+			auto* const form = section_form_for(id);
+			if(form == nullptr || form->place_box == nullptr)
+			{
+				return;
+			}
+			form->place_key = key;
+			form->place_alt.control->setValueText(Wt::WString::fromUTF8(with != nullptr ? with->alt_text : ""));
+			form->place_credit.control->setValueText(Wt::WString::fromUTF8(with != nullptr ? with->credit : ""));
+			form->place_box->show();
+		}
+
+		void page_editor_screen::hide_placement_fields(long long id)
+		{
+			auto* const form = section_form_for(id);
+			if(form == nullptr || form->place_box == nullptr)
+			{
+				return;
+			}
+			form->place_key.clear();
+			form->place_box->hide();
+		}
+
+		void page_editor_screen::key_changed(long long id)
+		{
+			auto* const form = section_form_for(id);
+			if(form == nullptr || form->place_box == nullptr)
+			{
+				return;
+			}
+			const auto key = trim(form->asset_key.control->valueText().toUTF8());
+			if(!key.empty() && key == form->place_key && !form->place_box->isHidden())
+			{
+				return;
+			}
+			const auto where  = placement_where(id);
+			const auto placed = std::ranges::find_if(m_placements, [&](const placement& p)
+			                                         { return p.where == where && p.key == key; });
+			if(key.empty())
+			{
+				hide_placement_fields(id);
+			}
+			else if(placed != m_placements.end())
+			{
+				show_placement_fields(id, key, &*placed);
+			}
+			else if(m_ctx.tray.find_by_key(key).has_value())
+			{
+				show_placement_fields(id, key, nullptr);
+			}
+			else
+			{
+				hide_placement_fields(id);
+			}
 		}
 
 		bool page_editor_screen::valid_images(const page_snapshot& state)
@@ -1276,7 +1425,7 @@ namespace admin
 			}
 
 			std::optional<std::string> first_problem;
-			for(const auto& fields: m_sections)
+			for(auto& fields: m_sections)
 			{
 				if(fields.asset_key.control == nullptr)
 				{
@@ -1311,9 +1460,16 @@ namespace admin
 					const auto placed = std::ranges::find(placements, placement_where(section->id), &placement::where);
 					if(placed == placements.end() || text::is_blank(placed->alt_text))
 					{
+						// The fields to write it in, shown now if they were
+						// not (a key typed without JavaScript).
+						if(fields.place_box != nullptr &&
+						   (fields.place_box->isHidden() || fields.place_key != key))
+						{
+							show_placement_fields(fields.id, key, nullptr);
+						}
 						set_field_error(fields.asset_key,
-						                "This photo is not on the site yet, so it needs alt text. Choose it with "
-						                "Choose image… and say what it shows.");
+						                "This photo is not on the site yet, so it needs alt text: say what it shows "
+						                "in \"Alt text, as used here\".");
 						first_problem = first_problem.value_or(label + "'s photo needs alt text.");
 					}
 				}

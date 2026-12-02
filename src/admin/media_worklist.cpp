@@ -218,7 +218,20 @@ namespace admin
 
 		if(sponsors_place.has_value())
 		{
-			for(const auto& sponsor: content.load_sponsors_all())
+			// As the sponsors section draws them (sponsors_section.cpp): the
+			// known tiers only, and never a sponsor named with a marker.
+			std::vector<sponsor_entry> shown;
+			for(const auto tier: content::sponsor_tiers)
+			{
+				for(auto& sponsor: content.load_sponsors_by_tier(std::string{tier}))
+				{
+					if(content::is_shown_text(sponsor.name))
+					{
+						shown.push_back(std::move(sponsor));
+					}
+				}
+			}
+			for(const auto& sponsor: shown)
 			{
 				if(sponsor.logo_asset_key.empty())
 				{

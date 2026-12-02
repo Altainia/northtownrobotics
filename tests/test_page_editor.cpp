@@ -1139,3 +1139,54 @@ TEST_CASE("Delete section erases that section's placements and keeps the others"
 	CHECK(placements_of(fx, page) == std::vector<admin::placement>{keep, album});
 	CHECK(fx.drafts.find(admin::entity_kind::page, page)->payload.album_changes.size() == 1);
 }
+
+TEST_CASE("without JavaScript a tray photo's key, then its alt text, saves a placement")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	const auto page = fx.add_page("frc", true);
+	const auto hero = add_image_section(fx, page, 1, "");
+	media::tray_photo photo;
+	photo.key         = "photo.2026-12-01-1";
+	photo.file        = "2026-12-01-1.jpg";
+	photo.uploaded_by = 1;
+	REQUIRE(fx.tray.add(photo) != 0);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto prefix = "section-" + std::to_string(hero);
+	// No placement and no tray key yet: nothing to describe.
+	CHECK(find_by_id<Wt::WWidget>(*ed, prefix + "-placement")->isHidden());
+
+	// A form post sets the value; no change event runs without JavaScript.
+	find_by_id<Wt::WFormWidget>(*ed, prefix + "-asset-key")->setValueText("photo.2026-12-01-1");
+	click(*ed, "save-draft");
+	CHECK(text_of(*ed, prefix + "-asset-key-error").find("alt text") != std::string::npos);
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	// The fields to write it in are on the page now.
+	CHECK_FALSE(find_by_id<Wt::WWidget>(*ed, prefix + "-placement")->isHidden());
+
+	find_by_id<Wt::WFormWidget>(*ed, prefix + "-alt")->setValueText("Students at the library");
+	find_by_id<Wt::WFormWidget>(*ed, prefix + "-credit")->setValueText("Photo: Ava");
+	click(*ed, "save-draft");
+	REQUIRE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	const auto placed = placements_of(fx, page);
+	REQUIRE(placed.size() == 1);
+	CHECK(placed.front().where == where_of(hero));
+	CHECK(placed.front().key == "photo.2026-12-01-1");
+	CHECK(placed.front().alt_text == "Students at the library");
+	CHECK(placed.front().credit == "Photo: Ava");
+	CHECK(placed.front().from_tray);
+
+	// Rebuilt from the draft: the words are in the fields, and an edit there
+	// is what the next save keeps.
+	CHECK(value_of(*ed, prefix + "-alt") == "Students at the library");
+	find_by_id<Wt::WFormWidget>(*ed, prefix + "-alt")->setValueText("Two students at the library");
+	click(*ed, "save-draft");
+	CHECK(placements_of(fx, page).front().alt_text == "Two students at the library");
+}

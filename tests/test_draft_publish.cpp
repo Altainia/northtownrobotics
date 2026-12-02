@@ -889,3 +889,53 @@ TEST_CASE("a failed republish with no draft does not claim a draft is kept")
 	CHECK(result.message.find("nothing changed on the site") != std::string::npos);
 	CHECK_FALSE(fx.content.find_page_by_id(page)->published);
 }
+
+TEST_CASE("a placement that kept its prefilled alt text does not revert an alt text improved since; a changed one "
+          "is applied")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-base-alt"};
+	seed_listed_image(fx);
+	const auto me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_text_section(fx, page, 1, "Robot");
+	auto       snap    = live_of(fx, page);
+	snap.sections.front().asset_key = "robot.hero";
+
+	SECTION("kept: the newer image-list alt text stays")
+	{
+		save_draft(fx, page, snap, me,
+		           {admin::placement{.where     = "section:" + std::to_string(section),
+		                             .key       = "robot.hero",
+		                             .alt_text  = "The robot",
+		                             .from_tray = false,
+		                             .base_alt  = "The robot"}});
+		// Improved on /admin/media after the pick.
+		auto loaded = fx.manifest.load();
+		auto doc    = loaded.document;
+		std::ranges::find(doc.assets, "robot.hero", &asset_entry::key)->alt_text = "The robot, improved";
+		REQUIRE(fx.manifest.save(doc, loaded.on_disk_text).ok);
+
+		auto ctx = fx.context();
+		REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
+		CHECK(listed(fx.manifest.load(), "robot.hero")->alt_text == "The robot, improved");
+	}
+	SECTION("changed here: applied, over the newer one")
+	{
+		save_draft(fx, page, snap, me,
+		           {admin::placement{.where     = "section:" + std::to_string(section),
+		                             .key       = "robot.hero",
+		                             .alt_text  = "The robot lifting a cone",
+		                             .from_tray = false,
+		                             .base_alt  = "The robot"}});
+		auto loaded = fx.manifest.load();
+		auto doc    = loaded.document;
+		std::ranges::find(doc.assets, "robot.hero", &asset_entry::key)->alt_text = "The robot, improved";
+		REQUIRE(fx.manifest.save(doc, loaded.on_disk_text).ok);
+
+		auto ctx = fx.context();
+		REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
+		CHECK(listed(fx.manifest.load(), "robot.hero")->alt_text == "The robot lifting a cone");
+	}
+}

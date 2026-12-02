@@ -57,6 +57,15 @@ $reading-width: 35rem;
   }
 }
 
+// A drafter's preview: an image they may not see (withholding_images), as
+// words in a dashed frame of the text's own colour, where the picture would be.
+.image-withheld {
+  margin: v.$space-sm 0;
+  padding: v.$space-md;
+  border: 2px dashed currentColor;
+  text-align: center;
+}
+
 // Headings, text and forms at the reading width, centered. Not the members
 // gate: My account lays out its own panels (_members.scss).
 .content-page .section:not(.section-members) > :is(h2, .prose, .event-list, .contact-form, .empty-state),

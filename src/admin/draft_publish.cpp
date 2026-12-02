@@ -180,7 +180,11 @@ namespace admin
 					planned.insert(p.key);
 					const auto entry = std::ranges::find(doc.assets, p.key, &asset_entry::key);
 					const auto alt   = std::string{text::trim(p.alt_text)};
-					if(!alt.empty() && alt != entry->alt_text)
+					// Only words this person changed: a placement that kept
+					// the alt text it was prefilled with leaves the image
+					// list's as it is now, however it was improved since.
+					const bool changed_here = p.base_alt.empty() || alt != text::trim(p.base_alt);
+					if(!alt.empty() && changed_here && alt != entry->alt_text)
 					{
 						plan.rewrites.push_back({p.key, alt});
 					}

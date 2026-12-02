@@ -1,5 +1,7 @@
 #include "image_source.hpp"
 
+#include <utility>
+
 #include <algorithm>
 #include <ranges>
 
@@ -146,4 +148,49 @@ std::vector<media_item_entry> draft_images::load_album(const std::string& album)
 		items.push_back(std::move(added));
 	}
 	return items;
+}
+
+withholding_images::withholding_images(image_source& base, std::set<std::string> shown, std::string words):
+  m_base{base}, m_shown{std::move(shown)}, m_words{std::move(words)}
+{}
+
+std::optional<asset_entry> withholding_images::find_asset(const std::string& key)
+{
+	if(!m_shown.contains(key))
+	{
+		return std::nullopt;
+	}
+	return m_base.find_asset(key);
+}
+
+std::vector<media_item_entry> withholding_images::load_album(const std::string& album)
+{
+	auto items = m_base.load_album(album);
+	for(auto& item: items)
+	{
+		if(!m_shown.contains(item.asset_key))
+		{
+			item.caption.clear();
+		}
+	}
+	return items;
+}
+
+std::string withholding_images::url_for(const asset_entry& a)
+{
+	return m_base.url_for(a);
+}
+
+void withholding_images::begin_section(long long section_id)
+{
+	m_base.begin_section(section_id);
+}
+
+std::optional<std::string> withholding_images::withheld(const std::string& key)
+{
+	if(key.empty() || m_shown.contains(key))
+	{
+		return std::nullopt;
+	}
+	return m_words;
 }

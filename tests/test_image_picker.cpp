@@ -2576,6 +2576,8 @@ TEST_CASE("choosing a listed image prefills its alt text and names where else it
 	CHECK(placed->key == "home.hero");
 	CHECK(placed->alt_text == "The team on the home page");
 	CHECK_FALSE(placed->from_tray);
+	// What it was prefilled with, so Publish rewrites only a change made here.
+	CHECK(placed->base_alt == "Home hero alt");
 
 	// Choosing again for the same section replaces that placement.
 	click(*editor, field + "-choose");

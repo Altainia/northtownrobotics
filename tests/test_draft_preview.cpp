@@ -338,3 +338,85 @@ TEST_CASE("the public page still draws the real contact form", "[draft_preview]"
 	CHECK(html.find("The contact form appears here.") == std::string::npos);
 	CHECK(html.find("<textarea") != std::string::npos);
 }
+
+namespace
+{
+	// frc's live page shows "shown.key"; a coach's draft of it adds a section
+	// naming "staff.rivera", a staff photo no published page shows.
+	void coach_set_staff_photo(preview_fixture& fx)
+	{
+		fx.write_media_file("img/shown.png");
+		fx.write_media_file("img/staff.png");
+		media::manifest_document doc;
+		doc.assets.push_back(asset_entry{.id = 0, .key = "shown.key", .path = "img/shown.png",
+		                                 .alt_text = "The team on the field", .credit = {}, .width = 0, .height = 0});
+		doc.assets.push_back(asset_entry{.id = 0, .key = "staff.rivera", .path = "img/staff.png",
+		                                 .alt_text = "Coach Rivera smiling", .credit = {}, .width = 0, .height = 0});
+		staff_entry rivera;
+		rivera.name      = "Coach Rivera";
+		rivera.published = true;
+		rivera.asset_key = "staff.rivera";
+		doc.staff        = {rivera};
+		REQUIRE(fx.seed_manifest(doc).ok);
+
+		section_entry shown;
+		shown.page_id   = fx.page_id;
+		shown.ordinal   = 2;
+		shown.type      = "text";
+		shown.body      = "Live words beside a photo.";
+		shown.asset_key = "shown.key";
+		const auto shown_id = fx.content.add_section(shown);
+
+		admin::page_snapshot snap{*fx.content.find_page("frc"), fx.content.load_sections(fx.page_id)};
+		section_entry staff;
+		staff.id        = -1;
+		staff.page_id   = fx.page_id;
+		staff.ordinal   = 3;
+		staff.type      = "text";
+		staff.body      = "Words beside a staff photo.";
+		staff.asset_key = "staff.rivera";
+		snap.sections.push_back(staff);
+		(void)shown_id;
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(snap);
+		REQUIRE(fx.drafts.save(admin::entity_kind::page, fx.page_id, payload, std::nullopt, 1, 0) ==
+		        admin::draft_save::saved);
+	}
+} // namespace
+
+TEST_CASE("a drafter's preview draws an image they may not see as words, with no picture and no alt text",
+          "[draft_preview][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	coach_set_staff_photo(fixture);
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+
+	const auto widget = admin::make_page_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("Words beside a staff photo.") != std::string::npos);
+	CHECK(html.find("An image a coach set here.") != std::string::npos);
+	CHECK(html.find("Coach Rivera smiling") == std::string::npos);
+	CHECK(html.find("staff.png") == std::string::npos);
+	// What the live page shows, a drafter sees.
+	CHECK(html.find("alt=\"The team on the field\"") != std::string::npos);
+}
+
+TEST_CASE("a coach's preview draws every image", "[draft_preview][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	coach_set_staff_photo(fixture);
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+
+	const auto widget = admin::make_page_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("alt=\"Coach Rivera smiling\"") != std::string::npos);
+	CHECK(html.find("An image a coach set here.") == std::string::npos);
+}
