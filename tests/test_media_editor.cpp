@@ -2200,3 +2200,32 @@ TEST_CASE("detach_asset removes the entry and its gallery entries in memory and 
 	CHECK_FALSE(admin::detach_asset(doc, "person.photo").has_value());
 	CHECK(doc.assets.size() == 1);
 }
+
+TEST_CASE("an upload or an adoption refuses a key that belongs to a photo in the tray", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-tray-key"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	media::tray_photo photo;
+	photo.key         = "photo.2026-12-01-1";
+	photo.file        = "2026-12-01-1.jpg";
+	photo.uploaded_by = 1;
+	REQUIRE(fixture.tray.add(photo) != 0);
+	auto ctx = fixture.context();
+
+	const std::string sentence = "That key belongs to a photo in the tray. Choose another key.";
+	CHECK(admin::accept_upload(ctx, " photo.2026-12-01-1 ", "A coach's photo", valid_png()) == sentence);
+	CHECK(admin::accept_upload(ctx, "photo.2026-12-01-1", "A coach's photo", valid_png(),
+	                           admin::existing_key::refuse) == sentence);
+
+	write_bytes_to(fixture.media_root / "img" / "found.png", valid_png());
+	CHECK(admin::adopt_unlisted_file(ctx, "img/found.png", "photo.2026-12-01-1", "A found photo", "") == sentence);
+
+	// Nothing was listed under it, and the file is still unlisted.
+	CHECK(fixture.manifest.load().document.assets.empty());
+	CHECK(admin::is_still_unlisted(ctx, "img/found.png"));
+	// Any other key is fine.
+	CHECK(admin::accept_upload(ctx, "logo.new", "The team logo", valid_png()).empty());
+}

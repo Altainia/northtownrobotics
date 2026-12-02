@@ -900,6 +900,16 @@ namespace admin
 		return std::make_unique<media_editor_screen>(ctx);
 	}
 
+	namespace
+	{
+		// A key the tray holds is a drafter's photo waiting for a publish
+		// (drafts spec §3-4). Listed under it by someone else, the publish
+		// would take the drafter's placement for a re-description of that
+		// image, and drafters would see an image that is not theirs.
+		constexpr std::string_view tray_key_message =
+		  "That key belongs to a photo in the tray. Choose another key.";
+	} // namespace
+
 	// accept_upload, with the strip's notes handed back through `notes`
 	// whatever the outcome; accept_upload passes them on only on success.
 	static std::string store_upload(const render_context&     ctx,
@@ -915,6 +925,10 @@ namespace admin
 			return checked.error;
 		}
 		notes = checked.stripped.notes;
+		if(ctx.tray.find_by_key(checked.key).has_value())
+		{
+			return std::string{tray_key_message};
+		}
 		const auto& key         = checked.key;
 		const auto& description = checked.alt_text;
 		const auto& stripped    = checked.stripped;
@@ -1501,6 +1515,10 @@ namespace admin
 			return checked.error;
 		}
 		notes = checked.stripped.notes;
+		if(ctx.tray.find_by_key(checked.key).has_value())
+		{
+			return std::string{tray_key_message};
+		}
 		if(key_is_listed(target.loaded.document, checked.key))
 		{
 			return key_taken_message(checked.key);
