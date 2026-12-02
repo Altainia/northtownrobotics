@@ -3486,10 +3486,22 @@ with "> […]". A message in a non-ASCII script encodes to three or more bytes a
 can still run to several thousand characters, which some mail apps refuse to open. The reply then
 starts empty or not at all; the message itself is on screen to copy from.
 
-### Adding or removing an album item shows no "Saved ✓"
+### A gallery entry saved into another album shows no "Saved ✓"
 
-The page editor's album change is a draft change that does not touch the form's fields, so its Save
-stays as it was and shows no "Saved ✓". The album list redrawing is the confirmation.
+On `/admin/media`, each gallery entry's row is its own form, `item-form-<suffix>`, where the suffix is
+made from the entry's key and its album (`media_editor.cpp`'s `build_items`). A row Save that changes
+the **Album** saves the entry under a new suffix, so the rebuilt row's form id no longer matches the one
+that was saved and its Save reads "Save" (disabled), not "Saved ✓". The status region still announces
+the save; it is only the button's confirmation that is missing. A Save that keeps the album shows
+"Saved ✓" as usual.
+
+### On People and Media, one row's Save drops the other rows' typing
+
+`/admin/media/people` and `/admin/media` rebuild the whole screen after any row's save (the
+report-rebuild shape every admin editor uses), so typing in another row that was not saved is lost,
+and with it that row's dirty mark and the leave-page guard: nothing asks before it goes, and the
+other row's Save is disabled again. This is older behaviour; the guard makes it more surprising,
+because until the save the screen did promise to ask. Save each row before starting the next.
 
 ## Person photos (sub-project 12)
 
