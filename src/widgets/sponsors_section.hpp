@@ -26,9 +26,7 @@
 std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content, media_db& media,
                                                       const std::string& site_url);
 // The logos through `images` (a draft's preview). Each logo is drawn after
-// images.begin_item("sponsor-logo"), the placement its editor writes; with a
-// `replacement`, only that sponsor's (every other card begins an empty item,
-// so a logo it shares keeps the image list's alt text).
+// images.begin_item("sponsor-logo"), the placement its editor writes.
 //
 // `replacement`, for a sponsor's preview: the row with its id is drawn as
 // this entry instead, in the tier and position it names, or added when no

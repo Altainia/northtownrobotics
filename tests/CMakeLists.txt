@@ -174,6 +174,8 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/draft_publish.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_publish_steps.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/album_draft_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_item_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/placed_image_field.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_album.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp

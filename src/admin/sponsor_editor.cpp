@@ -19,8 +19,10 @@
 #include "admin/admin_shell.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
+#include "admin/draft_item_editor.hpp"
 #include "admin/draft_publish.hpp"
 #include "admin/image_picker.hpp"
+#include "admin/placed_image_field.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/revision_db.hpp"
@@ -200,252 +202,60 @@ namespace admin
 
 		// ── One sponsor's editor ──────────────────────────────────────────────
 
-		// The id of the editor's form: what form_dirty.js marks dirty and
-		// what every control it relabels names (data-dirty-for).
-		const std::string form_id = "sponsor-editor-form";
-		// Where a sponsor's logo is used, in a draft's placements.
-		const std::string logo_where = "sponsor-logo";
-
-		std::string preview_path(long long id)
-		{
-			return editor_path(id) + "/preview";
-		}
-
-		// A sponsor on drafts (drafts spec §7, Part B), as robot_editor.cpp's
-		// robot without its gallery: the fields (tier and order among them),
-		// the logo placed from the picker (the tray, and its alt text as used
-		// here), and the shared frame's banner, bar, "This sponsor" block and
-		// confirmations. Every write is the draft; only Publish changes the
-		// sponsor on the site.
-		class sponsor_editor_screen: public admin_shell
+		// A sponsor on drafts: draft_item_editor's lifecycle, with the
+		// sponsor's fields (tier and order among them) and its logo placed
+		// through placed_image_field.
+		class sponsor_editor_screen final: public draft_item_editor<sponsor_entry>
 		{
 		public:
 			sponsor_editor_screen(const sponsor_entry& sponsor, const render_context& ctx);
 
 		private:
-			void load();
-			void build();
-			void build_title();
-			frame_state frame_now() const;
-			void build_fields(Wt::WContainerWidget* parent);
+			void reset_fields() override;
+			void build_fields(Wt::WContainerWidget* parent) override;
+			sponsor_entry form_state() const override;
+			std::vector<placement> form_placements(const sponsor_entry& state) const override;
+			bool valid(sponsor_entry& state, const std::string& refused) override;
 
-			// What the form holds now, over the draft (or live) sponsor.
-			sponsor_entry form_state() const;
-			bool may_write_draft(const std::string& verb);
 			// Also completes a bare domain in `state.url`, as it is saved.
-			bool valid_fields(sponsor_entry& state, const std::string& refused = "The draft was not saved");
-			bool valid_logo(const sponsor_entry& state);
-			std::vector<placement> placements_for(const sponsor_entry& state) const;
-			draft_save write_draft(const sponsor_entry& state, std::vector<placement> placements);
-			void report_stale();
-			void rebuilt(bool just_saved);
+			bool valid_fields(sponsor_entry& state, const std::string& refused);
 
-			void show_logo_fields(const std::string& key, const placement* with);
-			void hide_logo_fields();
-			void logo_key_changed();
-
-			void save_draft();
-			void discard_draft(int version);
-			void start_publish();
-			void publish_now(std::optional<int> draft_version);
-			void unpublish_now();
-			bool may_publish(const std::string& verb);
-			void remove_sponsor();
-
-			// References to the stores, never to the render_context, which is
-			// a stack temporary.
-			content_db&           m_content;
-			revision_db&          m_revisions;
-			draft_db&             m_drafts;
-			auth::user_db&        m_users;
-			// render_context's own sign-out callback: a press by an account
-			// that has since been REMOVED must end the session rather than
-			// merely refuse (revocation.hpp).
-			std::function<void()> m_on_signed_out;
-			auth::session_data&   m_session;
-
-			long long m_sponsor_id{0};
-
-			// What load() read: the live sponsor, its draft, and what the form
-			// starts from (the draft's sponsor, or the live one).
-			std::optional<sponsor_entry> m_live;
-			std::optional<draft_entry>   m_draft;
-			sponsor_entry                m_base;
-			bool                         m_draft_unreadable{false};
-			// The draft's placements, and any made in the picker since.
-			std::vector<placement>       m_placements;
-			bool                         m_just_saved{false};
-			bool                         m_just_published{false};
 			// False when the form's tier is not one of the three the site
 			// renders. The picker then carries an extra "keep it" entry at
 			// index 0, and form_state() shifts by one and keeps the tier as
 			// it is while that entry is still selected.
-			bool                         m_tier_known{true};
+			bool m_tier_known{true};
 
-			Wt::WText*            m_title_text{nullptr};
-			Wt::WContainerWidget* m_title_pills{nullptr};
-			Wt::WContainerWidget* m_body{nullptr};
-
-			form_field m_name;
-			form_field m_tier;
-			form_field m_url;
-			form_field m_logo_asset_key;
-			form_field m_sort_order;
-			// The logo's placement fields, plain form fields so a photo from
-			// the tray can be described without JavaScript: shown while the
-			// key is a tray photo or has a placement, and read for the key
-			// they were shown for (m_logo_place_key) only.
-			Wt::WContainerWidget* m_logo_place_box{nullptr};
-			form_field            m_logo_alt;
-			form_field            m_logo_credit;
-			std::string           m_logo_place_key;
-
-			// A COPY of the context: the picker's handlers fire long after
-			// the render that built this screen has returned.
-			render_context    m_ctx;
-			// Built here, outside m_body (which build() clears), never in an
-			// Ajax update.
-			ui::modal_dialog* m_picker{nullptr};
-			std::unique_ptr<draft_editor_frame> m_frame;
+			form_field         m_name;
+			form_field         m_tier;
+			form_field         m_url;
+			form_field         m_logo_asset_key;
+			form_field         m_sort_order;
+			placed_image_field m_logo;
 		};
 
 		sponsor_editor_screen::sponsor_editor_screen(const sponsor_entry& sponsor, const render_context& ctx):
-		  admin_shell{screen::sponsors, "Edit sponsor"},
-		  m_content{ctx.content},
-		  m_revisions{ctx.revisions},
-		  m_drafts{ctx.drafts},
-		  m_users{ctx.users},
-		  m_on_signed_out{ctx.on_signed_out},
-		  m_session{ctx.session},
-		  m_sponsor_id{sponsor.id},
-		  m_ctx{ctx}
+		  draft_item_editor{sponsor.id, ctx,
+		                    item_editor_words{.shell_title  = "Edit sponsor",
+		                                      .publish_live = "Publish this draft? The sponsors page changes at once.",
+		                                      .publish_new  = "Publish this sponsor? It goes on the sponsors page at once.",
+		                                      .off_where    = "the sponsors page",
+		                                      .unpublished  = "Unpublished. The sponsor is off the sponsors page; it "
+		                                                      "stays here, with its draft, and can be published again.",
+		                                      .publish      = publish_sponsor_draft,
+		                                      .unpublish    = unpublish_sponsor,
+		                                      .describe     = describe_sponsor_publish}},
+		  m_logo{placed_image_words{.where = "sponsor-logo", .key_noun = "logo key", .photo_noun = "logo"}, m_ctx,
+		         m_placements}
 		{
-			// The <h1> is the shell's and says only "Edit sponsor"; this says
-			// which sponsor, with its Live / Not on site pill. build() fills
-			// both (page_editor_screen's constructor says why not here).
-			auto* const title_row = body()->addNew<Wt::WContainerWidget>();
-			title_row->setStyleClass("editor-title-row");
-			m_title_text = title_row->addNew<Wt::WText>();
-			m_title_text->setHtmlTagName("h2");
-			m_title_text->setInline(false);
-			m_title_text->setStyleClass("admin-entity-title");
-			m_title_text->setId("sponsor-editor-title");
-			m_title_pills = title_row->addNew<Wt::WContainerWidget>();
-			m_title_pills->setStyleClass("editor-title-pills");
-
-			// Both outside m_body, which build() clears: a message about
-			// what just happened must survive the rebuild it triggered.
-			attach_status("sponsor-editor-summary");
-			status().live()->setId("sponsor-editor-live");
-
-			m_body = body()->addNew<Wt::WContainerWidget>();
-			m_body->setStyleClass("page-editor-form");
-			m_picker           = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
-			auto* const dialog = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
-			m_frame            = std::make_unique<draft_editor_frame>(m_body, form_id,
-			                                                         frame_words{.kind_noun    = "sponsor",
-			                                                                     .this_heading = "This sponsor",
-			                                                                     .delete_label = "Delete sponsor…",
-			                                                                     .publish_id   = "publish-sponsor",
-			                                                                     .this_id      = "this-sponsor"},
-			                                                         *dialog, ctx);
-			m_frame->set_focus_target(m_title_text);
 			load();
 			build();
 		}
 
-		void sponsor_editor_screen::load()
+		void sponsor_editor_screen::reset_fields()
 		{
-			m_live             = m_content.find_sponsor_by_id(m_sponsor_id);
-			m_draft            = m_drafts.find(entity_kind::sponsor, m_sponsor_id);
-			m_draft_unreadable = false;
-			m_placements       = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
-			if(!m_live.has_value())
-			{
-				return;
-			}
-			std::optional<sponsor_entry> parsed;
-			if(m_draft.has_value())
-			{
-				parsed             = sponsor_from_json(m_draft->payload.snapshot_json);
-				m_draft_unreadable = !parsed.has_value();
-			}
-			m_base = parsed.value_or(*m_live);
-			// The live row's identity and state, whatever the draft says:
-			// neither is the draft's to change.
-			m_base.id        = m_live->id;
-			m_base.published = m_live->published;
-		}
-
-		void sponsor_editor_screen::rebuilt(bool just_saved)
-		{
-			load();
-			m_just_saved     = just_saved;
-			m_just_published = false;
-			build();
-			m_frame->mark_clean();
-		}
-
-		void sponsor_editor_screen::build()
-		{
-			m_body->clear();
 			m_name = m_tier = m_url = m_logo_asset_key = m_sort_order = {};
-			m_logo_alt = m_logo_credit = {};
-			m_logo_place_box = nullptr;
-			m_logo_place_key.clear();
-			m_title_pills->clear();
-
-			if(!m_live.has_value())
-			{
-				// Deleted underneath this editor, by another coach or by this
-				// one in another tab.
-				set_plain_text(m_title_text, "");
-				add_paragraph(m_body, "This sponsor no longer exists.");
-				return;
-			}
-
-			build_title();
-			const auto state = frame_now();
-			m_frame->add_banner(m_body, state);
-			// Without JavaScript a confirmation is part of the page, here at
-			// the top, where a page load puts the reader.
-			m_frame->add_confirm_host(m_body);
-			build_fields(m_body);
-			m_frame->add_bar(
-			  m_body, state, [this] { save_draft(); }, [this] { start_publish(); },
-			  [this](int version) { discard_draft(version); });
-			m_frame->add_this_block(
-			  m_body, state, [this] { unpublish_now(); }, [this] { remove_sponsor(); },
-			  "Take " + m_live->name + " off the sponsors page? It stays here and can be published again.",
-			  "Delete the sponsor '" + m_live->name + "'? It leaves the site at once, with its draft.");
-		}
-
-		frame_state sponsor_editor_screen::frame_now() const
-		{
-			return frame_state{
-			  .live             = m_live->published,
-			  .draft            = m_draft,
-			  .draft_unreadable = m_draft_unreadable,
-			  // A History revert (or any other recorded change to the live
-			  // sponsor) since the draft was started.
-			  .draft_older = m_draft.has_value() &&
-			                 m_revisions.latest_revision_id(entity_kind::sponsor, m_sponsor_id).value_or(0) !=
-			                   m_draft->based_on_revision,
-			  .just_saved     = m_just_saved,
-			  .just_published = m_just_published,
-			  .publisher      = publish_refusal(m_session, {}).empty(),
-			  .may_delete     = true,
-			  .preview_path   = preview_path(m_sponsor_id)};
-		}
-
-		void sponsor_editor_screen::build_title()
-		{
-			set_plain_text(m_title_text, m_base.name);
-			add_state_pill(m_title_pills, m_live->published);
-			if(m_draft.has_value())
-			{
-				add_pill(m_title_pills, "Draft", "draft");
-			}
+			m_logo.reset();
 		}
 
 		void sponsor_editor_screen::build_fields(Wt::WContainerWidget* parent)
@@ -519,47 +329,8 @@ namespace admin
 			// Before the button: its preview reads the field's value as it is
 			// built.
 			m_logo_asset_key.control->setValueText(Wt::WString::fromUTF8(sponsor.logo_asset_key));
-
-			// What is chosen is placed: its alt text as used here, kept in
-			// the draft as the sponsor's logo (drafts spec §4).
-			add_choose_image_button(
-			  form, *m_picker, m_ctx, m_logo_asset_key, "Logo for " + sponsor.name,
-			  [this](const std::string& message) { announce(message); },
-			  placement_hook{.where   = logo_where,
-			                 .current = [this]() -> std::optional<placement>
-			                 {
-				                 const auto found = std::ranges::find(m_placements, logo_where, &placement::where);
-				                 return found != m_placements.end() ? std::optional{*found} : std::nullopt;
-			                 },
-			                 .placed = [this](const placement& made, const picker_review&)
-			                 {
-				                 std::erase_if(m_placements, [](const placement& p) { return p.where == logo_where; });
-				                 m_placements.push_back(made);
-				                 show_logo_fields(made.key, &made);
-				                 return true;
-			                 }});
-
-			m_logo_place_box = form->addNew<Wt::WContainerWidget>();
-			m_logo_place_box->setId("sponsor-logo-placement");
-			m_logo_place_box->setStyleClass("placement-fields");
-			m_logo_alt    = add_form_field(m_logo_place_box, "sponsor-logo-alt", "Alt text, as used here",
-			                               std::make_unique<Wt::WLineEdit>(), false);
-			m_logo_credit = add_form_field(m_logo_place_box, "sponsor-logo-credit", "Credit",
-			                               std::make_unique<Wt::WLineEdit>(), false);
-			m_logo_place_box->hide();
-			const auto& key    = sponsor.logo_asset_key;
-			const auto  placed = std::ranges::find_if(m_placements, [&](const placement& p)
-			                                          { return p.where == logo_where && p.key == key; });
-			const bool  coach  = may_edit_content(m_session);
-			if(!key.empty() && (coach || drafter_visible_keys(m_ctx).contains(key)) &&
-			   (placed != m_placements.end() || m_ctx.tray.find_by_key(key).has_value()))
-			{
-				show_logo_fields(key, placed != m_placements.end() ? &*placed : nullptr);
-			}
-			m_logo_asset_key.control->changed().connect(this, [this] { logo_key_changed(); });
-			// A picked image changes the field on the server, which the
-			// browser's own dirty marking never sees.
-			m_logo_asset_key.control->changed().connect(this, [this] { m_frame->mark_dirty(); });
+			m_logo.build(form, *m_picker, m_logo_asset_key, "Logo for " + sponsor.name,
+			             [this](const std::string& message) { announce(message); }, [this] { m_frame->mark_dirty(); });
 
 			m_sort_order =
 			  add_form_field(form, "sponsor-sort-order", "Order within tier", std::make_unique<Wt::WLineEdit>(), false);
@@ -604,30 +375,16 @@ namespace admin
 			return state;
 		}
 
-		bool sponsor_editor_screen::may_write_draft(const std::string& verb)
+		std::vector<placement> sponsor_editor_screen::form_placements(const sponsor_entry& state) const
 		{
-			// The sign-in first, as every admin write: signed out, the tab is
-			// already on /members and nothing below may run.
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
-			{
-				return false;
-			}
-			// Still signed in is not still permitted: a grant revoked since
-			// the render leaves the account present and the write refused.
-			if(const auto refusal = draft_write_refusal(m_session, verb); !refusal.empty())
-			{
-				build();
-				report(refusal);
-				return false;
-			}
-			if(!m_live.has_value() || !m_content.find_sponsor_by_id(m_sponsor_id).has_value())
-			{
-				report("This sponsor no longer exists, so nothing was " + verb + ".");
-				load();
-				build();
-				return false;
-			}
-			return true;
+			return m_logo.placements_for(state.logo_asset_key);
+		}
+
+		bool sponsor_editor_screen::valid(sponsor_entry& state, const std::string& refused)
+		{
+			return valid_fields(state, refused) &&
+			       m_logo.valid(state.logo_asset_key, image_kept(state.logo_asset_key),
+			                    [this](const std::string& message) { report(message); });
 		}
 
 		bool sponsor_editor_screen::valid_fields(sponsor_entry& state, const std::string& refused)
@@ -659,415 +416,6 @@ namespace admin
 			}
 			state.url = *website;
 			return true;
-		}
-
-		bool sponsor_editor_screen::valid_logo(const sponsor_entry& state)
-		{
-			clear_field_error(m_logo_asset_key);
-			const auto& key = state.logo_asset_key;
-			if(key.empty())
-			{
-				return true;
-			}
-			// Not the drafter's choice: what the live sponsor shows, or what
-			// the saved draft already holds (a coach put it in), is kept as it
-			// is.
-			if(!may_edit_content(m_session) && !drafter_visible_keys(m_ctx).contains(key))
-			{
-				const bool kept = m_live->logo_asset_key == key ||
-				                  (m_draft.has_value() && !m_draft_unreadable && m_base.logo_asset_key == key);
-				if(!kept)
-				{
-					set_field_error(m_logo_asset_key,
-					                "That key is not one you can use here. Choose an image with Choose image….");
-					report("The draft was not saved: the logo key is not one you can use.");
-					return false;
-				}
-			}
-			// A photo still in the tray goes on the site only with the alt
-			// text its placement carries (drafts spec §4).
-			if(m_ctx.tray.find_by_key(key).has_value())
-			{
-				const auto placements = placements_for(state);
-				const auto placed     = std::ranges::find(placements, logo_where, &placement::where);
-				if(placed == placements.end() || text::is_blank(placed->alt_text))
-				{
-					if(m_logo_place_box != nullptr && (m_logo_place_box->isHidden() || m_logo_place_key != key))
-					{
-						show_logo_fields(key, nullptr);
-					}
-					set_field_error(m_logo_asset_key,
-					                "This photo is not on the site yet, so it needs alt text: say what it shows in "
-					                "\"Alt text, as used here\".");
-					report("The draft was not saved: the logo needs alt text.");
-					return false;
-				}
-			}
-			return true;
-		}
-
-		std::vector<placement> sponsor_editor_screen::placements_for(const sponsor_entry& state) const
-		{
-			// The logo's fields, when shown for the key the sponsor has.
-			const bool typed = m_logo_place_box != nullptr && !m_logo_place_box->isHidden() &&
-			                   !state.logo_asset_key.empty() && m_logo_place_key == state.logo_asset_key;
-			const auto from_fields = [this](placement& p)
-			{
-				p.alt_text = trim(m_logo_alt.control->valueText().toUTF8());
-				p.credit   = trim(m_logo_credit.control->valueText().toUTF8());
-			};
-
-			std::vector<placement> out;
-			bool                   logo = false;
-			for(const auto& p: m_placements)
-			{
-				if(p.where != logo_where)
-				{
-					out.push_back(p);
-					continue;
-				}
-				// Only while the sponsor shows the key it was written for.
-				if(p.key != state.logo_asset_key || logo)
-				{
-					continue;
-				}
-				auto kept = p;
-				if(typed)
-				{
-					from_fields(kept);
-				}
-				out.push_back(std::move(kept));
-				logo = true;
-			}
-			// Words typed for a key with no placement yet (a tray photo named
-			// without the picker).
-			if(!logo && typed)
-			{
-				placement made{.where     = logo_where,
-				               .key       = state.logo_asset_key,
-				               .from_tray = m_ctx.tray.find_by_key(state.logo_asset_key).has_value()};
-				from_fields(made);
-				out.push_back(std::move(made));
-			}
-			return out;
-		}
-
-		void sponsor_editor_screen::show_logo_fields(const std::string& key, const placement* with)
-		{
-			if(m_logo_place_box == nullptr)
-			{
-				return;
-			}
-			m_logo_place_key = key;
-			m_logo_alt.control->setValueText(Wt::WString::fromUTF8(with != nullptr ? with->alt_text : ""));
-			m_logo_credit.control->setValueText(Wt::WString::fromUTF8(with != nullptr ? with->credit : ""));
-			m_logo_place_box->show();
-		}
-
-		void sponsor_editor_screen::hide_logo_fields()
-		{
-			if(m_logo_place_box == nullptr)
-			{
-				return;
-			}
-			m_logo_place_key.clear();
-			m_logo_place_box->hide();
-		}
-
-		void sponsor_editor_screen::logo_key_changed()
-		{
-			if(m_logo_place_box == nullptr)
-			{
-				return;
-			}
-			const auto key = trim(m_logo_asset_key.control->valueText().toUTF8());
-			if(!key.empty() && key == m_logo_place_key && !m_logo_place_box->isHidden())
-			{
-				return;
-			}
-			const auto placed = std::ranges::find_if(m_placements, [&](const placement& p)
-			                                         { return p.where == logo_where && p.key == key; });
-			if(key.empty())
-			{
-				hide_logo_fields();
-			}
-			else if(placed != m_placements.end() &&
-			        (may_edit_content(m_session) || drafter_visible_keys(m_ctx).contains(key)))
-			{
-				show_logo_fields(key, &*placed);
-			}
-			else if(m_ctx.tray.find_by_key(key).has_value())
-			{
-				show_logo_fields(key, nullptr);
-			}
-			else
-			{
-				hide_logo_fields();
-			}
-		}
-
-		draft_save sponsor_editor_screen::write_draft(const sponsor_entry& state, std::vector<placement> placements)
-		{
-			draft_payload payload;
-			payload.snapshot_json = to_json(state);
-			payload.placements    = std::move(placements);
-			// Version-checked: a draft someone else saved since this editor
-			// loaded it is refused rather than overwritten.
-			const auto expected = m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
-			const auto based_on = m_draft.has_value()
-			                        ? m_draft->based_on_revision
-			                        : m_revisions.latest_revision_id(entity_kind::sponsor, m_sponsor_id).value_or(0);
-			return m_drafts.save(entity_kind::sponsor, m_sponsor_id, payload, expected, m_session.user_id, based_on);
-		}
-
-		void sponsor_editor_screen::report_stale()
-		{
-			// The form is NOT rebuilt: the typing is the person's, and it is
-			// still in front of them to copy.
-			if(m_drafts.find(entity_kind::sponsor, m_sponsor_id).has_value())
-			{
-				report("Someone else saved this draft since you opened it. Your changes are still here; copy anything "
-				       "you need, then reload.");
-				return;
-			}
-			report("Someone else discarded this draft since you opened it. Your changes are still here; copy anything "
-			       "you need, then reload.");
-		}
-
-		void sponsor_editor_screen::save_draft()
-		{
-			if(!may_write_draft("saved"))
-			{
-				return;
-			}
-			auto state = form_state();
-			if(!valid_fields(state) || !valid_logo(state))
-			{
-				return;
-			}
-			switch(write_draft(state, placements_for(state)))
-			{
-			case draft_save::stale:
-				report_stale();
-				return;
-			case draft_save::failed:
-				report("The draft could not be saved. Try again in a moment.");
-				return;
-			case draft_save::saved:
-				break;
-			}
-			rebuilt(true);
-			announce("Saved.");
-		}
-
-		void sponsor_editor_screen::discard_draft(int version)
-		{
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
-			{
-				return;
-			}
-			if(const auto refusal = draft_write_refusal(m_session, "discarded"); !refusal.empty())
-			{
-				build();
-				report(refusal);
-				return;
-			}
-			// Tray photos the draft used stay in the tray. Version-checked: a
-			// save that landed while the question was open is not thrown away
-			// unseen.
-			if(!m_drafts.discard(entity_kind::sponsor, m_sponsor_id, version) &&
-			   m_drafts.find(entity_kind::sponsor, m_sponsor_id).has_value())
-			{
-				rebuilt(false);
-				report("Someone saved this draft again, so it was not discarded.");
-				return;
-			}
-			rebuilt(false);
-			announce("Discarded the draft. This is the live sponsor.");
-		}
-
-		bool sponsor_editor_screen::may_publish(const std::string& verb)
-		{
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
-			{
-				return false;
-			}
-			if(const auto refusal = publish_refusal(m_session, verb); !refusal.empty())
-			{
-				build();
-				report(refusal);
-				return false;
-			}
-			if(!m_live.has_value() || !m_content.find_sponsor_by_id(m_sponsor_id).has_value())
-			{
-				report("This sponsor no longer exists, so nothing was " + verb + ".");
-				load();
-				build();
-				return false;
-			}
-			return true;
-		}
-
-		void sponsor_editor_screen::start_publish()
-		{
-			if(!may_publish("published"))
-			{
-				return;
-			}
-			// Save & publish: what is typed goes into the draft first. The
-			// server cannot see the browser's dirty mark, so it compares the
-			// form with what it loaded — which is also how a browser without
-			// JavaScript, whose Publish… is always enabled, gets the same.
-			auto       state      = form_state();
-			const auto placements = placements_for(state);
-			const auto saved      = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
-			if(to_json(state) != to_json(m_base) || placements != saved)
-			{
-				if(!valid_fields(state, "Nothing was published") || !valid_logo(state))
-				{
-					return;
-				}
-				switch(write_draft(state, placements))
-				{
-				case draft_save::stale:
-					report_stale();
-					return;
-				case draft_save::failed:
-					report("The draft could not be saved, so nothing was published. Try again in a moment.");
-					return;
-				case draft_save::saved:
-					break;
-				}
-				rebuilt(true);
-			}
-			if(!m_draft.has_value() && m_live->published)
-			{
-				report("There is nothing new to publish.");
-				return;
-			}
-			if(m_draft_unreadable)
-			{
-				report("The saved draft could not be read, so it cannot be published. Save draft replaces it with "
-				       "what this form shows.");
-				return;
-			}
-
-			const auto preview = describe_sponsor_publish(m_ctx, m_sponsor_id);
-			// What the question describes is what may be published: a draft
-			// saved before the press, where there was none, is refused.
-			const auto version = std::optional<int>{m_draft.has_value() ? m_draft->version : expect_no_draft};
-			m_frame->ask({.title         = "Publish sponsor",
-			              .question      = m_live->published
-			                                 ? "Publish this draft? The sponsors page changes at once."
-			                                 : "Publish this sponsor? It goes on the sponsors page at once.",
-			              .confirm_label = "Publish",
-			              .confirm_id    = "publish-confirm",
-			              .action        = [this, version] { publish_now(version); },
-			              .confirm_kind  = ui::button_kind::primary,
-			              .details = [preview](Wt::WContainerWidget* host) { add_publish_details(host, preview); }});
-		}
-
-		void sponsor_editor_screen::publish_now(std::optional<int> draft_version)
-		{
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
-			{
-				return;
-			}
-			const auto result = publish_sponsor_draft(m_ctx, m_sponsor_id, {}, draft_version);
-			switch(result.outcome)
-			{
-			case publish_outcome::published:
-			case publish_outcome::albums_failed:
-				load();
-				m_just_saved     = false;
-				m_just_published = result.outcome == publish_outcome::published;
-				build();
-				m_frame->mark_clean();
-				if(result.outcome == publish_outcome::published)
-				{
-					announce(result.message);
-				}
-				else
-				{
-					report(result.message);
-				}
-				return;
-			case publish_outcome::refused:
-				if(!publish_refusal(m_session, {}).empty())
-				{
-					// The actor lost publish rights: the screen loses its
-					// publish controls with the refusal.
-					build();
-				}
-				report(result.message);
-				return;
-			case publish_outcome::media_failed:
-			case publish_outcome::content_failed:
-				report(result.message);
-				return;
-			}
-		}
-
-		void sponsor_editor_screen::unpublish_now()
-		{
-			if(!may_publish("unpublished"))
-			{
-				return;
-			}
-			if(!unpublish_sponsor(m_ctx, m_sponsor_id))
-			{
-				report("The sponsor could not be taken off the site. It may be off it already; this shows it as it is "
-				       "now.");
-				load();
-				build();
-				return;
-			}
-			load();
-			m_just_published = false;
-			build();
-			announce("Unpublished. The sponsor is off the sponsors page; it stays here, with its draft, and can be "
-			         "published again.");
-		}
-
-		void sponsor_editor_screen::remove_sponsor()
-		{
-			// The actor's ROW, re-read here and nowhere earlier. A delete
-			// cascades and the only way back is the revision this handler is
-			// about to record, so the authority it runs on must come from the
-			// database and not from the render that built the button. A
-			// drafter never deletes.
-			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
-			{
-				build();
-				report(refusal);
-				return;
-			}
-
-			const auto current = m_content.find_sponsor_by_id(m_sponsor_id);
-			if(!current.has_value())
-			{
-				report("This sponsor no longer exists.");
-				load();
-				build();
-				return;
-			}
-
-			const auto summary = "Deleted the sponsor '" + current->name + "'";
-
-			m_content.delete_sponsor(m_sponsor_id);
-			m_revisions.record(entity_kind::sponsor, m_sponsor_id, to_json(*current), m_session.user_id, summary);
-			// Its draft goes with it: nothing could ever publish it.
-			m_drafts.discard(entity_kind::sponsor, m_sponsor_id);
-
-			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
-			{
-				m_frame->mark_clean();
-				app->setInternalPath(std::string{path_for(screen::sponsors)}, true);
-				return;
-			}
-			report(summary + ".");
-			load();
-			build();
 		}
 	} // namespace
 

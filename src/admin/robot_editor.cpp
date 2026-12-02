@@ -21,8 +21,10 @@
 #include "admin/album_draft_editor.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
+#include "admin/draft_item_editor.hpp"
 #include "admin/draft_publish.hpp"
 #include "admin/image_picker.hpp"
+#include "admin/placed_image_field.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/revision_db.hpp"
@@ -197,91 +199,26 @@ namespace admin
 
 		// ── One robot's editor ────────────────────────────────────────────────
 
-		// The id of the editor's form: what form_dirty.js marks dirty and
-		// what every control it relabels names (data-dirty-for).
-		const std::string form_id = "robot-editor-form";
-		// Where a robot's hero is used, in a draft's placements.
-		const std::string hero_where = "robot-hero";
-
-		std::string preview_path(long long id)
-		{
-			return editor_path(id) + "/preview";
-		}
-
-		bool may_draft(const auth::session_data& session)
-		{
-			return draft_write_refusal(session, {}).empty();
-		}
-
-		// A robot on drafts (drafts spec §7, Part B): the fields, the hero
-		// placed from the picker (the tray, and its alt text as used here),
-		// the gallery edited in the draft, and the shared frame's banner, bar,
-		// "This robot" block and confirmations. Every write is the draft; only
-		// Publish changes the robot on the site.
-		class robot_editor_screen: public admin_shell
+		// A robot on drafts: draft_item_editor's lifecycle, with the robot's
+		// fields, its hero placed through placed_image_field, and its gallery
+		// (the album named by the slug) edited in the draft.
+		class robot_editor_screen final: public draft_item_editor<robot_entry>
 		{
 		public:
 			robot_editor_screen(const robot_entry& robot, const render_context& ctx);
 
 		private:
-			void load();
-			void build();
-			void build_title();
-			frame_state frame_now() const;
-			void build_fields(Wt::WContainerWidget* parent);
+			void reset_fields() override;
+			void build_fields(Wt::WContainerWidget* parent) override;
+			robot_entry form_state() const override;
+			std::vector<placement> form_placements(const robot_entry& state) const override;
+			bool valid(robot_entry& state, const std::string& refused) override;
+			draft_payload payload_for(const robot_entry&                       state,
+			                          std::vector<placement>                   placements,
+			                          std::optional<std::vector<album_change>> album_changes) override;
+
+			bool valid_fields(const robot_entry& state, const std::string& refused);
 			void build_gallery(Wt::WContainerWidget* parent);
-
-			// What the form holds now, over the draft (or live) robot.
-			robot_entry form_state() const;
-			bool may_write_draft(const std::string& verb);
-			bool valid_fields(const robot_entry& state, const std::string& refused = "The draft was not saved");
-			bool valid_hero(const robot_entry& state);
-			std::vector<placement> placements_for(const robot_entry& state) const;
-			draft_save write_draft(const robot_entry& state, std::vector<placement> placements,
-			                       std::optional<std::vector<album_change>> album_changes = std::nullopt);
-			void report_stale();
-			void rebuilt(bool just_saved);
-
-			void show_hero_fields(const std::string& key, const placement* with);
-			void hide_hero_fields();
-			void hero_key_changed();
-
-			void save_draft();
-			void discard_draft(int version);
-			void start_publish();
-			void publish_now(std::optional<int> draft_version);
-			void unpublish_now();
-			bool may_publish(const std::string& verb);
-			void remove_robot();
-
-			// References to the stores, never to the render_context, which is
-			// a stack temporary.
-			content_db&           m_content;
-			revision_db&          m_revisions;
-			draft_db&             m_drafts;
-			auth::user_db&        m_users;
-			// render_context's own sign-out callback: a press by an account
-			// that has since been REMOVED must end the session rather than
-			// merely refuse (revocation.hpp).
-			std::function<void()> m_on_signed_out;
-			auth::session_data&   m_session;
-
-			long long m_robot_id{0};
-
-			// What load() read: the live robot, its draft, and what the form
-			// starts from (the draft's robot, or the live one).
-			std::optional<robot_entry> m_live;
-			std::optional<draft_entry> m_draft;
-			robot_entry                m_base;
-			bool                       m_draft_unreadable{false};
-			// The draft's placements, and any made in the picker since.
-			std::vector<placement>     m_placements;
-			bool                       m_just_saved{false};
-			bool                       m_just_published{false};
-
-			Wt::WText*            m_title_text{nullptr};
-			Wt::WContainerWidget* m_title_pills{nullptr};
-			Wt::WContainerWidget* m_body{nullptr};
 
 			form_field m_year;
 			form_field m_name;
@@ -291,73 +228,31 @@ namespace admin
 			form_field m_specs;
 			form_field m_awards;
 			form_field m_hero_asset_key;
-			// The hero's placement fields, plain form fields so a photo from
-			// the tray can be described without JavaScript: shown while the
-			// key is a tray photo or has a placement, and read for the key
-			// they were shown for (m_hero_place_key) only.
-			Wt::WContainerWidget* m_hero_place_box{nullptr};
-			form_field            m_hero_alt;
-			form_field            m_hero_credit;
-			std::string           m_hero_place_key;
-
-			// A COPY of the context: the picker's handlers fire long after
-			// the render that built this screen has returned.
-			render_context    m_ctx;
-			// Built here, outside m_body (which build() clears), never in an
-			// Ajax update.
-			ui::modal_dialog* m_picker{nullptr};
-			std::unique_ptr<draft_editor_frame> m_frame;
+			placed_image_field m_hero;
 			// The gallery: the album named by the slug, edited in the draft.
 			std::unique_ptr<album_draft_editor> m_album;
 		};
 
 		robot_editor_screen::robot_editor_screen(const robot_entry& robot, const render_context& ctx):
-		  admin_shell{screen::robots, "Edit robot"},
-		  m_content{ctx.content},
-		  m_revisions{ctx.revisions},
-		  m_drafts{ctx.drafts},
-		  m_users{ctx.users},
-		  m_on_signed_out{ctx.on_signed_out},
-		  m_session{ctx.session},
-		  m_robot_id{robot.id},
-		  m_ctx{ctx}
+		  draft_item_editor{robot.id, ctx,
+		                    item_editor_words{.shell_title  = "Edit robot",
+		                                      .publish_live = "Publish this draft? The robot's page changes at once.",
+		                                      .publish_new  = "Publish this robot? Its page goes on the site at once.",
+		                                      .off_where    = "the site",
+		                                      .unpublished  = "Unpublished. The robot's page is off the site; it "
+		                                                      "stays here, with its draft, and can be published again.",
+		                                      .publish      = publish_robot_draft,
+		                                      .unpublish    = unpublish_robot,
+		                                      .describe     = describe_robot_publish}},
+		  m_hero{placed_image_words{.where = "robot-hero", .key_noun = "hero image key", .photo_noun = "hero photo"},
+		         m_ctx, m_placements}
 		{
-			// The <h1> is the shell's and says only "Edit robot"; this says
-			// which robot, with its Live / Not on site pill. build() fills
-			// both (page_editor_screen's constructor says why not here).
-			auto* const title_row = body()->addNew<Wt::WContainerWidget>();
-			title_row->setStyleClass("editor-title-row");
-			m_title_text = title_row->addNew<Wt::WText>();
-			m_title_text->setHtmlTagName("h2");
-			m_title_text->setInline(false);
-			m_title_text->setStyleClass("admin-entity-title");
-			m_title_text->setId("robot-editor-title");
-			m_title_pills = title_row->addNew<Wt::WContainerWidget>();
-			m_title_pills->setStyleClass("editor-title-pills");
-
-			// Both outside m_body, which build() clears: a message about
-			// what just happened must survive the rebuild it triggered.
-			attach_status("robot-editor-summary");
-			status().live()->setId("robot-editor-live");
-
-			m_body = body()->addNew<Wt::WContainerWidget>();
-			m_body->setStyleClass("page-editor-form");
-			m_picker            = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
-			auto* const dialog  = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
-			m_frame             = std::make_unique<draft_editor_frame>(m_body, form_id,
-			                                                          frame_words{.kind_noun    = "robot",
-			                                                                      .this_heading = "This robot",
-			                                                                      .delete_label = "Delete robot…",
-			                                                                      .publish_id   = "publish-robot",
-			                                                                      .this_id      = "this-robot"},
-			                                                          *dialog, ctx);
-			m_frame->set_focus_target(m_title_text);
 			m_album = std::make_unique<album_draft_editor>(
 			  ctx, *m_picker,
 			  album_draft_host{
 			    .kind_noun = "robot",
 			    .may_write = [this](const std::string& verb) { return may_write_draft(verb); },
-			    .exists    = [this] { return m_live.has_value() && m_content.find_robot_by_id(m_robot_id).has_value(); },
+			    .exists    = [this] { return m_live.has_value() && m_content.find_robot_by_id(m_id).has_value(); },
 			    .placements    = [this]() -> const std::vector<placement>& { return m_placements; },
 			    .saved_changes = [this]
 			    { return m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{}; },
@@ -365,7 +260,7 @@ namespace admin
 			      [this](const std::function<void(std::vector<placement>&)>& edit, std::vector<album_change> changes)
 			    {
 				    const auto state      = form_state();
-				    auto       placements = placements_for(state);
+				    auto       placements = form_placements(state);
 				    edit(placements);
 				    return write_draft(state, std::move(placements), std::move(changes));
 			    },
@@ -377,100 +272,10 @@ namespace admin
 			build();
 		}
 
-		void robot_editor_screen::load()
+		void robot_editor_screen::reset_fields()
 		{
-			m_live             = m_content.find_robot_by_id(m_robot_id);
-			m_draft            = m_drafts.find(entity_kind::robot, m_robot_id);
-			m_draft_unreadable = false;
-			m_placements       = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
-			if(!m_live.has_value())
-			{
-				return;
-			}
-			std::optional<robot_entry> parsed;
-			if(m_draft.has_value())
-			{
-				parsed             = robot_from_json(m_draft->payload.snapshot_json);
-				m_draft_unreadable = !parsed.has_value();
-			}
-			m_base = parsed.value_or(*m_live);
-			// The live row's identity and state, whatever the draft says:
-			// neither is the draft's to change.
-			m_base.id        = m_live->id;
-			m_base.published = m_live->published;
-		}
-
-		void robot_editor_screen::rebuilt(bool just_saved)
-		{
-			load();
-			m_just_saved     = just_saved;
-			m_just_published = false;
-			build();
-			m_frame->mark_clean();
-		}
-
-		void robot_editor_screen::build()
-		{
-			m_body->clear();
 			m_name = m_slug = m_year = m_season = m_description = m_specs = m_awards = m_hero_asset_key = {};
-			m_hero_alt = m_hero_credit = {};
-			m_hero_place_box = nullptr;
-			m_hero_place_key.clear();
-			m_title_pills->clear();
-
-			if(!m_live.has_value())
-			{
-				// Deleted underneath this editor, by another coach or by this
-				// one in another tab. Saying so beats a form whose every write
-				// silently fails.
-				set_plain_text(m_title_text, "");
-				add_paragraph(m_body, "This robot no longer exists.");
-				return;
-			}
-
-			build_title();
-			const auto state = frame_now();
-			m_frame->add_banner(m_body, state);
-			// Without JavaScript a confirmation is part of the page, here at
-			// the top, where a page load puts the reader.
-			m_frame->add_confirm_host(m_body);
-			build_fields(m_body);
-			build_gallery(m_body);
-			m_frame->add_bar(
-			  m_body, state, [this] { save_draft(); }, [this] { start_publish(); },
-			  [this](int version) { discard_draft(version); });
-			m_frame->add_this_block(
-			  m_body, state, [this] { unpublish_now(); }, [this] { remove_robot(); },
-			  "Take " + m_live->name + " off the site? It stays here and can be published again.",
-			  "Delete the robot '" + m_live->name + "'? It leaves the site at once, with its draft.");
-		}
-
-		frame_state robot_editor_screen::frame_now() const
-		{
-			return frame_state{
-			  .live             = m_live->published,
-			  .draft            = m_draft,
-			  .draft_unreadable = m_draft_unreadable,
-			  // A History revert (or any other recorded change to the live
-			  // robot) since the draft was started.
-			  .draft_older = m_draft.has_value() &&
-			                 m_revisions.latest_revision_id(entity_kind::robot, m_robot_id).value_or(0) !=
-			                   m_draft->based_on_revision,
-			  .just_saved     = m_just_saved,
-			  .just_published = m_just_published,
-			  .publisher      = publish_refusal(m_session, {}).empty(),
-			  .may_delete     = true,
-			  .preview_path   = preview_path(m_robot_id)};
-		}
-
-		void robot_editor_screen::build_title()
-		{
-			set_plain_text(m_title_text, m_base.name);
-			add_state_pill(m_title_pills, m_live->published);
-			if(m_draft.has_value())
-			{
-				add_pill(m_title_pills, "Draft", "draft");
-			}
+			m_hero.reset();
 		}
 
 		void robot_editor_screen::build_fields(Wt::WContainerWidget* parent)
@@ -526,47 +331,11 @@ namespace admin
 			// built.
 			m_hero_asset_key.control->setValueText(Wt::WString::fromUTF8(robot.hero_asset_key));
 
-			// What is chosen is placed: its alt text as used here, kept in
-			// the draft as the robot's hero (drafts spec §4).
-			add_choose_image_button(
-			  form, *m_picker, m_ctx, m_hero_asset_key,
-			  "Hero image for " + robot.name + " (" + std::to_string(robot.year) + ")",
-			  [this](const std::string& message) { announce(message); },
-			  placement_hook{.where   = hero_where,
-			                 .current = [this]() -> std::optional<placement>
-			                 {
-				                 const auto found = std::ranges::find(m_placements, hero_where, &placement::where);
-				                 return found != m_placements.end() ? std::optional{*found} : std::nullopt;
-			                 },
-			                 .placed = [this](const placement& made, const picker_review&)
-			                 {
-				                 std::erase_if(m_placements, [](const placement& p) { return p.where == hero_where; });
-				                 m_placements.push_back(made);
-				                 show_hero_fields(made.key, &made);
-				                 return true;
-			                 }});
+			m_hero.build(form, *m_picker, m_hero_asset_key,
+			             "Hero image for " + robot.name + " (" + std::to_string(robot.year) + ")",
+			             [this](const std::string& message) { announce(message); }, [this] { m_frame->mark_dirty(); });
 
-			m_hero_place_box = form->addNew<Wt::WContainerWidget>();
-			m_hero_place_box->setId("robot-hero-placement");
-			m_hero_place_box->setStyleClass("placement-fields");
-			m_hero_alt    = add_form_field(m_hero_place_box, "robot-hero-alt", "Alt text, as used here",
-			                               std::make_unique<Wt::WLineEdit>(), false);
-			m_hero_credit = add_form_field(m_hero_place_box, "robot-hero-credit", "Credit",
-			                               std::make_unique<Wt::WLineEdit>(), false);
-			m_hero_place_box->hide();
-			const auto& key    = robot.hero_asset_key;
-			const auto  placed = std::ranges::find_if(m_placements, [&](const placement& p)
-			                                          { return p.where == hero_where && p.key == key; });
-			const bool  coach  = may_edit_content(m_session);
-			if(!key.empty() && (coach || drafter_visible_keys(m_ctx).contains(key)) &&
-			   (placed != m_placements.end() || m_ctx.tray.find_by_key(key).has_value()))
-			{
-				show_hero_fields(key, placed != m_placements.end() ? &*placed : nullptr);
-			}
-			m_hero_asset_key.control->changed().connect(this, [this] { hero_key_changed(); });
-			// A picked image changes the field on the server, which the
-			// browser's own dirty marking never sees.
-			m_hero_asset_key.control->changed().connect(this, [this] { m_frame->mark_dirty(); });
+			build_gallery(parent);
 		}
 
 		void robot_editor_screen::build_gallery(Wt::WContainerWidget* parent)
@@ -609,30 +378,16 @@ namespace admin
 			return state;
 		}
 
-		bool robot_editor_screen::may_write_draft(const std::string& verb)
+		std::vector<placement> robot_editor_screen::form_placements(const robot_entry& state) const
 		{
-			// The sign-in first, as every admin write: signed out, the tab is
-			// already on /members and nothing below may run.
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
-			{
-				return false;
-			}
-			// Still signed in is not still permitted: a grant revoked since
-			// the render leaves the account present and the write refused.
-			if(const auto refusal = draft_write_refusal(m_session, verb); !refusal.empty())
-			{
-				build();
-				report(refusal);
-				return false;
-			}
-			if(!m_live.has_value() || !m_content.find_robot_by_id(m_robot_id).has_value())
-			{
-				report("This robot no longer exists, so nothing was " + verb + ".");
-				load();
-				build();
-				return false;
-			}
-			return true;
+			return m_hero.placements_for(state.hero_asset_key);
+		}
+
+		bool robot_editor_screen::valid(robot_entry& state, const std::string& refused)
+		{
+			return valid_fields(state, refused) &&
+			       m_hero.valid(state.hero_asset_key, image_kept(state.hero_asset_key),
+			                    [this](const std::string& message) { report(message); });
 		}
 
 		bool robot_editor_screen::valid_fields(const robot_entry& state, const std::string& refused)
@@ -667,7 +422,7 @@ namespace admin
 			// resolves a slug through resultValue(), which throws on two rows
 			// and takes both robots down with a 500.
 			if(std::ranges::any_of(m_content.load_robots(), [&](const robot_entry& other)
-			                       { return other.id != m_robot_id && other.slug == slug; }))
+			                       { return other.id != m_id && other.slug == slug; }))
 			{
 				set_field_error(m_slug, "Another robot already uses that slug.");
 				report(refused + ": another robot already uses the slug '" + slug + "'.");
@@ -685,160 +440,11 @@ namespace admin
 			return true;
 		}
 
-		bool robot_editor_screen::valid_hero(const robot_entry& state)
+		draft_payload robot_editor_screen::payload_for(const robot_entry&                       state,
+		                                               std::vector<placement>                   placements,
+		                                               std::optional<std::vector<album_change>> album_changes)
 		{
-			clear_field_error(m_hero_asset_key);
-			const auto& key = state.hero_asset_key;
-			if(key.empty())
-			{
-				return true;
-			}
-			// Not the drafter's choice: what the live robot shows, or what the
-			// saved draft already holds (a coach put it in), is kept as it is.
-			if(!may_edit_content(m_session) && !drafter_visible_keys(m_ctx).contains(key))
-			{
-				const bool kept = m_live->hero_asset_key == key ||
-				                  (m_draft.has_value() && !m_draft_unreadable && m_base.hero_asset_key == key);
-				if(!kept)
-				{
-					set_field_error(m_hero_asset_key,
-					                "That key is not one you can use here. Choose an image with Choose image….");
-					report("The draft was not saved: the hero image key is not one you can use.");
-					return false;
-				}
-			}
-			// A photo still in the tray goes on the site only with the alt
-			// text its placement carries (drafts spec §4).
-			if(m_ctx.tray.find_by_key(key).has_value())
-			{
-				const auto placements = placements_for(state);
-				const auto placed     = std::ranges::find(placements, hero_where, &placement::where);
-				if(placed == placements.end() || text::is_blank(placed->alt_text))
-				{
-					if(m_hero_place_box != nullptr && (m_hero_place_box->isHidden() || m_hero_place_key != key))
-					{
-						show_hero_fields(key, nullptr);
-					}
-					set_field_error(m_hero_asset_key,
-					                "This photo is not on the site yet, so it needs alt text: say what it shows in "
-					                "\"Alt text, as used here\".");
-					report("The draft was not saved: the hero photo needs alt text.");
-					return false;
-				}
-			}
-			return true;
-		}
-
-		std::vector<placement> robot_editor_screen::placements_for(const robot_entry& state) const
-		{
-			// The hero's fields, when shown for the key the robot has.
-			const bool typed = m_hero_place_box != nullptr && !m_hero_place_box->isHidden() &&
-			                   !state.hero_asset_key.empty() && m_hero_place_key == state.hero_asset_key;
-			const auto from_fields = [this](placement& p)
-			{
-				p.alt_text = trim(m_hero_alt.control->valueText().toUTF8());
-				p.credit   = trim(m_hero_credit.control->valueText().toUTF8());
-			};
-
-			std::vector<placement> out;
-			bool                   hero = false;
-			for(const auto& p: m_placements)
-			{
-				if(p.where != hero_where)
-				{
-					out.push_back(p);
-					continue;
-				}
-				// Only while the robot shows the key it was written for.
-				if(p.key != state.hero_asset_key || hero)
-				{
-					continue;
-				}
-				auto kept = p;
-				if(typed)
-				{
-					from_fields(kept);
-				}
-				out.push_back(std::move(kept));
-				hero = true;
-			}
-			// Words typed for a key with no placement yet (a tray photo named
-			// without the picker).
-			if(!hero && typed)
-			{
-				placement made{.where     = hero_where,
-				               .key       = state.hero_asset_key,
-				               .from_tray = m_ctx.tray.find_by_key(state.hero_asset_key).has_value()};
-				from_fields(made);
-				out.push_back(std::move(made));
-			}
-			return out;
-		}
-
-		void robot_editor_screen::show_hero_fields(const std::string& key, const placement* with)
-		{
-			if(m_hero_place_box == nullptr)
-			{
-				return;
-			}
-			m_hero_place_key = key;
-			m_hero_alt.control->setValueText(Wt::WString::fromUTF8(with != nullptr ? with->alt_text : ""));
-			m_hero_credit.control->setValueText(Wt::WString::fromUTF8(with != nullptr ? with->credit : ""));
-			m_hero_place_box->show();
-		}
-
-		void robot_editor_screen::hide_hero_fields()
-		{
-			if(m_hero_place_box == nullptr)
-			{
-				return;
-			}
-			m_hero_place_key.clear();
-			m_hero_place_box->hide();
-		}
-
-		void robot_editor_screen::hero_key_changed()
-		{
-			if(m_hero_place_box == nullptr)
-			{
-				return;
-			}
-			const auto key = trim(m_hero_asset_key.control->valueText().toUTF8());
-			if(!key.empty() && key == m_hero_place_key && !m_hero_place_box->isHidden())
-			{
-				return;
-			}
-			const auto placed = std::ranges::find_if(m_placements, [&](const placement& p)
-			                                         { return p.where == hero_where && p.key == key; });
-			if(key.empty())
-			{
-				hide_hero_fields();
-			}
-			else if(placed != m_placements.end() &&
-			        (may_edit_content(m_session) || drafter_visible_keys(m_ctx).contains(key)))
-			{
-				show_hero_fields(key, &*placed);
-			}
-			else if(m_ctx.tray.find_by_key(key).has_value())
-			{
-				show_hero_fields(key, nullptr);
-			}
-			else
-			{
-				hide_hero_fields();
-			}
-		}
-
-		draft_save robot_editor_screen::write_draft(const robot_entry&                       state,
-		                                            std::vector<placement>                   placements,
-		                                            std::optional<std::vector<album_change>> album_changes)
-		{
-			draft_payload payload;
-			payload.snapshot_json = to_json(state);
-			payload.placements    = std::move(placements);
-			payload.album_changes = album_changes.has_value()
-			                          ? std::move(*album_changes)
-			                          : (m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{});
+			auto payload = draft_item_editor::payload_for(state, std::move(placements), std::move(album_changes));
 			// The robot has one album, the one its slug names: every change
 			// (and the words written for its photos) names the slug this write
 			// saves, so a slug changed in the draft takes them along. Publish
@@ -854,262 +460,7 @@ namespace admin
 					p.where = "album:" + state.slug;
 				}
 			}
-			// Version-checked: a draft someone else saved since this editor
-			// loaded it is refused rather than overwritten.
-			const auto expected = m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
-			const auto based_on = m_draft.has_value()
-			                        ? m_draft->based_on_revision
-			                        : m_revisions.latest_revision_id(entity_kind::robot, m_robot_id).value_or(0);
-			return m_drafts.save(entity_kind::robot, m_robot_id, payload, expected, m_session.user_id, based_on);
-		}
-
-		void robot_editor_screen::report_stale()
-		{
-			// The form is NOT rebuilt: the typing is the person's, and it is
-			// still in front of them to copy.
-			if(m_drafts.find(entity_kind::robot, m_robot_id).has_value())
-			{
-				report("Someone else saved this draft since you opened it. Your changes are still here; copy anything "
-				       "you need, then reload.");
-				return;
-			}
-			report("Someone else discarded this draft since you opened it. Your changes are still here; copy anything "
-			       "you need, then reload.");
-		}
-
-		void robot_editor_screen::save_draft()
-		{
-			if(!may_write_draft("saved"))
-			{
-				return;
-			}
-			const auto state = form_state();
-			if(!valid_fields(state) || !valid_hero(state))
-			{
-				return;
-			}
-			switch(write_draft(state, placements_for(state)))
-			{
-			case draft_save::stale:
-				report_stale();
-				return;
-			case draft_save::failed:
-				report("The draft could not be saved. Try again in a moment.");
-				return;
-			case draft_save::saved:
-				break;
-			}
-			rebuilt(true);
-			announce("Saved.");
-		}
-
-		void robot_editor_screen::discard_draft(int version)
-		{
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
-			{
-				return;
-			}
-			if(const auto refusal = draft_write_refusal(m_session, "discarded"); !refusal.empty())
-			{
-				build();
-				report(refusal);
-				return;
-			}
-			// Tray photos the draft used stay in the tray. Version-checked: a
-			// save that landed while the question was open is not thrown away
-			// unseen.
-			if(!m_drafts.discard(entity_kind::robot, m_robot_id, version) &&
-			   m_drafts.find(entity_kind::robot, m_robot_id).has_value())
-			{
-				rebuilt(false);
-				report("Someone saved this draft again, so it was not discarded.");
-				return;
-			}
-			rebuilt(false);
-			announce("Discarded the draft. This is the live robot.");
-		}
-
-		bool robot_editor_screen::may_publish(const std::string& verb)
-		{
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
-			{
-				return false;
-			}
-			if(const auto refusal = publish_refusal(m_session, verb); !refusal.empty())
-			{
-				build();
-				report(refusal);
-				return false;
-			}
-			if(!m_live.has_value() || !m_content.find_robot_by_id(m_robot_id).has_value())
-			{
-				report("This robot no longer exists, so nothing was " + verb + ".");
-				load();
-				build();
-				return false;
-			}
-			return true;
-		}
-
-		void robot_editor_screen::start_publish()
-		{
-			if(!may_publish("published"))
-			{
-				return;
-			}
-			// Save & publish: what is typed goes into the draft first. The
-			// server cannot see the browser's dirty mark, so it compares the
-			// form with what it loaded — which is also how a browser without
-			// JavaScript, whose Publish… is always enabled, gets the same.
-			const auto state      = form_state();
-			const auto placements = placements_for(state);
-			const auto saved      = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
-			if(to_json(state) != to_json(m_base) || placements != saved)
-			{
-				if(!valid_fields(state, "Nothing was published") || !valid_hero(state))
-				{
-					return;
-				}
-				switch(write_draft(state, placements))
-				{
-				case draft_save::stale:
-					report_stale();
-					return;
-				case draft_save::failed:
-					report("The draft could not be saved, so nothing was published. Try again in a moment.");
-					return;
-				case draft_save::saved:
-					break;
-				}
-				rebuilt(true);
-			}
-			if(!m_draft.has_value() && m_live->published)
-			{
-				report("There is nothing new to publish.");
-				return;
-			}
-			if(m_draft_unreadable)
-			{
-				report("The saved draft could not be read, so it cannot be published. Save draft replaces it with "
-				       "what this form shows.");
-				return;
-			}
-
-			const auto preview = describe_robot_publish(m_ctx, m_robot_id);
-			// What the question describes is what may be published: a draft
-			// saved before the press, where there was none, is refused.
-			const auto version = std::optional<int>{m_draft.has_value() ? m_draft->version : expect_no_draft};
-			m_frame->ask({.title         = "Publish robot",
-			              .question      = m_live->published ? "Publish this draft? The robot's page changes at once."
-			                                                 : "Publish this robot? Its page goes on the site at once.",
-			              .confirm_label = "Publish",
-			              .confirm_id    = "publish-confirm",
-			              .action        = [this, version] { publish_now(version); },
-			              .confirm_kind  = ui::button_kind::primary,
-			              .details = [preview](Wt::WContainerWidget* host) { add_publish_details(host, preview); }});
-		}
-
-		void robot_editor_screen::publish_now(std::optional<int> draft_version)
-		{
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
-			{
-				return;
-			}
-			const auto result = publish_robot_draft(m_ctx, m_robot_id, {}, draft_version);
-			switch(result.outcome)
-			{
-			case publish_outcome::published:
-			case publish_outcome::albums_failed:
-				load();
-				m_just_saved     = false;
-				m_just_published = result.outcome == publish_outcome::published;
-				build();
-				m_frame->mark_clean();
-				if(result.outcome == publish_outcome::published)
-				{
-					announce(result.message);
-				}
-				else
-				{
-					report(result.message);
-				}
-				return;
-			case publish_outcome::refused:
-				if(!publish_refusal(m_session, {}).empty())
-				{
-					// The actor lost publish rights: the screen loses its
-					// publish controls with the refusal.
-					build();
-				}
-				report(result.message);
-				return;
-			case publish_outcome::media_failed:
-			case publish_outcome::content_failed:
-				report(result.message);
-				return;
-			}
-		}
-
-		void robot_editor_screen::unpublish_now()
-		{
-			if(!may_publish("unpublished"))
-			{
-				return;
-			}
-			if(!unpublish_robot(m_ctx, m_robot_id))
-			{
-				report("The robot could not be taken off the site. It may be off it already; this shows it as it is "
-				       "now.");
-				load();
-				build();
-				return;
-			}
-			load();
-			m_just_published = false;
-			build();
-			announce("Unpublished. The robot's page is off the site; it stays here, with its draft, and can be "
-			         "published again.");
-		}
-
-		void robot_editor_screen::remove_robot()
-		{
-			// The actor's ROW, re-read here and nowhere earlier: the only way
-			// back is the revision this handler is about to record, so the
-			// authority it runs on must come from the database. A drafter
-			// never deletes.
-			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
-			{
-				build();
-				report(refusal);
-				return;
-			}
-
-			const auto current = m_content.find_robot_by_id(m_robot_id);
-			if(!current.has_value())
-			{
-				report("This robot no longer exists.");
-				load();
-				build();
-				return;
-			}
-
-			// The last chance to record what the robot was.
-			const auto summary = "Deleted the robot '" + current->name + "'";
-
-			m_content.delete_robot(m_robot_id);
-			m_revisions.record(entity_kind::robot, m_robot_id, to_json(*current), m_session.user_id, summary);
-			// Its draft goes with it: nothing could ever publish it.
-			m_drafts.discard(entity_kind::robot, m_robot_id);
-
-			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
-			{
-				m_frame->mark_clean();
-				app->setInternalPath(std::string{path_for(screen::robots)}, true);
-				return;
-			}
-			report(summary + ".");
-			load();
-			build();
+			return payload;
 		}
 	} // namespace
 

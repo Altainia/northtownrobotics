@@ -1,0 +1,168 @@
+#pragma once
+
+#include <Wt/WContainerWidget.h>
+#include <Wt/WText.h>
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "admin/admin_shell.hpp"
+#include "admin/draft_db.hpp"
+#include "admin/draft_editor_frame.hpp"
+#include "admin/draft_item.hpp"
+#include "admin/draft_publish.hpp"
+#include "admin/revision_db.hpp"
+#include "widgets/render_context.hpp"
+
+namespace ui
+{
+	class modal_dialog;
+}
+
+namespace admin
+{
+	// The sentences that differ between kinds of item. Everything else the
+	// editor says is spelled from item_traits<Entry>::noun ("This robot no
+	// longer exists", "Publish robot", "Delete the robot '<name>'? …").
+	struct item_editor_words
+	{
+		// The shell's h1 ("Edit robot").
+		std::string shell_title;
+		// Publish…'s question, for a live item and for one not on the site.
+		std::string publish_live; // "Publish this draft? The robot's page changes at once."
+		std::string publish_new;  // "Publish this robot? Its page goes on the site at once."
+		// Where Unpublish takes it off: "Take <name> off <off_where>? It
+		// stays here and can be published again."
+		std::string off_where; // "the site", "the sponsors page"
+		// Unpublish's announcement.
+		std::string unpublished;
+		// The kind's publish functions (draft_publish.hpp).
+		publish_result (*publish)(const render_context&, long long, const publish_hooks&, std::optional<int>);
+		bool (*unpublish)(const render_context&, long long);
+		publish_preview (*describe)(const render_context&, long long);
+	};
+
+	// One item's editor on drafts (drafts spec §7, Part B), written once for
+	// robots, sponsors and events: the title with its pills, the frame's
+	// banner, bar, "This <noun>" block and confirmations, and every handler
+	// they call — Save draft (version-checked: a draft saved since this
+	// editor loaded it is refused and the typing kept), Discard draft…,
+	// Publish… (Save & publish… when the form differs from what was
+	// loaded), Unpublish… and Delete <noun>…. Every write is the draft; only
+	// Publish changes the item on the site.
+	//
+	// The ids are spelled from the noun: form <noun>-editor-form, title
+	// <noun>-editor-title, status <noun>-editor-summary and
+	// <noun>-editor-live, and the frame's publish-<noun>, this-<noun>,
+	// delete-<noun>, unpublish-<noun>.
+	//
+	// A kind supplies its fields: reset_fields, build_fields, form_state,
+	// form_placements and valid, and payload_for when its draft carries more
+	// than the snapshot and its placements (a robot's album changes). The
+	// derived constructor calls load() and build() last.
+	template<typename Entry>
+	class draft_item_editor: public admin_shell
+	{
+	public:
+		draft_item_editor(long long id, const render_context& ctx, item_editor_words words);
+		~draft_item_editor() override;
+
+	protected:
+		using traits = item_traits<Entry>;
+
+		// Forgets every field widget, before build() clears them.
+		virtual void reset_fields() = 0;
+		// The kind's fields, between the confirm host and the bar.
+		virtual void build_fields(Wt::WContainerWidget* parent) = 0;
+		// What the form holds now, over m_base.
+		virtual Entry form_state() const = 0;
+		// The placements the form holds now, for `state`.
+		virtual std::vector<placement> form_placements(const Entry& state) const = 0;
+		// Every refusal for `state`, reported with `refused` leading ("The
+		// draft was not saved", "Nothing was published"); may complete a
+		// field as it is saved (a website's https://). False: nothing is
+		// written.
+		virtual bool valid(Entry& state, const std::string& refused) = 0;
+		// The draft a write saves. The default: the snapshot, the
+		// placements, and the album changes given (or the saved draft's).
+		virtual draft_payload payload_for(const Entry&                             state,
+		                                  std::vector<placement>                   placements,
+		                                  std::optional<std::vector<album_change>> album_changes);
+
+		void load();
+		void build();
+		// load(), build() and the form clean, after a write.
+		void rebuilt(bool just_saved);
+
+		// The re-checks a press runs before it writes: the sign-in, then the
+		// grant (drafting / publishing), then that the item is still there.
+		// False: reported (or signed out), nothing to do.
+		bool may_write_draft(const std::string& verb);
+		bool may_publish(const std::string& verb);
+		// Version-checked against the draft this editor loaded.
+		draft_save write_draft(const Entry&                             state,
+		                       std::vector<placement>                   placements,
+		                       std::optional<std::vector<album_change>> album_changes = std::nullopt);
+		void report_stale();
+		// Whether `key` is the live item's image, or the readable saved
+		// draft's: a drafter may keep what a coach put there.
+		bool image_kept(const std::string& key) const;
+
+		void save_draft();
+		void discard_draft(int version);
+		void start_publish();
+		void publish_now(std::optional<int> draft_version);
+		void unpublish_now();
+		void remove_item();
+
+		std::string noun() const { return std::string{traits::noun}; }
+
+		// References to the stores, never to the render_context, which is a
+		// stack temporary.
+		content_db&           m_content;
+		revision_db&          m_revisions;
+		draft_db&             m_drafts;
+		auth::user_db&        m_users;
+		// render_context's own sign-out callback: a press by an account that
+		// has since been REMOVED must end the session rather than merely
+		// refuse (revocation.hpp).
+		std::function<void()> m_on_signed_out;
+		auth::session_data&   m_session;
+
+		long long         m_id{0};
+		item_editor_words m_words;
+
+		// What load() read: the live item, its draft, and what the form
+		// starts from (the draft's item, or the live one).
+		std::optional<Entry>       m_live;
+		std::optional<draft_entry> m_draft;
+		Entry                      m_base;
+		bool                       m_draft_unreadable{false};
+		// The draft's placements, and any made in the picker since.
+		std::vector<placement>     m_placements;
+		bool                       m_just_saved{false};
+		bool                       m_just_published{false};
+
+		Wt::WText*            m_title_text{nullptr};
+		Wt::WContainerWidget* m_title_pills{nullptr};
+		Wt::WContainerWidget* m_body{nullptr};
+
+		// A COPY of the context: the picker's handlers fire long after the
+		// render that built this screen has returned.
+		render_context                      m_ctx;
+		// Built in the constructor, outside m_body (which build() clears),
+		// never in an Ajax update.
+		ui::modal_dialog*                   m_picker{nullptr};
+		std::unique_ptr<draft_editor_frame> m_frame;
+
+	private:
+		frame_state frame_now() const;
+		void        build_title();
+	};
+
+	extern template class draft_item_editor<robot_entry>;
+	extern template class draft_item_editor<sponsor_entry>;
+} // namespace admin

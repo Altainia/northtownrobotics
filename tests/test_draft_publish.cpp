@@ -1485,14 +1485,17 @@ TEST_CASE("describe_sponsor_publish says what a sponsor's publish will do")
 	sign_in(fx, coach);
 	const auto photo = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
 	auto       snap  = *fx.content.find_sponsor_by_id(sponsor);
-	snap.url            = "NEEDS-INPUT: the website";
+	// A draft publish_sponsor_draft would publish: a website changed to
+	// another address, and a name still holding its marker.
+	snap.name           = "NEEDS-INPUT: the sponsor's name";
+	snap.url            = "https://acme.example.com/new";
 	snap.logo_asset_key = photo.key;
 	save_sponsor_draft(fx, snap, coach, {logo_placement(photo)});
 	auto ctx = fx.context();
 
 	const auto preview = admin::describe_sponsor_publish(ctx, sponsor);
-	CHECK(preview.summary == "Published the new sponsor 'Acme'");
-	CHECK(preview.needs_input == std::vector<std::string>{"Website: the name is not a link"});
+	CHECK(preview.summary == "Published the new sponsor 'NEEDS-INPUT: the sponsor's name'");
+	CHECK(preview.needs_input == std::vector<std::string>{"Name: the sponsor is not listed"});
 	REQUIRE(preview.tray_photos.size() == 1);
 	CHECK(preview.tray_photos.front().alt_text == "The Acme logo");
 }

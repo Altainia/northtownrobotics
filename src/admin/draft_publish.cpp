@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "admin/draft_item.hpp"
 #include "admin/draft_publish_steps.hpp"
 #include "admin/media_worklist.hpp"
 #include "admin/page_editor.hpp"
@@ -236,56 +237,18 @@ namespace admin
 			scope.commit();
 		}
 
-		// ── Robots ────────────────────────────────────────────────────────
-
-		// The robot, its draft, and the draft's entry, read together.
-		struct robot_draft
-		{
-			robot_entry live;
-			draft_entry draft;
-			robot_entry snap;
-			bool        from_live{false};
-		};
-
-		std::optional<robot_draft> read_robot_draft(const render_context& ctx, long long robot_id, std::string& why)
-		{
-			const auto live = ctx.content.find_robot_by_id(robot_id);
-			if(!live.has_value())
-			{
-				why = "This robot no longer exists, so nothing was published.";
-				return std::nullopt;
-			}
-			const auto draft = ctx.drafts.find(entity_kind::robot, robot_id);
-			if(!draft.has_value() && !live->published)
-			{
-				robot_draft rd{*live, draft_entry{}, *live, true};
-				rd.draft.saved_by = ctx.session.user_id;
-				return rd;
-			}
-			if(!draft.has_value())
-			{
-				why = "There is no draft of this robot to publish. Someone may have published or discarded it since "
-				      "this page loaded.";
-				return std::nullopt;
-			}
-			auto snap = robot_from_json(draft->payload.snapshot_json);
-			if(!snap.has_value())
-			{
-				why = "The draft could not be read, so nothing was published. Save draft replaces it.";
-				return std::nullopt;
-			}
-			// The live row's identity and state, whatever the snapshot says.
-			snap->id        = robot_id;
-			snap->published = live->published;
-			return robot_draft{*live, *draft, std::move(*snap), false};
-		}
+		// ── Robots and sponsors: what is each kind's own ─────────────────
+		//
+		// The read, the History summary, the publish and unpublish and the
+		// confirmation's lists are written once below (item_draft and the
+		// templates after describe_media), over item_traits (draft_item.hpp).
 
 		// The robot editor's own refusals, re-run at Publish, and the album
 		// question a slug change asks (robot_album.hpp). Empty means usable.
-		std::string robot_field_refusal(const render_context& ctx, const robot_draft& rd)
+		std::string robot_field_refusal(const render_context& ctx, const robot_entry& live, const robot_entry& snap)
 		{
-			const auto& slug = rd.snap.slug;
-			if(text::is_blank(rd.snap.name))
+			const auto& slug = snap.slug;
+			if(text::is_blank(snap.name))
 			{
 				return "The draft was not published: the robot needs a name.";
 			}
@@ -298,58 +261,21 @@ namespace admin
 				return "The draft was not published: a slug may contain lowercase letters, digits and hyphens only.";
 			}
 			if(std::ranges::any_of(ctx.content.load_robots(), [&](const robot_entry& other)
-			                       { return other.id != rd.live.id && other.slug == slug; }))
+			                       { return other.id != live.id && other.slug == slug; }))
 			{
 				return "The draft was not published: another robot already uses the slug '" + slug + "'.";
 			}
-			if(const auto refusal = robot_album_move_refusal(ctx, rd.live.slug, slug); !refusal.empty())
+			if(const auto refusal = robot_album_move_refusal(ctx, live.slug, slug); !refusal.empty())
 			{
 				return "The draft was not published. " + refusal;
 			}
 			return {};
 		}
 
-		std::set<std::string> robot_image_keys(const robot_entry& robot)
-		{
-			if(robot.hero_asset_key.empty())
-			{
-				return {};
-			}
-			return {robot.hero_asset_key};
-		}
-
-		std::string robot_publish_summary(const render_context& ctx, const robot_draft& rd, const robot_entry& after)
-		{
-			if(!rd.live.published && !ctx.revisions.latest_revision_id(entity_kind::robot, rd.live.id).has_value())
-			{
-				return "Published the new robot '" + after.name + "'";
-			}
-			if(rd.from_live)
-			{
-				return "Published the robot '" + after.name + "'";
-			}
-			const auto changed = describe_robot_change(rd.live, after);
-			if(rd.draft.saved_by != ctx.session.user_id)
-			{
-				return "Published " + auth::display_name_for(ctx.users, rd.draft.saved_by) + "'s draft: " +
-				       lower_first(changed);
-			}
-			return changed;
-		}
-
-		robot_entry robot_published_state(const robot_draft& rd)
-		{
-			auto after      = rd.snap;
-			after.id        = rd.live.id;
-			after.published = true;
-			return after;
-		}
-
 		// The robot's content step: its row, under one transaction, the slug
 		// re-checked under the write lock. Throws on any failure.
-		void write_robot(const render_context& ctx, const robot_entry& after, const publish_hooks& hooks)
+		void write_robot(const render_context& ctx, const robot_entry& after)
 		{
-			content_db::transaction_scope scope{ctx.content};
 			if(!ctx.content.find_robot_by_id(after.id).has_value())
 			{
 				throw std::runtime_error{"the robot was deleted"};
@@ -363,54 +289,6 @@ namespace admin
 			{
 				throw std::runtime_error{"the robot row was not updated"};
 			}
-			if(hooks.during_content)
-			{
-				hooks.during_content();
-			}
-			scope.commit();
-		}
-
-		// ── Sponsors ──────────────────────────────────────────────────────
-
-		struct sponsor_draft
-		{
-			sponsor_entry live;
-			draft_entry   draft;
-			sponsor_entry snap;
-			bool          from_live{false};
-		};
-
-		std::optional<sponsor_draft> read_sponsor_draft(const render_context& ctx, long long sponsor_id, std::string& why)
-		{
-			const auto live = ctx.content.find_sponsor_by_id(sponsor_id);
-			if(!live.has_value())
-			{
-				why = "This sponsor no longer exists, so nothing was published.";
-				return std::nullopt;
-			}
-			const auto draft = ctx.drafts.find(entity_kind::sponsor, sponsor_id);
-			if(!draft.has_value() && !live->published)
-			{
-				sponsor_draft sd{*live, draft_entry{}, *live, true};
-				sd.draft.saved_by = ctx.session.user_id;
-				return sd;
-			}
-			if(!draft.has_value())
-			{
-				why = "There is no draft of this sponsor to publish. Someone may have published or discarded it since "
-				      "this page loaded.";
-				return std::nullopt;
-			}
-			auto snap = sponsor_from_json(draft->payload.snapshot_json);
-			if(!snap.has_value())
-			{
-				why = "The draft could not be read, so nothing was published. Save draft replaces it.";
-				return std::nullopt;
-			}
-			// The live row's identity and state, whatever the snapshot says.
-			snap->id        = sponsor_id;
-			snap->published = live->published;
-			return sponsor_draft{*live, *draft, std::move(*snap), false};
 		}
 
 		// The sponsor editor's own refusals, re-run at Publish. A website is
@@ -418,69 +296,25 @@ namespace admin
 		// must be a web address; one the live sponsor already shows (a
 		// NEEDS-INPUT marker from the seed, say) is kept as it is, as the
 		// public renderer already declines to link it.
-		std::string sponsor_field_refusal(const sponsor_draft& sd)
+		std::string sponsor_field_refusal(const sponsor_entry& live, const sponsor_entry& snap)
 		{
-			if(text::is_blank(sd.snap.name))
+			if(text::is_blank(snap.name))
 			{
 				return "The draft was not published: the sponsor needs a name.";
 			}
-			if(sd.snap.url != sd.live.url && links::website_from(sd.snap.url) != sd.snap.url)
+			if(snap.url != live.url && links::website_from(snap.url) != snap.url)
 			{
 				return "The draft was not published: the sponsor's website is not a web address.";
 			}
 			return {};
 		}
 
-		std::set<std::string> sponsor_image_keys(const sponsor_entry& sponsor)
+		void write_sponsor(const render_context& ctx, const sponsor_entry& after)
 		{
-			if(sponsor.logo_asset_key.empty())
-			{
-				return {};
-			}
-			return {sponsor.logo_asset_key};
-		}
-
-		std::string sponsor_publish_summary(const render_context& ctx, const sponsor_draft& sd,
-		                                    const sponsor_entry& after)
-		{
-			if(!sd.live.published && !ctx.revisions.latest_revision_id(entity_kind::sponsor, sd.live.id).has_value())
-			{
-				return "Published the new sponsor '" + after.name + "'";
-			}
-			if(sd.from_live)
-			{
-				return "Published the sponsor '" + after.name + "'";
-			}
-			const auto changed = describe_sponsor_change(sd.live, after);
-			if(sd.draft.saved_by != ctx.session.user_id)
-			{
-				return "Published " + auth::display_name_for(ctx.users, sd.draft.saved_by) + "'s draft: " +
-				       lower_first(changed);
-			}
-			return changed;
-		}
-
-		sponsor_entry sponsor_published_state(const sponsor_draft& sd)
-		{
-			auto after      = sd.snap;
-			after.id        = sd.live.id;
-			after.published = true;
-			return after;
-		}
-
-		// The sponsor's content step: its row, under one transaction.
-		void write_sponsor(const render_context& ctx, const sponsor_entry& after, const publish_hooks& hooks)
-		{
-			content_db::transaction_scope scope{ctx.content};
 			if(!ctx.content.update_sponsor(after))
 			{
 				throw std::runtime_error{"the sponsor row was not updated"};
 			}
-			if(hooks.during_content)
-			{
-				hooks.during_content();
-			}
-			scope.commit();
 		}
 
 		// The confirmation's photo and alt-text lists, from the media step's
@@ -529,6 +363,260 @@ namespace admin
 				}
 			}
 			return loaded;
+		}
+
+		// ── An item (robot, sponsor, event): written once ────────────────
+
+		// The item, its draft, and the draft's entry, read together.
+		template<typename Entry>
+		struct item_draft
+		{
+			Entry       live;
+			draft_entry draft;
+			Entry       snap;
+			// No draft: an item not on the site, published as it stands (an
+			// Unpublish is undone this way). `draft` is then empty.
+			bool        from_live{false};
+		};
+
+		template<typename Entry>
+		std::string noun_of()
+		{
+			return std::string{item_traits<Entry>::noun};
+		}
+
+		// nullopt with `why` set when there is nothing publishable.
+		template<typename Entry>
+		std::optional<item_draft<Entry>> read_item_draft(const render_context& ctx, long long id, std::string& why)
+		{
+			using traits    = item_traits<Entry>;
+			const auto noun = noun_of<Entry>();
+			const auto live = traits::find(ctx.content, id);
+			if(!live.has_value())
+			{
+				why = "This " + noun + " no longer exists, so nothing was published.";
+				return std::nullopt;
+			}
+			const auto draft = ctx.drafts.find(traits::kind, id);
+			if(!draft.has_value() && !live->published)
+			{
+				item_draft<Entry> read{*live, draft_entry{}, *live, true};
+				read.draft.saved_by = ctx.session.user_id;
+				return read;
+			}
+			if(!draft.has_value())
+			{
+				why = "There is no draft of this " + noun +
+				      " to publish. Someone may have published or discarded it since this page loaded.";
+				return std::nullopt;
+			}
+			auto snap = traits::parse(draft->payload.snapshot_json);
+			if(!snap.has_value())
+			{
+				why = "The draft could not be read, so nothing was published. Save draft replaces it.";
+				return std::nullopt;
+			}
+			// The live row's identity and state, whatever the snapshot says.
+			snap->id        = id;
+			snap->published = live->published;
+			return item_draft<Entry>{*live, *draft, std::move(*snap), false};
+		}
+
+		template<typename Entry>
+		Entry item_published_state(const item_draft<Entry>& read)
+		{
+			auto after      = read.snap;
+			after.id        = read.live.id;
+			after.published = true;
+			return after;
+		}
+
+		template<typename Entry>
+		std::set<std::string> item_image_keys(const Entry& entry)
+		{
+			const auto& key = item_traits<Entry>::image_key(entry);
+			if(key.empty())
+			{
+				return {};
+			}
+			return {key};
+		}
+
+		// "Published the new robot 'Rex'" (never published), "Published the
+		// robot 'Rex'" (no draft), else what changed, prefixed with whose
+		// draft it was when it was not the publisher's.
+		template<typename Entry>
+		std::string item_publish_summary(const render_context& ctx, const item_draft<Entry>& read, const Entry& after)
+		{
+			using traits    = item_traits<Entry>;
+			const auto noun = noun_of<Entry>();
+			if(!read.live.published && !ctx.revisions.latest_revision_id(traits::kind, read.live.id).has_value())
+			{
+				return "Published the new " + noun + " '" + traits::name(after) + "'";
+			}
+			if(read.from_live)
+			{
+				return "Published the " + noun + " '" + traits::name(after) + "'";
+			}
+			const auto changed = traits::describe_change(read.live, after);
+			if(read.draft.saved_by != ctx.session.user_id)
+			{
+				return "Published " + auth::display_name_for(ctx.users, read.draft.saved_by) + "'s draft: " +
+				       lower_first(changed);
+			}
+			return changed;
+		}
+
+		// What a kind adds to the one sequence: its field refusals, its
+		// content write (inside the transaction; throws on failure), what
+		// its change obliges once live, and its own sentences.
+		template<typename Entry>
+		struct item_publish_ops
+		{
+			std::function<std::string(const Entry& live, const Entry& snap)> field_refusal;
+			std::function<void(const Entry& after)>                         write;
+			std::function<std::string(const Entry& live, const Entry& after)> after_content{};
+			// The published message, and what leads an album failure's.
+			std::string published;
+			std::string albums_failed_lead;
+			std::string after_content_failed{};
+		};
+
+		template<typename Entry>
+		publish_result publish_item_draft(const render_context&        ctx,
+		                                  long long                    id,
+		                                  const publish_hooks&         hooks,
+		                                  std::optional<int>           expected_version,
+		                                  const item_publish_ops<Entry>& item)
+		{
+			using traits    = item_traits<Entry>;
+			const auto noun = noun_of<Entry>();
+			std::optional<item_draft<Entry>> read;
+			std::optional<Entry>             after;
+
+			publish_kind_ops ops;
+			ops.read = [&](std::string& why) -> std::optional<publish_source>
+			{
+				read = read_item_draft<Entry>(ctx, id, why);
+				if(!read.has_value())
+				{
+					return std::nullopt;
+				}
+				return publish_source{.draft = read->draft, .from_live = read->from_live};
+			};
+			ops.field_refusal = [&] { return item.field_refusal(read->live, read->snap); };
+			ops.used_keys     = [&] { return item_image_keys(read->snap); };
+			ops.history       = [&]
+			{
+				after = item_published_state(*read);
+				return publish_history{.before_json = to_json(read->live),
+				                       .summary     = item_publish_summary(ctx, *read, *after)};
+			};
+			ops.write_content = [&](const publish_hooks& h)
+			{
+				content_db::transaction_scope scope{ctx.content};
+				item.write(*after);
+				if(h.during_content)
+				{
+					h.during_content();
+				}
+				scope.commit();
+			};
+			ops.live_json = [&] { return to_json(traits::find(ctx.content, id).value_or(*after)); };
+			if(item.after_content)
+			{
+				ops.after_content = [&] { return item.after_content(read->live, *after); };
+			}
+			ops.words = {
+			  .draft_saved_since        = "Someone saved a draft of this " + noun +
+			                              " since you opened Publish, so nothing was published. Review it, then "
+			                              "publish again.",
+			  .content_failed           = "The " + noun +
+			                              " could not be published, so nothing changed on the site and the draft is "
+			                              "kept. Try again in a moment.",
+			  .content_failed_from_live = "The " + noun +
+			                              " could not be published, so nothing changed on the site. Try again in a "
+			                              "moment.",
+			  .albums_failed_lead       = item.albums_failed_lead,
+			  .published                = item.published,
+			};
+			if(!item.after_content_failed.empty())
+			{
+				ops.words.after_content_failed = item.after_content_failed;
+			}
+			return run_publish(ctx, traits::kind, id, expected_version, hooks, ops);
+		}
+
+		// Records "Unpublished the robot 'Rex'".
+		template<typename Entry>
+		bool unpublish_item(const render_context& ctx, long long id)
+		{
+			using traits = item_traits<Entry>;
+			// The row read is the row written: nothing else changes with it.
+			std::optional<Entry> live;
+			return run_unpublish(
+			  ctx, traits::kind, id,
+			  {.read =
+			     [&]() -> std::optional<unpublish_target>
+			   {
+				   live = traits::find(ctx.content, id);
+				   if(!live.has_value())
+				   {
+					   return std::nullopt;
+				   }
+				   return unpublish_target{.live        = live->published,
+				                           .before_json = to_json(*live),
+				                           .summary     = "Unpublished the " + noun_of<Entry>() + " '" +
+				                                      traits::name(*live) + "'"};
+			   },
+			   .take_off =
+			     [&]
+			   {
+				   auto entry      = *live;
+				   entry.published = false;
+				   return traits::update(ctx.content, entry);
+			   },
+			   .is_off_now =
+			     [&]
+			   {
+				   const auto now = traits::find(ctx.content, id);
+				   return now.has_value() && !now->published;
+			   }});
+		}
+
+		// The confirmation for an item: the summary, what `extra` adds (its
+		// NEEDS-INPUT lines, a robot's gallery pages), the media lists (its
+		// own reference, `own`, left out of "Also shown on"), and its image
+		// key when the draft brings in one nothing provides, said as
+		// "Not in the image list yet: <key> — <not_listed_tail>".
+		template<typename Entry>
+		publish_preview describe_item(const render_context&                                                  ctx,
+		                              long long                                                              id,
+		                              reference_kind                                                         own,
+		                              const std::string&                                                     not_listed_tail,
+		                              const std::function<void(const item_draft<Entry>&, const Entry&, publish_preview&)>& extra)
+		{
+			publish_preview preview;
+			std::string     why;
+			const auto      read = read_item_draft<Entry>(ctx, id, why);
+			if(!read.has_value())
+			{
+				return preview;
+			}
+			const auto after = item_published_state(*read);
+			preview.summary  = item_publish_summary(ctx, *read, after);
+			extra(*read, after, preview);
+
+			const auto loaded = describe_media(ctx, preview, read->draft.payload, item_image_keys(after),
+			                                   [own, id](const image_reference& ref)
+			                                   { return ref.kind == own && ref.owner_id == id; });
+			const auto& key = item_traits<Entry>::image_key(after);
+			if(loaded.has_value() && !key.empty() && key != item_traits<Entry>::image_key(read->live) &&
+			   !image_list_holds(loaded->document, key) && !ctx.tray.find_by_key(key).has_value())
+			{
+				preview.not_listed.push_back("Not in the image list yet: " + key + " — " + not_listed_tail);
+			}
+			return preview;
 		}
 	} // namespace
 
@@ -708,131 +796,64 @@ namespace admin
 	                                   const publish_hooks&  hooks,
 	                                   std::optional<int>    expected_version)
 	{
-		std::optional<robot_draft> rd;
-		std::optional<robot_entry> after;
-
-		publish_kind_ops ops;
-		ops.read = [&](std::string& why) -> std::optional<publish_source>
-		{
-			rd = read_robot_draft(ctx, robot_id, why);
-			if(!rd.has_value())
-			{
-				return std::nullopt;
-			}
-			return publish_source{.draft = rd->draft, .from_live = rd->from_live};
-		};
-		ops.field_refusal = [&] { return robot_field_refusal(ctx, *rd); };
-		ops.used_keys     = [&] { return robot_image_keys(rd->snap); };
-		ops.history       = [&]
-		{
-			after = robot_published_state(*rd);
-			return publish_history{.before_json = to_json(rd->live), .summary = robot_publish_summary(ctx, *rd, *after)};
-		};
-		ops.write_content = [&](const publish_hooks& h) { write_robot(ctx, *after, h); };
-		ops.live_json     = [&] { return to_json(ctx.content.find_robot_by_id(robot_id).value_or(*after)); };
-		// The gallery is the album named by the slug: a new slug takes it
-		// along, before the album step applies the draft's changes to it.
-		ops.after_content = [&] { return move_robot_album(ctx, rd->live.slug, after->slug); };
-		ops.words = {
-		  .draft_saved_since        = "Someone saved a draft of this robot since you opened Publish, so nothing "
-		                              "was published. Review it, then publish again.",
-		  .content_failed           = "The robot could not be published, so nothing changed on the site and the "
-		                              "draft is kept. Try again in a moment.",
-		  .content_failed_from_live = "The robot could not be published, so nothing changed on the site. Try "
-		                              "again in a moment.",
-		  .albums_failed_lead       = "The robot is published, but its gallery was not updated: ",
-		  .published                = "Published. The robot's page on the site now shows this version.",
-		  .after_content_failed     = "Its gallery photos could not be moved to the new slug; move them on Media.",
-		};
-		return run_publish(ctx, entity_kind::robot, robot_id, expected_version, hooks, ops);
+		return publish_item_draft<robot_entry>(
+		  ctx, robot_id, hooks, expected_version,
+		  {.field_refusal = [&ctx](const robot_entry& live, const robot_entry& snap)
+		   { return robot_field_refusal(ctx, live, snap); },
+		   .write = [&ctx](const robot_entry& after) { write_robot(ctx, after); },
+		   // The gallery is the album named by the slug: a new slug takes it
+		   // along, before the album step applies the draft's changes to it.
+		   .after_content = [&ctx](const robot_entry& live, const robot_entry& after)
+		   { return move_robot_album(ctx, live.slug, after.slug); },
+		   .published            = "Published. The robot's page on the site now shows this version.",
+		   .albums_failed_lead   = "The robot is published, but its gallery was not updated: ",
+		   .after_content_failed = "Its gallery photos could not be moved to the new slug; move them on Media."});
 	}
 
 	bool unpublish_robot(const render_context& ctx, long long robot_id)
 	{
-		// The row read is the row written: nothing else changes with it.
-		std::optional<robot_entry> live;
-		return run_unpublish(
-		  ctx, entity_kind::robot, robot_id,
-		  {.read =
-		     [&]() -> std::optional<unpublish_target>
-		   {
-			   live = ctx.content.find_robot_by_id(robot_id);
-			   if(!live.has_value())
-			   {
-				   return std::nullopt;
-			   }
-			   return unpublish_target{.live        = live->published,
-			                           .before_json = to_json(*live),
-			                           .summary     = "Unpublished the robot '" + live->name + "'"};
-		   },
-		   .take_off =
-		     [&]
-		   {
-			   auto robot      = *live;
-			   robot.published = false;
-			   return ctx.content.update_robot(robot);
-		   },
-		   .is_off_now =
-		     [&]
-		   {
-			   const auto now = ctx.content.find_robot_by_id(robot_id);
-			   return now.has_value() && !now->published;
-		   }});
+		return unpublish_item<robot_entry>(ctx, robot_id);
 	}
 
 	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id)
 	{
-		publish_preview preview;
-		std::string     why;
-		const auto      rd = read_robot_draft(ctx, robot_id, why);
-		if(!rd.has_value())
-		{
-			return preview;
-		}
-		const auto after = robot_published_state(*rd);
-		preview.summary  = robot_publish_summary(ctx, *rd, after);
+		return describe_item<robot_entry>(
+		  ctx, robot_id, reference_kind::robot, "the robot's page shows no hero image until it is added.",
+		  [&ctx](const item_draft<robot_entry>& read, const robot_entry& after, publish_preview& preview)
+		  {
+			  if(content::is_needs_input(after.name))
+			  {
+				  preview.needs_input.emplace_back("Name: the robot's page will not be found");
+			  }
+			  const auto hidden = [&preview](const std::string& value, const std::string& label)
+			  {
+				  if(content::is_needs_input(value))
+				  {
+					  preview.needs_input.push_back(label + ": hidden from visitors");
+				  }
+			  };
+			  hidden(after.season, "Season");
+			  hidden(after.description, "Description");
+			  hidden(after.specs, "Specifications");
+			  hidden(after.awards, "Awards");
 
-		if(content::is_needs_input(after.name))
-		{
-			preview.needs_input.emplace_back("Name: the robot's page will not be found");
-		}
-		const auto hidden = [&preview](const std::string& value, const std::string& label)
-		{
-			if(content::is_needs_input(value))
-			{
-				preview.needs_input.push_back(label + ": hidden from visitors");
-			}
-		};
-		hidden(after.season, "Season");
-		hidden(after.description, "Description");
-		hidden(after.specs, "Specifications");
-		hidden(after.awards, "Awards");
-
-		// The robot's album is its slug's; a page's gallery may show it too.
-		if(!rd->draft.payload.album_changes.empty() || rd->live.slug != after.slug)
-		{
-			for(const auto& page: ctx.content.load_pages(true))
-			{
-				const auto sections = ctx.content.load_sections(page.id);
-				if(std::ranges::any_of(sections, [&](const section_entry& s)
-				                       { return s.type == "gallery" && (s.asset_key == after.slug || s.asset_key == rd->live.slug); }))
-				{
-					preview.other_pages_with_album.push_back(page.title);
-				}
-			}
-		}
-
-		const auto loaded = describe_media(ctx, preview, rd->draft.payload, robot_image_keys(after),
-		                                   [robot_id](const image_reference& ref)
-		                                   { return ref.kind == reference_kind::robot && ref.owner_id == robot_id; });
-		if(loaded.has_value() && !after.hero_asset_key.empty() && after.hero_asset_key != rd->live.hero_asset_key &&
-		   !image_list_holds(loaded->document, after.hero_asset_key) &&
-		   !ctx.tray.find_by_key(after.hero_asset_key).has_value())
-		{
-			preview.not_listed.push_back("Not in the image list yet: " + after.hero_asset_key +
-			                             " — the robot's page shows no hero image until it is added.");
-		}
-		return preview;
+			  // The robot's album is its slug's; a page's gallery may show it too.
+			  if(!read.draft.payload.album_changes.empty() || read.live.slug != after.slug)
+			  {
+				  for(const auto& page: ctx.content.load_pages(true))
+				  {
+					  const auto sections = ctx.content.load_sections(page.id);
+					  if(std::ranges::any_of(sections, [&](const section_entry& s)
+					                         {
+						                         return s.type == "gallery" &&
+						                                (s.asset_key == after.slug || s.asset_key == read.live.slug);
+					                         }))
+					  {
+						  preview.other_pages_with_album.push_back(page.title);
+					  }
+				  }
+			  }
+		  });
 	}
 
 	publish_result publish_sponsor_draft(const render_context& ctx,
@@ -840,108 +861,36 @@ namespace admin
 	                                     const publish_hooks&  hooks,
 	                                     std::optional<int>    expected_version)
 	{
-		std::optional<sponsor_draft> sd;
-		std::optional<sponsor_entry> after;
-
-		publish_kind_ops ops;
-		ops.read = [&](std::string& why) -> std::optional<publish_source>
-		{
-			sd = read_sponsor_draft(ctx, sponsor_id, why);
-			if(!sd.has_value())
-			{
-				return std::nullopt;
-			}
-			return publish_source{.draft = sd->draft, .from_live = sd->from_live};
-		};
-		ops.field_refusal = [&] { return sponsor_field_refusal(*sd); };
-		ops.used_keys     = [&] { return sponsor_image_keys(sd->snap); };
-		ops.history       = [&]
-		{
-			after = sponsor_published_state(*sd);
-			return publish_history{.before_json = to_json(sd->live),
-			                       .summary     = sponsor_publish_summary(ctx, *sd, *after)};
-		};
-		ops.write_content = [&](const publish_hooks& h) { write_sponsor(ctx, *after, h); };
-		ops.live_json     = [&] { return to_json(ctx.content.find_sponsor_by_id(sponsor_id).value_or(*after)); };
-		ops.words = {
-		  .draft_saved_since        = "Someone saved a draft of this sponsor since you opened Publish, so nothing "
-		                              "was published. Review it, then publish again.",
-		  .content_failed           = "The sponsor could not be published, so nothing changed on the site and the "
-		                              "draft is kept. Try again in a moment.",
-		  .content_failed_from_live = "The sponsor could not be published, so nothing changed on the site. Try "
-		                              "again in a moment.",
-		  .albums_failed_lead       = "The sponsor is published, but the image list was not updated: ",
-		  .published                = "Published. The sponsors page now shows this version.",
-		};
-		return run_publish(ctx, entity_kind::sponsor, sponsor_id, expected_version, hooks, ops);
+		return publish_item_draft<sponsor_entry>(
+		  ctx, sponsor_id, hooks, expected_version,
+		  {.field_refusal = [](const sponsor_entry& live, const sponsor_entry& snap)
+		   { return sponsor_field_refusal(live, snap); },
+		   .write              = [&ctx](const sponsor_entry& after) { write_sponsor(ctx, after); },
+		   .published          = "Published. The sponsors page now shows this version.",
+		   .albums_failed_lead = "The sponsor is published, but the image list was not updated: "});
 	}
 
 	bool unpublish_sponsor(const render_context& ctx, long long sponsor_id)
 	{
-		// The row read is the row written: nothing else changes with it.
-		std::optional<sponsor_entry> live;
-		return run_unpublish(
-		  ctx, entity_kind::sponsor, sponsor_id,
-		  {.read =
-		     [&]() -> std::optional<unpublish_target>
-		   {
-			   live = ctx.content.find_sponsor_by_id(sponsor_id);
-			   if(!live.has_value())
-			   {
-				   return std::nullopt;
-			   }
-			   return unpublish_target{.live        = live->published,
-			                           .before_json = to_json(*live),
-			                           .summary     = "Unpublished the sponsor '" + live->name + "'"};
-		   },
-		   .take_off =
-		     [&]
-		   {
-			   auto sponsor      = *live;
-			   sponsor.published = false;
-			   return ctx.content.update_sponsor(sponsor);
-		   },
-		   .is_off_now =
-		     [&]
-		   {
-			   const auto now = ctx.content.find_sponsor_by_id(sponsor_id);
-			   return now.has_value() && !now->published;
-		   }});
+		return unpublish_item<sponsor_entry>(ctx, sponsor_id);
 	}
 
 	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id)
 	{
-		publish_preview preview;
-		std::string     why;
-		const auto      sd = read_sponsor_draft(ctx, sponsor_id, why);
-		if(!sd.has_value())
-		{
-			return preview;
-		}
-		const auto after = sponsor_published_state(*sd);
-		preview.summary  = sponsor_publish_summary(ctx, *sd, after);
-
-		// sponsors_section.cpp's rules: a marker for a name leaves the
-		// sponsor out, and one for a website leaves the name unlinked.
-		if(content::is_needs_input(after.name))
-		{
-			preview.needs_input.emplace_back("Name: the sponsor is not listed");
-		}
-		if(content::is_needs_input(after.url))
-		{
-			preview.needs_input.emplace_back("Website: the name is not a link");
-		}
-
-		const auto loaded = describe_media(ctx, preview, sd->draft.payload, sponsor_image_keys(after),
-		                                   [sponsor_id](const image_reference& ref)
-		                                   { return ref.kind == reference_kind::sponsor && ref.owner_id == sponsor_id; });
-		if(loaded.has_value() && !after.logo_asset_key.empty() && after.logo_asset_key != sd->live.logo_asset_key &&
-		   !image_list_holds(loaded->document, after.logo_asset_key) &&
-		   !ctx.tray.find_by_key(after.logo_asset_key).has_value())
-		{
-			preview.not_listed.push_back("Not in the image list yet: " + after.logo_asset_key +
-			                             " — the sponsor shows no logo until it is added.");
-		}
-		return preview;
+		return describe_item<sponsor_entry>(
+		  ctx, sponsor_id, reference_kind::sponsor, "the sponsor shows no logo until it is added.",
+		  [](const item_draft<sponsor_entry>&, const sponsor_entry& after, publish_preview& preview)
+		  {
+			  // sponsors_section.cpp's rules: a marker for a name leaves the
+			  // sponsor out, and one for a website leaves the name unlinked.
+			  if(content::is_needs_input(after.name))
+			  {
+				  preview.needs_input.emplace_back("Name: the sponsor is not listed");
+			  }
+			  if(content::is_needs_input(after.url))
+			  {
+				  preview.needs_input.emplace_back("Website: the name is not a link");
+			  }
+		  });
 	}
 } // namespace admin

@@ -1,0 +1,477 @@
+#include "draft_item_editor.hpp"
+
+#include <Wt/WApplication.h>
+
+#include <format>
+
+#include "admin/revocation.hpp"
+#include "widgets/modal_dialog.hpp"
+#include "widgets/ui_text.hpp"
+
+namespace admin
+{
+	template<typename Entry>
+	draft_item_editor<Entry>::draft_item_editor(long long id, const render_context& ctx, item_editor_words words):
+	  admin_shell{traits::list, words.shell_title},
+	  m_content{ctx.content},
+	  m_revisions{ctx.revisions},
+	  m_drafts{ctx.drafts},
+	  m_users{ctx.users},
+	  m_on_signed_out{ctx.on_signed_out},
+	  m_session{ctx.session},
+	  m_id{id},
+	  m_words{std::move(words)},
+	  m_ctx{ctx}
+	{
+		const auto kind = noun();
+		// The <h1> is the shell's and says only "Edit <noun>"; this says
+		// which one, with its Live / Not on site pill. build() fills both
+		// (page_editor_screen's constructor says why not here).
+		auto* const title_row = body()->addNew<Wt::WContainerWidget>();
+		title_row->setStyleClass("editor-title-row");
+		m_title_text = title_row->addNew<Wt::WText>();
+		m_title_text->setHtmlTagName("h2");
+		m_title_text->setInline(false);
+		m_title_text->setStyleClass("admin-entity-title");
+		m_title_text->setId(kind + "-editor-title");
+		m_title_pills = title_row->addNew<Wt::WContainerWidget>();
+		m_title_pills->setStyleClass("editor-title-pills");
+
+		// Both outside m_body, which build() clears: a message about what
+		// just happened must survive the rebuild it triggered.
+		attach_status(kind + "-editor-summary");
+		status().live()->setId(kind + "-editor-live");
+
+		m_body = body()->addNew<Wt::WContainerWidget>();
+		m_body->setStyleClass("page-editor-form");
+		m_picker           = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
+		auto* const dialog = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
+		m_frame            = std::make_unique<draft_editor_frame>(m_body, kind + "-editor-form",
+		                                                         frame_words{.kind_noun    = kind,
+		                                                                     .this_heading = "This " + kind,
+		                                                                     .delete_label = "Delete " + kind + "…",
+		                                                                     .publish_id   = "publish-" + kind,
+		                                                                     .this_id      = "this-" + kind},
+		                                                         *dialog, ctx);
+		m_frame->set_focus_target(m_title_text);
+	}
+
+	template<typename Entry>
+	draft_item_editor<Entry>::~draft_item_editor() = default;
+
+	template<typename Entry>
+	draft_payload draft_item_editor<Entry>::payload_for(const Entry&                             state,
+	                                                    std::vector<placement>                   placements,
+	                                                    std::optional<std::vector<album_change>> album_changes)
+	{
+		draft_payload payload;
+		payload.snapshot_json = to_json(state);
+		payload.placements    = std::move(placements);
+		payload.album_changes = album_changes.has_value()
+		                          ? std::move(*album_changes)
+		                          : (m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{});
+		return payload;
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::load()
+	{
+		m_live             = traits::find(m_content, m_id);
+		m_draft            = m_drafts.find(traits::kind, m_id);
+		m_draft_unreadable = false;
+		m_placements       = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
+		if(!m_live.has_value())
+		{
+			return;
+		}
+		std::optional<Entry> parsed;
+		if(m_draft.has_value())
+		{
+			parsed             = traits::parse(m_draft->payload.snapshot_json);
+			m_draft_unreadable = !parsed.has_value();
+		}
+		m_base = parsed.value_or(*m_live);
+		// The live row's identity and state, whatever the draft says:
+		// neither is the draft's to change.
+		m_base.id        = m_live->id;
+		m_base.published = m_live->published;
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::rebuilt(bool just_saved)
+	{
+		load();
+		m_just_saved     = just_saved;
+		m_just_published = false;
+		build();
+		m_frame->mark_clean();
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::build()
+	{
+		m_body->clear();
+		reset_fields();
+		m_title_pills->clear();
+
+		if(!m_live.has_value())
+		{
+			// Deleted underneath this editor, by another coach or by this one
+			// in another tab. Saying so beats a form whose every write
+			// silently fails.
+			ui::set_plain_text(m_title_text, "");
+			ui::add_paragraph(m_body, "This " + noun() + " no longer exists.");
+			return;
+		}
+
+		build_title();
+		const auto state = frame_now();
+		m_frame->add_banner(m_body, state);
+		// Without JavaScript a confirmation is part of the page, here at the
+		// top, where a page load puts the reader.
+		m_frame->add_confirm_host(m_body);
+		build_fields(m_body);
+		m_frame->add_bar(
+		  m_body, state, [this] { save_draft(); }, [this] { start_publish(); },
+		  [this](int version) { discard_draft(version); });
+		const auto& name = traits::name(*m_live);
+		m_frame->add_this_block(
+		  m_body, state, [this] { unpublish_now(); }, [this] { remove_item(); },
+		  "Take " + name + " off " + m_words.off_where + "? It stays here and can be published again.",
+		  "Delete the " + noun() + " '" + name + "'? It leaves the site at once, with its draft.");
+	}
+
+	template<typename Entry>
+	frame_state draft_item_editor<Entry>::frame_now() const
+	{
+		return frame_state{
+		  .live             = m_live->published,
+		  .draft            = m_draft,
+		  .draft_unreadable = m_draft_unreadable,
+		  // A History revert (or any other recorded change to the live item)
+		  // since the draft was started.
+		  .draft_older = m_draft.has_value() &&
+		                 m_revisions.latest_revision_id(traits::kind, m_id).value_or(0) != m_draft->based_on_revision,
+		  .just_saved     = m_just_saved,
+		  .just_published = m_just_published,
+		  .publisher      = publish_refusal(m_session, {}).empty(),
+		  .may_delete     = true,
+		  .preview_path   = std::format("{}/{}/preview", path_for(traits::list), m_id)};
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::build_title()
+	{
+		ui::set_plain_text(m_title_text, traits::name(m_base));
+		add_state_pill(m_title_pills, m_live->published);
+		if(m_draft.has_value())
+		{
+			add_pill(m_title_pills, "Draft", "draft");
+		}
+	}
+
+	template<typename Entry>
+	bool draft_item_editor<Entry>::may_write_draft(const std::string& verb)
+	{
+		// The sign-in first, as every admin write: signed out, the tab is
+		// already on /members and nothing below may run.
+		if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+		{
+			return false;
+		}
+		// Still signed in is not still permitted: a grant revoked since the
+		// render leaves the account present and the write refused.
+		if(const auto refusal = draft_write_refusal(m_session, verb); !refusal.empty())
+		{
+			build();
+			report(refusal);
+			return false;
+		}
+		if(!m_live.has_value() || !traits::find(m_content, m_id).has_value())
+		{
+			report("This " + noun() + " no longer exists, so nothing was " + verb + ".");
+			load();
+			build();
+			return false;
+		}
+		return true;
+	}
+
+	template<typename Entry>
+	bool draft_item_editor<Entry>::may_publish(const std::string& verb)
+	{
+		if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+		{
+			return false;
+		}
+		if(const auto refusal = publish_refusal(m_session, verb); !refusal.empty())
+		{
+			build();
+			report(refusal);
+			return false;
+		}
+		if(!m_live.has_value() || !traits::find(m_content, m_id).has_value())
+		{
+			report("This " + noun() + " no longer exists, so nothing was " + verb + ".");
+			load();
+			build();
+			return false;
+		}
+		return true;
+	}
+
+	template<typename Entry>
+	draft_save draft_item_editor<Entry>::write_draft(const Entry&                             state,
+	                                                 std::vector<placement>                   placements,
+	                                                 std::optional<std::vector<album_change>> album_changes)
+	{
+		const auto payload = payload_for(state, std::move(placements), std::move(album_changes));
+		// Version-checked: a draft someone else saved since this editor
+		// loaded it is refused rather than overwritten.
+		const auto expected = m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
+		const auto based_on = m_draft.has_value() ? m_draft->based_on_revision
+		                                          : m_revisions.latest_revision_id(traits::kind, m_id).value_or(0);
+		return m_drafts.save(traits::kind, m_id, payload, expected, m_session.user_id, based_on);
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::report_stale()
+	{
+		// The form is NOT rebuilt: the typing is the person's, and it is
+		// still in front of them to copy.
+		if(m_drafts.find(traits::kind, m_id).has_value())
+		{
+			report("Someone else saved this draft since you opened it. Your changes are still here; copy anything "
+			       "you need, then reload.");
+			return;
+		}
+		report("Someone else discarded this draft since you opened it. Your changes are still here; copy anything "
+		       "you need, then reload.");
+	}
+
+	template<typename Entry>
+	bool draft_item_editor<Entry>::image_kept(const std::string& key) const
+	{
+		return traits::image_key(*m_live) == key ||
+		       (m_draft.has_value() && !m_draft_unreadable && traits::image_key(m_base) == key);
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::save_draft()
+	{
+		if(!may_write_draft("saved"))
+		{
+			return;
+		}
+		auto state = form_state();
+		if(!valid(state, "The draft was not saved"))
+		{
+			return;
+		}
+		switch(write_draft(state, form_placements(state)))
+		{
+		case draft_save::stale:
+			report_stale();
+			return;
+		case draft_save::failed:
+			report("The draft could not be saved. Try again in a moment.");
+			return;
+		case draft_save::saved:
+			break;
+		}
+		rebuilt(true);
+		announce("Saved.");
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::discard_draft(int version)
+	{
+		if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
+		if(const auto refusal = draft_write_refusal(m_session, "discarded"); !refusal.empty())
+		{
+			build();
+			report(refusal);
+			return;
+		}
+		// Tray photos the draft used stay in the tray. Version-checked: a
+		// save that landed while the question was open is not thrown away
+		// unseen.
+		if(!m_drafts.discard(traits::kind, m_id, version) && m_drafts.find(traits::kind, m_id).has_value())
+		{
+			rebuilt(false);
+			report("Someone saved this draft again, so it was not discarded.");
+			return;
+		}
+		rebuilt(false);
+		announce("Discarded the draft. This is the live " + noun() + ".");
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::start_publish()
+	{
+		if(!may_publish("published"))
+		{
+			return;
+		}
+		// Save & publish: what is typed goes into the draft first. The server
+		// cannot see the browser's dirty mark, so it compares the form with
+		// what it loaded — which is also how a browser without JavaScript,
+		// whose Publish… is always enabled, gets the same.
+		auto       state      = form_state();
+		const auto placements = form_placements(state);
+		const auto saved      = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
+		if(to_json(state) != to_json(m_base) || placements != saved)
+		{
+			if(!valid(state, "Nothing was published"))
+			{
+				return;
+			}
+			switch(write_draft(state, placements))
+			{
+			case draft_save::stale:
+				report_stale();
+				return;
+			case draft_save::failed:
+				report("The draft could not be saved, so nothing was published. Try again in a moment.");
+				return;
+			case draft_save::saved:
+				break;
+			}
+			rebuilt(true);
+		}
+		if(!m_draft.has_value() && m_live->published)
+		{
+			report("There is nothing new to publish.");
+			return;
+		}
+		if(m_draft_unreadable)
+		{
+			report("The saved draft could not be read, so it cannot be published. Save draft replaces it with what "
+			       "this form shows.");
+			return;
+		}
+
+		const auto preview = m_words.describe(m_ctx, m_id);
+		// What the question describes is what may be published: a draft
+		// saved before the press, where there was none, is refused.
+		const auto version = std::optional<int>{m_draft.has_value() ? m_draft->version : expect_no_draft};
+		m_frame->ask({.title         = "Publish " + noun(),
+		              .question      = m_live->published ? m_words.publish_live : m_words.publish_new,
+		              .confirm_label = "Publish",
+		              .confirm_id    = "publish-confirm",
+		              .action        = [this, version] { publish_now(version); },
+		              .confirm_kind  = ui::button_kind::primary,
+		              .details       = [preview](Wt::WContainerWidget* host) { add_publish_details(host, preview); }});
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::publish_now(std::optional<int> draft_version)
+	{
+		if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
+		const auto result = m_words.publish(m_ctx, m_id, {}, draft_version);
+		switch(result.outcome)
+		{
+		case publish_outcome::published:
+		case publish_outcome::albums_failed:
+			load();
+			m_just_saved     = false;
+			m_just_published = result.outcome == publish_outcome::published;
+			build();
+			m_frame->mark_clean();
+			if(result.outcome == publish_outcome::published)
+			{
+				announce(result.message);
+			}
+			else
+			{
+				report(result.message);
+			}
+			return;
+		case publish_outcome::refused:
+			if(!publish_refusal(m_session, {}).empty())
+			{
+				// The actor lost publish rights: the screen loses its publish
+				// controls with the refusal.
+				build();
+			}
+			report(result.message);
+			return;
+		case publish_outcome::media_failed:
+		case publish_outcome::content_failed:
+			report(result.message);
+			return;
+		}
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::unpublish_now()
+	{
+		if(!may_publish("unpublished"))
+		{
+			return;
+		}
+		if(!m_words.unpublish(m_ctx, m_id))
+		{
+			report("The " + noun() +
+			       " could not be taken off the site. It may be off it already; this shows it as it is now.");
+			load();
+			build();
+			return;
+		}
+		load();
+		m_just_published = false;
+		build();
+		announce(m_words.unpublished);
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::remove_item()
+	{
+		// The actor's ROW, re-read here and nowhere earlier: the only way
+		// back is the revision this handler is about to record, so the
+		// authority it runs on must come from the database. A drafter never
+		// deletes.
+		if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
+		{
+			build();
+			report(refusal);
+			return;
+		}
+
+		const auto current = traits::find(m_content, m_id);
+		if(!current.has_value())
+		{
+			report("This " + noun() + " no longer exists.");
+			load();
+			build();
+			return;
+		}
+
+		// The last chance to record what it was.
+		const auto summary = "Deleted the " + noun() + " '" + traits::name(*current) + "'";
+
+		traits::erase(m_content, m_id);
+		m_revisions.record(traits::kind, m_id, to_json(*current), m_session.user_id, summary);
+		// Its draft goes with it: nothing could ever publish it.
+		m_drafts.discard(traits::kind, m_id);
+
+		if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+		{
+			m_frame->mark_clean();
+			app->setInternalPath(std::string{path_for(traits::list)}, true);
+			return;
+		}
+		report(summary + ".");
+		load();
+		build();
+	}
+
+	template class draft_item_editor<robot_entry>;
+	template class draft_item_editor<sponsor_entry>;
+} // namespace admin
