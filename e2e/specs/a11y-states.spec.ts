@@ -614,6 +614,22 @@ const states: PageState[] = [
     ],
   },
   {
+    // Every row of the one-grid Manage popup at once: the viewer is the
+    // fixture admin, who has granted attendance editing to themselves (so the
+    // number row shows), on a student with no drafting yet (so the permission
+    // rows, with Yes/No values and the short buttons, all show).
+    name: '/admin/accounts, the Manage popup with every permission row',
+    session: 'admin',
+    reach: async (page) => openManagePopup(page, A11Y_STUDENT),
+    present: [
+      `${ACCOUNT_DIALOG} .account-manage-controls h3`,
+      `${ACCOUNT_DIALOG} input.attendance-number`,
+      `${ACCOUNT_DIALOG} button[id^="content-drafter-"]`,
+      `${ACCOUNT_DIALOG} button[id^="photo-uploader-"]`,
+      `${ACCOUNT_DIALOG} [id^="photo-uploader-state-"]`,
+    ],
+  },
+  {
     // Delete account… pressed: the confirmation in place of the sections.
     // Never confirmed.
     name: '/admin/accounts, the Manage popup asking to confirm a deletion',
@@ -3655,6 +3671,27 @@ const states: PageState[] = [
     },
     present: ['table.admin-table', '#inbox-view-toggle'],
     undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('handled', scheme)),
+  },
+  {
+    // A handled row in the full list: muted, its Handled tag and the
+    // Unhandled tag beside it (admin/inbox_view.cpp).
+    name: 'inbox list with handled rows',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const name = inboxFixtureName('handled rows', scheme);
+      await submitContactMessage(page, {
+        name,
+        email: 'a11y-handled-rows@example.invalid',
+        body: 'Marked handled, so its row is muted.',
+      });
+      await gotoSettled(page, '/admin/inbox');
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, '#inbox-mark-handled');
+      await expect(page.locator('#inbox-status')).toHaveText('Handled');
+      await gotoSettled(page, '/admin/inbox/all');
+    },
+    present: ['.inbox-row-handled .inbox-status-handled'],
+    undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('handled rows', scheme)),
   },
   {
     // "Opening this page…": a link to a signed-in-only path followed from

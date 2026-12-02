@@ -23,10 +23,17 @@
 //     address, a form post) gets the browser's own "Leave page?" prompt
 //     (beforeunload).
 //
+// A form inside a <dialog> is marked, cleaned and followed by its controls
+// like any other, but is none of the above's business: it pushes no guard,
+// raises no beforeunload and asks on no link. The popup asks its own question
+// when it is closed (dialog.js, ui::modal_dialog), and a guard entry pushed
+// for it would be left behind in the history when the popup closes.
+//
 // The server calls window.ntrFormDirty.clean(id) after a successful save and
 // .mark(id) after a change the browser did not type (an image picked in a
-// popup). One set of delegated listeners, never a Wt JSlot (CLAUDE.md's JSlot
-// hazard).
+// popup); .settle(id) is a clean that waits for typing the server has not yet
+// been sent (see settle below). src/widgets/dirty_form.hpp is its half. One set of delegated
+// listeners, never a Wt JSlot (CLAUDE.md's JSlot hazard).
 (function () {
   'use strict';
 
@@ -36,10 +43,17 @@
     return !!form && form.getAttribute('data-dirty') === '1';
   }
 
+  // A popup's form asks its own question (see the header).
+  function inPopup(form) {
+    return !!form.closest && form.closest('dialog') !== null;
+  }
+
+  // Whether leaving the page would lose typing: a dirty form outside any
+  // <dialog>.
   function anyDirty() {
     var forms = document.querySelectorAll('[data-dirty-form]');
     for (var i = 0; i < forms.length; i++) {
-      if (isDirty(forms[i])) return true;
+      if (isDirty(forms[i]) && !inPopup(forms[i])) return true;
     }
     return false;
   }
@@ -73,7 +87,7 @@
     if (!form || isDirty(form)) return;
     form.setAttribute('data-dirty', '1');
     sync();
-    pushGuard();
+    if (!inPopup(form)) pushGuard();
   }
 
   function clean(form) {
@@ -81,11 +95,28 @@
     sync();
   }
 
+  // Typing the server has not been told about yet: an `input` since the last
+  // `change` inside the form. Wt sends a field to the server on its change,
+  // so while this is set the server's view of the form is behind the page's.
+  var TYPED = 'ntrTypedSinceChange';
+
+  // A soft clean (the server found nothing unsaved after a change it was
+  // sent): ignored while the form holds typing the server has not seen, which
+  // its own change will report. Typing in a second field during the round
+  // trip found the form already dirty and marked nothing, so an unconditional
+  // clean here would drop it from every guard.
+  function settle(form) {
+    if (!form || form[TYPED]) return;
+    clean(form);
+  }
+
   function onEdit(event) {
     var target = event.target;
     if (!target || !target.closest) return;
     if (target.closest('[data-dirty-ignore]')) return;
-    mark(target.closest('[data-dirty-form]'));
+    var form = target.closest('[data-dirty-form]');
+    mark(form);
+    if (form) form[TYPED] = event.type === 'input';
   }
 
   document.addEventListener('input', onEdit, true);
@@ -203,6 +234,9 @@
     },
     clean: function (id) {
       clean(document.getElementById(id));
+    },
+    settle: function (id) {
+      settle(document.getElementById(id));
     },
     sync: sync,
   };

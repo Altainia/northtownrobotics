@@ -3471,6 +3471,38 @@ ends on a step with the picture, a **Caption** and **Add to album**
 - **Not recorded in the admin history**, like every gallery-entry edit; the manifest backups are
   the record. The year is the server's current local calendar year, editable on `/admin/media`.
 
+## Admin polish
+
+### A dirty form inside a popup has no history or page-leave guard
+
+`form_dirty.js` gives a form inside a `<dialog>` its Save label and disabled state but no history guard,
+no `beforeunload` and no question on a link. The popup's own "Discard what you've entered?" is the only
+question, so a reload with a popup half-filled in loses it without asking.
+
+### "Reply by email" can make a long address
+
+`contact::reply_mailto` percent-encodes the subject and the quoted message, cut at 1,500 code points
+with "> […]". A message in a non-ASCII script encodes to three or more bytes a character, so the link
+can still run to several thousand characters, which some mail apps refuse to open. The reply then
+starts empty or not at all; the message itself is on screen to copy from.
+
+### A gallery entry saved into another album shows no "Saved ✓"
+
+On `/admin/media`, each gallery entry's row is its own form, `item-form-<suffix>`, where the suffix is
+made from the entry's key and its album (`media_editor.cpp`'s `build_items`). A row Save that changes
+the **Album** saves the entry under a new suffix, so the rebuilt row's form id no longer matches the one
+that was saved and its Save reads "Save" (disabled), not "Saved ✓". The status region still announces
+the save; it is only the button's confirmation that is missing. A Save that keeps the album shows
+"Saved ✓" as usual.
+
+### On People and Media, one row's Save drops the other rows' typing
+
+`/admin/media/people` and `/admin/media` rebuild the whole screen after any row's save (the
+report-rebuild shape every admin editor uses), so typing in another row that was not saved is lost,
+and with it that row's dirty mark and the leave-page guard: nothing asks before it goes, and the
+other row's Save is disabled again. This is older behaviour; the guard makes it more surprising,
+because until the save the screen did promise to ask. Save each row before starting the next.
+
 ## Person photos (sub-project 12)
 
 Design: `docs/superpowers/specs/2026-11-25-person-photos-design.md`.

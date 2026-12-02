@@ -50,4 +50,10 @@ namespace ui
 	// time.
 	std::string full_when(const Wt::WDateTime& at_utc, const display::date_format& f,
 	                      const std::chrono::time_zone* zone);
+
+	// "Thursday, November 19, 2026" (display::long_date): the day `at_utc`
+	// falls on in `zone` (UTC's when null), with no time. Empty for an
+	// invalid time.
+	std::string long_day(const Wt::WDateTime& at_utc, const display::date_format& f,
+	                     const std::chrono::time_zone* zone);
 }

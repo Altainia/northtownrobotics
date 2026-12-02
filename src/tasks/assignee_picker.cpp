@@ -132,6 +132,10 @@ namespace tasks
 			// A filter, not work: a popup it sits in does not ask before
 			// closing because something was typed here.
 			m_search->setAttributeValue("data-dialog-ignore", "");
+			// Nor is it a change to a tracked form (form_dirty.js): only an
+			// added or removed person is, which the host hears from
+			// changed() and marks itself.
+			m_search->setAttributeValue("data-dirty-ignore", "");
 			m_search->textInput().connect(this, [this] { refresh_matches(); });
 			m_search->enterPressed().connect(this, [this] {
 				if(m_match_ids.size() == 1)

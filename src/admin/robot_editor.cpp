@@ -22,6 +22,7 @@
 #include "admin/robot_album.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scroll_region.hpp"
@@ -222,6 +223,9 @@ namespace admin
 			// One picker for every image-key field here, outside m_body,
 			// which build() clears.
 			ui::modal_dialog* m_picker{nullptr};
+			// True for the build() that follows a successful save: Save then
+			// reads "Saved ✓" until the next change.
+			bool m_just_saved{false};
 		};
 
 		robot_editor_screen::robot_editor_screen(const robot_entry& robot, const render_context& ctx):
@@ -276,6 +280,7 @@ namespace admin
 			// DOM from the one Wt's bootstrap script assumes it built. See
 			// widgets/contact_form_section.cpp for the full account.
 			form->setStyleClass("admin-form robot-fields");
+			ui::track_dirty(form, "robot-form");
 
 			m_name = add_form_field(form, "robot-name", "Name", std::make_unique<Wt::WLineEdit>(), true);
 			m_slug = add_form_field(form, "robot-slug", "Slug", std::make_unique<Wt::WLineEdit>(), true);
@@ -298,6 +303,10 @@ namespace admin
 			add_choose_image_button(form, *m_picker, m_ctx, m_hero_asset_key,
 			                        "Hero image for " + robot->name + " (" + std::to_string(robot->year) + ")",
 			                        [this](const std::string& message) { announce(message); });
+
+			// A picked image sets the field on the server, which the browser's
+			// own dirty marking never sees.
+			m_hero_asset_key.control->changed().connect(this, [] { ui::mark_changed("robot-form"); });
 
 			m_name.control->setValueText(Wt::WString::fromUTF8(robot->name));
 			m_slug.control->setValueText(Wt::WString::fromUTF8(robot->slug));
@@ -330,6 +339,8 @@ namespace admin
 			actions->setStyleClass("admin-actions");
 
 			auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "save-robot");
+			ui::follow_dirty(save_button, "robot-form", "Save", "robot-editor-summary", m_just_saved);
+			m_just_saved = false;
 			save_button->clicked().connect([this] { save(); });
 
 			// Not offered at all to a session that may no longer edit this
@@ -488,10 +499,12 @@ namespace admin
 			if(const auto stayed = move_robot_album(m_ctx, before.slug, updated.slug); !stayed.empty())
 			{
 				report("Saved. " + summary + ". " + stayed);
+				m_just_saved = true;
 				build();
 				return;
 			}
 			announce("Saved. " + summary);
+			m_just_saved = true;
 			build();
 		}
 

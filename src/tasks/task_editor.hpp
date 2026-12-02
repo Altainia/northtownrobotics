@@ -14,6 +14,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -57,6 +58,10 @@ namespace tasks
 		// of its own after calling it.
 		std::function<void()> archived;
 	};
+
+	// The element id of the task page's form, the one form_dirty.js tracks
+	// for "Save changes" (widgets/dirty_form.hpp).
+	inline constexpr std::string_view task_form_id = "task-form";
 
 	// The task page at /tasks/<id> (layout overhaul, goal 3).
 	//

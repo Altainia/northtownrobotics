@@ -34,6 +34,11 @@ namespace ui
 	std::unique_ptr<Wt::WPushButton> make_button(std::string_view label, button_kind kind, std::string_view id = {},
 	                                             button_size size = button_size::normal);
 
+	// A button whose visible label is `shown` and whose accessible name is
+	// `shown + " " + hidden_rest` (the rest is a .visually-hidden span). Both
+	// are HTML-encoded; the text format is XHTML, never UnsafeXHTML.
+	void set_button_label(Wt::WPushButton* button, std::string_view shown, std::string_view hidden_rest);
+
 	// For a WAnchor drawn as a button, or a button built elsewhere.
 	void style_as_button(Wt::WInteractWidget* widget, button_kind kind, button_size size = button_size::normal);
 

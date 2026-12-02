@@ -162,6 +162,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/upload_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/reply_mailto.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
@@ -263,6 +264,13 @@ catch_discover_tests(test_paths)
 add_executable(test_temp_path test_temp_path.cpp)
 target_link_libraries(test_temp_path PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_temp_path)
+
+# test_reply_mailto — contact::reply_mailto (src/contact/reply_mailto.cpp), no Wt.
+add_executable(test_reply_mailto test_reply_mailto.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/reply_mailto.cpp)
+target_include_directories(test_reply_mailto PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_reply_mailto PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_reply_mailto)
 
 add_executable(test_text test_text.cpp)
 target_include_directories(test_text PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1134,6 +1142,13 @@ add_executable(test_disclosure test_disclosure.cpp
 target_include_directories(test_disclosure PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_disclosure PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_disclosure)
+
+# test_dirty_form — ui::track_dirty / follow_dirty / mark_saved: the attributes
+# form_dirty.js reads, and a form id refused unless it is a plain id.
+add_executable(test_dirty_form test_dirty_form.cpp)
+target_include_directories(test_dirty_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_dirty_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test Threads::Threads)
+catch_discover_tests(test_dirty_form)
 
 # test_year_calendar — the calendar a student's record leads with: each
 # square's state and label, one calendar per school year, and its markup.

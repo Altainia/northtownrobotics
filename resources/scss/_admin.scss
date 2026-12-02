@@ -248,6 +248,32 @@
   font-weight: 700;
 }
 
+// A handled message is dealt with: its row recedes. The tags carry the words;
+// each pairs a role with its own fill (the warning pair and the "Not on site"
+// pill's), so no new colour combination.
+.inbox-row-handled {
+  color: v.role(text-muted);
+}
+
+.inbox-status {
+  display: inline-block;
+  padding: 0 v.$space-sm;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.inbox-status-unhandled {
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
+}
+
+.inbox-status-handled {
+  background: v.role(pill-off-tint);
+  color: v.role(pill-off);
+}
+
 .inbox-view-toggle {
   display: inline-block;
   margin-bottom: v.$space-md;
@@ -420,34 +446,53 @@
   color: v.role(text-muted);
 }
 
+// One grid for every control row: a label, the value or field, one action
+// button. Each row is display: contents, so every button is in one column.
 .account-manage-controls {
-  display: flex;
-  flex-direction: column;
-  gap: v.$space-md;
+  display: grid;
+  grid-template-columns: max-content 1fr auto;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
   margin-bottom: v.$space-md;
 }
 
-// A field with its own button at the end of the row, wrapping on a phone.
 .account-manage-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: v.$space-sm v.$space-md;
+  display: contents;
 }
 
-.account-manage-field {
-  display: flex;
-  flex-direction: column;
-  gap: v.$space-xs;
-  flex: 1 1 12rem;
-}
-
-.account-manage-field label {
+.account-manage-label {
   font-weight: 600;
 }
 
-.account-manage-field .attendance-number {
+.account-manage-value {
+  min-width: 0;
+}
+
+.account-manage-action {
+  justify-self: start;
+}
+
+.account-manage-permissions {
+  grid-column: 1 / -1;
+  margin: v.$space-sm 0 0;
+  font-size: 1rem;
+}
+
+.account-manage-value .attendance-number {
   max-width: 10ch;
+}
+
+@media (max-width: 47.99rem) {
+  .account-manage-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .account-manage-row {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: v.$space-xs;
+  }
 }
 
 .account-manage-links {

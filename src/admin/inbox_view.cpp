@@ -11,6 +11,7 @@
 #include "admin/editor_widgets.hpp"
 #include "admin/revocation.hpp"
 #include "attendance/team_clock.hpp"
+#include "contact/reply_mailto.hpp"
 #include "display/date_format.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
@@ -101,6 +102,9 @@ namespace admin
 			  ui::page_link(m_show_handled ? inbox_path() : all_path()));
 			toggle_view->setId("inbox-view-toggle");
 			toggle_view->setStyleClass("inbox-view-toggle");
+			// In this session, so the page keeps its scroll: the toggle changes
+			// only the rows below it.
+			ui::in_session(toggle_view, m_show_handled ? inbox_path() : all_path(), "inbox-view-toggle");
 			set_plain_text(toggle_view, m_show_handled ? "Show only unhandled messages" : "Show handled messages too");
 
 			if(submissions.empty())
@@ -127,6 +131,10 @@ namespace admin
 			{
 				auto* const row = rows->addNew<Wt::WContainerWidget>();
 				row->setHtmlTagName("tr");
+				if(submission.handled)
+				{
+					row->addStyleClass("inbox-row-handled");
+				}
 
 				add_cell(row, ui::short_when(submission.received_at, m_formats, zone));
 				// Every one of these is person-typed and hostile by assumption.
@@ -149,7 +157,10 @@ namespace admin
 				// A word, not a colour. Colour alone must never be what carries
 				// the meaning, and "Handled"/"Unhandled" is also what a screen
 				// reader announces.
-				add_cell(row, status_word(submission.handled));
+				auto* const status = ui::add_data_cell(row);
+				ui::add_text(status, status_word(submission.handled),
+				             submission.handled ? "inbox-status inbox-status-handled"
+				                                : "inbox-status inbox-status-unhandled");
 
 				auto* const action = row->addNew<Wt::WContainerWidget>();
 				action->setHtmlTagName("td");
@@ -271,6 +282,22 @@ namespace admin
 
 			auto* const actions = m_host->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
+
+			// Opens the reader's own mail app; never marks anything handled,
+			// because the site cannot know whether a mail was sent. Not an
+			// external link (mailto:), so no target. Absent without an address.
+			{
+				const auto* const zone = attendance::team_zone().value_or(nullptr);
+				const auto  received = ui::long_day(m_entry.received_at, m_formats, zone);
+				const auto href = contact::reply_mailto(m_entry.email, m_entry.subject, m_entry.body, received, m_entry.name);
+				if(!href.empty())
+				{
+					auto* const reply = actions->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::Url, href));
+					reply->setId("inbox-reply");
+					set_plain_text(reply, "Reply by email");
+					ui::style_as_button(reply, ui::button_kind::secondary);
+				}
+			}
 
 			auto* const toggle = ui::add_button(actions, m_entry.handled ? "Mark as unhandled" : "Mark as handled",
 			                                    ui::button_kind::primary, "inbox-mark-handled");

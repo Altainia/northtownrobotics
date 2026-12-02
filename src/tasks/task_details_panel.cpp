@@ -21,6 +21,7 @@
 #include "tasks/tasks_routes.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -163,6 +164,8 @@ namespace tasks
 		combo->setCurrentIndex(status_index(m_loaded_status));
 		auto field      = add_form_field(parent, "task-status", "Status", std::move(combo), false);
 		m_status_select = dynamic_cast<Wt::WComboBox*>(field.control);
+		// Not a change for Save changes (form_dirty.js): it has saved itself.
+		m_status_select->setAttributeValue("data-dirty-ignore", "");
 		// Acts at once, exactly as the board's Move does: nothing about it
 		// waits for the save bar.
 		m_status_select->changed().connect(this, &task_editor::change_status);
@@ -319,6 +322,9 @@ namespace tasks
 		m_assignees = parent->addNew<assignee_picker>("task-editor-assignees", std::move(options), loaded.assignee_ids);
 		m_assignees->addStyleClass("task-side-field");
 		m_assignees->changed().connect(this, &task_editor::refresh_unsaved);
+		// A chip added or removed is a server round trip the browser's own
+		// dirty marking never sees (the search field is data-dirty-ignore).
+		m_assignees->changed().connect(this, [] { ui::mark_changed(std::string{task_form_id}); });
 	}
 
 	void task_editor::rebuild_watchers()
@@ -343,6 +349,9 @@ namespace tasks
 	{
 		auto* const fieldset = add_tag(parent, "fieldset", "task-editor-blockers");
 		m_blockers_section   = fieldset;
+		// Adding or removing a blocker writes at once: nothing in here is
+		// for Save changes (form_dirty.js).
+		fieldset->setAttributeValue("data-dirty-ignore", "");
 		auto* const legend   = fieldset->addNew<Wt::WText>();
 		legend->setHtmlTagName("legend");
 		ui::set_plain_text(legend, "Blocked by");

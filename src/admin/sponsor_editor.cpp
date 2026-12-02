@@ -23,6 +23,7 @@
 #include "links.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scroll_region.hpp"
@@ -220,6 +221,9 @@ namespace admin
 			// One picker for every image-key field here, outside m_body,
 			// which build() clears.
 			ui::modal_dialog* m_picker{nullptr};
+			// True for the build() that follows a successful save: Save then
+			// reads "Saved ✓" until the next change.
+			bool m_just_saved{false};
 		};
 
 		sponsor_editor_screen::sponsor_editor_screen(const sponsor_entry& sponsor, const render_context& ctx):
@@ -263,6 +267,7 @@ namespace admin
 			// A <div>, never a nested <form>: Wt's progressive-bootstrap fallback
 			// already wraps the page body in one, and HTML5 forbids nesting.
 			form->setStyleClass("admin-form sponsor-fields");
+			ui::track_dirty(form, "sponsor-form");
 
 			m_name = add_form_field(form, "sponsor-name", "Name", std::make_unique<Wt::WLineEdit>(), true);
 			m_name.control->setValueText(Wt::WString::fromUTF8(sponsor->name));
@@ -320,6 +325,7 @@ namespace admin
 			m_logo_asset_key = add_form_field(form, "sponsor-logo-asset-key", "Logo asset key",
 			                                  std::make_unique<Wt::WLineEdit>(), false);
 			m_logo_asset_key.control->setValueText(Wt::WString::fromUTF8(sponsor->logo_asset_key));
+			m_logo_asset_key.control->changed().connect(this, [] { ui::mark_changed("sponsor-form"); });
 			add_choose_image_button(form, *m_picker, m_ctx, m_logo_asset_key, "Logo for " + sponsor->name,
 			                        [this](const std::string& message) { announce(message); });
 
@@ -334,6 +340,8 @@ namespace admin
 			actions->setStyleClass("admin-actions");
 
 			auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "save-sponsor");
+			ui::follow_dirty(save_button, "sponsor-form", "Save", "sponsor-editor-summary", m_just_saved);
+			m_just_saved = false;
 			save_button->clicked().connect([this] { save(); });
 
 			// Not offered at all to a session that may no longer edit this
@@ -444,6 +452,7 @@ namespace admin
 			m_revisions.record(entity_kind::sponsor, m_sponsor_id, to_json(before), m_session.user_id, summary);
 
 			announce("Saved. " + summary);
+			m_just_saved = true;
 			build();
 		}
 

@@ -68,6 +68,21 @@ namespace
 		return text == nullptr ? std::string{} : text->text().toUTF8();
 	}
 
+	// A button's accessible name: its markup with the tags removed, which is the
+	// short visible word plus the .visually-hidden rest.
+	std::string name_of(const Wt::WPushButton* button)
+	{
+		std::string out;
+		bool        in_tag = false;
+		for(const char c: button->text().toUTF8())
+		{
+			if(c == '<') { in_tag = true; }
+			else if(c == '>') { in_tag = false; }
+			else if(!in_tag) { out += c; }
+		}
+		return out;
+	}
+
 	// Every handler rebuilds, so a pointer found before a press dangles after
 	// it: look things up again, never cache them across a press.
 	void click(Wt::WWidget& root, const std::string& id)
@@ -197,9 +212,13 @@ TEST_CASE("the popup's heading is the person's name, and its sections are role, 
 	REQUIRE(reclaim != nullptr);
 	CHECK(reclaim->text().toUTF8() == "New claim link (with QR code)");
 
-	// The popup carries the heading; the body adds none of its own.
+	// The popup carries the heading; the body adds none of its own, bar the
+	// one h3 over the permission rows (which an admin viewer sees here).
 	CHECK(html.find("<h2") == std::string::npos);
-	CHECK(html.find("<h3") == std::string::npos);
+	const auto h3 = html.find("<h3");
+	REQUIRE(h3 != std::string::npos);
+	CHECK(html.find("<h3", h3 + 1) == std::string::npos);
+	CHECK(html.find("Permissions", h3) != std::string::npos);
 
 	// username · role · signed in · email, under the heading.
 	CHECK(text_of(*f.widget, "account-manage-meta").starts_with("ada · Student · Set up: Not yet"));
@@ -852,8 +871,8 @@ TEST_CASE("an admin sees the attendance-editing control for coaches and admins o
 	{
 		f.view(f.admin_id, id);
 		REQUIRE(f.control_for(id) != nullptr);
-		CHECK(f.control_for(id)->text().toUTF8() == "Allow attendance editing");
-		CHECK(text_of(*f.widget, "attendance-editor-state-" + std::to_string(id)) == "Does not edit attendance");
+		CHECK(name_of(f.control_for(id)) == "Allow attendance editing");
+		CHECK(text_of(*f.widget, "attendance-editor-state-" + std::to_string(id)) == "No");
 	}
 	for(const auto id: {f.mentor_id, f.student_id, f.parent_id})
 	{
@@ -883,14 +902,14 @@ TEST_CASE("an admin grants and removes attendance editing from Manage")
 
 	click(*f.widget, "attendance-editor-" + std::to_string(f.coach_id));
 	CHECK(f.db.is_attendance_editor(f.coach_id));
-	CHECK(text_of(*f.widget, "attendance-editor-state-" + std::to_string(f.coach_id)) == "Edits attendance");
+	CHECK(text_of(*f.widget, "attendance-editor-state-" + std::to_string(f.coach_id)) == "Yes");
 	REQUIRE(f.control_for(f.coach_id) != nullptr);
-	CHECK(f.control_for(f.coach_id)->text().toUTF8() == "Remove attendance editing");
+	CHECK(name_of(f.control_for(f.coach_id)) == "Remove attendance editing");
 	CHECK(manage_success(*f.widget) == "'cass' can now edit attendance.");
 
 	click(*f.widget, "attendance-editor-" + std::to_string(f.coach_id));
 	CHECK_FALSE(f.db.is_attendance_editor(f.coach_id));
-	CHECK(f.control_for(f.coach_id)->text().toUTF8() == "Allow attendance editing");
+	CHECK(name_of(f.control_for(f.coach_id)) == "Allow attendance editing");
 	CHECK(manage_success(*f.widget) == "'cass' can no longer edit attendance.");
 
 	// Granting themselves: the screen's own session picks it up at once.
@@ -926,8 +945,8 @@ TEST_CASE("Manage shows the two content-grant rows for a student, mentor or pare
 		auto* const photos   = find_by_id<Wt::WPushButton>(*f.widget, key("photo-uploader-", id));
 		REQUIRE(drafting != nullptr);
 		REQUIRE(photos != nullptr);
-		CHECK(drafting->text().toUTF8() == "Allow drafting site content");
-		CHECK(photos->text().toUTF8() == "Allow uploading photos");
+		CHECK(name_of(drafting) == "Allow drafting site content");
+		CHECK(name_of(photos) == "Allow uploading photos");
 	}
 	for(const auto id: {f.coach_id, f.admin_id})
 	{
@@ -948,14 +967,14 @@ TEST_CASE("an admin grants and removes drafting and photo uploading from Manage"
 
 	click(*f.widget, "photo-uploader-" + id);
 	CHECK(f.db.find_user_by_id(f.student_id)->photo_uploader);
-	CHECK(text_of(*f.widget, "photo-uploader-state-" + id) == "Can upload photos");
+	CHECK(text_of(*f.widget, "photo-uploader-state-" + id) == "Yes");
 	CHECK(manage_success(*f.widget) == "'sam' can now upload photos.");
 	click(*f.widget, "photo-uploader-" + id);
 	CHECK_FALSE(f.db.find_user_by_id(f.student_id)->photo_uploader);
 
 	click(*f.widget, "content-drafter-" + id);
 	CHECK(f.db.find_user_by_id(f.student_id)->content_drafter);
-	CHECK(text_of(*f.widget, "content-drafter-state-" + id) == "Can draft site content");
+	CHECK(text_of(*f.widget, "content-drafter-state-" + id) == "Yes");
 	CHECK(manage_success(*f.widget) == "'sam' can now draft site content.");
 	// Photos are included with drafting: no button, and the sentence says so.
 	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "photo-uploader-" + id) == nullptr);

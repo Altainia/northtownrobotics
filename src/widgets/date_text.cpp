@@ -29,4 +29,17 @@ namespace ui
 		}
 		return display::date_time(instant(at_utc), f, zone);
 	}
+
+	std::string long_day(const Wt::WDateTime& at_utc, const display::date_format& f,
+	                     const std::chrono::time_zone* zone)
+	{
+		if(!at_utc.isValid())
+		{
+			return {};
+		}
+		using namespace std::chrono;
+		const auto at    = instant(at_utc);
+		const auto local = zone != nullptr ? zone->to_local(at) : local_seconds{at.time_since_epoch()};
+		return display::long_date(year_month_day{floor<days>(local)}, f);
+	}
 }

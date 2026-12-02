@@ -29,7 +29,7 @@ import { removeUnusedImage } from '../media-cleanup';
 import { openSeededRobotEditor } from '../robot-editor';
 import { openNewTaskPopup } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
-import { expectTabKeepsPlace } from '../scroll-watch';
+import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import {
   ALUMNUS_KEEPS_PHOTO_SCRIPTED,
@@ -1247,6 +1247,47 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  test('reply by email link', async ({ browser }) => {
+    const name = 'E2E Reply Fixture';
+
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    await submitContactMessage(visitor, {
+      name,
+      email: 'reply-fixture@example.invalid',
+      subject: 'About the build',
+      body: 'Could we visit your shop?\nWe are a new team.',
+    });
+    await visitorContext.close();
+
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/inbox');
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }).first());
+      const reply = page.getByRole('link', { name: 'Reply by email' });
+      await expect(reply).toBeVisible();
+      await expect(reply).toHaveAttribute('id', 'inbox-reply');
+      const href = (await reply.getAttribute('href')) ?? '';
+      expect(href.startsWith('mailto:reply-fixture@example.invalid?')).toBe(true);
+      expect(href).toContain('subject=Re%3A%20About%20the%20build');
+      expect(href).toContain('%0D%0A%3E%20Could%20we%20visit%20your%20shop%3F%0D%0A%3E%20We%20are');
+      // Beside the toggle, before it; not an external link.
+      expect(await page.locator('#inbox-reply + #inbox-mark-handled').count()).toBe(1);
+      expect(await reply.getAttribute('target')).toBeNull();
+
+      // A mail app is not opened in the test; the point is that the link
+      // changes nothing on the site.
+      await page.reload();
+      await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
+      // The absent-link case for a stored empty address needs a row the
+      // contact form cannot produce and nothing in this suite writes the
+      // database directly; test_reply_mailto's "blank email" covers it.
+    } finally {
+      await deleteContactMessages(page, name);
+      await coach.close();
+    }
+  });
+
   test('the Inbox tab counts unhandled messages, and the handled view round-trips', async ({ browser }) => {
     const name = 'E2E Inbox Round Trip';
 
@@ -1310,6 +1351,82 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, page.getByRole('link', { name: 'Show only unhandled messages' }));
       await expect(page).toHaveURL(/\/admin\/inbox$/);
       await expect(page.getByRole('link', { name: 'Show handled messages too' })).toBeVisible();
+    } finally {
+      await deleteContactMessages(page, name);
+      await coach.close();
+    }
+  });
+
+  test('handled rows are marked and muted', async ({ browser }) => {
+    const handledName = 'E2E Inbox Marked Handled';
+    const openName = 'E2E Inbox Marked Open';
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    for (const [name, email] of [
+      [handledName, 'inbox-marked-handled@example.invalid'],
+      [openName, 'inbox-marked-open@example.invalid'],
+    ]) {
+      await submitContactMessage(visitor, { name, email, body: 'For the handled-row styling.' });
+    }
+    await visitorContext.close();
+
+    const { context: coach, page } = await coachBrowser(browser);
+    const rowFor = (name: string) =>
+      page
+        .locator('table.admin-table tbody tr')
+        .filter({ has: page.getByRole('link', { name: `Read the message from ${name}`, exact: true }) })
+        .first();
+    try {
+      await gotoSettled(page, '/admin/inbox');
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${handledName}`, exact: true }).first());
+      await clickSettled(page, '#inbox-mark-handled');
+      await expect(page.locator('#inbox-status')).toHaveText('Handled');
+
+      await gotoSettled(page, '/admin/inbox/all');
+      const handled = rowFor(handledName);
+      await expect(handled).toHaveClass(/inbox-row-handled/);
+      await expect(handled.locator('.inbox-status-handled')).toHaveText('Handled');
+      const open = rowFor(openName);
+      await expect(open).not.toHaveClass(/inbox-row-handled/);
+      await expect(open.locator('.inbox-status-unhandled')).toHaveText('Unhandled');
+    } finally {
+      await deleteContactMessages(page, handledName);
+      await deleteContactMessages(page, openName);
+      await coach.close();
+    }
+  });
+
+  test('the inbox view toggle keeps the scroll', async ({ browser }) => {
+    const name = 'E2E Inbox Toggle Scroll';
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    await submitContactMessage(visitor, { name, email: 'inbox-toggle@example.invalid', body: 'For the toggle.' });
+    await visitorContext.close();
+
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await page.setViewportSize({ width: 1000, height: 300 });
+      await gotoSettled(page, '/admin/inbox');
+      const toggle = page.locator('#inbox-view-toggle');
+      await toggle.scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.scrollBy(0, 60));
+      await letScrollSettle(page);
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      await watchScroll(page);
+      await clickSettled(page, toggle);
+      await expect(page).toHaveURL(/\/admin\/inbox\/all$/);
+      await expect(page.locator('#inbox-view-toggle')).toHaveText('Show only unhandled messages');
+      await letScrollSettle(page);
+      expect(await furthestScroll(page)).toBeLessThan(20);
+
+      await page.locator('#inbox-view-toggle').scrollIntoViewIfNeeded();
+      await letScrollSettle(page);
+      await watchScroll(page);
+      await clickSettled(page, '#inbox-view-toggle');
+      await expect(page).toHaveURL(/\/admin\/inbox$/);
+      await expect(page.locator('#inbox-view-toggle')).toHaveText('Show handled messages too');
+      await letScrollSettle(page);
+      expect(await furthestScroll(page)).toBeLessThan(20);
     } finally {
       await deleteContactMessages(page, name);
       await coach.close();
@@ -3743,4 +3860,192 @@ test.describe('accessibility across the admin surface', () => {
       await coach.close();
     });
   }
+});
+
+// ── Save in every editor knows when there is nothing to save ────────────────
+
+// The same cycle for each editor kind: disabled and reading Save on a clean
+// form, enabled once something is typed, "Saved ✓" and disabled straight after
+// a save, and Save again after the next change. What is typed is the field's
+// own value plus a trailing space, which every one of these saves trims, so
+// the stored data never changes.
+async function expectSaveCycle(page: Page, field: string, save: string) {
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  const button = page.locator(save);
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveText('Save');
+  const input = page.locator(field);
+  const before = await input.inputValue();
+  await input.pressSequentially(' ');
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveText('Save');
+  await clickSettled(page, button);
+  await expect(button).toHaveText('Saved ✓');
+  await expect(button).toBeDisabled();
+  await expect(input).toHaveValue(before);
+  await input.pressSequentially(' ');
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveText('Save');
+}
+
+async function expectPickedImageEnablesSave(page: Page, choose: string, field: string, save: string) {
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  const button = page.locator(save);
+  await expect(button).toBeDisabled();
+  await clickSettled(page, choose);
+  const dialog = page.locator('dialog#picker-dialog[open]');
+  await expect(dialog).toBeVisible();
+  await page.locator('#picker-search').fill('fixture.svg');
+  await waitForDomQuiet(page);
+  await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
+  await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(field)).toHaveValue('fixture.svg');
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveText('Save');
+}
+
+test.describe('Save buttons follow the form', () => {
+  test.describe.configure({ mode: 'default', retries: 0 });
+
+  test('robot Save is disabled until something changes', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await openSeededRobotEditor(page);
+      await expectSaveCycle(page, '#robot-season', '#save-robot');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a refused robot save stays dirty', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await openSeededRobotEditor(page);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#robot-name').fill('');
+      await expect(page.locator('#save-robot')).toBeEnabled();
+      await clickSettled(page, '#save-robot');
+      await expect(page.locator('#robot-editor-summary')).toContainText('The robot was not saved: it needs a name.');
+      await expect(page.locator('#save-robot')).toBeEnabled();
+      await expect(page.locator('#save-robot')).toHaveText('Save');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('with JavaScript off the robot Save is enabled', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+    try {
+      await openSeededRobotEditor(page);
+      await expect(page.locator('#save-robot')).toBeEnabled();
+      await expect(page.locator('#save-robot')).toHaveText('Save');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a picked image enables the robot Save with no typing', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await openSeededRobotEditor(page);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const save = page.locator('#save-robot');
+      await expect(save).toBeDisabled();
+      await clickSettled(page, '#robot-hero-asset-key-choose');
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await page.locator('#picker-search').fill('fixture.svg');
+      await waitForDomQuiet(page);
+      const tile = dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' });
+      await clickSettled(page, tile);
+      await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator('#robot-hero-asset-key')).toHaveValue('fixture.svg');
+      await expect(save).toBeEnabled();
+      await expect(save).toHaveText('Save');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('sponsor Save is disabled until something changes', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/sponsors');
+      const href = await page.locator('main a[href*="/admin/sponsors/"]').first().getAttribute('href');
+      expect(href, 'no sponsor to edit').toBeTruthy();
+      await gotoSettled(page, new URL(href!, page.url()).pathname);
+      await expectSaveCycle(page, '#sponsor-name', '#save-sponsor');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a picked image enables the sponsor Save with no typing', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/sponsors');
+      const href = await page.locator('main a[href*="/admin/sponsors/"]').first().getAttribute('href');
+      expect(href, 'no sponsor to edit').toBeTruthy();
+      await gotoSettled(page, new URL(href!, page.url()).pathname);
+      await expectPickedImageEnablesSave(page, '#sponsor-logo-asset-key-choose', '#sponsor-logo-asset-key', '#save-sponsor');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a picked image enables a staff row Save with no typing', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
+      await expectPickedImageEnablesSave(page, '#staff-asset-0-choose', '#staff-asset-0', '#staff-save-0');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('event Save is disabled until something changes', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await createEvent(page, 'E2E Save Button Event');
+      await gotoSettled(page, new URL(page.url()).pathname);
+      await expectSaveCycle(page, '#event-title', '#save-event');
+      await clickSettled(page, '#delete-event');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a staff row Save follows its own row', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
+      await expectSaveCycle(page, '#staff-role-0', '#staff-save-0');
+      // Another row's button is untouched by the first one's typing.
+      const others = page.locator('button[id^="staff-save-"]:not(#staff-save-0)');
+      for (let i = 0; i < (await others.count()); i++) {
+        await expect(others.nth(i)).toBeDisabled();
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a media asset Save follows its own row', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    const key = 'e2e-save-button';
+    try {
+      await uploadImage(page, key, 'A save button test image');
+      await expectSaveCycle(page, `#asset-credit-${key}`, `#asset-save-${key}`);
+    } finally {
+      try {
+        await removeUnusedImage(page, key);
+      } finally {
+        await context.close();
+      }
+    }
+  });
 });

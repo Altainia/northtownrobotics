@@ -22,6 +22,7 @@
 #include "media/media_store.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -130,6 +131,13 @@ namespace admin
 
 			template<class Mutate, class Confirm>
 			apply_outcome apply(Mutate mutate, Confirm confirm);
+
+			// The id of the row form a Save is writing (set by save_staff and
+			// save_alumni around their apply(), empty for every other write),
+			// and the one apply() hands the rebuild after a successful write,
+			// whose Save then reads "Saved ✓".
+			std::string m_saving_form;
+			std::string m_saved_form;
 
 			// A person's photo on their row, before Save and Delete, when
 			// nothing but this row names it: "Also delete their previous photo
@@ -514,6 +522,8 @@ namespace admin
 
 				auto* const row = m_host->addNew<Wt::WContainerWidget>();
 				row->setStyleClass("admin-form people-row");
+				const auto form_id = "staff-form-" + index_text;
+				ui::track_dirty(row, form_id);
 
 				add_heading(row, "h3", "Staff row " + std::to_string(i + 1));
 
@@ -557,6 +567,10 @@ namespace admin
 				actions->setStyleClass("admin-actions");
 
 				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "staff-save-" + index_text);
+				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
+				// A picked photo sets the field on the server, which the browser's
+				// own dirty marking never sees.
+				asset_field.control->changed().connect(this, [form_id] { ui::mark_changed(form_id); });
 				auto* const role_control    = role_field.control;
 				auto* const email_control   = email_field.control;
 				auto* const ordinal_control = ordinal_field.control;
@@ -612,6 +626,8 @@ namespace admin
 
 				auto* const row = m_host->addNew<Wt::WContainerWidget>();
 				row->setStyleClass("admin-form people-row");
+				const auto form_id = "alumni-form-" + index_text;
+				ui::track_dirty(row, form_id);
 
 				add_heading(row, "h3", "Alumni row " + std::to_string(i + 1));
 
@@ -650,6 +666,10 @@ namespace admin
 				actions->setStyleClass("admin-actions");
 
 				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "alumni-save-" + index_text);
+				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
+				// A picked photo sets the field on the server, which the browser's
+				// own dirty marking never sees.
+				asset_field.control->changed().connect(this, [form_id] { ui::mark_changed(form_id); });
 				auto* const year_control  = year_field.control;
 				auto* const role_control  = role_field.control;
 				auto* const note_control  = note_field.control;
@@ -743,6 +763,7 @@ namespace admin
 			// before remove_unnamed_file ran, checked against this screen's
 			// copy of the manifest, and deleted the new upload's file.
 			const auto held = m_manifest.hold_writes();
+			m_saving_form = "staff-form-" + std::to_string(index);
 			const auto     outcome = apply(
 			  [this, index, identity_name, identity_role, name, role, email, ordinal_text, asset_key, with_photo,
 			   &offered_key, &photo](media::manifest_document& document) -> bool
@@ -775,6 +796,7 @@ namespace admin
 				  return true;
 			  },
 			  [&photo] { return photo_change_confirmation(photo); });
+			m_saving_form.clear();
 
 			finish_photo_change(outcome, photo);
 		}
@@ -1243,6 +1265,7 @@ namespace admin
 			photo_takedown photo;
 			// Through the file removal too: see save_staff.
 			const auto held = m_manifest.hold_writes();
+			m_saving_form = "alumni-form-" + std::to_string(index);
 			const auto     outcome = apply(
 			  [this, index, identity_name, identity_grad_year, name, year_text, role, note, asset_key, with_photo,
 			   &offered_key, &photo](media::manifest_document& document) -> bool
@@ -1269,6 +1292,7 @@ namespace admin
 				  return true;
 			  },
 			  [&photo] { return photo_change_confirmation(photo); });
+			m_saving_form.clear();
 
 			finish_photo_change(outcome, photo);
 		}
@@ -1450,7 +1474,9 @@ namespace admin
 			{
 				announce(confirm());
 			}
+			m_saved_form = m_saving_form;
 			build();
+			m_saved_form.clear();
 			return apply_outcome{true, result.rescan_incomplete};
 		}
 	} // namespace
