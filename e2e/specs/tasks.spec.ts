@@ -2278,6 +2278,56 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('#task-form')).not.toHaveAttribute('data-dirty', '1');
   });
 
+  test('typing in another field while a revert is on its way keeps the form dirty', async ({ page }) => {
+    await freshTask(page, 'Task page revert race fixture');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const save = page.locator('#save-task');
+    const title = page.locator('#task-editor-title');
+    await title.fill('Task page revert race fixture, edited');
+    await title.blur();
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title');
+
+    // Hold the request that carries the revert, type in the description
+    // while it is held (the form is already dirty, so that typing marks
+    // nothing new), then let it through. The server finds nothing unsaved in
+    // what it was sent; the browser must not take that as clean.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let heldOne: () => void = () => {};
+    const held = new Promise<void>((resolve) => (heldOne = resolve));
+    await page.route(/\?wtd=/, async (route) => {
+      if (route.request().method() === 'POST') {
+        heldOne();
+        await gate;
+      }
+      await route.continue();
+    });
+    try {
+      await title.fill('Task page revert race fixture');
+      await title.blur();
+      await held;
+      await page.locator('#task-editor-description').pressSequentially('Typed during the round trip');
+    } finally {
+      release();
+    }
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await page.unroute(/\?wtd=/);
+    await expect(page.locator('#task-form')).toHaveAttribute('data-dirty', '1');
+    await expect(save).toBeEnabled();
+    await expect(save).toHaveText('Save changes');
+
+    let asked = '';
+    page.once('dialog', async (dialog) => {
+      asked = dialog.message();
+      await dialog.dismiss();
+    });
+    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Task board' }).click();
+    await expect.poll(() => asked).toBe("Discard what you've entered?");
+    await expect(page.locator('#task-editor-description')).toHaveValue('Typed during the round trip');
+    // Its own change has now reached the server.
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Description');
+  });
+
   test('typing a comment does not enable Save changes', async ({ page }) => {
     await freshTask(page, 'Task page comment box fixture');
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
