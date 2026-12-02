@@ -424,7 +424,10 @@ namespace admin
 		save->addStyleClass("attendance-number-save");
 		// Disabled by a save while it holds focus, focus goes to the number
 		// (the summary is hidden after a success).
-		ui::follow_dirty(save, form_id, "Save number", "attendance-number-" + id, m_number_saved);
+		// Consumed here, by the build it was set for: refresh_saved_number
+		// may not touch it afterwards (the build may destroy this widget).
+		const bool just_saved = std::exchange(m_number_saved, false);
+		ui::follow_dirty(save, form_id, "Save number", "attendance-number-" + id, just_saved);
 		save->clicked().connect([this, edit] { save_number(text::trim_copy(edit->valueText().toUTF8())); });
 	}
 
@@ -489,10 +492,11 @@ namespace admin
 
 	void account_manage::refresh_saved_number(const std::string& focus_id)
 	{
-		// The rebuilt row is a new, clean form whose Save reads "Saved ✓".
+		// The rebuilt row is a new, clean form whose Save reads "Saved ✓";
+		// build_number consumes the flag. Nothing after refresh(): a vanished
+		// account destroys this widget inside it.
 		m_number_saved = true;
 		refresh(focus_id);
-		m_number_saved = false;
 	}
 
 	void account_manage::build_grant(Wt::WContainerWidget* parent, const auth::user_entry& user)
