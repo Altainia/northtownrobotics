@@ -29,7 +29,7 @@ import { removeUnusedImage } from '../media-cleanup';
 import { openSeededRobotEditor } from '../robot-editor';
 import { openNewTaskPopup } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
-import { expectTabKeepsPlace } from '../scroll-watch';
+import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import {
   ALUMNUS_KEEPS_PHOTO_SCRIPTED,
@@ -1310,6 +1310,82 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, page.getByRole('link', { name: 'Show only unhandled messages' }));
       await expect(page).toHaveURL(/\/admin\/inbox$/);
       await expect(page.getByRole('link', { name: 'Show handled messages too' })).toBeVisible();
+    } finally {
+      await deleteContactMessages(page, name);
+      await coach.close();
+    }
+  });
+
+  test('handled rows are marked and muted', async ({ browser }) => {
+    const handledName = 'E2E Inbox Marked Handled';
+    const openName = 'E2E Inbox Marked Open';
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    for (const [name, email] of [
+      [handledName, 'inbox-marked-handled@example.invalid'],
+      [openName, 'inbox-marked-open@example.invalid'],
+    ]) {
+      await submitContactMessage(visitor, { name, email, body: 'For the handled-row styling.' });
+    }
+    await visitorContext.close();
+
+    const { context: coach, page } = await coachBrowser(browser);
+    const rowFor = (name: string) =>
+      page
+        .locator('table.admin-table tbody tr')
+        .filter({ has: page.getByRole('link', { name: `Read the message from ${name}`, exact: true }) })
+        .first();
+    try {
+      await gotoSettled(page, '/admin/inbox');
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${handledName}`, exact: true }).first());
+      await clickSettled(page, '#inbox-mark-handled');
+      await expect(page.locator('#inbox-status')).toHaveText('Handled');
+
+      await gotoSettled(page, '/admin/inbox/all');
+      const handled = rowFor(handledName);
+      await expect(handled).toHaveClass(/inbox-row-handled/);
+      await expect(handled.locator('.inbox-status-handled')).toHaveText('Handled');
+      const open = rowFor(openName);
+      await expect(open).not.toHaveClass(/inbox-row-handled/);
+      await expect(open.locator('.inbox-status-unhandled')).toHaveText('Unhandled');
+    } finally {
+      await deleteContactMessages(page, handledName);
+      await deleteContactMessages(page, openName);
+      await coach.close();
+    }
+  });
+
+  test('the inbox view toggle keeps the scroll', async ({ browser }) => {
+    const name = 'E2E Inbox Toggle Scroll';
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    await submitContactMessage(visitor, { name, email: 'inbox-toggle@example.invalid', body: 'For the toggle.' });
+    await visitorContext.close();
+
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await page.setViewportSize({ width: 1000, height: 300 });
+      await gotoSettled(page, '/admin/inbox');
+      const toggle = page.locator('#inbox-view-toggle');
+      await toggle.scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.scrollBy(0, 60));
+      await letScrollSettle(page);
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      await watchScroll(page);
+      await clickSettled(page, toggle);
+      await expect(page).toHaveURL(/\/admin\/inbox\/all$/);
+      await expect(page.locator('#inbox-view-toggle')).toHaveText('Show only unhandled messages');
+      await letScrollSettle(page);
+      expect(await furthestScroll(page)).toBeLessThan(20);
+
+      await page.locator('#inbox-view-toggle').scrollIntoViewIfNeeded();
+      await letScrollSettle(page);
+      await watchScroll(page);
+      await clickSettled(page, '#inbox-view-toggle');
+      await expect(page).toHaveURL(/\/admin\/inbox$/);
+      await expect(page.locator('#inbox-view-toggle')).toHaveText('Show handled messages too');
+      await letScrollSettle(page);
+      expect(await furthestScroll(page)).toBeLessThan(20);
     } finally {
       await deleteContactMessages(page, name);
       await coach.close();

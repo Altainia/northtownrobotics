@@ -101,6 +101,9 @@ namespace admin
 			  ui::page_link(m_show_handled ? inbox_path() : all_path()));
 			toggle_view->setId("inbox-view-toggle");
 			toggle_view->setStyleClass("inbox-view-toggle");
+			// In this session, so the page keeps its scroll: the toggle changes
+			// only the rows below it.
+			ui::in_session(toggle_view, m_show_handled ? inbox_path() : all_path(), "inbox-view-toggle");
 			set_plain_text(toggle_view, m_show_handled ? "Show only unhandled messages" : "Show handled messages too");
 
 			if(submissions.empty())
@@ -127,6 +130,10 @@ namespace admin
 			{
 				auto* const row = rows->addNew<Wt::WContainerWidget>();
 				row->setHtmlTagName("tr");
+				if(submission.handled)
+				{
+					row->addStyleClass("inbox-row-handled");
+				}
 
 				add_cell(row, ui::short_when(submission.received_at, m_formats, zone));
 				// Every one of these is person-typed and hostile by assumption.
@@ -149,7 +156,10 @@ namespace admin
 				// A word, not a colour. Colour alone must never be what carries
 				// the meaning, and "Handled"/"Unhandled" is also what a screen
 				// reader announces.
-				add_cell(row, status_word(submission.handled));
+				auto* const status = ui::add_data_cell(row);
+				ui::add_text(status, status_word(submission.handled),
+				             submission.handled ? "inbox-status inbox-status-handled"
+				                                : "inbox-status inbox-status-unhandled");
 
 				auto* const action = row->addNew<Wt::WContainerWidget>();
 				action->setHtmlTagName("td");

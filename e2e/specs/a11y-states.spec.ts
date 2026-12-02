@@ -3657,6 +3657,27 @@ const states: PageState[] = [
     undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('handled', scheme)),
   },
   {
+    // A handled row in the full list: muted, its Handled tag and the
+    // Unhandled tag beside it (admin/inbox_view.cpp).
+    name: 'inbox list with handled rows',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const name = inboxFixtureName('handled rows', scheme);
+      await submitContactMessage(page, {
+        name,
+        email: 'a11y-handled-rows@example.invalid',
+        body: 'Marked handled, so its row is muted.',
+      });
+      await gotoSettled(page, '/admin/inbox');
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, '#inbox-mark-handled');
+      await expect(page.locator('#inbox-status')).toHaveText('Handled');
+      await gotoSettled(page, '/admin/inbox/all');
+    },
+    present: ['.inbox-row-handled .inbox-status-handled'],
+    undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('handled rows', scheme)),
+  },
+  {
     // "Opening this page…": a link to a signed-in-only path followed from
     // another site arrives without the Strict session cookie, and is answered
     // with this notice while its meta refresh reloads the address from the

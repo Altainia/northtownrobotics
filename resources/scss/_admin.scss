@@ -248,6 +248,32 @@
   font-weight: 700;
 }
 
+// A handled message is dealt with: its row recedes. The tags carry the words;
+// each pairs a role with its own fill (the warning pair and the "Not on site"
+// pill's), so no new colour combination.
+.inbox-row-handled {
+  color: v.role(text-muted);
+}
+
+.inbox-status {
+  display: inline-block;
+  padding: 0 v.$space-sm;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.inbox-status-unhandled {
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
+}
+
+.inbox-status-handled {
+  background: v.role(pill-off-tint);
+  color: v.role(pill-off);
+}
+
 .inbox-view-toggle {
   display: inline-block;
   margin-bottom: v.$space-md;
