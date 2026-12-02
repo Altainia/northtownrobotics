@@ -36,6 +36,7 @@
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
 #include "media/media_store.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -59,7 +60,7 @@ namespace admin
 	{
 		// The id of the editor's form: what form_dirty.js marks dirty and
 		// what every control it relabels names (data-dirty-for).
-		constexpr const char* form_id = "page-editor-form";
+		const std::string form_id = "page-editor-form";
 
 		// Words, never a colour (WCAG 1.4.1): a pill is its text on a fill,
 		// and the fill only repeats what the text says.
@@ -548,9 +549,8 @@ namespace admin
 			m_body = body()->addNew<Wt::WContainerWidget>();
 			// The form form_dirty.js watches: typing anywhere inside marks it
 			// dirty, and the bar's controls follow the mark.
-			m_body->setId(form_id);
+			ui::track_dirty(m_body, form_id);
 			m_body->setStyleClass("page-editor-form");
-			m_body->setAttributeValue("data-dirty-form", "1");
 			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
 			m_dialog = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
 			m_dialog->closed().connect([this] { m_confirm.reset(); });
@@ -1028,9 +1028,7 @@ namespace admin
 			}
 			auto* const status = ui::add_text(bar, clean_status, "editor-bar-status");
 			status->setId("editor-bar-status");
-			status->setAttributeValue("data-dirty-for", form_id);
-			status->setAttributeValue("data-dirty-label", "Unsaved changes");
-			status->setAttributeValue("data-clean-label", Wt::WString::fromUTF8(clean_status));
+			ui::follow_dirty_label(status, form_id, "Unsaved changes", clean_status);
 			// Where focus goes when the button holding it is disabled.
 			status->setAttributeValue("tabindex", "-1");
 
@@ -1066,11 +1064,7 @@ namespace admin
 			// The one action a drafter's screen is for; a coach's is Publish.
 			m_save = ui::add_button(actions, "Save draft",
 			                        publisher ? ui::button_kind::secondary : ui::button_kind::primary, "save-draft");
-			m_save->setAttributeValue("data-dirty-for", form_id);
-			m_save->setAttributeValue("data-dirty-label", "Save draft");
-			m_save->setAttributeValue("data-clean-label", m_just_saved ? "Saved ✓" : "Save draft");
-			m_save->setAttributeValue("data-clean-disabled", "1");
-			m_save->setAttributeValue("data-dirty-focus", "editor-bar-status");
+			ui::follow_dirty(m_save, form_id, "Save draft", "editor-bar-status", m_just_saved);
 			m_save->clicked().connect([this] { save_draft(); });
 
 			if(!publisher)
@@ -1085,16 +1079,14 @@ namespace admin
 			// press then saves anything typed before it asks.
 			m_publish = ui::add_button(actions, "Publish…", ui::button_kind::primary, "publish-page");
 			m_publish->addStyleClass("editor-bar-publish");
-			m_publish->setAttributeValue("data-dirty-for", form_id);
-			m_publish->setAttributeValue("data-dirty-label", "Save & publish…");
-			m_publish->setAttributeValue("data-clean-label", m_just_published   ? "Published ✓"
-			                                                 : m_draft.has_value() ? "Publish draft…"
-			                                                                       : "Publish…");
+			ui::follow_dirty_label(m_publish, form_id, "Save & publish…",
+			                       m_just_published      ? "Published ✓"
+			                       : m_draft.has_value() ? "Publish draft…"
+			                                             : "Publish…");
 			// A page not on the site, with no draft, can still be published as
 			// it stands: that is how an Unpublish is undone.
 			const bool publishable = m_draft.has_value() || !m_live->published;
-			m_publish->setAttributeValue("data-clean-disabled", publishable && !m_just_published ? "0" : "1");
-			m_publish->setAttributeValue("data-dirty-focus", "editor-bar-status");
+			ui::disable_when_clean(m_publish, "editor-bar-status", !(publishable && !m_just_published));
 			m_publish->clicked().connect([this] { start_publish(); });
 		}
 
@@ -1236,18 +1228,19 @@ namespace admin
 
 		void page_editor_screen::mark_clean()
 		{
-			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+			// After a Save draft the bar was rebuilt reading "Saved ✓"
+			// (m_just_saved); mark_saved says the same of the new button.
+			if(m_just_saved)
 			{
-				app->doJavaScript(std::format("window.ntrFormDirty&&window.ntrFormDirty.clean('{}');", form_id));
+				ui::mark_saved(m_save, form_id);
+				return;
 			}
+			ui::mark_clean(form_id);
 		}
 
 		void page_editor_screen::mark_dirty()
 		{
-			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
-			{
-				app->doJavaScript(std::format("window.ntrFormDirty&&window.ntrFormDirty.mark('{}');", form_id));
-			}
+			ui::mark_changed(form_id);
 		}
 
 		bool page_editor_screen::may_write_draft(const std::string& verb)

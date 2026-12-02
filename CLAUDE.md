@@ -438,7 +438,12 @@ phase (before `in_session.js` and Wt's own handlers), `beforeunload` asks the br
 and **a guard copy of the page's history entry** is pushed with the native `pushState` (past
 `history_path.js`'s wrapper), so Back lands on the page's own entry and asks before Wt sees it. It
 is made for one step back; Forward, a multi-step jump and the extra entry left after typing are
-`docs/known-issues.md`'s. A new editor that keeps unsaved typing uses it, never a second listener.
+`docs/known-issues.md`'s. A form inside a `<dialog>` is marked, cleaned and followed like any other
+but pushes no guard, raises no `beforeunload` and asks on no link: the popup asks its own question.
+A new editor that keeps unsaved typing uses it, never a second listener, and sets its attributes and
+calls through `src/widgets/dirty_form.hpp` (`ui::track_dirty`, `follow_dirty` for a Save button,
+`follow_dirty_label` / `disable_when_clean` for any other control, `mark_saved`, `mark_clean`,
+`mark_changed`), never by hand.
 
 **`media/tasks/` holds task attachment files, outside git like the rest of `media/`.** A second
 directory alongside `media/img/` and `media/manifest.json`, created on first upload rather than

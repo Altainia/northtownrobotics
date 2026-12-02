@@ -1143,6 +1143,13 @@ target_include_directories(test_disclosure PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_disclosure PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_disclosure)
 
+# test_dirty_form — ui::track_dirty / follow_dirty / mark_saved: the attributes
+# form_dirty.js reads, and a form id refused unless it is a plain id.
+add_executable(test_dirty_form test_dirty_form.cpp)
+target_include_directories(test_dirty_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_dirty_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test Threads::Threads)
+catch_discover_tests(test_dirty_form)
+
 # test_year_calendar — the calendar a student's record leads with: each
 # square's state and label, one calendar per school year, and its markup.
 add_executable(test_year_calendar test_year_calendar.cpp

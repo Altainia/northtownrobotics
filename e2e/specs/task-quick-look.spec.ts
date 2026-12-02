@@ -242,6 +242,35 @@ test.describe('the quick look, as a coach', () => {
     await expect(column(page, 'Review').locator('.board-card', { hasText: title })).toBeVisible();
   });
 
+  // form_dirty.js leaves a form inside a <dialog> to the popup's own question:
+  // no guard entry in the history (it would be left behind when the popup
+  // closes), no beforeunload, no question on a link.
+  // enabled by Task 6, which tracks the task form
+  test.fixme('a form inside a popup pushes no history entry', async ({ page }) => {
+    const title = uniqueTitle('popup history');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+    // The task form is tracked: what this test is about.
+    await expect(page.locator('#board-dialog [data-dirty-form]')).toHaveCount(1);
+    const before = await page.evaluate(() => history.length);
+
+    await page.locator('#task-editor-title').focus();
+    await page.locator('#task-editor-title').pressSequentially(' more');
+    await expect(page.locator('#board-dialog [data-dirty-form]')).toHaveAttribute('data-dirty', '1');
+    expect(await page.evaluate(() => history.length)).toBe(before);
+
+    // Closing asks in the popup, never through the browser's own prompt.
+    let browserAsked = false;
+    page.on('dialog', async (dialog) => {
+      browserAsked = true;
+      await dialog.dismiss();
+    });
+    await page.locator('#board-dialog-close').click();
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+    expect(browserAsked).toBe(false);
+  });
+
   test('a half-typed comment survives a title save', async ({ page }) => {
     const title = uniqueTitle('comment');
     const renamed = uniqueTitle('comment renamed');

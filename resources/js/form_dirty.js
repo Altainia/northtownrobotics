@@ -23,10 +23,16 @@
 //     address, a form post) gets the browser's own "Leave page?" prompt
 //     (beforeunload).
 //
+// A form inside a <dialog> is marked, cleaned and followed by its controls
+// like any other, but is none of the above's business: it pushes no guard,
+// raises no beforeunload and asks on no link. The popup asks its own question
+// when it is closed (dialog.js, ui::modal_dialog), and a guard entry pushed
+// for it would be left behind in the history when the popup closes.
+//
 // The server calls window.ntrFormDirty.clean(id) after a successful save and
 // .mark(id) after a change the browser did not type (an image picked in a
-// popup). One set of delegated listeners, never a Wt JSlot (CLAUDE.md's JSlot
-// hazard).
+// popup); src/widgets/dirty_form.hpp is its half. One set of delegated
+// listeners, never a Wt JSlot (CLAUDE.md's JSlot hazard).
 (function () {
   'use strict';
 
@@ -36,10 +42,17 @@
     return !!form && form.getAttribute('data-dirty') === '1';
   }
 
+  // A popup's form asks its own question (see the header).
+  function inPopup(form) {
+    return !!form.closest && form.closest('dialog') !== null;
+  }
+
+  // Whether leaving the page would lose typing: a dirty form outside any
+  // <dialog>.
   function anyDirty() {
     var forms = document.querySelectorAll('[data-dirty-form]');
     for (var i = 0; i < forms.length; i++) {
-      if (isDirty(forms[i])) return true;
+      if (isDirty(forms[i]) && !inPopup(forms[i])) return true;
     }
     return false;
   }
@@ -73,7 +86,7 @@
     if (!form || isDirty(form)) return;
     form.setAttribute('data-dirty', '1');
     sync();
-    pushGuard();
+    if (!inPopup(form)) pushGuard();
   }
 
   function clean(form) {
