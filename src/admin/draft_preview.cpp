@@ -3,20 +3,28 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WContainerWidget.h>
 
+#include <chrono>
+#include <format>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string_view>
 
+#include "admin/admin_routes.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/image_picker.hpp"
 #include "admin/page_editor.hpp"
+#include "attendance/team_clock.hpp"
 #include "auth/capability.hpp"
 #include "media/image_source.hpp"
 #include "pages/content_page.hpp"
+#include "pages/robot_page.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/page_link.hpp"
+#include "widgets/schedule_section.hpp"
+#include "widgets/sponsors_section.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
@@ -31,7 +39,7 @@ namespace admin
 		// The frame: a note above the page with its own heading, so it is a
 		// landmark-like stop of its own rather than a line run into the page.
 		// An h2, not an h1: the page's own title stays the one h1.
-		void add_note(Wt::WContainerWidget* parent, std::string_view words, const std::string& slug)
+		void add_note(Wt::WContainerWidget* parent, std::string_view words, const std::string& editor)
 		{
 			auto* const note = parent->addNew<Wt::WContainerWidget>();
 			note->setStyleClass("preview-note");
@@ -44,7 +52,7 @@ namespace admin
 
 			// A page link, so the editor opens in this tab or a new one, with
 			// or without JavaScript, and never carries this tab's session id.
-			auto* const back = note->addNew<Wt::WAnchor>(ui::page_link(editor_path(slug)));
+			auto* const back = note->addNew<Wt::WAnchor>(ui::page_link(editor));
 			back->setId("preview-back");
 			ui::add_text(back, "Back to the editor");
 		}
@@ -52,6 +60,88 @@ namespace admin
 		bool may_preview(const auth::session_data& session)
 		{
 			return auth::can(session.capabilities, auth::capability::draft_content) || auth::can(session.capabilities, auth::capability::administer_site);
+		}
+
+		// The images one preview draws through: the image list, under the
+		// draft's overlay when there is a readable draft, and for a drafter
+		// under withholding_images, so only the images drafter_visible_keys
+		// names are drawn; any other (one a coach set, say a staff photo) is
+		// words in its place, with no picture and no alt text (drafts spec
+		// anti-goals). Every image is looked up while the renderer is built,
+		// so this lives only as long as that call.
+		class preview_images
+		{
+		public:
+			preview_images(const render_context& ctx, const draft_payload* payload): m_live{ctx.media}
+			{
+				m_top = &m_live;
+				if(payload != nullptr)
+				{
+					m_draft.emplace(m_live, ctx.tray, *payload);
+					m_top = &*m_draft;
+				}
+				if(!auth::can(ctx.session.capabilities, auth::capability::administer_site))
+				{
+					m_withholding.emplace(*m_top, drafter_visible_keys(ctx), std::string{withheld_words});
+					m_top = &*m_withholding;
+				}
+			}
+			preview_images(const preview_images&)            = delete;
+			preview_images& operator=(const preview_images&) = delete;
+
+			image_source& get() { return *m_top; }
+
+		private:
+			live_images                       m_live;
+			std::optional<draft_images>       m_draft;
+			std::optional<withholding_images> m_withholding;
+			image_source*                     m_top{nullptr};
+		};
+
+		// What a robot, sponsor or event preview draws: the draft's entry
+		// when it parses, else the live row, and which note says so.
+		template<typename Entry>
+		struct preview_subject
+		{
+			Entry                       entry;
+			std::string_view            note;
+			std::optional<draft_entry>  draft;
+			const draft_payload*        payload() const { return note == note_draft ? &draft->payload : nullptr; }
+		};
+
+		template<typename Entry, typename Parse>
+		preview_subject<Entry> subject_of(const render_context& ctx, entity_kind kind, const Entry& live, Parse parse)
+		{
+			preview_subject<Entry> out{live, note_live, ctx.drafts.find(kind, live.id)};
+			if(!out.draft.has_value())
+			{
+				return out;
+			}
+			const auto parsed = parse(out.draft->payload.snapshot_json);
+			if(!parsed.has_value())
+			{
+				std::cerr << "admin: the draft of " << to_string(kind) << " " << live.id
+				          << " could not be parsed; previewing the live row\n";
+				out.note = note_unreadable;
+				return out;
+			}
+			out.entry    = *parsed;
+			// The live row's identity; everything a visitor reads, the draft's.
+			out.entry.id = live.id;
+			out.note     = note_draft;
+			return out;
+		}
+
+		std::string item_editor_path(screen list, long long id)
+		{
+			return std::format("{}/{}", path_for(list), id);
+		}
+
+		std::unique_ptr<Wt::WContainerWidget> make_screen()
+		{
+			auto screen = std::make_unique<Wt::WContainerWidget>();
+			screen->setStyleClass("draft-preview");
+			return screen;
 		}
 	} // namespace
 
@@ -67,8 +157,7 @@ namespace admin
 			return nullptr;
 		}
 
-		auto screen = std::make_unique<Wt::WContainerWidget>();
-		screen->setStyleClass("draft-preview");
+		auto screen = make_screen();
 
 		const auto                   draft = ctx.drafts.find(entity_kind::page, live->id);
 		std::optional<page_snapshot> snap;
@@ -81,45 +170,109 @@ namespace admin
 			}
 		}
 
-		// A drafter sees only the images drafter_visible_keys names; any
-		// other (one a coach set, say a staff photo) is words in its place,
-		// with no picture and no alt text (drafts spec anti-goals).
-		const bool coach = auth::can(ctx.session.capabilities, auth::capability::administer_site);
-		const auto shown = coach ? std::set<std::string>{} : drafter_visible_keys(ctx);
-		const auto for_viewer = [&](image_source& source) -> std::unique_ptr<image_source>
-		{
-			if(coach)
-			{
-				return nullptr;
-			}
-			return std::make_unique<withholding_images>(source, shown, std::string{withheld_words});
-		};
-
-		live_images base{ctx.media};
 		if(!snap.has_value())
 		{
-			add_note(screen.get(), draft.has_value() ? note_unreadable : note_live, slug);
-			const auto filtered = for_viewer(base);
-			screen->addNew<content_page>(*live, ctx.content.load_sections(live->id), ctx,
-			                             filtered ? *filtered : static_cast<image_source&>(base), std::string_view{},
+			add_note(screen.get(), draft.has_value() ? note_unreadable : note_live, editor_path(slug));
+			preview_images images{ctx, nullptr};
+			screen->addNew<content_page>(*live, ctx.content.load_sections(live->id), ctx, images.get(), std::string_view{},
 			                             render_mode::preview);
 			return screen;
 		}
 
-		add_note(screen.get(), note_draft, slug);
+		add_note(screen.get(), note_draft, editor_path(slug));
 		// The live row's identity; everything a visitor reads, the draft's.
 		auto page = snap->page;
 		page.id   = live->id;
 		page.slug = live->slug;
 
-		// Every image is looked up while content_page is built, so the
-		// overlay (which holds a reference to the draft's payload) is not
-		// needed after this returns.
-		draft_images images{base, ctx.tray, draft->payload};
-		const auto   filtered = for_viewer(images);
+		preview_images images{ctx, &draft->payload};
 		// page_from_json hands the sections back in ordinal order.
-		screen->addNew<content_page>(page, snap->sections, ctx, filtered ? *filtered : static_cast<image_source&>(images),
-		                             std::string_view{}, render_mode::preview);
+		screen->addNew<content_page>(page, snap->sections, ctx, images.get(), std::string_view{}, render_mode::preview);
 		return screen;
+	}
+
+	std::unique_ptr<Wt::WWidget> make_robot_preview(long long id, const render_context& ctx)
+	{
+		if(!may_preview(ctx.session))
+		{
+			return nullptr;
+		}
+		const auto live = ctx.content.find_robot_by_id(id);
+		if(!live.has_value())
+		{
+			return nullptr;
+		}
+
+		auto subject = subject_of(ctx, entity_kind::robot, *live, robot_from_json);
+		// The gallery is the album named by the slug the robot has now; a
+		// draft's new slug moves it only on publish (move_robot_album).
+		subject.entry.slug = live->slug;
+
+		auto view = make_screen();
+		add_note(view.get(), subject.note, item_editor_path(screen::robots, id));
+		preview_images images{ctx, subject.payload()};
+		view->addNew<robot_page>(subject.entry, images.get(), ctx.site_url);
+		return view;
+	}
+
+	std::unique_ptr<Wt::WWidget> make_sponsor_preview(long long id, const render_context& ctx)
+	{
+		if(!may_preview(ctx.session))
+		{
+			return nullptr;
+		}
+		const auto live = ctx.content.find_sponsor_by_id(id);
+		if(!live.has_value())
+		{
+			return nullptr;
+		}
+
+		const auto subject = subject_of(ctx, entity_kind::sponsor, *live, sponsor_from_json);
+
+		auto view = make_screen();
+		add_note(view.get(), subject.note, item_editor_path(screen::sponsors, id));
+		// The public Sponsors page's shape: its title the one h1, and the
+		// section with no heading of its own, so the tiers are h2s.
+		ui::add_heading(view.get(), "h1", "Sponsors");
+		section_entry section;
+		section.type = "sponsors";
+		preview_images images{ctx, subject.payload()};
+		view->addWidget(make_sponsors_section(section, ctx.content, images.get(), ctx.site_url, subject.entry));
+		return view;
+	}
+
+	std::unique_ptr<Wt::WWidget> make_event_preview(long long id, const render_context& ctx)
+	{
+		if(!may_preview(ctx.session))
+		{
+			return nullptr;
+		}
+		const auto live = ctx.content.find_event_by_id(id);
+		if(!live.has_value())
+		{
+			return nullptr;
+		}
+
+		const auto subject = subject_of(ctx, entity_kind::event, *live, event_from_json);
+		const auto zone    = attendance::team_zone().value_or(nullptr);
+		const auto now     = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+
+		auto view = make_screen();
+		add_note(view.get(), subject.note, item_editor_path(screen::events, id));
+		ui::add_heading(view.get(), "h1", "Events");
+
+		// The same wall-clock test the "upcoming" section applies.
+		if(subject.entry.starts_at >= ui::wall_clock(now, zone))
+		{
+			section_entry upcoming;
+			upcoming.type    = "upcoming";
+			upcoming.heading = "Upcoming Events";
+			view->addWidget(make_schedule_section(upcoming, ctx.content, ctx.formats, zone, now, subject.entry));
+		}
+		section_entry schedule;
+		schedule.type    = "schedule";
+		schedule.heading = "Season Schedule";
+		view->addWidget(make_schedule_section(schedule, ctx.content, ctx.formats, zone, now, subject.entry));
+		return view;
 	}
 } // namespace admin

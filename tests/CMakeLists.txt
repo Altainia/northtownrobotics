@@ -230,6 +230,7 @@ set(NTR_ADMIN_CORE_SRC
 set(NTR_PUBLIC_RENDER_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/draft_preview.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/content_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/pages/robot_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/section_renderers.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
@@ -563,6 +564,21 @@ add_executable(test_robot_routing test_robot_routing.cpp
 target_include_directories(test_robot_routing PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_robot_routing PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK)
 catch_discover_tests(test_robot_routing)
+
+# test_robot_page — the robot page draws its hero and gallery through an
+# image_source, so a draft's preview is the public page's own code.
+add_executable(test_robot_page test_robot_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/pages/robot_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_robot_page PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_robot_page PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK)
+catch_discover_tests(test_robot_page)
 
 # test_contact_guard — abuse controls, no widgets or database involved.
 # Threads::Threads is needed for the rate limiter's concurrency test.

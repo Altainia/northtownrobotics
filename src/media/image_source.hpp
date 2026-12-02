@@ -32,6 +32,13 @@ public:
 	virtual void begin_section(long long /*section_id*/)
 	{}
 
+	// The image about to be drawn outside any section: a robot's hero
+	// ("robot-hero") or a sponsor's logo ("sponsor-logo"), the placement
+	// `where` its editor writes. Like begin_section, only a draft's overlay
+	// reads it.
+	virtual void begin_item(const std::string& /*where*/)
+	{}
+
 	// Words drawn in place of the image `key` names, for a viewer who may not
 	// see it (withholding_images); nullopt to draw it as usual. A withheld
 	// image is not missing: make_asset_image draws the words and logs nothing.
@@ -60,9 +67,10 @@ private:
 //
 // * A placement supplies the alt text and credit, over the image list's for a
 //   listed key, only where it was placed: the section being rendered
-//   ("section:<id>", or "section:new-<n>" for a new section's id -n), or the
-//   album that section's gallery loaded ("album:<name>"). Anywhere else the
-//   image list's text stands; there is no fallback to another placement.
+//   ("section:<id>", or "section:new-<n>" for a new section's id -n), the
+//   item being rendered outside a section (begin_item: "robot-hero",
+//   "sponsor-logo"), or the album last loaded ("album:<name>"). Anywhere else
+//   the image list's text stands; there is no fallback to another placement.
 // * A tray photo resolves only when the draft uses it — a placement or an
 //   album change names it — and is addressed at /unlisted/tray/<file>, which
 //   only a signed-in drafter, uploader or administrator is served. A tray key
@@ -81,6 +89,9 @@ public:
 	std::vector<media_item_entry> load_album(const std::string& album) override;
 	std::string                   url_for(const asset_entry& a) override;
 	void                          begin_section(long long section_id) override;
+	// Sets the current place to `where` in place of a section: a renderer
+	// calls it before a robot's hero or a sponsor's logo.
+	void                          begin_item(const std::string& where) override;
 
 private:
 	const admin::placement* placement_for(const std::string& key) const;
@@ -90,7 +101,9 @@ private:
 	media::tray_db&             m_tray;
 	const admin::draft_payload& m_payload;
 	std::optional<long long>    m_section;
-	// The album load_album last returned within the current section.
+	// The item begin_item named, while no section or album has replaced it.
+	std::optional<std::string>  m_item;
+	// The album load_album last returned within the current section or item.
 	std::optional<std::string>  m_album;
 };
 
@@ -108,6 +121,7 @@ public:
 	std::vector<media_item_entry> load_album(const std::string& album) override;
 	std::string                   url_for(const asset_entry& a) override;
 	void                          begin_section(long long section_id) override;
+	void                          begin_item(const std::string& where) override;
 	std::optional<std::string>    withheld(const std::string& key) override;
 
 private:

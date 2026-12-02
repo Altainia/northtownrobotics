@@ -334,3 +334,81 @@ TEST_CASE("an event that is Not on site is in neither view")
 	CHECK(html.find("Untitled event") == std::string::npos);
 	CHECK(html.find("No upcoming events are scheduled right now.") != std::string::npos);
 }
+
+TEST_CASE("schedule with an override shows the draft's title")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_events(db);
+	const auto by_season = db.load_events_by_season();
+	REQUIRE(by_season.front().second.front().title == "Kickoff");
+
+	// The draft moves Kickoff into 2098, before Old Regional.
+	auto drafted      = by_season.front().second.front();
+	drafted.title     = "Drafted Kickoff";
+	drafted.season    = 2098;
+	drafted.starts_at = Wt::WDateTime{Wt::WDate{2098, 1, 10}, Wt::WTime{9, 0}};
+
+	section_entry schedule;
+	schedule.type    = "schedule";
+	schedule.heading = "Heading";
+	std::vector<std::string> got;
+	collect_headings(make_schedule_section(schedule, db, display::date_format{}, nullptr,
+	                                       std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), drafted)
+	                   .get(),
+	                 got);
+	CHECK(got == std::vector<std::string>{"h2=Heading", "h3=2099 Season", "h4=Regional", "h3=2098 Season",
+	                                      "h4=Drafted Kickoff", "h4=Old Regional"});
+
+	// Upcoming: in place by its start; in the past, gone from the list.
+	section_entry upcoming;
+	upcoming.type    = "upcoming";
+	upcoming.heading = "Heading";
+	got.clear();
+	collect_headings(make_schedule_section(upcoming, db, display::date_format{}, nullptr,
+	                                       std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), drafted)
+	                   .get(),
+	                 got);
+	CHECK(got == std::vector<std::string>{"h2=Heading", "h3=Drafted Kickoff", "h3=Old Regional", "h3=Regional"});
+
+	drafted.starts_at = Wt::WDateTime{Wt::WDate{2001, 1, 10}, Wt::WTime{9, 0}};
+	got.clear();
+	collect_headings(make_schedule_section(upcoming, db, display::date_format{}, nullptr,
+	                                       std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), drafted)
+	                   .get(),
+	                 got);
+	CHECK(got == std::vector<std::string>{"h2=Heading", "h3=Old Regional", "h3=Regional"});
+}
+
+TEST_CASE("schedule with an override adds an event that is Not on site, in a season of its own")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_events(db);
+
+	event_entry hidden;
+	hidden.title     = "Hidden Scrimmage";
+	hidden.starts_at = Wt::WDateTime{Wt::WDate{2100, 2, 1}, Wt::WTime{9, 0}};
+	hidden.season    = 2100;
+	hidden.published = false;
+	hidden.id        = db.add_event(hidden);
+
+	section_entry schedule;
+	schedule.type    = "schedule";
+	schedule.heading = "Heading";
+	std::vector<std::string> got;
+	collect_headings(make_schedule_section(schedule, db, display::date_format{}).get(), got);
+	CHECK(std::ranges::find(got, "h4=Hidden Scrimmage") == got.end());
+
+	got.clear();
+	collect_headings(make_schedule_section(schedule, db, display::date_format{}, nullptr,
+	                                       std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), hidden)
+	                   .get(),
+	                 got);
+	CHECK(got == std::vector<std::string>{"h2=Heading", "h3=2100 Season", "h4=Hidden Scrimmage", "h3=2099 Season",
+	                                      "h4=Kickoff", "h4=Regional", "h3=2098 Season", "h4=Old Regional"});
+}

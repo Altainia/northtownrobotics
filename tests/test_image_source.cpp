@@ -252,3 +252,61 @@ TEST_CASE("load_album applies adds and removes", "[image_source]")
 	CHECK(live.load_album("2025").size() == 2);
 	CHECK(draft.load_album("other").size() == 1);
 }
+
+TEST_CASE("draft_images gives a robot-hero placement's alt text", "[image_source]")
+{
+	stores      s;
+	live_images live{s.media};
+
+	admin::draft_payload payload;
+	payload.placements.push_back(place("robot-hero", "photo.2026-12-01-1", "The robot on the field", true));
+	draft_images draft{live, s.tray, payload};
+
+	// Before begin_item, the placement is nowhere: the tray photo is unresolved.
+	CHECK_FALSE(draft.find_asset("photo.2026-12-01-1").has_value());
+
+	draft.begin_item("robot-hero");
+	const auto image = resolve_image(draft, "photo.2026-12-01-1");
+	REQUIRE(image.resolved);
+	CHECK(image.src == "/unlisted/tray/2026-12-01-1.jpg");
+	CHECK(image.alt == "The robot on the field");
+
+	// Another item, a section, or the gallery album the robot page loads
+	// after its hero: not where it was placed.
+	draft.begin_item("sponsor-logo");
+	CHECK_FALSE(draft.find_asset("photo.2026-12-01-1").has_value());
+	draft.begin_section(4);
+	CHECK_FALSE(draft.find_asset("photo.2026-12-01-1").has_value());
+	draft.begin_item("robot-hero");
+	draft.load_album("a-robot");
+	CHECK_FALSE(draft.find_asset("photo.2026-12-01-1").has_value());
+}
+
+TEST_CASE("draft_images gives a sponsor-logo placement's alt text", "[image_source]")
+{
+	stores      s;
+	live_images live{s.media};
+
+	admin::draft_payload payload;
+	payload.placements.push_back(place("sponsor-logo", "logo.site", "The drafted logo alt", false));
+	draft_images draft{live, s.tray, payload};
+
+	draft.begin_item("sponsor-logo");
+	CHECK(resolve_image(draft, "logo.site").alt == "The drafted logo alt");
+	draft.begin_item("robot-hero");
+	CHECK(resolve_image(draft, "logo.site").alt == "The listed alt");
+}
+
+TEST_CASE("withholding_images passes begin_item to its base", "[image_source]")
+{
+	stores      s;
+	live_images live{s.media};
+
+	admin::draft_payload payload;
+	payload.placements.push_back(place("sponsor-logo", "logo.site", "The drafted logo alt", false));
+	draft_images       draft{live, s.tray, payload};
+	withholding_images shown{draft, {"logo.site"}, "Withheld"};
+
+	shown.begin_item("sponsor-logo");
+	CHECK(resolve_image(shown, "logo.site").alt == "The drafted logo alt");
+}

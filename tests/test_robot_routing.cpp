@@ -91,7 +91,8 @@ TEST_CASE("a robot page draws no section whose text is a marker")
 	Wt::WApplication           app{env};
 	media_db                   media{":memory:"};
 
-	robot_page page{gap_robot(), media, "https://northtownrobotics.com"};
+	live_images                images{media};
+	robot_page page{gap_robot(), images, "https://northtownrobotics.com"};
 	const auto html = render(page);
 	CHECK(html.find("NEEDS-INPUT") == std::string::npos);
 	CHECK(html.find(">About<") == std::string::npos);
@@ -109,6 +110,7 @@ TEST_CASE("a robot page's gallery heading needs a photo that resolves")
 	media_db                   media{":memory:"};
 	media.upsert_media_item({.year = 2017, .album = "dennis-copperbottom-2017", .caption = "", .asset_key = "robot.gone"});
 
-	robot_page page{gap_robot(), media, "https://northtownrobotics.com"};
+	live_images                images{media};
+	robot_page page{gap_robot(), images, "https://northtownrobotics.com"};
 	CHECK(render(page).find(">Gallery<") == std::string::npos);
 }

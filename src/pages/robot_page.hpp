@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "content/robot.hpp"
-#include "media/media_db.hpp"
+#include "media/image_source.hpp"
 
 namespace robots
 {
@@ -21,8 +21,11 @@ namespace robots
 } // namespace robots
 
 // One template for all 11 robots. Adding the 2026 robot is a fixture entry.
+// Its images come through `images`: live_images for a visitor, a draft's
+// overlay for a preview (the hero as the "robot-hero" placement, the gallery
+// as the album named by the slug), so a preview is this page's own code.
 class robot_page: public Wt::WContainerWidget
 {
 public:
-	robot_page(const robot_entry& robot, media_db& media, const std::string& site_url);
+	robot_page(const robot_entry& robot, image_source& images, const std::string& site_url);
 };

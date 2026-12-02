@@ -40,32 +40,42 @@ draft_images::draft_images(image_source& base, media::tray_db& tray, const admin
 void draft_images::begin_section(long long section_id)
 {
 	m_section = section_id;
+	m_item.reset();
 	m_album.reset();
 	m_base.begin_section(section_id);
 }
 
+void draft_images::begin_item(const std::string& where)
+{
+	m_item = where;
+	m_section.reset();
+	m_album.reset();
+	m_base.begin_item(where);
+}
+
 // The placement for `key` where it is being drawn now: the section being
 // rendered ("section:<id>" for a live section, "section:new-<n>" for a new
-// one, id -n), or the album a gallery section has just loaded
-// ("album:<name>"). Never another place's: alt text describes an image in
-// its context, so a section the draft placed nothing in keeps the image
-// list's text.
+// one, id -n), the item begin_item named ("robot-hero", "sponsor-logo"), or
+// the album a gallery has just loaded ("album:<name>"). Never another
+// place's: alt text describes an image in its context, so a section the
+// draft placed nothing in keeps the image list's text.
 const admin::placement* draft_images::placement_for(const std::string& key) const
 {
-	if(!m_section.has_value())
+	std::string section;
+	if(m_section.has_value())
 	{
-		return nullptr;
+		const auto id = *m_section;
+		section       = id > 0 ? "section:" + std::to_string(id) : id < 0 ? "section:new-" + std::to_string(-id) : std::string{};
 	}
-	const auto id      = *m_section;
-	const auto section = id > 0 ? "section:" + std::to_string(id) : id < 0 ? "section:new-" + std::to_string(-id) : std::string{};
-	const auto album   = m_album.has_value() ? "album:" + *m_album : std::string{};
+	const auto item  = m_item.value_or(std::string{});
+	const auto album = m_album.has_value() ? "album:" + *m_album : std::string{};
 	for(const auto& p: m_payload.placements)
 	{
 		if(p.key != key)
 		{
 			continue;
 		}
-		if((!section.empty() && p.where == section) || (!album.empty() && p.where == album))
+		if((!section.empty() && p.where == section) || (!item.empty() && p.where == item) || (!album.empty() && p.where == album))
 		{
 			return &p;
 		}
@@ -116,8 +126,10 @@ std::string draft_images::url_for(const asset_entry& a)
 
 std::vector<media_item_entry> draft_images::load_album(const std::string& album)
 {
-	// The photos looked up next are this album's (placement_for).
+	// The photos looked up next are this album's (placement_for), not the
+	// item drawn before it: a robot's gallery photo is not its hero.
 	m_album = album;
+	m_item.reset();
 	auto items = m_base.load_album(album);
 	for(const auto& change: m_payload.album_changes)
 	{
@@ -184,6 +196,11 @@ std::string withholding_images::url_for(const asset_entry& a)
 void withholding_images::begin_section(long long section_id)
 {
 	m_base.begin_section(section_id);
+}
+
+void withholding_images::begin_item(const std::string& where)
+{
+	m_base.begin_item(where);
 }
 
 std::optional<std::string> withholding_images::withheld(const std::string& key)

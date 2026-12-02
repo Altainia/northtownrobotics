@@ -74,7 +74,8 @@ namespace admin
 
 	// The image keys one draft uses: for a page draft, its snapshot's image
 	// sections (content::section_asset_key_is_image: never a gallery's
-	// album name); every placement's key; and every photo an album change
+	// album name); for a robot draft its hero and for a sponsor draft its
+	// logo; every placement's key; and every photo an album change
 	// adds. A removal is not a use, the draft takes that photo away. A
 	// snapshot that does not parse contributes nothing. The one derivation
 	// of "keys a draft uses": the worklists, the Photos tab's "in a draft"

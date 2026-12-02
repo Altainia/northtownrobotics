@@ -8,11 +8,16 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <functional>
+#include <sstream>
 #include <string>
 #include <vector>
 
+#include "admin/draft_payload.hpp"
 #include "content/content_db.hpp"
+#include "media/image_source.hpp"
 #include "media/media_db.hpp"
+#include "media/tray_db.hpp"
+#include "temp_path.hpp"
 #include "widgets/sponsors_section.hpp"
 
 namespace
@@ -310,4 +315,73 @@ TEST_CASE("a sponsor that is Not on site is not listed")
 	collect_content(widget.get(), got);
 	CHECK(std::ranges::none_of(got, [](const std::string& line) { return line.find("Untitled sponsor") != std::string::npos; }));
 	CHECK(got.at(2) == "div:No sponsors listed yet.");
+}
+
+TEST_CASE("sponsors section with an override shows the draft's name and logo")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db     db{":memory:"};
+	media_db       media{":memory:"};
+	media::tray_db tray{test_support::unique_temp_path("sponsors-tray").string() + ".sqlite3"};
+	media.upsert_asset({.key = "sponsor.atlas", .path = "img/atlas.png", .alt_text = "Atlas Co logo"});
+	media.upsert_asset({.key = "sponsor.new", .path = "img/new.png", .alt_text = "The listed new logo"});
+
+	const auto add_sponsor = [&db](const char* name, const char* tier, const char* logo_key, int sort_order, bool published)
+	{
+		sponsor_entry s;
+		s.name           = name;
+		s.tier           = tier;
+		s.logo_asset_key = logo_key;
+		s.sort_order     = sort_order;
+		s.published      = published;
+		s.id             = db.add_sponsor(s);
+		return s;
+	};
+	auto atlas = add_sponsor("Atlas Co", "Business", "sponsor.atlas", 1, true);
+	add_sponsor("No Logo Co", "Business", "", 2, true);
+	add_sponsor("Gene Foundation", "Foundations", "", 1, true);
+	auto hidden = add_sponsor("Hidden Co", "Education", "", 1, false);
+
+	// The draft renames Atlas, moves it to Foundations after Gene, and gives
+	// it a logo placed with its own alt text.
+	atlas.name           = "Atlas Drafted";
+	atlas.tier           = "Foundations";
+	atlas.sort_order     = 2;
+	atlas.logo_asset_key = "sponsor.new";
+	admin::draft_payload payload;
+	admin::placement     logo;
+	logo.where    = "sponsor-logo";
+	logo.key      = "sponsor.new";
+	logo.alt_text = "The drafted logo alt";
+	payload.placements.push_back(logo);
+	live_images  live{media};
+	draft_images images{live, tray, payload};
+
+	const auto widget = make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", atlas);
+	std::vector<std::string> got;
+	collect_content(widget.get(), got);
+	CHECK(got == std::vector<std::string>{
+	               "h2:Our Sponsors",
+	               "h3:Business",
+	               "div:No Logo Co",
+	               "h3:Foundations",
+	               "div:Gene Foundation",
+	               "div:Atlas Drafted",
+	               "h3:Education",
+	               "div:No sponsors listed yet.",
+	             });
+	std::stringstream html;
+	widget->htmlText(html);
+	CHECK(html.str().find("The drafted logo alt") != std::string::npos);
+	CHECK(html.str().find("img/new.png") != std::string::npos);
+	CHECK(html.str().find("Atlas Co logo") == std::string::npos);
+
+	// A sponsor that is Not on site is added in its tier.
+	const auto with_hidden = make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", hidden);
+	got.clear();
+	collect_content(with_hidden.get(), got);
+	CHECK(got.back() == "div:Hidden Co");
+	CHECK(std::ranges::find(got, "div:No sponsors listed yet.") == got.end());
 }

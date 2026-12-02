@@ -4,6 +4,7 @@
 #include <Wt/WDateTime.h>
 #include <Wt/WText.h>
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <utility>
@@ -78,6 +79,14 @@ namespace
 		return events;
 	}
 
+	// `event` into `events`, which is ordered by starts_at, after any that
+	// start at the same time (the query's order keeps ties as stored).
+	void insert_by_start(std::vector<event_entry>& events, const event_entry& event)
+	{
+		const auto at = std::ranges::find_if(events, [&event](const event_entry& listed) { return listed.starts_at > event.starts_at; });
+		events.insert(at, event);
+	}
+
 	void add_empty_state(Wt::WContainerWidget* parent, const std::string& message)
 	{
 		auto* const text = parent->addNew<Wt::WText>(message);
@@ -88,7 +97,7 @@ namespace
 
 std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section, content_db& content,
                                                    const display::date_format& formats, const std::chrono::time_zone* zone,
-                                                   std::chrono::sys_seconds now)
+                                                   std::chrono::sys_seconds now, std::optional<event_entry> replacement)
 {
 	auto container = std::make_unique<Wt::WContainerWidget>();
 	container->setHtmlTagName("section");
@@ -98,7 +107,17 @@ std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section,
 
 	if(section.type == "upcoming")
 	{
-		const auto events = visible(content.load_upcoming_events(ui::wall_clock(now, zone)));
+		const auto wall_now = ui::wall_clock(now, zone);
+		auto       upcoming = content.load_upcoming_events(wall_now);
+		if(replacement.has_value())
+		{
+			std::erase_if(upcoming, [&replacement](const event_entry& event) { return event.id == replacement->id; });
+			if(replacement->starts_at >= wall_now)
+			{
+				insert_by_start(upcoming, *replacement);
+			}
+		}
+		const auto events = visible(std::move(upcoming));
 		if(events.empty())
 		{
 			add_empty_state(container.get(), "No upcoming events are scheduled right now. Check back soon.");
@@ -111,8 +130,24 @@ std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section,
 	}
 
 	// A season whose events are all hidden is not drawn, heading included.
+	auto by_season = content.load_events_by_season();
+	if(replacement.has_value())
+	{
+		for(auto& [season, events]: by_season)
+		{
+			std::erase_if(events, [&replacement](const event_entry& event) { return event.id == replacement->id; });
+		}
+		// Newest season first, as load_events_by_season orders them.
+		auto at = std::ranges::find_if(by_season, [&replacement](const auto& group) { return group.first <= replacement->season; });
+		if(at == by_season.end() || at->first != replacement->season)
+		{
+			at = by_season.emplace(at, replacement->season, std::vector<event_entry>{});
+		}
+		insert_by_start(at->second, *replacement);
+	}
+
 	std::vector<std::pair<int, std::vector<event_entry>>> seasons;
-	for(auto& [season, events]: content.load_events_by_season())
+	for(auto& [season, events]: by_season)
 	{
 		if(auto shown = visible(std::move(events)); !shown.empty())
 		{

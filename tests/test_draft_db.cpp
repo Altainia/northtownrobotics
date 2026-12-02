@@ -172,3 +172,37 @@ TEST_CASE("keys_in_use is image_keys_of over every draft", "[draft_db]")
 	db.save(admin::entity_kind::page, 1, a, std::nullopt, 7, 0);
 	CHECK(db.keys_in_use() == std::set<std::string>{"photo.1", "site.hero"});
 }
+
+TEST_CASE("image_keys_of counts a robot draft's hero and a sponsor draft's logo", "[draft_db]")
+{
+	robot_entry robot;
+	robot.name           = "Dennis";
+	robot.slug           = "dennis";
+	robot.hero_asset_key = "robot.hero";
+	admin::draft_entry robot_draft;
+	robot_draft.kind                  = admin::entity_kind::robot;
+	robot_draft.payload.snapshot_json = admin::to_json(robot);
+	robot_draft.payload.placements    = {{"robot-hero", "photo.1", "alt", "", "", true}};
+	CHECK(admin::image_keys_of(robot_draft) == std::set<std::string>{"photo.1", "robot.hero"});
+
+	sponsor_entry sponsor;
+	sponsor.name           = "Atlas";
+	sponsor.tier           = "Business";
+	sponsor.logo_asset_key = "sponsor.logo";
+	admin::draft_entry sponsor_draft;
+	sponsor_draft.kind                  = admin::entity_kind::sponsor;
+	sponsor_draft.payload.snapshot_json = admin::to_json(sponsor);
+	CHECK(admin::image_keys_of(sponsor_draft) == std::set<std::string>{"sponsor.logo"});
+
+	// An empty key is no key, and an event has no image of its own.
+	robot.hero_asset_key              = "";
+	robot_draft.payload.snapshot_json = admin::to_json(robot);
+	robot_draft.payload.placements    = {};
+	CHECK(admin::image_keys_of(robot_draft).empty());
+	event_entry event;
+	event.title = "Kickoff";
+	admin::draft_entry event_draft;
+	event_draft.kind                  = admin::entity_kind::event;
+	event_draft.payload.snapshot_json = admin::to_json(event);
+	CHECK(admin::image_keys_of(event_draft).empty());
+}

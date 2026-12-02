@@ -1,3 +1,6 @@
+#include <iostream>
+#include <sstream>
+
 #include "admin/admin_shell.hpp"
 #include "admin/draft_preview.hpp"
 #include "admin/entity_snapshot.hpp"
@@ -444,4 +447,235 @@ TEST_CASE("a coach's preview draws every image", "[draft_preview][drafter]")
 	const auto html = render(*widget);
 	CHECK(html.find("alt=\"Coach Rivera smiling\"") != std::string::npos);
 	CHECK(html.find("An image a coach set here.") == std::string::npos);
+}
+
+namespace
+{
+	// A robot, a sponsor and an event, each Not on site, and a tray photo.
+	struct item_fixture: editor_fixture
+	{
+		long long robot_id{0};
+		long long sponsor_id{0};
+		long long event_id{0};
+
+		item_fixture(): editor_fixture{"item-preview"}
+		{
+			robot_entry robot;
+			robot.year      = 2026;
+			robot.name      = "Live robot";
+			robot.slug      = "live-robot";
+			robot.published = false;
+			robot_id        = content.add_robot(robot);
+
+			sponsor_entry sponsor;
+			sponsor.name      = "Live sponsor";
+			sponsor.tier      = "Business";
+			sponsor.published = false;
+			sponsor_id        = content.add_sponsor(sponsor);
+
+			event_entry event;
+			event.title     = "Live event";
+			event.starts_at = Wt::WDateTime{Wt::WDate{2099, 1, 10}, Wt::WTime{9, 0}};
+			event.season    = 2099;
+			event.published = false;
+			event_id        = content.add_event(event);
+
+			media::tray_photo photo;
+			photo.key           = "photo.2026-12-01-1";
+			photo.file          = "2026-12-01-1.jpg";
+			photo.original_name = "IMG_0001.jpg";
+			photo.uploaded_by   = 1;
+			photo.width         = 800;
+			photo.height        = 600;
+			REQUIRE(tray.add(photo) > 0);
+		}
+
+		void save(admin::entity_kind kind, long long id, std::string snapshot, std::vector<admin::placement> placements = {})
+		{
+			admin::draft_payload payload;
+			payload.snapshot_json = std::move(snapshot);
+			payload.placements    = std::move(placements);
+			REQUIRE(drafts.save(kind, id, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
+		}
+	};
+
+	std::string back_tag(const std::string& html)
+	{
+		const auto back = html.find("id=\"preview-back\"");
+		REQUIRE(back != std::string::npos);
+		return html.substr(back, html.find('>', back) - back);
+	}
+} // namespace
+
+TEST_CASE("a robot's preview draws its draft on the robot page, the hero from its robot-hero placement",
+          "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+	auto robot                   = *fixture.content.find_robot_by_id(fixture.robot_id);
+	robot.name                   = "Drafted robot";
+	robot.slug                   = "drafted-slug";
+	robot.hero_asset_key         = "photo.2026-12-01-1";
+	fixture.save(admin::entity_kind::robot, fixture.robot_id, admin::to_json(robot),
+	             {{.where = "robot-hero", .key = "photo.2026-12-01-1", .alt_text = "The robot on the field", .from_tray = true}});
+
+	const auto widget = admin::make_robot_preview(fixture.robot_id, fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("Preview of a draft — not on the site") != std::string::npos);
+	CHECK(back_tag(html).find("admin/robots/" + std::to_string(fixture.robot_id) + "\"") != std::string::npos);
+	CHECK(count(html, "<h1") == 1);
+	CHECK(html.find("Drafted robot (2026)") != std::string::npos);
+	CHECK(html.find("Live robot") == std::string::npos);
+	CHECK(html.find("/unlisted/tray/2026-12-01-1.jpg") != std::string::npos);
+	CHECK(html.find("alt=\"The robot on the field\"") != std::string::npos);
+}
+
+TEST_CASE("a robot's preview draws the gallery the robot has now, under a drafted slug", "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+	fixture.media.upsert_asset({.key = "robot.pits", .path = "img/pits.jpg", .alt_text = "In the pits"});
+	fixture.media.upsert_media_item({.year = 2026, .album = "live-robot", .caption = "", .asset_key = "robot.pits", .ordinal = 1});
+	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
+	robot.slug = "drafted-slug";
+	fixture.save(admin::entity_kind::robot, fixture.robot_id, admin::to_json(robot));
+
+	const auto html = render(*admin::make_robot_preview(fixture.robot_id, fixture.context()));
+	CHECK(html.find(">Gallery<") != std::string::npos);
+	CHECK(html.find("img/pits.jpg") != std::string::npos);
+}
+
+TEST_CASE("a robot's preview with no draft, or an unreadable one, draws the live row and says so", "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+
+	auto html = render(*admin::make_robot_preview(fixture.robot_id, fixture.context()));
+	CHECK(html.find("There is no draft; this is the live page") != std::string::npos);
+	CHECK(html.find("Live robot (2026)") != std::string::npos);
+
+	fixture.save(admin::entity_kind::robot, fixture.robot_id, "{not json");
+	std::stringstream captured;
+	auto* const       old = std::cerr.rdbuf(captured.rdbuf());
+	html                  = render(*admin::make_robot_preview(fixture.robot_id, fixture.context()));
+	std::cerr.rdbuf(old);
+	CHECK(html.find("The draft could not be read; this is the live page") != std::string::npos);
+	CHECK(html.find("Live robot (2026)") != std::string::npos);
+}
+
+TEST_CASE("a drafter's robot preview draws a hero they may not see as words", "[draft_preview][items][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png", .alt_text = "Coach Rivera smiling"});
+	auto robot           = *fixture.content.find_robot_by_id(fixture.robot_id);
+	robot.hero_asset_key = "staff.rivera";
+	fixture.save(admin::entity_kind::robot, fixture.robot_id, admin::to_json(robot));
+
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+	auto html                    = render(*admin::make_robot_preview(fixture.robot_id, fixture.context()));
+	CHECK(html.find("An image a coach set here.") != std::string::npos);
+	CHECK(html.find("Coach Rivera") == std::string::npos);
+	CHECK(html.find("staff.png") == std::string::npos);
+
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+	html                         = render(*admin::make_robot_preview(fixture.robot_id, fixture.context()));
+	CHECK(html.find("alt=\"Coach Rivera smiling\"") != std::string::npos);
+}
+
+TEST_CASE("a sponsor's preview draws the sponsors section with the draft in its tier", "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+	auto sponsor                 = *fixture.content.find_sponsor_by_id(fixture.sponsor_id);
+	sponsor.name                 = "Drafted sponsor";
+	sponsor.tier                 = "Education";
+	sponsor.logo_asset_key       = "photo.2026-12-01-1";
+	fixture.save(admin::entity_kind::sponsor, fixture.sponsor_id, admin::to_json(sponsor),
+	             {{.where = "sponsor-logo", .key = "photo.2026-12-01-1", .alt_text = "The drafted logo", .from_tray = true}});
+
+	const auto widget = admin::make_sponsor_preview(fixture.sponsor_id, fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("Preview of a draft — not on the site") != std::string::npos);
+	CHECK(back_tag(html).find("admin/sponsors/" + std::to_string(fixture.sponsor_id) + "\"") != std::string::npos);
+	CHECK(count(html, "<h1") == 1);
+	const auto education = html.find(">Education<");
+	const auto drafted   = html.find("Drafted sponsor");
+	REQUIRE(education != std::string::npos);
+	REQUIRE(drafted != std::string::npos);
+	CHECK(education < drafted);
+	CHECK(html.find("Live sponsor") == std::string::npos);
+	CHECK(html.find("/unlisted/tray/2026-12-01-1.jpg") != std::string::npos);
+	CHECK(html.find("alt=\"The drafted logo\"") != std::string::npos);
+}
+
+TEST_CASE("an event's preview draws the schedule, and Upcoming Events while the event is upcoming",
+          "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+	auto event                   = *fixture.content.find_event_by_id(fixture.event_id);
+	event.title                  = "Drafted event";
+	fixture.save(admin::entity_kind::event, fixture.event_id, admin::to_json(event));
+
+	auto html = render(*admin::make_event_preview(fixture.event_id, fixture.context()));
+	CHECK(html.find("Preview of a draft — not on the site") != std::string::npos);
+	CHECK(back_tag(html).find("admin/events/" + std::to_string(fixture.event_id) + "\"") != std::string::npos);
+	CHECK(count(html, "<h1") == 1);
+	CHECK(html.find("Live event") == std::string::npos);
+	CHECK(html.find(">Upcoming Events<") != std::string::npos);
+	CHECK(html.find(">2099 Season<") != std::string::npos);
+	CHECK(count(html, "Drafted event") == 2);
+
+	// In the past: the schedule only.
+	event.starts_at = Wt::WDateTime{Wt::WDate{2001, 1, 10}, Wt::WTime{9, 0}};
+	event.season    = 2001;
+	fixture.drafts.discard(admin::entity_kind::event, fixture.event_id);
+	fixture.save(admin::entity_kind::event, fixture.event_id, admin::to_json(event));
+	html = render(*admin::make_event_preview(fixture.event_id, fixture.context()));
+	CHECK(html.find(">Upcoming Events<") == std::string::npos);
+	CHECK(html.find(">2001 Season<") != std::string::npos);
+	CHECK(count(html, "Drafted event") == 1);
+}
+
+TEST_CASE("an item preview is not built for an unknown id or a viewer without the grants", "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+	CHECK(admin::make_robot_preview(fixture.robot_id, fixture.context()) != nullptr);
+	CHECK(admin::make_sponsor_preview(fixture.sponsor_id, fixture.context()) != nullptr);
+	CHECK(admin::make_event_preview(fixture.event_id, fixture.context()) != nullptr);
+	CHECK(admin::make_robot_preview(9999, fixture.context()) == nullptr);
+	CHECK(admin::make_sponsor_preview(9999, fixture.context()) == nullptr);
+	CHECK(admin::make_event_preview(9999, fixture.context()) == nullptr);
+
+	for(const auto& caps: {auth::capability_set{}, auth::to_set(auth::capability::upload_photos)})
+	{
+		fixture.session.capabilities = caps;
+		CHECK(admin::make_robot_preview(fixture.robot_id, fixture.context()) == nullptr);
+		CHECK(admin::make_sponsor_preview(fixture.sponsor_id, fixture.context()) == nullptr);
+		CHECK(admin::make_event_preview(fixture.event_id, fixture.context()) == nullptr);
+	}
 }

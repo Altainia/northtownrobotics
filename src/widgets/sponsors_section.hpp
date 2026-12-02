@@ -3,6 +3,7 @@
 #include <Wt/WWidget.h>
 
 #include <memory>
+#include <optional>
 
 #include "content/content_db.hpp"
 #include "content/page.hpp"
@@ -24,6 +25,13 @@
 // name renders as plain text instead.
 std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content, media_db& media,
                                                       const std::string& site_url);
-// The logos through `images` (a draft's preview).
+// The logos through `images` (a draft's preview). Each logo is drawn after
+// images.begin_item("sponsor-logo"), the placement its editor writes.
+//
+// `replacement`, for a sponsor's preview: the row with its id is drawn as
+// this entry instead, in the tier and position it names, or added when no
+// listed row has its id (a sponsor that is Not on site). It is drawn
+// whether or not it is published: it is the sponsor being previewed.
 std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content,
-                                                      image_source& images, const std::string& site_url);
+                                                      image_source& images, const std::string& site_url,
+                                                      std::optional<sponsor_entry> replacement = {});

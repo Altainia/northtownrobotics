@@ -66,7 +66,7 @@ namespace robots
 	}
 } // namespace robots
 
-robot_page::robot_page(const robot_entry& robot, media_db& media, const std::string& site_url)
+robot_page::robot_page(const robot_entry& robot, image_source& images, const std::string& site_url)
 {
 	setStyleClass("section section-robot");
 
@@ -87,7 +87,8 @@ robot_page::robot_page(const robot_entry& robot, media_db& media, const std::str
 
 	if(!robot.hero_asset_key.empty())
 	{
-		if(auto hero = make_asset_image(media, robot.hero_asset_key))
+		images.begin_item("robot-hero");
+		if(auto hero = make_asset_image(images, robot.hero_asset_key))
 		{
 			addWidget(std::move(hero));
 		}
@@ -100,9 +101,9 @@ robot_page::robot_page(const robot_entry& robot, media_db& media, const std::str
 	// Gallery images come from media_item rows in the album named for the
 	// robot's slug, so no image reference lives in tier 1.
 	std::vector<std::pair<std::unique_ptr<Wt::WWidget>, std::string>> photos;
-	for(const auto& item: media.load_album(robot.slug))
+	for(const auto& item: images.load_album(robot.slug))
 	{
-		if(auto image = make_asset_image(media, item.asset_key))
+		if(auto image = make_asset_image(images, item.asset_key))
 		{
 			photos.emplace_back(std::move(image), item.caption);
 		}

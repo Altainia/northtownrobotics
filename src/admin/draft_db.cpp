@@ -213,6 +213,23 @@ namespace admin
 				}
 			}
 		}
+		// A robot's hero and a sponsor's logo are keys the snapshot names as
+		// it is, with or without a placement (one a coach typed has none).
+		else if(draft.kind == entity_kind::robot)
+		{
+			if(const auto robot = robot_from_json(draft.payload.snapshot_json); robot.has_value() && !robot->hero_asset_key.empty())
+			{
+				keys.insert(robot->hero_asset_key);
+			}
+		}
+		else if(draft.kind == entity_kind::sponsor)
+		{
+			if(const auto sponsor = sponsor_from_json(draft.payload.snapshot_json);
+			   sponsor.has_value() && !sponsor->logo_asset_key.empty())
+			{
+				keys.insert(sponsor->logo_asset_key);
+			}
+		}
 		for(const auto& p: draft.payload.placements)
 		{
 			if(!p.key.empty())
