@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "admin/entity_snapshot.hpp"
+#include "admin/media_editor.hpp"
 #include "admin/media_worklist.hpp"
 #include "admin_test_fixture.hpp"
 #include "content/content_db.hpp"
@@ -886,4 +887,161 @@ TEST_CASE("published references take sponsor logos as the sponsors section draws
 		keys.push_back(ref.key);
 	}
 	CHECK(keys == std::vector<std::string>{"logo.shown"});
+}
+
+// ── Drafts (drafts spec §3: "Every image worklist counts drafts") ─────────────
+
+namespace
+{
+	// A hero section on `page_id` naming `key`, in the draft only.
+	void draft_hero(editor_fixture& fx, long long page_id, const std::string& key,
+	                std::vector<admin::placement> placements = {})
+	{
+		save_page_draft(fx, page_id,
+		                [&key](admin::page_snapshot& snap)
+		                {
+			                section_entry s;
+			                s.id        = -1;
+			                s.page_id   = snap.page.id;
+			                s.ordinal   = static_cast<int>(snap.sections.size()) + 1;
+			                s.type      = "hero";
+			                s.heading   = "Drafted hero";
+			                s.asset_key = key;
+			                snap.sections.push_back(s);
+		                },
+		                std::move(placements));
+	}
+
+	media::manifest_document listing(editor_fixture& fx, const std::vector<std::string>& keys)
+	{
+		media::manifest_document doc;
+		for(const auto& key: keys)
+		{
+			fx.write_media_file("img/" + key + ".png");
+			doc.assets.push_back(asset(key, "img/" + key + ".png"));
+		}
+		REQUIRE(fx.seed_manifest(doc).ok);
+		return fx.manifest.load().document;
+	}
+
+	// A tray photo with its file on disk.
+	media::tray_photo tray_photo_on_disk(editor_fixture& fx, const std::string& key, const std::string& file)
+	{
+		std::filesystem::create_directories(fx.media_root / "tray");
+		fx.write_media_file("tray/" + file);
+		media::tray_photo photo;
+		photo.key           = key;
+		photo.file          = file;
+		photo.original_name = "upload.jpg";
+		photo.uploaded_by   = 1;
+		photo.uploaded_at   = Wt::WDateTime::currentDateTime();
+		photo.id            = fx.tray.add(photo);
+		REQUIRE(photo.id > 0);
+		return photo;
+	}
+} // namespace
+
+TEST_CASE("a key only a draft uses is not Unused", "[worklist][drafts]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"worklist-draft-unused"};
+	const auto                 page = add_page(fx.content, "frc", "FRC", true);
+	const auto                 doc  = listing(fx, {"robot.drafted", "robot.idle"});
+	draft_hero(fx, page, "robot.drafted");
+
+	auto ctx = fx.context();
+	// The live content alone would call it unused...
+	CHECK(std::ranges::any_of(admin::find_unused_images(admin::collect_image_references(fx.content, doc), doc),
+	                          [](const asset_entry& a) { return a.key == "robot.drafted"; }));
+	// ...but the draft will show it once published.
+	const auto unused = admin::find_unused_images(admin::collect_image_references(ctx, doc), doc);
+	REQUIRE(unused.size() == 1);
+	CHECK(unused[0].key == "robot.idle");
+
+	// An album photo a draft adds counts as well.
+	REQUIRE(fx.drafts.discard(admin::entity_kind::page, page));
+	save_page_draft(fx, page, {}, {}, {{.album = "2025", .key = "robot.idle", .add = true, .caption = ""}});
+	const auto after = admin::find_unused_images(admin::collect_image_references(ctx, doc), doc);
+	REQUIRE(after.size() == 1);
+	CHECK(after[0].key == "robot.drafted");
+}
+
+TEST_CASE("a key a draft names that nothing holds is Missing, labelled as the draft's", "[worklist][drafts]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"worklist-draft-missing"};
+	const auto                 page = add_page(fx.content, "frc", "FRC", true);
+	const auto                 doc  = listing(fx, {});
+	// A tray photo the draft places is held by the tray: not missing.
+	tray_photo_on_disk(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
+	draft_hero(fx, page, "robot.new",
+	           {{.where = "section:new-1", .key = "photo.2026-12-01-1", .alt_text = "A robot", .from_tray = true}});
+
+	auto       ctx     = fx.context();
+	const auto missing = admin::find_missing_images(admin::collect_image_references(ctx, doc), doc);
+	REQUIRE(missing.size() == 1);
+	CHECK(missing[0].key == "robot.new");
+	REQUIRE(missing[0].uses.size() == 1);
+	const auto& use = missing[0].uses[0];
+	CHECK(use.kind == admin::reference_kind::draft);
+	CHECK(use.label == "Draft of the FRC page");
+	CHECK(use.view_path == "/admin/pages/frc");
+	CHECK(use.owner_id == page);
+	CHECK(use.draft_of == "FRC");
+
+	// The key chooser offers it, saying where it is used.
+	const auto offered = admin::current_missing_images(ctx);
+	REQUIRE(offered.size() == 1);
+	CHECK(admin::describe_uses(offered[0].uses) == "Draft of the FRC page");
+
+	// Once the tray photo is deleted, the draft's placement names nothing.
+	REQUIRE(fx.tray.remove(fx.tray.find_by_key("photo.2026-12-01-1")->id));
+	CHECK(has_key(admin::find_missing_images(admin::collect_image_references(ctx, doc), doc), "photo.2026-12-01-1"));
+}
+
+TEST_CASE("a tray photo a draft uses is not offered for deletion", "[worklist][drafts]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"worklist-draft-tray"};
+	fx.sign_in_as(auth::role::coach);
+	const auto page  = add_page(fx.content, "frc", "FRC", true);
+	const auto doc   = listing(fx, {});
+	const auto photo = tray_photo_on_disk(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
+	draft_hero(fx, page, photo.key,
+	           {{.where = "section:new-1", .key = photo.key, .alt_text = "A robot", .from_tray = true}});
+
+	auto ctx = fx.context();
+	// Not an unlisted file: the tray is not img/ or pending/...
+	CHECK(media::find_unlisted_files(doc, fx.media_root).empty());
+	// ...and the unlisted delete cannot reach it.
+	CHECK_FALSE(admin::delete_unlisted_file(ctx, "tray/" + photo.file).empty());
+	CHECK(std::filesystem::exists(fx.media_root / "tray" / photo.file));
+}
+
+TEST_CASE("an image a draft uses is not deleted from the image list", "[worklist][drafts]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"worklist-draft-delete"};
+	fx.sign_in_as(auth::role::coach);
+	const auto page = add_page(fx.content, "frc", "FRC", true);
+	listing(fx, {"robot.drafted"});
+	draft_hero(fx, page, "robot.drafted");
+
+	auto       ctx     = fx.context();
+	const auto refusal = admin::delete_asset_and_file(ctx, "robot.drafted");
+	CHECK(refusal == "A draft of the FRC page uses that image, so it was not deleted. Take it out of the draft, or "
+	                 "publish or discard the draft, first.");
+	CHECK(std::ranges::any_of(fx.manifest.load().document.assets,
+	                          [](const asset_entry& a) { return a.key == "robot.drafted"; }));
+	CHECK(std::filesystem::exists(fx.media_root / "img" / "robot.drafted.png"));
+	// The Unused review's remove says the same: it is in use.
+	CHECK(admin::remove_unused_image(ctx, "robot.drafted").find("Draft of the FRC page") != std::string::npos);
+
+	// Without the draft it goes.
+	REQUIRE(fx.drafts.discard(admin::entity_kind::page, page));
+	CHECK(admin::delete_asset_and_file(ctx, "robot.drafted").empty());
 }

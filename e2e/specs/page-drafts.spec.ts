@@ -531,6 +531,90 @@ test.describe('Page drafts', () => {
     }
   });
 
+  test('the drafts tile and list follow a draft from its save to its publish', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now().toString(36);
+    const slug = `e2e-pdraft-tile-${stamp}`;
+    const title = `E2E Drafts tile ${stamp}`;
+    const drafterContext = await newContext(browser);
+    const drafterPage = await drafterContext.newPage();
+    // The page-drafts admin's saved session stands in for the coach: one
+    // more coach sign-in would pass the per-username cap of 10 an hour, and
+    // the afterAll's own sign-in would then be refused.
+    const admin = await members.adminPage(browser);
+    const coachPage = admin.page;
+    let live = '';
+    let published = false;
+    // Other specs share the server and may hold drafts of their own, so the
+    // row for this page is what is checked, never the tile's count.
+    const rowFor = (page: Page) => page.locator('#dashboard-drafts tr[id^="draft-row-"]', { hasText: title });
+    try {
+      // The drafter starts a page and saves it as a draft.
+      await signIn(drafterPage, drafter);
+      await gotoSettled(drafterPage, '/admin/pages');
+      await clickSettled(drafterPage, '#new-page');
+      await drafterPage.waitForURL(/\/admin\/pages\/new-page[^/]*$/);
+      live = new URL(drafterPage.url()).pathname.split('/').pop()!;
+      await gotoSettled(drafterPage, `/admin/pages/${live}`);
+      await drafterPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await setForm(drafterPage, [
+        ['#page-slug', slug],
+        ['#page-title', title],
+        ['#page-nav-label', title],
+        ['#page-meta-description', 'NEEDS-INPUT: a description'],
+      ]);
+      await clickSettled(drafterPage, '#save-draft');
+      await expect(drafterPage.locator('#page-editor-live')).toHaveText('Saved.');
+
+      // The drafter's overview: the drafts tile and nothing else.
+      await gotoSettled(drafterPage, '/admin');
+      await expect(drafterPage.locator('#tile-drafts')).toBeVisible();
+      await expect(drafterPage.locator('#tile-needs-input')).toHaveCount(0);
+      await expect(drafterPage.locator('#tile-unhandled')).toHaveCount(0);
+      await expect(drafterPage.locator('#dashboard-export')).toHaveCount(0);
+      await clickSettled(drafterPage, '#tile-drafts');
+      await drafterPage.waitForURL(/\/admin\/worklists\/drafts$/);
+      const row = rowFor(drafterPage);
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText('Not on site');
+      await expect(row.locator('td').nth(-1)).toHaveText('1');
+
+      // A coach sees it too, among the other tiles, and opens its editor
+      // from the row.
+      await gotoSettled(coachPage, '/admin');
+      await expect(coachPage.locator('#tile-drafts')).toBeVisible();
+      await gotoSettled(coachPage, '/admin/worklists/drafts');
+      await clickSettled(coachPage, rowFor(coachPage).locator('th a'));
+      await coachPage.waitForURL(new RegExp(`/admin/pages/${live}$`));
+      await coachPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect(coachPage.locator('#page-title')).toHaveValue(title);
+
+      // Published: the draft is gone, and its row with it.
+      await clickSettled(coachPage, '#publish-page');
+      await expect(coachPage.locator('dialog#editor-dialog[open]')).toBeVisible();
+      await clickSettled(coachPage, '#publish-confirm');
+      published = true;
+      await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
+      await gotoSettled(coachPage, '/admin/worklists/drafts');
+      await expect(rowFor(coachPage)).toHaveCount(0);
+    } finally {
+      try {
+        if (live) {
+          await gotoSettled(coachPage, `/admin/pages/${published ? slug : live}`);
+          if ((await coachPage.locator('#delete-page').count()) > 0) {
+            await clickSettled(coachPage, '#delete-page');
+            await clickSettled(coachPage, '#delete-page-confirm');
+            await coachPage.waitForURL(/\/admin\/pages(\?|$)/);
+            await waitForDomQuiet(coachPage);
+          }
+        }
+      } finally {
+        await drafterContext.close();
+        await admin.context.close();
+      }
+    }
+  });
+
   test('a drafter adds a tray photo to an album; the public gallery shows it only once a coach publishes', async ({
     browser,
   }) => {

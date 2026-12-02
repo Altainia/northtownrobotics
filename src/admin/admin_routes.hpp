@@ -165,6 +165,15 @@ namespace admin
 		return admin_access::none;
 	}
 
+	// A viewer who reaches /admin by a grant rather than administer_site (a
+	// drafter or an uploader): their screens show only what the grant covers.
+	// `none` never reaches a screen (the route gate answers the 404), so it is
+	// not limited here.
+	constexpr bool is_limited(admin_access access)
+	{
+		return access == admin_access::drafter || access == admin_access::uploader;
+	}
+
 	// May this viewer open this /admin path at all? The one table: the route
 	// gate, the tab bar and the member nav's Admin link all ask it. Accounts
 	// has its own capability and is routed before it; `full` answers true for

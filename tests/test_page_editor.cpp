@@ -3,6 +3,7 @@
 
 #include "admin_test_fixture.hpp"
 #include "admin/draft_db.hpp"
+#include "admin/history_view.hpp"
 #include "auth/capability.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "content/section_types.hpp"
@@ -1189,4 +1190,44 @@ TEST_CASE("without JavaScript a tray photo's key, then its alt text, saves a pla
 	find_by_id<Wt::WFormWidget>(*ed, prefix + "-alt")->setValueText("Two students at the library");
 	click(*ed, "save-draft");
 	CHECK(placements_of(fx, page).front().alt_text == "Two students at the library");
+}
+
+TEST_CASE("after a History revert the editor's banner says the draft was started from an older version")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     coach = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto     page  = fx.add_page("frc", true);
+	add_filled_section(fx, page, 1, "Original");
+
+	// An earlier state to revert to.
+	const auto earlier = fx.revisions.record(
+	  admin::entity_kind::page, page,
+	  admin::to_json(admin::page_snapshot{*fx.content.find_page_by_id(page), fx.content.load_sections(page)}), coach,
+	  "Changed title");
+	// A draft started from the page as it is now.
+	save_page_draft(fx, page, [](admin::page_snapshot& snap) { snap.page.title = "Drafted title"; }, {}, {}, coach,
+	                fx.revisions.latest_revision_id(admin::entity_kind::page, page).value_or(0));
+
+	auto ctx = fx.context();
+	{
+		auto ed = admin::make_page_editor("frc", ctx);
+		REQUIRE(ed != nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*ed, "draft-banner-older") == nullptr);
+	}
+
+	auto history = admin::make_history_view(ctx);
+	REQUIRE(history != nullptr);
+	click(*history, "revert-" + std::to_string(earlier));
+	// The revert left the draft alone.
+	REQUIRE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+
+	auto ed = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(text_of(*ed, "draft-banner-older") ==
+	      "This draft was started from an older version of the page. Publishing it replaces the reverted version.");
+	CHECK(html_of(*ed, "draft-banner").find("draft-banner-older") != std::string::npos);
+	CHECK(value_of(*ed, "page-title") == "Drafted title");
 }

@@ -710,6 +710,20 @@ namespace admin
 			}
 			ui::add_text(banner, words, "editor-draft-banner-text")->setId("draft-banner-text");
 
+			// A History revert (or any other recorded change to the live page)
+			// since the draft was started: the draft still holds the page as
+			// it was then, and its Publish replaces what the revert put back
+			// (drafts spec §3).
+			if(!m_draft_unreadable &&
+			   m_revisions.latest_revision_id(entity_kind::page, m_page_id).value_or(0) != m_draft->based_on_revision)
+			{
+				ui::add_text(banner,
+				             "This draft was started from an older version of the page. Publishing it replaces the "
+				             "reverted version.",
+				             "editor-draft-banner-text")
+				  ->setId("draft-banner-older");
+			}
+
 			auto* const preview = banner->addNew<Wt::WAnchor>(ui::page_link(preview_path(m_live->slug)));
 			preview->setId("draft-banner-preview");
 			ui::add_text(preview, "Preview the draft");

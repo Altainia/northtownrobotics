@@ -24,6 +24,7 @@
 
 #include "admin/revocation.hpp"
 #include "admin/admin_shell.hpp"
+#include "admin/draft_worklists.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/media_worklist.hpp"
 #include "admin/upload_form.hpp"
@@ -101,6 +102,19 @@ namespace admin
 			if(!loaded.errors.empty())
 			{
 				outcome.error = hand_repair_message(loaded.errors);
+				return outcome;
+			}
+
+			// A draft names it: publishing that draft would show nothing
+			// where the image was (drafts spec §3, every worklist counts
+			// drafts), so the image stays until the draft lets go of it.
+			if(const auto drafts = drafts_using(collect_draft_references(ctx.drafts, ctx.content, ctx.tray), key);
+			   !drafts.empty())
+			{
+				outcome.error = (drafts.size() == 1 ? "A draft of the " + drafts.front() + " page uses"
+				                                    : "Drafts of the " + text::join(drafts, ", ") + " pages use") +
+				                " that image, so it was not deleted. Take it out of the draft, or publish or discard "
+				                "the draft, first.";
 				return outcome;
 			}
 
@@ -1631,7 +1645,7 @@ namespace admin
 			return "That image is no longer in the image list — someone else removed it since this page loaded. "
 			       "Nothing was changed.";
 		}
-		for(const auto& use: collect_image_references(ctx.content, loaded.document))
+		for(const auto& use: collect_image_references(ctx, loaded.document))
 		{
 			if(use.key == key)
 			{
@@ -1664,7 +1678,7 @@ namespace admin
 		{
 			return false;
 		}
-		const auto refs = collect_image_references(ctx.content, loaded.document);
+		const auto refs = collect_image_references(ctx, loaded.document);
 		return std::ranges::none_of(refs, [&key](const image_reference& r) { return r.key == key; });
 	}
 

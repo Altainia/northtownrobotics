@@ -2295,6 +2295,25 @@ const states: PageState[] = [
     },
   },
   {
+    // /admin/worklists/drafts with a row in it (drafts spec §9): the tiles
+    // with Drafts waiting for review current, and the table of drafts. With
+    // no draft anywhere the page is one sentence, so reach() saves one.
+    name: 'drafts worklist',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await savePageDraft(page, 'ftc-1', `A11y drafts list ${scheme}`);
+      await gotoSettled(page, '/admin/worklists/drafts');
+    },
+    present: [
+      '#tile-drafts[aria-current="page"]',
+      '#dashboard-drafts table caption',
+      '#dashboard-drafts tr[id^="draft-row-"] th a',
+    ],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
     // Typed and not saved: Save draft enabled, "Unsaved changes", and Publish
     // relabelled "Save & publish…". Nothing reaches the server.
     name: 'page editor dirty bar',

@@ -8,7 +8,9 @@
 #include <vector>
 
 #include "admin/admin_routes.hpp"
+#include "admin/draft_worklists.hpp"
 #include "admin/needs_input.hpp"
+#include "display/date_format.hpp"
 #include "widgets/render_context.hpp"
 
 namespace admin
@@ -23,13 +25,23 @@ namespace admin
 	// because a review on one list can change another's count (an adopted
 	// file stops being unlisted and starts being unused) and the tiles
 	// across the top must follow it without a reload. Callers must already
-	// have checked administer_site.
+	// have checked may_open: a drafter reaches the overview and the drafts
+	// page, which then show the drafts tile alone.
 	std::unique_ptr<Wt::WWidget> make_worklist_page(worklist page, const render_context& ctx);
 
 	// The Needs input page's list: one row per place that carries the
 	// NEEDS-INPUT marker, saying where and how many, with a link to the
 	// editor that changes it; a sentence instead when there are none.
 	void add_needs_input_list(Wt::WContainerWidget* parent, const std::vector<needs_input_hit>& hits);
+
+	// The Drafts waiting for review page's list (drafts spec §9): a table, one
+	// row per draft, newest saved first — the page's title linking its
+	// editor, Live or Not on site, who saved it last and when (in `formats`
+	// and the team's zone), and how many tray photos and NEEDS-INPUT markers
+	// it holds; a sentence instead when there are none. Drafters see it too,
+	// so it shows nothing a drafter may not: no image key, no alt text.
+	void add_drafts_list(Wt::WContainerWidget* parent, const std::vector<draft_row>& rows,
+	                     const display::date_format& formats);
 
 	// The Image list problems page's body: what is wrong with
 	// media/manifest.json (unreadable, or `errors` from validation) and a

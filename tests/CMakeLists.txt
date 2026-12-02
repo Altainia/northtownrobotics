@@ -153,6 +153,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_repoint.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_worklists.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_review.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/key_chooser.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/image_picker.cpp
@@ -1056,12 +1057,14 @@ catch_discover_tests(test_dashboard_view)
 # up to the markers an export holds.
 add_executable(test_needs_input test_needs_input.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_needs_input PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_needs_input PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+target_link_libraries(test_needs_input PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_needs_input)
 
 # test_terminals_view — /attendance/terminals: register (the key shown once),

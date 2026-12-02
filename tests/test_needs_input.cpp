@@ -5,6 +5,8 @@
 #include <unistd.h>
 
 #include "admin/content_export.hpp"
+#include "admin/draft_db.hpp"
+#include "admin/entity_snapshot.hpp"
 #include "admin/needs_input.hpp"
 #include "content/needs_input.hpp"
 #include "content/content_db.hpp"
@@ -173,6 +175,48 @@ TEST_CASE("find_needs_input adds up to the markers an export holds", "[needs_inp
 	// The title twice (it is the nav label too), the meta description, the
 	// section's two, and the robot's name and awards.
 	CHECK(admin::needs_input_total(hits) == 7);
+}
+
+TEST_CASE("NEEDS-INPUT in a draft is listed as the draft's", "[needs_input][drafts]")
+{
+	content_fixture f;
+	const auto      frc = f.add_page("frc", "FRC", "", true);
+	f.add_section(frc, 1, "NEEDS-INPUT: the live page's history");
+	admin::draft_db drafts{f.path.string()};
+
+	// The draft keeps the live marker and adds two of its own.
+	admin::page_snapshot snap{*f.content.find_page_by_id(frc), f.content.load_sections(frc)};
+	snap.page.meta_description = "NEEDS-INPUT: a description";
+	section_entry added;
+	added.page_id = frc;
+	added.ordinal = 2;
+	added.type    = "text";
+	added.body    = "NEEDS-INPUT: a new section";
+	snap.sections.push_back(added);
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(snap);
+	REQUIRE(drafts.save(admin::entity_kind::page, frc, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
+
+	// Live content alone: one marker, as an export has it.
+	CHECK(admin::needs_input_total(admin::find_needs_input(f.content)) == 1);
+
+	const auto hits = admin::find_needs_input(f.content, drafts);
+	REQUIRE(hits.size() == 2);
+	CHECK(hits[0].where == "Page: FRC, section 1");
+	CHECK_FALSE(hits[0].in_draft);
+	CHECK(hits[1].where == "Draft of the FRC page");
+	CHECK(hits[1].editor_path == "/admin/pages/frc");
+	CHECK(hits[1].count == 3);
+	CHECK(hits[1].in_draft);
+	CHECK(admin::needs_input_total(hits) == 4);
+	CHECK(admin::needs_input_in_draft(*drafts.find(admin::entity_kind::page, frc)) == 3);
+
+	// A draft with no marker is not listed.
+	REQUIRE(drafts.discard(admin::entity_kind::page, frc));
+	admin::draft_payload clean;
+	clean.snapshot_json = admin::to_json(admin::page_snapshot{*f.content.find_page_by_id(frc), {}});
+	REQUIRE(drafts.save(admin::entity_kind::page, frc, clean, std::nullopt, 1, 0) == admin::draft_save::saved);
+	CHECK(admin::find_needs_input(f.content, drafts).size() == 1);
 }
 
 TEST_CASE("find_needs_input finds nothing in clean content", "[needs_input]")

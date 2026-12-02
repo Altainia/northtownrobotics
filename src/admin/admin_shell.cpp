@@ -79,15 +79,6 @@ namespace admin
 			auto* const text = ui::add_text(link, label, "admin-tab-label");
 			text->setAttributeValue("data-label", Wt::WString::fromUTF8(label));
 		}
-
-		// A screen a later task builds, held in the frame so its route and
-		// its tab can be tested now. Replaced, not extended, by that task.
-		std::unique_ptr<Wt::WWidget> make_placeholder(screen current, const std::string& title, const std::string& sentence)
-		{
-			auto shell = std::make_unique<admin_shell>(current, title);
-			ui::add_paragraph(shell->body(), sentence);
-			return shell;
-		}
 	} // namespace
 
 	admin_shell::admin_shell(screen active, const std::string& title)
@@ -184,13 +175,6 @@ namespace admin
 		// The editor paths are matched first, because find_screen() matches
 		// exactly: /admin/pages/frc claims no screen of its own, and the list
 		// screen it belongs to would otherwise never see it.
-		// A placeholder until the drafts worklist exists.
-		if(path == worklist_path(worklist::drafts))
-		{
-			return make_placeholder(screen::dashboard, std::string{worklist_for(worklist::drafts).title},
-			                        "Nothing here yet.");
-		}
-
 		if(path.starts_with("/admin/pages/"))
 		{
 			// The remainder is a slug, not a path: a slug containing '/' cannot
@@ -263,6 +247,12 @@ namespace admin
 		// match, so /admin/worklists/missing/x resolves to nothing.
 		if(const auto* const list = find_worklist(path); list != nullptr)
 		{
+			// The route gate already asked may_open; asked again here, so no
+			// caller can hand a drafter an image list or the Needs input page.
+			if(is_limited(access_of(ctx.session)) && list->id != worklist::drafts)
+			{
+				return nullptr;
+			}
 			return make_worklist_page(list->id, ctx);
 		}
 
@@ -285,14 +275,9 @@ namespace admin
 		{
 			case screen::dashboard:
 			{
-				// A drafter's overview holds only the drafts tile (filled in
-				// later): the image worklists and the glance read the media
-				// and contact stores a drafter does not manage.
-				if(access_of(ctx.session) == admin_access::drafter)
-				{
-					return make_placeholder(screen::dashboard, "Site administration",
-					                        "No drafts are waiting for review.");
-				}
+				// A drafter's overview holds only the drafts tile: the image
+				// worklists and the glance read the media and contact stores a
+				// drafter does not manage (dashboard_view.cpp).
 				return make_dashboard(ctx);
 			}
 			case screen::pages:

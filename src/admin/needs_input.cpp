@@ -4,6 +4,8 @@
 #include <numeric>
 
 #include "admin/admin_routes.hpp"
+#include "admin/draft_db.hpp"
+#include "admin/draft_worklists.hpp"
 #include "admin/entity_snapshot.hpp"
 
 namespace admin
@@ -76,6 +78,40 @@ namespace admin
 		}
 
 		return hits;
+	}
+
+	std::vector<needs_input_hit> find_needs_input(content_db& content, draft_db& drafts)
+	{
+		auto hits = find_needs_input(content);
+		for(const auto& draft: drafts.all())
+		{
+			if(draft.kind != entity_kind::page)
+			{
+				continue;
+			}
+			const auto page = content.find_page_by_id(draft.entity_id);
+			if(!page.has_value())
+			{
+				continue;
+			}
+			if(const auto found = needs_input_in_draft(draft); found > 0)
+			{
+				hits.push_back({.where       = draft_label(draft_title(draft, *page)),
+				                .editor_path = editor_path(screen::pages, page->slug),
+				                .count       = found,
+				                .in_draft    = true});
+			}
+		}
+		return hits;
+	}
+
+	int needs_input_in_draft(const draft_entry& draft)
+	{
+		// The text an export would write for the page the draft holds, as
+		// every live hit is counted; its own text when it will not parse,
+		// so a damaged draft's markers are not lost from the count.
+		const auto snap = page_from_json(draft.payload.snapshot_json);
+		return count_needs_input(snap.has_value() ? to_json(*snap) : draft.payload.snapshot_json);
 	}
 
 	int needs_input_total(const std::vector<needs_input_hit>& hits)

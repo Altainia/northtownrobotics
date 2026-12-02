@@ -303,16 +303,6 @@ namespace admin
 		return missing;
 	}
 
-	std::vector<missing_image> current_missing_images(const render_context& ctx)
-	{
-		const auto loaded = ctx.manifest.load();
-		if(loaded.parse_failed)
-		{
-			return {};
-		}
-		return find_missing_images(collect_image_references(ctx.content, loaded.document), loaded.document);
-	}
-
 	std::vector<asset_entry> find_unused_images(const std::vector<image_reference>& refs,
 	                                            const media::manifest_document&     doc)
 	{

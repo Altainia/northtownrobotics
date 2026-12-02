@@ -14,6 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -348,4 +349,30 @@ namespace
 		// file with two live fixtures would have both wrappers opening the same
 		// file, and the second's inserts would land in the first's tables.
 	};
+	// A draft of `page_id` as a Save draft writes one: the live page and its
+	// sections, changed by `edit`, with `placements` and `album_changes`,
+	// saved by `by` and started from revision `based_on`. Inserted, or over
+	// the draft already there.
+	void save_page_draft(editor_fixture& fx, long long page_id,
+	                     const std::function<void(admin::page_snapshot&)>& edit          = {},
+	                     std::vector<admin::placement>                     placements    = {},
+	                     std::vector<admin::album_change>                  album_changes = {},
+	                     long long by = 0, long long based_on = 0)
+	{
+		auto page = fx.content.find_page_by_id(page_id);
+		REQUIRE(page.has_value());
+		admin::page_snapshot snap{*page, fx.content.load_sections(page_id)};
+		if(edit)
+		{
+			edit(snap);
+		}
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(snap);
+		payload.placements    = std::move(placements);
+		payload.album_changes = std::move(album_changes);
+		const auto existing   = fx.drafts.find(admin::entity_kind::page, page_id);
+		REQUIRE(fx.drafts.save(admin::entity_kind::page, page_id, payload,
+		                       existing ? std::optional<int>{existing->version} : std::nullopt, by, based_on) ==
+		        admin::draft_save::saved);
+	}
 } // namespace

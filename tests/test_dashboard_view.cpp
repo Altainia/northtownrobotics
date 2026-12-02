@@ -12,10 +12,12 @@
 #include "admin/admin_shell.hpp"
 #include "admin_test_fixture.hpp"
 #include "attendance/attendance_db.hpp"
+#include "attendance/team_clock.hpp"
 #include "auth/display_name.hpp"
 #include "auth/role.hpp"
 #include "display/date_format.hpp"
 #include "temp_path.hpp"
+#include "widgets/date_text.hpp"
 
 // The /admin overview (layout overhaul spec §7): its tiles, Recent changes,
 // and Export; and the two worklist pages that have no review popups, Needs
@@ -308,4 +310,200 @@ TEST_CASE("the Image list problems page says what is wrong, and leads to Media",
 		REQUIRE(current != nullptr);
 		CHECK(current->attributeValue("aria-current") == "page");
 	}
+}
+
+// ── Drafts (drafts spec §9 "The overview") ────────────────────────────────────
+
+namespace
+{
+	// A student holding the "May draft site content" grant, signed in.
+	long long sign_in_content_drafter(editor_fixture& fx, const std::string& display_name = "Ava Quill")
+	{
+		const auto granter = fx.users.create_user("granter", "Granter", auth::role::admin, auth::actor::system());
+		REQUIRE(granter.has_value());
+		const auto created = fx.users.create_user("drafter", display_name, auth::role::student, auth::actor::system());
+		REQUIRE(created.has_value());
+		REQUIRE(fx.users.set_content_drafter(auth::actor::user(granter->user_id), created->user_id, true));
+		REQUIRE(sign_in_for_test(fx.users, created->user_id, fx.session));
+		return created->user_id;
+	}
+
+	std::unique_ptr<Wt::WWidget> drafts_page(render_context& ctx)
+	{
+		auto screen = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::drafts)}, ctx);
+		REQUIRE(screen != nullptr);
+		return screen;
+	}
+
+	// The time a draft's row shows, as the row formats it.
+	std::string saved_when(editor_fixture& fx, long long page_id)
+	{
+		const auto draft = fx.drafts.find(admin::entity_kind::page, page_id);
+		REQUIRE(draft.has_value());
+		return ui::short_when(draft->saved_at, fx.formats, attendance::team_zone().value_or(nullptr));
+	}
+} // namespace
+
+TEST_CASE("the drafts tile appears with any draft and links to /admin/worklists/drafts", "[dashboard][drafts]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture{"dashboard-drafts-tile"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	fixture.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto frc  = fixture.add_page("frc", true);
+	const auto news = fixture.add_page("news", false);
+
+	auto ctx = fixture.context();
+	CHECK(find_by_id<Wt::WWidget>(*overview(ctx), "tile-drafts") == nullptr);
+
+	save_page_draft(fixture, frc);
+	save_page_draft(fixture, news);
+
+	const auto screen = overview(ctx);
+	CHECK(text_of(*screen, "count-drafts") == "2");
+	auto* const tile = find_by_id<Wt::WAnchor>(*screen, "tile-drafts");
+	REQUIRE(tile != nullptr);
+	CHECK(tile->link().url().ends_with("admin/worklists/drafts"));
+	const auto tile_html = render(*tile);
+	CHECK(tile_html.find(">Drafts waiting for review<") != std::string::npos);
+	// Among the coach's other tiles, and the overview's other cards.
+	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-recent") != nullptr);
+
+	// Published or discarded, the tile goes.
+	REQUIRE(fixture.drafts.discard(admin::entity_kind::page, frc));
+	REQUIRE(fixture.drafts.discard(admin::entity_kind::page, news));
+	CHECK(find_by_id<Wt::WWidget>(*overview(ctx), "tile-drafts") == nullptr);
+}
+
+TEST_CASE("the drafts list shows item, Live/Not on site, last saved by and when, tray photo count, NEEDS-INPUT "
+          "count, each linking to its editor",
+          "[dashboard][drafts]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture{"dashboard-drafts-list"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	fixture.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto ava  = fixture.users.create_user("ava", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
+	const auto frc  = fixture.add_page("frc", true);
+	const auto news = fixture.add_page("news", false);
+
+	// The live page's draft: two tray photos (one placed twice) and a marker.
+	save_page_draft(
+	  fixture, frc, [](admin::page_snapshot& snap) { snap.page.meta_description = "NEEDS-INPUT: a description"; },
+	  {{.where = "section:new-1", .key = "photo.2026-12-01-1", .alt_text = "A", .from_tray = true},
+	   {.where = "album:2025", .key = "photo.2026-12-01-1", .alt_text = "A", .from_tray = true},
+	   {.where = "section:new-2", .key = "photo.2026-12-01-2", .alt_text = "B", .from_tray = true},
+	   {.where = "section:new-3", .key = "robot.listed", .alt_text = "C", .from_tray = false}},
+	  {}, ava);
+	// A new page's draft, last saved by someone since removed. It is named by
+	// the title it holds, not the live row's.
+	save_page_draft(fixture, news, [](admin::page_snapshot& snap) { snap.page.title = "Outreach night"; }, {}, {},
+	                99999);
+
+	auto       ctx  = fixture.context();
+	const auto page = drafts_page(ctx);
+	const auto list = html_of(*page, "dashboard-drafts");
+	REQUIRE_FALSE(list.empty());
+	CHECK(list.find("<caption") != std::string::npos);
+	CHECK(list.find(">Every saved draft, newest first<") != std::string::npos);
+	for(const auto* const column: {">Item<", ">On the site<", ">Last saved by<", ">Saved<", ">Tray photos<", ">NEEDS-INPUT<"})
+	{
+		CHECK(list.find(column) != std::string::npos);
+	}
+
+	// Newest saved first: news, then frc.
+	CHECK(list.find(">Outreach night<") < list.find(">Title frc<"));
+	CHECK(list.find(">Title news<") == std::string::npos);
+
+	const auto frc_row = html_of(*page, "draft-row-" + std::to_string(frc));
+	CHECK(frc_row.find("href=\"admin/pages/frc\"") != std::string::npos);
+	CHECK(frc_row.find(">Title frc<") != std::string::npos);
+	CHECK(frc_row.find(">Live<") != std::string::npos);
+	CHECK(frc_row.find(">Ava Quill<") != std::string::npos);
+	CHECK(frc_row.find(">" + saved_when(fixture, frc) + "<") != std::string::npos);
+	CHECK(text_of(*page, "draft-tray-" + std::to_string(frc)) == "2");
+	CHECK(text_of(*page, "draft-needs-input-" + std::to_string(frc)) == "1");
+
+	const auto news_row = html_of(*page, "draft-row-" + std::to_string(news));
+	CHECK(news_row.find("href=\"admin/pages/news\"") != std::string::npos);
+	CHECK(news_row.find(">Outreach night<") != std::string::npos);
+	CHECK(news_row.find(">Not on site<") != std::string::npos);
+	CHECK(news_row.find(">" + std::string{auth::removed_member_name} + "<") != std::string::npos);
+	CHECK(text_of(*page, "draft-tray-" + std::to_string(news)) == "0");
+	CHECK(text_of(*page, "draft-needs-input-" + std::to_string(news)) == "0");
+
+	// Its tile is the current one.
+	auto* const current = find_by_id<Wt::WAnchor>(*page, "tile-drafts");
+	REQUIRE(current != nullptr);
+	CHECK(current->attributeValue("aria-current") == "page");
+
+	// None at all: a sentence, not an empty table.
+	REQUIRE(fixture.drafts.discard(admin::entity_kind::page, frc));
+	REQUIRE(fixture.drafts.discard(admin::entity_kind::page, news));
+	const auto empty = drafts_page(ctx);
+	CHECK(text_of(*empty, "dashboard-drafts-empty") == "No drafts are waiting for review.");
+	CHECK(html_of(*empty, "dashboard-drafts").find("<table") == std::string::npos);
+}
+
+TEST_CASE("a drafter's overview shows only the drafts tile", "[dashboard][drafts]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture{"dashboard-drafts-drafter"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	sign_in_content_drafter(fixture);
+
+	// Work a coach would see a tile for: a marker, a missing image, a message.
+	const auto frc = fixture.add_page("frc", true);
+	section_entry hero;
+	hero.page_id   = frc;
+	hero.ordinal   = 1;
+	hero.type      = "hero";
+	hero.heading   = "NEEDS-INPUT: a heading";
+	hero.asset_key = "robot.missing";
+	fixture.content.add_section(hero);
+	contact_submission_entry entry;
+	entry.name        = "A Parent";
+	entry.email       = "parent@example.com";
+	entry.subject     = "Question";
+	entry.body        = "text";
+	entry.received_at = Wt::WDateTime{Wt::WDate{2026, 5, 1}, Wt::WTime{12, 0}};
+	entry.source_ip   = "203.0.113.7";
+	fixture.contact_store.record(entry);
+
+	auto ctx = fixture.context();
+	{
+		const auto screen = overview(ctx);
+		CHECK(text_of(*screen, "dashboard-glance-empty") == "No drafts are waiting for review.");
+		CHECK(find_by_id<Wt::WWidget>(*screen, "tile-needs-input") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*screen, "tile-unhandled") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*screen, "tile-missing") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-recent") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-export") == nullptr);
+	}
+
+	// A draft placing a listed image the drafter may not see.
+	save_page_draft(fixture, frc, {},
+	                {{.where = "section:new-1", .key = "staff.secret", .alt_text = "Coach Lee smiling", .from_tray = false}});
+
+	const auto screen = overview(ctx);
+	CHECK(text_of(*screen, "count-drafts") == "1");
+	auto* const tile = find_by_id<Wt::WAnchor>(*screen, "tile-drafts");
+	REQUIRE(tile != nullptr);
+	CHECK(tile->link().url().ends_with("admin/worklists/drafts"));
+	CHECK(find_by_id<Wt::WWidget>(*screen, "tile-needs-input") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "tile-unhandled") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "tile-missing") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-glance-empty") == nullptr);
+
+	// The list holds titles, names, times and counts: never a key or an alt.
+	const auto page = drafts_page(ctx);
+	const auto html = render(*page);
+	CHECK(html.find("draft-row-" + std::to_string(frc)) != std::string::npos);
+	CHECK(html.find("staff.secret") == std::string::npos);
+	CHECK(html.find("Coach Lee smiling") == std::string::npos);
+	CHECK(html.find("robot.missing") == std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(*page, "tile-needs-input") == nullptr);
 }
