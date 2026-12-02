@@ -478,11 +478,9 @@ namespace tasks
 		// form_dirty.js only ever marks the form on typing, so a field typed
 		// and then put back would leave Save changes enabled, and leaving
 		// asking, under "No unsaved changes.". The server's comparison is the
-		// one that knows: the form follows it. The browser has already marked
-		// the form by the time this runs (its input and change listeners run
-		// before the change reaches the server), so this clean is the later
-		// word; a field typed into while this round trip is in flight is
-		// marked again by its own change event.
+		// one that knows: the form follows it. A settle, not a clean: typing
+		// in another field while this round trip was in flight is not yet in
+		// that comparison, and the browser keeps the form dirty for it.
 		const bool track = m_save != nullptr;
 		if(fields.empty())
 		{
@@ -491,7 +489,7 @@ namespace tasks
 			m_discard_confirm->hide();
 			if(track)
 			{
-				ui::mark_clean(std::string{task_form_id});
+				ui::settle_clean(std::string{task_form_id});
 			}
 			return;
 		}

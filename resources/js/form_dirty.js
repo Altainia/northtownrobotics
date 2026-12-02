@@ -31,7 +31,8 @@
 //
 // The server calls window.ntrFormDirty.clean(id) after a successful save and
 // .mark(id) after a change the browser did not type (an image picked in a
-// popup); src/widgets/dirty_form.hpp is its half. One set of delegated
+// popup); .settle(id) is a clean that waits for typing the server has not yet
+// been sent (see settle below). src/widgets/dirty_form.hpp is its half. One set of delegated
 // listeners, never a Wt JSlot (CLAUDE.md's JSlot hazard).
 (function () {
   'use strict';
@@ -94,11 +95,28 @@
     sync();
   }
 
+  // Typing the server has not been told about yet: an `input` since the last
+  // `change` inside the form. Wt sends a field to the server on its change,
+  // so while this is set the server's view of the form is behind the page's.
+  var TYPED = 'ntrTypedSinceChange';
+
+  // A soft clean (the server found nothing unsaved after a change it was
+  // sent): ignored while the form holds typing the server has not seen, which
+  // its own change will report. Typing in a second field during the round
+  // trip found the form already dirty and marked nothing, so an unconditional
+  // clean here would drop it from every guard.
+  function settle(form) {
+    if (!form || form[TYPED]) return;
+    clean(form);
+  }
+
   function onEdit(event) {
     var target = event.target;
     if (!target || !target.closest) return;
     if (target.closest('[data-dirty-ignore]')) return;
-    mark(target.closest('[data-dirty-form]'));
+    var form = target.closest('[data-dirty-form]');
+    mark(form);
+    if (form) form[TYPED] = event.type === 'input';
   }
 
   document.addEventListener('input', onEdit, true);
@@ -216,6 +234,9 @@
     },
     clean: function (id) {
       clean(document.getElementById(id));
+    },
+    settle: function (id) {
+      settle(document.getElementById(id));
     },
     sync: sync,
   };

@@ -89,9 +89,11 @@ TEST_CASE("a form id is refused unless it is letters, digits, '_' and '-'", "[di
 		CHECK_THROWS_AS(ui::mark_saved(save, bad), std::invalid_argument);
 		CHECK_THROWS_AS(ui::mark_changed(bad), std::invalid_argument);
 		CHECK_THROWS_AS(ui::mark_clean(bad), std::invalid_argument);
+		CHECK_THROWS_AS(ui::settle_clean(bad), std::invalid_argument);
 	}
 	CHECK_NOTHROW(ui::track_dirty(form, "Type_form-12"));
 	CHECK_NOTHROW(ui::mark_changed("Type_form-12"));
+	CHECK_NOTHROW(ui::settle_clean("Type_form-12"));
 }
 
 TEST_CASE("mark_saved relabels the Save button for the clean form", "[dirty_form]")

@@ -133,6 +133,15 @@ namespace ui
 		detail::send_dirty_call("clean", form_id);
 	}
 
+	// The server found nothing unsaved after a field's change (typed, then
+	// put back): clean, unless the browser holds typing since its last change
+	// event, which the server has not seen yet. Never after a save or a
+	// discard, which use mark_saved / mark_clean.
+	inline void settle_clean(const std::string& form_id)
+	{
+		detail::send_dirty_call("settle", form_id);
+	}
+
 	// A change the browser did not type (an image picked in a popup).
 	inline void mark_changed(const std::string& form_id)
 	{
