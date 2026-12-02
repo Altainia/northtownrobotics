@@ -812,3 +812,157 @@ TEST_CASE("a demotion between the render and the press deletes no page and chang
 	CHECK_FALSE(fx.signed_out);
 	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).empty());
 }
+
+// ── Publish and Unpublish (drafts spec §3, §2, §8) ───────────────────────────
+
+TEST_CASE("Publish… asks first, naming what changes and every NEEDS-INPUT field, then publishes and rebuilds the nav")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     page    = fx.add_page("frc", true);
+	const auto     section = add_filled_section(fx, page, 1, "Our robot");
+	const auto     drafter = sign_in_drafter(fx);
+	{
+		auto snap                  = admin::page_snapshot{*fx.content.find_page_by_id(page), fx.content.load_sections(page)};
+		snap.page.title            = "FRC, drafted";
+		snap.sections.front().body = "NEEDS-INPUT: this year's robot";
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(snap);
+		REQUIRE(fx.drafts.save(admin::entity_kind::page, page, payload, std::nullopt, drafter, 0) ==
+		        admin::draft_save::saved);
+	}
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+
+	int  nav_rebuilds = 0;
+	auto ctx          = fx.context();
+	ctx.on_nav_changed = [&] { ++nav_rebuilds; };
+	auto ed            = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	click(*ed, "publish-page");
+	auto* const dialog = find_by_id<ui::modal_dialog>(*ed, "editor-dialog");
+	REQUIRE(dialog->is_open());
+	const auto asked = render(*dialog);
+	CHECK(text_of(*ed, "publish-summary") == "Published Ava Quill's draft: changed title and section content");
+	CHECK(asked.find("These fields still say NEEDS-INPUT:") != std::string::npos);
+	CHECK(asked.find("Section 1 body: hidden from visitors") != std::string::npos);
+	// Asked, not done.
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+	CHECK(nav_rebuilds == 0);
+
+	click(*ed, "publish-confirm");
+	CHECK_FALSE(dialog->is_open());
+	CHECK(fx.content.find_page_by_id(page)->title == "FRC, drafted");
+	CHECK(fx.content.load_sections(page).front().id == section);
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(nav_rebuilds == 1);
+	CHECK(text_of(*ed, "page-editor-live").starts_with("Published."));
+	// "Published ✓", disabled, until the next change.
+	CHECK(attribute_of(*ed, "publish-page", "data-clean-label") == "Published ✓");
+	CHECK(attribute_of(*ed, "publish-page", "data-clean-disabled") == "1");
+	CHECK(find_by_id<Wt::WWidget>(*ed, "draft-banner") == nullptr);
+	CHECK(value_of(*ed, "page-title") == "FRC, drafted");
+}
+
+TEST_CASE("Save & publish saves what is typed first, then asks")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page = fx.add_page("frc", true);
+	auto       ctx  = fx.context();
+	auto       ed   = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	// Nothing new: nothing to publish, and nothing asked.
+	click(*ed, "publish-page");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*ed, "editor-dialog")->is_open());
+	CHECK(text_of(*ed, "page-editor-summary") == "There is nothing new to publish.");
+
+	type_into(*ed, "page-title", "Typed, then published");
+	click(*ed, "publish-page");
+	CHECK(draft_of(fx, page).page.title == "Typed, then published");
+	CHECK(find_by_id<ui::modal_dialog>(*ed, "editor-dialog")->is_open());
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+
+	click(*ed, "publish-confirm");
+	CHECK(fx.content.find_page_by_id(page)->title == "Typed, then published");
+	const auto history = fx.revisions.history_for(admin::entity_kind::page, page);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary == "Changed title");
+}
+
+TEST_CASE("without JavaScript the publish confirmation is part of the page, with its summary")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	save_draft_as(fx, page, "Drafted", me);
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	click(*ed, "publish-page");
+	const auto box = html_of(*ed, "editor-confirm");
+	CHECK(box.find("Changed title") != std::string::npos);
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+	click(*ed, "publish-confirm");
+	CHECK(fx.content.find_page_by_id(page)->title == "Drafted");
+}
+
+TEST_CASE("Unpublish… asks, then takes the page off the site and keeps its draft")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	save_draft_as(fx, page, "Drafted", me);
+	int  nav_rebuilds  = 0;
+	auto ctx           = fx.context();
+	ctx.on_nav_changed = [&] { ++nav_rebuilds; };
+	auto ed            = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	click(*ed, "unpublish-page");
+	auto* const dialog = find_by_id<ui::modal_dialog>(*ed, "editor-dialog");
+	REQUIRE(dialog->is_open());
+	CHECK(render(*dialog).find("Take Title frc off the site? It stays here and can be published again.") !=
+	      std::string::npos);
+	CHECK(fx.content.find_page_by_id(page)->published);
+
+	click(*ed, "unpublish-confirm");
+	CHECK_FALSE(fx.content.find_page_by_id(page)->published);
+	CHECK(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(nav_rebuilds == 1);
+	CHECK(text_of(*ed, "page-state-text") == "This page is not on the site.");
+	CHECK(find_by_id<Wt::WWidget>(*ed, "unpublish-page") == nullptr);
+	CHECK(text_of(*ed, "page-editor-live").find("off the site") != std::string::npos);
+}
+
+TEST_CASE("deleting a page rebuilds the nav")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	fx.add_page("frc", true);
+	int  nav_rebuilds  = 0;
+	auto ctx           = fx.context();
+	ctx.on_nav_changed = [&] { ++nav_rebuilds; };
+	auto ed            = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	click(*ed, "delete-page");
+	click(*ed, "delete-page-confirm");
+	CHECK(nav_rebuilds == 1);
+}

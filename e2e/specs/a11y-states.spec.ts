@@ -15,6 +15,7 @@ import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
+import { newestTrayPhotoOf, placeInPageDraft } from '../draft-fixtures';
 import { openSeededRobotEditor } from '../robot-editor';
 import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
@@ -2305,6 +2306,69 @@ const states: PageState[] = [
     present: ['[role="note"]#preview-note h2', '#preview-back', 'h1.page-title'],
     undo: async (page) => {
       await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // Publish…'s question (drafts spec §3): the summary, the list of fields
+    // still saying NEEDS-INPUT, and a photo from the tray going on the site.
+    // On ftc-1, a draft adding a section that shows a tray photo, its
+    // placement written as the drafters' picker will (draft-fixtures.ts), and
+    // a NEEDS-INPUT body. Nothing is published: undo keeps editing, discards
+    // the draft and empties the tray.
+    name: 'publish confirmation with NEEDS-INPUT and new photos',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await uploadTrayPhoto(page);
+      const photo = newestTrayPhotoOf(a11yCoachCredentials.username);
+      await openPageEditorScripted(page, 'ftc-1');
+      await clickSettled(page, '#add-section');
+      const added = page.locator('select[id^="section-new-"][id$="-type"]').last();
+      await expect(added).toBeVisible();
+      const prefix = (await added.getAttribute('id'))!.replace(/-type$/, '');
+      await openPageEditorScripted(page, 'ftc-1');
+      await setForm(page, [
+        [`#${prefix}-body`, `NEEDS-INPUT: a11y ${scheme}`],
+        [`#${prefix}-asset-key`, photo.key],
+      ]);
+      await page.locator('#save-draft').click();
+      await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+      placeInPageDraft('ftc-1', {
+        where: 'section:' + prefix.slice('section-'.length),
+        key: photo.key,
+        alt_text: 'A photo from the tray, going on the site',
+        from_tray: true,
+      });
+      await openPageEditorScripted(page, 'ftc-1');
+      await clickSettled(page, '#publish-page');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-needs-input li',
+      'dialog#editor-dialog[open] #publish-photos img[alt]',
+      'dialog#editor-dialog[open] #publish-confirm',
+      'dialog#editor-dialog[open] #confirm-keep',
+    ],
+    undo: async (page) => {
+      await clickSettled(page, '#confirm-keep');
+      await discardPageDraft(page, 'ftc-1');
+      await deleteTrayPhotos(page);
+    },
+  },
+  {
+    // Unpublish…'s question, in the editor's popup, on the live ftc-1 page.
+    // Answered Keep editing: the page stays live.
+    name: 'unpublish confirmation',
+    session: 'coach',
+    reach: async (page) => {
+      await openPageEditorScripted(page, 'ftc-1');
+      await clickSettled(page, '#unpublish-page');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#editor-dialog[open] #unpublish-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    undo: async (page) => {
+      await clickSettled(page, '#confirm-keep');
+      await expect(page.locator('dialog#editor-dialog[open]')).toHaveCount(0);
     },
   },
   {

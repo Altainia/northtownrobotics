@@ -164,7 +164,9 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/photo_tray_view.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/tray_listing.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_publish.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_album.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
@@ -929,6 +931,23 @@ add_executable(test_page_editor test_page_editor.cpp
 target_include_directories(test_page_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_page_editor)
+
+# test_draft_publish — Publish's three steps for a page draft (media,
+# content, albums), the undo of each, Unpublish, and the confirmation's
+# preview.
+add_executable(test_draft_publish test_draft_publish.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_draft_publish PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_publish PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_draft_publish)
+
+# test_tray_listing — a tray photo moved into the image list on publish, and
+# back out again when the publish's content step fails.
+add_executable(test_tray_listing test_tray_listing.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_tray_listing PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_tray_listing PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_tray_listing)
 
 # test_entity_editors — the robot, sponsor and event editors. Three screens
 # rather than one engine, so the shape each guard protects is different: a

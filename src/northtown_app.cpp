@@ -845,7 +845,11 @@ render_context northtown_app::make_render_context()
 		                      refresh_badge();
 	                      },
 	                      .sign_in_notice = m_sign_in_notice,
-	                      .attendance = m_attendance.get()};
+	                      .attendance = m_attendance.get(),
+	                      // A page published, unpublished or deleted: this
+	                      // tab's public nav follows at once (drafts spec §8);
+	                      // other sessions on their next page load.
+	                      .on_nav_changed = [this] { m_shell->set_items(nav::build(m_content->load_pages(false))); }};
 }
 
 void northtown_app::show_not_found()

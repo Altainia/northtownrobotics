@@ -1,7 +1,9 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { join as joinPath } from 'node:path';
 
 import {
+  mediaDir,
   pageDraftsAdminClaimLinkFile,
   pageDraftsAdminCredentials,
   pageDraftsAdminStateFile,
@@ -9,7 +11,15 @@ import {
 import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
-import { clickSettled, gotoSettled, setForm, submitForm } from '../wt-helpers';
+import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { newestTrayPhotoOf, placeInPageDraft } from '../draft-fixtures';
+import { removeUnusedImage } from '../media-cleanup';
+
+// A 16 x 16 JPEG, for the tray.
+const JPEG = Buffer.from(
+  '/9j/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//wAALCAAQABABAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/APMKKKK//9k=',
+  'base64',
+);
 
 // The page editor on drafts (drafts spec §3, §7): Save draft writes the
 // page's draft and never the live page; the bar's controls follow what is
@@ -278,6 +288,139 @@ test.describe('Page drafts', () => {
       await expect(page.locator('#editor-bar')).toHaveCount(0);
     } finally {
       await context.close();
+    }
+  });
+
+  test("a coach publishes a drafter's new page with a tray photo; the nav follows Publish and Unpublish", async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now().toString(36);
+    const slug = `e2e-pdraft-outreach-${stamp}`;
+    const title = `E2E Outreach ${stamp}`;
+    const alt = 'Students demonstrating the robot at the library';
+    const drafterContext = await newContext(browser);
+    const drafterPage = await drafterContext.newPage();
+    const coachContext = await newContext(browser);
+    const coachPage = await coachContext.newPage();
+    const visitor = await newContext(browser);
+    let live = '';
+    let photo: { key: string; file: string } | undefined;
+    let published = false;
+    try {
+      // The drafter: a photo in the tray, then a new page whose one section
+      // shows it and still has a NEEDS-INPUT body.
+      await signIn(drafterPage, drafter);
+      await gotoSettled(drafterPage, '/admin/photos');
+      await drafterPage.locator('#photo-tray-file-group input[type="file"]').setInputFiles({
+        name: 'outreach.jpg',
+        mimeType: 'image/jpeg',
+        buffer: JPEG,
+      });
+      await clickSettled(drafterPage, '#photo-tray-submit');
+      await expect(drafterPage.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+      photo = newestTrayPhotoOf(drafter.username);
+
+      await gotoSettled(drafterPage, '/admin/pages');
+      await clickSettled(drafterPage, '#new-page');
+      await drafterPage.waitForURL(/\/admin\/pages\/new-page[^/]*$/);
+      live = new URL(drafterPage.url()).pathname.split('/').pop()!;
+      await gotoSettled(drafterPage, `/admin/pages/${live}`);
+      await clickSettled(drafterPage, '#add-section');
+      await expect(drafterPage.locator('#section-new-1-type')).toBeVisible();
+      await gotoSettled(drafterPage, `/admin/pages/${live}`);
+      await submitForm(
+        drafterPage,
+        [
+          ['#page-slug', slug],
+          ['#page-title', title],
+          ['#page-nav-label', title],
+          ['#section-new-1-heading', 'At the library'],
+          ['#section-new-1-body', 'NEEDS-INPUT: what the outreach team did'],
+          ['#section-new-1-asset-key', photo.key],
+        ],
+        '#save-draft',
+      );
+      await expect(drafterPage.locator('#page-editor-live')).toHaveText('Saved.');
+      // The alt text the drafter writes for the photo where it is used (the
+      // picker's step, Task 10).
+      placeInPageDraft(live, { where: 'section:new-1', key: photo.key, alt_text: alt, from_tray: true });
+      // Nothing of it is public.
+      expect((await visitor.request.get(`/${slug}`)).status()).toBe(404);
+      expect((await visitor.request.get(`/${live}`)).status()).toBe(404);
+
+      // The coach asks to publish: the confirmation names the new page, the
+      // NEEDS-INPUT body, and the photo going on the site.
+      await signIn(coachPage, coach);
+      await gotoSettled(coachPage, `/admin/pages/${live}`);
+      await coachPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect(coachPage.locator('#draft-banner')).toContainText('This page is not on the site yet.');
+      await expect(coachPage.locator('#publish-page')).toHaveText('Publish draft…');
+      await clickSettled(coachPage, '#publish-page');
+      const dialog = coachPage.locator('dialog#editor-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await expect(coachPage.locator('#publish-summary')).toHaveText(`Published the new page '${slug}'`);
+      await expect(coachPage.locator('#publish-needs-input')).toContainText('Section 1 body: hidden from visitors');
+      await expect(coachPage.locator('#publish-photos img')).toHaveAttribute('alt', alt);
+      await expect(coachPage.locator('#site-nav a[data-slug="' + slug + '"]')).toHaveCount(0);
+
+      await clickSettled(coachPage, '#publish-confirm');
+      published = true;
+      await expect(dialog).toHaveCount(0);
+      await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
+      await expect(coachPage.locator('#publish-page')).toHaveText('Published ✓');
+      await expect(coachPage.locator('#publish-page')).toBeDisabled();
+      await expect(coachPage.locator('#this-page')).toContainText('This page is live on the site.');
+      // This tab's nav, without a reload.
+      await expect(coachPage.locator('#site-nav a[data-slug="' + slug + '"]')).toHaveText(title);
+
+      // The public page: the edit and the photo, with the drafter's alt text.
+      const v = await visitor.newPage();
+      const response = await gotoSettled(v, `/${slug}`);
+      expect(response?.status()).toBe(200);
+      await expect(v.locator('main h1')).toHaveText(title);
+      const picture = v.locator(`main img[alt="${alt}"]`);
+      await expect(picture).toBeVisible();
+      await expect(picture).toHaveAttribute('src', new RegExp(`img/${photo.file}$`));
+      await expect(v.locator('main')).not.toContainText('NEEDS-INPUT');
+      // And in the image list, under its neutral key, with that alt text.
+      const manifest = JSON.parse(readFileSync(joinPath(mediaDir, 'manifest.json'), 'utf8')) as {
+        assets: { key: string; file: string; alt: string }[];
+      };
+      const entry = manifest.assets.find((a) => a.key === photo!.key);
+      expect(entry?.alt).toBe(alt);
+      expect(entry?.file).toBe(`img/${photo.file}`);
+      // Out of the tray.
+      expect((await coachPage.request.get(`/unlisted/tray/${photo.file}`)).status()).toBe(404);
+
+      // Unpublish: asked first, then off the site and out of the nav.
+      await clickSettled(coachPage, '#unpublish-page');
+      await expect(dialog).toContainText(`Take ${title} off the site? It stays here and can be published again.`);
+      await clickSettled(coachPage, '#unpublish-confirm');
+      await expect(coachPage.locator('#page-editor-live')).toContainText('Unpublished.');
+      await expect(coachPage.locator('#site-nav a[data-slug="' + slug + '"]')).toHaveCount(0);
+      expect((await visitor.request.get(`/${slug}`)).status()).toBe(404);
+    } finally {
+      try {
+        if (live) {
+          // Deleted through the app (its draft with it); then the photo, which
+          // nothing uses once the page is gone.
+          await gotoSettled(coachPage, `/admin/pages/${published ? slug : live}`);
+          if ((await coachPage.locator('#delete-page').count()) > 0) {
+            await clickSettled(coachPage, '#delete-page');
+            await clickSettled(coachPage, '#delete-page-confirm');
+            await coachPage.waitForURL(/\/admin\/pages(\?|$)/);
+            await waitForDomQuiet(coachPage);
+          }
+          if (published && photo) {
+            await removeUnusedImage(coachPage, photo.key);
+          }
+        }
+      } finally {
+        await drafterContext.close();
+        await coachContext.close();
+        await visitor.close();
+      }
     }
   });
 

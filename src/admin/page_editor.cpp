@@ -25,6 +25,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/draft_db.hpp"
+#include "admin/draft_publish.hpp"
 #include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
@@ -344,6 +345,12 @@ namespace admin
 				std::string           confirm_label;
 				std::string           confirm_id;
 				std::function<void()> action;
+				// Destructive for a delete, discard or unpublish; primary for
+				// Publish, the one action the screen is for.
+				ui::button_kind       confirm_kind{ui::button_kind::destructive};
+				// What else the question shows, between it and its buttons
+				// (Publish's summary and lists).
+				std::function<void(Wt::WContainerWidget*)> details{};
 			};
 
 			enum class write_result
@@ -379,6 +386,17 @@ namespace admin
 			void remove_section(long long section_id);
 			void discard_draft();
 			void remove_page();
+
+			// Publish… (and Save & publish…): saves what is typed first, then
+			// asks with the summary and the lists; publish_now runs it.
+			void start_publish();
+			void publish_now(int draft_version);
+			void unpublish_now();
+			// The editor's re-check for a publish-rights press: false (and
+			// the reason reported) when it may not go ahead.
+			bool may_publish(const std::string& verb);
+			void add_publish_details(Wt::WContainerWidget* host, const publish_preview& preview);
+			void nav_changed();
 
 			// The press's re-check for a draft write: false (and the reason
 			// reported) when it may not go ahead.
@@ -419,6 +437,9 @@ namespace admin
 			// True between a Save draft and the next rebuild from elsewhere:
 			// Save draft's clean label is then "Saved ✓".
 			bool                       m_just_saved{false};
+			// True right after a Publish: Publish's clean label is then a
+			// disabled "Published ✓" until the next change.
+			bool                       m_just_published{false};
 
 			Wt::WText*            m_title_text{nullptr};
 			Wt::WContainerWidget* m_title_pills{nullptr};
@@ -433,7 +454,7 @@ namespace admin
 			std::vector<section_form> m_sections;
 
 			Wt::WPushButton* m_save{nullptr};
-			// Publish… (publish rights only). Task 9 wires its press.
+			// Publish… (publish rights only).
 			Wt::WPushButton* m_publish{nullptr};
 
 			// A COPY of the context, for media_editor_screen's m_ctx reason:
@@ -890,6 +911,11 @@ namespace admin
 			{
 				clean_status = "Saved by you, " + ui::short_when(m_draft->saved_at, m_ctx.formats, zone);
 			}
+			else if(m_just_published)
+			{
+				clean_status = "Published by you, " +
+				               ui::short_when(Wt::WDateTime::currentDateTime(), m_ctx.formats, zone);
+			}
 			auto* const status = ui::add_text(bar, clean_status, "editor-bar-status");
 			status->setId("editor-bar-status");
 			status->setAttributeValue("data-dirty-for", form_id);
@@ -938,15 +964,22 @@ namespace admin
 			{
 				return;
 			}
-			// Publish's label says what it does (drafts spec §7). Its press is
-			// wired with the publish step itself (Task 9).
+			// Publish's label says what it does (drafts spec §7): "Publish
+			// draft…" with a draft, "Save & publish…" with unsaved typing,
+			// a disabled "Published ✓" right after publishing, and a disabled
+			// "Publish…" with nothing new. The server renders "Publish…"
+			// enabled, which is what a browser without JavaScript keeps: the
+			// press then saves anything typed before it asks.
 			m_publish = ui::add_button(actions, "Publish…", ui::button_kind::primary, "publish-page");
 			m_publish->addStyleClass("editor-bar-publish");
 			m_publish->setAttributeValue("data-dirty-for", form_id);
 			m_publish->setAttributeValue("data-dirty-label", "Save & publish…");
-			m_publish->setAttributeValue("data-clean-label", m_draft.has_value() ? "Publish draft…" : "Publish…");
-			m_publish->setAttributeValue("data-clean-disabled", m_draft.has_value() ? "0" : "1");
+			m_publish->setAttributeValue("data-clean-label", m_just_published   ? "Published ✓"
+			                                                 : m_draft.has_value() ? "Publish draft…"
+			                                                                       : "Publish…");
+			m_publish->setAttributeValue("data-clean-disabled", m_draft.has_value() && !m_just_published ? "0" : "1");
 			m_publish->setAttributeValue("data-dirty-focus", "editor-bar-status");
+			m_publish->clicked().connect([this] { start_publish(); });
 		}
 
 		void page_editor_screen::build_this_page(Wt::WContainerWidget* parent)
@@ -972,8 +1005,19 @@ namespace admin
 			if(m_live->published)
 			{
 				// Takes the page off the site and keeps it, and its draft,
-				// here. Wired with Publish (Task 9).
-				ui::add_button(actions, "Unpublish…", ui::button_kind::destructive, "unpublish-page");
+				// here.
+				auto* const unpublish =
+				  ui::add_button(actions, "Unpublish…", ui::button_kind::destructive, "unpublish-page");
+				unpublish->clicked().connect(
+				  [this]
+				  {
+					  ask({.title         = "Unpublish page",
+					       .question      = "Take " + m_live->title +
+					                   " off the site? It stays here and can be published again.",
+					       .confirm_label = "Unpublish",
+					       .confirm_id    = "unpublish-confirm",
+					       .action        = [this] { unpublish_now(); }});
+				  });
 			}
 			auto* const remove = ui::add_button(actions, "Delete page…", ui::button_kind::destructive, "delete-page");
 			remove->clicked().connect(
@@ -1024,6 +1068,10 @@ namespace admin
 				box->setAttributeValue("aria-labelledby", "editor-confirm-question");
 			}
 			ui::add_paragraph(box, m_confirm->question, "editor-confirm-question")->setId("editor-confirm-question");
+			if(m_confirm->details)
+			{
+				m_confirm->details(box);
+			}
 
 			auto* const actions = box->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
@@ -1043,7 +1091,7 @@ namespace admin
 				  }
 			  });
 			auto* const yes =
-			  ui::add_button(actions, m_confirm->confirm_label, ui::button_kind::destructive, m_confirm->confirm_id);
+			  ui::add_button(actions, m_confirm->confirm_label, m_confirm->confirm_kind, m_confirm->confirm_id);
 			yes->clicked().connect(
 			  [this, in_popup]
 			  {
@@ -1227,7 +1275,8 @@ namespace admin
 				break;
 			}
 			load();
-			m_just_saved = true;
+			m_just_saved     = true;
+			m_just_published = false;
 			build();
 			mark_clean();
 			announce("Saved.");
@@ -1270,7 +1319,8 @@ namespace admin
 				break;
 			}
 			load();
-			m_just_saved = false;
+			m_just_saved     = false;
+			m_just_published = false;
 			build();
 			mark_clean();
 			announce("Added a section to the draft. Choose its type.");
@@ -1313,7 +1363,8 @@ namespace admin
 				break;
 			}
 			load();
-			m_just_saved = false;
+			m_just_saved     = false;
+			m_just_published = false;
 			build();
 			mark_clean();
 			announce("Deleted section " + std::to_string(ordinal) + " from the draft.");
@@ -1334,7 +1385,8 @@ namespace admin
 			// Tray photos the draft used stay in the tray (drafts spec §3).
 			m_drafts.discard(entity_kind::page, m_page_id);
 			load();
-			m_just_saved = false;
+			m_just_saved     = false;
+			m_just_published = false;
 			build();
 			mark_clean();
 			announce("Discarded the draft. This is the live page.");
@@ -1373,6 +1425,8 @@ namespace admin
 			m_revisions.record(entity_kind::page, m_page_id, to_json(before), m_session.user_id, summary);
 			// Its draft goes with it: nothing could ever publish it.
 			m_drafts.discard(entity_kind::page, m_page_id);
+			// A deleted page leaves the public nav in this tab now.
+			nav_changed();
 
 			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
 			{
@@ -1383,6 +1437,232 @@ namespace admin
 			report(summary + ".");
 			load();
 			build();
+		}
+
+		// ── Publish and Unpublish ─────────────────────────────────────────────
+
+		void page_editor_screen::nav_changed()
+		{
+			if(m_ctx.on_nav_changed)
+			{
+				m_ctx.on_nav_changed();
+			}
+		}
+
+		bool page_editor_screen::may_publish(const std::string& verb)
+		{
+			// The sign-in first: signed out, the tab is already on /members
+			// and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return false;
+			}
+			if(const auto refusal = publish_refusal(m_session, verb); !refusal.empty())
+			{
+				build();
+				report(refusal);
+				return false;
+			}
+			if(!m_live.has_value() || !m_content.find_page_by_id(m_page_id).has_value())
+			{
+				report("This page no longer exists, so nothing was " + verb + ".");
+				load();
+				build();
+				return false;
+			}
+			return true;
+		}
+
+		void page_editor_screen::start_publish()
+		{
+			if(!may_publish("published"))
+			{
+				return;
+			}
+
+			// Save & publish: what is typed goes into the draft first. The
+			// server cannot see the browser's dirty mark, so it compares the
+			// form with what it loaded — which is also how a browser without
+			// JavaScript, whose Publish… is always enabled, gets the same.
+			const auto state = form_state();
+			if(to_json(state) != to_json(m_base))
+			{
+				if(!valid_page_fields(state))
+				{
+					return;
+				}
+				const auto placements = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
+				switch(write_draft(state, placements))
+				{
+				case write_result::stale:
+					report_stale();
+					return;
+				case write_result::failed:
+					report("The draft could not be saved, so nothing was published. Try again in a moment.");
+					return;
+				case write_result::saved:
+					break;
+				}
+				load();
+				m_just_saved     = true;
+				m_just_published = false;
+				build();
+				mark_clean();
+			}
+			if(!m_draft.has_value())
+			{
+				report("There is nothing new to publish.");
+				return;
+			}
+			if(m_draft_unreadable)
+			{
+				report("The saved draft could not be read, so it cannot be published. Save draft replaces it with "
+				       "what this form shows.");
+				return;
+			}
+
+			const auto preview = describe_publish(m_ctx, m_page_id);
+			const auto version = m_draft->version;
+			ask({.title         = "Publish page",
+			     .question      = m_live->published ? "Publish this draft? The live page changes at once."
+			                                        : "Publish this page? It goes on the site at once.",
+			     .confirm_label = "Publish",
+			     .confirm_id    = "publish-confirm",
+			     .action        = [this, version] { publish_now(version); },
+			     .confirm_kind  = ui::button_kind::primary,
+			     .details       = [this, preview](Wt::WContainerWidget* host) { add_publish_details(host, preview); }});
+		}
+
+		void page_editor_screen::add_publish_details(Wt::WContainerWidget* host, const publish_preview& preview)
+		{
+			auto* const details = host->addNew<Wt::WContainerWidget>();
+			details->setId("publish-details");
+			details->setStyleClass("publish-details");
+
+			add_paragraph(details, preview.summary, "publish-summary")->setId("publish-summary");
+
+			// A list under a lead sentence, each a <ul> a screen reader
+			// counts; plain text, because every entry is typed text.
+			const auto add_list = [details](const std::string& id, const std::string& lead,
+			                                const std::vector<std::string>& entries)
+			{
+				if(entries.empty())
+				{
+					return;
+				}
+				add_paragraph(details, lead, "publish-list-lead")->setId(id + "-lead");
+				auto* const list = details->addNew<Wt::WContainerWidget>();
+				list->setHtmlTagName("ul");
+				list->setId(id);
+				list->setAttributeValue("aria-labelledby", id + "-lead");
+				for(const auto& entry: entries)
+				{
+					auto* const item = list->addNew<Wt::WContainerWidget>();
+					item->setHtmlTagName("li");
+					ui::add_text(item, entry);
+				}
+			};
+			add_list("publish-needs-input", "These fields still say NEEDS-INPUT:", preview.needs_input);
+			add_list("publish-other-pages", "This also changes the gallery on:", preview.other_pages_with_album);
+
+			if(!preview.tray_photos.empty())
+			{
+				add_paragraph(details, "New photos going on the site:", "publish-list-lead")->setId("publish-photos-lead");
+				auto* const list = details->addNew<Wt::WContainerWidget>();
+				list->setHtmlTagName("ul");
+				list->setId("publish-photos");
+				list->setStyleClass("publish-photos");
+				list->setAttributeValue("aria-labelledby", "publish-photos-lead");
+				for(const auto& photo: preview.tray_photos)
+				{
+					auto* const item = list->addNew<Wt::WContainerWidget>();
+					item->setHtmlTagName("li");
+					// Through /unlisted/tray/, which serves only someone who
+					// may see the tray: the photo is not public until this
+					// press publishes it.
+					auto* const img = item->addNew<Wt::WImage>(
+					  Wt::WLink{Wt::LinkType::Url, "/unlisted/tray/" + photo.file}, Wt::WString::fromUTF8(photo.alt_text));
+					img->setStyleClass("publish-photo");
+					img->setAttributeValue("width", "88");
+					img->setAttributeValue("height", "88");
+				}
+			}
+		}
+
+		void page_editor_screen::publish_now(int draft_version)
+		{
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			const auto old_slug = m_live.has_value() ? m_live->slug : std::string{};
+			const auto result   = publish_page_draft(m_ctx, m_page_id, {}, draft_version);
+			switch(result.outcome)
+			{
+			case publish_outcome::published:
+			case publish_outcome::albums_failed:
+			{
+				load();
+				m_just_saved     = false;
+				m_just_published = result.outcome == publish_outcome::published;
+				build();
+				mark_clean();
+				if(result.outcome == publish_outcome::published)
+				{
+					announce(result.message);
+				}
+				else
+				{
+					report(result.message);
+				}
+				nav_changed();
+				// The draft may have moved the page to a new slug: the address
+				// follows, without re-dispatching this screen.
+				if(m_live.has_value() && m_live->slug != old_slug)
+				{
+					if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+					{
+						app->setInternalPath(editor_path(m_live->slug), false);
+					}
+				}
+				return;
+			}
+			case publish_outcome::refused:
+				if(!publish_refusal(m_session, {}).empty())
+				{
+					// The actor lost publish rights: the screen loses its
+					// publish controls with the refusal.
+					build();
+				}
+				report(result.message);
+				return;
+			case publish_outcome::media_failed:
+			case publish_outcome::content_failed:
+				report(result.message);
+				return;
+			}
+		}
+
+		void page_editor_screen::unpublish_now()
+		{
+			if(!may_publish("unpublished"))
+			{
+				return;
+			}
+			if(!unpublish_page(m_ctx, m_page_id))
+			{
+				report("The page could not be taken off the site. It may be off it already; this shows it as it is "
+				       "now.");
+				load();
+				build();
+				return;
+			}
+			load();
+			m_just_published = false;
+			build();
+			announce("Unpublished. The page is off the site; it stays here, with its draft, and can be published "
+			         "again.");
+			nav_changed();
 		}
 
 		void page_editor_screen::build_album(Wt::WContainerWidget* const block,

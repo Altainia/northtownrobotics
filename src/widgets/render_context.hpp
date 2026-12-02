@@ -169,4 +169,10 @@ struct render_context
 	// last, so the contexts tests build field by field need not name it: null
 	// renders no number field.
 	attendance::attendance_db* attendance{nullptr};
+
+	// Called after a Publish, Unpublish or Delete of a page (drafts spec
+	// §8): the application rebuilds the public nav in this tab from the
+	// published pages. Last and defaulted, like `attendance`, so the
+	// contexts tests build need not name it; empty-callable safe.
+	std::function<void()> on_nav_changed{};
 };

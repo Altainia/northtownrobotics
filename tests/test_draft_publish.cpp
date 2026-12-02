@@ -1,0 +1,559 @@
+#include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "admin_test_fixture.hpp"
+#include "admin/draft_db.hpp"
+#include "admin/draft_publish.hpp"
+#include "admin/revocation.hpp"
+#include "auth/capability.hpp"
+
+// Publish (drafts spec §3): media, then content, then albums, then the draft
+// deleted — and the undo of each step when the next one fails. The anti-goals
+// are the reason for the order: nothing a drafter made reaches a visitor
+// before someone with publish rights publishes it, and a published page never
+// names a key the image list does not hold.
+
+namespace
+{
+	long long add_text_section(editor_fixture& fx, long long page_id, int ordinal, const std::string& heading)
+	{
+		section_entry s;
+		s.page_id = page_id;
+		s.ordinal = ordinal;
+		s.type    = "text";
+		s.heading = heading;
+		s.body    = "Body of " + heading;
+		return fx.content.add_section(s);
+	}
+
+	long long add_gallery_section(editor_fixture& fx, long long page_id, int ordinal, const std::string& album)
+	{
+		section_entry s;
+		s.page_id   = page_id;
+		s.ordinal   = ordinal;
+		s.type      = "gallery";
+		s.heading   = "Photos";
+		s.asset_key = album;
+		return fx.content.add_section(s);
+	}
+
+	long long make_drafter(editor_fixture& fx, const std::string& display_name = "Ava Quill")
+	{
+		const auto granter = fx.users.create_user("granter", "Granter", auth::role::admin, auth::actor::system());
+		REQUIRE(granter.has_value());
+		const auto created = fx.users.create_user("drafter", display_name, auth::role::student, auth::actor::system());
+		REQUIRE(created.has_value());
+		REQUIRE(fx.users.set_content_drafter(auth::actor::user(granter->user_id), created->user_id, true));
+		return created->user_id;
+	}
+
+	void sign_in(editor_fixture& fx, long long user_id)
+	{
+		REQUIRE(sign_in_for_test(fx.users, user_id, fx.session));
+	}
+
+	admin::page_snapshot live_of(editor_fixture& fx, long long page_id)
+	{
+		return admin::page_snapshot{*fx.content.find_page_by_id(page_id), fx.content.load_sections(page_id)};
+	}
+
+	void save_draft(editor_fixture& fx, long long page_id, const admin::page_snapshot& snap, long long by,
+	                std::vector<admin::placement> placements = {}, std::vector<admin::album_change> albums = {})
+	{
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(snap);
+		payload.placements    = std::move(placements);
+		payload.album_changes = std::move(albums);
+		const auto existing   = fx.drafts.find(admin::entity_kind::page, page_id);
+		REQUIRE(fx.drafts.save(admin::entity_kind::page, page_id, payload,
+		                       existing ? std::optional<int>{existing->version} : std::nullopt, by, 0) ==
+		        admin::draft_save::saved);
+	}
+
+	media::tray_photo put_in_tray(editor_fixture& fx, const std::string& key, const std::string& file)
+	{
+		std::filesystem::create_directories(fx.media_root / "tray");
+		{
+			std::ofstream out{fx.media_root / "tray" / file, std::ios::binary};
+			out << "bytes of " << file;
+		}
+		media::tray_photo p;
+		p.key         = key;
+		p.file        = file;
+		p.uploaded_by = 1;
+		p.uploaded_at = Wt::WDateTime::currentDateTime();
+		p.width       = 64;
+		p.height      = 48;
+		p.id          = fx.tray.add(p);
+		REQUIRE(p.id > 0);
+		return p;
+	}
+
+	// One listed image, "robot.hero", so album and alt-text changes have
+	// something real to name.
+	void seed_listed_image(editor_fixture& fx)
+	{
+		fx.write_media_file("img/robot-hero.png");
+		media::manifest_document doc;
+		doc.assets.push_back(asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png",
+		                                 .alt_text = "The robot", .credit = {}, .width = 0, .height = 0});
+		REQUIRE(fx.seed_manifest(doc).ok);
+	}
+
+	const asset_entry* listed(const media::loaded_manifest& loaded, const std::string& key)
+	{
+		for(const auto& a: loaded.document.assets)
+		{
+			if(a.key == key)
+			{
+				return &a;
+			}
+		}
+		return nullptr;
+	}
+
+	// A drafter's draft of FRC placing a tray photo in its one section.
+	struct tray_draft
+	{
+		long long         page{0};
+		long long         section{0};
+		long long         drafter{0};
+		long long         coach{0};
+		media::tray_photo photo;
+	};
+
+	tray_draft make_tray_draft(editor_fixture& fx)
+	{
+		tray_draft t;
+		t.page    = fx.add_page("frc", true);
+		t.section = add_text_section(fx, t.page, 1, "Our robot");
+		t.drafter = make_drafter(fx);
+		t.coach   = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+		t.photo   = put_in_tray(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
+
+		auto snap                      = live_of(fx, t.page);
+		snap.page.title                = "FRC, drafted";
+		snap.sections.front().asset_key = t.photo.key;
+		save_draft(fx, t.page, snap, t.drafter,
+		           {admin::placement{.where     = "section:" + std::to_string(t.section),
+		                             .key       = t.photo.key,
+		                             .alt_text  = "Students at the pit",
+		                             .credit    = "Ava",
+		                             .caption   = {},
+		                             .from_tray = true}});
+		sign_in(fx, t.coach);
+		return t;
+	}
+} // namespace
+
+TEST_CASE("publish lists the tray photo before the content names it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-order"};
+	const auto                 t = make_tray_draft(fx);
+
+	bool listed_first = false;
+	bool content_ran  = false;
+	auto ctx          = fx.context();
+	const auto result = admin::publish_page_draft(
+	  ctx, t.page,
+	  {.during_content =
+	     [&]
+	     {
+		     content_ran = true;
+		     // The content naming the key is being written: the image list
+		     // already holds it, and the site's own store has scanned it in.
+		     const auto asset = fx.media.find_asset(t.photo.key);
+		     listed_first     = asset.has_value() && asset->path == "img/" + t.photo.file;
+	     },
+	   .before_albums = {}});
+
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(content_ran);
+	CHECK(listed_first);
+
+	const auto live = live_of(fx, t.page);
+	CHECK(live.page.title == "FRC, drafted");
+	REQUIRE(live.sections.size() == 1);
+	CHECK(live.sections.front().asset_key == t.photo.key);
+
+	const auto        manifest = fx.manifest.load();
+	const auto* const entry    = listed(manifest, t.photo.key);
+	REQUIRE(entry != nullptr);
+	CHECK(entry->alt_text == "Students at the pit");
+	CHECK(entry->credit == "Ava");
+	// Out of the tray: its row and its file.
+	CHECK_FALSE(fx.tray.find_by_key(t.photo.key).has_value());
+	CHECK_FALSE(std::filesystem::exists(fx.media_root / "tray" / t.photo.file));
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, t.page).has_value());
+}
+
+TEST_CASE("a content failure unlists the tray photo, keeps the draft, changes nothing public")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-content-fails"};
+	const auto                 t      = make_tray_draft(fx);
+	const auto                 before = fx.drafts.find(admin::entity_kind::page, t.page);
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(
+	  ctx, t.page, {.during_content = [] { throw std::runtime_error{"database is locked"}; }, .before_albums = {}});
+
+	CHECK(result.outcome == admin::publish_outcome::content_failed);
+	CHECK_FALSE(result.message.empty());
+
+	// Nothing public: the page as it was, no history, no listed photo.
+	const auto live = live_of(fx, t.page);
+	CHECK(live.page.title == "Title frc");
+	CHECK(live.sections.front().asset_key.empty());
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, t.page).empty());
+	CHECK(listed(fx.manifest.load(), t.photo.key) == nullptr);
+	CHECK_FALSE(fx.media.find_asset(t.photo.key).has_value());
+	CHECK_FALSE(std::filesystem::exists(fx.media_root / "img" / t.photo.file));
+
+	// Back in the tray, row and file, and the draft untouched.
+	CHECK(fx.tray.find_by_key(t.photo.key).has_value());
+	CHECK(std::filesystem::exists(fx.media_root / "tray" / t.photo.file));
+	const auto after = fx.drafts.find(admin::entity_kind::page, t.page);
+	REQUIRE(after.has_value());
+	CHECK(after->version == before->version);
+	CHECK(after->payload.snapshot_json == before->payload.snapshot_json);
+	CHECK(after->payload.placements == before->payload.placements);
+}
+
+TEST_CASE("a manifest that cannot be read publishes nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-unreadable"};
+	const auto                 t = make_tray_draft(fx);
+	{
+		std::ofstream out{fx.manifest.manifest_path()};
+		out << "{ not json";
+	}
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(ctx, t.page);
+
+	CHECK(result.outcome == admin::publish_outcome::media_failed);
+	CHECK(result.message.find("could not be read") != std::string::npos);
+	CHECK(live_of(fx, t.page).page.title == "Title frc");
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, t.page).empty());
+	CHECK(fx.drafts.find(admin::entity_kind::page, t.page).has_value());
+	CHECK(std::filesystem::exists(fx.media_root / "tray" / t.photo.file));
+	CHECK(fx.tray.find_by_key(t.photo.key).has_value());
+}
+
+TEST_CASE("an album step failure leaves the content live and the draft holding only album changes")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-albums-fail"};
+	seed_listed_image(fx);
+	const auto coach = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page  = fx.add_page("media", true);
+	add_gallery_section(fx, page, 1, "2025");
+
+	auto snap       = live_of(fx, page);
+	snap.page.title = "Media, drafted";
+	const std::vector<admin::album_change> albums{
+	  admin::album_change{.album = "2025", .key = "robot.hero", .add = true, .caption = "At the regional"}};
+	save_draft(fx, page, snap, coach, {}, albums);
+
+	auto ctx = fx.context();
+	SECTION("the step throws")
+	{
+		const auto result = admin::publish_page_draft(
+		  ctx, page, {.during_content = {}, .before_albums = [] { throw std::runtime_error{"disk full"}; }});
+
+		CHECK(result.outcome == admin::publish_outcome::albums_failed);
+		CHECK(result.message.find("gallery") != std::string::npos);
+		// The content is live.
+		CHECK(live_of(fx, page).page.title == "Media, drafted");
+		CHECK(live_of(fx, page).page.published);
+		// No album entry was written.
+		CHECK(fx.manifest.load().document.media_items.empty());
+		// The draft is kept, holding the live page and the album change only.
+		const auto draft = fx.drafts.find(admin::entity_kind::page, page);
+		REQUIRE(draft.has_value());
+		CHECK(draft->payload.album_changes == albums);
+		CHECK(draft->payload.placements.empty());
+		const auto kept = admin::page_from_json(draft->payload.snapshot_json);
+		REQUIRE(kept.has_value());
+		CHECK(kept->page.title == "Media, drafted");
+
+		// Publish again: only the gallery changes, and the draft goes.
+		const auto again = admin::publish_page_draft(ctx, page);
+		CHECK(again.outcome == admin::publish_outcome::published);
+		const auto items = fx.manifest.load().document.media_items;
+		REQUIRE(items.size() == 1);
+		CHECK(items.front().album == "2025");
+		CHECK(items.front().caption == "At the regional");
+		CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	}
+	SECTION("the step succeeds, and a removal takes the photo out of the album")
+	{
+		REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
+		REQUIRE(fx.manifest.load().document.media_items.size() == 1);
+
+		save_draft(fx, page, live_of(fx, page), coach, {},
+		           {admin::album_change{.album = "2025", .key = "robot.hero", .add = false, .caption = {}}});
+		REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
+		CHECK(fx.manifest.load().document.media_items.empty());
+		// The image itself stays listed.
+		CHECK(listed(fx.manifest.load(), "robot.hero") != nullptr);
+	}
+}
+
+TEST_CASE("history records 'Published Ava Quill's draft: changed title' when the author is not the publisher, and "
+          "'Changed title' when they are")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-history"};
+	const auto                 page    = fx.add_page("frc", true);
+	const auto                 drafter = make_drafter(fx);
+	const auto                 coach =
+	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+
+	auto snap       = live_of(fx, page);
+	snap.page.title = "Ava's title";
+	save_draft(fx, page, snap, drafter);
+	sign_in(fx, coach);
+	auto ctx = fx.context();
+	REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
+
+	snap.page.title = "Coach's title";
+	save_draft(fx, page, snap, coach);
+	const auto own = admin::publish_page_draft(ctx, page);
+	REQUIRE(own.outcome == admin::publish_outcome::published);
+	CHECK(own.summary == "Changed title");
+
+	const auto history = fx.revisions.history_for(admin::entity_kind::page, page);
+	REQUIRE(history.size() == 2);
+	std::vector<std::string> summaries;
+	for(const auto& r: history)
+	{
+		summaries.push_back(r.summary);
+	}
+	CHECK(std::ranges::find(summaries, "Published Ava Quill's draft: changed title") != summaries.end());
+	CHECK(std::ranges::find(summaries, "Changed title") != summaries.end());
+	// A revision holds what the page WAS, so reverting to it undoes the publish.
+	for(const auto& r: history)
+	{
+		if(r.summary.starts_with("Published Ava"))
+		{
+			CHECK(r.snapshot_json.find("Title frc") != std::string::npos);
+		}
+	}
+}
+
+TEST_CASE("a drafter's forged publish is refused with the access sentence and writes nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-forged"};
+	const auto                 t = make_tray_draft(fx);
+	sign_in(fx, t.drafter);
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(ctx, t.page);
+
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message == admin::access_changed_message("published", "publish this site's content"));
+	CHECK(live_of(fx, t.page).page.title == "Title frc");
+	CHECK(fx.drafts.find(admin::entity_kind::page, t.page).has_value());
+	CHECK(listed(fx.manifest.load(), t.photo.key) == nullptr);
+	CHECK(std::filesystem::exists(fx.media_root / "tray" / t.photo.file));
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, t.page).empty());
+
+	// Nor may a drafter take a page off the site.
+	CHECK_FALSE(admin::unpublish_page(ctx, t.page));
+	CHECK(fx.content.find_page_by_id(t.page)->published);
+}
+
+TEST_CASE("publishing deletes the draft and sets published")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-new-page"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page = fx.add_page("new-page", false);
+
+	auto snap           = live_of(fx, page);
+	snap.page.slug      = "outreach";
+	snap.page.title     = "Outreach";
+	snap.page.nav_label = "Outreach";
+	section_entry added;
+	added.id      = -1;
+	added.ordinal = 1;
+	added.type    = "text";
+	added.heading = "What we do";
+	snap.sections.push_back(added);
+	save_draft(fx, page, snap, fx.session.user_id);
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(ctx, page);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(result.summary == "Published the new page 'outreach'");
+
+	const auto live = live_of(fx, page);
+	CHECK(live.page.published);
+	CHECK(live.page.slug == "outreach");
+	REQUIRE(live.sections.size() == 1);
+	CHECK(live.sections.front().id > 0);
+	CHECK(live.sections.front().heading == "What we do");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+}
+
+TEST_CASE("publish updates the page's own sections, inserts new ones, deletes removed ones, and never touches "
+          "another page's section")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-sections"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto frc     = fx.add_page("frc", true);
+	const auto alumni  = fx.add_page("alumni", true);
+	const auto kept    = add_text_section(fx, frc, 1, "Kept");
+	const auto removed = add_text_section(fx, frc, 2, "Removed");
+	const auto theirs  = add_text_section(fx, alumni, 1, "Alumni's own");
+
+	auto snap = live_of(fx, frc);
+	snap.sections.erase(snap.sections.begin() + 1);
+	snap.sections.front().heading = "Kept, edited";
+	// A crafted (or stale) draft naming another page's section.
+	section_entry foreign   = fx.content.load_sections(alumni).front();
+	foreign.heading         = "Hijacked";
+	foreign.ordinal         = 2;
+	snap.sections.push_back(foreign);
+	section_entry added;
+	added.id      = -1;
+	added.ordinal = 3;
+	added.type    = "text";
+	added.heading = "Added";
+	snap.sections.push_back(added);
+	save_draft(fx, frc, snap, fx.session.user_id);
+
+	auto ctx = fx.context();
+	REQUIRE(admin::publish_page_draft(ctx, frc).outcome == admin::publish_outcome::published);
+
+	const auto sections = fx.content.load_sections(frc);
+	REQUIRE(sections.size() == 2);
+	CHECK(sections[0].id == kept);
+	CHECK(sections[0].heading == "Kept, edited");
+	CHECK(sections[1].heading == "Added");
+	CHECK(sections[1].id != removed);
+	CHECK(std::ranges::none_of(sections, [&](const section_entry& s) { return s.id == theirs || s.id == removed; }));
+
+	const auto other = fx.content.load_sections(alumni);
+	REQUIRE(other.size() == 1);
+	CHECK(other.front().id == theirs);
+	CHECK(other.front().heading == "Alumni's own");
+	CHECK(other.front().page_id == alumni);
+}
+
+TEST_CASE("publish re-checks the page's slug and title and writes nothing when one would break the page")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-fields"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto frc = fx.add_page("frc", true);
+	fx.add_page("ftc", true);
+	auto ctx = fx.context();
+
+	const auto refused_with = [&](const std::string& slug, const std::string& title, const std::string& words)
+	{
+		auto snap       = live_of(fx, frc);
+		snap.page.slug  = slug;
+		snap.page.title = title;
+		save_draft(fx, frc, snap, fx.session.user_id);
+		const auto result = admin::publish_page_draft(ctx, frc);
+		CHECK(result.outcome == admin::publish_outcome::refused);
+		CHECK(result.message.find(words) != std::string::npos);
+		CHECK(fx.content.find_page_by_id(frc)->slug == "frc");
+		CHECK(fx.drafts.find(admin::entity_kind::page, frc).has_value());
+	};
+	refused_with("admin", "FRC", "reserved");
+	refused_with("ftc", "FRC", "another page already uses");
+	refused_with("", "FRC", "needs a slug");
+	refused_with("Bad Slug", "FRC", "lowercase letters");
+	refused_with("frc", "", "needs a title");
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, frc).empty());
+}
+
+TEST_CASE("unpublish keeps the draft")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-unpublish"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page = fx.add_page("frc", true);
+	auto       snap = live_of(fx, page);
+	snap.page.title = "Drafted";
+	save_draft(fx, page, snap, fx.session.user_id);
+
+	auto ctx = fx.context();
+	REQUIRE(admin::unpublish_page(ctx, page));
+	CHECK_FALSE(fx.content.find_page_by_id(page)->published);
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+	CHECK(fx.drafts.find(admin::entity_kind::page, page).has_value());
+
+	const auto history = fx.revisions.history_for(admin::entity_kind::page, page);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary == "Unpublished the page 'frc'");
+
+	// Not live any more: a second press changes nothing.
+	CHECK_FALSE(admin::unpublish_page(ctx, page));
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).size() == 1);
+}
+
+TEST_CASE("describe_publish lists NEEDS-INPUT fields and other pages showing a changed album")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-describe"};
+	seed_listed_image(fx);
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page  = fx.add_page("frc", true);
+	const auto media = fx.add_page("media", true);
+	const auto off   = fx.add_page("hidden", false);
+	add_text_section(fx, page, 1, "First");
+	add_text_section(fx, page, 2, "Second");
+	add_gallery_section(fx, page, 3, "2025");
+	add_gallery_section(fx, media, 1, "2025");
+	add_gallery_section(fx, off, 1, "2025");
+	const auto photo = put_in_tray(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
+
+	auto snap                  = live_of(fx, page);
+	snap.page.title            = "NEEDS-INPUT: the page's name";
+	snap.sections.at(1).body   = "NEEDS-INPUT: what we did this year";
+	snap.sections.at(0).asset_key = photo.key;
+	save_draft(fx, page, snap, fx.session.user_id,
+	           {admin::placement{.where     = "section:" + std::to_string(snap.sections.at(0).id),
+	                             .key       = photo.key,
+	                             .alt_text  = "Alt",
+	                             .credit    = {},
+	                             .caption   = {},
+	                             .from_tray = true}},
+	           {admin::album_change{.album = "2025", .key = "robot.hero", .add = true, .caption = {}}});
+
+	auto       ctx     = fx.context();
+	const auto preview = admin::describe_publish(ctx, page);
+	CHECK(preview.summary == "Changed title and section content");
+	CHECK(std::ranges::find(preview.needs_input, "Title: the page will not be found") != preview.needs_input.end());
+	CHECK(std::ranges::find(preview.needs_input, "Section 2 body: hidden from visitors") !=
+	      preview.needs_input.end());
+	CHECK(preview.needs_input.size() == 2);
+	// Media shows album 2025 too and is live; the page being published and a
+	// page not on the site are not named.
+	CHECK(preview.other_pages_with_album == std::vector<std::string>{"Title media"});
+	CHECK(preview.tray_photos == std::vector<admin::publish_preview::new_photo>{{photo.file, "Alt"}});
+}

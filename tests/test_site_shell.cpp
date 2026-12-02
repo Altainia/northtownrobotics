@@ -180,3 +180,42 @@ TEST_CASE("set_nav_label relabels one nav link in place, and restores the page's
 	// No such link, no change, no throw.
 	CHECK_NOTHROW(shell.set_nav_label("nowhere", std::string{"X"}));
 }
+
+// Drafts spec §8: a Publish, Unpublish or Delete of a page rebuilds the
+// public nav in this tab, keeping whichever link marks the current page and
+// any label the member area gave a link.
+TEST_CASE("set_items replaces the nav links and keeps the active marker", "[site_shell]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	site_shell shell{std::vector<nav_item>{{"home", "Home"}, {"frc", "FRC"}, {"members", "Members"}},
+	                 theme::choice::auto_};
+	shell.set_active("frc");
+	shell.set_nav_label("members", std::string{"My account"});
+
+	shell.set_items({{"home", "Home"}, {"outreach", "Outreach"}, {"frc", "FRC Team"}, {"members", "Members"}});
+	const auto html = render(shell);
+	const auto nav  = html.substr(html.find("id=\"site-nav\""), html.find("</nav>", html.find("id=\"site-nav\"")) -
+	                                                               html.find("id=\"site-nav\""));
+
+	CHECK(nav.find(">Outreach<") != std::string::npos);
+	CHECK(nav.find(">FRC Team<") != std::string::npos);
+	CHECK(nav.find(">FRC<") == std::string::npos);
+	// In the new order.
+	CHECK(nav.find(">Outreach<") < nav.find(">FRC Team<"));
+	// The current page is still marked, on its new link.
+	const auto frc = nav.rfind("<a", nav.find(">FRC Team<"));
+	const auto tag = nav.substr(frc, nav.find('>', frc) - frc);
+	CHECK(tag.find("aria-current=\"page\"") != std::string::npos);
+	const auto outreach = nav.rfind("<a", nav.find(">Outreach<"));
+	CHECK(nav.substr(outreach, nav.find('>', outreach) - outreach).find("aria-current=\"page\"") == std::string::npos);
+	// The member area's label survives the rebuild.
+	CHECK(nav.find(">My account<") != std::string::npos);
+
+	// A page unpublished away leaves the nav.
+	shell.set_items({{"home", "Home"}, {"members", "Members"}});
+	const auto after = render(shell);
+	CHECK(after.find(">FRC Team<") == std::string::npos);
+	CHECK(after.find(">Outreach<") == std::string::npos);
+}

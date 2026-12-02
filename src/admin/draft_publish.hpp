@@ -1,0 +1,101 @@
+#pragma once
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "widgets/render_context.hpp"
+
+namespace admin
+{
+	enum class publish_outcome
+	{
+		published,
+		// Nothing was written: the actor may not publish, there is no draft,
+		// or a page field the draft holds would make the page unreachable.
+		refused,
+		// Step 1 failed: nothing was published, and any photo it had listed
+		// is back in the tray.
+		media_failed,
+		// Step 2 failed: step 1 was undone, nothing was published.
+		content_failed,
+		// Step 3 failed: the content is live, and the draft holds only its
+		// album changes, ready to be published again.
+		albums_failed,
+	};
+
+	struct publish_result
+	{
+		publish_outcome outcome{publish_outcome::refused};
+		// What the editor says: the reason for anything but `published`,
+		// and what happened for that.
+		std::string message;
+		// The History summary recorded for the content step (empty when it
+		// did not run).
+		std::string summary;
+	};
+
+	// Test seams, and only that: production passes none. Each runs at one
+	// point of the publish; a throw from one is the failure of that step.
+	struct publish_hooks
+	{
+		// Inside the content step's transaction, after its writes and before
+		// it commits.
+		std::function<void()> during_content;
+		// At the start of the album step.
+		std::function<void()> before_albums;
+	};
+
+	// Spec §3's three steps for a page's draft — media, content, albums —
+	// then the draft deleted. Re-checks the sign-in and publish_refusal
+	// itself, and every page field a publish could break (slug empty,
+	// reserved, not a URL segment or taken by another page; title empty),
+	// before any step runs.
+	//
+	// Sections are matched against the page's own live sections: a draft
+	// section with a positive id updates that section only when it is on
+	// this page (any other is skipped, never re-parented and never inserted),
+	// a negative id is inserted, and a live section the draft does not name
+	// is deleted.
+	//
+	// `expected_version`, when given, is the draft version the confirmation
+	// described; a draft saved again since is refused rather than published
+	// unseen.
+	publish_result publish_page_draft(const render_context& ctx,
+	                                  long long             page_id,
+	                                  const publish_hooks&  hooks            = {},
+	                                  std::optional<int>    expected_version = std::nullopt);
+
+	// Takes a live page off the site, keeping it and its draft. Records
+	// "Unpublished the page '<slug>'". False when it was not live, is gone,
+	// or the actor may not publish.
+	bool unpublish_page(const render_context& ctx, long long page_id);
+
+	// What the publish confirmation shows.
+	struct publish_preview
+	{
+		// What History will record.
+		std::string              summary;
+		// Each field still holding a NEEDS-INPUT marker, with what a visitor
+		// sees instead: "Section 2 body: hidden from visitors", "Title: the
+		// page will not be found".
+		std::vector<std::string> needs_input;
+		// Every other live page with a gallery showing an album the draft
+		// changes, by title.
+		std::vector<std::string> other_pages_with_album;
+		// The tray photos the publish lists: the file under media/tray/ (the
+		// confirmation draws each through /unlisted/tray/<file>) and the alt
+		// text the draft wrote for it.
+		struct new_photo
+		{
+			std::string file;
+			std::string alt_text;
+
+			bool operator==(const new_photo&) const = default;
+		};
+		std::vector<new_photo> tray_photos;
+	};
+
+	publish_preview describe_publish(const render_context& ctx, long long page_id);
+} // namespace admin

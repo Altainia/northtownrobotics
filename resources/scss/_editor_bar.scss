@@ -93,6 +93,36 @@ html:has(.editor-bar) {
   }
 }
 
+// Publish's confirmation: what changes, then the lists (NEEDS-INPUT fields,
+// other pages with a changed gallery, new photos), then the buttons.
+.publish-details {
+  margin: v.$space-sm 0 v.$space-md;
+
+  .publish-list-lead {
+    margin: v.$space-sm 0 0;
+    font-weight: 600;
+  }
+
+  ul {
+    margin: v.$space-xs 0 0;
+  }
+}
+
+.publish-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+  padding: 0;
+  list-style: none;
+}
+
+.publish-photo {
+  display: block;
+  width: 5.5rem;
+  height: 5.5rem;
+  object-fit: cover;
+}
+
 // "Page details", "Sections" and "This page" are visibly separate groups: a
 // rule and a gap larger than the one between two sections.
 .editor-group {
