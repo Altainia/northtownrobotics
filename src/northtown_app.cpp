@@ -986,16 +986,18 @@ bool northtown_app::try_admin_path(const std::string& path)
 	}
 
 	const auto access = admin::access_of(m_session);
-	if(!admin::may_open(access, path))
-	{
-		show_not_found();
-		return true;
-	}
-	// An uploader's only screen is the photo tray; /admin goes there. The
-	// change is emitted so handle_path renders it and the address follows.
+	// An uploader's only screen is the photo tray; /admin goes there (My
+	// account's Site admin and the Admin link both name /admin). Before the
+	// route gate, which opens only /admin/photos to an uploader. The change
+	// is emitted so handle_path renders it and the address follows.
 	if(access == admin::admin_access::uploader && path == paths::admin_path)
 	{
 		setInternalPath("/admin/photos", true);
+		return true;
+	}
+	if(!admin::may_open(access, path))
+	{
+		show_not_found();
 		return true;
 	}
 

@@ -299,6 +299,21 @@ export const pageDraftsAdminCredentials = {
 };
 export const pageDraftsAdminClaimLinkFile = path.join(TEST_DIR, 'page-drafts-admin-claim.txt');
 export const pageDraftsAdminStateFile = path.join(TEST_DIR, 'page-drafts-admin-storage-state.json');
+// drafts-visitor.spec.ts's own: it makes a coach, a drafter and an uploader
+// and grants the two grants, which needs manage_users, and every other
+// bootstrap admin's single-use link is claimed by another file, in another
+// worker.
+const DRAFTS_VISITOR_ADMIN_USERNAME = 'e2e-drafts-visitor-admin';
+export const draftsVisitorAdminCredentials = {
+  username: DRAFTS_VISITOR_ADMIN_USERNAME,
+  password: 'e2e-drafts-visitor-passphrase',
+};
+export const draftsVisitorAdminClaimLinkFile = path.join(TEST_DIR, 'drafts-visitor-admin-claim.txt');
+export const draftsVisitorAdminStateFile = path.join(TEST_DIR, 'drafts-visitor-admin-storage-state.json');
+// The saved sign-ins of the accounts that spec makes, one file each: each
+// account signs in once, because a username may sign in only ten times an
+// hour and the spec's tests each open a fresh browser.
+export const draftsVisitorStateFile = (who: string) => path.join(TEST_DIR, `drafts-visitor-${who}-storage-state.json`);
 // The server's database, which that spec reads the mail outbox from: the
 // links a confirmation and a reset send exist nowhere else.
 export const serverDatabaseFile = path.join(TEST_DIR, 'northtown.db');
@@ -388,6 +403,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${REMOVE_EMAIL_ADMIN_USERNAME} > ${TEST_DIR}/remove-email-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PHOTO_TRAY_ADMIN_USERNAME} > ${TEST_DIR}/photo-tray-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PAGE_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/page-drafts-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAFTS_VISITOR_ADMIN_USERNAME} > ${TEST_DIR}/drafts-visitor-admin-claim.txt &&`,
       // In braces so the redirections below apply to the server alone.
       `{ ${BINARY}`,
       `--approot ${TEST_DIR}`,
