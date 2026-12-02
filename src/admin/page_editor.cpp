@@ -394,7 +394,8 @@ namespace admin
 			void save_draft();
 			void add_section();
 			void remove_section(long long section_id);
-			void discard_draft();
+			// Discards the draft only while it is still `version`.
+			void discard_draft(int version);
 			void remove_page();
 
 			// Publish… (and Save & publish…): saves what is typed first, then
@@ -421,7 +422,20 @@ namespace admin
 			// in a field only a key drafter_visible_keys names (one the live
 			// section already shows stays). False, with the fields marked and
 			// the reason reported, when it may not go ahead.
-			bool valid_images(const page_snapshot& state);
+			//
+			// Add section and Delete section ask only the key question
+			// (`keys_only`): they write the draft too, and a key a drafter may
+			// not use, saved by one of them, would come back as one "the saved
+			// draft already holds". A tray photo's alt text is Save draft's
+			// question, asked where its words are written. `refused` leads the
+			// report ("The draft was not saved: ").
+			enum class image_check
+			{
+				all,
+				keys_only,
+			};
+			bool valid_images(const page_snapshot& state, image_check check = image_check::all,
+			                  const std::string& refused = "The draft was not saved: ");
 			// The placement fields under section `id`'s key: shown for `key`
 			// with `with`'s words (empty without one), or hidden.
 			void show_placement_fields(long long id, const std::string& key, const placement* with);
@@ -1030,11 +1044,14 @@ namespace admin
 				discard->clicked().connect(
 				  [this]
 				  {
+					  // What the question asks about is the draft as it is
+					  // now: one saved again before the confirm is kept.
+					  const int version = m_draft.has_value() ? m_draft->version : 0;
 					  ask({.title         = "Discard draft",
 					       .question      = "Discard this draft? The live page is not affected.",
 					       .confirm_label = "Discard draft",
 					       .confirm_id    = "discard-draft-confirm",
-					       .action        = [this] { discard_draft(); }});
+					       .action        = [this, version] { discard_draft(version); }});
 				  });
 			}
 
@@ -1436,7 +1453,7 @@ namespace admin
 			}
 		}
 
-		bool page_editor_screen::valid_images(const page_snapshot& state)
+		bool page_editor_screen::valid_images(const page_snapshot& state, image_check check, const std::string& refused)
 		{
 			const auto placements = placements_for(state);
 			const bool drafter    = !may_edit_content(m_session);
@@ -1486,7 +1503,7 @@ namespace admin
 
 				// A photo still in the tray goes on the site only with the alt
 				// text its placement carries (drafts spec §4).
-				if(m_ctx.tray.find_by_key(key).has_value())
+				if(check == image_check::all && m_ctx.tray.find_by_key(key).has_value())
 				{
 					const auto placed = std::ranges::find(placements, placement_where(section->id), &placement::where);
 					if(placed == placements.end() || text::is_blank(placed->alt_text))
@@ -1507,7 +1524,7 @@ namespace admin
 			}
 			if(first_problem.has_value())
 			{
-				report("The draft was not saved: " + *first_problem);
+				report(refused + *first_problem);
 				return false;
 			}
 			return true;
@@ -1593,7 +1610,11 @@ namespace admin
 			}
 			// What is typed goes into the draft first, then the new section,
 			// then the form is rebuilt from the draft: nothing typed is lost.
-			auto      state  = form_state();
+			auto state = form_state();
+			if(!valid_images(state, image_check::keys_only, "The section was not added: "))
+			{
+				return;
+			}
 			long long lowest = 0;
 			for(const auto& section: state.sections)
 			{
@@ -1648,6 +1669,12 @@ namespace admin
 			{
 				section.ordinal = ++renumbered;
 			}
+			// The sections that stay: deleting the one holding a key the
+			// drafter may not use is allowed, and takes the key with it.
+			if(!valid_images(state, image_check::keys_only, "The section was not deleted: "))
+			{
+				return;
+			}
 
 			// An image the draft placed in that section goes with it: the
 			// section is no longer in `state`, so placements_for drops it.
@@ -1670,7 +1697,7 @@ namespace admin
 			announce("Deleted section " + std::to_string(ordinal) + " from the draft.");
 		}
 
-		void page_editor_screen::discard_draft()
+		void page_editor_screen::discard_draft(int version)
 		{
 			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
 			{
@@ -1683,7 +1710,19 @@ namespace admin
 				return;
 			}
 			// Tray photos the draft used stay in the tray (drafts spec §3).
-			m_drafts.discard(entity_kind::page, m_page_id);
+			// Version-checked, as Publish is: a save that landed while the
+			// question was open is not thrown away unseen.
+			if(!m_drafts.discard(entity_kind::page, m_page_id, version) &&
+			   m_drafts.find(entity_kind::page, m_page_id).has_value())
+			{
+				load();
+				m_just_saved     = false;
+				m_just_published = false;
+				build();
+				mark_clean();
+				report("Someone saved this draft again, so it was not discarded.");
+				return;
+			}
 			load();
 			m_just_saved     = false;
 			m_just_published = false;
@@ -1892,6 +1931,40 @@ namespace admin
 					img->setStyleClass("publish-photo");
 					img->setAttributeValue("width", "88");
 					img->setAttributeValue("height", "88");
+					// The words going on the site with it, as visible text: an
+					// alt attribute is read by nobody who can see the picture.
+					auto* const words = item->addNew<Wt::WContainerWidget>();
+					words->setStyleClass("publish-photo-words");
+					ui::add_paragraph(words, "Alt text: " + photo.alt_text);
+					if(!text::is_blank(photo.credit))
+					{
+						ui::add_paragraph(words, "Credit: " + photo.credit);
+					}
+				}
+			}
+
+			// Model A: one alt text per image, so a listed image re-described
+			// in this draft changes on every page that shows it.
+			if(!preview.alt_changes.empty())
+			{
+				add_paragraph(details, "Alt text that will change:", "publish-list-lead")
+				  ->setId("publish-alt-changes-lead");
+				auto* const list = details->addNew<Wt::WContainerWidget>();
+				list->setHtmlTagName("ul");
+				list->setId("publish-alt-changes");
+				list->setStyleClass("publish-alt-changes");
+				list->setAttributeValue("aria-labelledby", "publish-alt-changes-lead");
+				for(const auto& change: preview.alt_changes)
+				{
+					auto* const item = list->addNew<Wt::WContainerWidget>();
+					item->setHtmlTagName("li");
+					ui::add_paragraph(item, change.key, "publish-alt-key");
+					ui::add_paragraph(item, "Now: " + (change.old_alt.empty() ? std::string{"(none)"} : change.old_alt));
+					ui::add_paragraph(item, "After publishing: " + change.new_alt);
+					if(!change.also_shown_on.empty())
+					{
+						ui::add_paragraph(item, "Also shown on: " + text::join(change.also_shown_on, ", "));
+					}
 				}
 			}
 		}

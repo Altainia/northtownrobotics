@@ -939,3 +939,63 @@ TEST_CASE("a placement that kept its prefilled alt text does not revert an alt t
 		CHECK(listed(fx.manifest.load(), "robot.hero")->alt_text == "The robot lifting a cone");
 	}
 }
+
+TEST_CASE("describe_publish shows the alt text a draft rewrites, where else it shows, and each new photo's words")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-describe-alt"};
+	seed_listed_image(fx);
+	const auto me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_text_section(fx, page, 1, "Robot");
+	add_text_section(fx, page, 2, "Pit");
+	// The same image, already on the live FRC page and on Home.
+	{
+		auto live = fx.content.load_sections(page);
+		live.front().asset_key = "robot.hero";
+		fx.content.update_section(live.front());
+	}
+	const auto home = fx.add_page("home", true);
+	{
+		section_entry s;
+		s.page_id   = home;
+		s.ordinal   = 1;
+		s.type      = "text";
+		s.heading   = "Welcome";
+		s.body      = "Hello";
+		s.asset_key = "robot.hero";
+		fx.content.add_section(s);
+	}
+	const auto photo = put_in_tray(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
+
+	auto snap                       = live_of(fx, page);
+	snap.sections.at(1).asset_key   = photo.key;
+	const auto pit                  = snap.sections.at(1).id;
+	save_draft(fx, page, snap, me,
+	           {admin::placement{.where     = "section:" + std::to_string(section),
+	                             .key       = "robot.hero",
+	                             .alt_text  = "The robot lifting a cone",
+	                             .credit    = {},
+	                             .caption   = {},
+	                             .from_tray = false},
+	            admin::placement{.where     = "section:" + std::to_string(pit),
+	                             .key       = photo.key,
+	                             .alt_text  = "Students at the pit",
+	                             .credit    = "Ava",
+	                             .caption   = {},
+	                             .from_tray = true}});
+
+	auto       ctx     = fx.context();
+	const auto preview = admin::describe_publish(ctx, page);
+	REQUIRE(preview.alt_changes.size() == 1);
+	CHECK(preview.alt_changes.front().key == "robot.hero");
+	CHECK(preview.alt_changes.front().old_alt == "The robot");
+	CHECK(preview.alt_changes.front().new_alt == "The robot lifting a cone");
+	// The other published places only: FRC itself is the page being published.
+	CHECK(preview.alt_changes.front().also_shown_on == std::vector<std::string>{"Title home"});
+
+	REQUIRE(preview.tray_photos.size() == 1);
+	CHECK(preview.tray_photos.front().alt_text == "Students at the pit");
+	CHECK(preview.tray_photos.front().credit == "Ava");
+}

@@ -2431,6 +2431,8 @@ const states: PageState[] = [
       'dialog#editor-dialog[open] #publish-summary',
       'dialog#editor-dialog[open] #publish-needs-input li',
       'dialog#editor-dialog[open] #publish-photos img[alt]',
+      // The alt text written for the photo, as visible words beside it.
+      'dialog#editor-dialog[open] #publish-photos .publish-photo-words p',
       'dialog#editor-dialog[open] #publish-confirm',
       'dialog#editor-dialog[open] #confirm-keep',
     ],

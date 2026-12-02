@@ -108,18 +108,44 @@ html:has(.editor-bar) {
   }
 }
 
+// Each new photo is its thumbnail with its alt text and credit beside it.
 .publish-photos {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: v.$space-sm;
   padding: 0;
   list-style: none;
+
+  > li {
+    display: flex;
+    gap: v.$space-sm;
+    align-items: flex-start;
+  }
+}
+
+.publish-photo-words,
+.publish-alt-changes > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  p {
+    margin: 0;
+  }
+}
+
+.publish-alt-changes > li + li {
+  margin-top: v.$space-xs;
+}
+
+.publish-alt-key {
+  font-weight: 600;
 }
 
 .publish-photo {
   display: block;
   width: 5.5rem;
   height: 5.5rem;
+  flex: none;
   object-fit: cover;
 }
 

@@ -2854,6 +2854,57 @@ TEST_CASE("a drafter's typed key previews only a key they may see", "[picker][dr
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
 }
 
+TEST_CASE("a drafter's Add section and Delete section do not save a key they may not use", "[picker][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	const auto                 w = build_drafter_world(fixture);
+	sign_in_drafter(fixture);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_page_editor("frc", ctx);
+	REQUIRE(editor != nullptr);
+	const auto field = asset_field(w.frc_hero);
+
+	// Typed, then Add section: refused on the field, and nothing saved, so a
+	// later Save draft cannot take it for a key the draft already held.
+	set_key_and_leave(*editor, field, "unused.shot");
+	click(*editor, "add-section");
+	CHECK(text_of(*editor, field + "-error").find("not one you can use") != std::string::npos);
+	CHECK(text_of(*editor, "page-editor-summary").find("image key is not one you can use") != std::string::npos);
+	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
+
+	// The same for Delete section.
+	const auto second = "section-" + std::to_string(w.frc_second);
+	click(*editor, second + "-delete");
+	click(*editor, second + "-delete-confirm");
+	CHECK(text_of(*editor, field + "-error").find("not one you can use") != std::string::npos);
+	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
+
+	// Deleting the section that holds it is allowed: the key goes with it.
+	click(*editor, "section-" + std::to_string(w.frc_hero) + "-delete");
+	click(*editor, "section-" + std::to_string(w.frc_hero) + "-delete-confirm");
+	REQUIRE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
+	{
+		const auto snap = admin::page_from_json(
+		  fixture.drafts.find(admin::entity_kind::page, w.frc)->payload.snapshot_json);
+		REQUIRE(snap.has_value());
+		CHECK(snap->sections.size() == 1);
+		CHECK(snap->sections.front().id == w.frc_second);
+	}
+	fixture.drafts.discard(admin::entity_kind::page, w.frc);
+
+	// A tray photo still waiting for its alt text does not stop Add section:
+	// that is Save draft's question, asked where the words are written.
+	const auto fresh = admin::make_page_editor("frc", ctx);
+	REQUIRE(fresh != nullptr);
+	set_key_and_leave(*fresh, field, tray_key);
+	click(*fresh, "add-section");
+	REQUIRE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
+	CHECK(text_of(*fresh, field + "-error").empty());
+}
+
 TEST_CASE("a coach's picker is unchanged", "[picker][drafter]")
 {
 	Wt::Test::WTestEnvironment env;

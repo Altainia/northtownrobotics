@@ -99,15 +99,32 @@ namespace admin
 		std::vector<std::string> other_pages_with_album;
 		// The tray photos the publish lists: the file under media/tray/ (the
 		// confirmation draws each through /unlisted/tray/<file>) and the alt
-		// text the draft wrote for it.
+		// text and credit the draft wrote for it, which the confirmation
+		// prints beside it.
 		struct new_photo
 		{
 			std::string file;
 			std::string alt_text;
+			std::string credit;
 
 			bool operator==(const new_photo&) const = default;
 		};
 		std::vector<new_photo> tray_photos;
+		// Listed images whose alt text this publish rewrites (the media
+		// step's rewrites): the image list's words now, the draft's, and
+		// every other published place that shows the image (the picker's
+		// "Also shown on" source, less this page's own sections), where the
+		// new words reach too.
+		struct alt_change
+		{
+			std::string              key;
+			std::string              old_alt;
+			std::string              new_alt;
+			std::vector<std::string> also_shown_on;
+
+			bool operator==(const alt_change&) const = default;
+		};
+		std::vector<alt_change> alt_changes;
 		// Image keys the draft's sections bring in that the image list does
 		// not hold (and the tray does not either), each as the sentence the
 		// confirmation shows.

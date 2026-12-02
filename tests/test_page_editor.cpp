@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <string>
 
 #include "admin_test_fixture.hpp"
@@ -621,6 +622,35 @@ TEST_CASE("without JavaScript a confirmation is part of the page, not a popup")
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 }
 
+TEST_CASE("Discard draft… keeps a draft saved again while the question was open")
+{
+	const bool ajax = GENERATE(true, false);
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(ajax);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	save_draft_as(fx, page, "Drafted", me);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	click(*ed, "discard-draft");
+	// A student's Save draft lands while the coach's box is open.
+	save_draft_as(fx, page, "Saved again", me + 100);
+	click(*ed, "discard-draft-confirm");
+
+	const auto kept = fx.drafts.find(admin::entity_kind::page, page);
+	REQUIRE(kept.has_value());
+	CHECK(kept->version == 2);
+	CHECK(text_of(*ed, "page-editor-summary") == "Someone saved this draft again, so it was not discarded.");
+	// Rebuilt showing the newer draft.
+	CHECK(value_of(*ed, "page-title") == "Saved again");
+}
+
 TEST_CASE("a reserved slug is refused and no draft is written")
 {
 	Wt::Test::WTestEnvironment env;
@@ -1230,4 +1260,58 @@ TEST_CASE("after a History revert the editor's banner says the draft was started
 	      "The page has changed since this draft was started. Publishing the draft replaces the current page.");
 	CHECK(html_of(*ed, "draft-banner").find("draft-banner-older") != std::string::npos);
 	CHECK(value_of(*ed, "page-title") == "Drafted title");
+}
+
+TEST_CASE("the publish confirmation shows the alt text it rewrites and each new photo's alt text and credit")
+{
+	const bool ajax = GENERATE(true, false);
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(ajax);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	fx.write_media_file("img/frc-hero.png");
+	{
+		media::manifest_document doc;
+		doc.assets.push_back(asset_entry{.id = 0, .key = "frc.hero", .path = "img/frc-hero.png",
+		                                 .alt_text = "The old hero", .credit = {}, .width = 0, .height = 0});
+		REQUIRE(fx.seed_manifest(doc).ok);
+	}
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page = fx.add_page("frc", true);
+	const auto hero = add_image_section(fx, page, 1, "frc.hero");
+	const auto pit  = add_image_section(fx, page, 2, "");
+	const auto home = fx.add_page("home", true);
+	add_image_section(fx, home, 1, "frc.hero");
+	media::tray_photo photo;
+	photo.key         = "photo.2026-12-01-1";
+	photo.file        = "2026-12-01-1.jpg";
+	photo.uploaded_by = 1;
+	REQUIRE(fx.tray.add(photo) != 0);
+
+	save_page_draft(
+	  fx, page, [&](admin::page_snapshot& snap) { snap.sections.at(1).asset_key = photo.key; },
+	  {admin::placement{.where = where_of(hero), .key = "frc.hero", .alt_text = "The new hero"},
+	   admin::placement{.where     = where_of(pit),
+	                    .key       = photo.key,
+	                    .alt_text  = "Students at the library",
+	                    .credit    = "Photo: Ava",
+	                    .from_tray = true}});
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	click(*ed, "publish-page");
+	const auto asked =
+	  ajax ? render(*find_by_id<ui::modal_dialog>(*ed, "editor-dialog")) : html_of(*ed, "editor-confirm");
+
+	CHECK(asked.find("Alt text that will change:") != std::string::npos);
+	CHECK(asked.find("id=\"publish-alt-changes\"") != std::string::npos);
+	CHECK(asked.find("frc.hero") != std::string::npos);
+	CHECK(asked.find("The old hero") != std::string::npos);
+	CHECK(asked.find("The new hero") != std::string::npos);
+	CHECK(asked.find("Also shown on: Title home") != std::string::npos);
+	// Visible words beside the thumbnail, not only its alt attribute.
+	CHECK(asked.find("Alt text: Students at the library") != std::string::npos);
+	CHECK(asked.find("Credit: Photo: Ava") != std::string::npos);
 }

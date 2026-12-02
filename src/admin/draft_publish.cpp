@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/media_worklist.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/revocation.hpp"
 #include "auth/user_db.hpp"
@@ -780,9 +781,44 @@ namespace admin
 		const auto loaded = ctx.manifest.load();
 		if(!loaded.parse_failed)
 		{
-			for(const auto& listing: plan_media(ctx, *pd, loaded.document).tray)
+			const auto plan = plan_media(ctx, *pd, loaded.document);
+			for(const auto& listing: plan.tray)
 			{
-				preview.tray_photos.push_back({listing.photo.file, listing.alt_text});
+				preview.tray_photos.push_back({listing.photo.file, listing.alt_text, listing.credit});
+			}
+			// Model A: the image list holds one alt text per image, so the
+			// new words reach every place that shows it. Published places
+			// only, as the picker's "Also shown on" says them; this page's
+			// own sections are the page being published.
+			if(!plan.rewrites.empty())
+			{
+				std::set<long long> own_sections;
+				for(const auto& section: before.sections)
+				{
+					own_sections.insert(section.id);
+				}
+				const auto refs = collect_published_image_references(ctx.content, loaded.document);
+				for(const auto& rewrite: plan.rewrites)
+				{
+					const auto entry = std::ranges::find(loaded.document.assets, rewrite.key, &asset_entry::key);
+					publish_preview::alt_change change{.key           = rewrite.key,
+					                                   .old_alt       = entry != loaded.document.assets.end()
+					                                                      ? entry->alt_text
+					                                                      : std::string{},
+					                                   .new_alt       = rewrite.alt_text,
+					                                   .also_shown_on = {}};
+					for(const auto& ref: refs)
+					{
+						if(ref.key != rewrite.key ||
+						   (ref.kind == reference_kind::section && own_sections.contains(ref.owner_id)) ||
+						   std::ranges::find(change.also_shown_on, ref.label) != change.also_shown_on.end())
+						{
+							continue;
+						}
+						change.also_shown_on.push_back(ref.label);
+					}
+					preview.alt_changes.push_back(std::move(change));
+				}
 			}
 			// A key this draft brings in that nothing provides: publishable
 			// (it is how the Missing worklist's flow starts), but said here.
