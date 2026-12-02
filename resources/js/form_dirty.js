@@ -14,12 +14,14 @@
 // (it renders the clean words, enabled, which is what a browser without
 // JavaScript keeps): this script sets both, after every DOM change Wt makes.
 //
-// While any form is dirty:
-//   * leaving the page asks with the browser's own "Leave page?" prompt
-//     (beforeunload), for every way out of it;
-//   * a ui::in_session link (in_session.js), which changes the page without
-//     unloading it, asks "Discard what you've entered?" first, and does
-//     nothing when that is declined.
+// While any form is dirty, every way out of the page asks:
+//   * a link (Wt's internal-path links, ui::in_session links and page links
+//     alike) asks "Discard what you've entered?" and does nothing when that
+//     is declined;
+//   * Back and Forward ask the same, through a guard entry in the history;
+//   * anything else that unloads the page (closing the tab, typing an
+//     address, a form post) gets the browser's own "Leave page?" prompt
+//     (beforeunload).
 //
 // The server calls window.ntrFormDirty.clean(id) after a successful save and
 // .mark(id) after a change the browser did not type (an image picked in a
@@ -71,6 +73,7 @@
     if (!form || isDirty(form)) return;
     form.setAttribute('data-dirty', '1');
     sync();
+    pushGuard();
   }
 
   function clean(form) {
@@ -96,7 +99,40 @@
     return '';
   });
 
-  // Capture phase, so this runs before in_session.js's own document listener.
+  // Every way out of the page that does NOT unload it, where beforeunload
+  // never fires: a link this session follows in place (a ui::in_session
+  // link, in_session.js; any link Wt routes internally, such as the site
+  // header's brand and main navigation, or the member area's Admin link) and
+  // Back or Forward between this session's own history entries.
+  //
+  // Links: capture phase, so this runs before in_session.js's document
+  // listener and before the link's own onclick (Wt's navigateInternalPath).
+  // Any same-tab link off the page asks here, in our words; when it is
+  // accepted the marks are cleared, so a link that does unload the document
+  // is not asked about a second time by beforeunload.
+  function leavesPage(link) {
+    if (link.hasAttribute('download')) return false;
+    var target = link.getAttribute('target');
+    if (target && target !== '_self') return false;
+    var href = link.getAttribute('href');
+    if (!href || href.charAt(0) === '#') return false;
+    var url;
+    try {
+      url = new URL(link.href, document.baseURI);
+    } catch (e) {
+      return false;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    // Only a fragment of this very page: no navigation at all.
+    return !(url.origin === location.origin && url.pathname === location.pathname && url.search === location.search && url.hash);
+  }
+
+  function clearAll() {
+    var forms = document.querySelectorAll('[data-dirty-form]');
+    for (var i = 0; i < forms.length; i++) forms[i].setAttribute('data-dirty', '0');
+    sync();
+  }
+
   document.addEventListener(
     'click',
     function (event) {
@@ -104,16 +140,59 @@
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       var target = event.target && event.target.closest ? event.target : null;
       if (!target) return;
-      var link = target.closest('a[data-in-session]');
-      if (!link || typeof window.ntrInSession !== 'function' || !anyDirty()) return;
+      var link = target.closest('a[href]');
+      if (!link || !anyDirty() || !leavesPage(link)) return;
       if (!window.confirm(QUESTION)) {
         event.preventDefault();
         event.stopImmediatePropagation();
         return;
       }
       // Discarded: nothing on this page is worth a second question.
-      var forms = document.querySelectorAll('[data-dirty-form]');
-      for (var i = 0; i < forms.length; i++) forms[i].setAttribute('data-dirty', '0');
+      clearAll();
+    },
+    true
+  );
+
+  // Back and Forward. While a form is dirty this page's history entry has a
+  // copy on top of it (the guard: the same address and state, marked), so
+  // Back first lands on the page's own entry, which changes nothing Wt can
+  // see, and is answered here before Wt's own popstate listener. Declined, the
+  // guard is put back; accepted, the marks are cleared and the Back is
+  // repeated, now for real. Pushed with History's own pushState, past
+  // history_path.js's wrapper: the address is already the browser's.
+  var GUARD = 'ntrDirtyGuard';
+  var nativePush = window.History && window.History.prototype.pushState;
+
+  function guarded() {
+    var state = window.history.state;
+    return !!(state && typeof state === 'object' && state[GUARD]);
+  }
+
+  function pushGuard() {
+    if (!nativePush || guarded()) return;
+    var state = window.history.state;
+    var copy = {};
+    if (state && typeof state === 'object') {
+      for (var key in state) {
+        if (Object.prototype.hasOwnProperty.call(state, key)) copy[key] = state[key];
+      }
+    }
+    copy[GUARD] = true;
+    nativePush.call(window.history, copy, '', location.href);
+  }
+
+  window.addEventListener(
+    'popstate',
+    function (event) {
+      if (!anyDirty()) return;
+      // Leaving the guard for the page's own entry: nothing has moved yet.
+      event.stopImmediatePropagation();
+      if (!window.confirm(QUESTION)) {
+        pushGuard();
+        return;
+      }
+      clearAll();
+      window.history.back();
     },
     true
   );

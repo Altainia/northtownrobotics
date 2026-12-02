@@ -226,6 +226,61 @@ test.describe('Page drafts', () => {
     }
   });
 
+  test('a header link and Back ask too; declining keeps the typing, accepting leaves', async ({ browser }) => {
+    const context = await newContext(browser);
+    const page = await context.newPage();
+    // The next dialog's "type: message", answered as asked.
+    const answer = (accept: boolean) =>
+      new Promise<string>((resolve) => {
+        page.once('dialog', async (dialog) => {
+          resolve(`${dialog.type()}: ${dialog.message()}`);
+          await (accept ? dialog.accept() : dialog.dismiss());
+        });
+      });
+    const QUESTION = "confirm: Discard what you've entered?";
+    const typed = 'Typed, then a way out of the page';
+    try {
+      await signIn(page, coach);
+      await gotoSettled(page, '/admin');
+      await openEditor(page);
+      await setForm(page, [['#page-meta-description', typed]]);
+
+      // A main-navigation link: a Wt internal-path link, followed in this
+      // session with no unload, so beforeunload never fires for it.
+      const nav = page.locator('#site-nav a[data-slug="frc"]');
+      let asked = answer(false);
+      await nav.click();
+      expect(await asked).toBe(QUESTION);
+      await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
+      await expect(page.locator('#page-meta-description')).toHaveValue(typed);
+
+      // Back, declined: still here, still typed.
+      asked = answer(false);
+      await page.evaluate(() => window.history.back());
+      expect(await asked).toBe(QUESTION);
+      await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
+      await expect(page.locator('#page-meta-description')).toHaveValue(typed);
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+
+      // Back, accepted: the page before the editor, with no second question.
+      asked = answer(true);
+      await page.evaluate(() => window.history.back());
+      expect(await asked).toBe(QUESTION);
+      await expect(page).toHaveURL(/\/admin$/);
+
+      // The header link, accepted: it navigates.
+      await openEditor(page);
+      await setForm(page, [['#page-meta-description', typed]]);
+      asked = answer(true);
+      await page.locator('.site-brand').click();
+      expect(await asked).toBe(QUESTION);
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.locator('#editor-bar')).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
   test('without JavaScript Save draft is always enabled and saves a draft', async ({ browser }) => {
     const context = await newContext(browser, false);
     const page = await context.newPage();
