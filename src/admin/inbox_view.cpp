@@ -288,15 +288,7 @@ namespace admin
 			// external link (mailto:), so no target. Absent without an address.
 			{
 				const auto* const zone = attendance::team_zone().value_or(nullptr);
-				std::string received;
-				if(m_entry.received_at.isValid())
-				{
-					const auto instant = std::chrono::sys_seconds{std::chrono::seconds{m_entry.received_at.toTime_t()}};
-					const auto local   = zone != nullptr ? zone->to_local(instant)
-					                                     : std::chrono::local_seconds{instant.time_since_epoch()};
-					received = display::long_date(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(local)},
-					                              m_formats);
-				}
+				const auto  received = ui::long_day(m_entry.received_at, m_formats, zone);
 				const auto href = contact::reply_mailto(m_entry.email, m_entry.subject, m_entry.body, received, m_entry.name);
 				if(!href.empty())
 				{

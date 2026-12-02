@@ -60,6 +60,16 @@ TEST_CASE("full_when names the whole date")
 	      "19 November 2026, 19:30");
 }
 
+TEST_CASE("long_day is the day in the zone, with no time")
+{
+	// 01:30 UTC on the 20th is still the 19th in Chicago.
+	CHECK(ui::long_day(evening_utc, display::date_format{}, chicago()) == "Thursday, November 19, 2026");
+	CHECK(ui::long_day(evening_utc, display::date_format{display::date_order::day_first, true}, chicago()) ==
+	      "Thursday 19 November 2026");
+	CHECK(ui::long_day(evening_utc, display::date_format{}, nullptr) == "Friday, November 20, 2026");
+	CHECK(ui::long_day(Wt::WDateTime{}, display::date_format{}, chicago()).empty());
+}
+
 TEST_CASE("calendar_day is the same date as a chrono day")
 {
 	CHECK(ui::calendar_day(Wt::WDate{2026, 11, 30}) == std::chrono::year{2026} / 11 / 30);
