@@ -3019,3 +3019,190 @@ TEST_CASE("a drafter adds a tray photo to an album, with its alt text and captio
 	CHECK(fixture.drafts.find(admin::entity_kind::page, w.home)->payload.album_changes.size() == 2);
 	CHECK(fixture.manifest.load().on_disk_text == before);
 }
+
+namespace
+{
+	// Takes `page` off the site, as an Unpublish between a render and a
+	// press would: what it shows is then no longer drafter-visible.
+	void unpublish(editor_fixture& fx, long long page)
+	{
+		auto entry = *fx.content.find_page_by_id(page);
+		entry.published = false;
+		REQUIRE(fx.content.update_page(entry));
+	}
+
+	std::string home_gallery_prefix(editor_fixture& fx, const drafter_world& w)
+	{
+		return "section-" + std::to_string(fx.content.load_sections(w.home).at(1).id);
+	}
+} // namespace
+
+TEST_CASE("a drafter's Save draft keeps a hidden key a coach's draft already holds, and never shows its alt text",
+          "[picker][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	const auto                 w = build_drafter_world(fixture);
+	{
+		// The coach's draft of frc: its first hero shows a staff photo.
+		admin::page_snapshot snap{*fixture.content.find_page_by_id(w.frc), fixture.content.load_sections(w.frc)};
+		for(auto& section: snap.sections)
+		{
+			if(section.id == w.frc_hero)
+			{
+				section.asset_key = "staff.rivera";
+			}
+		}
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(snap);
+		payload.placements    = {{.where    = "section:" + std::to_string(w.frc_hero),
+		                          .key      = "staff.rivera",
+		                          .alt_text = "Coach Rivera, as placed",
+		                          .base_alt = "Coach Rivera smiling"}};
+		REQUIRE(fixture.drafts.save(admin::entity_kind::page, w.frc, payload, std::nullopt, 1, 0) ==
+		        admin::draft_save::saved);
+	}
+	sign_in_drafter(fixture);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_page_editor("frc", ctx);
+	REQUIRE(editor != nullptr);
+	const auto field = asset_field(w.frc_hero);
+	for(const auto* const secret: {"Coach Rivera smiling", "Coach Rivera, as placed", "staff.png"})
+	{
+		INFO(secret);
+		CHECK(render(*editor).find(secret) == std::string::npos);
+	}
+
+	type_into(*editor, "page-title", "FRC, retitled by a drafter");
+	click(*editor, "save-draft");
+	CHECK(text_of(*editor, field + "-error").empty());
+	CHECK(text_of(*editor, "page-editor-live") == "Saved.");
+	const auto draft = fixture.drafts.find(admin::entity_kind::page, w.frc);
+	REQUIRE(draft.has_value());
+	CHECK(draft->version == 2);
+	const auto snap = admin::page_from_json(draft->payload.snapshot_json);
+	REQUIRE(snap.has_value());
+	CHECK(snap->page.title == "FRC, retitled by a drafter");
+	CHECK(std::ranges::find(snap->sections, w.frc_hero, &section_entry::id)->asset_key == "staff.rivera");
+	// The coach's words for it are kept as they were.
+	REQUIRE(draft->payload.placements.size() == 1);
+	CHECK(draft->payload.placements.front().alt_text == "Coach Rivera, as placed");
+	// And still not shown, after the rebuild either.
+	CHECK(render(*editor).find("Coach Rivera") == std::string::npos);
+}
+
+TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the form under the list",
+          "[picker][album][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	editor_fixture   fixture;
+	const auto       w = build_drafter_world(fixture);
+	sign_in_drafter(fixture);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_page_editor("home", ctx);
+	REQUIRE(editor != nullptr);
+	const auto prefix = home_gallery_prefix(fixture, w);
+	const auto set    = [&](const std::string& id, const std::string& value)
+	{ find_by_id<Wt::WFormWidget>(*editor, prefix + id)->setValueText(Wt::WString::fromUTF8(value)); };
+
+	// A key a drafter may not see: refused, as a forged pick would be.
+	set("-album-new-key", "staff.rivera");
+	set("-album-new-alt", "Anything");
+	click(*editor, prefix + "-album-new-submit");
+	CHECK(text_of(*editor, "page-editor-summary").find("That image is not one you can add here.") !=
+	      std::string::npos);
+	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
+
+	// A tray photo with no alt text: refused, on the alt field.
+	set("-album-new-key", tray_key);
+	set("-album-new-alt", "");
+	click(*editor, prefix + "-album-new-submit");
+	CHECK(text_of(*editor, prefix + "-album-new-alt-error").find("alt text") != std::string::npos);
+	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
+
+	set("-album-new-alt", "Students at the library");
+	set("-album-new-credit", "Photo: Ava");
+	set("-album-new-caption", "Reading week");
+	click(*editor, prefix + "-album-new-submit");
+	const auto draft = fixture.drafts.find(admin::entity_kind::page, w.home);
+	REQUIRE(draft.has_value());
+	CHECK(draft->payload.album_changes ==
+	      std::vector<admin::album_change>{{.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
+	REQUIRE(draft->payload.placements.size() == 1);
+	const auto& placed = draft->payload.placements.front();
+	CHECK(placed.where == "album:2024");
+	CHECK(placed.alt_text == "Students at the library");
+	CHECK(placed.credit == "Photo: Ava");
+	CHECK(placed.from_tray);
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*editor, "page-editor-live") ==
+	      "Added to the draft. It goes on the site when the page is published.");
+	CHECK(album_row_html(*editor, prefix, tray_key).find("Added in this draft") != std::string::npos);
+}
+
+TEST_CASE("without JavaScript a coach's album form takes a listed key with the image list's alt text",
+          "[picker][album]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	editor_fixture   fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
+	auto       ctx  = fixture.context();
+	const auto ed   = open_album_editor(fixture, ctx, "gallery", "Robot reveal");
+	auto&      root = *ed.editor;
+
+	find_by_id<Wt::WFormWidget>(root, ed.prefix + "-album-new-key")->setValueText("no.such.key");
+	click(root, ed.prefix + "-album-new-submit");
+	CHECK(text_of(root, ed.prefix + "-album-new-key-error") == "No image or tray photo has that key.");
+
+	find_by_id<Wt::WFormWidget>(root, ed.prefix + "-album-new-key")->setValueText("sponsor.atlas");
+	click(root, ed.prefix + "-album-new-submit");
+	const auto payload = album_draft(fixture);
+	CHECK(payload.album_changes ==
+	      std::vector<admin::album_change>{{.album = "Robot reveal", .key = "sponsor.atlas", .add = true}});
+	REQUIRE(payload.placements.size() == 1);
+	CHECK(payload.placements.front().alt_text == "The Atlas Tube logo");
+	CHECK(payload.placements.front().base_alt == "The Atlas Tube logo");
+}
+
+TEST_CASE("a drafter's add and remove of a photo they can no longer see are refused at the press",
+          "[picker][album][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	const auto                 w = build_drafter_world(fixture);
+	sign_in_drafter(fixture);
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_page_editor("home", ctx);
+	REQUIRE(editor != nullptr);
+	const auto prefix = home_gallery_prefix(fixture, w);
+
+	SECTION("an add")
+	{
+		click(*editor, prefix + "-album-add");
+		press(*editor, tile_for(*editor, "home.hero"));
+		click(*editor, "picker-use");
+		// Home goes off the site before Done: home.hero is a coach's now.
+		unpublish(fixture, w.home);
+		click(*editor, "placement-done");
+		CHECK(find_by_id<ui::modal_dialog>(*editor, "picker-dialog")->is_open());
+		CHECK(text_of(*editor, "picker-summary") == "That image is not one you can add here.");
+	}
+	SECTION("a remove")
+	{
+		const auto button = remove_button_for(*editor, prefix, "gallery.kickoff");
+		unpublish(fixture, w.home);
+		click(*editor, button);
+		CHECK(text_of(*editor, "page-editor-summary") == "That photo is not one you can remove here.");
+	}
+	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
+}

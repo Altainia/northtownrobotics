@@ -380,7 +380,14 @@ namespace admin
 			// The album step's Done: the add (or the undoing of a removal)
 			// and its placement, written to the draft with what is typed.
 			// False, said in the popup, when refused.
-			bool add_to_album(const std::string& album, const placement& made, const picker_review& step);
+			bool add_to_album(const std::string& album, const placement& made,
+			                  const std::function<void(const std::string&)>& refuse);
+			// Without JavaScript, the same add from plain fields under the
+			// album's list: a key, its alt text as used here, credit and
+			// caption.
+			void build_album_form(Wt::WContainerWidget* host, const std::string& prefix, Wt::WFormWidget* album_field,
+			                      bool coach);
+			void submit_album_form(const std::string& prefix, Wt::WFormWidget* album_field);
 			void remove_from_album(const std::string& album, const std::string& key, const std::string& prefix);
 			std::vector<album_change> saved_album_changes() const;
 
@@ -754,6 +761,11 @@ namespace admin
 			add_heading(group, "h3", "Sections");
 
 			const bool drafting = may_draft(m_session);
+			// A drafter's view of a key: only what drafter_visible_keys names
+			// gets its placement's words shown (a coach's draft may place a
+			// staff photo here).
+			const auto visible = may_edit_content(m_session) ? std::optional<std::set<std::string>>{}
+			                                                 : std::optional{drafter_visible_keys(m_ctx)};
 
 			for(const auto& section: m_base.sections)
 			{
@@ -906,7 +918,7 @@ namespace admin
 						fields.place_box->hide();
 						const auto placed = std::ranges::find_if(m_placements, [&](const placement& p)
 						                                         { return p.where == where && p.key == section.asset_key; });
-						if(!section.asset_key.empty() &&
+						if(!section.asset_key.empty() && (!visible || visible->contains(section.asset_key)) &&
 						   (placed != m_placements.end() || m_ctx.tray.find_by_key(section.asset_key).has_value()))
 						{
 							fields.place_key = section.asset_key;
@@ -1395,7 +1407,8 @@ namespace admin
 			{
 				hide_placement_fields(id);
 			}
-			else if(placed != m_placements.end())
+			else if(placed != m_placements.end() &&
+			        (may_edit_content(m_session) || drafter_visible_keys(m_ctx).contains(key)))
 			{
 				show_placement_fields(id, key, &*placed);
 			}
@@ -1440,8 +1453,15 @@ namespace admin
 
 				if(drafter && !visible->contains(key))
 				{
-					const auto was = std::ranges::find(live, section->id, &section_entry::id);
-					if(was == live.end() || was->asset_key != key)
+					// Not the drafter's choice: what the live section shows, or
+					// what the saved draft already holds there (a coach put it
+					// in), is kept as it is and never shown to them.
+					const auto was   = std::ranges::find(live, section->id, &section_entry::id);
+					const auto saved = std::ranges::find(m_base.sections, section->id, &section_entry::id);
+					const bool kept  = (was != live.end() && was->asset_key == key) ||
+					                  (m_draft.has_value() && !m_draft_unreadable && saved != m_base.sections.end() &&
+					                   saved->asset_key == key);
+					if(!kept)
 					{
 						set_field_error(fields.asset_key,
 						                "That key is not one you can use here. Choose an image with Choose image….");
@@ -1985,16 +2005,8 @@ namespace admin
 					                         "Add image to this album: section " + std::to_string(ordinal));
 					  add->clicked().connect([this, prefix, album_field] { open_album_picker(album_field, prefix); });
 				  },
-				  [coach](Wt::WContainerWidget* const host)
-				  {
-					  add_paragraph(host,
-					                coach ? "Adding an image to this album needs JavaScript, which is off in this "
-					                        "browser. Add it on the Media screen instead; it goes on the site at once "
-					                        "there."
-					                      : "Adding an image to this album needs JavaScript, which is off in this "
-					                        "browser.",
-					                "script-needed field-help");
-				  });
+				  [this, prefix, album_field, coach](Wt::WContainerWidget* const host)
+				  { build_album_form(host, prefix, album_field, coach); });
 			}
 
 			// /admin/media is a coach's screen, and its album editing is live.
@@ -2224,7 +2236,7 @@ namespace admin
 			  .current = [] { return std::optional<placement>{}; },
 			  .placed  = [this, album, added](const placement& made, const picker_review& step)
 			  {
-				  *added = add_to_album(album, made, step);
+				  *added = add_to_album(album, made, step.report);
 				  return *added;
 			  }};
 			options.finish_step = [ctx = m_ctx, hook](const picker_review& step, const std::string& key)
@@ -2253,7 +2265,108 @@ namespace admin
 			                  });
 		}
 
-		bool page_editor_screen::add_to_album(const std::string& album, const placement& made, const picker_review& step)
+		void page_editor_screen::build_album_form(Wt::WContainerWidget* const host,
+		                                          const std::string&          prefix,
+		                                          Wt::WFormWidget* const      album_field,
+		                                          const bool                  coach)
+		{
+			auto* const form = host->addNew<Wt::WContainerWidget>();
+			form->setId(prefix + "-album-new");
+			form->setStyleClass("album-new-form");
+			add_heading(form, "h6", "Add an image to this album");
+			add_paragraph(form,
+			              coach ? "Type the key of an image in the image list or a photo in the tray. Every key is "
+			                      "listed on the Media screen, where an album change goes on the site at once."
+			                    : "Type the key of a photo in the tray (the Photos tab shows each one's key) or of "
+			                      "an image the site already shows.",
+			              "field-help");
+			add_form_field(form, prefix + "-album-new-key", "Image key", std::make_unique<Wt::WLineEdit>(), false);
+			add_form_field(form, prefix + "-album-new-alt", "Alt text, as used here", std::make_unique<Wt::WLineEdit>(),
+			               false);
+			add_form_field(form, prefix + "-album-new-credit", "Credit", std::make_unique<Wt::WLineEdit>(), false);
+			add_form_field(form, prefix + "-album-new-caption", "Caption", std::make_unique<Wt::WLineEdit>(), false);
+			auto* const submit =
+			  ui::add_button(form, "Add to this album", ui::button_kind::secondary, prefix + "-album-new-submit");
+			submit->clicked().connect([this, prefix, album_field] { submit_album_form(prefix, album_field); });
+		}
+
+		void page_editor_screen::submit_album_form(const std::string& prefix, Wt::WFormWidget* const album_field)
+		{
+			const auto control = [this, &prefix](const std::string& suffix)
+			{ return dynamic_cast<Wt::WFormWidget*>(m_body->findById(prefix + suffix)); };
+			auto* const key_field = control("-album-new-key");
+			auto* const alt_field = control("-album-new-alt");
+			if(key_field == nullptr || alt_field == nullptr)
+			{
+				return;
+			}
+			const form_field key_ff{key_field, dynamic_cast<Wt::WText*>(m_body->findById(prefix + "-album-new-key-error"))};
+			const form_field alt_ff{alt_field, dynamic_cast<Wt::WText*>(m_body->findById(prefix + "-album-new-alt-error"))};
+			clear_field_error(key_ff);
+			clear_field_error(alt_ff);
+			const auto value = [&control](const std::string& suffix)
+			{
+				auto* const field = control(suffix);
+				return field != nullptr ? trim(field->valueText().toUTF8()) : std::string{};
+			};
+
+			const auto album = trim(album_field->valueText().toUTF8());
+			if(album.empty())
+			{
+				report("Name the album first");
+				return;
+			}
+			const auto key = value("-album-new-key");
+			if(key.empty())
+			{
+				set_field_error(key_ff, "Type the key of the image to add.");
+				report("Nothing was added: type the key of the image to add.");
+				return;
+			}
+
+			placement made{.where = "album:" + album, .key = key, .alt_text = value("-album-new-alt"),
+			               .credit = value("-album-new-credit"), .caption = value("-album-new-caption")};
+			const auto loaded = m_ctx.manifest.load();
+			const auto asset  = std::ranges::find(loaded.document.assets, key, &asset_entry::key);
+			if(asset != loaded.document.assets.end())
+			{
+				made.base_alt = asset->alt_text;
+				if(made.alt_text.empty())
+				{
+					made.alt_text = asset->alt_text;
+				}
+			}
+			else if(m_ctx.tray.find_by_key(key).has_value())
+			{
+				made.from_tray = true;
+				if(made.alt_text.empty())
+				{
+					set_field_error(alt_ff, "This photo is not on the site yet, so it needs alt text: say what it "
+					                        "shows.");
+					report("Nothing was added: the photo needs alt text.");
+					return;
+				}
+			}
+			else if(may_edit_content(m_session))
+			{
+				set_field_error(key_ff, "No image or tray photo has that key.");
+				report("Nothing was added: no image or tray photo has that key.");
+				return;
+			}
+			// A drafter's unknown key falls through to add_to_album's
+			// refusal, the same words as a key they may not see, so it does
+			// not say which keys exist.
+
+			if(!add_to_album(album, made, [this](const std::string& why) { report("Nothing was added: " + why); }))
+			{
+				return;
+			}
+			announce("Added to the draft. It goes on the site when the page is published.");
+		}
+
+		bool page_editor_screen::add_to_album(const std::string&                             album,
+		                                      const placement&                               made,
+		                                      const std::function<void(const std::string&)>& refuse)
 		{
 			// The actor as the database has it now, like every draft write;
 			// a refusal is said in the popup, where the press was.
@@ -2263,23 +2376,29 @@ namespace admin
 			}
 			if(const auto refusal = draft_write_refusal(m_session, "added"); !refusal.empty())
 			{
-				step.report(refusal);
+				refuse(refusal);
 				return false;
 			}
 			if(!m_live.has_value() || !m_content.find_page_by_id(m_page_id).has_value())
 			{
-				step.report("This page no longer exists, so nothing was added.");
+				refuse("This page no longer exists, so nothing was added.");
 				return false;
 			}
 			if(!may_edit_content(m_session) && !drafter_visible_keys(m_ctx).contains(made.key))
 			{
-				step.report("That image is not one you can add here.");
+				refuse("That image is not one you can add here.");
 				return false;
 			}
 			const auto loaded = m_ctx.manifest.load();
 			if(loaded.parse_failed)
 			{
-				step.report("The image list could not be read, so nothing was added.");
+				refuse("The image list could not be read, so nothing was added.");
+				return false;
+			}
+			// A photo still in the tray goes on the site only with its words.
+			if(made.from_tray && text::is_blank(made.alt_text))
+			{
+				refuse("This photo is not on the site yet, so it needs alt text: say what it shows.");
 				return false;
 			}
 
@@ -2298,7 +2417,7 @@ namespace admin
 			}
 			else if(live || change_for(true) != changes.end())
 			{
-				step.report("That image is already in this album.");
+				refuse("That image is already in this album.");
 				return false;
 			}
 			else
@@ -2315,11 +2434,11 @@ namespace admin
 			switch(write_draft(state, std::move(placements), std::move(changes)))
 			{
 			case write_result::stale:
-				step.report("Someone else saved this draft since you opened it, so nothing was added. Close this, "
+				refuse("Someone else saved this draft since you opened it, so nothing was added. Close this, "
 				            "copy anything you need, then reload.");
 				return false;
 			case write_result::failed:
-				step.report("The image could not be added to the draft. Try again in a moment.");
+				refuse("The image could not be added to the draft. Try again in a moment.");
 				return false;
 			case write_result::saved:
 				break;

@@ -103,6 +103,44 @@ async function emptyImageField(page: Page): Promise<string> {
   return id;
 }
 
+// As the coach `page` is signed in as: a new page whose one section is a
+// gallery naming `album`, published. Returns the page's first slug, for a
+// cleanup that runs before the publish took.
+async function publishGalleryPage(page: Page, fields: { slug: string; title: string; album: string }) {
+  await gotoSettled(page, '/admin/pages');
+  await clickSettled(page, '#new-page');
+  await page.waitForURL(/\/admin\/pages\/new-page[^/]*$/);
+  const live = new URL(page.url()).pathname.split('/').pop()!;
+  await gotoSettled(page, `/admin/pages/${live}`);
+  await clickSettled(page, '#add-section');
+  await expect(page.locator('#section-new-1-type')).toBeVisible();
+  await gotoSettled(page, `/admin/pages/${live}`);
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  await setForm(page, [
+    ['#page-slug', fields.slug],
+    ['#page-title', fields.title],
+    ['#page-nav-label', fields.title],
+    ['#section-new-1-type', { option: 'Gallery' }],
+    ['#section-new-1-asset-key', fields.album],
+  ]);
+  await clickSettled(page, '#save-draft');
+  await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+  await clickSettled(page, '#publish-page');
+  await clickSettled(page, '#publish-confirm');
+  await expect(page.locator('#page-editor-live')).toContainText('Published.');
+  return live;
+}
+
+// Deletes the page at `slug` through its editor, when it is there.
+async function deletePageAt(page: Page, slug: string) {
+  await gotoSettled(page, `/admin/pages/${slug}`);
+  if ((await page.locator('#delete-page').count()) === 0) return;
+  await clickSettled(page, '#delete-page');
+  await clickSettled(page, '#delete-page-confirm');
+  await page.waitForURL(/\/admin\/pages(\?|$)/);
+  await waitForDomQuiet(page);
+}
+
 test.describe('Page drafts', () => {
   let coach: { username: string; password: string };
   let drafter: { username: string; password: string };
@@ -531,28 +569,8 @@ test.describe('Page drafts', () => {
       // The coach: a live page whose one section is a gallery naming an
       // album with nothing in it yet.
       await signIn(coachPage, coach);
-      await gotoSettled(coachPage, '/admin/pages');
-      await clickSettled(coachPage, '#new-page');
-      await coachPage.waitForURL(/\/admin\/pages\/new-page[^/]*$/);
-      live = new URL(coachPage.url()).pathname.split('/').pop()!;
-      await gotoSettled(coachPage, `/admin/pages/${live}`);
-      await clickSettled(coachPage, '#add-section');
-      await expect(coachPage.locator('#section-new-1-type')).toBeVisible();
-      await gotoSettled(coachPage, `/admin/pages/${live}`);
-      await coachPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await setForm(coachPage, [
-        ['#page-slug', slug],
-        ['#page-title', title],
-        ['#page-nav-label', title],
-        ['#section-new-1-type', { option: 'Gallery' }],
-        ['#section-new-1-asset-key', album],
-      ]);
-      await clickSettled(coachPage, '#save-draft');
-      await expect(coachPage.locator('#page-editor-live')).toHaveText('Saved.');
-      await clickSettled(coachPage, '#publish-page');
-      await clickSettled(coachPage, '#publish-confirm');
+      live = await publishGalleryPage(coachPage, { slug, title, album });
       published = true;
-      await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
       await visitorSees(false);
 
       // The drafter: a photo in the tray, added to that album from the
@@ -635,6 +653,70 @@ test.describe('Page drafts', () => {
         await drafterContext.close();
         await coachContext.close();
         await visitor.close();
+      }
+    }
+  });
+
+  test('without JavaScript a drafter adds a tray photo to an album with the form under its list', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now().toString(36);
+    const slug = `e2e-pdraft-nojs-album-${stamp}`;
+    const album = `e2e-pdraft-nojs-album-${stamp}`;
+    const alt = `A robot on the field, without scripts ${stamp}`;
+    const caption = `No-script caption ${stamp}`;
+    const coachContext = await newContext(browser);
+    const coachPage = await coachContext.newPage();
+    const context = await newContext(browser, false);
+    const page = await context.newPage();
+    let live = '';
+    let photo: { key: string; file: string } | undefined;
+    try {
+      await signIn(coachPage, coach);
+      live = await publishGalleryPage(coachPage, { slug, title: `E2E No-script album ${stamp}`, album });
+
+      await signIn(page, drafter);
+      await uploadToTray(page, 'no-script-album.jpg');
+      photo = newestTrayPhotoOf(drafter.username);
+      await gotoSettled(page, `/admin/pages/${slug}`);
+      const list = page.locator('[id$="-album-photos"]');
+      const prefix = (await list.getAttribute('id'))!.replace(/-album-photos$/, '');
+      await expect(page.locator(`#${prefix}-album-add`)).toHaveCount(0);
+      await expect(page.locator(`#${prefix}-album-new`)).toBeVisible();
+
+      // No alt text: refused, on the alt field.
+      await submitForm(page, [[`#${prefix}-album-new-key`, photo.key]], `#${prefix}-album-new-submit`);
+      await expect(page.locator(`#${prefix}-album-new-alt-error`)).toContainText('alt text');
+      await submitForm(
+        page,
+        [
+          [`#${prefix}-album-new-key`, photo.key],
+          [`#${prefix}-album-new-alt`, alt],
+          [`#${prefix}-album-new-caption`, caption],
+        ],
+        `#${prefix}-album-new-submit`,
+      );
+      await expect(page.locator('#page-editor-live')).toHaveText(
+        'Added to the draft. It goes on the site when the page is published.',
+      );
+      await expect(list).toContainText('Added in this draft');
+      await expect(list).toContainText(caption);
+      await expect(list.locator(`img[alt="${alt}"]`)).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
+
+      // Not on the site.
+      const v = await coachContext.newPage();
+      await gotoSettled(v, `/${slug}`);
+      await expect(v.locator('.section-gallery figcaption', { hasText: caption })).toHaveCount(0);
+      await v.close();
+    } finally {
+      try {
+        // The page goes with its draft, then the tray photo nothing uses.
+        if (live) await deletePageAt(coachPage, slug).catch(() => deletePageAt(coachPage, live));
+        if (photo) await deleteTrayPhoto(coachPage, photo.file);
+      } finally {
+        await context.close();
+        await coachContext.close();
       }
     }
   });

@@ -2984,6 +2984,26 @@ const states: PageState[] = [
     ],
   },
   {
+    // Without JavaScript a gallery section's album gets a plain form under
+    // its list in place of Add image to this album: a key, alt text as used
+    // here, credit and caption. Never submitted, so the page has no draft.
+    name: 'gallery album form without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages/media');
+      await expect(page.locator('[id$="-album-new"]').first()).toBeVisible();
+    },
+    present: [
+      '[id$="-album-new"] h6',
+      'label[for$="-album-new-key"]',
+      'label[for$="-album-new-alt"]',
+      'label[for$="-album-new-credit"]',
+      'label[for$="-album-new-caption"]',
+      '[id$="-album-new-submit"]',
+    ],
+  },
+  {
     // The picker's placement step for an album, after Use: the picture, alt
     // text as used here, credit, Caption and Use this image. Never confirmed,
     // so the page has no draft.
