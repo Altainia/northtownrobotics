@@ -88,7 +88,10 @@ namespace admin
 		draft_save save(entity_kind kind, long long entity_id, const draft_payload& payload,
 		                std::optional<int> expected_version, long long actor, long long based_on_revision);
 
-		bool discard(entity_kind kind, long long entity_id);
+		// `only_version`, when given: deleted only while the row is still that
+		// version (a publish discards the draft it published, never one saved
+		// again while it ran). False when there was nothing (matching) to delete.
+		bool discard(entity_kind kind, long long entity_id, std::optional<int> only_version = std::nullopt);
 
 		// Newest saved first.
 		std::vector<draft_entry> all();

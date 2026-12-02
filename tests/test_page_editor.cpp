@@ -966,3 +966,32 @@ TEST_CASE("deleting a page rebuilds the nav")
 	click(*ed, "delete-page-confirm");
 	CHECK(nav_rebuilds == 1);
 }
+
+TEST_CASE("a page unpublished with no draft can be published again from the editor")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page = fx.add_page("frc", true);
+	int  nav_rebuilds  = 0;
+	auto ctx           = fx.context();
+	ctx.on_nav_changed = [&] { ++nav_rebuilds; };
+	auto ed            = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	// Live with nothing drafted: nothing to publish.
+	CHECK(attribute_of(*ed, "publish-page", "data-clean-disabled") == "1");
+
+	click(*ed, "unpublish-page");
+	click(*ed, "unpublish-confirm");
+	REQUIRE_FALSE(fx.content.find_page_by_id(page)->published);
+	CHECK(attribute_of(*ed, "publish-page", "data-clean-disabled") == "0");
+	CHECK(attribute_of(*ed, "publish-page", "data-clean-label") == "Publish…");
+
+	click(*ed, "publish-page");
+	CHECK(text_of(*ed, "publish-summary") == "Published the page 'frc'");
+	click(*ed, "publish-confirm");
+	CHECK(fx.content.find_page_by_id(page)->published);
+	CHECK(nav_rebuilds == 2);
+}

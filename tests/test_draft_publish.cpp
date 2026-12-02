@@ -212,7 +212,12 @@ TEST_CASE("a content failure unlists the tray photo, keeps the draft, changes no
 	const auto live = live_of(fx, t.page);
 	CHECK(live.page.title == "Title frc");
 	CHECK(live.sections.front().asset_key.empty());
-	CHECK(fx.revisions.history_for(admin::entity_kind::page, t.page).empty());
+	// History is recorded before the content step (as a revert does), so the
+	// failed write leaves one entry — holding the live state, so reverting to
+	// it changes nothing.
+	const auto history = fx.revisions.history_for(admin::entity_kind::page, t.page);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().snapshot_json == admin::to_json(live));
 	CHECK(listed(fx.manifest.load(), t.photo.key) == nullptr);
 	CHECK_FALSE(fx.media.find_asset(t.photo.key).has_value());
 	CHECK_FALSE(std::filesystem::exists(fx.media_root / "img" / t.photo.file));
@@ -556,4 +561,279 @@ TEST_CASE("describe_publish lists NEEDS-INPUT fields and other pages showing a c
 	// page not on the site are not named.
 	CHECK(preview.other_pages_with_album == std::vector<std::string>{"Title media"});
 	CHECK(preview.tray_photos == std::vector<admin::publish_preview::new_photo>{{photo.file, "Alt"}});
+}
+
+// ── Fix round 1 ──────────────────────────────────────────────────────────────
+
+TEST_CASE("a History record failure publishes nothing and returns the tray photo")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-record-fails"};
+	const auto                 t = make_tray_draft(fx);
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(
+	  ctx, t.page,
+	  {.during_content = {}, .before_albums = {}, .before_record = [] { throw std::runtime_error{"database is locked"}; }});
+
+	CHECK(result.outcome == admin::publish_outcome::content_failed);
+	CHECK(live_of(fx, t.page).page.title == "Title frc");
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, t.page).empty());
+	CHECK(listed(fx.manifest.load(), t.photo.key) == nullptr);
+	CHECK(std::filesystem::exists(fx.media_root / "tray" / t.photo.file));
+	CHECK(fx.tray.find_by_key(t.photo.key).has_value());
+	CHECK(fx.drafts.find(admin::entity_kind::page, t.page).has_value());
+}
+
+TEST_CASE("a page taken off the site with no draft publishes again as it stands")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-republish"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page = fx.add_page("frc", true);
+	add_text_section(fx, page, 1, "Kept");
+	auto ctx = fx.context();
+	REQUIRE(admin::unpublish_page(ctx, page));
+	REQUIRE_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+
+	CHECK(admin::describe_publish(ctx, page).summary == "Published the page 'frc'");
+	const auto result = admin::publish_page_draft(ctx, page);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(result.summary == "Published the page 'frc'");
+	CHECK(fx.content.find_page_by_id(page)->published);
+	CHECK(fx.content.load_sections(page).size() == 1);
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).size() == 2);
+
+	// Live and draftless: nothing to publish.
+	CHECK(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::refused);
+}
+
+TEST_CASE("a draft saved again while a publish runs is kept, and the result says so")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-saved-meanwhile"};
+	const auto                 me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page = fx.add_page("frc", true);
+	auto                       snap = live_of(fx, page);
+	snap.page.title                 = "Published title";
+	save_draft(fx, page, snap, me);
+
+	auto ctx = fx.context();
+	SECTION("before the discard")
+	{
+		const auto result = admin::publish_page_draft(
+		  ctx, page,
+		  {.during_content = {},
+		   .before_albums  = {},
+		   .before_record  = {},
+		   .before_discard = [&]
+		   {
+			   auto newer       = live_of(fx, page);
+			   newer.page.title = "Newer title";
+			   save_draft(fx, page, newer, me);
+		   }});
+		CHECK(result.outcome == admin::publish_outcome::published);
+		CHECK(result.message.find("their newer draft is still here") != std::string::npos);
+		CHECK(live_of(fx, page).page.title == "Published title");
+		const auto kept = fx.drafts.find(admin::entity_kind::page, page);
+		REQUIRE(kept.has_value());
+		CHECK(admin::page_from_json(kept->payload.snapshot_json)->page.title == "Newer title");
+	}
+	SECTION("before a failing album step")
+	{
+		fx.write_media_file("img/robot-hero.png");
+		media::manifest_document doc;
+		doc.assets.push_back(asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png",
+		                                 .alt_text = "The robot", .credit = {}, .width = 0, .height = 0});
+		REQUIRE(fx.seed_manifest(doc).ok);
+		save_draft(fx, page, snap, me, {},
+		           {admin::album_change{.album = "2025", .key = "robot.hero", .add = true, .caption = {}}});
+		const auto result = admin::publish_page_draft(
+		  ctx, page,
+		  {.during_content = {},
+		   .before_albums =
+		     [&]
+		     {
+			     auto newer       = live_of(fx, page);
+			     newer.page.title = "Newer title";
+			     save_draft(fx, page, newer, me);
+			     throw std::runtime_error{"disk full"};
+		     },
+		   .before_record  = {},
+		   .before_discard = {}});
+		CHECK(result.outcome == admin::publish_outcome::albums_failed);
+		CHECK(result.message.find("their newer draft is still here") != std::string::npos);
+		CHECK(result.message.find("The draft now holds only the gallery change") == std::string::npos);
+		const auto kept = fx.drafts.find(admin::entity_kind::page, page);
+		REQUIRE(kept.has_value());
+		CHECK(admin::page_from_json(kept->payload.snapshot_json)->page.title == "Newer title");
+		CHECK(kept->payload.album_changes.empty());
+	}
+}
+
+TEST_CASE("an alt-text rewrite of a listed image is applied, and restored when the content step fails")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-alt-rewrite"};
+	seed_listed_image(fx);
+	const auto me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_text_section(fx, page, 1, "Robot");
+	auto       snap    = live_of(fx, page);
+	snap.sections.front().asset_key = "robot.hero";
+	save_draft(fx, page, snap, me,
+	           {admin::placement{.where     = "section:" + std::to_string(section),
+	                             .key       = "robot.hero",
+	                             .alt_text  = "The robot lifting a cone",
+	                             .credit    = {},
+	                             .caption   = {},
+	                             .from_tray = false}});
+	auto ctx = fx.context();
+
+	SECTION("a content failure puts the old alt text back")
+	{
+		const auto result = admin::publish_page_draft(
+		  ctx, page, {.during_content = [] { throw std::runtime_error{"locked"}; }, .before_albums = {}});
+		CHECK(result.outcome == admin::publish_outcome::content_failed);
+		const auto manifest = fx.manifest.load();
+		CHECK(listed(manifest, "robot.hero")->alt_text == "The robot");
+	}
+	SECTION("a publish applies it")
+	{
+		REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
+		const auto manifest = fx.manifest.load();
+		CHECK(listed(manifest, "robot.hero")->alt_text == "The robot lifting a cone");
+	}
+}
+
+TEST_CASE("a tray photo an earlier publish already listed is skipped, with only its alt text applied")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-already-listed"};
+	const auto                 me = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	// Listed by another draft's publish: in the image list, out of the tray.
+	fx.write_media_file("img/2026-12-01-1.jpg");
+	media::manifest_document doc;
+	doc.assets.push_back(asset_entry{.id = 0, .key = "photo.2026-12-01-1", .path = "img/2026-12-01-1.jpg",
+	                                 .alt_text = "First draft's words", .credit = {}, .width = 0, .height = 0});
+	REQUIRE(fx.seed_manifest(doc).ok);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_text_section(fx, page, 1, "Robot");
+	auto       snap    = live_of(fx, page);
+	snap.sections.front().asset_key = "photo.2026-12-01-1";
+	save_draft(fx, page, snap, me,
+	           {admin::placement{.where     = "section:" + std::to_string(section),
+	                             .key       = "photo.2026-12-01-1",
+	                             .alt_text  = "Second draft's words",
+	                             .credit    = {},
+	                             .caption   = {},
+	                             .from_tray = true}});
+	auto ctx = fx.context();
+
+	REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
+	const auto manifest = fx.manifest.load();
+	const auto* const entry = listed(manifest, "photo.2026-12-01-1");
+	REQUIRE(entry != nullptr);
+	CHECK(entry->alt_text == "Second draft's words");
+	CHECK(entry->path == "img/2026-12-01-1.jpg");
+	CHECK(manifest.document.assets.size() == 1);
+}
+
+TEST_CASE("when a second tray photo cannot be listed, the first is put back in the tray")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-second-fails"};
+	const auto                 me    = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page  = fx.add_page("frc", true);
+	const auto                 one   = add_text_section(fx, page, 1, "One");
+	const auto                 two   = add_text_section(fx, page, 2, "Two");
+	const auto                 first = put_in_tray(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
+	const auto                 second = put_in_tray(fx, "photo.2026-12-01-2", "2026-12-01-2.jpg");
+	// Something already sits where the second would go.
+	fx.write_media_file("img/2026-12-01-2.jpg");
+
+	auto snap                    = live_of(fx, page);
+	snap.sections.at(0).asset_key = first.key;
+	snap.sections.at(1).asset_key = second.key;
+	const auto place = [](long long id, const std::string& key)
+	{
+		return admin::placement{.where = "section:" + std::to_string(id), .key = key, .alt_text = "Alt",
+		                        .credit = {}, .caption = {}, .from_tray = true};
+	};
+	save_draft(fx, page, snap, me, {place(one, first.key), place(two, second.key)});
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(ctx, page);
+	CHECK(result.outcome == admin::publish_outcome::media_failed);
+	const auto manifest = fx.manifest.load();
+	CHECK(listed(manifest, first.key) == nullptr);
+	CHECK(std::filesystem::exists(fx.media_root / "tray" / first.file));
+	CHECK_FALSE(std::filesystem::exists(fx.media_root / "img" / first.file));
+	CHECK(std::filesystem::exists(fx.media_root / "tray" / second.file));
+	CHECK(live_of(fx, page).sections.at(0).asset_key.empty());
+}
+
+TEST_CASE("publish refuses a tray photo without alt text, and an album add of an unlisted image")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-plan-refusals"};
+	const auto                 me    = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page  = fx.add_page("frc", true);
+	add_text_section(fx, page, 1, "One");
+	const auto photo = put_in_tray(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
+	auto       ctx   = fx.context();
+
+	// The tray photo typed into the section, with no placement describing it.
+	auto snap                      = live_of(fx, page);
+	snap.sections.front().asset_key = photo.key;
+	save_draft(fx, page, snap, me);
+	auto result = admin::publish_page_draft(ctx, page);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message.find("no alt text") != std::string::npos);
+
+	// An album gaining an image nothing lists.
+	save_draft(fx, page, live_of(fx, page), me, {},
+	           {admin::album_change{.album = "2025", .key = "nowhere.image", .add = true, .caption = {}}});
+	result = admin::publish_page_draft(ctx, page);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message.find("not in the image list") != std::string::npos);
+
+	CHECK(live_of(fx, page).sections.front().asset_key.empty());
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).empty());
+	CHECK(std::filesystem::exists(fx.media_root / "tray" / photo.file));
+}
+
+TEST_CASE("describe_publish names an image key the draft brings in that the image list does not hold")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-not-listed"};
+	const auto                 me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page = fx.add_page("frc", true);
+	add_text_section(fx, page, 1, "Old");
+	{
+		auto s      = fx.content.load_sections(page).front();
+		s.asset_key = "e2e-already-missing";
+		REQUIRE(fx.content.update_section(s));
+	}
+	add_text_section(fx, page, 2, "New");
+
+	auto snap                    = live_of(fx, page);
+	snap.sections.at(1).asset_key = "e2e-new-missing";
+	save_draft(fx, page, snap, me);
+
+	auto       ctx     = fx.context();
+	const auto preview = admin::describe_publish(ctx, page);
+	CHECK(preview.not_listed ==
+	      std::vector<std::string>{
+	        "Not in the image list yet: e2e-new-missing — the section shows nothing until it is added."});
+	// Still publishable.
+	CHECK(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
 }

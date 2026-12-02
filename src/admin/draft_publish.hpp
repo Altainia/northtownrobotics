@@ -45,10 +45,18 @@ namespace admin
 		std::function<void()> during_content;
 		// At the start of the album step.
 		std::function<void()> before_albums;
+		// Before the History entry is recorded (a throw: the record failed).
+		std::function<void()> before_record{};
+		// After every step, before the published draft is deleted.
+		std::function<void()> before_discard{};
 	};
 
 	// Spec §3's three steps for a page's draft — media, content, albums —
-	// then the draft deleted. Re-checks the sign-in and publish_refusal
+	// then the draft deleted (only the version published: one saved again
+	// meanwhile stays). History is recorded first; a publish it cannot
+	// record does not happen. A page not on the site with no draft is
+	// published as it stands ("Published the page '<slug>'"), so an
+	// Unpublish can be undone. Re-checks the sign-in and publish_refusal
 	// itself, and every page field a publish could break (slug empty,
 	// reserved, not a URL segment or taken by another page; title empty),
 	// before any step runs.
@@ -95,6 +103,10 @@ namespace admin
 			bool operator==(const new_photo&) const = default;
 		};
 		std::vector<new_photo> tray_photos;
+		// Image keys the draft's sections bring in that the image list does
+		// not hold (and the tray does not either), each as the sentence the
+		// confirmation shows.
+		std::vector<std::string> not_listed;
 	};
 
 	publish_preview describe_publish(const render_context& ctx, long long page_id);

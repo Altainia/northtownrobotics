@@ -390,7 +390,7 @@ namespace admin
 			// Publish… (and Save & publish…): saves what is typed first, then
 			// asks with the summary and the lists; publish_now runs it.
 			void start_publish();
-			void publish_now(int draft_version);
+			void publish_now(std::optional<int> draft_version);
 			void unpublish_now();
 			// The editor's re-check for a publish-rights press: false (and
 			// the reason reported) when it may not go ahead.
@@ -977,7 +977,10 @@ namespace admin
 			m_publish->setAttributeValue("data-clean-label", m_just_published   ? "Published ✓"
 			                                                 : m_draft.has_value() ? "Publish draft…"
 			                                                                       : "Publish…");
-			m_publish->setAttributeValue("data-clean-disabled", m_draft.has_value() && !m_just_published ? "0" : "1");
+			// A page not on the site, with no draft, can still be published as
+			// it stands: that is how an Unpublish is undone.
+			const bool publishable = m_draft.has_value() || !m_live->published;
+			m_publish->setAttributeValue("data-clean-disabled", publishable && !m_just_published ? "0" : "1");
 			m_publish->setAttributeValue("data-dirty-focus", "editor-bar-status");
 			m_publish->clicked().connect([this] { start_publish(); });
 		}
@@ -1509,7 +1512,7 @@ namespace admin
 				build();
 				mark_clean();
 			}
-			if(!m_draft.has_value())
+			if(!m_draft.has_value() && m_live->published)
 			{
 				report("There is nothing new to publish.");
 				return;
@@ -1522,7 +1525,8 @@ namespace admin
 			}
 
 			const auto preview = describe_publish(m_ctx, m_page_id);
-			const auto version = m_draft->version;
+			// No draft: the page as it stands goes back on the site.
+			const auto version = m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
 			ask({.title         = "Publish page",
 			     .question      = m_live->published ? "Publish this draft? The live page changes at once."
 			                                        : "Publish this page? It goes on the site at once.",
@@ -1564,6 +1568,7 @@ namespace admin
 			};
 			add_list("publish-needs-input", "These fields still say NEEDS-INPUT:", preview.needs_input);
 			add_list("publish-other-pages", "This also changes the gallery on:", preview.other_pages_with_album);
+			add_list("publish-not-listed", "Images that will not show yet:", preview.not_listed);
 
 			if(!preview.tray_photos.empty())
 			{
@@ -1589,7 +1594,7 @@ namespace admin
 			}
 		}
 
-		void page_editor_screen::publish_now(int draft_version)
+		void page_editor_screen::publish_now(std::optional<int> draft_version)
 		{
 			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
 			{

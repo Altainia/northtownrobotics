@@ -400,6 +400,16 @@ test.describe('Page drafts', () => {
       await expect(coachPage.locator('#page-editor-live')).toContainText('Unpublished.');
       await expect(coachPage.locator('#site-nav a[data-slug="' + slug + '"]')).toHaveCount(0);
       expect((await visitor.request.get(`/${slug}`)).status()).toBe(404);
+
+      // And published again as it stands, with no draft: back in the nav.
+      await expect(coachPage.locator('#publish-page')).toHaveText('Publish…');
+      await expect(coachPage.locator('#publish-page')).toBeEnabled();
+      await clickSettled(coachPage, '#publish-page');
+      await expect(coachPage.locator('#publish-summary')).toHaveText(`Published the page '${slug}'`);
+      await clickSettled(coachPage, '#publish-confirm');
+      await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
+      await expect(coachPage.locator('#site-nav a[data-slug="' + slug + '"]')).toHaveText(title);
+      expect((await visitor.request.get(`/${slug}`)).status()).toBe(200);
     } finally {
       try {
         if (live) {

@@ -31,6 +31,9 @@ namespace admin
 			page_entry    live;
 			draft_entry   draft;
 			page_snapshot snap;
+			// No draft: a page not on the site, published as it stands (an
+			// Unpublish is undone this way). `draft` is then empty.
+			bool          from_live{false};
 		};
 
 		// nullopt with `why` set when there is nothing publishable.
@@ -43,6 +46,15 @@ namespace admin
 				return std::nullopt;
 			}
 			const auto draft = ctx.drafts.find(entity_kind::page, page_id);
+			if(!draft.has_value() && !live->published)
+			{
+				// Nothing drafted, and not on the site: what Publish puts
+				// live is the page as it is (spec §2: an unpublished page
+				// "can be published again").
+				page_draft pd{*live, draft_entry{}, page_snapshot{*live, ctx.content.load_sections(page_id)}, true};
+				pd.draft.saved_by = ctx.session.user_id;
+				return pd;
+			}
 			if(!draft.has_value())
 			{
 				why = "There is no draft of this page to publish. Someone may have published or discarded it since "
@@ -61,7 +73,7 @@ namespace admin
 			{
 				section.page_id = page_id;
 			}
-			return page_draft{*live, *draft, std::move(*snap)};
+			return page_draft{*live, *draft, std::move(*snap), false};
 		}
 
 		// The page editor's own refusals, re-run at Publish: a draft saved
@@ -358,6 +370,10 @@ namespace admin
 			{
 				return "Published the new page '" + after.page.slug + "'";
 			}
+			if(pd.from_live)
+			{
+				return "Published the page '" + after.page.slug + "'";
+			}
 			const auto changed = describe_page_change(before, after);
 			if(pd.draft.saved_by != ctx.session.user_id)
 			{
@@ -472,7 +488,7 @@ namespace admin
 		}
 		// What the confirmation described is what gets published: a draft
 		// saved again since it was asked is not published unseen.
-		if(expected_version.has_value() && *expected_version != pd->draft.version)
+		if(expected_version.has_value() && (pd->from_live || *expected_version != pd->draft.version))
 		{
 			return refused("Someone saved this draft again after you asked to publish it, so nothing was published. "
 			               "Look it over, then publish again.");
@@ -532,6 +548,34 @@ namespace admin
 		const page_snapshot before{pd->live, ctx.content.load_sections(page_id)};
 		const auto          after   = published_state(*pd);
 		const auto          summary = publish_summary(ctx, *pd, before, after);
+		const auto          content_failed = [&]
+		{
+			undo_media();
+			return refused("The page could not be published, so nothing changed on the site and the draft is kept. "
+			               "Try again in a moment.",
+			               publish_outcome::content_failed);
+		};
+
+		// What the page was, recorded FIRST, as admin::revert_to does: History
+		// is the only undo for a publish, so a publish it cannot record does
+		// not happen. revision_db is a separate connection, and recording
+		// inside the content scope would wait on the lock that scope holds.
+		// Should the content write then fail, this entry is a truthful no-op
+		// (its snapshot is still the live state).
+		try
+		{
+			if(hooks.before_record)
+			{
+				hooks.before_record();
+			}
+			ctx.revisions.record(entity_kind::page, page_id, to_json(before), ctx.session.user_id, summary);
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "admin: publishing page " << page_id << " could not record its history: " << e.what() << "\n";
+			return content_failed();
+		}
+
 		try
 		{
 			write_content(ctx, page_id, after, hooks);
@@ -539,24 +583,7 @@ namespace admin
 		catch(const std::exception& e)
 		{
 			std::cerr << "admin: publishing page " << page_id << " failed and was rolled back: " << e.what() << "\n";
-			undo_media();
-			return refused("The page could not be published, so nothing changed on the site and the draft is kept. "
-			               "Try again in a moment.",
-			               publish_outcome::content_failed);
-		}
-
-		// What the page was, recorded once the publish is a fact: revision_db
-		// is a separate connection, and recording inside the content scope
-		// would wait on the lock that scope holds. Reverting to it undoes the
-		// publish.
-		try
-		{
-			ctx.revisions.record(entity_kind::page, page_id, to_json(before), ctx.session.user_id, summary);
-		}
-		catch(const std::exception& e)
-		{
-			std::cerr << "admin: page " << page_id << " was published but its history entry failed: " << e.what()
-			          << "\n";
+			return content_failed();
 		}
 
 		// The listed photos leave the tray now that content names them.
@@ -590,16 +617,48 @@ namespace admin
 				const auto    live_now = ctx.content.find_page_by_id(page_id);
 				rest.snapshot_json     = to_json(page_snapshot{live_now.value_or(after.page), ctx.content.load_sections(page_id)});
 				rest.album_changes     = pd->draft.payload.album_changes;
-				ctx.drafts.save(entity_kind::page, page_id, rest, pd->draft.version, ctx.session.user_id,
-				                ctx.revisions.latest_revision_id(entity_kind::page, page_id).value_or(0));
+				std::string kept = ". The draft now holds only the gallery change; publish it again.";
+				if(pd->from_live)
+				{
+					kept = ".";
+				}
+				else
+				{
+					switch(ctx.drafts.save(entity_kind::page, page_id, rest, pd->draft.version, ctx.session.user_id,
+					                       ctx.revisions.latest_revision_id(entity_kind::page, page_id).value_or(0)))
+					{
+					case draft_save::saved:
+						break;
+					case draft_save::stale:
+						kept = ". Someone saved the draft again while it was publishing, so their newer draft is still "
+						       "here and the gallery change is not in it: add it again.";
+						break;
+					case draft_save::failed:
+						kept = ". The gallery change could not be kept in the draft either: add it again.";
+						break;
+					}
+				}
 				return {.outcome = publish_outcome::albums_failed,
-				        .message = "The page is published, but the gallery was not updated: " + album_error +
-				                   ". The draft now holds only the gallery change; publish it again.",
+				        .message = "The page is published, but the gallery was not updated: " + album_error + kept,
 				        .summary = summary};
 			}
 		}
 
-		ctx.drafts.discard(entity_kind::page, page_id);
+		if(hooks.before_discard)
+		{
+			hooks.before_discard();
+		}
+		// Only the draft that was published: one saved again while this ran
+		// (after the version check, during the file moves and saves) is newer
+		// work, and stays.
+		if(!pd->from_live && !ctx.drafts.discard(entity_kind::page, page_id, pd->draft.version) &&
+		   ctx.drafts.find(entity_kind::page, page_id).has_value())
+		{
+			return {.outcome = publish_outcome::published,
+			        .message = "Published. Someone saved the draft again while it was publishing; their newer draft is "
+			                   "still here.",
+			        .summary = summary};
+		}
 		return {.outcome = publish_outcome::published,
 		        .message = "Published. The page on the site now shows this version.",
 		        .summary = summary};
@@ -712,6 +771,19 @@ namespace admin
 			for(const auto& listing: plan_media(ctx, *pd, loaded.document).tray)
 			{
 				preview.tray_photos.push_back({listing.photo.file, listing.alt_text});
+			}
+			// A key this draft brings in that nothing provides: publishable
+			// (it is how the Missing worklist's flow starts), but said here.
+			// A key the live page already showed is not news.
+			const auto already = section_image_keys(before);
+			for(const auto& key: section_image_keys(pd->snap))
+			{
+				if(!already.contains(key) && !is_listed(loaded.document, key) &&
+				   !ctx.tray.find_by_key(key).has_value())
+				{
+					preview.not_listed.push_back("Not in the image list yet: " + key +
+					                             " — the section shows nothing until it is added.");
+				}
 			}
 		}
 		return preview;

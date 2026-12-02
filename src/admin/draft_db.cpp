@@ -131,7 +131,7 @@ namespace admin
 		}
 	}
 
-	bool draft_db::discard(entity_kind kind, long long entity_id)
+	bool draft_db::discard(entity_kind kind, long long entity_id, std::optional<int> only_version)
 	{
 		auto guard = db::begin_immediate(*m_conn, m_dbo);
 		if(!guard)
@@ -144,7 +144,7 @@ namespace admin
 		             .where("entity_id = ?")
 		             .bind(entity_id)
 		             .resultValue();
-		if(!row)
+		if(!row || (only_version.has_value() && row->version != *only_version))
 		{
 			return false;
 		}
