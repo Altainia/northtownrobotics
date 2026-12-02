@@ -52,7 +52,8 @@ namespace admin
 		for(const auto& p: payload.placements)
 		{
 			// A placement whose image the content no longer shows (the
-			// section's key changed since) puts nothing on the site.
+			// field that named it names another key now) puts nothing on
+			// the site.
 			if(!used.contains(p.key) || planned.contains(p.key))
 			{
 				continue;
@@ -476,5 +477,37 @@ namespace admin
 			        .summary = history.summary};
 		}
 		return {.outcome = publish_outcome::published, .message = with_note(ops.words.published), .summary = history.summary};
+	}
+	bool run_unpublish(const render_context& ctx, entity_kind kind, long long id, const unpublish_kind_ops& ops)
+	{
+		if(refresh_actor(ctx.users, ctx.session, ctx.on_signed_out) == actor_state::signed_out)
+		{
+			return false;
+		}
+		if(!publish_refusal(ctx.session, "unpublished").empty())
+		{
+			return false;
+		}
+		const auto target = ops.read();
+		if(!target.has_value() || !target->live)
+		{
+			return false;
+		}
+		try
+		{
+			if(!ops.take_off())
+			{
+				return false;
+			}
+			ctx.revisions.record(kind, id, target->before_json, ctx.session.user_id, target->summary);
+		}
+		catch(const std::exception& e)
+		{
+			// The write, or the history entry after it: what is true is what
+			// the row says now.
+			std::cerr << "admin: unpublishing " << to_string(kind) << " " << id << " failed: " << e.what() << "\n";
+			return ops.is_off_now();
+		}
+		return true;
 	}
 } // namespace admin

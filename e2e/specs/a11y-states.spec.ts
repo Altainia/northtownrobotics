@@ -2507,6 +2507,25 @@ const states: PageState[] = [
     },
   },
   {
+    // The hero's placement fields under its key (Alt text, as used here, and
+    // Credit), shown once the key names a photo in the tray: a coach types a
+    // tray photo's key. Nothing is saved; undo empties the tray.
+    name: 'robot editor hero placement fields',
+    session: 'coach',
+    reach: async (page) => {
+      await uploadTrayPhoto(page);
+      const photo = newestTrayPhotoOf(a11yCoachCredentials.username);
+      await openRobotDraftEditor(page);
+      await page.locator('#robot-hero-asset-key').fill(photo.key);
+      await page.locator('#robot-hero-asset-key').blur();
+      await expect(page.locator('#robot-hero-placement')).toBeVisible();
+    },
+    present: ['#robot-hero-placement', '#robot-hero-alt', '#robot-hero-credit'],
+    undo: async (page) => {
+      await deleteTrayPhotos(page);
+    },
+  },
+  {
     // Publish…'s question for a robot's draft, with its summary. Answered
     // Keep editing; the draft is discarded.
     name: 'robot publish confirmation',

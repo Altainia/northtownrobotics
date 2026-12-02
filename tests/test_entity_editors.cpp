@@ -1545,3 +1545,37 @@ TEST_CASE("a tray photo as the robot's hero needs its alt text before the draft 
 	CHECK(draft->payload.placements.front().alt_text == "Sparky at the pit");
 	CHECK(draft->payload.placements.front().from_tray);
 }
+
+TEST_CASE("a robot draft's slug naming an album with photos lists them, and refuses adding one it already holds")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	robot_entry robot;
+	robot.name = "Tim";
+	robot.slug = "tim";
+	robot.year = 2024;
+	robot.id   = fx.content.add_robot(robot);
+	// "tim" has no photos; "tim-2024" has one. Publishing keeps it there.
+	media::manifest_document doc;
+	seed_album_photo(fx, doc, "tim-2024", 1);
+	REQUIRE(fx.seed_manifest(doc).ok);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot.id, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "robot-slug", "tim-2024");
+	click(*ed, "save-draft");
+	REQUIRE(fx.drafts.find(admin::entity_kind::robot, robot.id).has_value());
+
+	CHECK(text_of(*ed, "robot-gallery-album-photos").find("No photos") == std::string::npos);
+	CHECK(render(*ed).find("robot.photo.tim-2024.1") != std::string::npos);
+
+	type_into(*ed, "robot-gallery-album-new-key", "robot.photo.tim-2024.1");
+	click(*ed, "robot-gallery-album-new-submit");
+	CHECK(text_of(*ed, "robot-editor-summary").find("already in this album") != std::string::npos);
+	CHECK(fx.drafts.find(admin::entity_kind::robot, robot.id)->payload.album_changes.empty());
+}

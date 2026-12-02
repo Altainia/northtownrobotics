@@ -31,7 +31,9 @@ namespace admin
 	// draft's album changes (and their "album:<name>" placements) name. The
 	// same for a page's gallery; for a robot whose draft changes its slug,
 	// the live album is the slug it has now and the draft's is the new one
-	// (the album moves on publish, before the changes are applied).
+	// (the album moves on publish, before the changes are applied). The list
+	// shows the photos of both, which is what publishing leaves under the
+	// draft's name (robot_album_move_refusal: at most one of them has any).
 	struct album_names
 	{
 		std::string live;

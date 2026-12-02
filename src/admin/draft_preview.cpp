@@ -3,7 +3,9 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WContainerWidget.h>
 
+#include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <format>
 #include <iostream>
 #include <memory>
@@ -62,18 +64,13 @@ namespace admin
 			return auth::can(session.capabilities, auth::capability::draft_content) || auth::can(session.capabilities, auth::capability::administer_site);
 		}
 
-		// The images one preview draws through: the image list, under the
-		// draft's overlay when there is a readable draft, and for a drafter
-		// under withholding_images, so only the images drafter_visible_keys
-		// names are drawn; any other (one a coach set, say a staff photo) is
-		// words in its place, with no picture and no alt text (drafts spec
-		// anti-goals). Every image is looked up while the renderer is built,
-		// so this lives only as long as that call.
-		// The live image list with one album shown under another name: a
-		// robot draft's new slug names the album its gallery will have once
-		// published (the album moves on publish, before the draft's album
-		// changes, which name the new slug, are applied), so the preview
-		// reads the live album the robot has now under that name.
+		// The live image list with the album a robot draft's new slug names
+		// as publishing will leave it: the album moves on publish (before the
+		// draft's album changes, which name the new slug, are applied), so the
+		// new slug's album is the live album the robot has now, renamed, plus
+		// whatever the new slug's album already holds. robot_album_move_refusal
+		// refuses a publish where both hold photos, so at most one of the two
+		// is non-empty in a draft that can be published.
 		class renamed_album final: public image_source
 		{
 		public:
@@ -93,6 +90,7 @@ namespace admin
 				{
 					item.album = m_draft_name;
 				}
+				std::ranges::copy(m_base.load_album(m_draft_name), std::back_inserter(items));
 				return items;
 			}
 			std::string url_for(const asset_entry& a) override { return m_base.url_for(a); }
@@ -106,6 +104,13 @@ namespace admin
 			std::string   m_draft_name;
 		};
 
+		// The images one preview draws through: the image list, under the
+		// draft's overlay when there is a readable draft, and for a drafter
+		// under withholding_images, so only the images drafter_visible_keys
+		// names are drawn; any other (one a coach set, say a staff photo) is
+		// words in its place, with no picture and no alt text (drafts spec
+		// anti-goals). Every image is looked up while the renderer is built,
+		// so this lives only as long as that call.
 		class preview_images
 		{
 		public:

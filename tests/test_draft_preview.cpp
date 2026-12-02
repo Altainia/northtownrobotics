@@ -584,6 +584,28 @@ TEST_CASE("a robot's preview after a rename and an added photo shows the old pho
 	CHECK(html.find("Week one") != std::string::npos);
 }
 
+TEST_CASE("a robot's preview under a drafted slug whose album already has photos shows them, as publishing will",
+          "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+	// The live album (live-robot) is empty; the drafted slug's album holds a
+	// photo, which publishing keeps (nothing moves into it).
+	fixture.media.upsert_asset({.key = "robot.waiting", .path = "img/waiting.jpg", .alt_text = "Already filed"});
+	fixture.media.upsert_media_item(
+	  {.year = 2026, .album = "drafted-slug", .caption = "", .asset_key = "robot.waiting", .ordinal = 1});
+	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
+	robot.slug = "drafted-slug";
+	fixture.save(admin::entity_kind::robot, fixture.robot_id, admin::to_json(robot));
+
+	const auto html = render(*admin::make_robot_preview(fixture.robot_id, fixture.context()));
+	CHECK(html.find(">Gallery<") != std::string::npos);
+	CHECK(html.find("img/waiting.jpg") != std::string::npos);
+}
+
 TEST_CASE("a robot's preview with no draft, or an unreadable one, draws the live row and says so", "[draft_preview][items]")
 {
 	Wt::Test::WTestEnvironment env;

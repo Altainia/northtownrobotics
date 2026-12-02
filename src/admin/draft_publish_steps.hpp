@@ -180,4 +180,32 @@ namespace admin
 	                           std::optional<int>      expected_version,
 	                           const publish_hooks&    hooks,
 	                           const publish_kind_ops& ops);
+	// What a kind's unpublish reads first: whether the item is on the site,
+	// and, for the History entry, the item as it is now and the summary
+	// ("Unpublished the robot 'Rex'").
+	struct unpublish_target
+	{
+		bool        live{false};
+		std::string before_json;
+		std::string summary;
+	};
+
+	// A kind's part of Unpublish.
+	struct unpublish_kind_ops
+	{
+		// The item now, or nullopt when it is gone.
+		std::function<std::optional<unpublish_target>()> read;
+		// Takes it off the site (its published flag false). False when the
+		// row was not updated; may throw.
+		std::function<bool()> take_off;
+		// Whether the item is off the site now (after a failure, what is
+		// true is what the row says).
+		std::function<bool()> is_off_now;
+	};
+
+	// The one Unpublish: re-check the sign-in and publish_refusal, then take a
+	// live item off the site keeping it and its draft, and record History.
+	// False when it was not live, is gone, or the actor may not publish; on a
+	// failure of the write or of History, whether the item is off now.
+	bool run_unpublish(const render_context& ctx, entity_kind kind, long long id, const unpublish_kind_ops& ops);
 } // namespace admin

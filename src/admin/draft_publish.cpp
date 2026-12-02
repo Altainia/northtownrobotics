@@ -2,25 +2,21 @@
 
 #include <algorithm>
 #include <cctype>
-#include <exception>
 #include <functional>
-#include <iostream>
 #include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include "admin/draft_publish_steps.hpp"
 #include "admin/media_worklist.hpp"
 #include "admin/page_editor.hpp"
-#include "admin/revocation.hpp"
 #include "admin/robot_album.hpp"
 #include "admin/robot_editor.hpp"
 #include "auth/user_db.hpp"
 #include "content/needs_input.hpp"
 #include "content/section_types.hpp"
-#include "media/media_store.hpp"
+#include "media/manifest_writer.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 
@@ -470,40 +466,36 @@ namespace admin
 
 	bool unpublish_page(const render_context& ctx, long long page_id)
 	{
-		if(refresh_actor(ctx.users, ctx.session, ctx.on_signed_out) == actor_state::signed_out)
-		{
-			return false;
-		}
-		if(!publish_refusal(ctx.session, "unpublished").empty())
-		{
-			return false;
-		}
-		const auto live = ctx.content.find_page_by_id(page_id);
-		if(!live.has_value() || !live->published)
-		{
-			return false;
-		}
-		const page_snapshot before{*live, ctx.content.load_sections(page_id)};
-		auto                page = *live;
-		page.published           = false;
-		try
-		{
-			if(!ctx.content.update_page(page))
-			{
-				return false;
-			}
-			ctx.revisions.record(entity_kind::page, page_id, to_json(before), ctx.session.user_id,
-			                     "Unpublished the page '" + live->slug + "'");
-		}
-		catch(const std::exception& e)
-		{
-			// The write, or the history entry after it: what is true is what
-			// the page row says now.
-			std::cerr << "admin: unpublishing page " << page_id << " failed: " << e.what() << "\n";
-			const auto now = ctx.content.find_page_by_id(page_id);
-			return now.has_value() && !now->published;
-		}
-		return true;
+		// The row read is the row written: nothing else changes with it.
+		std::optional<page_entry> live;
+		return run_unpublish(
+		  ctx, entity_kind::page, page_id,
+		  {.read =
+		     [&]() -> std::optional<unpublish_target>
+		   {
+			   live = ctx.content.find_page_by_id(page_id);
+			   if(!live.has_value())
+			   {
+				   return std::nullopt;
+			   }
+			   return unpublish_target{
+			     .live        = live->published,
+			     .before_json = to_json(page_snapshot{*live, ctx.content.load_sections(page_id)}),
+			     .summary     = "Unpublished the page '" + live->slug + "'"};
+		   },
+		   .take_off =
+		     [&]
+		   {
+			   auto page      = *live;
+			   page.published = false;
+			   return ctx.content.update_page(page);
+		   },
+		   .is_off_now =
+		     [&]
+		   {
+			   const auto now = ctx.content.find_page_by_id(page_id);
+			   return now.has_value() && !now->published;
+		   }});
 	}
 
 	publish_preview describe_publish(const render_context& ctx, long long page_id)
@@ -642,37 +634,35 @@ namespace admin
 
 	bool unpublish_robot(const render_context& ctx, long long robot_id)
 	{
-		if(refresh_actor(ctx.users, ctx.session, ctx.on_signed_out) == actor_state::signed_out)
-		{
-			return false;
-		}
-		if(!publish_refusal(ctx.session, "unpublished").empty())
-		{
-			return false;
-		}
-		const auto live = ctx.content.find_robot_by_id(robot_id);
-		if(!live.has_value() || !live->published)
-		{
-			return false;
-		}
-		auto robot      = *live;
-		robot.published = false;
-		try
-		{
-			if(!ctx.content.update_robot(robot))
-			{
-				return false;
-			}
-			ctx.revisions.record(entity_kind::robot, robot_id, to_json(*live), ctx.session.user_id,
-			                     "Unpublished the robot '" + live->name + "'");
-		}
-		catch(const std::exception& e)
-		{
-			std::cerr << "admin: unpublishing robot " << robot_id << " failed: " << e.what() << "\n";
-			const auto now = ctx.content.find_robot_by_id(robot_id);
-			return now.has_value() && !now->published;
-		}
-		return true;
+		// The row read is the row written: nothing else changes with it.
+		std::optional<robot_entry> live;
+		return run_unpublish(
+		  ctx, entity_kind::robot, robot_id,
+		  {.read =
+		     [&]() -> std::optional<unpublish_target>
+		   {
+			   live = ctx.content.find_robot_by_id(robot_id);
+			   if(!live.has_value())
+			   {
+				   return std::nullopt;
+			   }
+			   return unpublish_target{.live        = live->published,
+			                           .before_json = to_json(*live),
+			                           .summary     = "Unpublished the robot '" + live->name + "'"};
+		   },
+		   .take_off =
+		     [&]
+		   {
+			   auto robot      = *live;
+			   robot.published = false;
+			   return ctx.content.update_robot(robot);
+		   },
+		   .is_off_now =
+		     [&]
+		   {
+			   const auto now = ctx.content.find_robot_by_id(robot_id);
+			   return now.has_value() && !now->published;
+		   }});
 	}
 
 	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id)

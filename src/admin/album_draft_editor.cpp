@@ -39,6 +39,14 @@ namespace admin
 			return draft_write_refusal(session, {}).empty();
 		}
 
+		// A live photo the album shows as the draft has it: one in the live
+		// album, or one the draft's album already holds (a robot draft's new
+		// slug can name an album with photos, which publishing keeps).
+		bool in_album(const media_item_entry& item, const album_names& names)
+		{
+			return item.album == names.live || item.album == names.draft;
+		}
+
 		std::string heading_tag(int level)
 		{
 			return "h" + std::to_string(std::clamp(level, 2, 6));
@@ -151,7 +159,7 @@ namespace admin
 		std::vector<media_item_entry> items;
 		for(const auto& item: loaded.document.media_items)
 		{
-			if(item.album == names.live)
+			if(in_album(item, names))
 			{
 				items.push_back(item);
 			}
@@ -491,7 +499,7 @@ namespace admin
 			                            { return c.album == names.draft && c.key == made.key && c.add == add; });
 		};
 		const bool live = std::ranges::any_of(loaded.document.media_items, [&](const media_item_entry& item)
-		                                      { return item.album == names.live && item.asset_key == made.key; });
+		                                      { return in_album(item, names) && item.asset_key == made.key; });
 		if(const auto removal = change_for(false); removal != changes.end())
 		{
 			// Removed in this draft: adding it back undoes the removal.
@@ -567,7 +575,7 @@ namespace admin
 		{
 			const auto loaded = m_ctx.manifest.load();
 			if(!std::ranges::any_of(loaded.document.media_items, [&](const media_item_entry& item)
-			                        { return item.album == names.live && item.asset_key == key; }))
+			                        { return in_album(item, names) && item.asset_key == key; }))
 			{
 				m_host.report("That photo is no longer in this album.");
 				return;
