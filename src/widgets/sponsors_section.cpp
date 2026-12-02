@@ -86,7 +86,10 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 			auto* const card = grid->addNew<Wt::WContainerWidget>();
 			card->setStyleClass("sponsor-card");
 
-			images.begin_item("sponsor-logo");
+			// The placement its editor writes, for the sponsor being
+			// previewed only: another sponsor showing the same logo is not
+			// the draft's, and keeps the image list's words.
+			images.begin_item(!replacement.has_value() || sponsor.id == replacement->id ? "sponsor-logo" : "");
 			auto logo = sponsor.logo_asset_key.empty() ? nullptr : make_asset_image(images, sponsor.logo_asset_key);
 			if(logo)
 			{

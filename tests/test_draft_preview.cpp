@@ -753,3 +753,23 @@ TEST_CASE("a robot's preview is routed at /admin/robots/<id>/preview and nothing
 	CHECK(admin::render_admin_screen(base + "/previews", fixture.context()) == nullptr);
 	CHECK(admin::render_admin_screen("/admin/robots/999999/preview", fixture.context()) == nullptr);
 }
+
+TEST_CASE("a sponsor's preview is routed at /admin/sponsors/<id>/preview and nothing longer", "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+	auto sponsor                 = *fixture.content.find_sponsor_by_id(fixture.sponsor_id);
+	sponsor.name                 = "Routed sponsor";
+	fixture.save(admin::entity_kind::sponsor, fixture.sponsor_id, admin::to_json(sponsor));
+
+	const auto base   = "/admin/sponsors/" + std::to_string(fixture.sponsor_id);
+	const auto widget = admin::render_admin_screen(base + "/preview", fixture.context());
+	REQUIRE(widget != nullptr);
+	CHECK(render(*widget).find("Routed sponsor") != std::string::npos);
+	CHECK(admin::render_admin_screen(base + "/preview/x", fixture.context()) == nullptr);
+	CHECK(admin::render_admin_screen(base + "/previews", fixture.context()) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/sponsors/999999/preview", fixture.context()) == nullptr);
+}

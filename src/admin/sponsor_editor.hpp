@@ -16,8 +16,11 @@ namespace admin
 	// nobody can fix.
 	std::unique_ptr<Wt::WWidget> make_sponsor_list(const render_context& ctx);
 
-	// One sponsor's fields. Null for an unknown id, which routing turns into
-	// the site's 404.
+	// One sponsor's editor, on drafts (as make_robot_editor's, without a
+	// gallery): Save draft, Preview (/admin/sponsors/<id>/preview),
+	// Publish…, Discard draft…, Unpublish… and Delete sponsor…, the logo
+	// placed as "sponsor-logo". Form id sponsor-editor-form. Null for an
+	// unknown id, which routing turns into the site's 404.
 	std::unique_ptr<Wt::WWidget> make_sponsor_editor(long long id, const render_context& ctx);
 
 	// Whether the public site will render a sponsor carrying this tier.

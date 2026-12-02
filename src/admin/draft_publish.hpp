@@ -154,4 +154,24 @@ namespace admin
 	// What the robot's publish confirmation shows (other_pages_with_album:
 	// live pages whose gallery shows the robot's album).
 	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id);
+
+	// A sponsor's draft through the same sequence: its name re-checked (not
+	// blank), and a website the draft changed checked to be a web address
+	// (links::website_from; one the live sponsor already had is kept as it
+	// is). Tier and order are the draft's. Its logo is placed as
+	// "sponsor-logo". No album, nothing after the content step. A sponsor
+	// not on the site with no draft is published as it stands.
+	// `expected_version` as for a page.
+	publish_result publish_sponsor_draft(const render_context& ctx,
+	                                     long long             sponsor_id,
+	                                     const publish_hooks&  hooks            = {},
+	                                     std::optional<int>    expected_version = std::nullopt);
+
+	// Takes a live sponsor off the sponsors page, keeping it and its draft.
+	// Records "Unpublished the sponsor '<name>'". False when it was not live,
+	// is gone, or the actor may not publish.
+	bool unpublish_sponsor(const render_context& ctx, long long sponsor_id);
+
+	// What the sponsor's publish confirmation shows.
+	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id);
 } // namespace admin

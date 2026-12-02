@@ -532,7 +532,7 @@ test.describe('sign out elsewhere', () => {
 
       await claimElsewhere(browser, member.username, SECOND_PASSWORD);
 
-      await clickSettled(page, '#save-sponsor');
+      await clickSettled(page, '#save-draft');
       await expectSignedOutNotice(page);
 
       await signInHere(page, { username: member.username, password: SECOND_PASSWORD });

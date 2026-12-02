@@ -1267,3 +1267,232 @@ TEST_CASE("describe_robot_publish says what a robot's publish will do")
 	REQUIRE(preview.tray_photos.size() == 1);
 	CHECK(preview.tray_photos.front().alt_text == "Rex at the pit");
 }
+
+// ── Sponsors ──────────────────────────────────────────────────────────────
+
+namespace
+{
+	long long add_sponsor(editor_fixture& fx, bool published = true)
+	{
+		sponsor_entry s;
+		s.name       = "Acme";
+		s.tier       = "Business";
+		s.url        = "https://acme.example.org";
+		s.sort_order = 1;
+		s.published  = published;
+		return fx.content.add_sponsor(s);
+	}
+
+	void save_sponsor_draft(editor_fixture& fx, const sponsor_entry& snap, long long by,
+	                        std::vector<admin::placement> placements = {})
+	{
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(snap);
+		payload.placements    = std::move(placements);
+		const auto existing   = fx.drafts.find(admin::entity_kind::sponsor, snap.id);
+		REQUIRE(fx.drafts.save(admin::entity_kind::sponsor, snap.id, payload,
+		                       existing ? std::optional<int>{existing->version} : std::nullopt, by, 0) ==
+		        admin::draft_save::saved);
+	}
+
+	admin::placement logo_placement(const media::tray_photo& photo)
+	{
+		return admin::placement{.where     = "sponsor-logo",
+		                        .key       = photo.key,
+		                        .alt_text  = "The Acme logo",
+		                        .credit    = {},
+		                        .caption   = {},
+		                        .from_tray = true};
+	}
+} // namespace
+
+TEST_CASE("publish_sponsor_draft writes the sponsor, its tier, order and tray logo, and records History")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"sponsor-publish"};
+	const auto                 sponsor = add_sponsor(fx);
+	const auto                 drafter = make_drafter(fx);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	const auto photo = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
+
+	auto snap           = *fx.content.find_sponsor_by_id(sponsor);
+	snap.tier           = "Education";
+	snap.sort_order     = 4;
+	snap.logo_asset_key = photo.key;
+	save_sponsor_draft(fx, snap, drafter, {logo_placement(photo)});
+	sign_in(fx, coach);
+	auto       ctx     = fx.context();
+	const auto version = fx.drafts.find(admin::entity_kind::sponsor, sponsor)->version;
+	// Not on the sponsors page's Education tier before the publish.
+	CHECK(fx.content.load_sponsors_by_tier("Education", true).empty());
+
+	const auto result = admin::publish_sponsor_draft(ctx, sponsor, {}, version);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(result.message == "Published. The sponsors page now shows this version.");
+	CHECK(result.summary == "Published Ava Quill's draft: changed tier (now Education), logo and order");
+
+	const auto live = fx.content.find_sponsor_by_id(sponsor);
+	CHECK(live->tier == "Education");
+	CHECK(live->sort_order == 4);
+	CHECK(live->logo_asset_key == photo.key);
+	CHECK(live->published);
+	CHECK(fx.content.load_sponsors_by_tier("Education", true).size() == 1);
+	// The tray photo is listed with the words written where it is used.
+	const auto loaded = fx.manifest.load();
+	REQUIRE(listed(loaded, photo.key) != nullptr);
+	CHECK(listed(loaded, photo.key)->alt_text == "The Acme logo");
+	CHECK_FALSE(fx.tray.find_by_key(photo.key).has_value());
+
+	const auto history = fx.revisions.history_for(admin::entity_kind::sponsor, sponsor);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary == result.summary);
+	// What it replaced, not what it made.
+	CHECK(admin::sponsor_from_json(history.front().snapshot_json)->tier == "Business");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, sponsor).has_value());
+}
+
+TEST_CASE("publish_sponsor_draft refuses a blank name or a changed website that is not an address, keeping the draft")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"sponsor-publish-refused"};
+	const auto                 sponsor = add_sponsor(fx);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+
+	auto snap = *fx.content.find_sponsor_by_id(sponsor);
+	snap.url  = "javascript:fetch('/admin')";
+	save_sponsor_draft(fx, snap, coach);
+	auto ctx = fx.context();
+	auto result = admin::publish_sponsor_draft(ctx, sponsor);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message == "The draft was not published: the sponsor's website is not a web address.");
+
+	snap.url  = "https://acme.example.org";
+	snap.name = "   ";
+	save_sponsor_draft(fx, snap, coach);
+	result = admin::publish_sponsor_draft(ctx, sponsor);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message == "The draft was not published: the sponsor needs a name.");
+
+	CHECK(fx.content.find_sponsor_by_id(sponsor)->name == "Acme");
+	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, sponsor).empty());
+	CHECK(fx.drafts.find(admin::entity_kind::sponsor, sponsor).has_value());
+}
+
+TEST_CASE("publish_sponsor_draft keeps a website the live sponsor already had, address or not")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"sponsor-publish-legacy-url"};
+	sponsor_entry              s;
+	s.name = "Seeded";
+	s.tier = "Business";
+	s.url  = "NEEDS-INPUT: their website";
+	s.id   = fx.content.add_sponsor(s);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+
+	auto snap       = *fx.content.find_sponsor_by_id(s.id);
+	snap.sort_order = 3;
+	save_sponsor_draft(fx, snap, coach);
+	auto ctx = fx.context();
+	REQUIRE(admin::publish_sponsor_draft(ctx, s.id).outcome == admin::publish_outcome::published);
+	CHECK(fx.content.find_sponsor_by_id(s.id)->sort_order == 3);
+	CHECK(fx.content.find_sponsor_by_id(s.id)->url == "NEEDS-INPUT: their website");
+}
+
+TEST_CASE("publish_sponsor_draft refuses a stale expected_version")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"sponsor-publish-stale"};
+	const auto                 sponsor = add_sponsor(fx);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	auto snap = *fx.content.find_sponsor_by_id(sponsor);
+	snap.name = "Acme, asked about";
+	save_sponsor_draft(fx, snap, coach);
+	const auto asked = fx.drafts.find(admin::entity_kind::sponsor, sponsor)->version;
+	// Saved again after the confirmation was drawn.
+	snap.name = "Acme, saved since";
+	save_sponsor_draft(fx, snap, coach);
+	auto ctx = fx.context();
+
+	const auto result = admin::publish_sponsor_draft(ctx, sponsor, {}, asked);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(fx.content.find_sponsor_by_id(sponsor)->name == "Acme");
+	const auto kept = fx.drafts.find(admin::entity_kind::sponsor, sponsor);
+	REQUIRE(kept.has_value());
+	CHECK(admin::sponsor_from_json(kept->payload.snapshot_json)->name == "Acme, saved since");
+
+	const auto none = admin::publish_sponsor_draft(ctx, sponsor, {}, admin::expect_no_draft);
+	CHECK(none.outcome == admin::publish_outcome::refused);
+	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, sponsor).empty());
+}
+
+TEST_CASE("unpublish_sponsor takes it off, and a sponsor off the site with no draft publishes again as it stands")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"sponsor-unpublish"};
+	const auto                 sponsor = add_sponsor(fx);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	auto ctx = fx.context();
+
+	REQUIRE(admin::unpublish_sponsor(ctx, sponsor));
+	CHECK_FALSE(fx.content.find_sponsor_by_id(sponsor)->published);
+	CHECK(fx.content.load_sponsors_by_tier("Business", true).empty());
+	const auto history = fx.revisions.history_for(admin::entity_kind::sponsor, sponsor);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary == "Unpublished the sponsor 'Acme'");
+	CHECK_FALSE(admin::unpublish_sponsor(ctx, sponsor));
+
+	const auto again = admin::publish_sponsor_draft(ctx, sponsor, {}, admin::expect_no_draft);
+	REQUIRE(again.outcome == admin::publish_outcome::published);
+	CHECK(again.summary == "Published the sponsor 'Acme'");
+	CHECK(fx.content.load_sponsors_by_tier("Business", true).size() == 1);
+}
+
+TEST_CASE("a drafter may not unpublish or publish a sponsor")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"sponsor-drafter-refused"};
+	const auto                 sponsor = add_sponsor(fx);
+	const auto                 drafter = make_drafter(fx);
+	auto                       snap    = *fx.content.find_sponsor_by_id(sponsor);
+	snap.name                          = "Acme, drafted";
+	save_sponsor_draft(fx, snap, drafter);
+	sign_in(fx, drafter);
+	auto ctx = fx.context();
+
+	CHECK_FALSE(admin::unpublish_sponsor(ctx, sponsor));
+	CHECK(admin::publish_sponsor_draft(ctx, sponsor).outcome == admin::publish_outcome::refused);
+	CHECK(fx.content.find_sponsor_by_id(sponsor)->name == "Acme");
+	CHECK(fx.content.find_sponsor_by_id(sponsor)->published);
+}
+
+TEST_CASE("describe_sponsor_publish says what a sponsor's publish will do")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"sponsor-describe"};
+	const auto                 sponsor = add_sponsor(fx, false);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	const auto photo = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
+	auto       snap  = *fx.content.find_sponsor_by_id(sponsor);
+	snap.url            = "NEEDS-INPUT: the website";
+	snap.logo_asset_key = photo.key;
+	save_sponsor_draft(fx, snap, coach, {logo_placement(photo)});
+	auto ctx = fx.context();
+
+	const auto preview = admin::describe_sponsor_publish(ctx, sponsor);
+	CHECK(preview.summary == "Published the new sponsor 'Acme'");
+	CHECK(preview.needs_input == std::vector<std::string>{"Website: the name is not a link"});
+	REQUIRE(preview.tray_photos.size() == 1);
+	CHECK(preview.tray_photos.front().alt_text == "The Acme logo");
+}

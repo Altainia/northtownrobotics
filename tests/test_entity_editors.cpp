@@ -71,6 +71,20 @@ namespace
 		click(editor, "delete-robot");
 		click(editor, "delete-robot-confirm");
 	}
+
+	// A sponsor editor's Publish… (Save & publish… when the form has
+	// changed) and its confirmation.
+	void publish_sponsor(Wt::WWidget& editor)
+	{
+		click(editor, "publish-sponsor");
+		click(editor, "publish-confirm");
+	}
+
+	void delete_sponsor(Wt::WWidget& editor)
+	{
+		click(editor, "delete-sponsor");
+		click(editor, "delete-sponsor-confirm");
+	}
 } // namespace
 
 // ── What the brief pins ───────────────────────────────────────────────────────
@@ -573,7 +587,7 @@ TEST_CASE("opening and saving a sponsor never rewrites a tier the picker cannot 
 	// only evidence of what the typo was — and the coach would have no way to
 	// know it happened, because the sponsor would start rendering.
 	type_into(*ed, "sponsor-url", "https://example.com");
-	click(*ed, "save-sponsor");
+	publish_sponsor(*ed);
 
 	const auto after = fx.content.find_sponsor_by_id(s.id);
 	REQUIRE(after.has_value());
@@ -589,8 +603,9 @@ TEST_CASE("opening and saving a sponsor never rewrites a tier the picker cannot 
 	// card with no name renders as a bare logo, or as nothing at all when there
 	// is no logo either.
 	type_into(*ed, "sponsor-name", "   ");
-	click(*ed, "save-sponsor");
+	click(*ed, "save-draft");
 	CHECK(fx.content.find_sponsor_by_id(s.id)->name == "Typo Inc");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, s.id).has_value());
 	CHECK_FALSE(text_of(*ed, "sponsor-name-error").empty());
 	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, s.id).size() == 1);
 }
@@ -617,7 +632,7 @@ TEST_CASE("choosing a tier from the picker writes exactly that tier")
 	// by TEXT rather than by index, so the test is not a copy of the arithmetic
 	// it is checking.
 	type_into(*ed, "sponsor-tier", "Education");
-	click(*ed, "save-sponsor");
+	publish_sponsor(*ed);
 
 	const auto after = fx.content.find_sponsor_by_id(s.id);
 	REQUIRE(after.has_value());
@@ -650,12 +665,13 @@ TEST_CASE("the sponsor Website field completes a bare domain and refuses a scrip
 	REQUIRE(ed != nullptr);
 
 	type_into(*ed, "sponsor-url", "acme.com");
-	click(*ed, "save-sponsor");
+	publish_sponsor(*ed);
 	CHECK(fx.content.find_sponsor_by_id(s.id)->url == "https://acme.com");
 
 	type_into(*ed, "sponsor-url", "javascript:fetch('/admin')");
-	click(*ed, "save-sponsor");
+	click(*ed, "save-draft");
 	CHECK(fx.content.find_sponsor_by_id(s.id)->url == "https://acme.com");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, s.id).has_value());
 	CHECK_FALSE(text_of(*ed, "sponsor-url-error").empty());
 }
 
@@ -690,7 +706,7 @@ TEST_CASE("a sponsor whose tier the site renders gets no sentinel and keeps its 
 
 	// And a save touching nothing else leaves the tier where it was.
 	type_into(*ed, "sponsor-url", "https://example.org");
-	click(*ed, "save-sponsor");
+	publish_sponsor(*ed);
 
 	const auto after = fx.content.find_sponsor_by_id(s.id);
 	REQUIRE(after.has_value());
@@ -702,7 +718,7 @@ TEST_CASE("a sponsor whose tier the site renders gets no sentinel and keeps its 
 	auto reopened = admin::make_sponsor_editor(s.id, ctx);
 	REQUIRE(reopened != nullptr);
 	type_into(*reopened, "sponsor-tier", "Education");
-	click(*reopened, "save-sponsor");
+	publish_sponsor(*reopened);
 	CHECK(fx.content.find_sponsor_by_id(s.id)->tier == "Education");
 
 	// The revision holds the state the save REPLACED, not the state it made.
@@ -807,10 +823,20 @@ TEST_CASE("the sponsors list creates a sponsor and the editor deletes it")
 
 	auto ed = admin::make_sponsor_editor(created.front().id, ctx);
 	REQUIRE(ed != nullptr);
+	// A draft, which goes with the sponsor.
+	type_into(*ed, "sponsor-url", "https://example.org");
+	click(*ed, "save-draft");
+	REQUIRE(fx.drafts.find(admin::entity_kind::sponsor, created.front().id).has_value());
+	// Asked first: nothing is deleted by the first press.
 	click(*ed, "delete-sponsor");
+	CHECK(fx.content.load_sponsors_all().size() == 1);
+	CHECK(text_of(*ed, "editor-confirm-question") ==
+	      "Delete the sponsor 'Untitled sponsor'? It leaves the site at once, with its draft.");
+	click(*ed, "delete-sponsor-confirm");
 
 	CHECK(fx.content.load_sponsors_all().empty());
 	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, created.front().id).size() == 1);
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, created.front().id).has_value());
 }
 
 TEST_CASE("an event with no end time saves and stays empty")
@@ -1234,7 +1260,7 @@ TEST_CASE("a demotion between the render and the press deletes no sponsor")
 	// Only the ROW changes: this tab's session struct still says admin.
 	fx.demote(editor_id, auth::role::student);
 
-	click(*ed, "delete-sponsor");
+	delete_sponsor(*ed);
 
 	CHECK(fx.content.find_sponsor_by_id(sp.id).has_value());
 	CHECK(text_of(*ed, "sponsor-editor-summary").find("access changed") != std::string::npos);
@@ -1300,11 +1326,12 @@ TEST_CASE("a sponsor save after the sign-in ended writes nothing and signs the t
 
 	// Another device ends this sign-in (a claim, a reset).
 	fx.users.delete_session_token(raw);
-	click(*ed, "save-sponsor");
+	click(*ed, "save-draft");
 
 	CHECK(fx.signed_out);
 	CHECK_FALSE(fx.session.logged_in);
 	CHECK(fx.content.find_sponsor_by_id(s.id)->name == "Acme Robotics");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, s.id).has_value());
 	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, s.id).empty());
 }
 
@@ -1330,9 +1357,10 @@ TEST_CASE("a demotion between the render and the press saves no sponsor")
 	type_into(*ed, "sponsor-name", "Renamed Robotics");
 
 	fx.demote(editor_id, auth::role::student);
-	click(*ed, "save-sponsor");
+	click(*ed, "save-draft");
 
 	CHECK(fx.content.find_sponsor_by_id(sp.id)->name == "Acme Robotics");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, sp.id).has_value());
 	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, sp.id).empty());
 	CHECK(text_of(*ed, "sponsor-editor-summary").starts_with("Nothing was saved: you are no longer permitted"));
 	CHECK_FALSE(fx.signed_out);
@@ -1578,4 +1606,181 @@ TEST_CASE("a robot draft's slug naming an album with photos lists them, and refu
 	click(*ed, "robot-gallery-album-new-submit");
 	CHECK(text_of(*ed, "robot-editor-summary").find("already in this album") != std::string::npos);
 	CHECK(fx.drafts.find(admin::entity_kind::robot, robot.id)->payload.album_changes.empty());
+}
+
+// ── The sponsor editor on drafts (Part B) ─────────────────────────────────────
+
+namespace
+{
+	long long add_acme(editor_fixture& fx)
+	{
+		sponsor_entry s;
+		s.name       = "Acme";
+		s.tier       = "Business";
+		s.url        = "https://acme.example.org";
+		s.sort_order = 1;
+		return fx.content.add_sponsor(s);
+	}
+} // namespace
+
+TEST_CASE("a drafter's sponsor editor saves tier and order in a draft, with Preview but no Publish, Unpublish or Delete")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     sponsor = add_acme(fx);
+	sign_in_drafter(fx);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(sponsor, ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "save-draft") != nullptr);
+	CHECK(find_by_id<Wt::WAnchor>(*ed, "preview-draft") != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "publish-sponsor") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "unpublish-sponsor") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "delete-sponsor") == nullptr);
+	CHECK(render(*ed).find("admin/sponsors/" + std::to_string(sponsor) + "/preview") != std::string::npos);
+
+	type_into(*ed, "sponsor-tier", "Education");
+	type_into(*ed, "sponsor-sort-order", "7");
+	click(*ed, "save-draft");
+	const auto draft = fx.drafts.find(admin::entity_kind::sponsor, sponsor);
+	REQUIRE(draft.has_value());
+	const auto drafted = admin::sponsor_from_json(draft->payload.snapshot_json);
+	REQUIRE(drafted.has_value());
+	CHECK(drafted->tier == "Education");
+	CHECK(drafted->sort_order == 7);
+	// The live sponsor is untouched until a coach publishes.
+	CHECK(fx.content.find_sponsor_by_id(sponsor)->tier == "Business");
+	CHECK(fx.content.find_sponsor_by_id(sponsor)->sort_order == 1);
+	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, sponsor).empty());
+	// Reopened, the form is the draft's.
+	auto reopened = admin::make_sponsor_editor(sponsor, ctx);
+	CHECK(value_of(*reopened, "sponsor-sort-order") == "7");
+}
+
+TEST_CASE("a drafter may create a sponsor from the list, and it starts Not on site with no draft")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	auto ctx  = fx.context();
+	auto list = admin::make_sponsor_list(ctx);
+	REQUIRE(list != nullptr);
+	click(*list, "new-sponsor");
+
+	const auto created = fx.content.load_sponsors_all();
+	REQUIRE(created.size() == 1);
+	CHECK_FALSE(created.front().published);
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, created.front().id).has_value());
+}
+
+TEST_CASE("a second Save draft over a newer sponsor draft is refused and keeps the typing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     sponsor = add_acme(fx);
+	fx.sign_in_as(auth::role::admin);
+	auto ctx   = fx.context();
+	auto first = admin::make_sponsor_editor(sponsor, ctx);
+	auto other = admin::make_sponsor_editor(sponsor, ctx);
+	REQUIRE(first != nullptr);
+	REQUIRE(other != nullptr);
+
+	type_into(*first, "sponsor-name", "Acme Robotics");
+	click(*first, "save-draft");
+	REQUIRE(fx.drafts.find(admin::entity_kind::sponsor, sponsor).has_value());
+
+	type_into(*other, "sponsor-name", "Acme Industries");
+	click(*other, "save-draft");
+	CHECK(text_of(*other, "sponsor-editor-summary").find("Someone else saved this draft") != std::string::npos);
+	CHECK(value_of(*other, "sponsor-name") == "Acme Industries");
+	CHECK(admin::sponsor_from_json(fx.drafts.find(admin::entity_kind::sponsor, sponsor)->payload.snapshot_json)->name ==
+	      "Acme Robotics");
+}
+
+TEST_CASE("a tray photo as the sponsor's logo needs its alt text before the draft saves")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     sponsor = add_acme(fx);
+	sign_in_drafter(fx);
+	media::tray_photo photo;
+	photo.key           = "photo.2026-12-02-1";
+	photo.file          = "2026-12-02-1.jpg";
+	photo.original_name = "IMG_1.jpg";
+	photo.uploaded_by   = 1;
+	photo.width         = 64;
+	photo.height        = 48;
+	REQUIRE(fx.tray.add(photo) > 0);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(sponsor, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "sponsor-logo-asset-key", photo.key);
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, sponsor).has_value());
+	CHECK(text_of(*ed, "sponsor-logo-asset-key-error").find("needs alt text") != std::string::npos);
+
+	type_into(*ed, "sponsor-logo-alt", "The Acme logo");
+	click(*ed, "save-draft");
+	const auto draft = fx.drafts.find(admin::entity_kind::sponsor, sponsor);
+	REQUIRE(draft.has_value());
+	REQUIRE(draft->payload.placements.size() == 1);
+	CHECK(draft->payload.placements.front().where == "sponsor-logo");
+	CHECK(draft->payload.placements.front().alt_text == "The Acme logo");
+	CHECK(draft->payload.placements.front().from_tray);
+}
+
+TEST_CASE("a drafter may not put a coach's image key on a sponsor's logo")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     sponsor = add_acme(fx);
+	sign_in_drafter(fx);
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(sponsor, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "sponsor-logo-asset-key", "staff.coach-rivera");
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, sponsor).has_value());
+	CHECK(text_of(*ed, "sponsor-logo-asset-key-error").find("not one you can use") != std::string::npos);
+}
+
+TEST_CASE("without JavaScript a coach's sponsor Publish asks in the page, and Unpublish takes it off")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     sponsor = add_acme(fx);
+	fx.sign_in_as(auth::role::admin);
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(sponsor, ctx);
+	REQUIRE(ed != nullptr);
+
+	type_into(*ed, "sponsor-name", "Acme Robotics");
+	click(*ed, "save-draft");
+	click(*ed, "publish-sponsor");
+	CHECK(text_of(*ed, "editor-confirm-question") == "Publish this draft? The sponsors page changes at once.");
+	CHECK(fx.content.find_sponsor_by_id(sponsor)->name == "Acme");
+	click(*ed, "publish-confirm");
+	CHECK(fx.content.find_sponsor_by_id(sponsor)->name == "Acme Robotics");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, sponsor).has_value());
+
+	click(*ed, "unpublish-sponsor");
+	CHECK(text_of(*ed, "editor-confirm-question") ==
+	      "Take Acme Robotics off the sponsors page? It stays here and can be published again.");
+	click(*ed, "unpublish-confirm");
+	CHECK_FALSE(fx.content.find_sponsor_by_id(sponsor)->published);
 }

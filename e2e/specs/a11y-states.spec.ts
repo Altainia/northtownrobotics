@@ -291,6 +291,32 @@ async function discardRobotDraft(page: Page) {
   await expect(page.locator('#discard-draft')).toHaveCount(0);
 }
 
+// The sponsor editor on drafts, on the seeded Gene Haas Foundation, which no
+// other spec edits. Every state that saves a draft discards it in undo().
+async function openSponsorDraftEditor(page: Page) {
+  await gotoSettled(page, '/admin/sponsors');
+  const href = await page.locator('main a', { hasText: /^Gene Haas Foundation$/ }).getAttribute('href');
+  expect(href, 'no Gene Haas Foundation on /admin/sponsors').toBeTruthy();
+  await gotoSettled(page, new URL(href!, page.url()).pathname);
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  await expect(page.locator('#editor-bar')).toBeVisible();
+}
+
+async function saveSponsorDraft(page: Page, name: string) {
+  await openSponsorDraftEditor(page);
+  await setForm(page, [['#sponsor-name', name]]);
+  await page.locator('#save-draft').click();
+  await expect(page.locator('#sponsor-editor-live')).toHaveText('Saved.');
+}
+
+async function discardSponsorDraft(page: Page) {
+  await openSponsorDraftEditor(page);
+  if ((await page.locator('#discard-draft').count()) === 0) return;
+  await clickSettled(page, '#discard-draft');
+  await clickSettled(page, '#discard-draft-confirm');
+  await expect(page.locator('#discard-draft')).toHaveCount(0);
+}
+
 // A gallery section's album controls (page_editor.cpp), on the seeded Media
 // page: the one gallery section whose album global-setup.ts gave a photo
 // ("2025"). Nothing here presses Add to album, so no gallery entry is written.
@@ -2558,6 +2584,100 @@ const states: PageState[] = [
       await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
     },
     present: ['dialog#editor-dialog[open] #delete-robot-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    undo: async (page) => {
+      await clickSettled(page, '#confirm-keep');
+      await expect(page.locator('dialog#editor-dialog[open]')).toHaveCount(0);
+    },
+  },
+  {
+    // The sponsor editor on drafts: a draft's banner, its Preview link, the
+    // bar with Discard draft… and "This sponsor", on a page load.
+    name: 'sponsor editor with a draft banner',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await saveSponsorDraft(page, `Gene Haas Foundation (a11y ${scheme})`);
+      await openSponsorDraftEditor(page);
+    },
+    present: [
+      '#draft-banner[role="status"]',
+      '#draft-banner-preview',
+      '#editor-bar',
+      '#discard-draft',
+      '#this-sponsor',
+      '#unpublish-sponsor',
+    ],
+    undo: async (page) => {
+      await discardSponsorDraft(page);
+    },
+  },
+  {
+    // The logo's placement fields under its key (Alt text, as used here, and
+    // Credit), shown once the key names a photo in the tray: a coach types a
+    // tray photo's key. Nothing is saved; undo empties the tray.
+    name: 'sponsor editor logo placement fields',
+    session: 'coach',
+    reach: async (page) => {
+      await uploadTrayPhoto(page);
+      const photo = newestTrayPhotoOf(a11yCoachCredentials.username);
+      await openSponsorDraftEditor(page);
+      await page.locator('#sponsor-logo-asset-key').fill(photo.key);
+      await page.locator('#sponsor-logo-asset-key').blur();
+      await expect(page.locator('#sponsor-logo-placement')).toBeVisible();
+    },
+    present: ['#sponsor-logo-placement', '#sponsor-logo-alt', '#sponsor-logo-credit'],
+    undo: async (page) => {
+      await deleteTrayPhotos(page);
+    },
+  },
+  {
+    // Publish…'s question for a sponsor's draft, with its summary and the
+    // NEEDS-INPUT list. Answered Keep editing; the draft is discarded.
+    name: 'sponsor publish confirmation',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await saveSponsorDraft(page, `NEEDS-INPUT: a11y sponsor ${scheme}`);
+      await openSponsorDraftEditor(page);
+      await clickSettled(page, '#publish-sponsor');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-needs-input li',
+      'dialog#editor-dialog[open] #publish-confirm',
+      'dialog#editor-dialog[open] #confirm-keep',
+    ],
+    undo: async (page) => {
+      await clickSettled(page, '#confirm-keep');
+      await discardSponsorDraft(page);
+    },
+  },
+  {
+    // Delete sponsor…'s question, in the editor's popup. Answered Keep
+    // editing: the sponsor stays.
+    name: 'sponsor delete confirmation',
+    session: 'coach',
+    reach: async (page) => {
+      await openSponsorDraftEditor(page);
+      await clickSettled(page, '#delete-sponsor');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#editor-dialog[open] #delete-sponsor-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    undo: async (page) => {
+      await clickSettled(page, '#confirm-keep');
+      await expect(page.locator('dialog#editor-dialog[open]')).toHaveCount(0);
+    },
+  },
+  {
+    // Unpublish…'s question for a sponsor, in the editor's popup. Answered
+    // Keep editing: the sponsor stays live.
+    name: 'sponsor unpublish confirmation',
+    session: 'coach',
+    reach: async (page) => {
+      await openSponsorDraftEditor(page);
+      await clickSettled(page, '#unpublish-sponsor');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#editor-dialog[open] #unpublish-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
     undo: async (page) => {
       await clickSettled(page, '#confirm-keep');
       await expect(page.locator('dialog#editor-dialog[open]')).toHaveCount(0);

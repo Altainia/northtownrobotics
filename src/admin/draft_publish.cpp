@@ -13,9 +13,11 @@
 #include "admin/page_editor.hpp"
 #include "admin/robot_album.hpp"
 #include "admin/robot_editor.hpp"
+#include "admin/sponsor_editor.hpp"
 #include "auth/user_db.hpp"
 #include "content/needs_input.hpp"
 #include "content/section_types.hpp"
+#include "links.hpp"
 #include "media/manifest_writer.hpp"
 #include "paths.hpp"
 #include "text.hpp"
@@ -360,6 +362,119 @@ namespace admin
 			if(!ctx.content.update_robot(after))
 			{
 				throw std::runtime_error{"the robot row was not updated"};
+			}
+			if(hooks.during_content)
+			{
+				hooks.during_content();
+			}
+			scope.commit();
+		}
+
+		// ── Sponsors ──────────────────────────────────────────────────────
+
+		struct sponsor_draft
+		{
+			sponsor_entry live;
+			draft_entry   draft;
+			sponsor_entry snap;
+			bool          from_live{false};
+		};
+
+		std::optional<sponsor_draft> read_sponsor_draft(const render_context& ctx, long long sponsor_id, std::string& why)
+		{
+			const auto live = ctx.content.find_sponsor_by_id(sponsor_id);
+			if(!live.has_value())
+			{
+				why = "This sponsor no longer exists, so nothing was published.";
+				return std::nullopt;
+			}
+			const auto draft = ctx.drafts.find(entity_kind::sponsor, sponsor_id);
+			if(!draft.has_value() && !live->published)
+			{
+				sponsor_draft sd{*live, draft_entry{}, *live, true};
+				sd.draft.saved_by = ctx.session.user_id;
+				return sd;
+			}
+			if(!draft.has_value())
+			{
+				why = "There is no draft of this sponsor to publish. Someone may have published or discarded it since "
+				      "this page loaded.";
+				return std::nullopt;
+			}
+			auto snap = sponsor_from_json(draft->payload.snapshot_json);
+			if(!snap.has_value())
+			{
+				why = "The draft could not be read, so nothing was published. Save draft replaces it.";
+				return std::nullopt;
+			}
+			// The live row's identity and state, whatever the snapshot says.
+			snap->id        = sponsor_id;
+			snap->published = live->published;
+			return sponsor_draft{*live, *draft, std::move(*snap), false};
+		}
+
+		// The sponsor editor's own refusals, re-run at Publish. A website is
+		// drawn as the href of the sponsor's name, so one the draft changed
+		// must be a web address; one the live sponsor already shows (a
+		// NEEDS-INPUT marker from the seed, say) is kept as it is, as the
+		// public renderer already declines to link it.
+		std::string sponsor_field_refusal(const sponsor_draft& sd)
+		{
+			if(text::is_blank(sd.snap.name))
+			{
+				return "The draft was not published: the sponsor needs a name.";
+			}
+			if(sd.snap.url != sd.live.url && links::website_from(sd.snap.url) != sd.snap.url)
+			{
+				return "The draft was not published: the sponsor's website is not a web address.";
+			}
+			return {};
+		}
+
+		std::set<std::string> sponsor_image_keys(const sponsor_entry& sponsor)
+		{
+			if(sponsor.logo_asset_key.empty())
+			{
+				return {};
+			}
+			return {sponsor.logo_asset_key};
+		}
+
+		std::string sponsor_publish_summary(const render_context& ctx, const sponsor_draft& sd,
+		                                    const sponsor_entry& after)
+		{
+			if(!sd.live.published && !ctx.revisions.latest_revision_id(entity_kind::sponsor, sd.live.id).has_value())
+			{
+				return "Published the new sponsor '" + after.name + "'";
+			}
+			if(sd.from_live)
+			{
+				return "Published the sponsor '" + after.name + "'";
+			}
+			const auto changed = describe_sponsor_change(sd.live, after);
+			if(sd.draft.saved_by != ctx.session.user_id)
+			{
+				return "Published " + auth::display_name_for(ctx.users, sd.draft.saved_by) + "'s draft: " +
+				       lower_first(changed);
+			}
+			return changed;
+		}
+
+		sponsor_entry sponsor_published_state(const sponsor_draft& sd)
+		{
+			auto after      = sd.snap;
+			after.id        = sd.live.id;
+			after.published = true;
+			return after;
+		}
+
+		// The sponsor's content step: its row, under one transaction.
+		void write_sponsor(const render_context& ctx, const sponsor_entry& after, const publish_hooks& hooks)
+		{
+			content_db::transaction_scope scope{ctx.content};
+			if(!ctx.content.update_sponsor(after))
+			{
+				throw std::runtime_error{"the sponsor row was not updated"};
 			}
 			if(hooks.during_content)
 			{
@@ -716,6 +831,116 @@ namespace admin
 		{
 			preview.not_listed.push_back("Not in the image list yet: " + after.hero_asset_key +
 			                             " — the robot's page shows no hero image until it is added.");
+		}
+		return preview;
+	}
+
+	publish_result publish_sponsor_draft(const render_context& ctx,
+	                                     long long             sponsor_id,
+	                                     const publish_hooks&  hooks,
+	                                     std::optional<int>    expected_version)
+	{
+		std::optional<sponsor_draft> sd;
+		std::optional<sponsor_entry> after;
+
+		publish_kind_ops ops;
+		ops.read = [&](std::string& why) -> std::optional<publish_source>
+		{
+			sd = read_sponsor_draft(ctx, sponsor_id, why);
+			if(!sd.has_value())
+			{
+				return std::nullopt;
+			}
+			return publish_source{.draft = sd->draft, .from_live = sd->from_live};
+		};
+		ops.field_refusal = [&] { return sponsor_field_refusal(*sd); };
+		ops.used_keys     = [&] { return sponsor_image_keys(sd->snap); };
+		ops.history       = [&]
+		{
+			after = sponsor_published_state(*sd);
+			return publish_history{.before_json = to_json(sd->live),
+			                       .summary     = sponsor_publish_summary(ctx, *sd, *after)};
+		};
+		ops.write_content = [&](const publish_hooks& h) { write_sponsor(ctx, *after, h); };
+		ops.live_json     = [&] { return to_json(ctx.content.find_sponsor_by_id(sponsor_id).value_or(*after)); };
+		ops.words = {
+		  .draft_saved_since        = "Someone saved a draft of this sponsor since you opened Publish, so nothing "
+		                              "was published. Review it, then publish again.",
+		  .content_failed           = "The sponsor could not be published, so nothing changed on the site and the "
+		                              "draft is kept. Try again in a moment.",
+		  .content_failed_from_live = "The sponsor could not be published, so nothing changed on the site. Try "
+		                              "again in a moment.",
+		  .albums_failed_lead       = "The sponsor is published, but the image list was not updated: ",
+		  .published                = "Published. The sponsors page now shows this version.",
+		};
+		return run_publish(ctx, entity_kind::sponsor, sponsor_id, expected_version, hooks, ops);
+	}
+
+	bool unpublish_sponsor(const render_context& ctx, long long sponsor_id)
+	{
+		// The row read is the row written: nothing else changes with it.
+		std::optional<sponsor_entry> live;
+		return run_unpublish(
+		  ctx, entity_kind::sponsor, sponsor_id,
+		  {.read =
+		     [&]() -> std::optional<unpublish_target>
+		   {
+			   live = ctx.content.find_sponsor_by_id(sponsor_id);
+			   if(!live.has_value())
+			   {
+				   return std::nullopt;
+			   }
+			   return unpublish_target{.live        = live->published,
+			                           .before_json = to_json(*live),
+			                           .summary     = "Unpublished the sponsor '" + live->name + "'"};
+		   },
+		   .take_off =
+		     [&]
+		   {
+			   auto sponsor      = *live;
+			   sponsor.published = false;
+			   return ctx.content.update_sponsor(sponsor);
+		   },
+		   .is_off_now =
+		     [&]
+		   {
+			   const auto now = ctx.content.find_sponsor_by_id(sponsor_id);
+			   return now.has_value() && !now->published;
+		   }});
+	}
+
+	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id)
+	{
+		publish_preview preview;
+		std::string     why;
+		const auto      sd = read_sponsor_draft(ctx, sponsor_id, why);
+		if(!sd.has_value())
+		{
+			return preview;
+		}
+		const auto after = sponsor_published_state(*sd);
+		preview.summary  = sponsor_publish_summary(ctx, *sd, after);
+
+		// sponsors_section.cpp's rules: a marker for a name leaves the
+		// sponsor out, and one for a website leaves the name unlinked.
+		if(content::is_needs_input(after.name))
+		{
+			preview.needs_input.emplace_back("Name: the sponsor is not listed");
+		}
+		if(content::is_needs_input(after.url))
+		{
+			preview.needs_input.emplace_back("Website: the name is not a link");
+		}
+
+		const auto loaded = describe_media(ctx, preview, sd->draft.payload, sponsor_image_keys(after),
+		                                   [sponsor_id](const image_reference& ref)
+		                                   { return ref.kind == reference_kind::sponsor && ref.owner_id == sponsor_id; });
+		if(loaded.has_value() && !after.logo_asset_key.empty() && after.logo_asset_key != sd->live.logo_asset_key &&
+		   !image_list_holds(loaded->document, after.logo_asset_key) &&
+		   !ctx.tray.find_by_key(after.logo_asset_key).has_value())
+		{
+			preview.not_listed.push_back("Not in the image list yet: " + after.logo_asset_key +
+			                             " — the sponsor shows no logo until it is added.");
 		}
 		return preview;
 	}

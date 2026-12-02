@@ -2232,7 +2232,8 @@ test.describe('the editing cycle', () => {
       const logo = page.locator('#sponsor-logo-asset-key');
       const before = await logo.inputValue();
       await clickSettled(page, '#sponsor-logo-asset-key-choose');
-      await chooseInPicker(page, 'fixture.svg');
+      // The logo's placement step: the image list's words, then Done.
+      await chooseInPicker(page, 'fixture.svg', true);
       await expect(logo).toHaveValue('fixture.svg');
       await gotoSettled(page, editor);
       await expect(logo).toHaveValue(before);
@@ -3979,27 +3980,51 @@ test.describe('Save buttons follow the form', () => {
     }
   });
 
-  test('sponsor Save is disabled until something changes', async ({ browser }) => {
+  // The sponsor editor's bar is the drafts frame's too (sponsor-drafts.spec.ts
+  // drives its saves); these press nothing that writes.
+  test('sponsor Save draft is disabled until something changes', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/sponsors');
       const href = await page.locator('main a[href*="/admin/sponsors/"]').first().getAttribute('href');
       expect(href, 'no sponsor to edit').toBeTruthy();
       await gotoSettled(page, new URL(href!, page.url()).pathname);
-      await expectSaveCycle(page, '#sponsor-name', '#save-sponsor');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const save = page.locator('#save-draft');
+      await expect(save).toBeDisabled();
+      await expect(save).toHaveText('Save draft');
+      await page.locator('#sponsor-name').pressSequentially(' ');
+      await expect(save).toBeEnabled();
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      await expect(page.locator('#publish-sponsor')).toHaveText('Save & publish…');
     } finally {
       await context.close();
     }
   });
 
-  test('a picked image enables the sponsor Save with no typing', async ({ browser }) => {
+  test('a picked image enables the sponsor Save draft with no typing', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/sponsors');
       const href = await page.locator('main a[href*="/admin/sponsors/"]').first().getAttribute('href');
       expect(href, 'no sponsor to edit').toBeTruthy();
       await gotoSettled(page, new URL(href!, page.url()).pathname);
-      await expectPickedImageEnablesSave(page, '#sponsor-logo-asset-key-choose', '#sponsor-logo-asset-key', '#save-sponsor');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const save = page.locator('#save-draft');
+      await expect(save).toBeDisabled();
+      await clickSettled(page, '#sponsor-logo-asset-key-choose');
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await page.locator('#picker-search').fill('fixture.svg');
+      await waitForDomQuiet(page);
+      await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
+      await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+      // The logo's placement step: the image list's words, then Done.
+      await clickSettled(page, '#placement-done');
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator('#sponsor-logo-asset-key')).toHaveValue('fixture.svg');
+      await expect(save).toBeEnabled();
+      await expect(save).toHaveText('Save draft');
     } finally {
       await context.close();
     }

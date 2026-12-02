@@ -222,7 +222,16 @@ namespace admin
 
 		if(path.starts_with("/admin/sponsors/"))
 		{
-			const auto id = parse_id(std::string_view{path}.substr(std::string_view{"/admin/sponsors/"}.size()));
+			auto rest = std::string_view{path}.substr(std::string_view{"/admin/sponsors/"}.size());
+			// <id>/preview, as for a robot: the sponsors section with the
+			// draft (or the live sponsor) in its tier.
+			constexpr std::string_view preview = "/preview";
+			if(rest.ends_with(preview))
+			{
+				const auto id = parse_id(rest.substr(0, rest.size() - preview.size()));
+				return id.has_value() ? make_sponsor_preview(*id, ctx) : nullptr;
+			}
+			const auto id = parse_id(rest);
 			return id.has_value() ? make_sponsor_editor(*id, ctx) : nullptr;
 		}
 
