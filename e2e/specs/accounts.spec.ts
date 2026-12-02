@@ -578,8 +578,8 @@ test.describe('accounts', () => {
 
       // In the popup: not yet granted, and the control is there.
       await openManagePopup(admin, coach.username);
-      await expect(admin.locator(`${ACCOUNT_DIALOG} .account-manage-grant-state`)).toHaveText('Does not edit attendance');
-      await expect(admin.locator(`${ACCOUNT_DIALOG} button.attendance-editor`)).toHaveText('Allow attendance editing');
+      await expect(admin.locator(`${ACCOUNT_DIALOG} .account-manage-grant-state`)).toHaveText('No');
+      await expect(admin.locator(`${ACCOUNT_DIALOG} button.attendance-editor`)).toHaveAccessibleName('Allow attendance editing');
       await expect(accountRow(admin, coach.username).locator('.account-attendance')).toHaveText('View only');
 
       // Granted from a browser with scripting off: the Manage page.
@@ -588,7 +588,7 @@ test.describe('accounts', () => {
         const id = await openManagePage(plain.page, coach.username);
         await clickSettled(plain.page, `#attendance-editor-${id}`);
         await expect(manageStatus(plain.page)).toContainText(`'${coach.username}' can now edit attendance.`);
-        await expect(plain.page.locator(`#attendance-editor-state-${id}`)).toHaveText('Edits attendance');
+        await expect(plain.page.locator(`#attendance-editor-state-${id}`)).toHaveText('Yes');
       } finally {
         await plain.context.close();
       }
@@ -597,7 +597,7 @@ test.describe('accounts', () => {
       await gotoSettled(admin, `/admin/accounts/find/${coach.username}`);
       await expect(accountRow(admin, coach.username).locator('.account-attendance')).toHaveText('Can correct');
       await openManagePopup(admin, coach.username);
-      await expect(admin.locator(`${ACCOUNT_DIALOG} button.attendance-editor`)).toHaveText('Remove attendance editing');
+      await expect(admin.locator(`${ACCOUNT_DIALOG} button.attendance-editor`)).toHaveAccessibleName('Remove attendance editing');
 
       // The coach holds manage_users and sees the table, but no grant control
       // in any Manage — not even their own, granted, one.
@@ -679,6 +679,70 @@ test.describe('accounts', () => {
     } finally {
       // The student's number and roster rows go with the student
       // (attendance_db::purge_user).
+      await deleteAccountIfPresent(admin, student);
+      await deleteAccountIfPresent(admin, coach.username);
+      await context.close();
+    }
+  });
+
+  // The Manage popup's controls sit on one grid (admin polish spec §2): every
+  // button in one column, and the permission rows read Yes / No.
+  test('Manage buttons share one column, and permission rows say Yes or No', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const coach = { username: `${PREFIX}grid-coach`, password: 'northtown-accounts-grid' };
+    const student = `${PREFIX}grid-student`;
+    const { context, page: admin } = await adminContext(browser);
+    const column = async (page: Page) => {
+      const xs = await page.locator(`${ACCOUNT_DIALOG} .account-manage-controls button`).evaluateAll((els) =>
+        els.map((el) => el.getBoundingClientRect().x),
+      );
+      expect(xs.length).toBeGreaterThanOrEqual(2);
+      return xs;
+    };
+    try {
+      await admin.setViewportSize({ width: 1280, height: 900 });
+      const coachClaim = await createAccount(admin, coach.username, coach.username, 'Coach');
+      await createAccount(admin, student, student, 'Student');
+      const coachId = await openManagePage(admin, coach.username);
+      await clickSettled(admin, `#attendance-editor-${coachId}`);
+
+      // A coach target seen by the admin: role and attendance editing.
+      await openManagePopup(admin, coach.username);
+      const coachXs = await column(admin);
+      for (const x of coachXs) expect(Math.abs(x - coachXs[0])).toBeLessThanOrEqual(1);
+
+      // A student seen by an attendance-editing coach: role, number, drafting, photos.
+      const coachContext = await browser.newContext();
+      try {
+        const coachPage = await coachContext.newPage();
+        await coachPage.setViewportSize({ width: 1280, height: 900 });
+        await claimAccount(coachPage, coachClaim, coach.password);
+        await signIn(coachPage, coach);
+        await openManagePopup(coachPage, student);
+        const xs = await column(coachPage);
+        expect(xs.length).toBe(4);
+        for (const x of xs) expect(Math.abs(x - xs[0])).toBeLessThanOrEqual(1);
+        await expect(coachPage.locator(`${ACCOUNT_DIALOG} h3`, { hasText: 'Permissions' })).toBeVisible();
+
+        const studentId = await coachPage
+          .locator(`${ACCOUNT_DIALOG} button[id^="content-drafter-"]`)
+          .getAttribute('id')
+          .then((id) => id!.replace('content-drafter-', ''));
+        await expect(coachPage.locator(`#content-drafter-state-${studentId}`)).toHaveText('No');
+        await clickSettled(coachPage, `#content-drafter-${studentId}`);
+        await expect(coachPage.locator(`#content-drafter-state-${studentId}`)).toHaveText('Yes');
+        await expect(coachPage.locator(`#photo-uploader-state-${studentId}`)).toHaveText('Included with drafting');
+        await expect(coachPage.locator(`#photo-uploader-${studentId}`)).toHaveCount(0);
+        const drafting = coachPage.locator(`#content-drafter-${studentId}`);
+        await expect(drafting).toHaveText(/^Remove/);
+        await expect(drafting.locator('.visually-hidden')).toHaveCount(1);
+        await expect(coachPage.getByRole('button', { name: 'Remove drafting site content' })).toBeVisible();
+        await expect(drafting).toHaveAccessibleName('Remove drafting site content');
+        expect(await drafting.evaluate((el) => el.firstChild?.textContent?.trim())).toBe('Remove');
+      } finally {
+        await coachContext.close();
+      }
+    } finally {
       await deleteAccountIfPresent(admin, student);
       await deleteAccountIfPresent(admin, coach.username);
       await context.close();

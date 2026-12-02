@@ -157,3 +157,19 @@ TEST_CASE("mute_icon_button adds the muted modifier", "[button][family]")
 	CHECK(button->hasStyleClass("icon-button"));
 	CHECK(button->hasStyleClass("icon-button-muted"));
 }
+
+TEST_CASE("set_button_label shows one word and hides the rest from sight only", "[button]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       container;
+
+	auto* button = ui::add_button(&container, "x", ui::button_kind::secondary, "b");
+	ui::set_button_label(button, "Allow", "drafting <site> & more");
+	const auto text = button->text().toUTF8();
+	CHECK(text.starts_with("Allow"));
+	CHECK(text.find("visually-hidden") != std::string::npos);
+	CHECK(text.find("drafting &lt;site&gt; &amp; more") != std::string::npos);
+	CHECK(text.find("<site>") == std::string::npos);
+	CHECK(button->textFormat() == Wt::TextFormat::XHTML);
+}

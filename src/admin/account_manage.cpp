@@ -29,6 +29,20 @@ namespace admin
 {
 	namespace
 	{
+		// The "Permissions" heading above the permission rows, drawn once and
+		// only when a permission row is: it spans every column of the grid.
+		void add_permissions_heading(Wt::WContainerWidget* controls)
+		{
+			for(const auto* const child: controls->children())
+			{
+				if(child->hasStyleClass("account-manage-permissions"))
+				{
+					return;
+				}
+			}
+			ui::add_heading(controls, "h3", "Permissions", "account-manage-permissions");
+		}
+
 		Wt::WContainerWidget* add_div(Wt::WContainerWidget* parent, const std::string& style)
 		{
 			auto* const div = parent->addNew<Wt::WContainerWidget>();
@@ -296,10 +310,10 @@ namespace admin
 		const auto  id  = std::to_string(user.id);
 		auto* const row = add_div(parent, "account-manage-row");
 
-		auto* const field = add_div(row, "account-manage-field");
-		auto* const label = field->addNew<Wt::WLabel>();
+		auto* const label = row->addNew<Wt::WLabel>();
 		ui::set_plain_text(label, "Role");
-		auto* const picker = field->addNew<Wt::WComboBox>();
+		label->addStyleClass("account-manage-label");
+		auto* const picker = add_div(row, "account-manage-value")->addNew<Wt::WComboBox>();
 		picker->setId("role-select-" + id);
 		label->setBuddy(picker);
 		// Built off all_roles, so a sixth role cannot become un-assignable
@@ -310,7 +324,7 @@ namespace admin
 		}
 		picker->setCurrentIndex(role_index(user.user_role));
 
-		auto* const apply = ui::add_button(row, "Change role", ui::button_kind::secondary, "apply-role-" + id);
+		auto* const apply = ui::add_button(add_div(row, "account-manage-action"), "Change role", ui::button_kind::secondary, "apply-role-" + id);
 		apply->addStyleClass("apply-role");
 		apply->clicked().connect([this, picker] { change_role(picker->currentIndex()); });
 	}
@@ -386,12 +400,11 @@ namespace admin
 		const auto  id  = std::to_string(user.id);
 		auto* const row = add_div(parent, "account-manage-row");
 
-		auto* const field = add_div(row, "account-manage-field");
-		auto* const label = field->addNew<Wt::WLabel>();
+		auto* const label = row->addNew<Wt::WLabel>();
 		ui::set_plain_text(label, "Attendance number");
-		label->setStyleClass("attendance-number-label");
+		label->setStyleClass("attendance-number-label account-manage-label");
 		auto* const edit =
-		  field->addNew<Wt::WLineEdit>(Wt::WString::fromUTF8(m_deps.attendance->number_of(user.id).value_or("")));
+		  add_div(row, "account-manage-value")->addNew<Wt::WLineEdit>(Wt::WString::fromUTF8(m_deps.attendance->number_of(user.id).value_or("")));
 		edit->setId("attendance-number-" + id);
 		edit->setStyleClass("attendance-number");
 		label->setBuddy(edit);
@@ -402,7 +415,7 @@ namespace admin
 		// sentence instead.
 
 		auto* const save =
-		  ui::add_button(row, "Save number", ui::button_kind::secondary, "attendance-number-save-" + id);
+		  ui::add_button(add_div(row, "account-manage-action"), "Save number", ui::button_kind::secondary, "attendance-number-save-" + id);
 		save->addStyleClass("attendance-number-save");
 		save->clicked().connect([this, edit] { save_number(text::trim_copy(edit->valueText().toUTF8())); });
 	}
@@ -479,17 +492,19 @@ namespace admin
 			return;
 		}
 
-		const auto  id  = std::to_string(user.id);
+		const auto id = std::to_string(user.id);
+		add_permissions_heading(parent);
 		auto* const row = add_div(parent, "account-manage-row");
 
-		auto* const state = ui::add_text(row, user.attendance_editor ? "Edits attendance" : "Does not edit attendance",
-		                                 "account-manage-grant-state");
-		state->setId("attendance-editor-state-" + id);
+		ui::add_text(row, "Attendance editing", "account-manage-label");
+		ui::add_text(add_div(row, "account-manage-value"), user.attendance_editor ? "Yes" : "No",
+		             "account-manage-grant-state")
+		  ->setId("attendance-editor-state-" + id);
 
 		const bool granted = !user.attendance_editor;
 		auto* const toggle =
-		  ui::add_button(row, granted ? "Allow attendance editing" : "Remove attendance editing",
-		                 ui::button_kind::secondary, "attendance-editor-" + id);
+		  ui::add_button(add_div(row, "account-manage-action"), "", ui::button_kind::secondary, "attendance-editor-" + id);
+		ui::set_button_label(toggle, granted ? "Allow" : "Remove", "attendance editing");
 		toggle->addStyleClass("attendance-editor");
 		toggle->clicked().connect([this, granted] { toggle_grant(granted); });
 	}
@@ -542,28 +557,32 @@ namespace admin
 
 		const auto id = std::to_string(user.id);
 
+		add_permissions_heading(parent);
+
 		auto* const drafting_row = add_div(parent, "account-manage-row");
-		ui::add_text(drafting_row, user.content_drafter ? "Can draft site content" : "Cannot draft site content",
+		ui::add_text(drafting_row, "Drafting content", "account-manage-label");
+		ui::add_text(add_div(drafting_row, "account-manage-value"), user.content_drafter ? "Yes" : "No",
 		             "account-manage-grant-state")
 		  ->setId("content-drafter-state-" + id);
 		const bool grant_drafting = !user.content_drafter;
-		ui::add_button(drafting_row, grant_drafting ? "Allow drafting site content" : "Remove drafting site content",
-		               ui::button_kind::secondary, "content-drafter-" + id)
-		  ->clicked()
-		  .connect([this, grant_drafting] { toggle_content_grant(true, grant_drafting); });
+		auto* const drafting_button = ui::add_button(add_div(drafting_row, "account-manage-action"), "",
+		                                             ui::button_kind::secondary, "content-drafter-" + id);
+		ui::set_button_label(drafting_button, grant_drafting ? "Allow" : "Remove", "drafting site content");
+		drafting_button->clicked().connect([this, grant_drafting] { toggle_content_grant(true, grant_drafting); });
 
 		auto* const photo_row = add_div(parent, "account-manage-row");
-		const char* photo_text = user.content_drafter  ? "Included with drafting"
-		                         : user.photo_uploader ? "Can upload photos"
-		                                               : "Cannot upload photos";
-		ui::add_text(photo_row, photo_text, "account-manage-grant-state")->setId("photo-uploader-state-" + id);
+		ui::add_text(photo_row, "Uploading photos", "account-manage-label");
+		const char* photo_text = user.content_drafter ? "Included with drafting" : user.photo_uploader ? "Yes" : "No";
+		ui::add_text(add_div(photo_row, "account-manage-value"), photo_text, "account-manage-grant-state")
+		  ->setId("photo-uploader-state-" + id);
+		auto* const photo_action = add_div(photo_row, "account-manage-action");
 		if(!user.content_drafter)
 		{
 			const bool grant_photos = !user.photo_uploader;
-			ui::add_button(photo_row, grant_photos ? "Allow uploading photos" : "Remove uploading photos",
-			               ui::button_kind::secondary, "photo-uploader-" + id)
-			  ->clicked()
-			  .connect([this, grant_photos] { toggle_content_grant(false, grant_photos); });
+			auto* const photo_button =
+			  ui::add_button(photo_action, "", ui::button_kind::secondary, "photo-uploader-" + id);
+			ui::set_button_label(photo_button, grant_photos ? "Allow" : "Remove", "uploading photos");
+			photo_button->clicked().connect([this, grant_photos] { toggle_content_grant(false, grant_photos); });
 		}
 	}
 

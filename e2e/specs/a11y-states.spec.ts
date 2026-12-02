@@ -614,6 +614,22 @@ const states: PageState[] = [
     ],
   },
   {
+    // Every row of the one-grid Manage popup at once: the viewer is the
+    // fixture admin, who has granted attendance editing to themselves (so the
+    // number row shows), on a student with no drafting yet (so the permission
+    // rows, with Yes/No values and the short buttons, all show).
+    name: '/admin/accounts, the Manage popup with every permission row',
+    session: 'admin',
+    reach: async (page) => openManagePopup(page, A11Y_STUDENT),
+    present: [
+      `${ACCOUNT_DIALOG} .account-manage-controls h3`,
+      `${ACCOUNT_DIALOG} input.attendance-number`,
+      `${ACCOUNT_DIALOG} button[id^="content-drafter-"]`,
+      `${ACCOUNT_DIALOG} button[id^="photo-uploader-"]`,
+      `${ACCOUNT_DIALOG} [id^="photo-uploader-state-"]`,
+    ],
+  },
+  {
     // Delete account… pressed: the confirmation in place of the sections.
     // Never confirmed.
     name: '/admin/accounts, the Manage popup asking to confirm a deletion',

@@ -1,5 +1,6 @@
 #include "widgets/button.hpp"
 
+#include <Wt/Utils.h>
 #include <Wt/WString.h>
 
 #include <algorithm>
@@ -77,6 +78,14 @@ namespace ui
 	                            button_size size)
 	{
 		return parent->addWidget(make_button(label, kind, id, size));
+	}
+
+	void set_button_label(Wt::WPushButton* button, std::string_view shown, std::string_view hidden_rest)
+	{
+		button->setTextFormat(Wt::TextFormat::XHTML);
+		button->setText(Wt::WString::fromUTF8(Wt::Utils::htmlEncode(std::string{shown}) +
+		                                      "<span class=\"visually-hidden\"> " +
+		                                      Wt::Utils::htmlEncode(std::string{hidden_rest}) + "</span>"));
 	}
 
 	std::string_view family_classes(button_family family)
