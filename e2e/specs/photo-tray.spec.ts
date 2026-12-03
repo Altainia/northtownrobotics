@@ -216,6 +216,15 @@ test.describe('Photos tab', () => {
       await expect(items(page)).toHaveCount(2);
       await expect(items(page).nth(0).locator('.upload-preview-name')).toHaveText('one.jpg');
       await expect(items(page).nth(1).locator('.upload-preview-name')).toHaveText('two.jpg');
+      // Thumbnails side by side, not full-size pictures stacked in a column.
+      const first = (await items(page).nth(0).boundingBox())!;
+      const second = (await items(page).nth(1).boundingBox())!;
+      expect(Math.abs(second.y - first.y)).toBeLessThan(2);
+      expect(second.x).toBeGreaterThan(first.x + first.width - 1);
+      const tall = await items(page).locator('img').evaluateAll((all) =>
+        Math.max(...all.map((i) => i.getBoundingClientRect().height)),
+      );
+      expect(tall).toBeLessThanOrEqual(128);
       for (const image of await items(page).locator('img').all()) {
         await expect.poll(() => image.evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
       }

@@ -150,9 +150,13 @@ test.describe('the quick look, as a coach', () => {
     await clickSettled(page, '#nav-toggle');
     await expect(page.locator('#nav-toggle')).toHaveAttribute('aria-expanded', 'true');
 
-    await clickSettled(page, cardTitle(page, title));
+    // From the keyboard: a press elsewhere closes the menu (nav.js), and the
+    // point of this test is Escape with the menu still open.
+    await cardTitle(page, title).focus();
+    await page.keyboard.press('Enter');
     await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
     await waitForDomQuiet(page);
+    await expect(page.locator('#site-nav')).toHaveAttribute('data-open', 'true');
     await page.keyboard.press('Escape');
     await expect(page.locator('#board-dialog')).toBeHidden();
     await expect(cardTitle(page, title)).toBeFocused();

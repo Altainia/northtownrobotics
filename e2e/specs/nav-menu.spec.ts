@@ -20,6 +20,18 @@ test.describe('phone menu', () => {
     await expect(nav).toHaveAttribute('data-open', 'false');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
+    // A press on a link in the page while the menu is open is not lost: it
+    // reaches the link before the menu folds away under it.
+    await gotoSettled(page, '/robots');
+    await toggle.click();
+    await expect(nav).toHaveAttribute('data-open', 'true');
+    const inMain = page.locator('main a[href]').last();
+    await inMain.scrollIntoViewIfNeeded();
+    const target = await inMain.getAttribute('href');
+    await inMain.click();
+    await expect(page).toHaveURL(new RegExp(`${target!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+    await gotoSettled(page, '/');
+
     // The toggle itself still toggles: open, then closed by its own press.
     await toggle.click();
     await expect(nav).toHaveAttribute('data-open', 'true');

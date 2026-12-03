@@ -30,10 +30,17 @@
 
     // A press anywhere outside the toggle and the open menu closes it. The
     // state is this script's alone (the server never sees it), so the close
-    // is here rather than through ui::outside_press. Capture phase, before
-    // whatever was pressed acts; focus stays where the press put it.
-    document.addEventListener('pointerdown', function (event) {
+    // is here rather than through ui::outside_press. On `click`, not
+    // `pointerdown`: the open menu is in the page's flow, and folding it at
+    // the press moved the page under the pointer, so the press never reached
+    // what it was aimed at (and a touch scroll folded it mid-gesture). Capture
+    // phase, and nothing is prevented: the click still lands where it was
+    // aimed; focus stays where the press put it.
+    document.addEventListener('click', function (event) {
       if (nav.getAttribute('data-open') !== 'true') return;
+      // A press, not a key: Enter or Space on a control elsewhere also fires
+      // a click (with detail 0), and the keyboard closes the menu with Escape.
+      if (event.detail === 0) return;
       var target = event.target;
       if (toggle.contains(target) || nav.contains(target)) return;
       toggle.setAttribute('aria-expanded', 'false');

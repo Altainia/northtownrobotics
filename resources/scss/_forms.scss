@@ -119,22 +119,28 @@ label.field form > span:has(> iframe) {
 
 // The chosen file's preview (resources/js/upload_preview.js): the picture,
 // capped in width and keeping its shape, with the file name beside it.
+// One item per chosen file, side by side and wrapping: several photos are a
+// row of thumbnails, not a column of full-size pictures.
 .upload-preview:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: v.$space-md;
   margin-bottom: v.$space-md;
 }
 
 .upload-preview-item {
   display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: v.$space-sm;
+  flex-direction: column;
+  gap: v.$space-xs;
+  max-width: 10rem;
 }
 
 .upload-preview img {
   display: block;
-  max-width: min(16rem, 100%);
+  max-width: 100%;
   height: auto;
-  max-height: 16rem;
+  max-height: 8rem;
 }
 
 .upload-preview-name {
