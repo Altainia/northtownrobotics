@@ -2192,6 +2192,7 @@ test.describe('the editing cycle', () => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
       await openSeededRobotEditor(page);
+      const editor = new URL(page.url()).pathname;
       const hero = page.locator('#robot-hero-asset-key');
       const season = page.locator('#robot-season');
       const heroBefore = await hero.inputValue();
