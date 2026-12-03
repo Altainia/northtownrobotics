@@ -682,9 +682,32 @@ TEST_CASE("the toggle is saved for the member", "[notifications_view]")
 	CHECK(after.watch_on_assign == false);
 	CHECK(after.watch_on_create == false);
 	CHECK(after.digest_at_minutes == 7 * 60);
-	CHECK(live_text(&view).find("Saved.") != std::string::npos);
+	// The box itself shows the setting: no "Saved." beside it.
+	CHECK(live_text(&view).find("Saved.") == std::string::npos);
 	// The list follows at once: toggle on, nothing at all.
 	CHECK(render(view).find("You have no notifications.") != std::string::npos);
+}
+
+TEST_CASE("without JavaScript the toggle's own Save still says Saved.", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-toggle-nojs-saved"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	auto* const box  = dynamic_cast<ui::form_checkbox*>(find_by_id(&view, "notifications-show-read"));
+	auto* const save = dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notifications-show-read-save"));
+	REQUIRE(box != nullptr);
+	REQUIRE(save != nullptr);
+	box->setChecked(true);
+	save->clicked().emit(Wt::WMouseEvent{});
+	CHECK(db.prefs_for(99).show_read_notifications);
+	// A press with no box to watch change needs its answer in words.
+	CHECK(live_text(&view).find("Saved.") != std::string::npos);
 }
 
 TEST_CASE("set_show_read_notifications leaves the other preferences alone", "[notifications_view]")

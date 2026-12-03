@@ -2055,6 +2055,22 @@ html:has(.task-save-bar) {
   border-bottom: none;
 }
 
+// The panel's last line, set apart from the rows above it; a group already
+// ends in its own rule, so the link draws none after one.
+.notifications-view-all {
+  display: block;
+  margin-top: v.$space-sm;
+  padding-top: v.$space-sm;
+  border-top: 1px solid v.role(divider);
+}
+
+.notification-contact-group + .notifications-view-all,
+.notification-attendance-group + .notifications-view-all {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
 .notification-group-heading {
   font-weight: 700;
 }

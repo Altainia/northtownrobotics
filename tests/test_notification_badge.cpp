@@ -16,6 +16,8 @@
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
 #include "tasks/notification_badge.hpp"
+#include "tasks/tasks_routes.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/attendance_notice.hpp"
 #include "display/date_format.hpp"
 #include "widgets/contact_notice.hpp"
@@ -337,6 +339,42 @@ TEST_CASE("with nothing unread the button still renders and says so", "[badge]")
 	CHECK(render(badge).find("You have no unread notifications.") != std::string::npos);
 }
 
+TEST_CASE("the panel ends with a link to every notification, empty or not", "[badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-view-all"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto check_link = [](tasks::notification_badge& badge) {
+		auto* const link = dynamic_cast<Wt::WAnchor*>(find_by_id(&badge, "notifications-view-all"));
+		REQUIRE(link != nullptr);
+		CHECK(link->text().toUTF8() == "View all notifications");
+		CHECK(link->link().url() == ui::page_link(std::string{tasks::notifications_root}).url());
+	};
+
+	{
+		tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+		dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"))->clicked().emit(Wt::WMouseEvent{});
+		check_link(badge);
+	}
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(actor.has_value());
+	const auto id = db.create_task(minimal_task("Notif view all"), actor->user_id);
+	db.set_watching(99, id, true);
+	cross_a_second();
+	REQUIRE(db.post_comment(id, actor->user_id, "hello", {}) != 0);
+	REQUIRE(db.unread_count(99) > 0);
+	{
+		tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+		dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"))->clicked().emit(Wt::WMouseEvent{});
+		check_link(badge);
+	}
+}
+
 TEST_CASE("refresh() reflects notifications marked read elsewhere, and collapses an open panel", "[badge]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -652,7 +690,7 @@ TEST_CASE("the bell's contact count is the source's total, not its row count", "
 	std::vector<Wt::WAnchor*> anchors;
 	collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
 	// Five contact rows, Open the inbox, the one task row.
-	CHECK(anchors.size() == 7);
+	CHECK(anchors.size() == 8);  // the rows, then View all notifications
 }
 
 TEST_CASE("the panel shows a Contact messages group first, up to five rows, then Open the inbox",
@@ -688,7 +726,7 @@ TEST_CASE("the panel shows a Contact messages group first, up to five rows, then
 
 	// Five contact rows, newest first, each to its own message; then Open
 	// the inbox; then the task row.
-	REQUIRE(anchors.size() == 7);
+	REQUIRE(anchors.size() == 8);  // the rows, then View all notifications
 	CHECK(anchors[0]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox/106"));
 	CHECK(anchors[1]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox/105"));
 	CHECK(anchors[4]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox/102"));
@@ -858,7 +896,7 @@ TEST_CASE("the panel shows an Attendance group: each notice's sentence, linking 
 
 		std::vector<Wt::WAnchor*> anchors;
 		collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
-		REQUIRE(anchors.size() == 1);
+		REQUIRE(anchors.size() == 2);  // the notice, then View all notifications
 		CHECK(anchors[0]->text().toUTF8() ==
 		      "You didn't sign out on Wednesday 25 November. Ask a coach to add your departure time.");
 		CHECK(anchors[0]->textFormat() == Wt::TextFormat::Plain);
@@ -891,7 +929,7 @@ TEST_CASE("the panel shows an Attendance group: each notice's sentence, linking 
 		std::vector<Wt::WAnchor*> anchors;
 		collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
 		// One contact row, Open the inbox, five attendance rows, one task.
-		REQUIRE(anchors.size() == 8);
+		REQUIRE(anchors.size() == 9);  // the rows, then View all notifications
 		CHECK(anchors[1]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox"));
 		CHECK(anchors[2]->link().url() == "/attendance/student/7#day-2026-11-07");
 		CHECK(anchors[6]->link().url() == "/attendance/student/7#day-2026-11-03");

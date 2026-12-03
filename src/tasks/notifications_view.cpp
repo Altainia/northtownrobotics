@@ -179,7 +179,7 @@ namespace tasks
 		m_show_read_box = toggle_row->addWidget(std::make_unique<ui::form_checkbox>());
 		m_show_read_box->setId("notifications-show-read");
 		m_show_read_box->setChecked(m_show_read);
-		m_show_read_box->changed().connect(this, &notifications_view::save_show_read);
+		m_show_read_box->changed().connect([this] { save_show_read(false); });
 		auto* const toggle_label = toggle_row->addNew<Wt::WLabel>();
 		ui::set_plain_text(toggle_label, "Show read notifications");
 		toggle_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap
@@ -189,7 +189,7 @@ namespace tasks
 			                                    auto* const save =
 			                                      ui::add_button(slot, "Save", ui::button_kind::secondary, "notifications-show-read-save");
 			                                    save->addStyleClass("script-needed");
-			                                    save->clicked().connect(this, &notifications_view::save_show_read);
+			                                    save->clicked().connect([this] { save_show_read(true); });
 		                                    });
 
 		m_status.attach(this, "notifications-summary");
@@ -499,7 +499,7 @@ namespace tasks
 		focus("notification-mark-" + std::to_string(page.front().id));
 	}
 
-	void notifications_view::save_show_read()
+	void notifications_view::save_show_read(bool say_saved)
 	{
 		// ui::actor_check's call-site rule: nothing after a sign-out.
 		const auto held = m_check();
@@ -513,7 +513,12 @@ namespace tasks
 		// A different list: from the top of this page again.
 		m_floor = 0;
 		rebuild();
-		// The checkbox is outside the rebuild and keeps its focus.
-		m_status.announce("Saved.");
+		// The checkbox is outside the rebuild and keeps its focus. Saving as
+		// it changes, the box shows the setting itself and nothing is said;
+		// the no-JavaScript Save is a press with nothing else to answer it.
+		if(say_saved)
+		{
+			m_status.announce("Saved.");
+		}
 	}
 } // namespace tasks

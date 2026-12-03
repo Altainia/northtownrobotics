@@ -235,8 +235,9 @@ test.describe('notifications, one at a time', () => {
     const toggle = page.locator('#notifications-show-read');
     await expect(toggle).not.toBeChecked();
     await toggle.check();
-    await expect(live(page)).toHaveText('Saved.');
     await expect(row(page, assigned)).toHaveClass(/notification-read/);
+    // The box shows the setting; nothing is said beside it.
+    await expect(live(page)).not.toContainText('Saved.');
     await expect(mark(page, assigned)).toHaveText('Mark unread');
     await expect(row(page, edited)).toHaveClass(/notification-unread/);
 
@@ -267,8 +268,12 @@ test.describe('notifications, one at a time', () => {
 
     await gotoSettled(page, '/tasks/notifications');
     const assigned = await rowId(page, 'assigned you to this task');
-    await page.locator('#notifications-show-read').check();
-    await expect(live(page)).toHaveText('Saved.');
+    // Nothing on the page changes when an unread-only list starts showing
+    // read rows too, so the save's own round trip is the sync point.
+    await Promise.all([
+      page.waitForResponse((r) => r.request().method() === 'POST'),
+      page.locator('#notifications-show-read').check(),
+    ]);
     await clickSettled(page, mark(page, assigned));
     await expect(live(page)).toHaveText('Marked read.');
     await expectUnread(page, 0);

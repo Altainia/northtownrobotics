@@ -14,6 +14,7 @@
 #include "widgets/date_text.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
+#include "tasks/tasks_routes.hpp"
 #include "widgets/page_link.hpp"
 
 namespace tasks
@@ -326,7 +327,21 @@ namespace tasks
 		}
 	}
 
-	void notification_badge::build_panel(const std::vector<notification_entry>& all_entries,
+	void notification_badge::build_panel(const std::vector<notification_entry>& entries,
+	                                     const contact_notices&                  contacts,
+	                                     const std::vector<attendance_notice>&   attendance)
+	{
+		build_rows(entries, contacts, attendance);
+
+		// Always last, whatever the panel holds: the full list is a page of
+		// its own, and the panel is only its newest few.
+		auto* const all = m_panel->addNew<Wt::WAnchor>(ui::page_link(std::string{notifications_root}));
+		all->setId("notifications-view-all");
+		all->setStyleClass("notifications-view-all");
+		ui::set_plain_text(all, "View all notifications");
+	}
+
+	void notification_badge::build_rows(const std::vector<notification_entry>& all_entries,
 	                                     const contact_notices&                  contacts,
 	                                     const std::vector<attendance_notice>&   attendance)
 	{

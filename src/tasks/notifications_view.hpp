@@ -117,7 +117,9 @@ namespace tasks
 		// row's new button if it is still shown, else the next row's, else
 		// the previous one's, else the heading.
 		void mark(long long id, bool read);
-		void save_show_read();
+		// say_saved: the no-JavaScript Save says "Saved."; a change as it
+		// happens says nothing.
+		void save_show_read(bool say_saved);
 		void show_older();
 		void focus(std::string id);
 

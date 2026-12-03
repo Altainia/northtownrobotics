@@ -182,6 +182,9 @@ namespace tasks
 		// does.
 		void build_panel(const std::vector<notification_entry>& entries, const contact_notices& contacts,
 		                 const std::vector<attendance_notice>& attendance);
+		// build_panel's rows, without the closing "View all notifications".
+		void build_rows(const std::vector<notification_entry>& entries, const contact_notices& contacts,
+		                 const std::vector<attendance_notice>& attendance);
 		void build_contact_group(const std::vector<contact_notice>& contacts);
 		void build_attendance_group(const std::vector<attendance_notice>& attendance);
 
