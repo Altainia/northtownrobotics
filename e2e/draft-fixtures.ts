@@ -1,4 +1,7 @@
+import { expect, type Page } from '@playwright/test';
+
 import { serverDatabaseFile } from './playwright.config';
+import { clickSettled, gotoSettled } from './wt-helpers';
 
 // Reading the tray from the server's database: the neutral key and stored file
 // name of a photo a spec has just uploaded, which the UI shows only as a tile
@@ -54,4 +57,69 @@ export function newestTrayPhotoOf(username: string): { key: string; file: string
     if (row === undefined) throw new Error(`no tray photo uploaded by ${username}`);
     return { key: row.key, file: row.file };
   });
+}
+
+// Makes every unsaved copy of `kind` ('page', 'robot', ...) that `username`
+// holds unreadable, as a copy whose snapshot no longer parses is: what the
+// preview and the editor then say cannot be reached through the UI. Returns
+// how many copies it changed.
+export function corruptUnsavedCopiesOf(username: string, kind: string): number {
+  return withDatabase((db) => {
+    const result = db
+      .prepare(
+        "update unsaved_copy set snapshot_json = 'not a snapshot' where entity_kind = ? and " +
+          'owner_id = (select id from auth_user where username = ?)',
+      )
+      .run(kind, username);
+    return Number(result.changes);
+  });
+}
+
+// A 16 x 16 JPEG, for the tray.
+export const TRAY_JPEG = Buffer.from(
+  '/9j/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//wAALCAAQABABAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/APMKKKK//9k=',
+  'base64',
+);
+
+// One photo into the tray, as whoever `page` is signed in as.
+export async function uploadToTray(page: Page, name: string) {
+  await gotoSettled(page, '/admin/photos');
+  await page.locator('#photo-tray-file-group input[type="file"]').setInputFiles({
+    name,
+    mimeType: 'image/jpeg',
+    buffer: TRAY_JPEG,
+  });
+  await clickSettled(page, '#photo-tray-submit');
+  await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+}
+
+// The Photos tab's card for the tray file `file`.
+export function trayCard(page: Page, file: string) {
+  return page.locator('li.photo-tray-card').filter({ has: page.locator(`img[src$="/${file}"]`) });
+}
+
+// Deletes the tray photo `file` from the Photos tab, if it is there and may
+// be deleted (scripted: the confirmation is a popup).
+export async function deleteTrayPhoto(page: Page, file: string) {
+  await gotoSettled(page, '/admin/photos');
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  const card = trayCard(page, file);
+  if ((await card.count()) === 0 || (await card.locator('button[id^="photo-delete-"]').count()) === 0) return;
+  await clickSettled(page, card.locator('button[id^="photo-delete-"]'));
+  await clickSettled(page, '#photo-delete-confirm');
+  await expect(card).toHaveCount(0);
+}
+
+// In the open picker: chooses the tray photo `key` and writes its alt text.
+export async function placeFromTray(page: Page, key: string, alt: string) {
+  const picker = page.locator('dialog#picker-dialog[open]');
+  await expect(picker).toBeVisible();
+  const tile = picker.locator('.picker-grid > li > button', { hasText: key });
+  await expect(tile).toContainText('Not yet on the site');
+  await clickSettled(page, tile);
+  await clickSettled(page, '#picker-use');
+  await expect(picker.locator('#placement-alt')).toBeVisible();
+  await picker.locator('#placement-alt').fill(alt);
+  await clickSettled(page, '#placement-done');
+  await expect(picker).toHaveCount(0);
 }

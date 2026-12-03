@@ -7,7 +7,8 @@ import {
   previewUnsavedAdminStateFile,
   previewUnsavedStateFile,
 } from '../playwright.config';
-import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
+import { CLAIM_LINK, deleteAccountIfPresent, manageStatus, openManagePage } from '../accounts';
+import { deleteTrayPhoto, newestTrayPhotoOf, placeFromTray, trayCard, uploadToTray } from '../draft-fixtures';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, markUnscripted, reloadSettled, setForm, submitForm } from '../wt-helpers';
@@ -235,12 +236,28 @@ test.describe('Preview unsaved changes', () => {
       await expect(page).toHaveURL(new RegExp(`${path}/preview/unsaved$`));
       await expect(page.locator('main')).toContainText(typed);
 
-      // Confirmed: the site's home page, and the copy discarded.
+      // Confirmed toward another site: the server refuses to go there, so
+      // the copy stays and the page is marked dirty again (the browser had
+      // cleared its marks), and the next link still asks.
+      await page.evaluate(() => {
+        const link = document.createElement('a');
+        link.id = 'e2e-offsite';
+        link.href = 'https://example.invalid/';
+        link.textContent = 'Elsewhere';
+        document.querySelector('main')!.appendChild(link);
+      });
       questions.acceptNext(true);
-      await page.locator('a.site-brand').click();
+      await page.locator('#e2e-offsite').click();
       await expect.poll(() => questions.asked.length).toBe(2);
+      await expect(page.locator('#unsaved-preview')).toHaveAttribute('data-dirty', '1');
+      await expect(page).toHaveURL(new RegExp(`${path}/preview/unsaved$`));
+      await expect(page.locator('main')).toContainText(typed);
+
+      // Confirmed: the site's home page, and the copy discarded.
+      await page.locator('a.site-brand').click();
+      await expect.poll(() => questions.asked.length).toBe(3);
       await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
-      expect(questions.asked).toEqual([`confirm: ${QUESTION}`, `confirm: ${QUESTION}`]);
+      expect(questions.asked).toEqual([`confirm: ${QUESTION}`, `confirm: ${QUESTION}`, `confirm: ${QUESTION}`]);
 
       await openEditor(page, path);
       await expect(page.locator('#unsaved-note')).toHaveCount(0);
@@ -378,6 +395,105 @@ test.describe('Preview unsaved changes', () => {
         await drafterSide.context.close();
         await coachPlain.context.close();
         await visitor.close();
+      }
+    }
+  });
+  test('an editor restored from a copy asks nothing on leaving until something new is typed', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now().toString(36);
+    const coachSide = await as(browser, 'coach');
+    const { context, page } = await as(browser, 'drafter');
+    const questions = recordQuestions(page);
+    let path = '';
+    try {
+      path = await newRobot(coachSide.page, `E2E Restored Robot ${stamp}`, `e2e-pvu-restored-${stamp}`);
+      const typed = `Restored ${stamp}`;
+      await previewTyping(page, path, typed);
+
+      // Opened again: the copy is in the form, dirty (Save draft offered),
+      // and a link off the page leaves without a question: the copy is stored.
+      await openEditor(page, path);
+      await expect(page.locator('#robot-season')).toHaveValue(typed);
+      await expect(page.locator('#robot-editor-form')).toHaveAttribute('data-dirty', '1');
+      await expect(page.locator('#robot-editor-form')).toHaveAttribute('data-dirty-kept', 'restored');
+      await expect(page.locator('#save-draft')).toBeEnabled();
+      await page.locator('a.site-brand').click();
+      await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
+      expect(questions.asked).toEqual([]);
+
+      // The copy is still there; typing something new makes leaving ask.
+      await openEditor(page, path);
+      await expect(page.locator('#unsaved-note')).toBeVisible();
+      await page.locator('#robot-season').fill(`${typed}, and more`);
+      await expect(page.locator('#robot-editor-form')).not.toHaveAttribute('data-dirty-kept', 'restored');
+      questions.acceptNext(false);
+      await page.locator('a.site-brand').click();
+      await expect.poll(() => questions.asked.length).toBe(1);
+      expect(questions.asked[0]).toBe(`confirm: ${QUESTION}`);
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+    } finally {
+      try {
+        if (path) await deleteRobotAt(coachSide.page, path);
+      } finally {
+        await coachSide.context.close();
+        await context.close();
+      }
+    }
+  });
+
+  test("deleting an account takes its copies along, and a tray photo only a copy used can be deleted", async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const stamp = Date.now().toString(36);
+    const alt = `A photo kept in a copy ${stamp}`;
+    // A drafter of this test's own, whose account is deleted below.
+    const leaver = await members.create(browser, 'leaver');
+    const admin = await members.adminPage(browser);
+    const coachSide = await as(browser, 'coach');
+    const leaverContext = await newContext(browser);
+    let path = '';
+    let photo: { key: string; file: string } | undefined;
+    try {
+      const id = await openManagePage(admin.page, leaver.username);
+      await clickSettled(admin.page, `#content-drafter-${id}`);
+      await expect(manageStatus(admin.page)).toContainText('can now draft site content.');
+      const page = await leaverContext.newPage();
+      await signIn(page, leaver);
+      path = await newRobot(coachSide.page, `E2E Leaver Robot ${stamp}`, `e2e-pvu-leaver-${stamp}`);
+
+      // The drafter: a tray photo, placed as the hero and only previewed, so
+      // it is held by their unsaved copy and nothing else.
+      await uploadToTray(page, 'leaver.jpg');
+      photo = newestTrayPhotoOf(leaver.username);
+      await openEditor(page, path);
+      await clickSettled(page, '#robot-hero-asset-key-choose');
+      await placeFromTray(page, photo.key, alt);
+      await clickSettled(page, '#preview-draft');
+      await page.waitForURL(new RegExp(`${path}/preview/unsaved$`));
+      await expect(page.locator('#unsaved-bar-heading')).toHaveText("You're previewing unsaved changes.");
+
+      // The coach: in use, by nobody named, so it cannot be deleted.
+      await gotoSettled(coachSide.page, '/admin/photos');
+      const card = trayCard(coachSide.page, photo.file);
+      await expect(card.locator('[id^="photo-uses-"]')).toHaveText(/^Used in someone's unsaved changes to the robot /);
+      await expect(card.locator('button[id^="photo-delete-"]')).toHaveCount(0);
+
+      // The account is deleted through Manage: its copy goes with it.
+      await deleteAccountIfPresent(admin.page, leaver.username);
+      await gotoSettled(coachSide.page, '/admin/photos');
+      await expect(card.locator('[id^="photo-uses-"]')).toHaveText('Not used in a draft');
+      await deleteTrayPhoto(coachSide.page, photo.file);
+      await expect(trayCard(coachSide.page, photo.file)).toHaveCount(0);
+      photo = undefined;
+    } finally {
+      try {
+        if (path) await deleteRobotAt(coachSide.page, path);
+        if (photo) await deleteTrayPhoto(coachSide.page, photo.file);
+      } finally {
+        await leaverContext.close();
+        await coachSide.context.close();
+        await admin.context.close();
       }
     }
   });
