@@ -30,8 +30,9 @@ One sensible way for each; no alternatives were weighed beyond the ones noted.
 5. **Attaching a file to a task** (`comment_thread.cpp`): the file control first, Alt text (optional)
    below it.
 6. **Outside press closes menus**: the task page's "⋯" menu (`task_header.cpp`) and the site's phone
-   menu toggle (`site_shell.cpp`) close on a press outside them, through `ui::outside_press` (one
-   `window_key` each), disarmed on every other close route.
+   menu toggle (`site_shell.cpp`) close on a press outside them. The task menu's state is the
+   server's, so it uses `ui::outside_press` (its own `window_key`), disarmed on every other close
+   route; the phone menu's state lives only in `resources/js/nav.js`, so the close is there.
 7. **The Photos tab** (`photo_tray_view.cpp`, `resources/js/upload_preview.js`): after an upload the
    file control is cleared, so Upload does nothing until files are chosen again. Before uploading,
    every chosen file shows as a thumbnail with its name, drawn in the browser
