@@ -1,0 +1,113 @@
+#pragma once
+
+#include <Wt/WContainerWidget.h>
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "widgets/button.hpp"
+
+namespace Wt
+{
+	class WLineEdit;
+	class WText;
+} // namespace Wt
+
+namespace ui
+{
+	class modal_dialog;
+
+	// One "are you sure?". Every confirmation on the site is one of these,
+	// asked in a ui::confirm_popup with JavaScript and laid out in place by
+	// ui::add_inline_confirmation without it, with the same ids and words.
+	//
+	// The safe button comes first and takes the focus, so Enter or a stray
+	// second click on whatever opened the question never performs the
+	// action. `action_kind` stays destructive for anything that loses work.
+	//
+	// With `must_type`, the person types that text (a username) to confirm:
+	// the field is `<id>-typed`, labelled "Type <text> to confirm.", and the
+	// browser (resources/js/confirm.js) keeps the action disabled until the
+	// field matches. The server checks typed_matches() on the press
+	// regardless — a forged post, or a page without the script — and refuses
+	// with that same sentence in `<id>-typed-error`.
+	//
+	// Every string here is plain text: a question naming an account holds a
+	// name its owner chose.
+	struct confirmation
+	{
+		std::string                question;    // the popup's heading
+		std::string                explanation; // one or two sentences
+		std::string                safe_label;  // "Cancel", "Keep", "Keep changes", "Keep editing"
+		std::string                action_label; // "Delete account"
+		button_kind                action_kind{button_kind::destructive};
+		std::string                id; // DOM ids: <id>-safe, <id>-action, <id>-typed
+		std::optional<std::string> must_type; // exact text the person types to enable the action
+		std::function<void(const std::string& typed)> on_confirm;
+		std::function<void()>                         on_cancel; // optional
+	};
+
+	// A <dialog> built with its screen; ask() refills and opens it over
+	// whatever is open, another popup included.
+	//
+	// BUILD IT ON THE SCREEN'S FULL RENDER. Wt 4.15 cannot create a <dialog>
+	// in an Ajax update (CLAUDE.md), so a widget built later — a task editor
+	// in the quick look, a Manage popup's content — never constructs one; it
+	// is handed its screen's by pointer or reference. One popup serves every
+	// confirmation on its screen: each ask() replaces the last one's content
+	// and callbacks, and never rebuilds the <dialog>.
+	//
+	// Nesting is the browser's: showModal() puts this dialog above an open
+	// one, and resources/js/dialog.js gives every event to the innermost
+	// dialog holding its target, so this popup's Escape is its own and the
+	// popup below stays open. Closing it by its safe button, Escape or its
+	// Close returns focus to the control ask() was given; all three call
+	// on_cancel, once. The action calls on_confirm, then closes unless
+	// on_confirm asked the next question. The safe button's on_cancel may
+	// ask again too; an Escape's may not (the dialog is mid-close then).
+	class confirm_popup: public Wt::WContainerWidget
+	{
+	public:
+		explicit confirm_popup(const std::string& dialog_id);
+		~confirm_popup() override;
+
+		void ask(confirmation c, const Wt::WWidget& opener);
+		// A server close: on_cancel is not called (the server chose it).
+		void close();
+		bool is_open() const;
+
+		// For this question's close only: focus `target` instead of the
+		// opener — for an on_confirm that removes the row its opener sat in.
+		// Call it from on_confirm (or after ask()).
+		void return_focus_to(const Wt::WWidget& target);
+
+	private:
+		void confirm_pressed();
+		void dialog_closed();
+
+		modal_dialog*                         m_dialog{nullptr};
+		// The previous question's content, kept alive until the next ask():
+		// ask() can be called from inside the action's own click, whose
+		// button must not be destroyed while its signal is emitting.
+		std::unique_ptr<Wt::WWidget>          m_retired;
+		Wt::WContainerWidget*                 m_fill{nullptr};
+		Wt::WLineEdit*                        m_typed{nullptr};
+		Wt::WText*                            m_typed_error{nullptr};
+		confirmation                          m_current;
+		// Set while close() runs, so a close the server makes (after the
+		// action, or a caller's own) is not read as a cancel.
+		bool                                  m_server_closing{false};
+	};
+
+	// The same content in place, for a page without JavaScript (same ids).
+	// Returns the container, which the caller removes once either button has
+	// been answered; a mismatch on a must-type field is reported inside it.
+	Wt::WContainerWidget* add_inline_confirmation(Wt::WContainerWidget* parent, confirmation c);
+
+	// Trimmed equality used by both forms' server-side check: surrounding
+	// whitespace ignored, everything else exact (case and inner spaces too).
+	bool typed_matches(std::string_view typed, std::string_view expected);
+} // namespace ui

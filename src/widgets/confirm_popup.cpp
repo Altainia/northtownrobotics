@@ -1,0 +1,269 @@
+#include "confirm_popup.hpp"
+
+#include <Wt/WApplication.h>
+#include <Wt/WLabel.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+#include <Wt/WWebWidget.h>
+
+#include <memory>
+#include <string>
+#include <utility>
+
+#include "build_version.hpp"
+#include "text.hpp"
+#include "widgets/modal_dialog.hpp"
+#include "widgets/ui_text.hpp"
+
+namespace ui
+{
+	namespace
+	{
+		void require_confirm_script()
+		{
+			// Idempotent per URL. The popup and the in-place form both carry
+			// the must-type attributes, and either may be the first on a page.
+			if(auto* const app = Wt::WApplication::instance())
+			{
+				app->require("/js/confirm.js?v=" BUILD_VERSION);
+			}
+		}
+
+		std::string type_to_confirm(const std::string& text) { return "Type " + text + " to confirm."; }
+
+		// What both forms hold below the question.
+		struct parts
+		{
+			Wt::WLineEdit*   typed{nullptr};
+			Wt::WText*       typed_error{nullptr};
+			Wt::WPushButton* safe{nullptr};
+			Wt::WPushButton* action{nullptr};
+		};
+
+		// The explanation, the must-type field when there is one, then the
+		// buttons, safe first. `in_popup`: the action starts disabled when
+		// something must be typed, for confirm.js to enable — never in place,
+		// where no script may be running to enable it.
+		parts add_body(Wt::WContainerWidget* box, const confirmation& c, bool in_popup)
+		{
+			parts out;
+			// confirm.js looks for the action inside the nearest of these.
+			box->setAttributeValue("data-confirm", "");
+			if(!c.explanation.empty())
+			{
+				add_paragraph(box, c.explanation, "confirm-explanation");
+			}
+
+			if(c.must_type)
+			{
+				const auto typed_id = c.id + "-typed";
+				auto* const field   = box->addNew<Wt::WContainerWidget>();
+				field->setStyleClass("field confirm-typed");
+				auto* const label = field->addNew<Wt::WLabel>();
+				// Plain: the text to type is a username its owner chose.
+				set_plain_text(label, type_to_confirm(*c.must_type));
+				label->setWordWrap(true);
+				out.typed = field->addNew<Wt::WLineEdit>();
+				out.typed->setId(typed_id);
+				label->setBuddy(out.typed);
+				out.typed->setAttributeValue("data-confirm-must", Wt::WString::fromUTF8(*c.must_type));
+				out.typed->setAttributeValue("autocomplete", "off");
+				out.typed->setAttributeValue("autocapitalize", "none");
+				out.typed->setAttributeValue("spellcheck", "false");
+				// Typing here is not work the popup would lose: closing it
+				// never asks "Discard what you've entered?" (dialog.js).
+				out.typed->setAttributeValue("data-dialog-ignore", "");
+				out.typed->setAttributeValue("aria-describedby", typed_id + "-error");
+				out.typed_error = field->addNew<Wt::WText>();
+				out.typed_error->setId(typed_id + "-error");
+				out.typed_error->setInline(false);
+				out.typed_error->setStyleClass("field-error");
+				set_plain_text(out.typed_error, "");
+			}
+
+			auto* const actions = box->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("confirm-actions");
+			out.safe   = add_button(actions, c.safe_label, button_kind::secondary, c.id + "-safe");
+			out.action = add_button(actions, c.action_label, c.action_kind, c.id + "-action");
+			out.action->setAttributeValue("data-confirm-action", "");
+			if(c.must_type && in_popup)
+			{
+				// The attribute, not setDisabled(): Wt ignores a click on a
+				// widget it holds disabled, and confirm.js enables this one in
+				// the browser alone.
+				out.action->setAttributeValue("disabled", "disabled");
+			}
+			return out;
+		}
+
+		// The server's own check of a must-type field: true when the press
+		// may go ahead, else the refusal shown on the field and focused.
+		bool typed_ok(const confirmation& c, Wt::WLineEdit* typed, Wt::WText* error)
+		{
+			if(!c.must_type)
+			{
+				return true;
+			}
+			if(typed_matches(typed->text().toUTF8(), *c.must_type))
+			{
+				set_plain_text(error, "");
+				typed->removeStyleClass("has-error");
+				typed->setAttributeValue("aria-invalid", "");
+				return true;
+			}
+			set_plain_text(error, type_to_confirm(*c.must_type));
+			typed->addStyleClass("has-error");
+			typed->setAttributeValue("aria-invalid", "true");
+			typed->setFocus(true);
+			return false;
+		}
+
+		std::string typed_text(Wt::WLineEdit* typed) { return typed == nullptr ? std::string{} : typed->text().toUTF8(); }
+	} // namespace
+
+	bool typed_matches(std::string_view typed, std::string_view expected)
+	{
+		return text::trim(typed) == expected;
+	}
+
+	confirm_popup::confirm_popup(const std::string& dialog_id)
+	{
+		setStyleClass("confirm-popup");
+		m_dialog = addNew<modal_dialog>(dialog_id, "");
+		m_dialog->addStyleClass("confirm-dialog");
+		m_dialog->closed().connect(this, &confirm_popup::dialog_closed);
+		require_confirm_script();
+	}
+
+	confirm_popup::~confirm_popup() = default;
+
+	void confirm_popup::ask(confirmation c, const Wt::WWidget& opener)
+	{
+		// Refill, never rebuild: the <dialog> was made on the full render.
+		if(m_fill != nullptr)
+		{
+			m_retired = m_dialog->content()->removeWidget(m_fill);
+		}
+		m_current = std::move(c);
+		m_dialog->set_title(m_current.question);
+		m_fill = m_dialog->content()->addNew<Wt::WContainerWidget>();
+		m_fill->setStyleClass("confirm-body");
+
+		const auto built = add_body(m_fill, m_current, true);
+		m_typed          = built.typed;
+		m_typed_error    = built.typed_error;
+		// The safe button is what showModal() focuses, so Enter, or a second
+		// click landing where the opener was, never confirms.
+		built.safe->setAttributeValue("autofocus", "autofocus");
+		built.safe->clicked().connect([this] {
+			const auto serial  = m_dialog->open_serial();
+			auto       current = std::exchange(m_current, confirmation{});
+			if(current.on_cancel)
+			{
+				current.on_cancel();
+			}
+			if(m_dialog->open_serial() == serial)
+			{
+				close();
+			}
+		});
+		built.action->clicked().connect(this, &confirm_popup::confirm_pressed);
+
+		m_dialog->open();
+		// After open(), which forgets any earlier target.
+		m_dialog->return_focus_to(opener);
+		// showModal() focuses the autofocus button; said again in case a
+		// browser focused the Close button first.
+		m_dialog->doJavaScript("ntrDialog.focus(" + Wt::WWebWidget::jsStringLiteral(m_current.id + "-safe") + ");");
+	}
+
+	void confirm_popup::confirm_pressed()
+	{
+		if(!typed_ok(m_current, m_typed, m_typed_error))
+		{
+			return;
+		}
+		const auto serial  = m_dialog->open_serial();
+		auto       current = std::exchange(m_current, confirmation{});
+		if(current.on_confirm)
+		{
+			current.on_confirm(typed_text(m_typed));
+		}
+		// Unless on_confirm asked the next question, which is showing now.
+		if(m_dialog->open_serial() == serial)
+		{
+			close();
+		}
+	}
+
+	void confirm_popup::close()
+	{
+		m_server_closing = true;
+		m_dialog->close();
+		m_server_closing = false;
+	}
+
+	bool confirm_popup::is_open() const
+	{
+		return m_dialog->is_open();
+	}
+
+	void confirm_popup::return_focus_to(const Wt::WWidget& target)
+	{
+		m_dialog->return_focus_to(target);
+	}
+
+	void confirm_popup::dialog_closed()
+	{
+		if(m_server_closing)
+		{
+			return;
+		}
+		// The browser's close: Escape, Close or an outside click. A cancel.
+		auto current = std::exchange(m_current, confirmation{});
+		if(current.on_cancel)
+		{
+			current.on_cancel();
+		}
+	}
+
+	Wt::WContainerWidget* add_inline_confirmation(Wt::WContainerWidget* parent, confirmation c)
+	{
+		auto* const box = parent->addNew<Wt::WContainerWidget>();
+		box->setStyleClass("inline-confirmation");
+		box->setAttributeValue("role", "group");
+		box->setAttributeValue("aria-labelledby", c.id + "-question");
+		auto* const question = add_paragraph(box, c.question, "confirm-question");
+		question->setId(c.id + "-question");
+
+		const auto built   = add_body(box, c, false);
+		const auto current = std::make_shared<confirmation>(std::move(c));
+		auto* const typed  = built.typed;
+		auto* const error  = built.typed_error;
+		// Each handler copies what it needs before calling out: the caller
+		// removes this box from on_confirm or on_cancel, which destroys the
+		// lambda that is running.
+		built.safe->clicked().connect([current] {
+			const auto held = current;
+			if(held->on_cancel)
+			{
+				held->on_cancel();
+			}
+		});
+		built.action->clicked().connect([current, typed, error] {
+			const auto held = current;
+			if(!typed_ok(*held, typed, error))
+			{
+				return;
+			}
+			const auto text = typed_text(typed);
+			if(held->on_confirm)
+			{
+				held->on_confirm(text);
+			}
+		});
+		require_confirm_script();
+		return box;
+	}
+} // namespace ui

@@ -2243,3 +2243,15 @@ add_executable(test_draft_db test_draft_db.cpp
 target_include_directories(test_draft_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_draft_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_draft_db)
+
+# test_confirm_popup — ui::confirm_popup and ui::add_inline_confirmation: one
+# confirmation (question, explanation, safe button first and focused, the
+# action, an optional must-type field the server re-checks) as a popup that
+# stacks over another, and the same ids in place without JavaScript.
+add_executable(test_confirm_popup test_confirm_popup.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp)
+target_include_directories(test_confirm_popup PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_confirm_popup PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_confirm_popup)

@@ -92,6 +92,44 @@
   overflow-wrap: anywhere;
 }
 
+// ── ui::confirm_popup and ui::add_inline_confirmation ──────────────────
+// (src/widgets/confirm_popup.hpp). The popup is a modal_dialog of the
+// ordinary width at most 32rem, since it holds a sentence and two buttons;
+// below 48rem it fills the viewport like every popup. The in-place form
+// (no JavaScript) is an outlined box that paints no fill of its own, so its
+// text and controls keep whatever measured pairs their page already has, and
+// `border` is measured on both page fills. No new pair.
+
+.confirm-dialog {
+  width: min(32rem, calc(100% - 2 * #{v.$space-md}));
+}
+
+.confirm-explanation {
+  margin: 0 0 v.$space-md;
+}
+
+.confirm-typed {
+  margin-bottom: v.$space-md;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+}
+
+.inline-confirmation {
+  margin: v.$space-md 0;
+  padding: v.$space-sm v.$space-md;
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+}
+
+.confirm-question {
+  margin: 0 0 v.$space-sm;
+  font-weight: 700;
+}
+
 // On a phone the dialog IS the screen.
 @media (max-width: v.$bp-mobile) {
   .modal-dialog {
