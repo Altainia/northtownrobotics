@@ -365,7 +365,7 @@ namespace admin
 			std::string                  read_error;
 			try
 			{
-				// Only page titles, names, times and counts: what a drafter
+				// Only titles, names, times and counts: what a drafter
 				// may see too.
 				drafts = collect_draft_rows(m_ctx);
 				if(!m_drafts_only)

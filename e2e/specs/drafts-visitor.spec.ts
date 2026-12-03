@@ -47,7 +47,7 @@ const JPEG = Buffer.from(
   'base64',
 );
 
-// Every admin path a drafter may not open (Task 3's route table): the
+// Every admin path a drafter may not open (admin_routes.hpp's may_open): the
 // ordinary 404, as for anyone without administer_site.
 const COACH_ONLY = [
   '/admin/inbox',
@@ -62,9 +62,13 @@ const COACH_ONLY = [
   '/admin/worklists/unused',
   '/admin/worklists/needs-input',
   '/admin/worklists/problems',
-  '/admin/robots',
-  '/admin/sponsors',
-  '/admin/events',
+  // Robots, sponsors and events open for a drafter (drafts Part B): their
+  // lists, editors and previews. Publish, unpublish and delete stay a
+  // coach's, and are no paths of their own.
+  '/admin/robots/1/publish',
+  '/admin/sponsors/1/delete',
+  '/admin/events/1/unpublish',
+  '/admin/robots/',
   '/attendance/terminals',
 ];
 
@@ -437,6 +441,107 @@ test.describe('Drafts and visitors', () => {
       }
     } finally {
       await drafter.context.close();
+    }
+  });
+
+  test("a drafter's tab bar shows Pages, Robots, Sponsors, Events and Photos", async ({ browser }) => {
+    test.setTimeout(60_000);
+    const drafter = await as(browser, 'drafter');
+    try {
+      for (const path of ['/admin', '/admin/robots', '/admin/sponsors', '/admin/events']) {
+        const response = await gotoSettled(drafter.page, path);
+        expect(response?.status(), path).toBe(200);
+        await expect(drafter.page.locator('.admin-nav li'), path).toHaveText([
+          'Overview',
+          'Pages',
+          'Robots',
+          'Sponsors',
+          'Events',
+          'Photos',
+        ]);
+      }
+    } finally {
+      await drafter.context.close();
+    }
+  });
+
+  test('the drafts list shows a robot, a sponsor and an event draft with links to their editors', async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000);
+    const stamp = Date.now().toString(36);
+    const robot = `E2E Listed Robot ${stamp}`;
+    const sponsor = `E2E Listed Sponsor ${stamp}`;
+    const event = `E2E Listed Event ${stamp}`;
+    const drafter = await as(browser, 'drafter');
+    const coach = await as(browser, 'coach');
+    const made: { kind: 'robot' | 'sponsor' | 'event'; path: string; title: string }[] = [];
+
+    // A drafter makes one of `kind` (a drafter may create), types its
+    // fields and saves the draft. Returns its editor's path.
+    const draftNew = async (kind: 'robot' | 'sponsor' | 'event', title: string, fields: [string, string][]) => {
+      const page = drafter.page;
+      await gotoSettled(page, `/admin/${kind}s`);
+      await scripted(page);
+      await clickSettled(page, `#new-${kind}`);
+      await page.waitForURL(new RegExp(`/admin/${kind}s/\\d+$`));
+      const path = new URL(page.url()).pathname;
+      made.push({ kind, path, title });
+      await gotoSettled(page, path);
+      await scripted(page);
+      await setForm(page, fields);
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator(`#${kind}-editor-live`)).toHaveText('Saved.');
+      return path;
+    };
+
+    try {
+      await draftNew('robot', robot, [
+        ['#robot-name', robot],
+        ['#robot-slug', `e2e-listed-${stamp}`],
+      ]);
+      await draftNew('sponsor', sponsor, [['#sponsor-name', sponsor]]);
+      await draftNew('event', event, [
+        ['#event-title', event],
+        ['#event-starts-at', '2099-04-18T09:00'],
+      ]);
+
+      for (const who of [drafter, coach]) {
+        await gotoSettled(who.page, '/admin/worklists/drafts');
+        for (const item of made) {
+          const id = item.path.split('/').pop();
+          const row = who.page.locator(`#draft-row-${item.kind}-${id}`);
+          await expect(row).toBeVisible();
+          const link = row.locator('th a');
+          await expect(link).toHaveText(item.title);
+          await expect(link).toHaveAttribute('href', new RegExp(`${item.path}$`));
+          await expect(row).toContainText('Not on site');
+        }
+        // The overview's tile counts them.
+        await gotoSettled(who.page, '/admin');
+        await expect(who.page.locator('#tile-drafts')).toBeVisible();
+      }
+
+      // Each link opens its editor.
+      const robotRow = drafter.page.locator(`#draft-row-robot-${made[0].path.split('/').pop()}`);
+      await gotoSettled(drafter.page, '/admin/worklists/drafts');
+      await clickSettled(drafter.page, robotRow.locator('th a'));
+      await drafter.page.waitForURL(new RegExp(`${made[0].path}$`));
+      await expect(drafter.page.locator('#robot-name')).toHaveValue(robot);
+    } finally {
+      try {
+        for (const item of made) {
+          await gotoSettled(coach.page, item.path);
+          if ((await coach.page.locator(`#delete-${item.kind}`).count()) === 0) continue;
+          await scripted(coach.page);
+          await clickSettled(coach.page, `#delete-${item.kind}`);
+          await clickSettled(coach.page, `#delete-${item.kind}-confirm`);
+          await coach.page.waitForURL(new RegExp(`/admin/${item.kind}s(\\?|$)`));
+        }
+      } finally {
+        await drafter.context.close();
+        await coach.context.close();
+      }
     }
   });
 

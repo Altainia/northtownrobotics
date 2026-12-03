@@ -2,6 +2,8 @@
 
 #include <Wt/WAnchor.h>
 
+#include <format>
+
 #include "attendance/team_clock.hpp"
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
@@ -92,11 +94,12 @@ namespace admin
 		const auto* const zone = attendance::team_zone().value_or(nullptr);
 		for(const auto& row: rows)
 		{
-			const auto id = std::to_string(row.page_id);
+			// The kind as well as the id: a page and a robot may share an id.
+			const auto id = std::format("{}-{}", to_string(row.kind), row.entity_id);
 			auto* const tr = ui::add_row(body);
 			tr->setId("draft-row-" + id);
 
-			// The row is named by its page, as a row header.
+			// The row is named by its item, as a row header.
 			auto* const item = tr->addNew<Wt::WContainerWidget>();
 			item->setHtmlTagName("th");
 			item->setAttributeValue("scope", "row");

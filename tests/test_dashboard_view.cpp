@@ -417,22 +417,22 @@ TEST_CASE("the drafts list shows item, Live/Not on site, last saved by and when,
 	CHECK(list.find(">Outreach night<") < list.find(">Title frc<"));
 	CHECK(list.find(">Title news<") == std::string::npos);
 
-	const auto frc_row = html_of(*page, "draft-row-" + std::to_string(frc));
+	const auto frc_row = html_of(*page, "draft-row-page-" + std::to_string(frc));
 	CHECK(frc_row.find("href=\"admin/pages/frc\"") != std::string::npos);
 	CHECK(frc_row.find(">Title frc<") != std::string::npos);
 	CHECK(frc_row.find(">Live<") != std::string::npos);
 	CHECK(frc_row.find(">Ava Quill<") != std::string::npos);
 	CHECK(frc_row.find(">" + saved_when(fixture, frc) + "<") != std::string::npos);
-	CHECK(text_of(*page, "draft-tray-" + std::to_string(frc)) == "2");
-	CHECK(text_of(*page, "draft-needs-input-" + std::to_string(frc)) == "1");
+	CHECK(text_of(*page, "draft-tray-page-" + std::to_string(frc)) == "2");
+	CHECK(text_of(*page, "draft-needs-input-page-" + std::to_string(frc)) == "1");
 
-	const auto news_row = html_of(*page, "draft-row-" + std::to_string(news));
+	const auto news_row = html_of(*page, "draft-row-page-" + std::to_string(news));
 	CHECK(news_row.find("href=\"admin/pages/news\"") != std::string::npos);
 	CHECK(news_row.find(">Outreach night<") != std::string::npos);
 	CHECK(news_row.find(">Not on site<") != std::string::npos);
 	CHECK(news_row.find(">" + std::string{auth::removed_member_name} + "<") != std::string::npos);
-	CHECK(text_of(*page, "draft-tray-" + std::to_string(news)) == "0");
-	CHECK(text_of(*page, "draft-needs-input-" + std::to_string(news)) == "0");
+	CHECK(text_of(*page, "draft-tray-page-" + std::to_string(news)) == "0");
+	CHECK(text_of(*page, "draft-needs-input-page-" + std::to_string(news)) == "0");
 
 	// Its tile is the current one.
 	auto* const current = find_by_id<Wt::WAnchor>(*page, "tile-drafts");
@@ -501,7 +501,7 @@ TEST_CASE("a drafter's overview shows only the drafts tile", "[dashboard][drafts
 	// The list holds titles, names, times and counts: never a key or an alt.
 	const auto page = drafts_page(ctx);
 	const auto html = render(*page);
-	CHECK(html.find("draft-row-" + std::to_string(frc)) != std::string::npos);
+	CHECK(html.find("draft-row-page-" + std::to_string(frc)) != std::string::npos);
 	CHECK(html.find("staff.secret") == std::string::npos);
 	CHECK(html.find("Coach Lee smiling") == std::string::npos);
 	CHECK(html.find("robot.missing") == std::string::npos);

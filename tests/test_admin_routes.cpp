@@ -237,13 +237,15 @@ TEST_CASE("the worklist pages answer on their exact paths and nowhere else", "[a
 	CHECK(admin::render_admin_screen("/attendance/terminals", ctx) == nullptr);
 }
 
-TEST_CASE("may_open", "[admin_routes]")
+TEST_CASE("may_open lets a drafter open robots, sponsors, events and their previews, and nothing else new", "[admin_routes]")
 {
 	using admin::admin_access;
 	using admin::may_open;
 
 	for(const auto* path: {"/admin", "/admin/pages", "/admin/pages/frc", "/admin/pages/frc/preview", "/admin/photos",
-	                       "/admin/worklists/drafts"})
+	                       "/admin/worklists/drafts", "/admin/robots", "/admin/robots/3", "/admin/robots/3/preview",
+	                       "/admin/sponsors", "/admin/sponsors/4", "/admin/sponsors/4/preview", "/admin/events",
+	                       "/admin/events/5", "/admin/events/5/preview"})
 	{
 		INFO(path);
 		CHECK(may_open(admin_access::drafter, path));
@@ -251,8 +253,10 @@ TEST_CASE("may_open", "[admin_routes]")
 	for(const auto* path: {"/admin/inbox", "/admin/inbox/all", "/admin/history", "/admin/media",
 	                       "/admin/media/people", "/admin/media/tasks", "/admin/accounts",
 	                       "/admin/worklists/missing", "/admin/pages/frc/publish", "/admin/pages/frc/unpublish",
-	                       "/admin/pages/frc/delete", "/admin/pages/", "/admin/robots", "/admin/sponsors",
-	                       "/admin/events", "/admin/robots/3"})
+	                       "/admin/pages/frc/delete", "/admin/pages/", "/admin/robots/", "/admin/robots/3/publish",
+	                       "/admin/robots/3/delete", "/admin/robots//preview", "/admin/robots/3/preview/x",
+	                       "/admin/sponsors/", "/admin/sponsors/4/unpublish", "/admin/events/",
+	                       "/admin/events/5/delete", "/admin/robotsx", "/admin/pagesx/frc"})
 	{
 		INFO(path);
 		CHECK_FALSE(may_open(admin_access::drafter, path));
@@ -309,7 +313,7 @@ TEST_CASE("the write refusals follow the grants", "[admin_routes]")
 	CHECK(admin::upload_refusal(s, "uploaded").empty());
 }
 
-TEST_CASE("a drafter's tab bar is Overview, Pages, Photos", "[admin_routes]")
+TEST_CASE("a drafter's tab bar shows Pages, Robots, Sponsors, Events and Photos", "[admin_routes]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -321,13 +325,15 @@ TEST_CASE("a drafter's tab bar is Overview, Pages, Photos", "[admin_routes]")
 	// A contact store that cannot be read would throw if it were asked.
 	auto ctx = fixture.context();
 
-	for(const auto* path: {"/admin", "/admin/pages", "/admin/photos", "/admin/worklists/drafts"})
+	for(const auto* path: {"/admin", "/admin/pages", "/admin/robots", "/admin/sponsors", "/admin/events",
+	                       "/admin/photos", "/admin/worklists/drafts"})
 	{
 		INFO(path);
 		const auto screen = admin::render_admin_screen(path, ctx);
 		REQUIRE(screen != nullptr);
 		const auto html = render(*screen);
-		CHECK(tab_labels(html) == std::vector<std::string>{"Overview", "Pages", "Photos"});
+		CHECK(tab_labels(html)
+		      == std::vector<std::string>{"Overview", "Pages", "Robots", "Sponsors", "Events", "Photos"});
 		CHECK(html.find("admin-nav-count") == std::string::npos);
 	}
 	const auto overview = admin::render_admin_screen("/admin", ctx);

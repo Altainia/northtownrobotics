@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/draft_worklists.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/media_editor.hpp"
 #include "admin/media_worklist.hpp"
@@ -999,6 +1000,82 @@ TEST_CASE("a key a draft names that nothing holds is Missing, labelled as the dr
 	// Once the tray photo is deleted, the draft's placement names nothing.
 	REQUIRE(fx.tray.remove(fx.tray.find_by_key("photo.2026-12-01-1")->id));
 	CHECK(has_key(admin::find_missing_images(admin::collect_image_references(ctx, doc), doc), "photo.2026-12-01-1"));
+}
+
+TEST_CASE("collect_draft_references names a robot draft \"Draft of the robot …\"", "[worklist][drafts]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"worklist-draft-kinds"};
+	const auto                 doc = listing(fx, {});
+
+	// Each kind's draft names a key nothing holds, under a name the live
+	// row does not have yet (the draft's own is the one shown).
+	robot_entry robot;
+	robot.name = "Old name";
+	robot.slug = "tim";
+	robot.year = 2025;
+	robot.id   = fx.content.add_robot(robot);
+	robot.name           = "Tim";
+	robot.hero_asset_key = "robot.tim-new";
+	sponsor_entry sponsor;
+	sponsor.name = "Acme";
+	sponsor.tier = "Gold";
+	sponsor.id   = fx.content.add_sponsor(sponsor);
+	sponsor.logo_asset_key = "logo.acme-new";
+	event_entry event;
+	event.title     = "Kickoff";
+	event.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 3}, Wt::WTime{9, 0}};
+	event.season    = 2026;
+	event.id        = fx.content.add_event(event);
+
+	const auto save = [&](admin::entity_kind kind, long long id, std::string json, std::vector<admin::placement> placed)
+	{
+		admin::draft_payload payload;
+		payload.snapshot_json = std::move(json);
+		payload.placements    = std::move(placed);
+		REQUIRE(fx.drafts.save(kind, id, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
+	};
+	save(admin::entity_kind::robot, robot.id, admin::to_json(robot), {});
+	save(admin::entity_kind::sponsor, sponsor.id, admin::to_json(sponsor), {});
+	// An event shows no image, but a placement it carried would still count.
+	save(admin::entity_kind::event, event.id, admin::to_json(event),
+	     {{.where = "event", .key = "event.stray", .alt_text = "A stray", .from_tray = false}});
+
+	const auto refs = admin::collect_draft_references(fx.drafts, fx.content, fx.tray);
+	const auto find = [&](const std::string& key) -> const admin::image_reference*
+	{
+		const auto it = std::ranges::find(refs, key, &admin::image_reference::key);
+		return it == refs.end() ? nullptr : &*it;
+	};
+
+	const auto* const hero = find("robot.tim-new");
+	REQUIRE(hero != nullptr);
+	CHECK(hero->kind == admin::reference_kind::draft);
+	CHECK(hero->label == "Draft of the robot Tim");
+	CHECK(hero->view_path == "/admin/robots/" + std::to_string(robot.id));
+	CHECK(hero->owner_id == robot.id);
+	CHECK(hero->draft_of == "Tim");
+
+	const auto* const logo = find("logo.acme-new");
+	REQUIRE(logo != nullptr);
+	CHECK(logo->label == "Draft of the sponsor Acme");
+	CHECK(logo->view_path == "/admin/sponsors/" + std::to_string(sponsor.id));
+
+	const auto* const stray = find("event.stray");
+	REQUIRE(stray != nullptr);
+	CHECK(stray->label == "Draft of the event Kickoff");
+	CHECK(stray->view_path == "/admin/events/" + std::to_string(event.id));
+
+	// The Missing worklist says so.
+	auto       ctx     = fx.context();
+	const auto missing = admin::find_missing_images(admin::collect_image_references(ctx, doc), doc);
+	CHECK(has_key(missing, "robot.tim-new"));
+	CHECK(has_key(missing, "logo.acme-new"));
+
+	// A draft of a deleted item names nothing.
+	REQUIRE(fx.content.delete_robot(robot.id));
+	CHECK(admin::collect_draft_references(fx.drafts, fx.content, fx.tray).size() == 2);
 }
 
 TEST_CASE("a tray photo a draft uses is not offered for deletion", "[worklist][drafts]")

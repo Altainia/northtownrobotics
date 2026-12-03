@@ -28,13 +28,6 @@ import { scanBothSchemes } from '../axe-scan';
 // this file's own single-use claim link.
 test.describe.configure({ mode: 'serial', retries: 0 });
 
-// A drafter opens /admin/robots only once the route table lets them (drafts
-// Part B, Task 8: admin_routes.hpp's may_open). Until then the tests that
-// need a drafter in the robot editor are fixme; the editor's drafter rules
-// are covered by test_entity_editors' unit tests meanwhile.
-const DRAFTER_OPENS_ROBOTS = false;
-const DRAFTER_ROUTE = 'a drafter opens /admin/robots from Task 8 (admin_routes.hpp may_open)';
-
 const PASSWORD = 'northtown-robot-drafts-secret';
 const members = freshMembers({ prefix: 'e2e-rdraft-', adminStateFile: robotDraftsAdminStateFile, password: PASSWORD });
 
@@ -375,7 +368,6 @@ test.describe('Robot drafts', () => {
   test('a drafter drafts a robot with a tray hero photo and alt text; the visitor sees nothing; a coach publishes; the visitor sees it', async ({
     browser,
   }) => {
-    test.fixme(!DRAFTER_OPENS_ROBOTS, DRAFTER_ROUTE);
     test.setTimeout(150_000);
     const stamp = Date.now().toString(36);
     const slug = `e2e-rdraft-hero-${stamp}`;
@@ -448,7 +440,6 @@ test.describe('Robot drafts', () => {
   });
 
   test("without JavaScript the drafter's Save draft and the coach's publish work", async ({ browser }) => {
-    test.fixme(!DRAFTER_OPENS_ROBOTS, DRAFTER_ROUTE);
     test.setTimeout(120_000);
     const stamp = Date.now().toString(36);
     const slug = `e2e-rdraft-nojs-${stamp}`;

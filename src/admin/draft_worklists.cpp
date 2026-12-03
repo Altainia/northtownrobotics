@@ -8,7 +8,6 @@
 #include "admin/draft_db.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/needs_input.hpp"
-#include "admin/page_editor.hpp"
 #include "auth/user_db.hpp"
 #include "content/content_db.hpp"
 #include "media/tray_db.hpp"
@@ -23,6 +22,7 @@ namespace admin
 			std::ranges::stable_sort(refs, [](const image_reference& a, const image_reference& b)
 			                         { return std::tie(a.key, a.label) < std::tie(b.key, b.label); });
 		}
+
 	} // namespace
 
 	std::vector<image_reference> collect_draft_references(draft_db& drafts, content_db& content, media::tray_db& tray)
@@ -36,18 +36,13 @@ namespace admin
 		std::vector<image_reference> refs;
 		for(const auto& draft: drafts.all())
 		{
-			if(draft.kind != entity_kind::page)
+			const auto subject = subject_of(draft, content);
+			if(!subject.has_value())
 			{
+				// A draft of an item deleted meanwhile is deleted with it;
+				// one left behind shows nothing anywhere.
 				continue;
 			}
-			const auto page = content.find_page_by_id(draft.entity_id);
-			if(!page.has_value())
-			{
-				// A draft of a page deleted meanwhile is deleted with it; one
-				// left behind shows nothing anywhere.
-				continue;
-			}
-			const auto title = draft_title(draft, *page);
 			for(const auto& key: image_keys_of(draft))
 			{
 				if(in_tray.contains(key))
@@ -56,10 +51,10 @@ namespace admin
 				}
 				refs.push_back({.kind      = reference_kind::draft,
 				                .key       = key,
-				                .label     = draft_label(title),
-				                .view_path = editor_path(page->slug),
-				                .owner_id  = page->id,
-				                .draft_of  = title});
+				                .label     = subject->label,
+				                .view_path = subject->editor_path,
+				                .owner_id  = subject->id,
+				                .draft_of  = subject->title});
 			}
 		}
 		sort_references(refs);
@@ -111,12 +106,8 @@ namespace admin
 		std::vector<draft_row> rows;
 		for(const auto& draft: ctx.drafts.all())
 		{
-			if(draft.kind != entity_kind::page)
-			{
-				continue;
-			}
-			const auto page = ctx.content.find_page_by_id(draft.entity_id);
-			if(!page.has_value())
+			const auto subject = subject_of(draft, ctx.content);
+			if(!subject.has_value())
 			{
 				continue;
 			}
@@ -128,10 +119,11 @@ namespace admin
 					tray_keys.insert(placement.key);
 				}
 			}
-			rows.push_back({.page_id     = page->id,
-			                .title       = draft_title(draft, *page),
-			                .editor_path = editor_path(page->slug),
-			                .live        = page->published,
+			rows.push_back({.kind        = subject->kind,
+			                .entity_id   = subject->id,
+			                .title       = subject->title,
+			                .editor_path = subject->editor_path,
+			                .live        = subject->live,
 			                .saved_by    = auth::display_name_for(ctx.users, draft.saved_by),
 			                .saved_at    = draft.saved_at,
 			                .tray_photos = static_cast<int>(tray_keys.size()),

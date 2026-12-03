@@ -170,12 +170,13 @@ namespace admin
 			for(const auto& draft: m_drafts.all())
 			{
 				std::string label{to_string(draft.kind)};
-				if(draft.kind == entity_kind::page)
+				if(const auto subject = subject_of(draft, m_content); subject.has_value())
 				{
-					if(const auto page = m_content.find_page_by_id(draft.entity_id); page.has_value())
-					{
-						label = draft_title(draft, *page);
-					}
+					// A page by its title, as before Part B; another kind
+					// with its noun ("robot Tim"), so a sponsor and a page
+					// of the same name are told apart.
+					label = draft.kind == entity_kind::page ? subject->title
+					                                        : std::format("{} {}", to_string(draft.kind), subject->title);
 				}
 				for(const auto& key: image_keys_of(draft))
 				{

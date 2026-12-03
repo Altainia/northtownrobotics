@@ -155,6 +155,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_repoint.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_worklists.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_subject.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_review.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/key_chooser.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/image_picker.cpp
@@ -1095,6 +1096,7 @@ catch_discover_tests(test_dashboard_view)
 # test_needs_input — where each NEEDS-INPUT marker is, and that the places add
 # up to the markers an export holds.
 add_executable(test_needs_input test_needs_input.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_subject.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp

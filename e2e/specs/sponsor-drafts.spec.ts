@@ -26,13 +26,6 @@ import { scanBothSchemes } from '../axe-scan';
 // retries 0: the first test spends this file's own single-use claim link.
 test.describe.configure({ mode: 'serial', retries: 0 });
 
-// A drafter opens /admin/sponsors only once the route table lets them (drafts
-// Part B, Task 8: admin_routes.hpp's may_open). Until then the tests that
-// need a drafter in the sponsor editor are fixme; the editor's drafter rules
-// are covered by test_entity_editors' unit tests meanwhile.
-const DRAFTER_OPENS_SPONSORS = false;
-const DRAFTER_ROUTE = 'a drafter opens /admin/sponsors from Task 8 (admin_routes.hpp may_open)';
-
 const PASSWORD = 'northtown-sponsor-drafts-secret';
 const members = freshMembers({ prefix: 'e2e-sdraft-', adminStateFile: sponsorDraftsAdminStateFile, password: PASSWORD });
 
@@ -337,7 +330,6 @@ test.describe('Sponsor drafts', () => {
   test('a drafter drafts a logo from the tray; the sponsors page shows it only once a coach publishes', async ({
     browser,
   }) => {
-    test.fixme(!DRAFTER_OPENS_SPONSORS, DRAFTER_ROUTE);
     test.setTimeout(150_000);
     const stamp = Date.now().toString(36);
     const name = `E2E Drafted Logo ${stamp}`;
@@ -439,7 +431,6 @@ test.describe('Sponsor drafts', () => {
   });
 
   test("without JavaScript the drafter's Save draft and the coach's publish work", async ({ browser }) => {
-    test.fixme(!DRAFTER_OPENS_SPONSORS, DRAFTER_ROUTE);
     test.setTimeout(120_000);
     const stamp = Date.now().toString(36);
     const name = `E2E No-script Drafted ${stamp}`;

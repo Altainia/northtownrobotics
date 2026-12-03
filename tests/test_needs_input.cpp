@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <unistd.h>
@@ -282,4 +283,53 @@ TEST_CASE("an administrator previewing a page visitors cannot see is told why", 
 	page.published = false;
 	CHECK(content::why_hidden_from_visitors(page) ==
 	      "Not published, and its title is still marked NEEDS-INPUT — only administrators can see this page.");
+}
+
+TEST_CASE("NEEDS-INPUT in a robot, sponsor or event draft is listed as that draft's", "[needs_input][drafts]")
+{
+	content_fixture f;
+	admin::draft_db drafts{f.path.string()};
+
+	robot_entry robot;
+	robot.name = "Tim";
+	robot.slug = "tim";
+	robot.id   = f.content.add_robot(robot);
+	robot.awards = "NEEDS-INPUT: the awards";
+	sponsor_entry sponsor;
+	sponsor.name = "Acme";
+	sponsor.id   = f.content.add_sponsor(sponsor);
+	sponsor.url  = "NEEDS-INPUT: the website";
+	event_entry event;
+	event.title     = "Kickoff";
+	event.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 3}, Wt::WTime{9, 0}};
+	event.id        = f.content.add_event(event);
+	event.location  = "NEEDS-INPUT: where";
+	event.description = "NEEDS-INPUT: what";
+
+	const auto save = [&](admin::entity_kind kind, long long id, std::string json)
+	{
+		admin::draft_payload payload;
+		payload.snapshot_json = std::move(json);
+		REQUIRE(drafts.save(kind, id, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
+	};
+	save(admin::entity_kind::robot, robot.id, admin::to_json(robot));
+	save(admin::entity_kind::sponsor, sponsor.id, admin::to_json(sponsor));
+	save(admin::entity_kind::event, event.id, admin::to_json(event));
+
+	CHECK(admin::needs_input_total(admin::find_needs_input(f.content)) == 0);
+	const auto hits = admin::find_needs_input(f.content, drafts);
+	const auto hit  = [&](const std::string& where) -> const admin::needs_input_hit*
+	{
+		const auto it = std::ranges::find(hits, where, &admin::needs_input_hit::where);
+		return it == hits.end() ? nullptr : &*it;
+	};
+	REQUIRE(hits.size() == 3);
+	REQUIRE(hit("Draft of the robot Tim") != nullptr);
+	CHECK(hit("Draft of the robot Tim")->editor_path == "/admin/robots/" + std::to_string(robot.id));
+	CHECK(hit("Draft of the robot Tim")->count == 1);
+	REQUIRE(hit("Draft of the sponsor Acme") != nullptr);
+	CHECK(hit("Draft of the sponsor Acme")->editor_path == "/admin/sponsors/" + std::to_string(sponsor.id));
+	REQUIRE(hit("Draft of the event Kickoff") != nullptr);
+	CHECK(hit("Draft of the event Kickoff")->count == 2);
+	CHECK(hit("Draft of the event Kickoff")->in_draft);
 }

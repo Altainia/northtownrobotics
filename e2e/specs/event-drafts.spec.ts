@@ -24,13 +24,6 @@ import { scanBothSchemes } from '../axe-scan';
 // 0: the first test spends this file's own single-use claim link.
 test.describe.configure({ mode: 'serial', retries: 0 });
 
-// A drafter opens /admin/events only once the route table lets them (drafts
-// Part B, Task 8: admin_routes.hpp's may_open). Until then the tests that
-// need a drafter in the event editor are fixme; the editor's drafter rules
-// are covered by test_entity_editors' unit tests meanwhile.
-const DRAFTER_OPENS_EVENTS = false;
-const DRAFTER_ROUTE = 'a drafter opens /admin/events from Task 8 (admin_routes.hpp may_open)';
-
 const PASSWORD = 'northtown-event-drafts-secret';
 const members = freshMembers({ prefix: 'e2e-edraft-', adminStateFile: eventDraftsAdminStateFile, password: PASSWORD });
 
@@ -220,7 +213,6 @@ test.describe('Event drafts', () => {
   });
 
   test('a drafter drafts an upcoming event; visitors see it only once a coach publishes', async ({ browser }) => {
-    test.fixme(!DRAFTER_OPENS_EVENTS, DRAFTER_ROUTE);
     test.setTimeout(150_000);
     const title = `E2E Drafted Event ${Date.now().toString(36)}`;
     const coachSide = await as(browser, 'coach');
@@ -292,7 +284,6 @@ test.describe('Event drafts', () => {
   });
 
   test("without JavaScript the drafter's Save draft works", async ({ browser }) => {
-    test.fixme(!DRAFTER_OPENS_EVENTS, DRAFTER_ROUTE);
     test.setTimeout(120_000);
     const scriptedCoach = await as(browser, 'coach');
     const drafterSide = await as(browser, 'drafter', false);

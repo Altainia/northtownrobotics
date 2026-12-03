@@ -138,7 +138,7 @@ namespace admin
 
 	// What a viewer may reach under /admin (drafts spec §1). `full` is every
 	// screen, as administer_site always was; a drafter sees the overview,
-	// Pages and Photos; an uploader sees Photos alone; anyone else gets the
+	// Pages, Robots, Sponsors, Events and Photos; an uploader sees Photos alone; anyone else gets the
 	// site's ordinary 404 for all of /admin.
 	enum class admin_access
 	{
@@ -197,31 +197,39 @@ namespace admin
 			}
 			case admin_access::drafter:
 			{
-				if(path == "/admin" || path == "/admin/pages" || path == "/admin/photos"
-				   || path == "/admin/worklists/drafts")
+				if(path == "/admin" || path == "/admin/photos" || path == "/admin/worklists/drafts")
 				{
 					return true;
 				}
-				constexpr std::string_view pages = "/admin/pages/";
-				if(!path.starts_with(pages))
+				// The four content screens, each list and each item's editor
+				// and preview: an item's slug or id, optionally followed by
+				// /preview and nothing else. Publish, unpublish and delete
+				// stay with administer_site (each editor asks publish_refusal
+				// at the press as well).
+				constexpr std::array<std::string_view, 4> lists{"/admin/pages", "/admin/robots", "/admin/sponsors",
+				                                                "/admin/events"};
+				for(const auto list: lists)
 				{
-					return false;
-				}
-				// A slug, optionally followed by /preview and nothing else:
-				// publish, unpublish and delete stay with administer_site.
-				auto rest = path.substr(pages.size());
-				if(rest.empty())
-				{
-					return false;
-				}
-				if(const auto slash = rest.find('/'); slash != std::string_view::npos)
-				{
-					if(rest.substr(slash) != "/preview" || slash == 0)
+					if(path == list)
+					{
+						return true;
+					}
+					if(!path.starts_with(list) || path.size() <= list.size() || path[list.size()] != '/')
+					{
+						continue;
+					}
+					auto rest = path.substr(list.size() + 1);
+					if(rest.empty())
 					{
 						return false;
 					}
+					if(const auto slash = rest.find('/'); slash != std::string_view::npos)
+					{
+						return slash != 0 && rest.substr(slash) == "/preview";
+					}
+					return true;
 				}
-				return true;
+				return false;
 			}
 		}
 		return false;
