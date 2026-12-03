@@ -614,17 +614,45 @@ TEST_CASE("a robot's preview with no draft, or an unreadable one, draws the live
 	item_fixture fixture;
 	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
 
+	// Not on the site: the note never calls it live.
 	auto html = render(*admin::make_robot_preview(fixture.robot_id, fixture.context()));
-	CHECK(html.find("There is no draft; this is the live page") != std::string::npos);
+	CHECK(html.find("There is no draft; this is the robot as saved — it is not on the site") != std::string::npos);
+	CHECK(html.find("live page") == std::string::npos);
 	CHECK(html.find("Live robot (2026)") != std::string::npos);
+
+	// On the site: a robot, not a page.
+	auto robot      = *fixture.content.find_robot_by_id(fixture.robot_id);
+	robot.published = true;
+	REQUIRE(fixture.content.update_robot(robot));
+	html = render(*admin::make_robot_preview(fixture.robot_id, fixture.context()));
+	CHECK(html.find("There is no draft; this is the robot as it is on the site") != std::string::npos);
 
 	fixture.save(admin::entity_kind::robot, fixture.robot_id, "{not json");
 	std::stringstream captured;
 	auto* const       old = std::cerr.rdbuf(captured.rdbuf());
 	html                  = render(*admin::make_robot_preview(fixture.robot_id, fixture.context()));
 	std::cerr.rdbuf(old);
-	CHECK(html.find("The draft could not be read; this is the live page") != std::string::npos);
+	CHECK(html.find("The draft could not be read; this is the robot as it is on the site") != std::string::npos);
 	CHECK(html.find("Live robot (2026)") != std::string::npos);
+}
+
+TEST_CASE("a sponsor's and an event's preview with no draft name the kind, and a Not-on-site page is not called live",
+          "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+	CHECK(render(*admin::make_sponsor_preview(fixture.sponsor_id, fixture.context()))
+	        .find("There is no draft; this is the sponsor as saved — it is not on the site") != std::string::npos);
+	CHECK(render(*admin::make_event_preview(fixture.event_id, fixture.context()))
+	        .find("There is no draft; this is the event as saved — it is not on the site") != std::string::npos);
+
+	fixture.add_page("off-site", false);
+	const auto html = render(*admin::make_page_preview("off-site", fixture.context()));
+	CHECK(html.find("There is no draft; this is the page as saved — it is not on the site") != std::string::npos);
+	CHECK(html.find("live page") == std::string::npos);
 }
 
 TEST_CASE("a drafter's robot preview draws a hero they may not see as words", "[draft_preview][items][drafter]")

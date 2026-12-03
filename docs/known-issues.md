@@ -4305,8 +4305,7 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   tier) and an event's the whole schedule, with the draft drawn in place, for context. A listed logo
   key shared by two sponsors previews the draft's alt text on both cards, because a publish rewrites
   that key's alt text everywhere. A preview keeps the "Our robots" link to a Not-on-site robot (a
-  visitor's page drops that line), and a Not-on-site item with no draft previews under "There is no
-  draft; this is the live page", meaning the row as it stands.
+  visitor's page drops that line).
 - **A robot's gallery follows its slug.** The draft's album changes name the draft's slug; a publish
   that changes the slug moves the live album first (`move_robot_album`) and then applies the changes.
   If the move fails, the content is live, the message says so, and the album changes are applied under

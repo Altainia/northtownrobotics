@@ -33,10 +33,27 @@ namespace admin
 {
 	namespace
 	{
-		constexpr std::string_view note_draft      = "Preview of a draft — not on the site";
-		constexpr std::string_view note_live       = "There is no draft; this is the live page";
-		constexpr std::string_view note_unreadable = "The draft could not be read; this is the live page";
-		constexpr std::string_view withheld_words  = "An image a coach set here.";
+		constexpr std::string_view note_draft     = "Preview of a draft — not on the site";
+		constexpr std::string_view withheld_words = "An image a coach set here.";
+
+		// The note over a preview that draws no draft (there is none, or it
+		// cannot be read): what is drawn is the row as it stands, which is on
+		// the site only when it is live. "The live page" for a live page;
+		// a robot, sponsor or event is not a page of its own, and a row not
+		// on the site is nobody's live anything.
+		std::string as_saved_note(std::string_view noun, bool unreadable, bool live)
+		{
+			const std::string lead = unreadable ? "The draft could not be read; " : "There is no draft; ";
+			if(!live)
+			{
+				return lead + "this is the " + std::string{noun} + " as saved — it is not on the site";
+			}
+			if(noun == "page")
+			{
+				return lead + "this is the live page";
+			}
+			return lead + "this is the " + std::string{noun} + " as it is on the site";
+		}
 
 		// The frame: a note above the page with its own heading, so it is a
 		// landmark-like stop of its own rather than a line run into the page.
@@ -156,15 +173,17 @@ namespace admin
 		struct preview_subject
 		{
 			Entry                       entry;
-			std::string_view            note;
+			std::string                 note;
 			std::optional<draft_entry>  draft;
-			const draft_payload*        payload() const { return note == note_draft ? &draft->payload : nullptr; }
+			bool                        drafted{false};
+			const draft_payload*        payload() const { return drafted ? &draft->payload : nullptr; }
 		};
 
 		template<typename Entry, typename Parse>
 		preview_subject<Entry> subject_of(const render_context& ctx, entity_kind kind, const Entry& live, Parse parse)
 		{
-			preview_subject<Entry> out{live, note_live, ctx.drafts.find(kind, live.id)};
+			const auto             noun = to_string(kind);
+			preview_subject<Entry> out{live, as_saved_note(noun, false, live.published), ctx.drafts.find(kind, live.id)};
 			if(!out.draft.has_value())
 			{
 				return out;
@@ -172,15 +191,16 @@ namespace admin
 			const auto parsed = parse(out.draft->payload.snapshot_json);
 			if(!parsed.has_value())
 			{
-				std::cerr << "admin: the draft of " << to_string(kind) << " " << live.id
-				          << " could not be parsed; previewing the live row\n";
-				out.note = note_unreadable;
+				std::cerr << "admin: the draft of " << noun << " " << live.id
+				          << " could not be parsed; previewing the row as saved\n";
+				out.note = as_saved_note(noun, true, live.published);
 				return out;
 			}
 			out.entry    = *parsed;
 			// The live row's identity; everything a visitor reads, the draft's.
 			out.entry.id = live.id;
-			out.note     = note_draft;
+			out.note     = std::string{note_draft};
+			out.drafted  = true;
 			return out;
 		}
 
@@ -224,7 +244,7 @@ namespace admin
 
 		if(!snap.has_value())
 		{
-			add_note(screen.get(), draft.has_value() ? note_unreadable : note_live, editor_path(slug));
+			add_note(screen.get(), as_saved_note("page", draft.has_value(), live->published), editor_path(slug));
 			preview_images images{ctx, nullptr};
 			screen->addNew<content_page>(*live, ctx.content.load_sections(live->id), ctx, images.get(), std::string_view{},
 			                             render_mode::preview);
