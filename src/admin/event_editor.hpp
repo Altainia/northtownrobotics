@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "content/event.hpp"
 #include "widgets/render_context.hpp"
@@ -25,5 +26,8 @@ namespace admin
 	std::unique_ptr<Wt::WWidget> make_event_editor(long long id, const render_context& ctx);
 
 	// The revision summary: which fields a save actually changed.
-	std::string describe_event_change(const event_entry& before, const event_entry& after);
+	// `also`: what changed besides the fields (a publish's "gallery"),
+	// named after them.
+	std::string describe_event_change(const event_entry& before, const event_entry& after,
+	                             const std::vector<std::string>& also = {});
 } // namespace admin

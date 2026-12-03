@@ -459,7 +459,8 @@ namespace admin
 		}
 	} // namespace
 
-	std::string describe_robot_change(const robot_entry& before, const robot_entry& after)
+	std::string describe_robot_change(const robot_entry& before, const robot_entry& after,
+	                             const std::vector<std::string>& also)
 	{
 		std::vector<std::string> changed;
 
@@ -474,6 +475,7 @@ namespace admin
 		note_if_changed(changed, before.awards, after.awards, "awards");
 		note_if_changed(changed, before.hero_asset_key, after.hero_asset_key, "hero image");
 
+		changed.insert(changed.end(), also.begin(), also.end());
 		return describe_changes(changed);
 	}
 

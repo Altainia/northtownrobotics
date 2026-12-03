@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "admin/admin_routes.hpp"
 #include "admin/entity_snapshot.hpp"
@@ -38,9 +39,10 @@ namespace admin
 		static std::optional<robot_entry> parse(const std::string& json) { return robot_from_json(json); }
 		// What names it in a sentence.
 		static const std::string& name(const robot_entry& entry) { return entry.name; }
-		static std::string describe_change(const robot_entry& before, const robot_entry& after)
+		static std::string describe_change(const robot_entry& before, const robot_entry& after,
+		                                   const std::vector<std::string>& also = {})
 		{
-			return describe_robot_change(before, after);
+			return describe_robot_change(before, after, also);
 		}
 		// Its one image key (empty: none).
 		static const std::string& image_key(const robot_entry& entry) { return entry.hero_asset_key; }
@@ -62,9 +64,10 @@ namespace admin
 		static bool erase(content_db& content, long long id) { return content.delete_sponsor(id); }
 		static std::optional<sponsor_entry> parse(const std::string& json) { return sponsor_from_json(json); }
 		static const std::string& name(const sponsor_entry& entry) { return entry.name; }
-		static std::string describe_change(const sponsor_entry& before, const sponsor_entry& after)
+		static std::string describe_change(const sponsor_entry& before, const sponsor_entry& after,
+		                                   const std::vector<std::string>& also = {})
 		{
-			return describe_sponsor_change(before, after);
+			return describe_sponsor_change(before, after, also);
 		}
 		static const std::string& image_key(const sponsor_entry& entry) { return entry.logo_asset_key; }
 	};
@@ -82,9 +85,10 @@ namespace admin
 		static bool erase(content_db& content, long long id) { return content.delete_event(id); }
 		static std::optional<event_entry> parse(const std::string& json) { return event_from_json(json); }
 		static const std::string& name(const event_entry& entry) { return entry.title; }
-		static std::string describe_change(const event_entry& before, const event_entry& after)
+		static std::string describe_change(const event_entry& before, const event_entry& after,
+		                                   const std::vector<std::string>& also = {})
 		{
-			return describe_event_change(before, after);
+			return describe_event_change(before, after, also);
 		}
 		// None: an event shows no image.
 		static const std::string& image_key(const event_entry&)

@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "admin/revocation.hpp"
-#include "media/media_store.hpp"
 #include "media/tray_listing.hpp"
 #include "text.hpp"
 
@@ -493,6 +492,11 @@ namespace admin
 		{
 			return false;
 		}
+		// The row first, then History: the reverse of a publish's order, and
+		// on purpose (Part A's unpublish_page did the same). Taking a row off
+		// the site is the urgent half and must not wait on, or be undone by,
+		// a History write; a History failure after it is logged and the row
+		// stays off, which is_off_now() then reports.
 		try
 		{
 			if(!ops.take_off())

@@ -113,3 +113,13 @@ TEST_CASE("keep_link_items drops only the refused lines of a link list")
 	const std::string cards = "- **B**\n\n  [B](/robots/b)\n";
 	CHECK(content::keep_link_items(cards, refuse_b) == cards);
 }
+
+TEST_CASE("keep_link_items counts lines as cmark does: a lone CR and a CRLF each end one")
+{
+	const auto refuse_b = [](std::string_view url) { return url != "/robots/b"; };
+
+	CHECK(content::keep_link_items("- [A](/robots/a)\r- [B](/robots/b)\r- [C](/robots/c)\r", refuse_b) ==
+	      "- [A](/robots/a)\r- [C](/robots/c)\r");
+	CHECK(content::keep_link_items("- [A](/robots/a)\r\n- [B](/robots/b)\r\n- [C](/robots/c)\r\n", refuse_b) ==
+	      "- [A](/robots/a)\r\n- [C](/robots/c)\r\n");
+}

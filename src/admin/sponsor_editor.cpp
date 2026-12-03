@@ -71,7 +71,7 @@ namespace admin
 		{
 			if(!sponsor.published)
 			{
-				return "No — not on site";
+				return "Not on site";
 			}
 			return tier_is_renderable(sponsor.tier) ? "Yes" : "No — tier not shown";
 		}
@@ -431,7 +431,8 @@ namespace admin
 		return false;
 	}
 
-	std::string describe_sponsor_change(const sponsor_entry& before, const sponsor_entry& after)
+	std::string describe_sponsor_change(const sponsor_entry& before, const sponsor_entry& after,
+	                             const std::vector<std::string>& also)
 	{
 		std::vector<std::string> changed;
 
@@ -446,6 +447,7 @@ namespace admin
 		note_if_changed(changed, before.logo_asset_key, after.logo_asset_key, "logo");
 		note_if_changed(changed, before.sort_order, after.sort_order, "order");
 
+		changed.insert(changed.end(), also.begin(), also.end());
 		return describe_changes(changed);
 	}
 

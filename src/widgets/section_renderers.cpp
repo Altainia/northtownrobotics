@@ -188,13 +188,12 @@ namespace
 		shown.body          = content::keep_link_items(section.body,
 		                                               [&store](std::string_view url)
 		                                               {
-			                                               if(!url.starts_with(paths::robot_prefix))
+			                                               const auto slug = paths::robot_slug_in(url);
+			                                               if(!slug.has_value())
 			                                               {
 				                                               return true;
 			                                               }
-			                                               auto slug = url.substr(paths::robot_prefix.size());
-			                                               slug      = slug.substr(0, slug.find_first_of("/?#"));
-			                                               const auto robot = store.find_robot(std::string{slug});
+			                                               const auto robot = store.find_robot(std::string{*slug});
 			                                               return robot.has_value() && content::is_for_visitors(*robot);
 		                                               });
 		return shown;

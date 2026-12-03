@@ -10,12 +10,12 @@
 
 #include "admin/draft_item.hpp"
 #include "admin/draft_publish_steps.hpp"
+#include "admin/editor_widgets.hpp"
 #include "admin/media_worklist.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/robot_album.hpp"
-#include "admin/robot_editor.hpp"
-#include "admin/sponsor_editor.hpp"
 #include "auth/user_db.hpp"
+#include "content/markdown.hpp"
 #include "content/needs_input.hpp"
 #include "content/section_types.hpp"
 #include "links.hpp"
@@ -132,6 +132,53 @@ namespace admin
 			return sentence;
 		}
 
+		// What History records for a draft published: what changed (the
+		// fields `describe` names, then "gallery" when the draft changes an
+		// album, which no field holds), prefixed with whose draft it was
+		// when it was not the publisher's. An item not on the site says
+		// first that it is published, which no field says either: without
+		// that, a Not-on-site item whose draft changes only its gallery
+		// recorded "Saved with no changes".
+		std::string draft_publish_summary(const render_context& ctx, std::string_view noun, const std::string& name,
+		                                  bool live, const draft_entry& draft,
+		                                  const std::function<std::string(const std::vector<std::string>&)>& describe)
+		{
+			const auto also    = draft.payload.album_changes.empty() ? std::vector<std::string>{}
+			                                                         : std::vector<std::string>{"gallery"};
+			const auto changed = describe(also);
+			const bool none    = changed == describe_changes({});
+			const auto by      = draft.saved_by != ctx.session.user_id
+			                       ? std::optional{auth::display_name_for(ctx.users, draft.saved_by)}
+			                       : std::nullopt;
+			if(!live)
+			{
+				auto out = by.has_value()
+				             ? "Published " + *by + "'s draft of the " + std::string{noun} + " '" + name + "'"
+				             : "Published the " + std::string{noun} + " '" + name + "'";
+				return none ? out : out + ": " + lower_first(changed);
+			}
+			if(by.has_value())
+			{
+				return "Published " + *by + "'s draft: " + lower_first(changed);
+			}
+			return changed;
+		}
+
+		// Whether `markdown` is a link list a visitor's page filters (one
+		// bullet list of lone links) with a line linking to the robot
+		// `slug`: the line for_visitors drops when that slug names no robot.
+		bool links_to_robot(const std::string& markdown, const std::string& slug)
+		{
+			bool found = false;
+			content::keep_link_items(markdown,
+			                         [&](std::string_view url)
+			                         {
+				                         found = found || paths::robot_slug_in(url) == std::optional{std::string_view{slug}};
+				                         return true;
+			                         });
+			return found;
+		}
+
 		// A page never published before: not live, and nothing in its
 		// history (an unpublished page that was once live has its
 		// "Unpublished" entry).
@@ -151,13 +198,14 @@ namespace admin
 			{
 				return "Published the page '" + after.page.slug + "'";
 			}
-			const auto changed = describe_page_change(before, after);
-			if(pd.draft.saved_by != ctx.session.user_id)
-			{
-				return "Published " + auth::display_name_for(ctx.users, pd.draft.saved_by) + "'s draft: " +
-				       lower_first(changed);
-			}
-			return changed;
+			return draft_publish_summary(ctx, "page", after.page.slug, pd.live.published, pd.draft,
+			                             [&](const std::vector<std::string>& also)
+			                             {
+				                             // Whether it goes live is said first, not as a field.
+				                             auto as_was           = after;
+				                             as_was.page.published = before.page.published;
+				                             return describe_page_change(before, as_was, also);
+			                             });
 		}
 
 		page_snapshot published_state(const page_draft& pd)
@@ -471,8 +519,7 @@ namespace admin
 		}
 
 		// "Published the new robot 'Rex'" (never published), "Published the
-		// robot 'Rex'" (no draft), else what changed, prefixed with whose
-		// draft it was when it was not the publisher's.
+		// robot 'Rex'" (no draft), else draft_publish_summary.
 		template<typename Entry>
 		std::string item_publish_summary(const render_context& ctx, const item_draft<Entry>& read, const Entry& after)
 		{
@@ -486,13 +533,9 @@ namespace admin
 			{
 				return "Published the " + noun + " '" + traits::name(after) + "'";
 			}
-			const auto changed = traits::describe_change(read.live, after);
-			if(read.draft.saved_by != ctx.session.user_id)
-			{
-				return "Published " + auth::display_name_for(ctx.users, read.draft.saved_by) + "'s draft: " +
-				       lower_first(changed);
-			}
-			return changed;
+			return draft_publish_summary(ctx, noun, traits::name(after), read.live.published, read.draft,
+			                             [&](const std::vector<std::string>& also)
+			                             { return traits::describe_change(read.live, after, also); });
 		}
 
 		// What a kind adds to the one sequence: its field refusals, its
@@ -877,6 +920,22 @@ namespace admin
 			  hidden(after.specs, "Specifications");
 			  hidden(after.awards, "Awards");
 
+			  // A new slug retires the old address: a page's "Our robots" line
+			  // naming it is dropped for visitors (section_renderers.cpp's
+			  // for_visitors), so the coach is told which pages to change.
+			  if(read.live.slug != after.slug)
+			  {
+				  for(const auto& page: ctx.content.load_pages(true))
+				  {
+					  const auto sections = ctx.content.load_sections(page.id);
+					  if(std::ranges::any_of(sections, [&](const section_entry& s)
+					                         { return links_to_robot(s.body, read.live.slug); }))
+					  {
+						  preview.pages_linking_old_address.push_back(page.title);
+					  }
+				  }
+			  }
+
 			  // The robot's album is its slug's; a page's gallery may show it too.
 			  if(!read.draft.payload.album_changes.empty() || read.live.slug != after.slug)
 			  {
@@ -943,7 +1002,7 @@ namespace admin
 		  ctx, event_id, hooks, expected_version,
 		  {.field_refusal      = [](const event_entry&, const event_entry& snap) { return event_field_refusal(snap); },
 		   .write              = [&ctx](const event_entry& after) { write_event(ctx, after); },
-		   .published          = "Published. The schedule now shows this version.",
+		   .published          = "Published. The schedule and Upcoming Events now show this version.",
 		   .albums_failed_lead = "The event is published, but the image list was not updated: "});
 	}
 

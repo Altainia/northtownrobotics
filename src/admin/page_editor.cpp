@@ -1691,7 +1691,8 @@ namespace admin
 
 	} // namespace
 
-	std::string describe_page_change(const page_snapshot& before, const page_snapshot& after)
+	std::string describe_page_change(const page_snapshot& before, const page_snapshot& after,
+	                             const std::vector<std::string>& also)
 	{
 		std::vector<std::string> changed;
 
@@ -1728,6 +1729,8 @@ namespace admin
 				}
 			}
 		}
+
+		changed.insert(changed.end(), also.begin(), also.end());
 
 		if(changed.empty())
 		{

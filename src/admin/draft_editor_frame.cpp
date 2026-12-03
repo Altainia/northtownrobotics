@@ -398,6 +398,10 @@ namespace admin
 		};
 		add_list("publish-needs-input", "These fields still say NEEDS-INPUT:", preview.needs_input);
 		add_list("publish-other-pages", "This also changes the gallery on:", preview.other_pages_with_album);
+		add_list("publish-old-links",
+		         "These pages link to the robot's old address, so a visitor stops seeing that link until it is "
+		         "changed to the new one:",
+		         preview.pages_linking_old_address);
 		add_list("publish-not-listed", "Images that will not show yet:", preview.not_listed);
 
 		if(!preview.tray_photos.empty())

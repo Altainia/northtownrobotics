@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "admin/entity_snapshot.hpp"
 #include "widgets/render_context.hpp"
@@ -33,5 +34,8 @@ namespace admin
 	// page" on every row is a log, not a history. Never empty — a save that
 	// changed nothing is still worth seeing, because "someone pressed Save and
 	// nothing moved" is itself an answer to "why does this look wrong".
-	std::string describe_page_change(const page_snapshot& before, const page_snapshot& after);
+	// `also`: what changed besides the fields (a publish's "gallery"),
+	// named after them.
+	std::string describe_page_change(const page_snapshot& before, const page_snapshot& after,
+	                             const std::vector<std::string>& also = {});
 } // namespace admin

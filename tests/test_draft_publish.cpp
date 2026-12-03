@@ -553,7 +553,8 @@ TEST_CASE("describe_publish lists NEEDS-INPUT fields and other pages showing a c
 
 	auto       ctx     = fx.context();
 	const auto preview = admin::describe_publish(ctx, page);
-	CHECK(preview.summary == "Changed title and section content");
+	// The draft changes an album too, which History names as the gallery.
+	CHECK(preview.summary == "Changed title, section content and gallery");
 	CHECK(std::ranges::find(preview.needs_input, "Title: the page will not be found") != preview.needs_input.end());
 	CHECK(std::ranges::find(preview.needs_input, "Section 2 body: hidden from visitors") !=
 	      preview.needs_input.end());
@@ -585,6 +586,30 @@ TEST_CASE("a History record failure publishes nothing and returns the tray photo
 	CHECK(std::filesystem::exists(fx.media_root / "tray" / t.photo.file));
 	CHECK(fx.tray.find_by_key(t.photo.key).has_value());
 	CHECK(fx.drafts.find(admin::entity_kind::page, t.page).has_value());
+}
+
+TEST_CASE("a page off the site published from a draft says it goes back on, then what changed")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-summary-off-site"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page = fx.add_page("frc", true);
+	auto       ctx  = fx.context();
+	REQUIRE(admin::unpublish_page(ctx, page));
+
+	auto snap       = live_of(fx, page);
+	snap.page.title = "FRC, retitled";
+	save_draft(fx, page, snap, fx.session.user_id);
+	CHECK(admin::describe_publish(ctx, page).summary == "Published the page 'frc': changed title");
+	const auto result = admin::publish_page_draft(ctx, page);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(result.summary == "Published the page 'frc': changed title");
+
+	// Live, a draft whose only change is an album: the gallery, not "no changes".
+	save_draft(fx, page, live_of(fx, page), fx.session.user_id, {},
+	           {admin::album_change{.album = "2025", .key = "robot.hero", .add = false}});
+	CHECK(admin::describe_publish(ctx, page).summary == "Changed gallery");
 }
 
 TEST_CASE("a page taken off the site with no draft publishes again as it stands")
@@ -1269,6 +1294,93 @@ TEST_CASE("describe_robot_publish says what a robot's publish will do")
 	CHECK(preview.tray_photos.front().alt_text == "Rex at the pit");
 }
 
+TEST_CASE("a robot's publish summary says it goes back on the site, and names a gallery-only change")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"robot-summary-gallery"};
+	const auto                 robot = add_robot(fx, "rex");
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	const auto drafter = make_drafter(fx);
+	sign_in(fx, coach);
+	auto ctx = fx.context();
+	REQUIRE(admin::unpublish_robot(ctx, robot));
+
+	// Off the site, a draft that only adds a gallery photo.
+	const auto photo   = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
+	const auto gallery = [&](const robot_entry& snap, long long by)
+	{
+		save_robot_draft(fx, snap, by,
+		                 {admin::placement{.where     = "album:rex",
+		                                   .key       = photo.key,
+		                                   .alt_text  = "Rex on the field",
+		                                   .credit    = {},
+		                                   .caption   = {},
+		                                   .from_tray = true}},
+		                 {admin::album_change{.album = "rex", .key = photo.key, .add = true}});
+	};
+	gallery(*fx.content.find_robot_by_id(robot), coach);
+	CHECK(admin::describe_robot_publish(ctx, robot).summary == "Published the robot 'Rex': changed gallery");
+	auto result = admin::publish_robot_draft(ctx, robot);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(result.summary == "Published the robot 'Rex': changed gallery");
+	CHECK(fx.revisions.history_for(admin::entity_kind::robot, robot).front().summary ==
+	      "Published the robot 'Rex': changed gallery");
+
+	// Off the site again, someone else's draft: whose, and that it goes on.
+	REQUIRE(admin::unpublish_robot(ctx, robot));
+	auto renamed = *fx.content.find_robot_by_id(robot);
+	renamed.name = "Rex II";
+	save_robot_draft(fx, renamed, drafter);
+	CHECK(admin::describe_robot_publish(ctx, robot).summary ==
+	      "Published Ava Quill's draft of the robot 'Rex II': changed name");
+	REQUIRE(admin::publish_robot_draft(ctx, robot).outcome == admin::publish_outcome::published);
+
+	// Live, with only a field-free change: the gallery, not "no changes".
+	const auto second = put_in_tray(fx, "photo.2026-12-02-2", "2026-12-02-2.jpg");
+	save_robot_draft(fx, *fx.content.find_robot_by_id(robot), coach,
+	                 {admin::placement{.where     = "album:rex",
+	                                   .key       = second.key,
+	                                   .alt_text  = "Rex in the pit",
+	                                   .credit    = {},
+	                                   .caption   = {},
+	                                   .from_tray = true}},
+	                 {admin::album_change{.album = "rex", .key = second.key, .add = true}});
+	CHECK(admin::describe_robot_publish(ctx, robot).summary == "Changed gallery");
+}
+
+TEST_CASE("describe_robot_publish lists the live pages whose robot links a slug change retires")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"robot-describe-old-links"};
+	const auto                 robot = add_robot(fx, "rex");
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	const auto link_section = [&](long long page, const std::string& body)
+	{
+		section_entry s;
+		s.page_id = page;
+		s.ordinal = 1;
+		s.type    = "text";
+		s.body    = body;
+		fx.content.add_section(s);
+	};
+	link_section(fx.add_page("robots", true), "- [Rex](/robots/rex)\n- [Tim](/robots/tim-2016)\n");
+	link_section(fx.add_page("other", true), "- [Tim](/robots/tim-2016)\n");
+	link_section(fx.add_page("hidden", false), "- [Rex](/robots/rex)\n");
+	auto ctx = fx.context();
+
+	auto snap = *fx.content.find_robot_by_id(robot);
+	snap.name = "Rex, renamed";
+	save_robot_draft(fx, snap, coach);
+	CHECK(admin::describe_robot_publish(ctx, robot).pages_linking_old_address.empty());
+
+	snap.slug = "rex-2025";
+	save_robot_draft(fx, snap, coach);
+	CHECK(admin::describe_robot_publish(ctx, robot).pages_linking_old_address == std::vector<std::string>{"Title robots"});
+}
+
 // ── Sponsors ──────────────────────────────────────────────────────────────
 
 namespace
@@ -1569,7 +1681,7 @@ TEST_CASE("publish_event_draft writes the event and records History")
 
 	const auto result = admin::publish_event_draft(ctx, event, {}, version);
 	REQUIRE(result.outcome == admin::publish_outcome::published);
-	CHECK(result.message == "Published. The schedule now shows this version.");
+	CHECK(result.message == "Published. The schedule and Upcoming Events now show this version.");
 	CHECK(result.summary == "Published Ava Quill's draft: changed title, start time and location");
 
 	const auto live = fx.content.find_event_by_id(event);

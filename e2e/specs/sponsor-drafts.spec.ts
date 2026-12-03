@@ -211,7 +211,7 @@ test.describe('Sponsor drafts', () => {
       // name it was created with).
       await gotoSettled(page, '/admin/sponsors');
       const row = page.locator('main tr').filter({ has: page.locator(`a[href$="${path}"]`) });
-      await expect(row).toContainText('No — not on site, with a draft');
+      await expect(row).toContainText('Not on site, with a draft');
 
       // A visitor: the drafted name nowhere.
       let seen = await visit(browser);
@@ -436,22 +436,42 @@ test.describe('Sponsor drafts', () => {
     const name = `E2E No-script Drafted ${stamp}`;
     const scriptedCoach = await as(browser, 'coach');
     const drafterSide = await as(browser, 'drafter', false);
+    const coachSide = await as(browser, 'coach', false);
     let path = '';
     try {
       path = await newSponsor(scriptedCoach.page, name);
       await publish(scriptedCoach.page);
 
+      const website = `https://drafted-${stamp}.example.org`;
       await gotoSettled(drafterSide.page, path);
       await expect(drafterSide.page.locator('#save-draft')).toBeEnabled();
-      await submitForm(drafterSide.page, [['#sponsor-url', `https://drafted-${stamp}.example.org`]], '#save-draft');
+      await submitForm(drafterSide.page, [['#sponsor-url', website]], '#save-draft');
       await expect(drafterSide.page.locator('#sponsor-editor-live')).toHaveText('Saved.');
       await expect(drafterSide.page.locator('#draft-banner')).toBeVisible();
+
+      // The coach, also without scripts, publishes the drafter's draft:
+      // the question in the page, then the sponsor's website live.
+      await gotoSettled(coachSide.page, path);
+      await expect(coachSide.page.locator('#draft-banner')).toBeVisible();
+      await clickSettled(coachSide.page, '#publish-sponsor');
+      await expect(coachSide.page.locator('#editor-confirm #publish-confirm')).toBeVisible();
+      await expect(coachSide.page.locator('#publish-summary')).toContainText("'s draft: changed website");
+      await clickSettled(coachSide.page, '#publish-confirm');
+      await expect(coachSide.page.locator('#sponsor-editor-live')).toContainText('Published.');
+      await expect(coachSide.page.locator('#draft-banner')).toHaveCount(0);
+      const seen = await visit(browser);
+      try {
+        await expect(seen.page.locator(`main a[href^="${website}"]`)).toHaveCount(1);
+      } finally {
+        await seen.context.close();
+      }
     } finally {
       try {
         if (path) await deleteSponsorAt(scriptedCoach.page, path);
       } finally {
         await scriptedCoach.context.close();
         await drafterSide.context.close();
+        await coachSide.context.close();
       }
     }
   });

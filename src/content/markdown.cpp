@@ -180,13 +180,20 @@ namespace content
 			return std::string{markdown};
 		}
 
+		// cmark's lines: a line ends at "\n", "\r\n" or a lone "\r", so its
+		// line numbers count all three. Splitting on "\n" alone put a body
+		// typed with lone "\r" endings on one "line", and dropped the lot.
 		std::string out;
 		int         line  = 1;
 		std::size_t start = 0;
 		while(start < markdown.size())
 		{
-			const auto end  = markdown.find('\n', start);
-			const auto stop = end == std::string_view::npos ? markdown.size() : end + 1;
+			const auto end  = markdown.find_first_of("\r\n", start);
+			auto       stop = end == std::string_view::npos ? markdown.size() : end + 1;
+			if(end != std::string_view::npos && markdown[end] == '\r' && stop < markdown.size() && markdown[stop] == '\n')
+			{
+				++stop;
+			}
 			if(!dropped.contains(line))
 			{
 				out.append(markdown.substr(start, stop - start));

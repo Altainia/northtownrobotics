@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "content/sponsor.hpp"
 #include "widgets/render_context.hpp"
@@ -33,5 +34,8 @@ namespace admin
 	bool tier_is_renderable(const std::string& tier);
 
 	// The revision summary: which fields a save actually changed.
-	std::string describe_sponsor_change(const sponsor_entry& before, const sponsor_entry& after);
+	// `also`: what changed besides the fields (a publish's "gallery"),
+	// named after them.
+	std::string describe_sponsor_change(const sponsor_entry& before, const sponsor_entry& after,
+	                             const std::vector<std::string>& also = {});
 } // namespace admin

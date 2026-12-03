@@ -97,6 +97,10 @@ namespace admin
 		// Every other live page with a gallery showing an album the draft
 		// changes, by title.
 		std::vector<std::string> other_pages_with_album;
+		// Every live page, by title, whose link list ("Our robots") links to
+		// the robot's address this publish retires (a slug change): a
+		// visitor's page drops that line until it names the new address.
+		std::vector<std::string> pages_linking_old_address;
 		// The tray photos the publish lists: the file under media/tray/ (the
 		// confirmation draws each through /unlisted/tray/<file>) and the alt
 		// text and credit the draft wrote for it, which the confirmation

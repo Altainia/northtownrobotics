@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "content/robot.hpp"
 #include "widgets/render_context.hpp"
@@ -29,5 +30,8 @@ namespace admin
 	// of describe_page_change, and never empty for the same reason — a save
 	// that moved nothing is itself the answer to "I edited this, why does it
 	// still look wrong".
-	std::string describe_robot_change(const robot_entry& before, const robot_entry& after);
+	// `also`: what changed besides the fields (a publish's "gallery"),
+	// named after them.
+	std::string describe_robot_change(const robot_entry& before, const robot_entry& after,
+	                             const std::vector<std::string>& also = {});
 } // namespace admin

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -19,6 +20,18 @@ namespace paths
 
 	// ── Prefixes (include trailing slash) ─────────────────────────────────────
 	inline constexpr std::string_view robot_prefix  = "/robots/";
+	// The robot slug a link names ("/robots/tim-2016#specs" names
+	// "tim-2016"), or nullopt for a link that is not to a robot's page. A
+	// relative-to-the-site link only, the form "Our robots" is written in.
+	inline std::optional<std::string_view> robot_slug_in(std::string_view url)
+	{
+		if(!url.starts_with(robot_prefix))
+		{
+			return std::nullopt;
+		}
+		const auto slug = url.substr(robot_prefix.size());
+		return slug.substr(0, slug.find_first_of("/?#"));
+	}
 	inline constexpr std::string_view claim_prefix  = "/claim/";
 	inline constexpr std::string_view verify_prefix = "/verify/";
 	// Must never be "/media/": that is one of the 19 real, indexed URLs from
