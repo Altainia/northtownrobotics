@@ -28,6 +28,7 @@
 #include "admin/revocation.hpp"
 #include "attendance/team_clock.hpp"
 #include "auth/capability.hpp"
+#include "links.hpp"
 #include "media/image_source.hpp"
 #include "pages/content_page.hpp"
 #include "pages/robot_page.hpp"
@@ -441,9 +442,23 @@ namespace admin
 			entity_kind kind() const override { return entity_kind::page; }
 			long long   id() const override { return m_id; }
 			bool        exists() const override { return find().has_value(); }
-			bool        live() const override { return find()->published; }
-			std::string editor() const override { return editor_path(find()->slug); }
-			std::string address() const override { return unsaved_preview_path(find()->slug); }
+			// Each tolerates a page deleted since this screen was built: not
+			// live, no address (the caller asks exists() before it acts).
+			bool live() const override
+			{
+				const auto row = find();
+				return row && row->published;
+			}
+			std::string editor() const override
+			{
+				const auto row = find();
+				return row ? editor_path(row->slug) : std::string{};
+			}
+			std::string address() const override
+			{
+				const auto row = find();
+				return row ? unsaved_preview_path(row->slug) : std::string{};
+			}
 
 			bool readable(const draft_payload& payload) const override
 			{
@@ -456,7 +471,13 @@ namespace admin
 				draw_page(view, snap->page, snap->sections, &payload, *find(), m_ctx);
 			}
 
-			void draw_saved(Wt::WContainerWidget* view) const override { fill_page_preview(view, *find(), m_ctx); }
+			void draw_saved(Wt::WContainerWidget* view) const override
+			{
+				if(const auto row = find(); row.has_value())
+				{
+					fill_page_preview(view, *row, m_ctx);
+				}
+			}
 
 			prepared prepare(const draft_payload& payload, const std::optional<draft_entry>& draft) const override
 			{
@@ -510,7 +531,11 @@ namespace admin
 			entity_kind kind() const override { return traits::kind; }
 			long long   id() const override { return m_id; }
 			bool        exists() const override { return find().has_value(); }
-			bool        live() const override { return find()->published; }
+			bool live() const override
+			{
+				const auto row = find();
+				return row && row->published;
+			}
 			std::string editor() const override { return item_editor_path(traits::list, m_id); }
 			std::string address() const override { return unsaved_preview_path(traits::kind, m_id); }
 
@@ -525,7 +550,13 @@ namespace admin
 				draw_item(view, owned(*traits::parse(payload.snapshot_json), row), row, &payload, m_ctx);
 			}
 
-			void draw_saved(Wt::WContainerWidget* view) const override { fill_item_preview(view, *find(), m_ctx); }
+			void draw_saved(Wt::WContainerWidget* view) const override
+			{
+				if(const auto row = find(); row.has_value())
+				{
+					fill_item_preview(view, *row, m_ctx);
+				}
+			}
 
 			prepared prepare(const draft_payload& payload, const std::optional<draft_entry>& draft) const override
 			{
@@ -741,10 +772,8 @@ namespace admin
 				}
 				const auto kind = m_subject->kind();
 				const auto id   = m_subject->id();
-				if(!m_subject->exists())
+				if(gone(verb))
 				{
-					m_actions->clear();
-					m_status.report("This " + m_subject->noun() + " no longer exists, so nothing was " + verb + ".");
 					return false;
 				}
 				const auto draft    = m_ctx.drafts.find(kind, id);
@@ -776,6 +805,19 @@ namespace admin
 				return true;
 			}
 
+			// Deleted since this screen was built (another administrator, or
+			// another tab): said, with nothing left to press. True when gone.
+			bool gone(const std::string& verb)
+			{
+				if(m_subject->exists())
+				{
+					return false;
+				}
+				m_actions->clear();
+				m_status.report("This " + m_subject->noun() + " no longer exists, so nothing was " + verb + ".");
+				return true;
+			}
+
 			void save_now()
 			{
 				if(!signed_in())
@@ -798,6 +840,10 @@ namespace admin
 				}
 				if(const auto refusal = publish_refusal(m_ctx.session, "published"); !refusal.empty())
 				{
+					if(gone("published"))
+					{
+						return;
+					}
 					// The controls follow the rights the account holds now.
 					show(m_copy.has_value() ? shown::copy : shown::saved);
 					m_status.report(refusal);
@@ -831,7 +877,7 @@ namespace admin
 
 			void publish_now(int version)
 			{
-				if(!signed_in())
+				if(!signed_in() || gone("published"))
 				{
 					return;
 				}
@@ -876,7 +922,7 @@ namespace admin
 			// pointed. Anything but a web address is not a link's.
 			void leave(const std::string& href)
 			{
-				if(!href.starts_with("http://") && !href.starts_with("https://"))
+				if(!may_leave_for(href))
 				{
 					return;
 				}
@@ -896,6 +942,28 @@ namespace admin
 				}
 			}
 
+			// A web address on this site: its host is the site's configured
+			// one, or the one this browser is using (a server reached under
+			// another name, as a test server is, links to itself by it).
+			bool may_leave_for(const std::string& href) const
+			{
+				if(!href.starts_with("http://") && !href.starts_with("https://"))
+				{
+					return false;
+				}
+				if(!links::is_external(href, m_ctx.site_url))
+				{
+					return true;
+				}
+				auto* const app = Wt::WApplication::instance();
+				return app != nullptr && !links::is_external(href, app->makeAbsoluteUrl(app->bookmarkUrl("/")));
+			}
+
+		public:
+			// The leave signal's handler, for tests (testing::press_unsaved_leave).
+			void leave_for_test(const std::string& href) { m_leave.emit(href); }
+
+		private:
 			// A COPY of the context: the handlers fire long after the render
 			// that built this screen has returned.
 			render_context                      m_ctx;
@@ -962,4 +1030,14 @@ namespace admin
 			return nullptr;
 		}
 	}
+	namespace testing
+	{
+		void press_unsaved_leave(Wt::WWidget& screen, const std::string& href)
+		{
+			if(auto* const preview = dynamic_cast<unsaved_preview_screen*>(&screen); preview != nullptr)
+			{
+				preview->leave_for_test(href);
+			}
+		}
+	} // namespace testing
 } // namespace admin

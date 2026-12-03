@@ -65,4 +65,11 @@ namespace admin
 	// robot, sponsor and event; a page is named by its live slug.
 	std::unique_ptr<Wt::WWidget> make_unsaved_preview(const std::string& slug, const render_context& ctx);
 	std::unique_ptr<Wt::WWidget> make_unsaved_preview(entity_kind kind, long long id, const render_context& ctx);
+
+	namespace testing
+	{
+		// A test seam, and only that: what window.ntrUnsavedLeave(href) does
+		// to a preview of unsaved changes (nothing to any other widget).
+		void press_unsaved_leave(Wt::WWidget& screen, const std::string& href);
+	}
 } // namespace admin

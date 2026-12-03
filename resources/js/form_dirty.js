@@ -32,6 +32,7 @@
 // with the link's address in place of following it, so the server can discard
 // what it kept and then go there itself. A link marked data-dirty-exempt never
 // asks (Back to editing: the editor loads the kept typing again).
+// A confirmed leave from a kept form clears every dirty form on the page.
 //
 // A form inside a <dialog> is marked, cleaned and followed by its controls
 // like any other, but is none of the above's business: it pushes no guard,

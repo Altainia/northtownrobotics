@@ -1272,3 +1272,108 @@ TEST_CASE("Publish… from the preview saves the copy, asks, and publishes it", 
 	CHECK(text_of(*widget, "unsaved-preview-summary").empty());
 	CHECK_FALSE(text_of(*widget, "unsaved-preview-live").empty());
 }
+
+TEST_CASE("a page deleted while the preview's Publish confirmation is open is said, not dereferenced",
+          "[draft_preview][unsaved]")
+{
+	const bool scripted = GENERATE(true, false);
+	CAPTURE(scripted);
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(scripted);
+	Wt::WApplication app{env};
+
+	preview_fixture fixture;
+	const auto      me = fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::page, fixture.page_id,
+	                                   page_copy(fixture, [](admin::page_snapshot& s) { s.page.title = "Typed title"; }),
+	                                   std::nullopt));
+	const auto widget = admin::make_unsaved_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "unsaved-publish");
+	REQUIRE(render(*widget).find("id=\"publish-confirm\"") != std::string::npos);
+	// Another administrator deletes the page while the question is open.
+	REQUIRE(fixture.content.delete_page(fixture.page_id));
+
+	click(*widget, "publish-confirm");
+	CHECK(text_of(*widget, "unsaved-preview-summary") == "This page no longer exists, so nothing was published.");
+	(void)render(*widget);
+}
+
+TEST_CASE("a page deleted before a refused Publish… is said, not drawn", "[draft_preview][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	const auto      me = fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::page, fixture.page_id,
+	                                   page_copy(fixture, [](admin::page_snapshot& s) { s.page.title = "Typed title"; }),
+	                                   std::nullopt));
+	const auto widget = admin::make_unsaved_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+
+	// Publishing rights gone and the page with them.
+	fixture.demote(me, auth::role::student);
+	REQUIRE(fixture.content.delete_page(fixture.page_id));
+
+	click(*widget, "unsaved-publish");
+	CHECK(text_of(*widget, "unsaved-preview-summary") == "This page no longer exists, so nothing was published.");
+	(void)render(*widget);
+}
+
+TEST_CASE("the leave signal discards only the viewer's own copy, and only for an address on this site",
+          "[draft_preview][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	const auto      other = fixture.users.create_user("other", "Other Coach", auth::role::admin, auth::actor::system());
+	REQUIRE(other.has_value());
+	const auto me = fixture.sign_in_as(auth::role::admin);
+	const auto typed =
+	  page_copy(fixture, [](admin::page_snapshot& s) { s.page.title = "Typed title"; });
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::page, fixture.page_id, typed, std::nullopt));
+	REQUIRE(fixture.drafts.put_unsaved(other->user_id, admin::entity_kind::page, fixture.page_id, typed, std::nullopt));
+	const auto widget = admin::make_unsaved_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+
+	// Not a web address, or another site's: ignored, the copy kept.
+	for(const auto* href: {"javascript:alert(1)", "/about", "mailto:a@b.c", "https://evil.example/about",
+	                       "https://northtownrobotics.com:pw@evil.example/"})
+	{
+		INFO(href);
+		admin::testing::press_unsaved_leave(*widget, href);
+		CHECK(fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id).has_value());
+	}
+
+	// This site's address: the viewer's copy goes, the other person's stays.
+	admin::testing::press_unsaved_leave(*widget, "https://northtownrobotics.com/about");
+	CHECK_FALSE(fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id).has_value());
+	CHECK(fixture.drafts.find_unsaved(other->user_id, admin::entity_kind::page, fixture.page_id).has_value());
+}
+
+TEST_CASE("the leave signal keeps a copy another tab stored since", "[draft_preview][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	const auto      me = fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::page, fixture.page_id,
+	                                   page_copy(fixture, [](admin::page_snapshot& s) { s.page.title = "Once"; }),
+	                                   std::nullopt));
+	const auto widget = admin::make_unsaved_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto first = fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id)->saved_at;
+	do
+	{
+		REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::page, fixture.page_id,
+		                                   page_copy(fixture, [](admin::page_snapshot& s) { s.page.title = "Twice"; }),
+		                                   std::nullopt));
+	} while(fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id)->saved_at == first);
+
+	admin::testing::press_unsaved_leave(*widget, "https://northtownrobotics.com/");
+	CHECK(fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id).has_value());
+}
