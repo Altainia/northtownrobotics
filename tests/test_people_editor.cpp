@@ -2100,3 +2100,134 @@ TEST_CASE("a row whose photo a draft uses says so and offers no box", "[people_e
 	CHECK(text_of(*widget, staff_row.prefix + "-photo-kept-0") ==
 	      "Their photo is used in a draft (Draft of the Title frc page), so it will be kept.");
 }
+
+TEST_CASE("a takedown overrides an unsaved copy naming the photo: the photo goes, the copy keeps its other typing",
+          "[people_editor][person_photo][unsaved]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-unsaved"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+			const auto page = fixture.add_page("frc", true);
+
+			// Someone's copy of the page: an image section naming the photo
+			// beside one naming another key, a placement and an album add of
+			// the photo, and a placement of another key.
+			admin::page_snapshot snap;
+			snap.page = *fixture.content.find_page_by_id(page);
+			section_entry photo_section;
+			photo_section.id        = -1;
+			photo_section.page_id   = page;
+			photo_section.ordinal   = 1;
+			photo_section.type      = "hero";
+			photo_section.heading   = "Typed heading";
+			photo_section.asset_key = row.key;
+			section_entry other_section = photo_section;
+			other_section.id            = -2;
+			other_section.ordinal       = 2;
+			other_section.asset_key     = "site.other";
+			snap.sections               = {photo_section, other_section};
+			admin::draft_payload copy;
+			copy.snapshot_json = admin::to_json(snap);
+			copy.placements    = {{.where = "section:new-1", .key = row.key, .alt_text = "A photo", .from_tray = false},
+			                      {.where = "section:new-2", .key = "site.other", .alt_text = "Other", .from_tray = false}};
+			copy.album_changes = {{.album = "frc", .key = row.key, .add = true, .caption = ""},
+			                      {.album = "frc", .key = "site.kept", .add = true, .caption = ""}};
+			REQUIRE(fixture.drafts.put_unsaved(4242, admin::entity_kind::page, page, copy, std::nullopt));
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			// Offered, ticked: a copy does not keep a person's photo.
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
+			REQUIRE(box != nullptr);
+			REQUIRE(box->isChecked());
+
+			click(*widget, row.prefix + "-delete-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK_FALSE(person_listed(reloaded, row));
+			CHECK_FALSE(has_asset(reloaded, row.key));
+			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(text_of(*widget, "people-editor-live") == "Removed " + row.name + " and their photo.");
+
+			// The copy no longer names the key, and keeps everything else.
+			const auto after = fixture.drafts.find_unsaved(4242, admin::entity_kind::page, page);
+			REQUIRE(after.has_value());
+			CHECK_FALSE(admin::image_keys_of(*after).contains(row.key));
+			const auto kept = admin::page_from_json(after->payload.snapshot_json);
+			REQUIRE(kept.has_value());
+			REQUIRE(kept->sections.size() == 2);
+			CHECK(kept->sections[0].asset_key.empty());
+			CHECK(kept->sections[0].heading == "Typed heading");
+			CHECK(kept->sections[1].asset_key == "site.other");
+			REQUIRE(after->payload.placements.size() == 1);
+			CHECK(after->payload.placements[0].key == "site.other");
+			REQUIRE(after->payload.album_changes.size() == 1);
+			CHECK(after->payload.album_changes[0].key == "site.kept");
+		}
+	}
+}
+
+TEST_CASE("a takedown still keeps a photo a saved draft uses, whatever copies do", "[people_editor][person_photo][unsaved]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-unsaved-draft"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+	const auto page = fixture.add_page("frc", true);
+	admin::draft_payload copy;
+	copy.placements = {{.where = "section:new-1", .key = staff_row.key, .alt_text = "A photo", .from_tray = false}};
+	REQUIRE(fixture.drafts.put_unsaved(4242, admin::entity_kind::page, page, copy, std::nullopt));
+	save_page_draft(fixture, page, {},
+	                {{.where = "section:new-1", .key = staff_row.key, .alt_text = "A photo", .from_tray = false}});
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	// The draft's label only: the copy is neither named nor counted.
+	CHECK(text_of(*widget, staff_row.prefix + "-photo-kept-0") ==
+	      "Their photo is used in a draft (Draft of the Title frc page), so it will be kept.");
+	// Nothing was detached, so the copy is untouched.
+	CHECK(fixture.drafts.find_unsaved(4242, admin::entity_kind::page, page)->payload.placements.size() == 1);
+}
+
+TEST_CASE("a Save that changes the photo, box ticked, overrides an unsaved copy naming the previous one",
+          "[people_editor][person_photo][unsaved]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-change-unsaved"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+	const auto           page = fixture.add_page("frc", true);
+	admin::draft_payload copy;
+	copy.placements = {{.where = "section:new-1", .key = staff_row.key, .alt_text = "A photo", .from_tray = false},
+	                   {.where = "section:new-2", .key = "spare.photo", .alt_text = "Kept", .from_tray = false}};
+	REQUIRE(fixture.drafts.put_unsaved(4242, admin::entity_kind::page, page, copy, std::nullopt));
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	auto* const box = find_by_id<Wt::WCheckBox>(*widget, staff_row.prefix + "-replace-photo-0");
+	REQUIRE(box != nullptr);
+	REQUIRE(box->isChecked());
+
+	type_into(*widget, staff_row.prefix + "-asset-0", "spare.photo");
+	click(*widget, staff_row.prefix + "-save-0");
+
+	CHECK_FALSE(has_asset(fixture.manifest.load().document, staff_row.key));
+	const auto after = fixture.drafts.find_unsaved(4242, admin::entity_kind::page, page);
+	REQUIRE(after.has_value());
+	REQUIRE(after->payload.placements.size() == 1);
+	CHECK(after->payload.placements[0].key == "spare.photo");
+}

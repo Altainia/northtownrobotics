@@ -67,6 +67,11 @@ namespace admin
 		// A draft's item title ("FRC"), for a sentence naming the draft;
 		// empty for every other kind.
 		std::string draft_of{};
+		// A `draft` reference that is someone's unsaved copy rather than a
+		// saved draft (preview-unsaved spec): nobody but its owner can change
+		// it, so advice never says to edit it and a person-photo takedown
+		// overrides it.
+		bool unsaved_copy{false};
 	};
 
 	// Every image reference on the site: page sections whose type shows an

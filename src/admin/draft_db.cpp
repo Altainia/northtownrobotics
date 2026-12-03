@@ -443,6 +443,80 @@ namespace admin
 		t.commit();
 	}
 
+	bool draft_db::strip_key_from_unsaved(const std::string& key)
+	{
+		if(key.empty())
+		{
+			return true;
+		}
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			return false;
+		}
+		try
+		{
+			for(auto row: m_dbo.find<unsaved_copy_record>().resultList())
+			{
+				const auto copy = to_copy(row);
+				if(!copy.has_value() || !image_keys_of(*copy).contains(key))
+				{
+					continue;
+				}
+				draft_payload payload = copy->payload;
+				switch(copy->kind)
+				{
+					case entity_kind::page:
+						if(auto snap = page_from_json(payload.snapshot_json); snap.has_value())
+						{
+							for(auto& section: snap->sections)
+							{
+								if(section.asset_key == key && content::section_asset_key_is_image(section.type))
+								{
+									section.asset_key.clear();
+								}
+							}
+							payload.snapshot_json = to_json(*snap);
+						}
+						break;
+					case entity_kind::robot:
+						if(auto robot = robot_from_json(payload.snapshot_json);
+						   robot.has_value() && robot->hero_asset_key == key)
+						{
+							robot->hero_asset_key.clear();
+							payload.snapshot_json = to_json(*robot);
+						}
+						break;
+					case entity_kind::sponsor:
+						if(auto sponsor = sponsor_from_json(payload.snapshot_json);
+						   sponsor.has_value() && sponsor->logo_asset_key == key)
+						{
+							sponsor->logo_asset_key.clear();
+							payload.snapshot_json = to_json(*sponsor);
+						}
+						break;
+					case entity_kind::event:
+						break;
+				}
+				std::erase_if(payload.placements, [&key](const placement& p) { return p.key == key; });
+				std::erase_if(payload.album_changes, [&key](const album_change& c) { return c.add && c.key == key; });
+
+				auto m                = row.modify();
+				m->snapshot_json      = payload.snapshot_json;
+				m->placements_json    = placements_to_json(payload.placements);
+				m->album_changes_json = album_changes_to_json(payload.album_changes);
+			}
+			m_dbo.flush();
+			guard->commit();
+			return true;
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "draft_db: removing an image from unsaved copies failed: " << e.what() << "\n";
+			return false;
+		}
+	}
+
 	std::vector<unsaved_copy> draft_db::all_unsaved()
 	{
 		Wt::Dbo::Transaction t{m_dbo};

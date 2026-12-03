@@ -133,13 +133,22 @@ namespace admin
 			// A draft names it: publishing that draft would show nothing
 			// where the image was (drafts spec §3, every worklist counts
 			// drafts), so the image stays until the draft lets go of it.
-			if(const auto drafts = drafts_using(collect_draft_references(ctx.drafts, ctx.content, ctx.tray), key);
-			   !drafts.empty())
+			// Someone's unsaved copy holds it the same way, but only its owner
+			// can let go, so the refusal says so without naming them.
+			const auto draft_refs = collect_draft_references(ctx.drafts, ctx.content, ctx.tray);
+			const bool copies     = copies_use(draft_refs, key);
+			if(const auto drafts = drafts_using(draft_refs, key); !drafts.empty())
 			{
 				outcome.error = "That image is used by " + std::string{drafts.size() == 1 ? "a draft" : "drafts"} +
 				                " (" + text::join(drafts, "; ") +
 				                "), so it was not deleted. Take it out of the draft, or publish or discard the draft, "
-				                "first.";
+				                "first." +
+				                (copies ? " " + std::string{copies_use_sentence} : std::string{});
+				return outcome;
+			}
+			if(copies)
+			{
+				outcome.error = "That image was not deleted. " + std::string{copies_use_sentence};
 				return outcome;
 			}
 
@@ -1708,7 +1717,9 @@ namespace admin
 		}
 		for(const auto& use: collect_image_references(ctx, loaded.document))
 		{
-			if(use.key == key)
+			// A copy taken since is delete_asset_and_file's to refuse, in
+			// the words that name nobody.
+			if(use.key == key && !use.unsaved_copy)
 			{
 				return "That image is now used (" + use.label +
 				       ") — someone else chose it since this page loaded — so it was not removed.";

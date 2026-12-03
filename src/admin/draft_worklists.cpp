@@ -74,12 +74,13 @@ namespace admin
 				{
 					continue;
 				}
-				refs.push_back({.kind      = reference_kind::draft,
-				                .key       = key,
-				                .label     = subject->label,
-				                .view_path = subject->editor_path,
-				                .owner_id  = subject->id,
-				                .draft_of  = subject->title});
+				refs.push_back({.kind         = reference_kind::draft,
+				                .key          = key,
+				                .label        = subject->label,
+				                .view_path    = subject->editor_path,
+				                .owner_id     = subject->id,
+				                .draft_of     = subject->title,
+				                .unsaved_copy = true});
 			}
 		}
 		sort_references(refs);
@@ -91,12 +92,24 @@ namespace admin
 		std::vector<std::string> titles;
 		for(const auto& ref: refs)
 		{
-			if(ref.kind == reference_kind::draft && ref.key == key)
+			if(ref.kind == reference_kind::draft && !ref.unsaved_copy && ref.key == key)
 			{
 				titles.push_back(ref.label);
 			}
 		}
 		return titles;
+	}
+
+	bool copies_use(const std::vector<image_reference>& refs, const std::string& key)
+	{
+		return std::ranges::any_of(refs, [&key](const image_reference& ref) { return ref.unsaved_copy && ref.key == key; });
+	}
+
+	std::vector<image_reference> without_copies(const std::vector<image_reference>& refs)
+	{
+		std::vector<image_reference> kept;
+		std::ranges::copy_if(refs, std::back_inserter(kept), [](const image_reference& ref) { return !ref.unsaved_copy; });
+		return kept;
 	}
 
 	std::vector<image_reference> live_references(const std::vector<image_reference>& refs)

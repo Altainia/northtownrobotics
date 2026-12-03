@@ -173,6 +173,12 @@ namespace admin
 		void discard_unsaved_for_item(entity_kind kind, long long entity_id);
 		// Every copy the owner holds: their account is being deleted.
 		void discard_unsaved_for_owner(long long owner);
+		// A person-photo takedown overrides unsaved copies: `key` leaves
+		// every copy that names it (a page section's image key, a robot's
+		// hero and a sponsor's logo cleared; every placement of it and every
+		// album add of it dropped), and the rest of each copy stays. Saved
+		// drafts are untouched. False when it could not be written.
+		bool strip_key_from_unsaved(const std::string& key);
 		// Every copy of every owner, newest saved first. For the image-use
 		// readers only; a screen shows a person their own (find_unsaved).
 		std::vector<unsaved_copy> all_unsaved();

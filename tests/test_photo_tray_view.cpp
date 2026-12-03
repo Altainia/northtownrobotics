@@ -268,6 +268,29 @@ TEST_CASE("a draft that took the photo since the page rendered refuses the press
 	CHECK(render(*widget).find("Used in the draft of the FRC page") != std::string::npos);
 }
 
+TEST_CASE("an unsaved copy that took the photo since the page rendered refuses the press, naming nobody",
+          "[photo_tray_view][unsaved]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	tray_fixture f;
+	const auto   mine = f.add_photo("2026-11-19-1", f.ada, 19);
+	f.sign_in(f.ada);
+
+	auto widget = f.open();
+	click(*widget, "photo-delete-" + std::to_string(mine));
+	admin::draft_payload payload;
+	payload.placements.push_back({"section:1", "photo.2026-11-19-1", "alt", "", "", true});
+	REQUIRE(f.fixture.drafts.put_unsaved(f.ben, admin::entity_kind::page, 1, payload, std::nullopt));
+	click(*widget, "photo-delete-confirm");
+	CHECK(f.fixture.tray.find(mine).has_value());
+	const auto html = render(*widget);
+	CHECK(html.find("Nothing was deleted. Someone's unsaved changes use it; it can be removed once they save or "
+	                "discard them.") != std::string::npos);
+	CHECK(html.find("Ben Ortiz") == std::string::npos);
+}
+
 TEST_CASE("the upload control accepts several files", "[photo_tray_view]")
 {
 	Wt::Test::WTestEnvironment environment;

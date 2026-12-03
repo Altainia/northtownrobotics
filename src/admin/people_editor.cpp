@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iostream>
 #include <optional>
 #include <string>
 #include <utility>
@@ -189,6 +190,11 @@ namespace admin
 			// sponsors live in content_db, which no lock here spans.
 			photo_takedown detach_person_photo(media::manifest_document& document, const std::string& key,
 			                                   const std::string& offered_key);
+
+			// Once a save has detached the photo `key`: out of every unsaved
+			// copy too (draft_db::strip_key_from_unsaved), logged when it
+			// could not be.
+			void strip_from_copies(const std::string& key);
 
 			// What both takedowns do once apply() has returned.
 			void finish_takedown(const apply_outcome& outcome, const std::string& name, const photo_takedown& photo);
@@ -929,6 +935,7 @@ namespace admin
 			std::string file_failure;
 			if(photo.path.has_value())
 			{
+				strip_from_copies(photo.key);
 				const auto fate = remove_unnamed_file(m_ctx, m_document, *photo.path, photo.key);
 				if(fate == file_fate::failed)
 				{
@@ -1025,7 +1032,11 @@ namespace admin
 			}
 			// Drafts included: a draft that places the photo shows it the
 			// moment it is published, so a takedown keeps it and says which.
-			const auto refs = collect_image_references(m_ctx, document);
+			// Unsaved copies are not: a takedown overrides them, and the key
+			// is stripped from each once the save has happened
+			// (strip_from_copies), since nobody but a copy's owner could
+			// otherwise ever let the photo go.
+			const auto refs = without_copies(collect_image_references(m_ctx, document));
 			if(!photo_used_only_by_its_person(refs, key))
 			{
 				auto drafts = drafts_using(refs, key);
@@ -1078,11 +1089,13 @@ namespace admin
 			{
 				return {};
 			}
-			if(!photo_used_only_by_its_person(m_built_refs, asset_key))
+			// Unsaved copies never keep a person's photo: see detach_person_photo.
+			const auto refs = without_copies(m_built_refs);
+			if(!photo_used_only_by_its_person(refs, asset_key))
 			{
-				const auto drafts = drafts_using(m_built_refs, asset_key);
+				const auto drafts = drafts_using(refs, asset_key);
 				const bool only_drafts =
-				  !drafts.empty() && photo_used_only_by_its_person(live_references(m_built_refs), asset_key);
+				  !drafts.empty() && photo_used_only_by_its_person(live_references(refs), asset_key);
 				auto* const kept = add_paragraph(row, only_drafts ? "Their photo is used in a draft (" +
 				                                                      text::join(drafts, "; ") + "), so it will be kept."
 				                                                  : "Their photo is also used elsewhere, so it will be kept.");
@@ -1176,6 +1189,15 @@ namespace admin
 			return "Saved.";
 		}
 
+		void people_editor_screen::strip_from_copies(const std::string& key)
+		{
+			if(!m_ctx.drafts.strip_key_from_unsaved(key))
+			{
+				std::cerr << "people_editor: a removed photo's key could not be taken out of unsaved copies; they "
+				             "will show it as Missing\n";
+			}
+		}
+
 		void people_editor_screen::finish_photo_change(const apply_outcome& outcome, const photo_takedown& photo)
 		{
 			// Nothing saved, nothing detached from the file on disk: apply()
@@ -1184,6 +1206,7 @@ namespace admin
 			{
 				return;
 			}
+			strip_from_copies(photo.key);
 			// The manifest first, the file second, as finish_takedown does,
 			// and whatever the rescan said: the entry is gone from the file
 			// on disk either way. No purge_backups(): see its declaration.

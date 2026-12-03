@@ -3,6 +3,7 @@
 #include <Wt/WDateTime.h>
 
 #include <optional>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -45,11 +46,25 @@ namespace admin
 	// owner, never its own title. Sorted by key, then label.
 	std::vector<image_reference> collect_draft_references(draft_db& drafts, content_db& content, media::tray_db& tray);
 
-	// The labels of the drafts in `refs` that use `key` ("Draft of the FRC
-	// page", "Draft of the robot Tim"), in `refs` order; empty when none
+	// The labels of the saved drafts in `refs` that use `key` ("Draft of the
+	// FRC page", "Draft of the robot Tim"), in `refs` order; empty when none
 	// does. A label, never a bare title, so a page and a robot of the same
-	// name are told apart.
+	// name are told apart. Never an unsaved copy: see copies_use.
 	std::vector<std::string> drafts_using(const std::vector<image_reference>& refs, const std::string& key);
+
+	// Whether someone's unsaved copy in `refs` uses `key`.
+	bool copies_use(const std::vector<image_reference>& refs, const std::string& key);
+
+	// `refs` without the unsaved copies' references: what a person-photo
+	// takedown weighs, since it overrides copies (and strips the key from
+	// them, draft_db::strip_key_from_unsaved).
+	std::vector<image_reference> without_copies(const std::vector<image_reference>& refs);
+
+	// What any refusal says when the only thing in the way is someone's
+	// unsaved copy: true, and naming neither the owner nor the copy, which
+	// only its owner can save or discard.
+	inline constexpr std::string_view copies_use_sentence =
+	  "Someone's unsaved changes use it; it can be removed once they save or discard them.";
 
 	// `refs` without the drafts' references: what the live site and the
 	// image list use.

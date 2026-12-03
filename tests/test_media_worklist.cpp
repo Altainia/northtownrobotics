@@ -1202,11 +1202,19 @@ TEST_CASE("the worklists count an image used only in a copy", "[worklist][drafts
 	CHECK(use.draft_of == "Tim");
 	CHECK(admin::describe_uses(missing[0].uses).find("Ada") == std::string::npos);
 
-	// A delete from the image list is refused, naming nobody.
-	const auto refusal = admin::delete_asset_and_file(ctx, "robot.copied");
-	CHECK(refusal.find("Someone's unsaved changes to the robot Tim") != std::string::npos);
-	CHECK(refusal.find("Ada") == std::string::npos);
+	// A delete from the image list is refused, naming nobody and giving no
+	// advice nobody but the copy's owner could follow.
+	CHECK(admin::delete_asset_and_file(ctx, "robot.copied") ==
+	      "That image was not deleted. Someone's unsaved changes use it; it can be removed once they save or discard "
+	      "them.");
 	CHECK(std::filesystem::exists(fx.media_root / "img" / "robot.copied.png"));
+	// The Unused review's remove, for a copy taken since, says the same.
+	CHECK(admin::remove_unused_image(ctx, "robot.copied") ==
+	      "That image was not deleted. Someone's unsaved changes use it; it can be removed once they save or discard "
+	      "them.");
+	CHECK(admin::copies_use(admin::collect_draft_references(fx.drafts, fx.content, fx.tray), "robot.copied"));
+	CHECK(admin::drafts_using(admin::collect_draft_references(fx.drafts, fx.content, fx.tray), "robot.copied")
+	        .empty());
 
 	// A draft of the same item is still its own use, beside the copies'.
 	admin::draft_payload drafted;
@@ -1214,7 +1222,12 @@ TEST_CASE("the worklists count an image used only in a copy", "[worklist][drafts
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot.id, drafted, std::nullopt, 1, 0) ==
 	        admin::draft_save::saved);
 	CHECK(admin::drafts_using(admin::collect_draft_references(fx.drafts, fx.content, fx.tray), "robot.copied") ==
-	      std::vector<std::string>{"Draft of the robot Ada's private rename", "Someone's unsaved changes to the robot Tim"});
+	      std::vector<std::string>{"Draft of the robot Ada's private rename"});
+	// Both: the draft named as before, and the copy's sentence after.
+	CHECK(admin::delete_asset_and_file(ctx, "robot.copied") ==
+	      "That image is used by a draft (Draft of the robot Ada's private rename), so it was not deleted. Take it "
+	      "out of the draft, or publish or discard the draft, first. Someone's unsaved changes use it; it can be "
+	      "removed once they save or discard them.");
 	REQUIRE(fx.drafts.discard(admin::entity_kind::robot, robot.id));
 
 	// Every copy gone, it is free.

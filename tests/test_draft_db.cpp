@@ -387,3 +387,42 @@ TEST_CASE("keys_in_use counts a tray photo placed only in a copy", "[draft_db][u
 	CHECK(db.keys_in_use().empty());
 	CHECK(db.tray_keys_in_use().empty());
 }
+
+TEST_CASE("strip_key_from_unsaved clears the key from every copy and leaves drafts alone", "[draft_db][unsaved]")
+{
+	auto        db = make_db();
+	robot_entry robot;
+	robot.name           = "Typed name";
+	robot.slug           = "tim";
+	robot.hero_asset_key = "coach.photo";
+	auto robot_copy      = payload(admin::to_json(robot), {{"robot-hero", "coach.photo", "alt", "", "", false}});
+	robot_copy.album_changes = {{"tim", "coach.photo", true, ""}, {"tim", "coach.photo", false, ""}};
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::robot, 1, robot_copy, 3));
+
+	sponsor_entry sponsor;
+	sponsor.name           = "Atlas";
+	sponsor.logo_asset_key = "coach.photo";
+	REQUIRE(db.put_unsaved(8, admin::entity_kind::sponsor, 2, payload(admin::to_json(sponsor)), std::nullopt));
+
+	sponsor.logo_asset_key = "logo.other";
+	REQUIRE(db.put_unsaved(9, admin::entity_kind::sponsor, 2, payload(admin::to_json(sponsor)), std::nullopt));
+	REQUIRE(db.save(admin::entity_kind::robot, 1, robot_copy, std::nullopt, 7, 0) == admin::draft_save::saved);
+
+	REQUIRE(db.strip_key_from_unsaved("coach.photo"));
+
+	const auto r = db.find_unsaved(7, admin::entity_kind::robot, 1);
+	REQUIRE(r.has_value());
+	CHECK(admin::image_keys_of(*r).empty());
+	CHECK(admin::robot_from_json(r->payload.snapshot_json)->name == "Typed name");
+	CHECK(r->payload.placements.empty());
+	// A removal is not a use, and stays.
+	REQUIRE(r->payload.album_changes.size() == 1);
+	CHECK_FALSE(r->payload.album_changes[0].add);
+	CHECK(r->base_version == std::optional<int>{3});
+	CHECK(admin::sponsor_from_json(db.find_unsaved(8, admin::entity_kind::sponsor, 2)->payload.snapshot_json)
+	        ->logo_asset_key.empty());
+	CHECK(admin::sponsor_from_json(db.find_unsaved(9, admin::entity_kind::sponsor, 2)->payload.snapshot_json)
+	        ->logo_asset_key == "logo.other");
+	// The saved draft is a draft's business: kept as it was.
+	CHECK(admin::image_keys_of(*db.find(admin::entity_kind::robot, 1)).contains("coach.photo"));
+}

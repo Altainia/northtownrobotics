@@ -58,7 +58,9 @@ namespace admin
 			void delete_now(long long id);
 
 			// Each draft's use of a tray key, as the page title it sits on.
-			std::map<std::string, std::string> draft_uses();
+			// Each used key's label; `copy_only`, when given, gets the keys
+			// only someone's unsaved copy uses (no saved draft).
+			std::map<std::string, std::string> draft_uses(std::set<std::string>* copy_only = nullptr);
 			bool may_delete(const media::tray_photo& photo) const;
 			std::set<std::string> taken_keys();
 
@@ -164,7 +166,7 @@ namespace admin
 			slot->setId("photo-tray-upload");
 		}
 
-		std::map<std::string, std::string> photo_tray_screen::draft_uses()
+		std::map<std::string, std::string> photo_tray_screen::draft_uses(std::set<std::string>* copy_only)
 		{
 			// The worklists' naming (subject_of) and keys (image_keys_of).
 			std::map<std::string, std::string> uses;
@@ -205,7 +207,11 @@ namespace admin
 				}
 				for(const auto& key: image_keys_of(copy))
 				{
-					uses.emplace(key, label);
+					// A draft's label, already there, wins.
+					if(uses.emplace(key, label).second && copy_only != nullptr)
+					{
+						copy_only->insert(key);
+					}
 				}
 			}
 			return uses;
@@ -394,7 +400,13 @@ namespace admin
 				finish(true, "Nothing was deleted: you can delete only photos you uploaded.");
 				return;
 			}
-			const auto used_by = draft_uses();
+			std::set<std::string> copy_only;
+			const auto            used_by = draft_uses(&copy_only);
+			if(copy_only.contains(photo->key))
+			{
+				finish(true, "Nothing was deleted. " + std::string{copies_use_sentence});
+				return;
+			}
 			if(const auto used = used_by.find(photo->key); used != used_by.end())
 			{
 				finish(true, "Nothing was deleted. It is used in " + used->second + ".");

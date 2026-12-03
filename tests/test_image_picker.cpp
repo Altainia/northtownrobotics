@@ -600,6 +600,64 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	CHECK(render(*screen).find("stays in the list until nothing refers to it") != std::string::npos);
 }
 
+TEST_CASE("the re-point summary says what is true of unsaved copies, naming nobody", "[picker][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+
+	robot_entry robot;
+	robot.name = "Tim";
+	robot.slug = "tim";
+	robot.year = 2025;
+	robot.id   = fixture.content.add_robot(robot);
+	// Someone's copy alone names "robot.gone".
+	robot.hero_asset_key = "robot.gone";
+	admin::draft_payload copy;
+	copy.snapshot_json = admin::to_json(robot);
+	REQUIRE(fixture.drafts.put_unsaved(4242, admin::entity_kind::robot, robot.id, copy, std::nullopt));
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::missing)}, ctx);
+	REQUIRE(screen != nullptr);
+	REQUIRE(text_of(*screen, "count-unresolved") == "1");
+	click(*screen, "dashboard-missing-add-1");
+	click(*screen, "picker-tab-choose");
+	press(*screen, "picker-tile-0");
+	click(*screen, "picker-use");
+	CHECK(text_of(*screen, "repoint-question") ==
+	      "Nothing on the site or in a draft refers to \"robot.gone\", so there is nothing to change here.");
+	CHECK(text_of(*screen, "repoint-copies") ==
+	      "Someone's unsaved changes use it; it can be removed once they save or discard them.");
+	CHECK(text_of(*screen, "repoint-drafts").empty());
+	CHECK(find_by_id<Wt::WPushButton>(*screen, "repoint-confirm") == nullptr);
+	CHECK(render(*screen).find("draft's editor") == std::string::npos);
+
+	// Beside a live use: the live robot is re-pointed, the copy sentence
+	// added, and the copy left as its owner typed it.
+	click(*screen, "repoint-back");
+	robot_entry live = robot;
+	live.slug        = "other";
+	live.name        = "Other";
+	live.id          = fixture.content.add_robot(live);
+	const auto again = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::missing)}, ctx);
+	click(*again, "dashboard-missing-add-1");
+	click(*again, "picker-tab-choose");
+	press(*again, "picker-tile-0");
+	click(*again, "picker-use");
+	CHECK(text_of(*again, "repoint-copies") ==
+	      "Someone's unsaved changes use it; it can be removed once they save or discard them.");
+	REQUIRE(find_by_id<Wt::WPushButton>(*again, "repoint-confirm") != nullptr);
+	click(*again, "repoint-confirm");
+	CHECK(fixture.content.find_robot_by_id(live.id)->hero_asset_key == "robot.tim.hero");
+	CHECK(admin::robot_from_json(fixture.drafts.find_unsaved(4242, admin::entity_kind::robot, robot.id)
+	                               ->payload.snapshot_json)
+	        ->hero_asset_key == "robot.gone");
+}
+
 // The picker's Add tab adds. A key another robot or sponsor already uses is
 // refused, never replaced everywhere it appears (/admin/media's own upload,
 // which does replace, is accept_upload's default and pinned in

@@ -938,6 +938,9 @@ namespace admin
 			std::size_t                  gallery = 0;
 			bool                         person  = false;
 			std::size_t drafts = 0;
+			// Someone's unsaved copy: nobody but its owner can change it, so
+			// it is never counted as a draft to go and edit.
+			std::size_t copies = 0;
 			for(const auto& ref: collect_image_references(m_ctx, loaded.document))
 			{
 				if(ref.key != missing_key)
@@ -948,7 +951,7 @@ namespace admin
 				if(ref.kind == reference_kind::draft)
 				{
 					// Changed in the draft's own editor, never from here.
-					++drafts;
+					++(ref.unsaved_copy ? copies : drafts);
 					continue;
 				}
 				if(ref.kind == reference_kind::gallery_entry)
@@ -976,7 +979,10 @@ namespace admin
 			                             ". Drafts are not changed here: change the image in the draft's editor.";
 			if(editable.empty())
 			{
-				add_paragraph(group, gallery == 0 && drafts == 0
+				add_paragraph(group, gallery == 0 && drafts == 0 && copies > 0
+				                       ? "Nothing on the site or in a draft refers to " + quoted_missing +
+				                           ", so there is nothing to change here."
+				                       : gallery == 0 && drafts == 0
 				                       ? "Nothing refers to " + quoted_missing + " any more, so there is nothing to "
 				                                                                 "change."
 				                       : gallery == 0
@@ -990,6 +996,10 @@ namespace admin
 				if(gallery > 0 && drafts > 0)
 				{
 					add_paragraph(group, drafts_sentence)->setId("repoint-drafts");
+				}
+				if(copies > 0)
+				{
+					add_paragraph(group, std::string{copies_use_sentence})->setId("repoint-copies");
 				}
 				auto* const row  = add_button_row(group);
 				auto* const back = ui::add_button(row, "Choose a different image", ui::button_kind::secondary, "repoint-back");
@@ -1024,6 +1034,10 @@ namespace admin
 			if(drafts > 0)
 			{
 				add_paragraph(group, drafts_sentence)->setId("repoint-drafts");
+			}
+			if(copies > 0)
+			{
+				add_paragraph(group, std::string{copies_use_sentence})->setId("repoint-copies");
 			}
 			add_paragraph(group, std::string{"A page, robot or sponsor changed here is recorded in the history, where "
 			                                 "it can be reverted."} +
