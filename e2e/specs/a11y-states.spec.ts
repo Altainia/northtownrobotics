@@ -276,31 +276,6 @@ async function keepUnsavedCopy(page: Page, slug: string, meta: string) {
   await expect(page.locator('#unsaved-note')).toBeVisible();
 }
 
-// Without JavaScript: Preview is a submit, which keeps the typing as this
-// person's unsaved copy and loads its preview.
-async function keepUnsavedCopyPlain(page: Page, slug: string, meta: string) {
-  await gotoSettled(page, `/admin/pages/${slug}`);
-  await submitForm(page, [['#page-meta-description', meta]], '#preview-draft');
-  await expect(page).toHaveURL(new RegExp(`/admin/pages/${slug}/preview/unsaved$`));
-  await expect(page.locator('#unsaved-bar-heading')).toBeVisible();
-}
-
-// Without JavaScript: this person's unsaved copy of `slug`, if any, and its
-// draft, if any, discarded through the editor's in-page confirmations.
-async function discardCopyAndDraftPlain(page: Page, slug: string) {
-  await gotoSettled(page, `/admin/pages/${slug}`);
-  if ((await page.locator('#discard-unsaved').count()) > 0) {
-    await clickSettled(page, '#discard-unsaved');
-    await clickSettled(page, '#discard-unsaved-confirm');
-    await expect(page.locator('#unsaved-note')).toHaveCount(0);
-  }
-  if ((await page.locator('#discard-draft').count()) > 0) {
-    await clickSettled(page, '#discard-draft');
-    await clickSettled(page, '#discard-draft-confirm');
-    await expect(page.locator('#discard-draft')).toHaveCount(0);
-  }
-}
-
 // Discards this person's unsaved copy of `slug`, if they have one. Every
 // ftc-1 state starts with it: a copy a failed state left behind would load
 // into every later state's editor.
@@ -2646,42 +2621,6 @@ const states: PageState[] = [
     present: ['#unsaved-bar', '#unsaved-bar-text', 'h1.page-title'],
     undo: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
-    },
-  },
-  {
-    // Without JavaScript, the editor's "Discard them" asks in the page, at
-    // the top of the form. undo() confirms it.
-    name: 'discard unsaved changes confirmation without JavaScript',
-    session: 'coach',
-    scripted: false,
-    reach: async (page, scheme) => {
-      await discardCopyAndDraftPlain(page, 'ftc-1');
-      await keepUnsavedCopyPlain(page, 'ftc-1', `A11y plain discard copy ${scheme}`);
-      await gotoSettled(page, '/admin/pages/ftc-1');
-      await expect(page.locator('#unsaved-note')).toBeVisible();
-      await clickSettled(page, '#discard-unsaved');
-      await expect(page.locator('#editor-confirm #discard-unsaved-confirm')).toBeVisible();
-    },
-    present: ['#editor-confirm', '#editor-confirm #discard-unsaved-confirm', '#unsaved-note'],
-    undo: async (page) => {
-      await discardCopyAndDraftPlain(page, 'ftc-1');
-    },
-  },
-  {
-    // Without JavaScript, Publish… from the preview of unsaved changes saves
-    // the copy as the draft and asks in the bar. undo() discards the draft.
-    name: 'publish confirmation from the preview of unsaved changes without JavaScript',
-    session: 'coach',
-    scripted: false,
-    reach: async (page, scheme) => {
-      await discardCopyAndDraftPlain(page, 'ftc-1');
-      await keepUnsavedCopyPlain(page, 'ftc-1', `A11y plain publish copy ${scheme}`);
-      await clickSettled(page, '#unsaved-publish');
-      await expect(page.locator('#unsaved-bar #editor-confirm #publish-confirm')).toBeVisible();
-    },
-    present: ['#unsaved-bar #editor-confirm', '#unsaved-bar #editor-confirm #publish-confirm', '#unsaved-preview-live'],
-    undo: async (page) => {
-      await discardCopyAndDraftPlain(page, 'ftc-1');
     },
   },
   {

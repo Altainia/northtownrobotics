@@ -4372,5 +4372,12 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
 - **An event's Preview is refused while a time does not parse.** A copy holds the event as an entry,
   which cannot hold a mistyped date, so Preview says what the editor's Save draft would and keeps the
   typing.
+- **The no-JavaScript confirmations of unsaved copies are not axe-scanned**: the editor's in-page
+  "Discard them" question (`#editor-confirm #discard-unsaved-confirm`) and Publish…'s question in the
+  preview's bar (`#unsaved-bar #editor-confirm #publish-confirm`). Each appears only after a press, and
+  every no-JavaScript page after the first carries Wt's `<meta http-equiv="refresh" content="200">`,
+  which axe flags as critical (the same reason the change-password page's no-JS error states are not
+  scanned, above). Their markup is the frame's `#editor-confirm`, the same as every drafted editor's
+  no-JS confirmation; `e2e/specs/preview-unsaved.spec.ts` and `robot-drafts.spec.ts` press both.
 - **Closing the tab on a preview leaves the copy behind**; it is restored the next time the editor is
   opened.
