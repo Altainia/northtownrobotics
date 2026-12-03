@@ -383,7 +383,7 @@ namespace admin
 		bool sponsor_editor_screen::valid(sponsor_entry& state, const std::string& refused)
 		{
 			return valid_fields(state, refused) &&
-			       m_logo.valid(state.logo_asset_key, image_kept(state.logo_asset_key),
+			       m_logo.valid(state.logo_asset_key, image_kept(state.logo_asset_key), refused,
 			                    [this](const std::string& message) { report(message); });
 		}
 

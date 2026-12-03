@@ -80,7 +80,7 @@ namespace admin
 		m_key.control->changed().connect([mark_dirty = std::move(mark_dirty)] { mark_dirty(); });
 	}
 
-	bool placed_image_field::valid(const std::string& key, bool kept,
+	bool placed_image_field::valid(const std::string& key, bool kept, const std::string& refused,
 	                               const std::function<void(const std::string&)>& report)
 	{
 		clear_field_error(m_key);
@@ -93,7 +93,7 @@ namespace admin
 		if(!may_see(key) && !kept)
 		{
 			set_field_error(m_key, "That key is not one you can use here. Choose an image with Choose image….");
-			report("The draft was not saved: the " + m_words.key_noun + " is not one you can use.");
+			report(refused + ": the " + m_words.key_noun + " is not one you can use.");
 			return false;
 		}
 		// A photo still in the tray goes on the site only with the alt text
@@ -111,7 +111,7 @@ namespace admin
 				set_field_error(m_key,
 				                "This photo is not on the site yet, so it needs alt text: say what it shows in "
 				                "\"Alt text, as used here\".");
-				report("The draft was not saved: the " + m_words.photo_noun + " needs alt text.");
+				report(refused + ": the " + m_words.photo_noun + " needs alt text.");
 				return false;
 			}
 		}

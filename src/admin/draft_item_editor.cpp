@@ -110,13 +110,61 @@ namespace admin
 	}
 
 	template<typename Entry>
-	void draft_item_editor<Entry>::rebuilt(bool just_saved)
+	void draft_item_editor<Entry>::rebuilt(bool just_saved, bool just_published)
 	{
 		load();
 		m_just_saved     = just_saved;
-		m_just_published = false;
+		m_just_published = just_published;
 		build();
 		m_frame->mark_clean();
+	}
+
+	template<typename Entry>
+	std::optional<bool> draft_item_editor<Entry>::save_typing(const std::string& refused, const std::string& failed)
+	{
+		// The server cannot see the browser's dirty mark, so it compares the
+		// form with what it loaded — which is also how a browser without
+		// JavaScript, whose every button is enabled, gets the same.
+		auto       state      = form_state();
+		const auto placements = form_placements(state);
+		if(!form_differs(state, placements))
+		{
+			return false;
+		}
+		if(!valid(state, refused))
+		{
+			return std::nullopt;
+		}
+		switch(write_draft(state, form_placements(state)))
+		{
+		case draft_save::stale:
+			report_stale();
+			return std::nullopt;
+		case draft_save::failed:
+			report(failed);
+			return std::nullopt;
+		case draft_save::saved:
+			break;
+		}
+		rebuilt(true);
+		return true;
+	}
+
+	template<typename Entry>
+	album_write draft_item_editor<Entry>::write_typed(const std::function<void(std::vector<placement>&)>& edit,
+	                                                  std::vector<album_change>                          changes)
+	{
+		auto state = form_state();
+		// Save draft's own check and sentence: the write saves what is
+		// typed, so it may save only what Save draft would. valid() has
+		// reported (field errors, the summary); the popup repeats it.
+		if(!valid(state, "The draft was not saved"))
+		{
+			return album_write{.refusal = status().summary()->text().toUTF8()};
+		}
+		auto placements = form_placements(state);
+		edit(placements);
+		return album_write{.saved = write_draft(state, std::move(placements), std::move(changes))};
 	}
 
 	template<typename Entry>
@@ -195,15 +243,14 @@ namespace admin
 		// render leaves the account present and the write refused.
 		if(const auto refusal = draft_write_refusal(m_session, verb); !refusal.empty())
 		{
-			build();
+			rebuilt(false);
 			report(refusal);
 			return false;
 		}
 		if(!m_live.has_value() || !traits::find(m_content, m_id).has_value())
 		{
 			report("This " + noun() + " no longer exists, so nothing was " + verb + ".");
-			load();
-			build();
+			rebuilt(false);
 			return false;
 		}
 		return true;
@@ -218,15 +265,14 @@ namespace admin
 		}
 		if(const auto refusal = publish_refusal(m_session, verb); !refusal.empty())
 		{
-			build();
+			rebuilt(false);
 			report(refusal);
 			return false;
 		}
 		if(!m_live.has_value() || !traits::find(m_content, m_id).has_value())
 		{
 			report("This " + noun() + " no longer exists, so nothing was " + verb + ".");
-			load();
-			build();
+			rebuilt(false);
 			return false;
 		}
 		return true;
@@ -304,7 +350,7 @@ namespace admin
 		}
 		if(const auto refusal = draft_write_refusal(m_session, "discarded"); !refusal.empty())
 		{
-			build();
+			rebuilt(false);
 			report(refusal);
 			return;
 		}
@@ -328,30 +374,12 @@ namespace admin
 		{
 			return;
 		}
-		// Save & publish: what is typed goes into the draft first. The server
-		// cannot see the browser's dirty mark, so it compares the form with
-		// what it loaded — which is also how a browser without JavaScript,
-		// whose Publish… is always enabled, gets the same.
-		auto       state      = form_state();
-		const auto placements = form_placements(state);
-		if(form_differs(state, placements))
+		// Save & publish: what is typed goes into the draft first.
+		if(!save_typing("Nothing was published",
+		                "The draft could not be saved, so nothing was published. Try again in a moment.")
+		      .has_value())
 		{
-			if(!valid(state, "Nothing was published"))
-			{
-				return;
-			}
-			switch(write_draft(state, placements))
-			{
-			case draft_save::stale:
-				report_stale();
-				return;
-			case draft_save::failed:
-				report("The draft could not be saved, so nothing was published. Try again in a moment.");
-				return;
-			case draft_save::saved:
-				break;
-			}
-			rebuilt(true);
+			return;
 		}
 		if(!m_draft.has_value() && m_live->published)
 		{
@@ -390,11 +418,7 @@ namespace admin
 		{
 		case publish_outcome::published:
 		case publish_outcome::albums_failed:
-			load();
-			m_just_saved     = false;
-			m_just_published = result.outcome == publish_outcome::published;
-			build();
-			m_frame->mark_clean();
+			rebuilt(false, result.outcome == publish_outcome::published);
 			if(result.outcome == publish_outcome::published)
 			{
 				announce(result.message);
@@ -409,7 +433,7 @@ namespace admin
 			{
 				// The actor lost publish rights: the screen loses its publish
 				// controls with the refusal.
-				build();
+				rebuilt(false);
 			}
 			report(result.message);
 			return;
@@ -427,18 +451,26 @@ namespace admin
 		{
 			return;
 		}
-		if(!m_words.unpublish(m_ctx, m_id))
+		// What is typed goes into the draft first, as Save & publish does:
+		// the rebuild that shows the item off the site would otherwise drop
+		// it. Typing Save draft would refuse stops the Unpublish, with the
+		// typing kept and the reason said.
+		const auto saved = save_typing(
+		  "Nothing was unpublished", "The draft could not be saved, so nothing was unpublished. Try again in a moment.");
+		if(!saved.has_value())
 		{
-			report("The " + noun() +
-			       " could not be taken off the site. It may be off it already; this shows it as it is now.");
-			load();
-			build();
 			return;
 		}
-		load();
-		m_just_published = false;
-		build();
-		announce(m_words.unpublished);
+		const auto lead = *saved ? std::string{"Saved your changes to the draft. "} : std::string{};
+		if(!m_words.unpublish(m_ctx, m_id))
+		{
+			rebuilt(*saved);
+			report(lead + "The " + noun() +
+			       " could not be taken off the site. It may be off it already; this shows it as it is now.");
+			return;
+		}
+		rebuilt(*saved);
+		announce(lead + m_words.unpublished);
 	}
 
 	template<typename Entry>
@@ -450,7 +482,7 @@ namespace admin
 		// deletes.
 		if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
 		{
-			build();
+			rebuilt(false);
 			report(refusal);
 			return;
 		}
@@ -459,8 +491,7 @@ namespace admin
 		if(!current.has_value())
 		{
 			report("This " + noun() + " no longer exists.");
-			load();
-			build();
+			rebuilt(false);
 			return;
 		}
 
@@ -478,9 +509,8 @@ namespace admin
 			app->setInternalPath(std::string{path_for(traits::list)}, true);
 			return;
 		}
+		rebuilt(false);
 		report(summary + ".");
-		load();
-		build();
 	}
 
 	template class draft_item_editor<robot_entry>;

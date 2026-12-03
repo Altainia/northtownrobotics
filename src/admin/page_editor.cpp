@@ -333,6 +333,14 @@ namespace admin
 
 			void load();
 			void build();
+			// EVERY rebuild after a press goes through here: load(), build()
+			// and the form clean (draft_item_editor::rebuilt says why).
+			void rebuilt(bool just_saved, bool just_published = false);
+			// What is typed, saved into the draft before an action that
+			// rebuilds the form (draft_item_editor::save_typing): false,
+			// nothing to save; true, saved and rebuilt; nullopt, refused and
+			// reported, the typing kept.
+			std::optional<bool> save_typing(const std::string& refused, const std::string& failed);
 			void build_title();
 			// What the shared frame shows: the live row, the draft, and this
 			// session's rights as they are now.
@@ -362,7 +370,8 @@ namespace admin
 			// The press's re-check for a draft write: false (and the reason
 			// reported) when it may not go ahead.
 			bool may_write_draft(const std::string& verb);
-			bool valid_page_fields(const page_snapshot& state);
+			// `refused` leads the report ("The draft was not saved: ").
+			bool valid_page_fields(const page_snapshot& state, const std::string& refused = "The draft was not saved: ");
 			// The placements a write of `state` carries (drafts spec §4): the
 			// album ones, and each section's only while that section is in
 			// `state` showing the key it was written for.
@@ -512,34 +521,77 @@ namespace admin
 			    .write =
 			      [this](const std::function<void(std::vector<placement>&)>& edit, std::vector<album_change> changes)
 			    {
-				    const auto state      = form_state();
-				    auto       placements = placements_for(state);
+				    const auto state = form_state();
+				    // Save draft's own checks and sentences: the write saves
+				    // what is typed, so it may save only what Save draft
+				    // would. They have reported (field errors, the summary);
+				    // the popup repeats it.
+				    if(!valid_page_fields(state) || !valid_images(state))
+				    {
+					    return album_write{.refusal = status().summary()->text().toUTF8()};
+				    }
+				    auto placements = placements_for(state);
 				    edit(placements);
 				    switch(write_draft(state, std::move(placements), std::move(changes)))
 				    {
 				    case write_result::saved:
-					    return draft_save::saved;
+					    return album_write{.saved = draft_save::saved};
 				    case write_result::stale:
-					    return draft_save::stale;
+					    return album_write{.saved = draft_save::stale};
 				    case write_result::failed:
 					    break;
 				    }
-				    return draft_save::failed;
+				    return album_write{.saved = draft_save::failed};
 			    },
-			    .rebuilt =
-			      [this]
-			    {
-				    load();
-				    m_just_saved     = false;
-				    m_just_published = false;
-				    build();
-				    m_frame->mark_clean();
-			    },
+			    .rebuilt      = [this] { rebuilt(false); },
 			    .report_stale = [this] { report_stale(); },
 			    .report       = [this](const std::string& message) { report(message); },
 			    .announce     = [this](const std::string& message) { announce(message); }});
 			load();
 			build();
+		}
+
+		void page_editor_screen::rebuilt(bool just_saved, bool just_published)
+		{
+			load();
+			m_just_saved     = just_saved;
+			m_just_published = just_published;
+			build();
+			m_frame->mark_clean();
+		}
+
+		std::optional<bool> page_editor_screen::save_typing(const std::string& refused, const std::string& failed)
+		{
+			// The server cannot see the browser's dirty mark, so it compares
+			// the form with what it loaded — which is also how a browser
+			// without JavaScript, whose every button is enabled, gets the
+			// same. A placement made since the draft was saved (alt text
+			// written in the picker for a key the field already named) is
+			// unsaved too.
+			const auto state      = form_state();
+			const auto placements = placements_for(state);
+			const auto saved      = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
+			if(to_json(state) == to_json(m_base) && placements == saved)
+			{
+				return false;
+			}
+			if(!valid_page_fields(state, refused) || !valid_images(state, image_check::all, refused))
+			{
+				return std::nullopt;
+			}
+			switch(write_draft(state, placements))
+			{
+			case write_result::stale:
+				report_stale();
+				return std::nullopt;
+			case write_result::failed:
+				report(failed);
+				return std::nullopt;
+			case write_result::saved:
+				break;
+			}
+			rebuilt(true);
+			return true;
 		}
 
 		void page_editor_screen::load()
@@ -985,21 +1037,20 @@ namespace admin
 			// the render leaves the account present and the write refused.
 			if(const auto refusal = draft_write_refusal(m_session, verb); !refusal.empty())
 			{
-				build();
+				rebuilt(false);
 				report(refusal);
 				return false;
 			}
 			if(!m_live.has_value() || !m_content.find_page_by_id(m_page_id).has_value())
 			{
 				report("This page no longer exists, so nothing was saved.");
-				load();
-				build();
+				rebuilt(false);
 				return false;
 			}
 			return true;
 		}
 
-		bool page_editor_screen::valid_page_fields(const page_snapshot& state)
+		bool page_editor_screen::valid_page_fields(const page_snapshot& state, const std::string& refused)
 		{
 			clear_field_error(m_slug);
 			clear_field_error(m_title);
@@ -1008,7 +1059,7 @@ namespace admin
 			if(slug.empty())
 			{
 				set_field_error(m_slug, "A page needs a slug.");
-				report("The draft was not saved: the page needs a slug.");
+				report(refused + "the page needs a slug.");
 				return false;
 			}
 			// The check seed_loader.cpp applies at seed time. Wt's built-in
@@ -1020,7 +1071,7 @@ namespace admin
 			if(paths::reserved_slugs().contains(slug))
 			{
 				set_field_error(m_slug, "'/" + slug + "/' is reserved by the site and cannot be a page slug.");
-				report("The draft was not saved: '" + slug + "' is a reserved path prefix.");
+				report(refused + "'" + slug + "' is a reserved path prefix.");
 				return false;
 			}
 			// slugify is what derived every existing slug, so anything it
@@ -1028,20 +1079,20 @@ namespace admin
 			if(paths::slugify(slug) != slug)
 			{
 				set_field_error(m_slug, "Use lowercase letters, digits and hyphens only.");
-				report("The draft was not saved: a slug may contain lowercase letters, digits and hyphens only.");
+				report(refused + "a slug may contain lowercase letters, digits and hyphens only.");
 				return false;
 			}
 			if(state.page.title.empty())
 			{
 				set_field_error(m_title, "A page needs a title.");
-				report("The draft was not saved: the page needs a title.");
+				report(refused + "the page needs a title.");
 				return false;
 			}
 			if(std::ranges::any_of(m_content.load_pages(false),
 			                       [&](const page_entry& other) { return other.id != m_page_id && other.slug == slug; }))
 			{
 				set_field_error(m_slug, "Another page already uses that slug.");
-				report("The draft was not saved: another page already uses the slug '" + slug + "'.");
+				report(refused + "another page already uses the slug '" + slug + "'.");
 				return false;
 			}
 			return true;
@@ -1317,11 +1368,7 @@ namespace admin
 			case write_result::saved:
 				break;
 			}
-			load();
-			m_just_saved     = true;
-			m_just_published = false;
-			build();
-			m_frame->mark_clean();
+			rebuilt(true);
 			announce("Saved.");
 		}
 
@@ -1364,11 +1411,7 @@ namespace admin
 			case write_result::saved:
 				break;
 			}
-			load();
-			m_just_saved     = false;
-			m_just_published = false;
-			build();
-			m_frame->mark_clean();
+			rebuilt(false);
 			announce("Added a section to the draft. Choose its type.");
 		}
 
@@ -1412,11 +1455,7 @@ namespace admin
 			case write_result::saved:
 				break;
 			}
-			load();
-			m_just_saved     = false;
-			m_just_published = false;
-			build();
-			m_frame->mark_clean();
+			rebuilt(false);
 			announce("Deleted section " + std::to_string(ordinal) + " from the draft.");
 		}
 
@@ -1428,7 +1467,7 @@ namespace admin
 			}
 			if(const auto refusal = draft_write_refusal(m_session, "discarded"); !refusal.empty())
 			{
-				build();
+				rebuilt(false);
 				report(refusal);
 				return;
 			}
@@ -1438,19 +1477,11 @@ namespace admin
 			if(!m_drafts.discard(entity_kind::page, m_page_id, version) &&
 			   m_drafts.find(entity_kind::page, m_page_id).has_value())
 			{
-				load();
-				m_just_saved     = false;
-				m_just_published = false;
-				build();
-				m_frame->mark_clean();
+				rebuilt(false);
 				report("Someone saved this draft again, so it was not discarded.");
 				return;
 			}
-			load();
-			m_just_saved     = false;
-			m_just_published = false;
-			build();
-			m_frame->mark_clean();
+			rebuilt(false);
 			announce("Discarded the draft. This is the live page.");
 		}
 
@@ -1463,7 +1494,7 @@ namespace admin
 			// that built the button. Publish rights: a drafter never deletes.
 			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
 			{
-				build();
+				rebuilt(false);
 				report(refusal);
 				return;
 			}
@@ -1472,8 +1503,7 @@ namespace admin
 			if(!current.has_value())
 			{
 				report("This page no longer exists.");
-				load();
-				build();
+				rebuilt(false);
 				return;
 			}
 
@@ -1497,8 +1527,7 @@ namespace admin
 				return;
 			}
 			report(summary + ".");
-			load();
-			build();
+			rebuilt(false);
 		}
 
 		// ── Publish and Unpublish ─────────────────────────────────────────────
@@ -1521,15 +1550,14 @@ namespace admin
 			}
 			if(const auto refusal = publish_refusal(m_session, verb); !refusal.empty())
 			{
-				build();
+				rebuilt(false);
 				report(refusal);
 				return false;
 			}
 			if(!m_live.has_value() || !m_content.find_page_by_id(m_page_id).has_value())
 			{
 				report("This page no longer exists, so nothing was " + verb + ".");
-				load();
-				build();
+				rebuilt(false);
 				return false;
 			}
 			return true;
@@ -1542,37 +1570,12 @@ namespace admin
 				return;
 			}
 
-			// Save & publish: what is typed goes into the draft first. The
-			// server cannot see the browser's dirty mark, so it compares the
-			// form with what it loaded — which is also how a browser without
-			// JavaScript, whose Publish… is always enabled, gets the same.
-			// A placement made since the draft was saved (alt text written in
-			// the picker for a key the field already named) is unsaved too.
-			const auto state      = form_state();
-			const auto placements = placements_for(state);
-			const auto saved      = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
-			if(to_json(state) != to_json(m_base) || placements != saved)
+			// Save & publish: what is typed goes into the draft first.
+			if(!save_typing("The draft was not saved: ",
+			                "The draft could not be saved, so nothing was published. Try again in a moment.")
+			      .has_value())
 			{
-				if(!valid_page_fields(state) || !valid_images(state))
-				{
-					return;
-				}
-				switch(write_draft(state, placements))
-				{
-				case write_result::stale:
-					report_stale();
-					return;
-				case write_result::failed:
-					report("The draft could not be saved, so nothing was published. Try again in a moment.");
-					return;
-				case write_result::saved:
-					break;
-				}
-				load();
-				m_just_saved     = true;
-				m_just_published = false;
-				build();
-				m_frame->mark_clean();
+				return;
 			}
 			if(!m_draft.has_value() && m_live->published)
 			{
@@ -1614,11 +1617,7 @@ namespace admin
 			case publish_outcome::published:
 			case publish_outcome::albums_failed:
 			{
-				load();
-				m_just_saved     = false;
-				m_just_published = result.outcome == publish_outcome::published;
-				build();
-				m_frame->mark_clean();
+				rebuilt(false, result.outcome == publish_outcome::published);
 				if(result.outcome == publish_outcome::published)
 				{
 					announce(result.message);
@@ -1644,7 +1643,7 @@ namespace admin
 				{
 					// The actor lost publish rights: the screen loses its
 					// publish controls with the refusal.
-					build();
+					rebuilt(false);
 				}
 				report(result.message);
 				return;
@@ -1661,19 +1660,27 @@ namespace admin
 			{
 				return;
 			}
-			if(!unpublish_page(m_ctx, m_page_id))
+			// What is typed goes into the draft first, as Save & publish
+			// does: the rebuild that shows the page off the site would
+			// otherwise drop it. Typing Save draft would refuse stops the
+			// Unpublish, with the typing kept and the reason said.
+			const auto saved = save_typing(
+			  "Nothing was unpublished: ", "The draft could not be saved, so nothing was unpublished. Try again in a moment.");
+			if(!saved.has_value())
 			{
-				report("The page could not be taken off the site. It may be off it already; this shows it as it is "
-				       "now.");
-				load();
-				build();
 				return;
 			}
-			load();
-			m_just_published = false;
-			build();
-			announce("Unpublished. The page is off the site; it stays here, with its draft, and can be published "
-			         "again.");
+			const auto lead = *saved ? std::string{"Saved your changes to the draft. "} : std::string{};
+			if(!unpublish_page(m_ctx, m_page_id))
+			{
+				rebuilt(*saved);
+				report(lead + "The page could not be taken off the site. It may be off it already; this shows it as it "
+				              "is now.");
+				return;
+			}
+			rebuilt(*saved);
+			announce(lead + "Unpublished. The page is off the site; it stays here, with its draft, and can be "
+			                "published again.");
 			nav_changed();
 		}
 

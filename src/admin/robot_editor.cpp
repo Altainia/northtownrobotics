@@ -258,12 +258,7 @@ namespace admin
 			    { return m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{}; },
 			    .write =
 			      [this](const std::function<void(std::vector<placement>&)>& edit, std::vector<album_change> changes)
-			    {
-				    const auto state      = form_state();
-				    auto       placements = form_placements(state);
-				    edit(placements);
-				    return write_draft(state, std::move(placements), std::move(changes));
-			    },
+			    { return write_typed(edit, std::move(changes)); },
 			    .rebuilt      = [this] { rebuilt(false); },
 			    .report_stale = [this] { report_stale(); },
 			    .report       = [this](const std::string& message) { report(message); },
@@ -386,7 +381,7 @@ namespace admin
 		bool robot_editor_screen::valid(robot_entry& state, const std::string& refused)
 		{
 			return valid_fields(state, refused) &&
-			       m_hero.valid(state.hero_asset_key, image_kept(state.hero_asset_key),
+			       m_hero.valid(state.hero_asset_key, image_kept(state.hero_asset_key), refused,
 			                    [this](const std::string& message) { report(message); });
 		}
 

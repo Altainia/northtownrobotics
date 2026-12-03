@@ -5,6 +5,7 @@
 #include <Wt/WText.h>
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,17 @@ namespace admin
 		std::string draft;
 	};
 
+	// What a host's write did. `refusal` set: the editor's own checks, the
+	// ones Save draft runs (valid()), refused what is typed; the editor has
+	// said why on its screen (field errors and its summary), `refusal` is
+	// that sentence for a popup to repeat, and nothing was written. Unset:
+	// `saved` says how the write went.
+	struct album_write
+	{
+		draft_save                 saved{draft_save::failed};
+		std::optional<std::string> refusal{};
+	};
+
 	// What the editor holding the album supplies. Every function but
 	// may_write is called at a press after the sign-in re-check, which the
 	// widget runs first (and may_write runs itself).
@@ -58,9 +70,12 @@ namespace admin
 		std::function<const std::vector<placement>&()> placements;
 		std::function<std::vector<album_change>()>     saved_changes;
 		// Writes the draft with what is typed: the placements the editor
-		// would write, passed through `edit`, and `changes`.
-		std::function<draft_save(const std::function<void(std::vector<placement>&)>& edit,
-		                         std::vector<album_change>                          changes)>
+		// would write, passed through `edit`, and `changes`. What is typed is
+		// checked first exactly as Save draft checks it (the editor's
+		// valid(), a drafter's image keys among it), because the write saves
+		// it: an album change is never a way round Save draft's refusals.
+		std::function<album_write(const std::function<void(std::vector<placement>&)>& edit,
+		                          std::vector<album_change>                          changes)>
 		  write;
 		// After a write: the editor reloaded and rebuilt, marked clean.
 		std::function<void()> rebuilt;
@@ -106,8 +121,10 @@ namespace admin
 		                 const std::vector<Wt::WText*>& errors);
 		// The add (or the undoing of a removal) and its placement, written
 		// to the draft with what is typed. False, said through `refuse`,
-		// when refused.
-		bool add_photo(const album_names& names, placement made, const std::function<void(const std::string&)>& refuse);
+		// when refused; through `refuse_typed`, as the editor's own
+		// sentence, when what is typed is what was refused.
+		bool add_photo(const album_names& names, placement made, const std::function<void(const std::string&)>& refuse,
+		               const std::function<void(const std::string&)>& refuse_typed);
 		void remove_photo(const album_names& names, const std::string& key, const std::string& prefix);
 
 		// A COPY: the handlers fire long after the render that built it.

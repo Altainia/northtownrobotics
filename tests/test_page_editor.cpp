@@ -293,6 +293,37 @@ TEST_CASE("opening a page with a draft shows the draft's values and the banner n
 	CHECK(value_of(*ed2, "page-title") == "Title frc");
 }
 
+TEST_CASE("Unpublish saves what is typed into the page's draft first, and refuses typing Save draft would")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page = fx.add_page("frc", true);
+	auto       ctx  = fx.context();
+	auto       ed   = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	// Typing Save draft refuses: nothing is unpublished, the typing kept.
+	type_into(*ed, "page-title", "");
+	click(*ed, "unpublish-page");
+	click(*ed, "unpublish-confirm");
+	CHECK(fx.content.find_page_by_id(page)->published);
+	CHECK(text_of(*ed, "page-editor-summary") == "Nothing was unpublished: the page needs a title.");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+
+	type_into(*ed, "page-title", "FRC, typed before Unpublish");
+	click(*ed, "unpublish-page");
+	click(*ed, "unpublish-confirm");
+	CHECK_FALSE(fx.content.find_page_by_id(page)->published);
+	CHECK(draft_of(fx, page).page.title == "FRC, typed before Unpublish");
+	CHECK(value_of(*ed, "page-title") == "FRC, typed before Unpublish");
+	CHECK(attribute_of(*ed, "save-draft", "data-clean-label") == "Saved ✓");
+	CHECK(text_of(*ed, "page-editor-live").starts_with("Saved your changes to the draft. Unpublished."));
+}
+
 TEST_CASE("Save draft writes the draft, not the page")
 {
 	Wt::Test::WTestEnvironment env;

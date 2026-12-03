@@ -1612,6 +1612,114 @@ TEST_CASE("a tray photo as the robot's hero needs its alt text before the draft 
 	CHECK(draft->payload.placements.front().from_tray);
 }
 
+TEST_CASE("a drafter's album add saves nothing while the typed hero key is one they may not use")
+{
+	// Without JavaScript: the album's own fields. An album change writes
+	// what is typed with it, so it asks Save draft's questions first.
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	sign_in_drafter(fx);
+	REQUIRE(fx.seed_manifest(media::manifest_document{}).ok);
+	media::tray_photo photo;
+	photo.key           = "photo.2026-12-02-1";
+	photo.file          = "2026-12-02-1.jpg";
+	photo.original_name = "IMG_1.jpg";
+	photo.uploaded_by   = 1;
+	photo.width         = 64;
+	photo.height        = 48;
+	REQUIRE(fx.tray.add(photo) > 0);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "robot-hero-asset-key", "staff.coach-rivera");
+	type_into(*ed, "robot-gallery-album-new-key", photo.key);
+	type_into(*ed, "robot-gallery-album-new-alt", "Sparky in the pit");
+	click(*ed, "robot-gallery-album-new-submit");
+
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+	CHECK(text_of(*ed, "robot-editor-summary") ==
+	      "The draft was not saved: the hero image key is not one you can use.");
+	CHECK(text_of(*ed, "robot-hero-asset-key-error").find("not one you can use") != std::string::npos);
+	// The typing is kept, to be put right.
+	CHECK(value_of(*ed, "robot-hero-asset-key") == "staff.coach-rivera");
+
+	// Put right, the same add goes into the draft.
+	type_into(*ed, "robot-hero-asset-key", "");
+	click(*ed, "robot-gallery-album-new-submit");
+	const auto draft = fx.drafts.find(admin::entity_kind::robot, robot);
+	REQUIRE(draft.has_value());
+	CHECK(draft->payload.album_changes.size() == 1);
+}
+
+TEST_CASE("Unpublish saves what is typed into the robot's draft first, and refuses typing Save draft would")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	fx.sign_in_as(auth::role::admin);
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot, ctx);
+	REQUIRE(ed != nullptr);
+
+	// Typing Save draft refuses: nothing is unpublished, the typing kept.
+	type_into(*ed, "robot-name", "");
+	click(*ed, "unpublish-robot");
+	click(*ed, "unpublish-confirm");
+	CHECK(fx.content.find_robot_by_id(robot)->published);
+	CHECK(text_of(*ed, "robot-editor-summary") == "Nothing was unpublished: the robot needs a name.");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+
+	type_into(*ed, "robot-name", "Sparky");
+	type_into(*ed, "robot-season", "Reefscape");
+	click(*ed, "unpublish-robot");
+	click(*ed, "unpublish-confirm");
+	CHECK_FALSE(fx.content.find_robot_by_id(robot)->published);
+	const auto draft = fx.drafts.find(admin::entity_kind::robot, robot);
+	REQUIRE(draft.has_value());
+	CHECK(admin::robot_from_json(draft->payload.snapshot_json)->season == "Reefscape");
+	// The rebuilt form shows it, and its Save draft reads as just saved.
+	CHECK(value_of(*ed, "robot-season") == "Reefscape");
+	auto* const save = find_by_id<Wt::WPushButton>(*ed, "save-draft");
+	REQUIRE(save != nullptr);
+	CHECK(save->attributeValue("data-clean-label").toUTF8() == "Saved ✓");
+	CHECK(text_of(*ed, "robot-editor-live").starts_with("Saved your changes to the draft. Unpublished."));
+}
+
+TEST_CASE("Save & publish refused on the robot's hero says nothing was published, not that the draft was not saved")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	fx.sign_in_as(auth::role::admin);
+	media::tray_photo photo;
+	photo.key           = "photo.2026-12-02-1";
+	photo.file          = "2026-12-02-1.jpg";
+	photo.original_name = "IMG_1.jpg";
+	photo.uploaded_by   = 1;
+	photo.width         = 64;
+	photo.height        = 48;
+	REQUIRE(fx.tray.add(photo) > 0);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "robot-hero-asset-key", photo.key);
+	click(*ed, "publish-robot");
+	CHECK(text_of(*ed, "robot-editor-summary") == "Nothing was published: the hero photo needs alt text.");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+}
+
 TEST_CASE("a robot draft's slug naming an album with photos lists them, and refuses adding one it already holds")
 {
 	Wt::Test::WTestEnvironment env;

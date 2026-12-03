@@ -25,9 +25,9 @@ namespace admin
 		// prefix of its fields: <prefix>-placement, <prefix>-alt and
 		// <prefix>-credit.
 		std::string where;
-		// In "The draft was not saved: the <key_noun> is not one you can use."
+		// In "<refused>: the <key_noun> is not one you can use."
 		std::string key_noun;
-		// In "The draft was not saved: the <photo_noun> needs alt text."
+		// In "<refused>: the <photo_noun> needs alt text."
 		std::string photo_noun;
 	};
 
@@ -71,8 +71,10 @@ namespace admin
 		// Whether `key` may be saved: a drafter may use only what they may
 		// see, unless `kept` (the live row's key, or the saved draft's); a
 		// tray photo needs its alt text. Reports (field error and
-		// `report`) and returns false otherwise.
-		bool valid(const std::string& key, bool kept, const std::function<void(const std::string&)>& report);
+		// `report`, led by the editor's `refused`: "The draft was not
+		// saved", "Nothing was published") and returns false otherwise.
+		bool valid(const std::string& key, bool kept, const std::string& refused,
+		           const std::function<void(const std::string&)>& report);
 
 	private:
 		void show(const std::string& key, const placement* with);

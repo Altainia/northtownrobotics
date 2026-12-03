@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "admin/admin_shell.hpp"
+#include "admin/album_draft_editor.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
 #include "admin/draft_item.hpp"
@@ -101,8 +102,23 @@ namespace admin
 
 		void load();
 		void build();
-		// load(), build() and the form clean, after a write.
-		void rebuilt(bool just_saved);
+		// EVERY rebuild after a press goes through here: load(), build(),
+		// and the form clean (form_dirty.js), because what the form shows is
+		// then what was loaded. A bare build() leaves the browser's dirty
+		// mark on a form whose typing it has just replaced, so the bar says
+		// "Unsaved changes" and leaving asks about typing that is gone.
+		void rebuilt(bool just_saved, bool just_published = false);
+		// What is typed, saved into the draft before an action that rebuilds
+		// the form (Publish…'s Save & publish, Unpublish), so the rebuild
+		// loses nothing: nothing to save (false), saved and rebuilt (true),
+		// or refused (nullopt, already reported, the typing kept), with
+		// valid()'s sentences led by `refused` and a failed write said as
+		// `failed`.
+		std::optional<bool> save_typing(const std::string& refused, const std::string& failed);
+		// A draft write from the album, with what is typed checked first as
+		// Save draft checks it (album_draft_host::write's contract).
+		album_write write_typed(const std::function<void(std::vector<placement>&)>& edit,
+		                        std::vector<album_change>                          changes);
 
 		// The re-checks a press runs before it writes: the sign-in, then the
 		// grant (drafting / publishing), then that the item is still there.

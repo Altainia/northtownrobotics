@@ -328,7 +328,7 @@ namespace admin
 		  .current = [] { return std::optional<placement>{}; },
 		  .placed  = [this, names, added](const placement& made, const picker_review& step)
 		  {
-			  *added = add_photo(names, made, step.report);
+			  *added = add_photo(names, made, step.report, step.report);
 			  return *added;
 		  }};
 		options.finish_step = [ctx = m_ctx, hook](const picker_review& step, const std::string& key)
@@ -448,7 +448,9 @@ namespace admin
 		// words as a key they may not see, so it does not say which keys
 		// exist.
 
-		if(!add_photo(names, made, [this](const std::string& why) { m_host.report("Nothing was added: " + why); }))
+		if(!add_photo(
+		     names, made, [this](const std::string& why) { m_host.report("Nothing was added: " + why); },
+		     [this](const std::string& sentence) { m_host.report(sentence); }))
 		{
 			return;
 		}
@@ -456,7 +458,8 @@ namespace admin
 	}
 
 	bool album_draft_editor::add_photo(const album_names& names, placement made,
-	                             const std::function<void(const std::string&)>& refuse)
+	                                   const std::function<void(const std::string&)>& refuse,
+	                                   const std::function<void(const std::string&)>& refuse_typed)
 	{
 		// The actor as the database has it now, like every draft write; a
 		// refusal is said where the press was.
@@ -523,7 +526,13 @@ namespace admin
 			std::erase_if(placements, [&made](const placement& p) { return p.where == made.where && p.key == made.key; });
 			placements.push_back(made);
 		};
-		switch(m_host.write(edit, std::move(changes)))
+		const auto written = m_host.write(edit, std::move(changes));
+		if(written.refusal.has_value())
+		{
+			refuse_typed(*written.refusal);
+			return false;
+		}
+		switch(written.saved)
 		{
 		case draft_save::stale:
 			refuse("Someone else saved this draft since you opened it, so nothing was added. Close this, copy "
@@ -593,7 +602,13 @@ namespace admin
 				std::erase_if(placements, [&](const placement& p) { return p.where == where && p.key == key; });
 			}
 		};
-		switch(m_host.write(edit, std::move(changes)))
+		const auto written = m_host.write(edit, std::move(changes));
+		if(written.refusal.has_value())
+		{
+			// The editor has said why, where the typing is.
+			return;
+		}
+		switch(written.saved)
 		{
 		case draft_save::stale:
 			m_host.report_stale();

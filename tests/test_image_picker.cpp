@@ -3255,6 +3255,40 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 	CHECK(album_row_html(*editor, prefix, tray_key).find("Added in this draft") != std::string::npos);
 }
 
+TEST_CASE("a drafter's album add and remove save nothing while a typed image key is one they may not use",
+          "[picker][album][drafter]")
+{
+	// An album change writes what is typed with it, so it asks Save
+	// draft's questions first, and refuses with Save draft's sentence.
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	editor_fixture   fixture;
+	const auto       w = build_drafter_world(fixture);
+	sign_in_drafter(fixture);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_page_editor("home", ctx);
+	REQUIRE(editor != nullptr);
+	const auto prefix = home_gallery_prefix(fixture, w);
+	const auto set    = [&](const std::string& id, const std::string& value)
+	{ find_by_id<Wt::WFormWidget>(*editor, id)->setValueText(Wt::WString::fromUTF8(value)); };
+	const auto hero_key = "section-" + std::to_string(w.home_hero) + "-asset-key";
+	const auto refusal  = std::string{"The draft was not saved: Section 1's image key is not one you can use."};
+
+	set(hero_key, "staff.rivera");
+	set(prefix + "-album-new-key", tray_key);
+	set(prefix + "-album-new-alt", "Students at the library");
+	click(*editor, prefix + "-album-new-submit");
+	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
+	CHECK(text_of(*editor, "page-editor-summary") == refusal);
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, hero_key)->valueText().toUTF8() == "staff.rivera");
+
+	click(*editor, remove_button_for(*editor, prefix, "gallery.kickoff"));
+	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
+	CHECK(text_of(*editor, "page-editor-summary") == refusal);
+}
+
 TEST_CASE("without JavaScript a coach's album form takes a listed key with the image list's alt text",
           "[picker][album]")
 {
