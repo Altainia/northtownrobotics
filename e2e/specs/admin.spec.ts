@@ -445,9 +445,11 @@ async function openPageEditor(page: Page, slug: string, expectedTitle: string) {
 //
 // The start date is deliberately in the past: /admin/events lists everything,
 // which is what this populates, while /upcoming-events filters to the future,
-// so this event does NOT change a public page that a11y.spec.ts scans in
-// another worker at the same moment. A shared server makes that difference
-// matter.
+// so this event never changes Upcoming Events under a scan another worker is
+// running. It DOES change /schedule, briefly: it is published (so the list
+// and History name it) and at once unpublished, and in that window /schedule
+// shows it under its season. A shared server makes that difference matter: a
+// scan of /schedule that lands in the window sees one more row.
 async function createEvent(page: Page, title: string) {
   await gotoSettled(page, '/admin/events');
   await clickSettled(page, '#new-event');
@@ -2166,8 +2168,8 @@ test.describe('the editing cycle', () => {
   test('choosing an image in the picker shows it in the hero field\'s preview', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
-      const editor = await firstEditorPath(page, '/admin/robots', '/admin/robots/');
-      await gotoSettled(page, editor);
+      // A seeded robot, never the first: openSeededRobotEditor says why.
+      await openSeededRobotEditor(page);
       const preview = page.locator('#robot-hero-asset-key-preview');
       await clickSettled(page, '#robot-hero-asset-key-choose');
       // The hero is placed: Done in its placement step.
@@ -2189,8 +2191,7 @@ test.describe('the editing cycle', () => {
   }) => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
-      const editor = await firstEditorPath(page, '/admin/robots', '/admin/robots/');
-      await gotoSettled(page, editor);
+      await openSeededRobotEditor(page);
       const hero = page.locator('#robot-hero-asset-key');
       const season = page.locator('#robot-season');
       const heroBefore = await hero.inputValue();

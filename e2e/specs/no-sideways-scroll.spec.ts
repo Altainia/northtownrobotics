@@ -253,7 +253,9 @@ test.describe.serial('no page scrolls sideways', () => {
 
     // An existing robot, sponsor and event, read off their lists.
     for (const [list, set, named] of [
-      ['/admin/robots', (id: string) => (robotId = id), undefined],
+      // A seeded robot by name: other workers create robots (this year's,
+      // so listed first) and delete them again while this runs.
+      ['/admin/robots', (id: string) => (robotId = id), 'Robbie'],
       ['/admin/sponsors', (id: string) => (sponsorId = id), undefined],
       // global-setup's seeded event, which no spec deletes.
       ['/admin/events', (id: string) => (eventId = id), 'Fixture Regional'],

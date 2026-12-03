@@ -2712,6 +2712,22 @@ const states: PageState[] = [
     },
   },
   {
+    // Unpublish…'s question for a robot, in the editor's popup. Answered
+    // Keep editing: the robot stays live.
+    name: 'robot unpublish confirmation',
+    session: 'coach',
+    reach: async (page) => {
+      await openRobotDraftEditor(page);
+      await clickSettled(page, '#unpublish-robot');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#editor-dialog[open] #unpublish-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    undo: async (page) => {
+      await clickSettled(page, '#confirm-keep');
+      await expect(page.locator('dialog#editor-dialog[open]')).toHaveCount(0);
+    },
+  },
+  {
     // Unpublish…'s question for a sponsor, in the editor's popup. Answered
     // Keep editing: the sponsor stays live.
     name: 'sponsor unpublish confirmation',

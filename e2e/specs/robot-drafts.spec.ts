@@ -226,6 +226,7 @@ test.describe('Robot drafts', () => {
       await gotoSettled(page, `${path}/preview`);
       await expect(page.locator('#preview-note h2')).toHaveText('Preview of a draft — not on the site');
       await expect(page.locator('main h1')).toContainText(name);
+      await scanBothSchemes(page, "a robot's draft preview");
 
       await gotoSettled(page, path);
       await scripted(page);
@@ -244,6 +245,21 @@ test.describe('Robot drafts', () => {
       await gotoSettled(page, '/admin/robots');
       await expect(row.locator('.robot-row-state')).toHaveText('Live');
       await expect(row).toContainText(slug);
+
+      // Unpublish… with something typed: the typing goes into the draft
+      // first, and the rebuilt form is clean (nothing left to ask about).
+      await gotoSettled(page, path);
+      await scripted(page);
+      await setForm(page, [['#robot-season', 'Typed before Unpublish']]);
+      await expect(page.locator('#robot-editor-form')).toHaveAttribute('data-dirty', '1');
+      await clickSettled(page, '#unpublish-robot');
+      await clickSettled(page, page.locator('dialog#editor-dialog[open] #unpublish-confirm'));
+      await expect(page.locator('#robot-editor-live')).toContainText('Saved your changes to the draft. Unpublished.');
+      await expect(page.locator('.editor-title-pills')).toContainText('Not on site');
+      await expect(page.locator('#robot-season')).toHaveValue('Typed before Unpublish');
+      await expect(page.locator('#robot-editor-form')).toHaveAttribute('data-dirty', '0');
+      await expect(page.locator('#editor-bar-status')).not.toHaveText('Unsaved changes');
+      await expect(page.locator('#draft-banner')).toBeVisible();
     } finally {
       try {
         if (path) await deleteRobotAt(page, path);

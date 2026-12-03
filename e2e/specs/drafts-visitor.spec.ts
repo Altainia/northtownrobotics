@@ -62,15 +62,16 @@ const COACH_ONLY = [
   '/admin/worklists/unused',
   '/admin/worklists/needs-input',
   '/admin/worklists/problems',
-  // Robots, sponsors and events open for a drafter (drafts Part B): their
-  // lists, editors and previews. Publish, unpublish and delete stay a
-  // coach's, and are no paths of their own.
-  '/admin/robots/1/publish',
-  '/admin/sponsors/1/delete',
-  '/admin/events/1/unpublish',
-  '/admin/robots/',
   '/attendance/terminals',
 ];
+
+// Paths that are no route at all, for a coach as much as a drafter: robots,
+// sponsors and events open for a drafter (drafts Part B), their lists,
+// editors and previews, while Publish, Unpublish and Delete stay a coach's
+// and are presses, never paths of their own. Listed apart from COACH_ONLY
+// because a coach's 404 here says nothing about the drafter's access; the
+// unit table in tests/test_admin_routes.cpp is what pins the routing.
+const NO_SUCH_PATH = ['/admin/robots/1/publish', '/admin/sponsors/1/delete', '/admin/events/1/unpublish', '/admin/robots/'];
 
 type Account = { username: string; password: string };
 
@@ -424,7 +425,7 @@ test.describe('Drafts and visitors', () => {
     test.setTimeout(120_000);
     const drafter = await as(browser, 'drafter');
     try {
-      for (const route of COACH_ONLY) {
+      for (const route of [...COACH_ONLY, ...NO_SUCH_PATH]) {
         const response = await gotoSettled(drafter.page, route);
         expect(response?.status(), `${route} should answer 404`).toBe(404);
         await expect(drafter.page.locator('main h1'), route).toHaveText('Page not found');
@@ -519,6 +520,10 @@ test.describe('Drafts and visitors', () => {
           await expect(row).toBeVisible();
           const link = row.locator('th a');
           await expect(link).toHaveText(item.title);
+          // Named by its kind too: a page and a robot may share a title.
+          await expect(row.locator(`#draft-kind-${item.kind}-${id}`)).toHaveText(
+            item.kind.charAt(0).toUpperCase() + item.kind.slice(1),
+          );
           await expect(link).toHaveAttribute('href', new RegExp(`${item.path}$`));
           await expect(row).toContainText('Not on site');
         }
