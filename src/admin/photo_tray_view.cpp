@@ -76,6 +76,20 @@ namespace admin
 			const std::chrono::time_zone* m_zone{nullptr};
 
 			Wt::WFileUpload*      m_file{nullptr};
+			// The <label> holding m_file, where a fresh one replaces it after
+			// an upload, and whether this is the scripted (several files) form.
+			Wt::WContainerWidget* m_file_group{nullptr};
+			bool                  m_scripted{false};
+			// The chosen files' preview (scripted only).
+			Wt::WContainerWidget* m_preview{nullptr};
+			// The control just replaced: it is still emitting uploaded() when
+			// it is taken out, so it is kept until the next replacement.
+			std::unique_ptr<Wt::WWidget> m_retired_file;
+			// A new, empty file control in m_file_group, wired to this screen.
+			void add_file_control();
+			// After an upload: an empty control, so Upload adds nothing more
+			// until files are chosen again, and no preview of what went up.
+			void reset_file_control();
 			Wt::WContainerWidget* m_list_host{nullptr};
 			Wt::WText*            m_list_heading{nullptr};
 			ui::modal_dialog*     m_dialog{nullptr};
@@ -125,19 +139,14 @@ namespace admin
 				  group->setStyleClass("field");
 				  group->setId("photo-tray-file-group");
 				  ui::add_text(group, "Photos to add", "field-caption");
-				  m_file = group->addNew<Wt::WFileUpload>();
-				  m_file->setId("photo-tray-file");
-				  m_file->setMultiple(true);
-				  m_file->setFilters("image/png,image/jpeg,image/webp,image/svg+xml");
-				  hide_upload_iframe(group, m_file);
+				  m_file_group = group;
+				  m_scripted   = true;
+				  add_file_control();
+				  m_preview = add_upload_preview(host, group, "photo-tray");
 
 				  auto* const submit =
 				    ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
 				  submit->clicked().connect([this] { m_file->upload(); });
-				  m_file->uploaded().connect([this] { handle_uploaded(); });
-				  m_file->fileTooLarge().connect(
-				    [this](::int64_t)
-				    { report("That file is larger than the server accepts (50 MB). Nothing was uploaded."); });
 			  },
 			  [this](Wt::WContainerWidget* const parent)
 			  {
@@ -151,19 +160,45 @@ namespace admin
 				  group->setStyleClass("field");
 				  group->setId("photo-tray-file-group");
 				  ui::add_text(group, "Photo to add", "field-caption");
-				  m_file = group->addNew<Wt::WFileUpload>();
-				  m_file->setId("photo-tray-file");
-				  m_file->setFilters("image/png,image/jpeg,image/webp,image/svg+xml");
+				  m_file_group = group;
+				  m_scripted   = false;
+				  add_file_control();
 				  auto* const submit =
 				    ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
 				  submit->clicked().connect([this] { m_file->upload(); });
-				  m_file->uploaded().connect([this] { handle_uploaded(); });
-				  m_file->fileTooLarge().connect(
-				    [this](::int64_t)
-				    { report("That file is larger than the server accepts (50 MB). Nothing was uploaded."); });
 				  ui::add_paragraph(host, "Without JavaScript, photos are added one at a time.", "script-needed");
 			  });
 			slot->setId("photo-tray-upload");
+		}
+
+		void photo_tray_screen::add_file_control()
+		{
+			m_file = m_file_group->addNew<Wt::WFileUpload>();
+			m_file->setId("photo-tray-file");
+			m_file->setMultiple(m_scripted);
+			m_file->setFilters("image/png,image/jpeg,image/webp,image/svg+xml");
+			if(m_scripted)
+			{
+				hide_upload_iframe(m_file_group, m_file);
+			}
+			m_file->uploaded().connect([this] { handle_uploaded(); });
+			m_file->fileTooLarge().connect(
+			  [this](::int64_t)
+			  { report("That file is larger than the server accepts (50 MB). Nothing was uploaded."); });
+		}
+
+		void photo_tray_screen::reset_file_control()
+		{
+			if(m_file == nullptr || m_file_group == nullptr)
+			{
+				return;
+			}
+			m_retired_file = m_file_group->removeWidget(m_file);
+			add_file_control();
+			if(m_preview != nullptr)
+			{
+				clear_upload_preview(m_preview);
+			}
 		}
 
 		std::map<std::string, std::string> photo_tray_screen::draft_uses(std::set<std::string>* copy_only)
@@ -436,7 +471,9 @@ namespace admin
 
 			std::size_t              added = 0;
 			std::vector<std::string> refusals;
-			const auto&              files = m_file->uploadedFiles();
+			// A copy: the control that holds them is replaced below.
+			const auto               files = m_file->uploadedFiles();
+			reset_file_control();
 			if(files.empty())
 			{
 				report("No file was received. Nothing was uploaded.");

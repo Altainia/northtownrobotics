@@ -197,4 +197,73 @@ test.describe('Photos tab', () => {
       await context.close();
     }
   });
+
+  // ben's own cards: the earlier tests count only ada's.
+  const bens = (page: Page) => page.locator('li.photo-tray-card').filter({ hasText: 'Member ben' });
+  const fileInput = (page: Page) => page.locator('#photo-tray-file-group input[type="file"]');
+  const items = (page: Page) => page.locator('#photo-tray-preview .upload-preview-item');
+
+  test('choosing photos previews every one of them, by name, before anything is uploaded', async ({ browser }) => {
+    const context = await newContext(browser);
+    const page = await context.newPage();
+    try {
+      await signIn(page, ben);
+      await gotoSettled(page, '/admin/photos');
+      await fileInput(page).setInputFiles([
+        { name: 'one.jpg', mimeType: 'image/jpeg', buffer: JPEG },
+        { name: 'two.jpg', mimeType: 'image/jpeg', buffer: JPEG },
+      ]);
+      await expect(items(page)).toHaveCount(2);
+      await expect(items(page).nth(0).locator('.upload-preview-name')).toHaveText('one.jpg');
+      await expect(items(page).nth(1).locator('.upload-preview-name')).toHaveText('two.jpg');
+      for (const image of await items(page).locator('img').all()) {
+        await expect.poll(() => image.evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+      }
+
+      // Choosing again replaces them; an empty choice clears them.
+      await fileInput(page).setInputFiles([{ name: 'three.jpg', mimeType: 'image/jpeg', buffer: JPEG }]);
+      await expect(items(page)).toHaveCount(1);
+      await expect(items(page).locator('.upload-preview-name')).toHaveText('three.jpg');
+      await fileInput(page).setInputFiles([]);
+      await expect(items(page)).toHaveCount(0);
+
+      // A file the browser cannot draw keeps its name and says so.
+      await fileInput(page).setInputFiles([
+        { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('not an image at all') },
+        { name: 'fine.jpg', mimeType: 'image/jpeg', buffer: JPEG },
+      ]);
+      await expect(items(page)).toHaveCount(2);
+      const broken = items(page).filter({ hasText: 'broken.png' });
+      await expect(broken.locator('.upload-preview-fallback')).toBeVisible();
+      await expect(broken.locator('img')).toHaveCount(0);
+      await expect(items(page).filter({ hasText: 'fine.jpg' }).locator('img')).toBeVisible();
+      await expect(bens(page)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('Upload clears the chosen files, so pressing it again adds nothing', async ({ browser }) => {
+    const context = await newContext(browser);
+    const page = await context.newPage();
+    try {
+      await signIn(page, ben);
+      await gotoSettled(page, '/admin/photos');
+      await fileInput(page).setInputFiles([{ name: 'once.jpg', mimeType: 'image/jpeg', buffer: JPEG }]);
+      await expect(items(page)).toHaveCount(1);
+      await clickSettled(page, '#photo-tray-submit');
+      await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+      await expect(bens(page)).toHaveCount(1);
+      await expect(items(page)).toHaveCount(0);
+      await expect
+        .poll(() => fileInput(page).evaluate((i) => (i as HTMLInputElement).files?.length ?? 0))
+        .toBe(0);
+
+      await clickSettled(page, '#photo-tray-submit');
+      await page.waitForTimeout(1_000);
+      await expect(bens(page)).toHaveCount(1);
+    } finally {
+      await context.close();
+    }
+  });
 });

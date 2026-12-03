@@ -39,6 +39,18 @@ namespace admin
 	// every upload control, which is why it is not inlined in one of them.
 	void hide_upload_iframe(Wt::WContainerWidget* file_group, Wt::WFileUpload* file_upload);
 
+	// The preview of the chosen files (resources/js/upload_preview.js), built
+	// in `host` after the file control: an empty polite live region with DOM id
+	// `<prefix>-preview` the script fills, one item per file, and the hidden
+	// sentence it shows for a file the browser cannot decode. Bound to
+	// `file_group`, the stable wrapper, which must already have its id. Only
+	// where JavaScript runs. Returns the preview, for clear_upload_preview.
+	Wt::WContainerWidget* add_upload_preview(Wt::WContainerWidget* host, Wt::WContainerWidget* file_group,
+	                                         const std::string& id_prefix);
+
+	// Empties a preview built by add_upload_preview: after its files were uploaded.
+	void clear_upload_preview(Wt::WContainerWidget* preview);
+
 	// What is accepted, and what is removed before anything is stored: the
 	// paragraph above the form.
 	void add_upload_rules(Wt::WContainerWidget* parent);

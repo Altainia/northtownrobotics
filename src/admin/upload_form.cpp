@@ -92,6 +92,38 @@ namespace admin
 		  "})();");
 	}
 
+	Wt::WContainerWidget* add_upload_preview(Wt::WContainerWidget* host, Wt::WContainerWidget* file_group,
+	                                         const std::string& id_prefix)
+	{
+		// An empty polite live region the script fills, and the sentence it
+		// shows when the browser cannot decode a file, rendered here so no copy
+		// lives in the script. Outside the file's <label> so a preview's file
+		// name does not become part of the control's accessible name.
+		auto* const preview = host->addNew<Wt::WContainerWidget>();
+		preview->setId(id_prefix + "-preview");
+		preview->setStyleClass("upload-preview");
+		preview->setAttributeValue("role", "status");
+		preview->setAttributeValue("aria-live", "polite");
+		preview->setAttributeValue("aria-atomic", "true");
+		auto* const fallback = ui::add_paragraph(host, "This file can't be previewed here; it's checked when you upload it.");
+		fallback->setId(id_prefix + "-preview-fallback");
+		// The hidden attribute, not setHidden(): Wt renders a hidden widget's
+		// content lazily ("..." until it is shown), and the script reads this
+		// text while it stays hidden.
+		fallback->setAttributeValue("hidden", "hidden");
+		if(auto* const app = Wt::WApplication::instance())
+		{
+			app->require("/js/upload_preview.js?v=" BUILD_VERSION);
+		}
+		file_group->doJavaScript("ntrUploadPreview.bind('" + file_group->id() + "','" + preview->id() + "');");
+		return preview;
+	}
+
+	void clear_upload_preview(Wt::WContainerWidget* preview)
+	{
+		preview->doJavaScript("ntrUploadPreview.clear('" + preview->id() + "');");
+	}
+
 	upload_form add_upload_form(Wt::WContainerWidget* const                   parent,
 	                            const std::string&                              id_prefix,
 	                            std::function<void(const upload_form&)>         received,
@@ -148,31 +180,7 @@ namespace admin
 
 		hide_upload_iframe(file_group, file_upload);
 
-		// The preview of the chosen file (resources/js/upload_preview.js): an
-		// empty polite live region the script fills, and the sentence it shows
-		// when the browser cannot decode the file, rendered here so no copy
-		// lives in the script. The script is bound to file_group, the stable
-		// wrapper, because WFileUpload's Ajax upgrade replaces the <input>.
-		// Built only here, where JavaScript runs (see the header), so there is
-		// no no-script state to describe. Outside the <label> so the preview's
-		// file name does not become part of the control's accessible name.
-		auto* const preview = form_host->addNew<Wt::WContainerWidget>();
-		preview->setId(id_prefix + "-preview");
-		preview->setStyleClass("upload-preview");
-		preview->setAttributeValue("role", "status");
-		preview->setAttributeValue("aria-live", "polite");
-		preview->setAttributeValue("aria-atomic", "true");
-		auto* const fallback = ui::add_paragraph(form_host, "This file can't be previewed here; it's checked when you upload it.");
-		fallback->setId(id_prefix + "-preview-fallback");
-		// The hidden attribute, not setHidden(): Wt renders a hidden widget's
-		// content lazily ("..." until it is shown), and the script reads this
-		// text while it stays hidden.
-		fallback->setAttributeValue("hidden", "hidden");
-		if(auto* const app = Wt::WApplication::instance())
-		{
-			app->require("/js/upload_preview.js?v=" BUILD_VERSION);
-		}
-		file_group->doJavaScript("ntrUploadPreview.bind('" + file_group->id() + "','" + preview->id() + "');");
+		add_upload_preview(form_host, file_group, id_prefix);
 
 		auto* const submit = ui::add_button(form_host, "Upload", ui::button_kind::primary, id_prefix + "-submit");
 

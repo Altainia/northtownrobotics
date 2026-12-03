@@ -3435,6 +3435,29 @@ const states: PageState[] = [
     present: ['#upload-preview[role="status"] .upload-preview-fallback', '#upload-submit'],
   },
   {
+    // Photos chosen on /admin/photos (admin/photo_tray_view.cpp): one preview
+    // per file, drawn by the browser, with nothing uploaded yet.
+    name: '/admin/photos with two chosen photos previewed',
+    session: 'coach',
+    reach: async (page) => {
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        'base64',
+      );
+      await gotoSettled(page, '/admin/photos');
+      await page.locator('#photo-tray-file-group input[type="file"]').setInputFiles([
+        { name: 'first.png', mimeType: 'image/png', buffer: png },
+        { name: 'second.png', mimeType: 'image/png', buffer: png },
+      ]);
+      await expect(page.locator('#photo-tray-preview .upload-preview-item img')).toHaveCount(2);
+    },
+    present: [
+      '#photo-tray-preview[role="status"] .upload-preview-item:nth-child(2) img',
+      '#photo-tray-preview .upload-preview-name',
+      '#photo-tray-submit',
+    ],
+  },
+  {
     // An image row's Delete… on /admin/media (admin/media_editor.cpp) asks
     // first, in place of the row's buttons: built only by the press.
     name: '/admin/media, an image row asking to confirm its deletion',
@@ -3849,7 +3872,7 @@ const states: PageState[] = [
       await clickSettled(page, assigned.locator('.notification-mark'));
       await expect(page.locator('#notifications-live')).toHaveText('Marked read.');
       await page.locator('#notifications-show-read').check();
-      await expect(page.locator('#notifications-live')).toHaveText('Saved.');
+      // The read row coming back is the save's answer; nothing is said.
       await expect(assigned.locator('.notification-mark')).toHaveText('Mark unread');
     },
     present: [
