@@ -1358,7 +1358,7 @@ TEST_CASE("assignees are chips with Remove buttons, and Add a person… adds one
 	editor.search_assignees_for_test("ben");
 	REQUIRE(editor.assignee_matches_for_test() == std::vector<long long>{ben->user_id});
 	editor.set_assignee_checked_for_test(ben->user_id, true);
-	CHECK(editor.unsaved_text_for_test() == "Unsaved changes: Assignees");
+	CHECK(editor.unsaved_text_for_test() == "Unsaved changes: Assignees.");
 	editor.save_for_test();
 
 	auto expected = std::vector<long long>{ava->user_id, ben->user_id};
@@ -1405,7 +1405,13 @@ TEST_CASE("the save bar lists the unsaved fields with JavaScript", "[task_page]"
 
 	editor.set_title_for_test("Edited");
 	editor.set_end_date_for_test("2026-12-18");
-	CHECK(editor.unsaved_text_for_test() == "Unsaved changes: Title, End");
+	CHECK(editor.unsaved_text_for_test() == "Unsaved changes: Title and End.");
+	// The words follow the form's mark in the browser (form_dirty.js): the
+	// server names the fields as the dirty words, and the clean words stay.
+	const auto line = tag_with_id(render(editor), "task-unsaved");
+	CHECK(line.find(R"(data-dirty-for="task-form")") != std::string::npos);
+	CHECK(line.find(R"(data-dirty-label="Unsaved changes: Title and End.")") != std::string::npos);
+	CHECK(line.find(R"(data-clean-label="No unsaved changes.")") != std::string::npos);
 
 	editor.save_for_test();
 	CHECK(editor.unsaved_text_for_test() == "No unsaved changes.");

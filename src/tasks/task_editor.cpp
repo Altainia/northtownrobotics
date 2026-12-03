@@ -14,6 +14,8 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "tasks/archive_form.hpp"
 #include "tasks/assignee_picker.hpp"
@@ -36,6 +38,26 @@ namespace tasks
 		std::string date_text(const Wt::WDate& d)
 		{
 			return d.isValid() ? d.toString("yyyy-MM-dd").toUTF8() : std::string{};
+		}
+
+		// The save bar's words (with JavaScript): clean, and dirty before the
+		// server has named the fields.
+		constexpr std::string_view no_unsaved      = "No unsaved changes.";
+		constexpr std::string_view unsaved_generic = "Unsaved changes.";
+
+		// "Title", "Title and End", "Title, Type and End".
+		std::string field_list(const std::vector<std::string>& fields)
+		{
+			std::string list;
+			for(std::size_t i = 0; i < fields.size(); ++i)
+			{
+				if(i > 0)
+				{
+					list += i + 1 == fields.size() ? " and " : ", ";
+				}
+				list += fields[i];
+			}
+			return list;
 		}
 
 		// The display layer's job, per Task 4's review carry-over: update_task
@@ -388,6 +410,12 @@ namespace tasks
 		              [this](Wt::WContainerWidget* slot) {
 			              m_unsaved = ui::add_text(slot, "", "task-unsaved");
 			              m_unsaved->setId("task-unsaved");
+			              // The words follow the form's mark as the person types
+			              // (form_dirty.js), so they never disagree with Save
+			              // changes; refresh_unsaved names the fields once the
+			              // server has heard of them.
+			              ui::follow_dirty_label(
+			                m_unsaved, std::string{task_form_id}, unsaved_generic, no_unsaved);
 			              // Where focus goes when Save changes, holding it, is
 			              // disabled by a save: the summary is hidden then.
 			              m_unsaved->setAttributeValue("tabindex", "-1");
@@ -479,16 +507,19 @@ namespace tasks
 			return;
 		}
 		const auto fields = unsaved_fields();
-		// form_dirty.js only ever marks the form on typing, so a field typed
-		// and then put back would leave Save changes enabled, and leaving
-		// asking, under "No unsaved changes.". The server's comparison is the
-		// one that knows: the form follows it. A settle, not a clean: typing
-		// in another field while this round trip was in flight is not yet in
-		// that comparison, and the browser keeps the form dirty for it.
+		// form_dirty.js compares each field with what it was loaded with, so
+		// a field typed and put back is clean there already, and the status
+		// words follow that mark. The server's comparison adds the names of
+		// the fields and, when it finds nothing, settles the form: a value
+		// the browser holds differently but the server reads the same (a
+		// date) is no change either. A settle, not a clean: typing in another
+		// field while this round trip was in flight is not yet in that
+		// comparison, and the browser keeps the form dirty for it.
 		const bool track = m_save != nullptr;
 		if(fields.empty())
 		{
-			ui::set_plain_text(m_unsaved, "No unsaved changes.");
+			ui::set_plain_text(m_unsaved, std::string{no_unsaved});
+			m_unsaved->setAttributeValue("data-dirty-label", Wt::WString::fromUTF8(std::string{unsaved_generic}));
 			m_discard->hide();
 			m_discard_confirm->hide();
 			if(track)
@@ -497,12 +528,10 @@ namespace tasks
 			}
 			return;
 		}
-		ui::set_plain_text(m_unsaved, "Unsaved changes: " + text::join(fields, ", "));
+		const std::string named = "Unsaved changes: " + field_list(fields) + ".";
+		ui::set_plain_text(m_unsaved, named);
+		m_unsaved->setAttributeValue("data-dirty-label", Wt::WString::fromUTF8(named));
 		m_discard->setHidden(!m_discard_confirm->isHidden());
-		if(track)
-		{
-			ui::mark_changed(std::string{task_form_id});
-		}
 	}
 
 	void task_editor::ask_discard()
@@ -513,13 +542,7 @@ namespace tasks
 			refresh_unsaved();
 			return;
 		}
-		// "Title", "Title and End", "Title, Type and End".
-		std::string list = fields.front();
-		for(std::size_t i = 1; i < fields.size(); ++i)
-		{
-			list += (i + 1 == fields.size() ? " and " : ", ") + fields[i];
-		}
-		ui::set_plain_text(m_discard_question, "Discard your changes to " + list + "?");
+		ui::set_plain_text(m_discard_question, "Discard your changes to " + field_list(fields) + "?");
 		m_discard->hide();
 		m_discard_confirm->show();
 		if(auto* const keep = dynamic_cast<Wt::WPushButton*>(m_discard_confirm->widget(1)))
@@ -1090,6 +1113,12 @@ namespace tasks
 				adopt_current_state(*now);
 				refresh_meta();
 				refresh_unsaved();
+				// The loaded values moved under the fields: what differs now
+				// is no longer what the browser compares with.
+				if(m_save != nullptr && !unsaved_fields().empty())
+				{
+					ui::mark_changed(std::string{task_form_id});
+				}
 			}
 
 			std::string message =

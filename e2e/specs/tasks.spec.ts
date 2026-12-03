@@ -1568,6 +1568,22 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('#board-new-task')).toBeFocused();
   });
 
+  // A popup asks only when a field differs from what it held when it opened.
+  test('a title typed and erased in New task is no change: Escape closes it without the question', async ({
+    page,
+  }) => {
+    await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page);
+    const title = page.locator('#task-title');
+    await title.click();
+    await title.pressSequentially('Gone again');
+    for (let i = 0; i < 'Gone again'.length; ++i) await title.press('Backspace');
+    await expect(title).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(page.locator('#board-new-task')).toBeFocused();
+  });
+
   test("the New task popup keeps its size while Assignees' matches come and go", async ({ page }) => {
     for (const [width, height] of [
       [1280, 800],
@@ -2251,7 +2267,7 @@ test.describe('the board, signed in as a coach', () => {
     await page.locator('#task-editor-title').fill('Task page save bar fixture, edited');
     await page.locator('#task-editor-end-date').fill('2026-12-18');
     await page.locator('#task-editor-end-date').blur();
-    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title, End');
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title and End.');
 
     await clickSettled(page, '#task-discard');
     await expect(page.locator('#task-discard-question')).toHaveText('Discard your changes to Title and End?');
@@ -2307,7 +2323,7 @@ test.describe('the board, signed in as a coach', () => {
     const title = page.locator('#task-editor-title');
     await title.fill('Task page revert fixture, edited');
     await title.blur();
-    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title');
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title.');
     await expect(save).toBeEnabled();
 
     // Back as loaded: the server's "No unsaved changes." and the form agree,
@@ -2320,6 +2336,52 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('#task-form')).not.toHaveAttribute('data-dirty', '1');
   });
 
+  // A change undone is no change (confirmation popups spec): the browser
+  // compares each field with what it held when the form was loaded or last
+  // saved, so a character typed and erased, never leaving the field, is
+  // clean at once. Save changes and the status line follow the same mark,
+  // so they are read in one go and must agree at every step.
+  test('a character typed and erased in Title is no change: Save changes and the status line agree', async ({
+    page,
+  }) => {
+    await freshTask(page, 'Task page undone fixture');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const bar = () =>
+      page.evaluate(() => ({
+        disabled: (document.getElementById('save-task') as HTMLButtonElement).disabled,
+        status: document.getElementById('task-unsaved')!.textContent,
+      }));
+    await expect.poll(bar).toEqual({ disabled: true, status: 'No unsaved changes.' });
+
+    const title = page.locator('#task-editor-title');
+    await title.click();
+    await title.press('End');
+    await title.press('x');
+    await expect.poll(bar).toEqual({ disabled: false, status: 'Unsaved changes.' });
+    await title.press('Backspace');
+    await expect.poll(bar).toEqual({ disabled: true, status: 'No unsaved changes.' });
+    await expect(page.locator('#task-form')).not.toHaveAttribute('data-dirty', '1');
+    await expect(title).toHaveValue('Task page undone fixture');
+  });
+
+  test('a Type chosen and chosen back is no change', async ({ page }) => {
+    await freshTask(page, 'Task page type undone fixture');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const type = page.locator('#task-editor-type');
+    const loaded = await type.inputValue();
+    const other = await type.evaluate(
+      (select: HTMLSelectElement, value) => Array.from(select.options).find((o) => o.value !== value)!.value,
+      loaded,
+    );
+    await type.selectOption(other);
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Type.');
+    await expect(page.locator('#save-task')).toBeEnabled();
+    await type.selectOption(loaded);
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await expect(page.locator('#save-task')).toBeDisabled();
+    await expect(page.locator('#task-form')).not.toHaveAttribute('data-dirty', '1');
+  });
+
   test('typing in another field while a revert is on its way keeps the form dirty', async ({ page }) => {
     await freshTask(page, 'Task page revert race fixture');
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -2327,7 +2389,7 @@ test.describe('the board, signed in as a coach', () => {
     const title = page.locator('#task-editor-title');
     await title.fill('Task page revert race fixture, edited');
     await title.blur();
-    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title');
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title.');
 
     // Hold the request that carries the revert, type in the description
     // while it is held (the form is already dirty, so that typing marks
@@ -2367,7 +2429,7 @@ test.describe('the board, signed in as a coach', () => {
     await expect.poll(() => asked).toBe("Discard what you've entered?");
     await expect(page.locator('#task-editor-description')).toHaveValue('Typed during the round trip');
     // Its own change has now reached the server.
-    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Description');
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Description.');
   });
 
   test('typing a comment does not enable Save changes', async ({ page }) => {
@@ -2434,7 +2496,7 @@ test.describe('the board, signed in as a coach', () => {
   test('assignees are chips: Add a person… adds one, Remove takes them off', async ({ page }) => {
     await freshTask(page, 'Task page assignee fixture');
     await addAssignee(page, studentCredentials.username);
-    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Assignees');
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Assignees.');
     // A chip is a change for Save changes; the search typed to find it is not.
     await expect(page.locator('#save-task')).toBeEnabled();
     await clickSettled(page, '#save-task');
@@ -2445,7 +2507,7 @@ test.describe('the board, signed in as a coach', () => {
     await expect(chip).toBeVisible();
     await clickSettled(page, chip.getByRole('button', { name: `Remove ${studentCredentials.username}` }));
     await expect(chip).toHaveCount(0);
-    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Assignees');
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Assignees.');
   });
 
   test('adding and removing an assignee by click leaves a scrolled task page where it was', async ({ page }) => {

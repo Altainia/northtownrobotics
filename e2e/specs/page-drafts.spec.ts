@@ -275,8 +275,9 @@ test.describe('Page drafts', () => {
       await expect(page.locator('#draft-banner')).toContainText('The live page has not changed.');
       await expect(page.locator('#discard-draft')).toBeVisible();
 
-      // The next change takes "Saved ✓" away again.
-      await setForm(page, [['#page-nav-label', 'FRC']]);
+      // The next change takes "Saved ✓" away again (a real one: the nav
+      // label typed as it already is would be no change).
+      await setForm(page, [['#page-nav-label', 'FRC team']]);
       await expect(page.locator('#save-draft')).toHaveText('Save draft');
       await expect(page.locator('#save-draft')).toBeEnabled();
 
@@ -292,6 +293,34 @@ test.describe('Page drafts', () => {
     } finally {
       await context.close();
       await visitor.close();
+    }
+  });
+
+  // A change undone is no change (confirmation popups spec): typed and
+  // erased without leaving the field, Save draft goes back to disabled.
+  test('a section body typed and erased is no change: Save draft is disabled again', async ({ browser }) => {
+    const context = await newContext(browser);
+    const page = await context.newPage();
+    try {
+      // As the drafter: this file already signs the coach in as many times
+      // as a username may sign in in an hour.
+      await signIn(page, drafter);
+      await openEditor(page);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const body = page.locator('textarea[id^="section-"][id$="-body"]').first();
+      const loaded = await body.inputValue();
+      await expect(page.locator('#save-draft')).toBeDisabled();
+      await body.click();
+      await body.press('ControlOrMeta+End');
+      await body.press('x');
+      await expect(page.locator('#save-draft')).toBeEnabled();
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      await body.press('Backspace');
+      await expect(body).toHaveValue(loaded);
+      await expect(page.locator('#save-draft')).toBeDisabled();
+      await expect(page.locator('#editor-bar-status')).toHaveText('No unsaved changes');
+    } finally {
+      await context.close();
     }
   });
 

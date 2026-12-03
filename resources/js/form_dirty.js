@@ -1,11 +1,24 @@
 // "Nothing unsaved" for an editor's form (drafts spec §7), tracked in the
-// browser: typing marks the form dirty, the server marks it clean after a
-// save, and the controls that depend on it follow the mark.
+// browser: a field that differs from what it held when the form was loaded or
+// last cleaned makes the form dirty, the server marks it clean after a save,
+// and the controls that depend on it follow the mark.
 //
 // A form is an element marked data-dirty-form; its state is data-dirty="1"
-// (dirty) or anything else (clean). An `input` or `change` inside it marks it,
-// unless the control is inside [data-dirty-ignore]. A control that follows a
-// form names it by id in data-dirty-for and carries:
+// (dirty) or anything else (clean). Dirty is either of two things (a change
+// undone is no change, confirmation popups spec):
+//   * a field differs from its baseline: the value it held when the form was
+//     loaded or last cleaned. A field typed and erased, a select moved and
+//     moved back, a box ticked and unticked: clean again. Each control's
+//     baseline is taken just before the person first touches the form (any
+//     focus, press, key or edit inside it) and forgotten on every clean, so a
+//     value the server writes into a field nobody has touched is the
+//     baseline, never a change. Controls inside [data-dirty-ignore], and
+//     those of a form nested in this one, are not compared;
+//   * the server marked it (.mark, .restore, or data-dirty="1" as rendered):
+//     a change the browser cannot see in the fields (an image picked in a
+//     popup, a chip added, an editor restored from a stored copy), which
+//     stays until a clean or settle.
+// A control that follows a form names it by id in data-dirty-for and carries:
 //   data-dirty-label / data-clean-label   its text in each state;
 //   data-clean-disabled="1"              disabled while the form is clean;
 //   data-dirty-focus                      where focus goes (an element id)
@@ -50,8 +63,10 @@
 // The server calls window.ntrFormDirty.clean(id) after a successful save and
 // .mark(id) after a change the browser did not type (an image picked in a
 // popup); .settle(id) is a clean that waits for typing the server has not yet
-// been sent (see settle below). src/widgets/dirty_form.hpp is its half. One set of delegated
-// listeners, never a Wt JSlot (CLAUDE.md's JSlot hazard).
+// been sent (see settle below). A clean or settle drops the server's mark and
+// takes the fields as they now are as the new baselines.
+// src/widgets/dirty_form.hpp is its half. One set of delegated listeners,
+// never a Wt JSlot (CLAUDE.md's JSlot hazard).
 (function () {
   'use strict';
 
@@ -127,16 +142,98 @@
     return !kept(form) || form.hasAttribute('data-dirty-discard');
   }
 
-  function mark(form) {
-    if (!form || isDirty(form)) return;
-    form.setAttribute('data-dirty', '1');
+  // ── Baselines (see the header) ──────────────────────────────────────────
+
+  var BASELINE = 'ntrBaseline';
+  // A control first seen already edited (no press or focus before it, such
+  // as a browser's autofill): its loaded value is unknown, so it counts as
+  // changed until the next clean.
+  var UNKNOWN = {};
+  var SKIPPED_TYPES = ['button', 'submit', 'reset', 'image', 'hidden'];
+
+  // The controls whose values make `form` dirty.
+  function controlsOf(form) {
+    var found = [];
+    var all = form.querySelectorAll('input, select, textarea');
+    for (var i = 0; i < all.length; i++) {
+      var control = all[i];
+      if (control.tagName === 'INPUT' && SKIPPED_TYPES.indexOf((control.type || '').toLowerCase()) >= 0) continue;
+      if (control.closest('[data-dirty-form]') !== form || control.closest('[data-dirty-ignore]')) continue;
+      found.push(control);
+    }
+    return found;
+  }
+
+  function valueOf(control) {
+    if (control.tagName === 'SELECT') {
+      var chosen = [];
+      for (var i = 0; i < control.options.length; i++) {
+        if (control.options[i].selected) chosen.push(i + ':' + control.options[i].value);
+      }
+      return chosen.join('\n');
+    }
+    var type = (control.type || '').toLowerCase();
+    if (type === 'checkbox' || type === 'radio') return control.checked ? '1' : '0';
+    return control.value;
+  }
+
+  // Every control of `form` without a baseline takes its current value as
+  // one. Called before anything inside the form can change a value.
+  function takeBaselines(form) {
+    var controls = controlsOf(form);
+    for (var i = 0; i < controls.length; i++) {
+      if (!(BASELINE in controls[i])) controls[i][BASELINE] = valueOf(controls[i]);
+    }
+  }
+
+  // A nested form's controls keep theirs.
+  function forgetBaselines(form) {
+    var controls = form.querySelectorAll('input, select, textarea');
+    for (var i = 0; i < controls.length; i++) {
+      if (controls[i].closest('[data-dirty-form]') === form) delete controls[i][BASELINE];
+    }
+  }
+
+  function differs(form) {
+    var controls = controlsOf(form);
+    for (var i = 0; i < controls.length; i++) {
+      if (!(BASELINE in controls[i])) continue;
+      var baseline = controls[i][BASELINE];
+      if (baseline === UNKNOWN || baseline !== valueOf(controls[i])) return true;
+    }
+    return false;
+  }
+
+  // The server's mark: as rendered (data-dirty="1", the preview of a copy)
+  // until the first call says otherwise.
+  var MARK = 'ntrServerMark';
+  function marked(form) {
+    if (!(MARK in form)) form[MARK] = form.getAttribute('data-dirty') === '1';
+    return form[MARK];
+  }
+
+  // Brings data-dirty, the controls following it and the guard into line
+  // with the server's mark and the fields.
+  function recompute(form) {
+    if (!form) return;
+    var dirty = marked(form) || differs(form);
+    if (dirty === isDirty(form)) return;
+    form.setAttribute('data-dirty', dirty ? '1' : '0');
     sync();
-    if (!inPopup(form) && !kept(form)) pushGuard();
+    if (dirty && !inPopup(form) && !kept(form)) pushGuard();
+  }
+
+  function mark(form) {
+    if (!form) return;
+    form[MARK] = true;
+    recompute(form);
   }
 
   function clean(form) {
     if (form) {
       if (form.getAttribute('data-dirty-kept') === 'restored') form.removeAttribute('data-dirty-kept');
+      form[MARK] = false;
+      forgetBaselines(form);
       form.setAttribute('data-dirty', '0');
     }
     sync();
@@ -169,11 +266,29 @@
     if (!target || !target.closest) return;
     if (target.closest('[data-dirty-ignore]')) return;
     var form = target.closest('[data-dirty-form]');
-    mark(form);
+    if (!form) return;
+    // Edited with no touch seen first: what it held is not known.
+    if (!(BASELINE in target) && target.matches && target.matches('input, select, textarea')) {
+      target[BASELINE] = UNKNOWN;
+    }
+    recompute(form);
     unrestore(form);
-    if (form) form[TYPED] = event.type === 'input';
+    form[TYPED] = event.type === 'input';
   }
 
+  // Before a value can change: focus, a press (a label ticks its box without
+  // focusing anything), a key, and beforeinput (a paste or a drop).
+  function onTouch(event) {
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var form = target.closest('[data-dirty-form]');
+    if (form) takeBaselines(form);
+  }
+
+  document.addEventListener('focusin', onTouch, true);
+  document.addEventListener('pointerdown', onTouch, true);
+  document.addEventListener('keydown', onTouch, true);
+  document.addEventListener('beforeinput', onTouch, true);
   document.addEventListener('input', onEdit, true);
   document.addEventListener('change', onEdit, true);
 
@@ -215,7 +330,11 @@
 
   function clearAll() {
     var forms = document.querySelectorAll('[data-dirty-form]');
-    for (var i = 0; i < forms.length; i++) forms[i].setAttribute('data-dirty', '0');
+    for (var i = 0; i < forms.length; i++) {
+      forms[i][MARK] = false;
+      forgetBaselines(forms[i]);
+      forms[i].setAttribute('data-dirty', '0');
+    }
     sync();
   }
 

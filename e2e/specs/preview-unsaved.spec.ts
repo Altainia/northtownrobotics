@@ -190,6 +190,11 @@ test.describe('Preview unsaved changes', () => {
       await scripted(page);
       await expect(page.locator('#robot-season')).toHaveValue(typed);
       await expect(page.locator('#unsaved-note-text')).toContainText("They're not in the draft yet.");
+      // Restored, with nothing typed since: still a change (the server's
+      // mark), so Save draft is offered though no field differs from what
+      // the page loaded with.
+      await expect(page.locator('#save-draft')).toBeEnabled();
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
 
       // The browser's Back from the preview: no question either.
       await clickSettled(page, '#preview-draft');

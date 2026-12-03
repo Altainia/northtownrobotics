@@ -2022,7 +2022,7 @@ const states: PageState[] = [
       await gotoSettled(page, await fixtureTaskPath(page));
       await page.locator('#task-editor-end-date').fill('2026-12-18');
       await page.locator('#task-editor-end-date').blur();
-      await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: End');
+      await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: End.');
       await clickSettled(page, '#task-discard');
       await expect(page.locator('#task-discard-confirm')).toBeVisible();
     },

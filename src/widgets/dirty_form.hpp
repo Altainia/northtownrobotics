@@ -11,8 +11,10 @@
 
 // "Nothing to save": the server's half of resources/js/form_dirty.js.
 //
-// A form is tracked (track_dirty): typing inside it marks it dirty in the
-// browser. Its Save button follows it (follow_dirty): disabled with its own
+// A form is tracked (track_dirty): it is dirty in the browser while a field
+// differs from what it held when the form was loaded or last cleaned (a field
+// typed and put back is clean again), or while the server's own mark
+// (mark_changed, mark_restored) stands; a clean or a settle ends both. Its Save button follows it (follow_dirty): disabled with its own
 // label, or "Saved ✓" straight after a save, while the form is clean, and
 // enabled with its own label once something is typed. After a successful save
 // the server says so (mark_saved, or mark_clean when the label stays); after a

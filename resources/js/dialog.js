@@ -11,8 +11,11 @@
 // Close button (data-dialog-action="request-close", a client-only click) and a click
 // outside the dialog — except an Escape something inside has already handled
 // (defaultPrevented) and a click outside while something inside that closes
-// first is open (data-closes-first). A clean dialog closes. A dirty one — typed work since
-// the last open or ntrDialog.clean — asks instead: the server-rendered close
+// first is open (data-closes-first). A clean dialog closes. A dirty one asks
+// instead — one where a field differs from what it held when the popup opened
+// or was last cleaned (ntrDialog.clean), or that the server marked
+// (ntrDialog.dirtyFrom, a choice made with buttons) since; a field typed and
+// erased is no change: the server-rendered close
 // question, its own <dialog id="<id>-confirm" data-dialog-question> nested in
 // the popup, opened with showModal() over it. Keep editing (or Escape, or the
 // question's own cancel) closes only the question and puts focus back where it
@@ -91,20 +94,28 @@
       return !!target && !!target.closest && target.closest('dialog') === dialog;
     }
 
-    // Typed work. A text control's `input`, or a select's or file input's
-    // `change`, inside the dialog's content; never a control under
-    // data-dialog-ignore (a filter: closing after a search loses nothing),
-    // and never a picker tile, which is a button.
-    function noteWork(event) {
-      if (!mine(event)) return;
-      var target = event.target;
-      if (target.closest('[data-dialog-ignore]')) return;
+    // Before a field in the content can change (focus, a press, a key, a
+    // paste or drop), every field without a baseline takes its value as one.
+    // A field edited with none (autofill) has an unknown baseline: changed.
+    function inContent(event) {
+      if (!mine(event)) return false;
       var body = bodyOf(dialog);
-      if (!body || !body.contains(target)) return;
-      if (event.type === 'input' ? isTextEntry(target) : isChoice(target)) dialog.ntrDirty = true;
+      return !!body && body.contains(event.target);
     }
-    dialog.addEventListener('input', noteWork);
-    dialog.addEventListener('change', noteWork);
+    function touch(event) {
+      if (inContent(event)) takeBaselines(dialog);
+    }
+    function edited(event) {
+      if (!inContent(event)) return;
+      var target = event.target;
+      if (isWork(target) && !(BASELINE in target)) target[BASELINE] = UNKNOWN;
+    }
+    dialog.addEventListener('focusin', touch, true);
+    dialog.addEventListener('pointerdown', touch, true);
+    dialog.addEventListener('keydown', touch, true);
+    dialog.addEventListener('beforeinput', touch, true);
+    dialog.addEventListener('input', edited, true);
+    dialog.addEventListener('change', edited, true);
 
     // The last control in the content that had focus: where Keep editing
     // returns to. Not simply the focus at the moment of the request, which
@@ -157,7 +168,7 @@
         event.preventDefault();
         return;
       }
-      if (dialog.ntrDirty || questionShowing(dialog)) {
+      if (dirty(dialog) || questionShowing(dialog)) {
         event.preventDefault();
         if (!questionShowing(dialog)) showQuestion(dialog);
         return;
@@ -187,7 +198,7 @@
 
     dialog.addEventListener('close', function () {
       hideQuestion(dialog);
-      dialog.ntrDirty = false;
+      forget(dialog);
       var entry = dialog.ntrQueue.shift() || { report: dialog.ntrReport, focus: null };
       if (entry.focus) focusById(entry.focus);
       if (entry.report) entry.report();
@@ -204,6 +215,73 @@
   function isChoice(element) {
     if (element.tagName === 'SELECT') return true;
     return element.tagName === 'INPUT' && (element.type || '').toLowerCase() === 'file';
+  }
+
+  // ── What the popup held when it opened (a change undone is no change) ──
+
+  // Its own property, not form_dirty.js's: a tracked form inside a popup is
+  // cleaned by its own rules, the popup by its own.
+  var BASELINE = 'ntrDialogBaseline';
+  var UNKNOWN = {};
+
+  // The fields whose values are the popup's work: text entries, selects and
+  // file inputs in its own content (never its close question's, nor a
+  // nested popup's), outside data-dialog-ignore (a filter: closing after a
+  // search loses nothing). Never a picker tile, which is a button.
+  function isWork(element) {
+    return (isTextEntry(element) || isChoice(element)) && !element.closest('[data-dialog-ignore]');
+  }
+
+  function fieldsOf(dialog) {
+    var body = bodyOf(dialog);
+    if (!body) return [];
+    var found = [];
+    var all = body.querySelectorAll('input, select, textarea');
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].closest('dialog') === dialog && isWork(all[i])) found.push(all[i]);
+    }
+    return found;
+  }
+
+  function valueOf(field) {
+    if (field.tagName !== 'SELECT') return field.value;
+    var chosen = [];
+    for (var i = 0; i < field.options.length; i++) {
+      if (field.options[i].selected) chosen.push(i + ':' + field.options[i].value);
+    }
+    return chosen.join('\n');
+  }
+
+  function takeBaselines(dialog) {
+    var fields = fieldsOf(dialog);
+    for (var i = 0; i < fields.length; i++) {
+      if (!(BASELINE in fields[i])) fields[i][BASELINE] = valueOf(fields[i]);
+    }
+  }
+
+  // Dirty: the server's mark (dirtyFrom), or a field that differs from its
+  // baseline.
+  function dirty(dialog) {
+    if (dialog.ntrDirty) return true;
+    var fields = fieldsOf(dialog);
+    for (var i = 0; i < fields.length; i++) {
+      if (!(BASELINE in fields[i])) continue;
+      var baseline = fields[i][BASELINE];
+      if (baseline === UNKNOWN || baseline !== valueOf(fields[i])) return true;
+    }
+    return false;
+  }
+
+  // Clean: no mark, and the fields as they are now are the baselines (taken
+  // again at the next touch). A nested popup's fields keep theirs.
+  function forget(dialog) {
+    dialog.ntrDirty = false;
+    var body = bodyOf(dialog);
+    if (!body) return;
+    var all = body.querySelectorAll('input, select, textarea');
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].closest('dialog') === dialog) delete all[i][BASELINE];
+    }
   }
 
   // Whether this Escape is the control's own. A search field with text in it
@@ -321,7 +399,7 @@
     if (!dialog.open) return;
     // Already asking: a further request does nothing more.
     if (questionShowing(dialog)) return;
-    if (dialog.ntrDirty) {
+    if (dirty(dialog)) {
       showQuestion(dialog);
       return;
     }
@@ -355,7 +433,7 @@
     // The question first, so the popup's own close returns focus to its
     // opener rather than into the closed popup.
     hideQuestion(dialog);
-    dialog.ntrDirty = false;
+    forget(dialog);
     dialog.ntrQueue.push({ report: dialog.ntrReport, focus: null });
     dialog.close();
   }
@@ -425,7 +503,7 @@
       var dialog = byId(id);
       if (!dialog) return;
       dialog.ntrReport = report;
-      dialog.ntrDirty = false;
+      forget(dialog);
       dialog.ntrReturn = null;
       dialog.ntrLastFocus = null;
       hideQuestion(dialog);
@@ -436,7 +514,7 @@
       var dialog = byId(id);
       if (!dialog) return;
       hideQuestion(dialog);
-      dialog.ntrDirty = false;
+      forget(dialog);
       if (!dialog.open) {
         if (focusId) focusById(focusId);
         return;
@@ -476,7 +554,7 @@
     clean: function (id) {
       var dialog = byId(id);
       if (!dialog) return;
-      dialog.ntrDirty = false;
+      forget(dialog);
       hideQuestion(dialog);
     },
   };
