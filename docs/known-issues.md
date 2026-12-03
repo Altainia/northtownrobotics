@@ -4329,3 +4329,26 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
 - **A Publish is not one transaction**, exactly as for a page ("Publishing is not one transaction"
   above): the media step, History, content, the album move and the album step, with the media step
   undone on a failure before content.
+
+## Previewing unsaved changes
+
+- **A copy pins its tray photos until its owner ends it.** An unsaved copy is private to its owner, so
+  a photo it uses cannot be deleted from the Photos tab or the image list, and the refusal says only
+  that "someone's unsaved changes" use it. A coach cannot see or clear a student's copy; it ends when
+  its owner saves, publishes or discards it, or when the item or the account is deleted. A person-photo
+  takedown is the exception: it strips the key from every copy.
+- **The bar's Preview no longer opens in a new tab.** It stores the copy and navigates this tab to
+  `/preview/unsaved`; "Back to editing" returns.
+- **A confirmed in-app leave is a full page load**, not an Ajax navigation, and it also drops any other
+  dirty form on the page (none exists today). A confirmed same-tab leave to another site does nothing.
+- **After Save draft from the preview the address stays at `/preview/unsaved`**; reloading it then says
+  there are no unsaved changes.
+- **Without JavaScript, switching a section's type and then pressing Preview** can make the preview
+  refuse an image key the editor still lets through, until the page is rebuilt.
+- **A page renamed to another slug in another tab** makes Preview from the stale tab land on the
+  ordinary 404, because the path uses the slug the editor loaded.
+- **A stale copy must be discarded before saving.** If the draft moved on after the copy was made, Save
+  draft refuses, as any stale save does, and the owner must discard the copy and retype over the newer
+  draft.
+- **Closing the tab on a preview leaves the copy behind**; it is restored the next time the editor is
+  opened.

@@ -482,7 +482,12 @@ phase (before `in_session.js` and Wt's own handlers), `beforeunload` asks the br
 and **a guard copy of the page's history entry** is pushed with the native `pushState` (past
 `history_path.js`'s wrapper), so Back lands on the page's own entry and asks before Wt sees it. It
 is made for one step back; Forward, a multi-step jump and the extra entry left after typing are
-`docs/known-issues.md`'s. A form inside a `<dialog>` is marked, cleaned and followed like any other
+`docs/known-issues.md`'s. A form may be marked
+`data-dirty-kept` when its typing is already stored (the preview of an unsaved copy): reload, closing the
+tab and browser Back then ask nothing, while other same-tab links still ask. A link marked
+`data-dirty-exempt` (the preview's "Back to editing") never asks. A confirmed leave calls
+`window.ntrUnsavedLeave(href)`, a `JSignal` and never a `JSlot`, which tells the server to discard the
+copy before the page loads. A form inside a `<dialog>` is marked, cleaned and followed like any other
 but pushes no guard, raises no `beforeunload` and asks on no link: the popup asks its own question.
 A new editor that keeps unsaved typing uses it, never a second listener, and sets its attributes and
 calls through `src/widgets/dirty_form.hpp` (`ui::track_dirty`, `follow_dirty` for a Save button,
@@ -491,6 +496,24 @@ calls through `src/widgets/dirty_form.hpp` (`ui::track_dirty`, `follow_dirty` fo
 while the form holds an `input` since its last `change` (typing the server has not been sent), so a
 server that found nothing unsaved after one field's change cannot clean away a second field typed
 during that round trip.
+
+**Unsaved copies: Preview keeps what was typed** (spec `2026-12-03-preview-unsaved-design.md`). Pressing
+Preview in a page, robot, sponsor or event editor with unsaved typing stores it as an **unsaved copy**:
+one `unsaved_copy` row per person per item in the `draft` domain (`admin::draft_db`). A copy is
+**private to its owner** (never listed to others; the worklists and refusals say only that a photo is
+"in someone's unsaved changes"), has **no time limit**, and the editor restores it on the next open. It
+ends on Save draft, Publish, "Discard them", or the deletion of the item or the account. **A person-photo
+takedown overrides copies**: the key is stripped from every copy (the field cleared, placements and album
+adds dropped), the rest stays, and the owner's editor says the photo was removed (`photo_removed`). The
+preview is `/admin/<robots|sponsors|events>/<id>/preview/unsaved` and
+`/admin/pages/<slug>/preview/unsaved`, with a bar to Save draft, Publish (`administer_site`) or go Back to
+editing, all through `admin::page_draft_refusal` / `item_draft_refusal` (`src/admin/draft_checks.hpp`,
+returning a `draft_refusal` with `led`, over bases built by `page_draft_base_of` / `item_draft_base_of`).
+**Leaving it**: reload, closing the tab and browser Back do not ask (the copy is stored); any other link
+asks "Discard what you've entered?" and, if confirmed, discards the copy and loads the target; Back to
+editing never asks. **A leave target must be this site** (the configured host or the host the request
+came in on), never another. A copy that the draft has since moved past is stale and must be discarded
+before it can be saved.
 
 **`media/tasks/` holds task attachment files, outside git like the rest of `media/`.** A second
 directory alongside `media/img/` and `media/manifest.json`, created on first upload rather than
@@ -519,9 +542,11 @@ notices each student has seen, and the roster change log the door terminal syncs
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
 **Six domains carry real migrations, and the `tasks` and `auth` ones are at version 6.** Two newer
-domains, `draft` (`content_draft`, `admin::draft_db`) and `tray` (`photo_tray`, `media::tray_db`),
-come from `createTables()` at their baseline and have no migration yet; the first column added to
-either needs the `pragma_table_info` guard. The fifth is
+domains, `draft` (`content_draft`, `unsaved_copy`, `admin::draft_db`) and `tray` (`photo_tray`,
+`media::tray_db`), come from `createTables()` at their baseline. `tray` has no migration yet; the first
+column added to it needs the `pragma_table_info` guard. **`draft` is at version 3**: version 2 is the
+`unsaved_copy` table (guarded on `sqlite_master`) and version 3 `unsaved_copy.photo_removed` (the
+takedown note, guarded on `pragma_table_info`). The fifth is
 `attendance` (sub-project 13, `src/attendance/`): every one of its tables comes from
 `createTables()` at the baseline, and it has two migrations (version 2,
 `attendance_refused.client_entry_id`, so a resent refusal is stored once, guarded on
@@ -579,7 +604,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Thirty-seven headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Thirty-eight headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -605,6 +630,8 @@ with drafts (sub-project 14), so that Part B's robots, sponsors and events reuse
 copy them; `image_keys_of` replaced four derivations of "the keys a draft uses" that had already
 started to disagree. The thirtieth, `dirty_form`, came with the admin polish, so that every Save
 shares the page editor's rule.
+The thirty-eighth, `draft_checks`, came with previewing unsaved changes (below), so that the editor's
+Save draft and the preview's Save draft and Publish ask one question per kind of item.
 The thirty-first to thirty-seventh came with drafts Part B, so that robots, sponsors and events are
 not three more copies of the page editor: `draft_editor_frame` (extracted from the page editor
 first), `draft_publish_steps`, `draft_item` with `draft_item_editor` and `placed_image_field`,

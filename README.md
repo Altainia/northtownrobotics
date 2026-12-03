@@ -436,8 +436,9 @@ draft, listing each at `/admin/worklists/drafts` with a link to its editor.
 ### Drafts, and letting students work on the site
 
 Every change to a page, robot, sponsor or event is saved as a **draft** first: **Save draft** in the bar at the bottom of the
-editor keeps it without changing the public page, **Preview** shows the page as it will look (a link,
-so it opens in a new tab), and **Publish draft…** (coaches and admins only) asks once, lists any
+editor keeps it without changing the public page, **Preview** shows the page as it will look, including
+anything typed and not yet saved (kept as a private unsaved copy that comes back when you reopen the
+editor, until you Save draft, Publish or discard it; its bar can Save draft, Publish or go back to editing), and **Publish draft…** (coaches and admins only) asks once, lists any
 `NEEDS-INPUT` text a visitor will not see, and puts it live. **Discard draft…** throws a draft away.
 A new page, robot, sponsor or event starts **Not on site** (a new robot, sponsor or event has no draft
 until its first Save draft); **Unpublish…** takes a live one off the site and keeps it. A robot's
