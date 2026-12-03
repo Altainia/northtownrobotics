@@ -412,9 +412,9 @@ The tab bar has twelve tabs, one row that scrolls sideways on a phone (`admin::a
 |---|---|---|
 | Overview | `/admin` | "Needs attention" tiles, each a count linking to its own page (below), the last five changes, and **Export the text** |
 | Pages | `/admin/pages` | Page metadata and sections, saved as a draft; Preview, Publish and Unpublish |
-| Robots | `/admin/robots` | Robot entries |
-| Sponsors | `/admin/sponsors` | Sponsor entries and tier |
-| Events | `/admin/events` | Event entries |
+| Robots | `/admin/robots` | Robot entries and each robot's gallery, saved as a draft; Preview, Publish and Unpublish |
+| Sponsors | `/admin/sponsors` | Sponsor entries and tier, saved as a draft; Preview, Publish and Unpublish |
+| Events | `/admin/events` | Event entries, saved as a draft; Preview, Publish and Unpublish |
 | Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/tasks` for every file attached to a task |
 | Photos | `/admin/photos` | The photo tray: photos uploaded without alt text, waiting for a draft to use them |
 | People | `/admin/media/people` | Staff and alumni, and a coach's photo |
@@ -430,25 +430,28 @@ refused terminal entries in the last 7 days. Each list is a page of its own,
 popups; "Needs input" lists each marker with a link to its editor. With none, the overview says
 "Nothing needs attention right now." Without JavaScript, Accounts' popups are pages:
 `/admin/accounts/new`, `/admin/accounts/<id>` and `/admin/accounts/<id>/delete`.
-The overview also has **Drafts waiting for review** when any page has a saved draft, listing each at
-`/admin/worklists/drafts`.
+The overview also has **Drafts waiting for review** when any page, robot, sponsor or event has a saved
+draft, listing each at `/admin/worklists/drafts` with a link to its editor.
 
 ### Drafts, and letting students work on the site
 
-Every change to a page is saved as a **draft** first: **Save draft** in the bar at the bottom of the
+Every change to a page, robot, sponsor or event is saved as a **draft** first: **Save draft** in the bar at the bottom of the
 editor keeps it without changing the public page, **Preview** shows the page as it will look (a link,
 so it opens in a new tab), and **Publish draft…** (coaches and admins only) asks once, lists any
 `NEEDS-INPUT` text a visitor will not see, and puts it live. **Discard draft…** throws a draft away.
-A new page starts **Not on site**; **Unpublish…** takes a live page off the site and keeps it.
-Robots, sponsors and events do not have drafts yet: their Save is still live at once.
+A new page, robot, sponsor or event starts **Not on site** (a new robot, sponsor or event has no draft
+until its first Save draft); **Unpublish…** takes a live one off the site and keeps it. A robot's
+preview is its page, a sponsor's the whole sponsors section and an event's the whole schedule, each
+with the draft drawn in place.
 
 **Granting a student.** On `/admin/accounts`, open the student's **Manage** and use one of the two
 grants (offered on student, mentor and parent accounts only; a coach or admin already has both):
 
 - **Allow uploading photos** — the Photos tab only: they can upload photos to the tray, see
   everyone's, and delete their own while no draft uses them. Nothing they upload is on the site.
-- **Allow drafting site content** — includes uploading photos, and adds Pages: they can edit any
-  page and save a draft, start a new page, place tray photos (writing each photo's alt text where it
+- **Allow drafting site content** — includes uploading photos, and adds Pages, Robots, Sponsors and
+  Events: they can edit any page, robot, sponsor or event and save a draft, start a new one, place tray
+  photos (writing each photo's alt text where it
   is used), add photos to a gallery's album, and preview. They cannot publish, unpublish or delete,
   and see none of the inbox, People, Accounts, History or the media list.
 

@@ -344,13 +344,12 @@ renamed. `revert_error::id_taken` is defence in depth: the content tables declar
 and never hand a deleted row's id back out (which also means `delete_page`'s comment about orphaned
 sections reappearing "under whatever page next takes that id" is wrong).
 
-**Only pages have drafts (sub-project 14 Part A).** A page's edits are a saved draft until
-someone with `administer_site` publishes them, and a page that is Not on site is visible at its
-normal URL to administrators only. Robots, sponsors and events have neither yet: saving one
-publishes it immediately, and a new one is live from the moment it is created ("Untitled robot").
-Sponsors come closest — `tier_is_renderable` means a sponsor in a non-renderable tier does not
-appear — but that is a tier decision, not a draft. Part B (`docs/future-work.md`) gives the three
-kinds a `published` column and drafts; until then a drafter cannot open their editors at all.
+**Every kind has drafts (sub-project 14).** A page's, robot's, sponsor's or event's edits are a
+saved draft until someone with `administer_site` publishes them, and an item that is Not on site is
+the ordinary 404 (a robot), or left out of Sponsors, the schedule and Upcoming Events. A History
+revert restores the content but keeps the item's current Live / Not on site, so it cannot put an
+item back on the site; an item restored after deletion comes back Not on site. See "Drafts for
+robots, sponsors and events" at the end of this file.
 
 **Any manifest error blocks all tier-2 reconciliation.** Removing someone from
 `media/manifest.json` removes them from the site — that is how a takedown is honoured. But
@@ -4284,3 +4283,36 @@ would pass it unless it also showed up there; the rule is in CLAUDE.md ("a rende
 `media_db` directly", and public queries read only live tables). Each account in that spec signs
 in once and the tests reuse its saved sign-in, because a username may sign in only ten times an hour
 and a full run would otherwise hit it.
+
+## Drafts for robots, sponsors and events (sub-project 14 Part B)
+
+The spec is `docs/superpowers/specs/2026-12-02-content-drafts-part-b-design.md` over the Part A design;
+CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do not show:
+
+- **A new robot, sponsor or event has no draft until its first Save draft.** "New robot" makes a
+  Not-on-site row (the list says "On the site: No"), and a draft of an empty item would add nothing,
+  so until someone saves it is not in "Drafts waiting for review". Drafters may create them too; a
+  drafter's "Untitled robot" that nobody ever saves is a Not-on-site row only a coach can delete, and
+  a create records nothing in History.
+- **Without JavaScript, "New robot" (sponsor, event) and Delete leave the address unchanged.** The
+  editor, or after a delete the list, is drawn in the post's own answer, so the address bar still
+  names the form the post came from. With JavaScript the address follows.
+- **A sponsor's website is accepted unchanged from live even when it is not a URL.** A seeded
+  `NEEDS-INPUT` website would otherwise block every other edit to that sponsor; the public page drops a
+  NEEDS-INPUT url anyway. The cost: a bad live website stays until someone types a real one, which is
+  then checked.
+- **A preview shows more than the item.** A sponsor's preview is the whole sponsors section (every
+  tier) and an event's the whole schedule, with the draft drawn in place, for context. A listed logo
+  key shared by two sponsors previews the draft's alt text on both cards, because a publish rewrites
+  that key's alt text everywhere. A preview keeps the "Our robots" link to a Not-on-site robot (a
+  visitor's page drops that line), and a Not-on-site item with no draft previews under "There is no
+  draft; this is the live page", meaning the row as it stands.
+- **A robot's gallery follows its slug.** The draft's album changes name the draft's slug; a publish
+  that changes the slug moves the live album first (`move_robot_album`) and then applies the changes.
+  If the move fails, the content is live, the message says so, and the album changes are applied under
+  the new slug, so the old album's photos need moving by hand on `/admin/media`.
+- **"Save & publish" failing on the image says "The draft was not saved"** for a robot or sponsor
+  whose image key is not one the person may use, even though the press was a publish.
+- **A Publish is not one transaction**, exactly as for a page ("Publishing is not one transaction"
+  above): the media step, History, content, the album move and the album step, with the media step
+  undone on a failure before content.

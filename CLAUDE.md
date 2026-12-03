@@ -255,16 +255,15 @@ card no longer bumps the versions of the other tasks in its destination column
 hand check before release (`docs/known-issues.md`).
 
 Sub-project 14 (drafts, review and the photo tray; spec `2026-12-01-content-drafts-design.md`) is
-**Part A complete: pages**. Part B (robots, sponsors and events: their `published` column, drafts in
-their editors, robot galleries) is in `docs/future-work.md`. **Two per-person grants**, given in
+**complete**: Part A (pages) and Part B (robots, sponsors and events, below). **Two per-person grants**, given in
 `/admin/accounts`' Manage popup to a student, mentor or parent (`auth::may_hold_content_grant`;
 cleared by a role change to anything else): "Allow uploading photos" (`upload_photos`,
 `auth_user.photo_uploader`) and "Allow drafting site content" (`draft_content`,
 `auth_user.content_drafter`), which implies uploading in the session set. Both are OR-ed into the
 session like `edit_attendance`, never returned by `capabilities_for()`. **Who opens what in `/admin`
 is one table**, `admin::access_of` / `may_open` (`admin_routes.hpp`): `administer_site` everything; a
-drafter `/admin` (the drafts tile only), `/admin/pages`, a page's editor and `/preview`, `/admin/photos`
-and `/admin/worklists/drafts`; an uploader `/admin/photos` alone (and `/admin` sends them there);
+drafter `/admin` (the drafts tile only), `/admin/pages`, `/admin/robots`, `/admin/sponsors` and
+`/admin/events`, each item's editor and its `/preview`, `/admin/photos` and `/admin/worklists/drafts`; an uploader `/admin/photos` alone (and `/admin` sends them there);
 anything else the ordinary 404. The member area's Admin link and My account's "Site admin" follow
 `access_of`. **The photo tray** is the Photos tab, `/admin/photos` (`src/admin/photo_tray_view.cpp`):
 several files at once, no alt text asked, every upload stored under a **neutral key and file name**
@@ -287,10 +286,39 @@ step fails; the nav of
 this tab is rebuilt at once. A new page starts Not on site with a draft. The drafters' picker shows
 the tray ("Not yet on the site") and asks for alt text as used here; album adds and removes from the
 page editor are draft changes, coaches' included. The overview's "Drafts waiting for review" tile
-and `/admin/worklists/drafts` list every draft; every image worklist, delete and takedown counts
-drafts. **Raster uploads are shrunk** (`src/media/image_shrink.cpp`, libvips): up to 40 MB received,
+and `/admin/worklists/drafts` list every draft of every kind; every image worklist, delete and
+takedown counts drafts, each named by `admin::subject_of` (`draft_subject.hpp`: "Draft of the FRC
+page", "Draft of the robot …", "… sponsor …", "… event …", linking its editor). **Raster uploads are shrunk** (`src/media/image_shrink.cpp`, libvips): up to 40 MB received,
 over 2400 px on the long side scaled down, oriented, converted to sRGB, re-encoded (JPEG and WebP at
 85), refused over 100 megapixels before decoding, and the stored result held to 8 MB.
+
+**Part B: robots, sponsors and events** (spec `2026-12-02-content-drafts-part-b-design.md`). Each has
+a `published` column (content migration version 2, existing rows set to 1); every public read filters
+on it (`find_robot`, `load_sponsors_by_tier`, `load_upcoming_events`, `load_events_by_season` take
+`published_only`, default true, as their one unfiltered form): a Not-on-site robot's page is the
+ordinary 404, and a Not-on-site sponsor or event is left out of Sponsors, the schedule and Upcoming
+Events. **"Our robots" drops the line of a link to a robot a visitor cannot open** (a preview keeps
+it). **A new robot, sponsor or event starts Not on site with no draft**, until its first Save draft
+(the list's "On the site: No" says so; a never-saved new item is not in "Drafts waiting for
+review"); drafters may create one. `--export-content` writes `published` and the seed loader reads
+it, a missing key as true. **A History revert restores the content and keeps the current
+`published`**, so an old snapshot cannot republish an item taken off; an item restored after deletion
+comes back Not on site, for a coach to publish again. The three editors are one
+`draft_item_editor<Entry>` over `item_traits<Entry>` (`draft_item.hpp`) in the shared
+`draft_editor_frame` (banner, bottom bar, "This <kind>" block, confirmations), publishing through
+`run_publish` / `run_unpublish` (`draft_publish_steps.hpp`). A robot's hero and a sponsor's logo are
+placed from the tray with alt text (`placed_image_field`, placements `robot-hero` and
+`sponsor-logo`); without JavaScript, "New robot" and Delete answer in place and leave the address
+unchanged. **Previews**: `/admin/robots/<id>/preview` is the robot's page, `/admin/sponsors/<id>/preview`
+the whole sponsors section (every tier, the sponsor drawn in place, or added in its tier when Not on
+site) and `/admin/events/<id>/preview` the whole schedule with the event in place (after Upcoming
+Events when it is upcoming); a shared logo key previews the draft's alt text on every card, because a
+publish rewrites a listed key's alt text everywhere. **A robot's gallery is the album its slug names,
+edited in the draft (`album_draft_editor`, shared with a page's gallery) under the draft's slug**: a
+publish that changes the slug moves the live album (`move_robot_album`, `after_content`) before the
+album step applies the draft's changes, and the preview shows the live album's photos plus the draft's
+changes. A sponsor's Save draft and Publish accept a website unchanged from live even when it is not a
+URL (a seeded NEEDS-INPUT one), so one bad seeded field does not block every other edit.
 
 Admin polish (spec `2026-12-02-admin-polish-design.md`) is complete. **The inbox**: a handled row is
 `.inbox-row-handled`, muted, with a grey "Handled" tag, an unhandled one a filled "Unhandled" tag, and
@@ -548,7 +576,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Thirty headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Thirty-seven headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -572,7 +600,12 @@ system, when about a hundred and ten hand-built buttons had drifted into a dozen
 twenty-seventh to twenty-ninth, `image_source`, `draft_publish` and `draft_db`'s `image_keys_of`, came
 with drafts (sub-project 14), so that Part B's robots, sponsors and events reuse them rather than
 copy them; `image_keys_of` replaced four derivations of "the keys a draft uses" that had already
-started to disagree. The thirtieth, `dirty_form`, came with the admin polish, so that every Save shares the page editor's rule. Adding another copy of any of these is the specific mistake they exist to prevent.
+started to disagree. The thirtieth, `dirty_form`, came with the admin polish, so that every Save shares the page editor's rule.
+The thirty-first to thirty-seventh came with drafts Part B, so that robots, sponsors and events are
+not three more copies of the page editor: `draft_editor_frame` (extracted from the page editor
+first), `draft_publish_steps`, `draft_item` with `draft_item_editor` and `placed_image_field`,
+`album_draft_editor` (a page's gallery and a robot's), and `draft_subject`, which replaced the page-only
+naming the worklists, Needs input and the Photos tab each did. Adding another copy of any of these is the specific mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -933,26 +966,72 @@ its tray photos at `/unlisted/tray/`, the alt text written for each placement, i
 `withholding_images` (a drafter's preview: a key outside `drafter_visible_keys` drawn as words with
 no picture and no alt text, its album rows without captions). That is why a preview is the public
 page's own code. **A renderer never reads `media_db` directly**, or the preview stops being what a
-visitor will see, and a drafter's preview starts showing what they may not read. Part B's robot and
-sponsor renderers take one too.
+visitor will see, and a drafter's preview starts showing what they may not read. The robot page and
+the sponsors section take one too (their placements are `robot-hero` and `sponsor-logo`), which is how
+`/admin/robots/<id>/preview` and `/admin/sponsors/<id>/preview` are the public renderers' own code.
 
-**`src/admin/draft_publish.hpp` — publishing a draft.** `publish_page_draft` is the one path from a
-draft to the live site: re-check the sign-in and `publish_refusal`, list the draft's tray photos in
-the image list (media), record History (a publish it cannot record does not happen, and the media
-step is undone), apply the snapshot (content, one immediate transaction; a failure undoes the media
-step and leaves the History entry), apply album changes, then delete the draft at the version
-published. An image key is listed before any content naming it is live. Its
-steps (`plan_media`, `rewrite_alt_texts`, `apply_album_changes`, `write_content`) are file-local and
-page-shaped today; Part B lifts the media and album steps out and gives each kind its own content
-step under the same order and `publish_outcome`, never a second copy of the sequence.
+**`src/admin/draft_publish.hpp` — publishing a draft.** `publish_page_draft`, `publish_robot_draft`,
+`publish_sponsor_draft` and `publish_event_draft` (and an `unpublish_*` each) are the only paths from a
+draft to the live site, and each is a kind's `publish_kind_ops` handed to the one sequence below: re-check
+the sign-in and `publish_refusal`, list the draft's tray photos in the image list (media), record
+History (a publish it cannot record does not happen, and the media step is undone), apply the
+snapshot (content, one immediate transaction; a failure undoes the media step and leaves the History
+entry), the kind's `after_content` (a robot's album move), apply album changes, then delete the draft
+at the version published. An image key is listed before any content naming it is live. With no draft,
+an item Not on site is published as it stands (`from_live`, how an Unpublish is undone).
+
+**`src/admin/draft_publish_steps.hpp` — the one publish sequence.** `run_publish(ctx, kind, id,
+expected_version, hooks, ops)` and `run_unpublish(ctx, kind, id, ops)`; a kind supplies only what is
+its own through `publish_kind_ops` (`read`, `field_refusal`, `used_keys`, `history`, `write_content`,
+`live_json`, optional `after_content`, and `publish_words`) and `unpublish_kind_ops`. The media step
+(`plan_media`, `media_step`, `rewrite_alt_texts`) and the album step (`apply_album_changes`) live here
+and depend on no kind. `after_content` runs once the content is live and **before** the album step,
+and never throws past: a failure is a sentence in the message. A new kind is a new set of ops, never
+a second copy of the sequence.
+
+**`src/admin/draft_editor_frame.hpp` — every drafted editor's chrome.** The draft banner, the Live /
+Not on site pill, the bottom bar (status, Discard draft…, Preview, Save draft, Publish… with its label
+saying what it does), the "This <kind>" block (Unpublish…, Delete <kind>…) and the confirmation host
+(a `ui::modal_dialog` with JavaScript, the inline `#editor-confirm` box without, the same ids either
+way), with `form_dirty.js` wired to the bar. A kind differs only in its `frame_words` (`kind_noun` is
+spelled into ids: `publish-<kind>`, `delete-<kind>`, `this-<kind>`). The page editor and
+`draft_item_editor` use it; `mark_clean` follows `add_bar` in the same rebuild.
+
+**`src/admin/draft_item.hpp` and `draft_item_editor.hpp` — one editor for robots, sponsors and events.**
+`item_traits<Entry>` says what each kind is to the drafts code (kind, noun, list screen, whether it
+shows an image, find / update / erase / parse, its name, `describe_change`, its image key);
+`draft_item_editor<Entry>` is the editor's whole lifecycle over them (Save draft version-checked,
+Discard, Publish… or Save & publish…, Unpublish…, Delete), and a kind supplies only its fields
+(`reset_fields`, `build_fields`, `form_state`, `form_placements`, `valid`, and `payload_for` when its
+draft carries more, a robot's album changes). Its ids are spelled from the noun
+(`<noun>-editor-form`, `<noun>-editor-live`, …). **A fourth kind is one more specialisation**, never a
+copy of an editor. **`placed_image_field`** (`placed_image_field.hpp`) is an item's single image, placed:
+Choose image… (the picker with the tray), and Alt text and Credit fields under it so a tray photo can
+be described without JavaScript; a drafter may save only a key they may see (or the one already kept),
+and a tray photo needs its alt text.
+
+**`src/admin/album_draft_editor.hpp` — an album edited inside a draft.** Its photos as the draft has
+them (from a fresh read of the image list, the draft's adds and removes marked), "Add image to this
+album" and each photo's "Remove from this album", every change a draft write. A page's gallery section
+and a robot's gallery are its two callers, so the two ask the same questions and refuse the same things;
+for a robot whose draft changes its slug it shows the live album's photos and the draft's (the album
+moves on publish).
+
+**`src/admin/draft_subject.hpp` — what a draft is a draft of.** `admin::subject_of(draft, content)`
+names any kind's draft: its title (the name the draft holds, else the live row's, else "Untitled
+<kind>"), `draft_label` ("Draft of the FRC page", "Draft of the robot Tim", "Draft of the sponsor
+Acme", "Draft of the event Kickoff"), its editor's path and whether the live row is on the site; null
+when the row is gone. The image worklists (`collect_draft_references`), Needs input, the drafts list
+and the Photos tab's "Used in a draft" all ask it, and a list that names a draft asks it too.
 
 **`admin::image_keys_of` (`src/admin/draft_db.hpp`) — the image keys a draft uses.** A page draft's
-image sections (`content::section_asset_key_is_image`: never a gallery's album name), every
-placement's key, and every photo an album change adds; a removal is not a use. The worklists
+image sections (`content::section_asset_key_is_image`: never a gallery's album name), a robot draft's
+hero and a sponsor draft's logo (as the snapshot names them, placed or typed), every placement's key,
+and every photo an album change adds; a removal is not a use. The worklists
 (`collect_draft_references`), the Photos tab's "Used in a draft" and the tray's key uniqueness
 (`draft_db::keys_in_use`) read it. `tray_keys_in_use` is a different question (tray placements
-only) and stays separate. Name a draft by `draft_title` / `draft_label` (`draft_worklists.hpp`): the
-title the draft holds, so a renamed or new page is called what its editor shows.
+only) and stays separate. Name a draft by `admin::subject_of` (`draft_subject.hpp`, above): the
+title the draft holds, so a renamed or new item is called what its editor shows.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a
