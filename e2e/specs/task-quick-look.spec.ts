@@ -126,6 +126,20 @@ test.describe('the quick look, as a coach', () => {
     await expect(page).toHaveURL(/\/tasks$/);
   });
 
+  test('inside the quick look, the ⋯ menu closes on a press outside it', async ({ page }) => {
+    const title = uniqueTitle('outside');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+    const dialog = page.locator('#board-dialog');
+    await clickSettled(page, dialog.locator('#task-more'));
+    await expect(dialog.locator('#task-more-menu')).toBeVisible();
+    await dialog.locator('#board-dialog-title').click();
+    await expect(dialog.locator('#task-more-menu')).toBeHidden();
+    await expect(dialog.locator('#task-more')).toHaveAttribute('aria-expanded', 'false');
+    // The popup itself stays open: the press was inside it.
+    await expect(dialog).toBeVisible();
+  });
+
   test("with the phone menu open, a popup's Escape leaves focus on its opener", async ({ page }) => {
     // nav.js closed the open menu on every Escape and focused its toggle,
     // after dialog.js had already put focus back on the card (review #32).

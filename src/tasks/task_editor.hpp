@@ -26,6 +26,7 @@
 #include "widgets/actor_check.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/outside_press.hpp"
 #include "widgets/status_region.hpp"
 
 namespace ui
@@ -165,6 +166,8 @@ namespace tasks
 		bool        archive_enabled_for_test() const;
 		std::string archive_button_text() const;
 		bool        more_menu_open_for_test() const;
+		bool        more_outside_armed_for_test() const { return m_more_outside.armed(); }
+		Wt::JSignal<>& more_outside_press_for_test() { return m_more_outside.pressed(); }
 		void        press_more_for_test();
 		void        open_archive_for_test();
 		bool        archive_dialog_open_for_test() const;
@@ -261,6 +264,11 @@ namespace tasks
 		Wt::WPushButton*       m_watch{nullptr};
 		Wt::WPushButton*       m_more{nullptr};
 		Wt::WContainerWidget*  m_more_menu{nullptr};
+		// The "⋯" and its menu: a press inside is not "outside".
+		Wt::WContainerWidget*  m_more_wrap{nullptr};
+		// Closes the menu on a press anywhere else; armed only while it is
+		// open, disarmed on every other close route.
+		ui::outside_press      m_more_outside{this, "moreOutside", "ntTaskMoreOutside"};
 		// The menu's archive item: a button (or, without JavaScript, a link
 		// to /tasks/<id>/archive). Null without archive_tasks.
 		Wt::WWidget*           m_archive{nullptr};

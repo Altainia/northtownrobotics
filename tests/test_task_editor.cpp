@@ -1138,6 +1138,45 @@ TEST_CASE("the Watch toggle reads Watching ✓ or Watch, and says which with ari
 	CHECK(tag_with_id(render(editor), "watch-toggle").find("aria-pressed=\"false\"") != std::string::npos);
 }
 
+TEST_CASE("a press outside closes the ⋯ menu, and its listener is armed only while it is open", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-more-outside"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Outside press"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	CHECK_FALSE(editor.more_outside_armed_for_test());
+
+	editor.press_more_for_test();
+	CHECK(editor.more_menu_open_for_test());
+	CHECK(editor.more_outside_armed_for_test());
+
+	// The browser reports a press elsewhere: closed, and nothing still armed.
+	editor.more_outside_press_for_test().emit();
+	CHECK_FALSE(editor.more_menu_open_for_test());
+	CHECK_FALSE(editor.more_outside_armed_for_test());
+	// A stale report for a menu already closed is harmless.
+	editor.more_outside_press_for_test().emit();
+	CHECK_FALSE(editor.more_menu_open_for_test());
+
+	// Its own button closes it again, and disarms.
+	editor.press_more_for_test();
+	CHECK(editor.more_outside_armed_for_test());
+	editor.press_more_for_test();
+	CHECK_FALSE(editor.more_menu_open_for_test());
+	CHECK_FALSE(editor.more_outside_armed_for_test());
+
+	// Choosing the item closes it, and disarms.
+	editor.press_more_for_test();
+	editor.open_archive_for_test();
+	CHECK_FALSE(editor.more_menu_open_for_test());
+	CHECK_FALSE(editor.more_outside_armed_for_test());
+}
+
 TEST_CASE("the archive reason box is absent until Archive this task… in the ⋯ menu opens its popup",
           "[task_page]")
 {

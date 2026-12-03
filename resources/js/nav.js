@@ -28,6 +28,18 @@
       nav.setAttribute('data-open', open ? 'false' : 'true');
     });
 
+    // A press anywhere outside the toggle and the open menu closes it. The
+    // state is this script's alone (the server never sees it), so the close
+    // is here rather than through ui::outside_press. Capture phase, before
+    // whatever was pressed acts; focus stays where the press put it.
+    document.addEventListener('pointerdown', function (event) {
+      if (nav.getAttribute('data-open') !== 'true') return;
+      var target = event.target;
+      if (toggle.contains(target) || nav.contains(target)) return;
+      toggle.setAttribute('aria-expanded', 'false');
+      nav.setAttribute('data-open', 'false');
+    }, true);
+
     // Escape closes the menu and returns focus to the toggle.
     //
     // Listening on `nav` would miss this: right after opening the menu with

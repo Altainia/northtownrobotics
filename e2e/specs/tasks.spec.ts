@@ -2485,6 +2485,29 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('.comment-thread')).toContainText('Shelved by the task page test.');
   });
 
+  test('the ⋯ menu closes on a press outside it, its own button closes it, and its item still works', async ({ page }) => {
+    await freshTask(page, 'Task page outside press fixture');
+    await openTaskMenu(page);
+    await expect(page.locator('#task-more-menu')).toBeVisible();
+    // A press on the page's heading, outside the menu.
+    await page.locator('h1').first().click();
+    await expect(page.locator('#task-more-menu')).toBeHidden();
+    await expect(page.locator('#task-more')).toHaveAttribute('aria-expanded', 'false');
+
+    // Its own button: closed, and it stays closed (no close-then-reopen).
+    await openTaskMenu(page);
+    await clickSettled(page, '#task-more');
+    await expect(page.locator('#task-more-menu')).toBeHidden();
+    await page.waitForTimeout(300);
+    await expect(page.locator('#task-more-menu')).toBeHidden();
+
+    // A press on the item inside is not "outside".
+    await openTaskMenu(page);
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('#archive-dialog')).toBeVisible();
+    await clickSettled(page, '#archive-cancel');
+  });
+
   test('Activity: a Status move, a comment with a mention and a file, in one list in time order', async ({
     page,
   }) => {

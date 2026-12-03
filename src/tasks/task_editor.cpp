@@ -102,6 +102,8 @@ namespace tasks
 	  m_hooks{std::move(hooks)}
 	{
 		setStyleClass("task-editor");
+		// Once, not per rebuild: the menu it closes is rebuilt, the signal is not.
+		m_more_outside.pressed().connect([this] { close_more(false); });
 		rebuild();
 		// The archive popup, built once with the page and never again (see
 		// the header): only its content is refilled, and that is plain divs.
@@ -124,6 +126,8 @@ namespace tasks
 		m_watch            = nullptr;
 		m_more             = nullptr;
 		m_more_menu        = nullptr;
+		m_more_wrap        = nullptr;
+		m_more_outside.disarm();
 		m_archive          = nullptr;
 		m_details_toggle   = nullptr;
 		m_details_body     = nullptr;

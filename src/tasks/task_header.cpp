@@ -145,6 +145,7 @@ namespace tasks
 	void task_editor::build_more_menu(Wt::WContainerWidget* parent)
 	{
 		auto* const more = add_tag(parent, "div", "task-more");
+		m_more_wrap      = more;
 		m_more           = ui::add_icon_button(more, ui::icon::ellipsis, "More actions");
 		m_more->setId("task-more");
 		m_more->setAttributeValue("aria-expanded", "false");
@@ -314,6 +315,14 @@ namespace tasks
 		const bool opening = m_more_menu->isHidden();
 		m_more_menu->setHidden(!opening);
 		m_more->setAttributeValue("aria-expanded", opening ? "true" : "false");
+		if(opening && m_more_wrap != nullptr)
+		{
+			m_more_outside.arm(*m_more_wrap);
+		}
+		else
+		{
+			m_more_outside.disarm();
+		}
 	}
 
 	void task_editor::close_more(bool refocus)
@@ -322,6 +331,7 @@ namespace tasks
 		{
 			return;
 		}
+		m_more_outside.disarm();
 		m_more_menu->hide();
 		m_more->setAttributeValue("aria-expanded", "false");
 		if(refocus)
