@@ -8,8 +8,10 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include <stdexcept>
 #include <utility>
 
+#include "admin/admin_routes.hpp"
 #include "attendance/team_clock.hpp"
 #include "auth/user_db.hpp"
 #include "text.hpp"
@@ -30,6 +32,43 @@ namespace admin
 	void add_state_pill(Wt::WContainerWidget* parent, bool live)
 	{
 		add_pill(parent, live ? "Live" : "Not on site", live ? "live" : "off");
+	}
+
+	std::string unsaved_preview_path(entity_kind kind, long long id)
+	{
+		screen list = screen::robots;
+		switch(kind)
+		{
+		case entity_kind::robot:
+			list = screen::robots;
+			break;
+		case entity_kind::sponsor:
+			list = screen::sponsors;
+			break;
+		case entity_kind::event:
+			list = screen::events;
+			break;
+		default:
+			throw std::invalid_argument("unsaved_preview_path: a page is named by its slug");
+		}
+		return std::string{path_for(list)} + "/" + std::to_string(id) + "/preview/unsaved";
+	}
+
+	std::string unsaved_preview_path(const std::string& page_slug)
+	{
+		return std::string{path_for(screen::pages)} + "/" + page_slug + "/preview/unsaved";
+	}
+
+	std::string stale_draft_sentence(bool draft_still_there, bool from_copy)
+	{
+		if(from_copy)
+		{
+			return std::string{"The draft was "} + (draft_still_there ? "saved again" : "discarded") +
+			       " after you made these changes. Your changes are still here; copy anything you need, then use "
+			       "Discard them to start again from what is saved now.";
+		}
+		return std::string{"Someone else "} + (draft_still_there ? "saved" : "discarded") +
+		       " this draft since you opened it. Your changes are still here; copy anything you need, then reload.";
 	}
 
 	draft_editor_frame::draft_editor_frame(Wt::WContainerWidget* form,
@@ -96,6 +135,37 @@ namespace admin
 		ui::add_text(preview, "Preview the draft");
 	}
 
+	void draft_editor_frame::add_unsaved_note(Wt::WContainerWidget* parent,
+	                                          const frame_state&    state,
+	                                          std::function<void()> on_discard)
+	{
+		if(!state.unsaved_from.has_value())
+		{
+			return;
+		}
+		auto* const note = parent->addNew<Wt::WContainerWidget>();
+		note->setId("unsaved-note");
+		note->setStyleClass("editor-unsaved-note");
+		const auto when = ui::short_when(*state.unsaved_from, m_formats, attendance::team_zone().value_or(nullptr));
+		ui::add_paragraph(note,
+		                  "You have unsaved changes from " + when + ". They're not in the draft yet.",
+		                  "editor-unsaved-note-text")
+		  ->setId("unsaved-note-text");
+
+		auto* const actions = note->addNew<Wt::WContainerWidget>();
+		actions->setStyleClass("admin-actions");
+		auto* const discard = ui::add_button(actions, "Discard them", ui::button_kind::destructive, "discard-unsaved");
+		discard->clicked().connect(
+		  [this, on_discard = std::move(on_discard)]
+		  {
+			  ask({.title         = "Discard unsaved changes",
+			       .question      = "Discard your unsaved changes? The draft is not affected.",
+			       .confirm_label = "Discard them",
+			       .confirm_id    = "discard-unsaved-confirm",
+			       .action        = on_discard});
+		  });
+	}
+
 	Wt::WContainerWidget* draft_editor_frame::add_confirm_host(Wt::WContainerWidget* parent)
 	{
 		auto* const host = parent->addNew<Wt::WContainerWidget>();
@@ -108,7 +178,8 @@ namespace admin
 	                                 const frame_state&       state,
 	                                 std::function<void()>    on_save,
 	                                 std::function<void()>    on_publish,
-	                                 std::function<void(int)> on_discard)
+	                                 std::function<void(int)> on_discard,
+	                                 std::function<void()>    on_preview)
 	{
 		m_just_saved = state.just_saved;
 		m_save       = nullptr;
@@ -161,12 +232,14 @@ namespace admin
 			  });
 		}
 
-		// A page link: it opens in a new tab, bookmarked and without
-		// JavaScript, and never carries this tab's session id.
-		auto* const preview = actions->addNew<Wt::WAnchor>(ui::page_link(state.preview_path));
-		preview->setId("preview-draft");
-		ui::style_as_button(preview, ui::button_kind::secondary);
-		ui::add_text(preview, "Preview");
+		// A button, not a link (preview-unsaved spec): the press asks the
+		// server whether the form holds anything unsaved, keeps it as this
+		// person's copy when it does, and opens the preview of that or of
+		// the draft. Without JavaScript it is a submit, so the server sees
+		// the typing then too. The banner's "Preview the draft" is the link
+		// that opens the draft in a new tab.
+		auto* const preview = ui::add_button(actions, "Preview", ui::button_kind::secondary, "preview-draft");
+		preview->clicked().connect(std::move(on_preview));
 
 		// The one action a drafter's screen is for; a coach's is Publish.
 		auto* const save = ui::add_button(actions, "Save draft",
@@ -365,6 +438,23 @@ namespace admin
 	void draft_editor_frame::mark_dirty()
 	{
 		ui::mark_changed(m_form_id);
+	}
+
+	void draft_editor_frame::leave_for(const std::string& path)
+	{
+		auto* const app = Wt::WApplication::instance();
+		if(app == nullptr)
+		{
+			return;
+		}
+		ui::mark_clean(m_form_id);
+		if(app->environment().ajax())
+		{
+			app->setInternalPath(path, true);
+			return;
+		}
+		// Absolute: bookmarkUrl is relative to this page.
+		app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
 	}
 
 	void add_publish_details(Wt::WContainerWidget* host, const publish_preview& preview)

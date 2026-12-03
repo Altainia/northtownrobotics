@@ -94,8 +94,10 @@ namespace admin
 		                                  std::vector<placement>                   placements,
 		                                  std::optional<std::vector<album_change>> album_changes);
 
-		// Whether what the form holds differs from what this editor loaded,
-		// so that Publish… saves it first (Save & publish…). The default
+		// Whether what the form holds differs from what is saved (the draft
+		// or the live item this editor loaded, never the person's unsaved
+		// copy), so that Publish… saves it first (Save & publish…) and
+		// Preview keeps it as the copy. The default
 		// compares the snapshot and the placements; a kind whose fields can
 		// hold text its entry cannot (an event's unparseable time) says so
 		// too, so that valid() refuses it rather than Publish dropping it.
@@ -140,8 +142,18 @@ namespace admin
 		// asks (Save draft, Save & publish, Unpublish, an album change).
 		draft_refusal draft_check(const Entry& state) const;
 
+		// The version a draft write expects: the unsaved copy's base when
+		// the form was loaded from one, else the draft this editor loaded
+		// (nullopt: none).
+		std::optional<int> expected_version() const;
+
 		void save_draft();
 		void discard_draft(int version);
+		// Preview: keeps what is typed as this person's unsaved copy and
+		// opens its preview, or the draft's when nothing differs.
+		void preview_now();
+		// "Discard them": this person's copy only, never the draft.
+		void discard_unsaved_now();
 		void start_publish();
 		void publish_now(std::optional<int> draft_version);
 		void unpublish_now();
@@ -164,13 +176,18 @@ namespace admin
 		long long         m_id{0};
 		item_editor_words m_words;
 
-		// What load() read: the live item, its draft, and what the form
-		// starts from (the draft's item, or the live one).
-		std::optional<Entry>       m_live;
-		std::optional<draft_entry> m_draft;
-		Entry                      m_base;
+		// What load() read: the live item, its draft, this person's unsaved
+		// copy of it (only when its snapshot reads), what is saved (the
+		// draft's item, or the live one) and what the form starts from (the
+		// copy's item, or what is saved).
+		std::optional<Entry>        m_live;
+		std::optional<draft_entry>  m_draft;
+		std::optional<unsaved_copy> m_copy;
+		Entry                       m_saved;
+		Entry                       m_base;
 		bool                       m_draft_unreadable{false};
-		// The draft's placements, and any made in the picker since.
+		// The copy's placements (or the draft's), and any made in the picker
+		// since.
 		std::vector<placement>     m_placements;
 		bool                       m_just_saved{false};
 		bool                       m_just_published{false};
@@ -187,6 +204,10 @@ namespace admin
 		// (item_traits::has_image).
 		ui::modal_dialog*                   m_picker{nullptr};
 		std::unique_ptr<draft_editor_frame> m_frame;
+
+		// The page load's upgrade: a form loaded from a copy is dirty, and
+		// the mark sent while the page was plain HTML never ran.
+		void enableAjax() override;
 
 	private:
 		frame_state frame_now() const;

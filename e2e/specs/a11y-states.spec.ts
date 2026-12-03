@@ -265,6 +265,26 @@ async function discardPageDraft(page: Page, slug: string) {
   await expect(page.locator('#discard-draft')).toHaveCount(0);
 }
 
+// Types `meta` into `slug`'s editor and presses Preview, which keeps it as
+// this person's unsaved copy, then opens the editor again (it loads the copy).
+async function keepUnsavedCopy(page: Page, slug: string, meta: string) {
+  await openPageEditorScripted(page, slug);
+  await setForm(page, [['#page-meta-description', meta]]);
+  await clickSettled(page, '#preview-draft');
+  await page.waitForURL(new RegExp(`/admin/pages/${slug}/preview/unsaved$`));
+  await openPageEditorScripted(page, slug);
+  await expect(page.locator('#unsaved-note')).toBeVisible();
+}
+
+// Discards this person's unsaved copy of `slug`, if they have one.
+async function discardUnsavedCopy(page: Page, slug: string) {
+  await openPageEditorScripted(page, slug);
+  if ((await page.locator('#discard-unsaved').count()) === 0) return;
+  await clickSettled(page, '#discard-unsaved');
+  await clickSettled(page, '#discard-unsaved-confirm');
+  await expect(page.locator('#unsaved-note')).toHaveCount(0);
+}
+
 // The robot editor on drafts, on the seeded King Scott robot, which no other
 // spec edits. Every state that saves a draft discards it in undo().
 async function openRobotDraftEditor(page: Page) {
@@ -2463,6 +2483,35 @@ const states: PageState[] = [
     undo: async (page) => {
       await clickSettled(page, '#discard-draft-confirm');
       await expect(page.locator('#discard-draft')).toHaveCount(0);
+    },
+  },
+  // Preview with typing keeps it as this person's unsaved copy
+  // (preview-unsaved spec); the editor opened again loads it, with the note
+  // and its "Discard them". undo() discards the copy.
+  {
+    name: 'page editor with an unsaved copy note',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await keepUnsavedCopy(page, 'ftc-1', `A11y unsaved copy ${scheme}`);
+    },
+    present: ['#unsaved-note', '#unsaved-note-text', '#discard-unsaved', '#editor-bar-status'],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
+    // "Discard them"'s question, in the editor's popup.
+    name: 'discard unsaved changes confirmation',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await keepUnsavedCopy(page, 'ftc-1', `A11y discard copy ${scheme}`);
+      await clickSettled(page, '#discard-unsaved');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#editor-dialog[open] #discard-unsaved-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    undo: async (page) => {
+      await clickSettled(page, '#discard-unsaved-confirm');
+      await expect(page.locator('#unsaved-note')).toHaveCount(0);
     },
   },
   {

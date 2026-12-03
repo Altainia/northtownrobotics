@@ -180,6 +180,68 @@ test.describe('Page drafts', () => {
     drafter = await drafterAccount(browser);
   });
 
+  // Before any draft of frc exists, so the drafts list has nothing of frc's
+  // in it to begin with (preview-unsaved spec).
+  test('Preview keeps the typing as a private copy: no question, no draft, and Back brings it back', async ({
+    browser,
+  }) => {
+    const context = await newContext(browser);
+    const page = await context.newPage();
+    const asked: string[] = [];
+    page.on('dialog', async (dialog) => {
+      asked.push(`${dialog.type()}: ${dialog.message()}`);
+      await dialog.dismiss();
+    });
+    const typed = `Previewed, not saved ${Date.now().toString(36)}`;
+    try {
+      // As the drafter: this file already signs the coach in as many times
+      // as a username may sign in in an hour.
+      await signIn(page, drafter);
+      await openEditor(page);
+      const original = await page.locator('#page-meta-description').inputValue();
+      await expect(page.locator('#discard-draft')).toHaveCount(0);
+      await setForm(page, [['#page-meta-description', typed]]);
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+
+      // Not leaving the work: no "Discard what you've entered?", no
+      // browser prompt.
+      await clickSettled(page, '#preview-draft');
+      await page.waitForURL(/\/admin\/pages\/frc\/preview\/unsaved$/);
+      expect(asked).toEqual([]);
+
+      // Kept for this person only: no draft, so nothing in the drafts list.
+      const other = await context.newPage();
+      await gotoSettled(other, '/admin/worklists/drafts');
+      await expect(other.locator('main a[href$="/admin/pages/frc"]')).toHaveCount(0);
+      await other.close();
+
+      // Back: the editor, with the typing, dirty, and the note.
+      await page.evaluate(() => window.history.back());
+      await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
+      await expect(page.locator('#unsaved-note-text')).toContainText("They're not in the draft yet.");
+      await expect(page.locator('#page-meta-description')).toHaveValue(typed);
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      await expect(page.locator('#save-draft')).toBeEnabled();
+
+      expect(asked).toEqual([]);
+
+      // Discard them: asked first; the copy goes and the form is clean.
+      await clickSettled(page, '#discard-unsaved');
+      await expect(page.locator('dialog#editor-dialog[open]')).toContainText(
+        'Discard your unsaved changes? The draft is not affected.',
+      );
+      await clickSettled(page, '#discard-unsaved-confirm');
+      await expect(page.locator('#unsaved-note')).toHaveCount(0);
+      await expect(page.locator('#page-meta-description')).toHaveValue(original);
+      await expect(page.locator('#editor-bar-status')).toHaveText('No unsaved changes');
+      await openEditor(page);
+      await expect(page.locator('#unsaved-note')).toHaveCount(0);
+      await expect(page.locator('#discard-draft')).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
   test('Save draft follows the typing, writes the draft and leaves the live page alone', async ({ browser }) => {
     const context = await newContext(browser);
     const page = await context.newPage();

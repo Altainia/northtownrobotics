@@ -79,15 +79,18 @@ html:has(.editor-bar) {
   }
 }
 
-// A confirmation without JavaScript, at the top of the form.
-.editor-confirm {
+// A confirmation without JavaScript, at the top of the form; and the note
+// for fields loaded from the person's unsaved copy, under the banner.
+.editor-confirm,
+.editor-unsaved-note {
   padding: v.$space-sm v.$space-md;
   margin-bottom: v.$space-lg;
   border-left: 4px solid v.role(warning-ink);
   background: v.role(warning-tint);
   color: v.role(warning-text);
 
-  .editor-confirm-question {
+  .editor-confirm-question,
+  .editor-unsaved-note-text {
     margin: 0;
     font-weight: 600;
   }

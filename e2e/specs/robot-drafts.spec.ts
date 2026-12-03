@@ -555,4 +555,97 @@ test.describe('Robot drafts', () => {
       }
     }
   });
+  // Preview with typing (preview-unsaved spec): the typing is kept as this
+  // person's copy, never the draft; Back to the editor brings it back.
+  test('Preview keeps the typing as a private copy: no question, no draft, and Back brings it back', async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const stamp = Date.now().toString(36);
+    const name = `E2E Previewed Robot ${stamp}`;
+    const { context, page } = await as(browser, 'coach');
+    const asked: string[] = [];
+    page.on('dialog', async (dialog) => {
+      asked.push(`${dialog.type()}: ${dialog.message()}`);
+      await dialog.dismiss();
+    });
+    let path = '';
+    try {
+      // A new robot has no draft.
+      path = await newRobot(page, { name, slug: `e2e-rdraft-preview-${stamp}` });
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      await clickSettled(page, '#preview-draft');
+      await page.waitForURL(new RegExp(`${path}/preview/unsaved$`));
+      expect(asked).toEqual([]);
+
+      // Not a draft: the drafts list does not name it.
+      const other = await context.newPage();
+      await gotoSettled(other, '/admin/worklists/drafts');
+      await expect(other.locator(`main a[href$="${path}"]`)).toHaveCount(0);
+      await expect(other.locator('main')).not.toContainText(name);
+      await other.close();
+
+      await page.evaluate(() => window.history.back());
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(page.locator('#unsaved-note-text')).toContainText('You have unsaved changes from');
+      await expect(page.locator('#robot-name')).toHaveValue(name);
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      await expect(page.locator('#save-draft')).toBeEnabled();
+
+      // Save draft: the copy goes into the draft, and the note with it.
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#robot-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#unsaved-note')).toHaveCount(0);
+      await gotoSettled(page, path);
+      await scripted(page);
+      await expect(page.locator('#unsaved-note')).toHaveCount(0);
+      await expect(page.locator('#robot-name')).toHaveValue(name);
+      expect(asked).toEqual([]);
+    } finally {
+      try {
+        if (path) await deleteRobotAt(page, path);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  test('without JavaScript Preview keeps the typing, and Discard them asks in the page', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const stamp = Date.now().toString(36);
+    const scriptedSide = await as(browser, 'coach');
+    const { context, page } = await as(browser, 'coach', false);
+    let path = '';
+    try {
+      path = await newRobot(scriptedSide.page, { name: `E2E No-script Preview ${stamp}`, slug: `e2e-rdraft-npv-${stamp}` });
+      await clickSettled(scriptedSide.page, '#save-draft');
+      await expect(scriptedSide.page.locator('#robot-editor-live')).toHaveText('Saved.');
+
+      await gotoSettled(page, path);
+      await submitForm(page, [['#robot-season', 'Typed without scripts']], '#preview-draft');
+      await expect(page).toHaveURL(new RegExp(`${path}/preview/unsaved$`));
+
+      await gotoSettled(page, path);
+      await expect(page.locator('#unsaved-note-text')).toContainText("They're not in the draft yet.");
+      await expect(page.locator('#robot-season')).toHaveValue('Typed without scripts');
+
+      await clickSettled(page, '#discard-unsaved');
+      await expect(page.locator('#editor-confirm')).toContainText(
+        'Discard your unsaved changes? The draft is not affected.',
+      );
+      await clickSettled(page, '#discard-unsaved-confirm');
+      await expect(page.locator('#unsaved-note')).toHaveCount(0);
+      await expect(page.locator('#robot-season')).toHaveValue('');
+      await expect(page.locator('#robot-editor-live')).toHaveText('Discarded your unsaved changes. This is the draft.');
+      // The draft is untouched.
+      await expect(page.locator('#draft-banner')).toBeVisible();
+    } finally {
+      try {
+        if (path) await deleteRobotAt(scriptedSide.page, path);
+      } finally {
+        await scriptedSide.context.close();
+        await context.close();
+      }
+    }
+  });
 });

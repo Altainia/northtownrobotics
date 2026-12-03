@@ -3,6 +3,7 @@
 #include <Wt/WObject.h>
 #include <Wt/Core/observing_ptr.hpp>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WDateTime.h>
 #include <Wt/WPushButton.h>
 
 #include <functional>
@@ -39,6 +40,22 @@ namespace admin
 	void add_pill(Wt::WContainerWidget* parent, std::string_view words, std::string_view modifier);
 	// The Live / Not on site pill.
 	void add_state_pill(Wt::WContainerWidget* parent, bool live);
+
+	// The preview of a person's unsaved copy of an item (preview-unsaved
+	// spec): /admin/<robots|sponsors|events>/<id>/preview/unsaved, and for a
+	// page /admin/pages/<live slug>/preview/unsaved. The editor's Preview
+	// goes there after storing the copy; draft_preview serves it. `kind` is
+	// robot, sponsor or event (a page is named by its slug, the overload
+	// below), and anything else throws std::invalid_argument.
+	std::string unsaved_preview_path(entity_kind kind, long long id);
+	std::string unsaved_preview_path(const std::string& page_slug);
+
+	// A version-checked draft write refused as stale: someone saved the
+	// draft again (`draft_still_there`) or discarded it since this editor
+	// loaded it, or, `from_copy`, since the person's unsaved changes were
+	// made. Reload does not help a copy (it loads the copy again), so that
+	// sentence says to discard them instead.
+	std::string stale_draft_sentence(bool draft_still_there, bool from_copy);
 
 	// The Publish confirmation's details (confirmation::details): what
 	// History will record, then each list publish_preview holds, under its
@@ -101,8 +118,12 @@ namespace admin
 		bool                       publisher{false};
 		// Delete is offered (to a publisher).
 		bool                       may_delete{false};
-		// The draft's preview: the banner's link and the bar's Preview.
+		// The draft's preview: the banner's link, and where the bar's
+		// Preview goes when nothing is unsaved.
 		std::string                preview_path;
+		// When the fields were loaded from this person's unsaved copy: when
+		// it was stored (the note under the banner).
+		std::optional<Wt::WDateTime> unsaved_from;
 	};
 
 	// The parts every draft editor shares (drafts spec §7): the draft banner,
@@ -130,16 +151,24 @@ namespace admin
 
 		// The draft banner (#draft-banner), nothing without a draft.
 		void add_banner(Wt::WContainerWidget* parent, const frame_state& state);
+		// The note for fields loaded from this person's unsaved copy
+		// (#unsaved-note), nothing without one: when it was stored, and
+		// "Discard them" (#discard-unsaved), which asks first and then calls
+		// on_discard. Save draft and Preview are the bar's.
+		void add_unsaved_note(Wt::WContainerWidget* parent, const frame_state& state, std::function<void()> on_discard);
 		// Where a confirmation goes without JavaScript (#editor-confirm-host):
 		// at the top of the form, where a page load puts the reader.
 		Wt::WContainerWidget* add_confirm_host(Wt::WContainerWidget* parent);
 		// The bottom bar (#editor-bar). on_discard gets the draft version the
-		// confirmation asked about.
+		// confirmation asked about. Preview (#preview-draft) is a button, a
+		// submit without JavaScript: the server decides at the press whether
+		// anything is unsaved (on_preview), never the browser.
 		void add_bar(Wt::WContainerWidget*     parent,
 		             const frame_state&        state,
 		             std::function<void()>     on_save,
 		             std::function<void()>     on_publish,
-		             std::function<void(int)>  on_discard);
+		             std::function<void(int)>  on_discard,
+		             std::function<void()>     on_preview);
 		// The "This <kind>" block (#<this_id>): the state, and for a
 		// publisher Unpublish… (when live) and Delete <kind>… (may_delete),
 		// each asking first with the question given.
@@ -164,6 +193,13 @@ namespace admin
 		// not type (a picked image).
 		void mark_clean();
 		void mark_dirty();
+
+		// Leaves the editor for `path` (Preview): the form is marked clean
+		// first, so neither the leave question nor the browser's own
+		// "Leave page?" asks about typing the press has just kept. With
+		// JavaScript this session moves in place (the screen is retired, so
+		// the caller returns at once); without, a redirect.
+		void leave_for(const std::string& path);
 
 		// The current bar's buttons, or null (no bar, or no Publish for a
 		// drafter).

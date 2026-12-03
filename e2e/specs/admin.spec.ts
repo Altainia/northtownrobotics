@@ -358,9 +358,11 @@ async function createPage(
   // "New page" routes straight into the editor for the page it just made.
   if (scripted) await page.waitForURL(/\/admin\/pages\/[^/?]+/);
   await expect(page.locator('#page-title')).toHaveValue('Untitled page');
-  const href = (await page.locator('#preview-draft').getAttribute('href')) ?? '';
+  // A new page starts with a draft, so its banner links to the draft's
+  // preview (the bar's Preview is a button the server answers).
+  const href = (await page.locator('#draft-banner-preview').getAttribute('href')) ?? '';
   const live = href.match(/\/admin\/pages\/([^/?]+)\/preview/)?.[1];
-  expect(live, `no page slug in the Preview link '${href}'`).toBeTruthy();
+  expect(live, `no page slug in the banner's Preview link '${href}'`).toBeTruthy();
 
   // From a fresh load of the editor's own address: a Wt handler that reports
   // and rebuilds sends both in one response, and a field filled mid-patch is

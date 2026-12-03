@@ -36,6 +36,7 @@ namespace
 		Wt::WContainerWidget*       form;
 		ui::modal_dialog*           dialog;
 		std::unique_ptr<admin::draft_editor_frame> frame;
+		int                         previews{0};
 
 		explicit frame_fixture(Wt::WApplication& app, admin::frame_words words = page_words()):
 		  form{app.root()->addNew<Wt::WContainerWidget>()},
@@ -55,7 +56,7 @@ namespace
 
 		void add_bar(const admin::frame_state& state)
 		{
-			frame->add_bar(form, state, [] {}, [] {}, [](int) {});
+			frame->add_bar(form, state, [] {}, [] {}, [](int) {}, [this] { ++previews; });
 		}
 	};
 }
@@ -74,9 +75,15 @@ TEST_CASE("bar for a drafter has Save draft and Preview, no Publish")
 	CHECK(f.frame->save_button() == save);
 	// The one action a drafter's screen is for.
 	CHECK(save->hasStyleClass("button-primary"));
-	auto* const preview = find_by_id<Wt::WAnchor>(*f.form, "preview-draft");
+	// A button the server answers (preview-unsaved spec), never a link the
+	// browser follows: a press asks whether anything is unsaved.
+	auto* const preview = find_by_id<Wt::WPushButton>(*f.form, "preview-draft");
 	REQUIRE(preview != nullptr);
-	CHECK(preview->link().url().ends_with("admin/pages/frc/preview"));
+	CHECK(preview->text().toUTF8() == "Preview");
+	CHECK(preview->hasStyleClass("button-secondary"));
+	CHECK(find_by_id<Wt::WAnchor>(*f.form, "preview-draft") == nullptr);
+	preview->clicked().emit(Wt::WMouseEvent{});
+	CHECK(f.previews == 1);
 	CHECK(find_by_id<Wt::WPushButton>(*f.form, "publish-page") == nullptr);
 	CHECK(f.frame->publish_button() == nullptr);
 }

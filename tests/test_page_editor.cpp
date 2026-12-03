@@ -5,6 +5,9 @@
 #include "admin_test_fixture.hpp"
 #include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
+#include "admin/draft_editor_frame.hpp"
+#include "attendance/team_clock.hpp"
+#include "widgets/date_text.hpp"
 #include "admin/history_view.hpp"
 #include "auth/capability.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -575,24 +578,26 @@ TEST_CASE("Unpublish… and Delete page… sit under 'This page' after Sections,
 	CHECK(find_by_id<Wt::WWidget>(*ed, "delete-page") == nullptr);
 }
 
-TEST_CASE("Preview is a page_link to /admin/pages/<slug>/preview")
+TEST_CASE("Preview with nothing typed opens /admin/pages/<slug>/preview and keeps no copy")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
-	fx.add_page("frc", true);
-	auto ctx = fx.context();
-	auto ed  = admin::make_page_editor("frc", ctx);
+	const auto page = fx.add_page("frc", true);
+	auto       ctx  = fx.context();
+	auto       ed   = admin::make_page_editor("frc", ctx);
 	REQUIRE(ed != nullptr);
 
-	const auto link = html_of(*ed, "preview-draft");
-	CHECK(link.starts_with("<a"));
-	CHECK(link.find("admin/pages/frc/preview\"") != std::string::npos);
-	CHECK(link.find("wtd=") == std::string::npos);
+	// A button the server answers, never a link the browser follows.
+	REQUIRE(find_by_id<Wt::WPushButton>(*ed, "preview-draft") != nullptr);
+	click(*ed, "preview-draft");
+	CHECK(app.internalPath() == "/admin/pages/frc/preview");
+	CHECK_FALSE(fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page).has_value());
 	CHECK(admin::preview_path("frc") == "/admin/pages/frc/preview");
 	CHECK(admin::editor_path("frc") == "/admin/pages/frc");
+	CHECK(admin::unsaved_preview_path(std::string{"frc"}) == "/admin/pages/frc/preview/unsaved");
 }
 
 TEST_CASE("Discard draft… removes the draft after its confirmation")
@@ -1496,4 +1501,129 @@ TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without a
 		  {.where = where_of(section), .key = photo.key, .alt_text = "Students at the library", .from_tray = true}};
 		CHECK_FALSE(admin::page_draft_refusal(ctx, state, placed, base));
 	}
+}
+
+// ── Unsaved copies (preview-unsaved spec): Preview keeps the typing ──────────
+
+namespace
+{
+	admin::draft_payload page_titled(editor_fixture& fx, long long page_id, const std::string& title)
+	{
+		auto snap       = admin::page_snapshot{*fx.content.find_page_by_id(page_id), fx.content.load_sections(page_id)};
+		snap.page.title = title;
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(snap);
+		return payload;
+	}
+
+	std::string title_of_copy(editor_fixture& fx, long long page_id)
+	{
+		const auto copy = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page_id);
+		REQUIRE(copy.has_value());
+		const auto snap = admin::page_from_json(copy->payload.snapshot_json);
+		REQUIRE(snap.has_value());
+		return snap->page.title;
+	}
+} // namespace
+
+TEST_CASE("Preview with typed changes to a page stores a copy and does not write the draft")
+{
+	const bool scripted = GENERATE(true, false);
+	CAPTURE(scripted);
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(scripted);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     page = fx.add_page("frc", true);
+	add_filled_section(fx, page, 1, "Kept heading");
+	const auto drafter = sign_in_drafter(fx);
+	auto       ctx     = fx.context();
+	auto       ed      = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	type_into(*ed, "page-title", "Typed title");
+	click(*ed, "preview-draft");
+
+	CHECK(title_of_copy(fx, page) == "Typed title");
+	CHECK_FALSE(fx.drafts.find_unsaved(drafter, admin::entity_kind::page, page)->base_version.has_value());
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+	if(scripted)
+	{
+		CHECK(app.internalPath() == "/admin/pages/frc/preview/unsaved");
+	}
+}
+
+TEST_CASE("opening the page editor with a copy loads it and shows the note")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	save_draft_as(fx, page, "Drafted", me);
+	const auto version = fx.drafts.find(admin::entity_kind::page, page)->version;
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, page, page_titled(fx, page, "Kept"), version));
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(value_of(*ed, "page-title") == "Kept");
+	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::page, page);
+	CHECK(text_of(*ed, "unsaved-note-text") ==
+	      "You have unsaved changes from " +
+	        ui::short_when(copy->saved_at, ctx.formats, attendance::team_zone().value_or(nullptr)) +
+	        ". They're not in the draft yet.");
+	// Under the banner, above the form's own fields.
+	const auto html = render(*ed);
+	CHECK(html.find("id=\"draft-banner\"") < html.find("id=\"unsaved-note\""));
+	CHECK(html.find("id=\"unsaved-note\"") < html.find("id=\"page-title\""));
+	CHECK(draft_of(fx, page).page.title == "Drafted");
+
+	// Discard them: the copy goes, the draft stays.
+	click(*ed, "discard-unsaved");
+	click(*ed, "discard-unsaved-confirm");
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+	CHECK(draft_of(fx, page).page.title == "Drafted");
+	CHECK(value_of(*ed, "page-title") == "Drafted");
+}
+
+TEST_CASE("Save draft of a page from a stale copy is refused and keeps the copy; a fresh one saves and discards it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	save_draft_as(fx, page, "Drafted", me);
+	const auto version = fx.drafts.find(admin::entity_kind::page, page)->version;
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, page, page_titled(fx, page, "Kept"), version));
+	save_draft_as(fx, page, "Newer", me);
+
+	auto ctx = fx.context();
+	{
+		auto ed = admin::make_page_editor("frc", ctx);
+		click(*ed, "save-draft");
+		CHECK(text_of(*ed, "page-editor-summary") == admin::stale_draft_sentence(true, true));
+		CHECK(value_of(*ed, "page-title") == "Kept");
+		CHECK(title_of_copy(fx, page) == "Kept");
+		CHECK(draft_of(fx, page).page.title == "Newer");
+
+		// Add section writes the draft too, and is refused the same way.
+		click(*ed, "add-section");
+		CHECK(text_of(*ed, "page-editor-summary") == admin::stale_draft_sentence(true, true));
+		CHECK(title_of_copy(fx, page) == "Kept");
+	}
+
+	// A copy on the current draft saves, and goes.
+	const auto current = fx.drafts.find(admin::entity_kind::page, page)->version;
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, page, page_titled(fx, page, "Kept again"), current));
+	auto ed = admin::make_page_editor("frc", ctx);
+	click(*ed, "save-draft");
+	CHECK(draft_of(fx, page).page.title == "Kept again");
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+	CHECK(find_by_id<Wt::WWidget>(*ed, "unsaved-note") == nullptr);
 }

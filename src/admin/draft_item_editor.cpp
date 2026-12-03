@@ -82,7 +82,7 @@ namespace admin
 	bool draft_item_editor<Entry>::form_differs(const Entry& state, const std::vector<placement>& placements) const
 	{
 		const auto saved = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
-		return to_json(state) != to_json(m_base) || placements != saved;
+		return to_json(state) != to_json(m_saved) || placements != saved;
 	}
 
 	template<typename Entry>
@@ -90,6 +90,7 @@ namespace admin
 	{
 		m_live             = traits::find(m_content, m_id);
 		m_draft            = m_drafts.find(traits::kind, m_id);
+		m_copy             = std::nullopt;
 		m_draft_unreadable = false;
 		m_placements       = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
 		if(!m_live.has_value())
@@ -102,11 +103,51 @@ namespace admin
 			parsed             = traits::parse(m_draft->payload.snapshot_json);
 			m_draft_unreadable = !parsed.has_value();
 		}
-		m_base = parsed.value_or(*m_live);
+		m_saved = parsed.value_or(*m_live);
 		// The live row's identity and state, whatever the draft says:
 		// neither is the draft's to change.
+		m_saved.id        = m_live->id;
+		m_saved.published = m_live->published;
+		m_base            = m_saved;
+
+		// This person's unsaved copy, kept by an earlier Preview: the form
+		// starts from it, dirty. One that does not read is passed over (and
+		// still goes on the next successful write).
+		auto copy = m_drafts.find_unsaved(m_session.user_id, traits::kind, m_id);
+		if(!copy.has_value())
+		{
+			return;
+		}
+		auto typed = traits::parse(copy->payload.snapshot_json);
+		if(!typed.has_value())
+		{
+			return;
+		}
+		m_base           = std::move(*typed);
 		m_base.id        = m_live->id;
 		m_base.published = m_live->published;
+		m_placements     = copy->payload.placements;
+		m_copy           = std::move(copy);
+	}
+
+	template<typename Entry>
+	std::optional<int> draft_item_editor<Entry>::expected_version() const
+	{
+		if(m_copy.has_value())
+		{
+			return m_copy->base_version;
+		}
+		return m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::enableAjax()
+	{
+		admin_shell::enableAjax();
+		if(m_copy.has_value())
+		{
+			m_frame->mark_dirty();
+		}
 	}
 
 	template<typename Entry>
@@ -116,7 +157,11 @@ namespace admin
 		m_just_saved     = just_saved;
 		m_just_published = just_published;
 		build();
-		m_frame->mark_clean();
+		// A form loaded from a copy is unsaved typing (build() marked it).
+		if(!m_copy.has_value())
+		{
+			m_frame->mark_clean();
+		}
 	}
 
 	template<typename Entry>
@@ -187,18 +232,23 @@ namespace admin
 		build_title();
 		const auto state = frame_now();
 		m_frame->add_banner(m_body, state);
+		m_frame->add_unsaved_note(m_body, state, [this] { discard_unsaved_now(); });
 		// Without JavaScript a confirmation is part of the page, here at the
 		// top, where a page load puts the reader.
 		m_frame->add_confirm_host(m_body);
 		build_fields(m_body);
 		m_frame->add_bar(
 		  m_body, state, [this] { save_draft(); }, [this] { start_publish(); },
-		  [this](int version) { discard_draft(version); });
+		  [this](int version) { discard_draft(version); }, [this] { preview_now(); });
 		const auto& name = traits::name(*m_live);
 		m_frame->add_this_block(
 		  m_body, state, [this] { unpublish_now(); }, [this] { remove_item(); },
 		  "Take " + name + " off " + m_words.off_where + "? It stays here and can be published again.",
 		  "Delete the " + noun() + " '" + name + "'? It leaves the site at once, with its draft.");
+		if(m_copy.has_value())
+		{
+			m_frame->mark_dirty();
+		}
 	}
 
 	template<typename Entry>
@@ -216,7 +266,8 @@ namespace admin
 		  .just_published = m_just_published,
 		  .publisher      = publish_refusal(m_session, {}).empty(),
 		  .may_delete     = true,
-		  .preview_path   = std::format("{}/{}/preview", path_for(traits::list), m_id)};
+		  .preview_path   = std::format("{}/{}/preview", path_for(traits::list), m_id),
+		  .unsaved_from   = m_copy.has_value() ? std::optional{m_copy->saved_at} : std::nullopt};
 	}
 
 	template<typename Entry>
@@ -285,11 +336,18 @@ namespace admin
 	{
 		const auto payload = payload_for(state, std::move(placements), std::move(album_changes));
 		// Version-checked: a draft someone else saved since this editor
-		// loaded it is refused rather than overwritten.
-		const auto expected = m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
+		// loaded it (or since the unsaved copy it loaded was made) is
+		// refused rather than overwritten.
 		const auto based_on = m_draft.has_value() ? m_draft->based_on_revision
 		                                          : m_revisions.latest_revision_id(traits::kind, m_id).value_or(0);
-		return m_drafts.save(traits::kind, m_id, payload, expected, m_session.user_id, based_on);
+		const auto saved = m_drafts.save(traits::kind, m_id, payload, expected_version(), m_session.user_id, based_on);
+		// The typing is in the draft now: this person's copy has done its
+		// job. A refused write keeps it.
+		if(saved == draft_save::saved)
+		{
+			m_drafts.discard_unsaved(m_session.user_id, traits::kind, m_id);
+		}
+		return saved;
 	}
 
 	template<typename Entry>
@@ -297,14 +355,7 @@ namespace admin
 	{
 		// The form is NOT rebuilt: the typing is the person's, and it is
 		// still in front of them to copy.
-		if(m_drafts.find(traits::kind, m_id).has_value())
-		{
-			report("Someone else saved this draft since you opened it. Your changes are still here; copy anything "
-			       "you need, then reload.");
-			return;
-		}
-		report("Someone else discarded this draft since you opened it. Your changes are still here; copy anything "
-		       "you need, then reload.");
+		report(stale_draft_sentence(m_drafts.find(traits::kind, m_id).has_value(), m_copy.has_value()));
 	}
 
 	template<typename Entry>
@@ -313,7 +364,7 @@ namespace admin
 		item_draft_base<Entry> base{.live = *m_live};
 		if(m_draft.has_value() && !m_draft_unreadable)
 		{
-			base.draft_image_key = traits::image_key(m_base);
+			base.draft_image_key = traits::image_key(m_saved);
 		}
 		return base;
 	}
@@ -378,6 +429,47 @@ namespace admin
 	}
 
 	template<typename Entry>
+	void draft_item_editor<Entry>::preview_now()
+	{
+		if(!may_write_draft("previewed"))
+		{
+			return;
+		}
+		const auto state      = form_state();
+		const auto placements = form_placements(state);
+		// Decided here, from what was posted, never from the browser's
+		// mark: the same answer with JavaScript and without.
+		if(!form_differs(state, placements))
+		{
+			m_frame->leave_for(std::format("{}/{}/preview", path_for(traits::list), m_id));
+			return;
+		}
+		// No checks: a copy may hold anything typed. Saving it is checked.
+		// Its base is the one it was loaded with, so a copy kept again is
+		// still compared with the draft it was made from.
+		if(!m_drafts.put_unsaved(m_session.user_id, traits::kind, m_id, payload_for(state, placements, std::nullopt),
+		                         expected_version()))
+		{
+			report("Your changes could not be kept for the preview. Try again in a moment.");
+			return;
+		}
+		m_frame->leave_for(unsaved_preview_path(traits::kind, m_id));
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::discard_unsaved_now()
+	{
+		if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
+		m_drafts.discard_unsaved(m_session.user_id, traits::kind, m_id);
+		rebuilt(false);
+		announce(m_draft.has_value() ? "Discarded your unsaved changes. This is the draft."
+		                             : "Discarded your unsaved changes. This is the live " + noun() + ".");
+	}
+
+	template<typename Entry>
 	void draft_item_editor<Entry>::start_publish()
 	{
 		if(!may_publish("published"))
@@ -428,6 +520,9 @@ namespace admin
 		{
 		case publish_outcome::published:
 		case publish_outcome::albums_failed:
+			// Published: this person's copy, if any, held nothing the draft
+			// did not (a differing one was saved into it first, or refused).
+			m_drafts.discard_unsaved(m_session.user_id, traits::kind, m_id);
 			rebuilt(false, result.outcome == publish_outcome::published);
 			if(result.outcome == publish_outcome::published)
 			{

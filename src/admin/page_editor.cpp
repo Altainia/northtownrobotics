@@ -292,6 +292,11 @@ namespace admin
 			// added keeps its negative id.
 			page_snapshot form_state() const;
 
+		protected:
+			// The page load's upgrade: a form loaded from a copy is dirty,
+			// and the mark sent while the page was plain HTML never ran.
+			void enableAjax() override;
+
 		private:
 			// One section's controls. The three content fields are present only
 			// when content::uses_field() says this type edits them, so a
@@ -345,6 +350,19 @@ namespace admin
 			void build_sections(Wt::WContainerWidget* parent);
 
 			std::vector<album_change> saved_album_changes() const;
+
+			// Whether the form differs from what is saved (the draft or the
+			// live page, never the person's unsaved copy): Save & publish
+			// saves it first, and Preview keeps it as the copy.
+			bool form_differs(const page_snapshot& state, const std::vector<placement>& placements) const;
+			// The version a draft write expects: the unsaved copy's base
+			// when the form was loaded from one, else the loaded draft's.
+			std::optional<int> expected_version() const;
+			// Preview: keeps what is typed as this person's unsaved copy and
+			// opens its preview, or the draft's when nothing differs.
+			void preview_now();
+			// "Discard them": this person's copy only, never the draft.
+			void discard_unsaved_now();
 
 			void save_draft();
 			void add_section();
@@ -417,14 +435,19 @@ namespace admin
 
 			long long m_page_id{0};
 
-			// What load() read: the live page, its draft, and what the form
-			// starts from (the draft's snapshot, or the live page).
-			std::optional<page_entry>  m_live;
-			std::optional<draft_entry> m_draft;
-			page_snapshot              m_base;
+			// What load() read: the live page, its draft, this person's
+			// unsaved copy of it (only when its snapshot reads), what is
+			// saved (the draft's snapshot, or the live page) and what the
+			// form starts from (the copy's snapshot, or what is saved).
+			std::optional<page_entry>   m_live;
+			std::optional<draft_entry>  m_draft;
+			std::optional<unsaved_copy> m_copy;
+			page_snapshot               m_saved;
+			page_snapshot               m_base;
 			bool                       m_draft_unreadable{false};
-			// The draft's placements, and any made in the picker since it was
-			// loaded: what the next write carries (placements_for).
+			// The copy's placements (or the draft's), and any made in the
+			// picker since they were loaded: what the next write carries
+			// (placements_for).
 			std::vector<placement>     m_placements;
 			// True between a Save draft and the next rebuild from elsewhere:
 			// Save draft's clean label is then "Saved ✓".
@@ -552,7 +575,35 @@ namespace admin
 			m_just_saved     = just_saved;
 			m_just_published = just_published;
 			build();
-			m_frame->mark_clean();
+			// A form loaded from a copy is unsaved typing (build() marked it).
+			if(!m_copy.has_value())
+			{
+				m_frame->mark_clean();
+			}
+		}
+
+		void page_editor_screen::enableAjax()
+		{
+			admin_shell::enableAjax();
+			if(m_copy.has_value())
+			{
+				m_frame->mark_dirty();
+			}
+		}
+
+		bool page_editor_screen::form_differs(const page_snapshot& state, const std::vector<placement>& placements) const
+		{
+			const auto saved = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
+			return to_json(state) != to_json(m_saved) || placements != saved;
+		}
+
+		std::optional<int> page_editor_screen::expected_version() const
+		{
+			if(m_copy.has_value())
+			{
+				return m_copy->base_version;
+			}
+			return m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
 		}
 
 		std::optional<bool> page_editor_screen::save_typing(const std::string& refused, const std::string& failed)
@@ -565,8 +616,7 @@ namespace admin
 			// unsaved too.
 			const auto state      = form_state();
 			const auto placements = placements_for(state);
-			const auto saved      = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
-			if(to_json(state) == to_json(m_base) && placements == saved)
+			if(!form_differs(state, placements))
 			{
 				return false;
 			}
@@ -593,6 +643,7 @@ namespace admin
 		{
 			m_live  = m_content.find_page_by_id(m_page_id);
 			m_draft = m_drafts.find(entity_kind::page, m_page_id);
+			m_copy  = std::nullopt;
 			m_draft_unreadable = false;
 			m_placements       = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
 			if(!m_live.has_value())
@@ -606,15 +657,38 @@ namespace admin
 				parsed = page_from_json(m_draft->payload.snapshot_json);
 				m_draft_unreadable = !parsed.has_value();
 			}
-			m_base = parsed.value_or(page_snapshot{*m_live, m_content.load_sections(m_page_id)});
-			// The live row's identity and state, whatever the draft says:
-			// neither is the draft's to change.
-			m_base.page.id        = m_live->id;
-			m_base.page.published = m_live->published;
-			for(auto& section: m_base.sections)
+			// The live row's identity and state, whatever the draft (or the
+			// copy) says: neither is theirs to change.
+			const auto owned = [this](page_snapshot& snapshot)
 			{
-				section.page_id = m_page_id;
+				snapshot.page.id        = m_live->id;
+				snapshot.page.published = m_live->published;
+				for(auto& section: snapshot.sections)
+				{
+					section.page_id = m_page_id;
+				}
+			};
+			m_saved = parsed.value_or(page_snapshot{*m_live, m_content.load_sections(m_page_id)});
+			owned(m_saved);
+			m_base = m_saved;
+
+			// This person's unsaved copy, kept by an earlier Preview: the
+			// form starts from it, dirty. One that does not read is passed
+			// over (and still goes on the next successful write).
+			auto copy = m_drafts.find_unsaved(m_session.user_id, entity_kind::page, m_page_id);
+			if(!copy.has_value())
+			{
+				return;
 			}
+			auto typed = page_from_json(copy->payload.snapshot_json);
+			if(!typed.has_value())
+			{
+				return;
+			}
+			m_base = std::move(*typed);
+			owned(m_base);
+			m_placements = copy->payload.placements;
+			m_copy       = std::move(copy);
 		}
 
 		page_snapshot page_editor_screen::form_state() const
@@ -707,6 +781,7 @@ namespace admin
 			build_title();
 			const auto state = frame_now();
 			m_frame->add_banner(m_body, state);
+			m_frame->add_unsaved_note(m_body, state, [this] { discard_unsaved_now(); });
 			// Without JavaScript a confirmation is part of the page, here at
 			// the top, where a page load puts the reader.
 			m_frame->add_confirm_host(m_body);
@@ -714,11 +789,15 @@ namespace admin
 			build_sections(m_body);
 			m_frame->add_bar(
 			  m_body, state, [this] { save_draft(); }, [this] { start_publish(); },
-			  [this](int version) { discard_draft(version); });
+			  [this](int version) { discard_draft(version); }, [this] { preview_now(); });
 			m_frame->add_this_block(
 			  m_body, state, [this] { unpublish_now(); }, [this] { remove_page(); },
 			  "Take " + m_live->title + " off the site? It stays here and can be published again.",
 			  "Delete the page '" + m_live->slug + "'? It leaves the site at once, with its sections and its draft.");
+			if(m_copy.has_value())
+			{
+				m_frame->mark_dirty();
+			}
 		}
 
 		frame_state page_editor_screen::frame_now() const
@@ -736,7 +815,8 @@ namespace admin
 			  .just_published = m_just_published,
 			  .publisher      = publish_refusal(m_session, {}).empty(),
 			  .may_delete     = true,
-			  .preview_path   = preview_path(m_live->slug)};
+			  .preview_path   = preview_path(m_live->slug),
+			  .unsaved_from   = m_copy.has_value() ? std::optional{m_copy->saved_at} : std::nullopt};
 		}
 
 		void page_editor_screen::build_title()
@@ -1050,7 +1130,7 @@ namespace admin
 			page_draft_base base{.page_id = m_page_id, .live_sections = m_content.load_sections(m_page_id)};
 			if(m_draft.has_value() && !m_draft_unreadable)
 			{
-				base.draft_sections = m_base.sections;
+				base.draft_sections = m_saved.sections;
 			}
 			return base;
 		}
@@ -1255,15 +1335,18 @@ namespace admin
 			payload.placements    = std::move(placements);
 			payload.album_changes = album_changes.has_value() ? std::move(*album_changes) : saved_album_changes();
 			// Version-checked: a draft someone else saved since this editor
-			// loaded it is refused rather than overwritten. The first Save
-			// draft records the revision it was started from.
-			const auto expected = m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
+			// loaded it (or since the unsaved copy it loaded was made) is
+			// refused rather than overwritten. The first Save draft records
+			// the revision it was started from.
 			const auto based_on = m_draft.has_value()
 			                        ? m_draft->based_on_revision
 			                        : m_revisions.latest_revision_id(entity_kind::page, m_page_id).value_or(0);
-			switch(m_drafts.save(entity_kind::page, m_page_id, payload, expected, m_session.user_id, based_on))
+			switch(m_drafts.save(entity_kind::page, m_page_id, payload, expected_version(), m_session.user_id, based_on))
 			{
 			case draft_save::saved:
+				// The typing is in the draft now: this person's copy has done
+				// its job. A refused write keeps it.
+				m_drafts.discard_unsaved(m_session.user_id, entity_kind::page, m_page_id);
 				return write_result::saved;
 			case draft_save::stale:
 				return write_result::stale;
@@ -1277,14 +1360,7 @@ namespace admin
 		{
 			// The form is NOT rebuilt: the typing is the person's, and it is
 			// still in front of them to copy.
-			if(m_drafts.find(entity_kind::page, m_page_id).has_value())
-			{
-				report("Someone else saved this draft since you opened it. Your changes are still here; copy anything "
-				       "you need, then reload.");
-				return;
-			}
-			report("Someone else discarded this draft since you opened it. Your changes are still here; copy anything "
-			       "you need, then reload.");
+			report(stale_draft_sentence(m_drafts.find(entity_kind::page, m_page_id).has_value(), m_copy.has_value()));
 		}
 
 		void page_editor_screen::save_draft()
@@ -1311,6 +1387,48 @@ namespace admin
 			}
 			rebuilt(true);
 			announce("Saved.");
+		}
+
+		void page_editor_screen::preview_now()
+		{
+			if(!may_write_draft("previewed"))
+			{
+				return;
+			}
+			const auto state      = form_state();
+			const auto placements = placements_for(state);
+			// Decided here, from what was posted, never from the browser's
+			// mark: the same answer with JavaScript and without.
+			if(!form_differs(state, placements))
+			{
+				m_frame->leave_for(preview_path(m_live->slug));
+				return;
+			}
+			// No checks: a copy may hold anything typed. Saving it is
+			// checked. Its base is the one it was loaded with, so a copy kept
+			// again is still compared with the draft it was made from.
+			draft_payload payload;
+			payload.snapshot_json = to_json(state);
+			payload.placements    = placements;
+			payload.album_changes = saved_album_changes();
+			if(!m_drafts.put_unsaved(m_session.user_id, entity_kind::page, m_page_id, payload, expected_version()))
+			{
+				report("Your changes could not be kept for the preview. Try again in a moment.");
+				return;
+			}
+			m_frame->leave_for(unsaved_preview_path(m_live->slug));
+		}
+
+		void page_editor_screen::discard_unsaved_now()
+		{
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			m_drafts.discard_unsaved(m_session.user_id, entity_kind::page, m_page_id);
+			rebuilt(false);
+			announce(m_draft.has_value() ? "Discarded your unsaved changes. This is the draft."
+			                             : "Discarded your unsaved changes. This is the live page.");
 		}
 
 		void page_editor_screen::add_section()
@@ -1561,6 +1679,10 @@ namespace admin
 			case publish_outcome::published:
 			case publish_outcome::albums_failed:
 			{
+				// Published: this person's copy, if any, held nothing the
+				// draft did not (a differing one was saved into it first, or
+				// refused).
+				m_drafts.discard_unsaved(m_session.user_id, entity_kind::page, m_page_id);
 				rebuilt(false, result.outcome == publish_outcome::published);
 				if(result.outcome == publish_outcome::published)
 				{
