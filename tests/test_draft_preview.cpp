@@ -1340,8 +1340,9 @@ TEST_CASE("the leave signal discards only the viewer's own copy, and only for an
 	REQUIRE(widget != nullptr);
 
 	// Not a web address, or another site's: ignored, the copy kept.
+	// Nor one whose host does not read, which links:: cannot place.
 	for(const auto* href: {"javascript:alert(1)", "/about", "mailto:a@b.c", "https://evil.example/about",
-	                       "https://northtownrobotics.com:pw@evil.example/"})
+	                       "https://northtownrobotics.com:pw@evil.example/", "https://", "http:///"})
 	{
 		INFO(href);
 		admin::testing::press_unsaved_leave(*widget, href);
@@ -1376,4 +1377,38 @@ TEST_CASE("the leave signal keeps a copy another tab stored since", "[draft_prev
 
 	admin::testing::press_unsaved_leave(*widget, "https://northtownrobotics.com/");
 	CHECK(fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id).has_value());
+}
+
+TEST_CASE("Save draft from the preview of a copy made with no draft is refused once the page was published since",
+          "[draft_preview][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	const auto      me = fixture.sign_in_as(auth::role::admin);
+	// Made when the page had no draft, from its newest revision then (none).
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::page, fixture.page_id,
+	                                   page_copy(fixture, [](admin::page_snapshot& s) { s.page.title = "Typed title"; }),
+	                                   std::nullopt, 0));
+	// Someone publishes (or unpublishes, or reverts) since.
+	fixture.revisions.record(admin::entity_kind::page, fixture.page_id, "{}", me, "Published");
+
+	const auto widget = admin::make_unsaved_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+
+	SECTION("Save draft")
+	{
+		click(*widget, "unsaved-save");
+	}
+	SECTION("Publish…")
+	{
+		click(*widget, "unsaved-publish");
+	}
+
+	CHECK(text_of(*widget, "unsaved-preview-summary") == admin::stale_draft_sentence(false, true, false));
+	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, fixture.page_id).has_value());
+	CHECK(fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id).has_value());
+	CHECK(fixture.content.find_page("frc")->title == "Live title");
+	CHECK(render(*widget).find("Typed title") != std::string::npos);
 }

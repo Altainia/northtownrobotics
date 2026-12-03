@@ -1668,3 +1668,49 @@ TEST_CASE("a page copy that cannot be read is said so, and Discard them removes 
 	click(*ed, "discard-unsaved-confirm");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
 }
+
+TEST_CASE("a page copy made with no draft is stale once the page was published since; Discard them then says so")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	auto           ctx  = fx.context();
+	{
+		auto ed = admin::make_page_editor("frc", ctx);
+		type_into(*ed, "page-title", "Typed title");
+		click(*ed, "preview-draft");
+	}
+	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::page, page);
+	REQUIRE(copy.has_value());
+	CHECK_FALSE(copy->base_version.has_value());
+	// No revision yet: the page's newest is "none".
+	CHECK(copy->base_revision == std::optional<long long>{0});
+
+	// Someone publishes a change since (their draft, now gone).
+	fx.revisions.record(admin::entity_kind::page, page, "{}", me, "Published");
+
+	auto ed = admin::make_page_editor("frc", ctx);
+	CHECK(value_of(*ed, "page-title") == "Typed title");
+	click(*ed, "save-draft");
+	CHECK(text_of(*ed, "page-editor-summary") == admin::stale_draft_sentence(false, true, false));
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(title_of_copy(fx, page) == "Typed title");
+	CHECK(value_of(*ed, "page-title") == "Typed title");
+
+	// Another tab of this person previews newer typing; this tab's Discard
+	// them keeps it, and says so.
+	const auto before = fx.drafts.find_unsaved(me, admin::entity_kind::page, page)->saved_at;
+	while(Wt::WDateTime::currentDateTime() == before)
+	{
+	}
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, page, page_titled(fx, page, "Newer title"),
+	                              std::nullopt, 0));
+	click(*ed, "discard-unsaved");
+	click(*ed, "discard-unsaved-confirm");
+	CHECK(title_of_copy(fx, page) == "Newer title");
+	CHECK(value_of(*ed, "page-title") == "Newer title");
+	CHECK(text_of(*ed, "page-editor-live") == "Your newer unsaved changes from another tab are shown.");
+}

@@ -100,6 +100,13 @@ namespace admin
 		// field as it is saved (a website's https://). False: nothing is
 		// written.
 		virtual bool valid(Entry& state, const std::string& refused) = 0;
+		// Whether Preview may keep `state` as the unsaved copy: a copy holds
+		// the entry, so a kind whose fields can hold text the entry cannot
+		// (an event's time that does not parse) refuses it here, marking the
+		// field and reporting the editor's own sentence, rather than
+		// previewing (and later saving) the entry without it. The default:
+		// true.
+		virtual bool previewable(const Entry& state);
 		// The draft a write saves. The default: the snapshot, the
 		// placements, and the album changes given (or the saved draft's).
 		virtual draft_payload payload_for(const Entry&                             state,
@@ -158,6 +165,10 @@ namespace admin
 		// the form was loaded from one, else the draft this editor loaded
 		// (nullopt: none).
 		std::optional<int> expected_version() const;
+		// The live revision a copy stored now is based on: the loaded copy's
+		// when the form was loaded from one, else, with no draft, the live
+		// item's newest now (unsaved_copy::base_revision).
+		std::optional<long long> copy_base_revision() const;
 
 		void save_draft();
 		void discard_draft(int version);
@@ -167,8 +178,9 @@ namespace admin
 		// "Discard them": this person's copy only, never the draft.
 		void discard_unsaved_now();
 		// Removes the copy this editor loaded, and only while it is still
-		// the one stored: another tab's newer copy is kept.
-		void discard_loaded_copy();
+		// the one stored: another tab's newer copy is kept. False when the
+		// discard failed (logged); the copy stays.
+		bool discard_loaded_copy();
 		void start_publish();
 		void publish_now(std::optional<int> draft_version);
 		void unpublish_now();

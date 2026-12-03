@@ -34,6 +34,7 @@
 #include "pages/robot_page.hpp"
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/schedule_section.hpp"
@@ -648,8 +649,7 @@ namespace admin
 				m_actions = m_bar->addNew<Wt::WContainerWidget>();
 				m_actions->setStyleClass("admin-actions unsaved-bar-actions");
 
-				setAttributeValue("data-dirty-kept", "1");
-				setAttributeValue("data-dirty-discard", Wt::WString::fromUTF8(std::string{leave_function}));
+				ui::keep_dirty(this, leave_function);
 				m_leave.connect(this, &unsaved_preview_screen::leave);
 				define_leave();
 
@@ -704,7 +704,7 @@ namespace admin
 				m_actions->clear();
 				m_body->clear();
 				// Dirty while a copy is shown: a link off the page asks first.
-				setAttributeValue("data-dirty", what == shown::copy ? "1" : "0");
+				ui::render_dirty(this, what == shown::copy);
 
 				if(what != shown::copy)
 				{
@@ -738,7 +738,7 @@ namespace admin
 				// leave question, because the editor loads the copy again.
 				auto* const back = m_actions->addNew<Wt::WAnchor>(ui::page_link(m_subject->editor()));
 				back->setId("unsaved-back");
-				back->setAttributeValue("data-dirty-exempt", "1");
+				ui::exempt_from_leave(back);
 				ui::style_as_button(back, ui::button_kind::secondary);
 				ui::add_text(back, "Back to editing");
 
@@ -785,10 +785,14 @@ namespace admin
 				}
 				const auto based_on =
 				  draft.has_value() ? draft->based_on_revision : m_ctx.revisions.latest_revision_id(kind, id).value_or(0);
-				switch(m_ctx.drafts.save(kind, id, prepared.payload, m_copy->base_version, m_ctx.session.user_id, based_on))
+				// A copy made with no draft is also checked against the live
+				// revision it was made from: a publish since is not undone.
+				switch(m_ctx.drafts.save(kind, id, prepared.payload, m_copy->base_version, m_ctx.session.user_id, based_on,
+				                         m_copy->base_revision))
 				{
 				case draft_save::stale:
-					m_status.report(stale_draft_sentence(m_ctx.drafts.find(kind, id).has_value(), true));
+					m_status.report(stale_draft_sentence(m_ctx.drafts.find(kind, id).has_value(), true,
+					                                     m_copy->base_version.has_value()));
 					return false;
 				case draft_save::failed:
 					m_status.report(failed);
@@ -924,6 +928,13 @@ namespace admin
 			{
 				if(!may_leave_for(href))
 				{
+					// The browser cleared its marks when the leave was
+					// confirmed: put them back, so the next link still asks
+					// rather than leaving the copy behind unasked.
+					if(m_copy.has_value())
+					{
+						m_frame->mark_dirty();
+					}
 					return;
 				}
 				if(!signed_in())
@@ -947,7 +958,9 @@ namespace admin
 			// another name, as a test server is, links to itself by it).
 			bool may_leave_for(const std::string& href) const
 			{
-				if(!href.starts_with("http://") && !href.starts_with("https://"))
+				// A web address whose host reads, never one links:: cannot
+				// parse (which is_external would count as this site's own).
+				if(!links::is_web_address(href))
 				{
 					return false;
 				}

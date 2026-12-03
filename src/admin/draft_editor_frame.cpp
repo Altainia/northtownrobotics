@@ -59,13 +59,16 @@ namespace admin
 		return std::string{path_for(screen::pages)} + "/" + page_slug + "/preview/unsaved";
 	}
 
-	std::string stale_draft_sentence(bool draft_still_there, bool from_copy)
+	std::string stale_draft_sentence(bool draft_still_there, bool from_copy, bool copy_had_draft)
 	{
 		if(from_copy)
 		{
-			return std::string{"The draft was "} + (draft_still_there ? "saved again" : "discarded") +
-			       " after you made these changes. Your changes are still here; copy anything you need, then use "
-			       "Discard them to start again from what is saved now.";
+			const std::string what = !copy_had_draft ? (draft_still_there ? "A draft was saved"
+			                                                              : "It was published, unpublished or reverted")
+			                                         : std::string{"The draft was "} +
+			                                             (draft_still_there ? "saved again" : "discarded");
+			return what + " after you made these changes. Your changes are still here; copy anything you need, then "
+			              "use Discard them to start again from what is saved now.";
 		}
 		return std::string{"Someone else "} + (draft_still_there ? "saved" : "discarded") +
 		       " this draft since you opened it. Your changes are still here; copy anything you need, then reload.";
@@ -445,6 +448,11 @@ namespace admin
 	void draft_editor_frame::mark_dirty()
 	{
 		ui::mark_changed(m_form_id);
+	}
+
+	void draft_editor_frame::mark_restored()
+	{
+		ui::mark_restored(m_form_id);
 	}
 
 	void draft_editor_frame::leave_for(const std::string& path)

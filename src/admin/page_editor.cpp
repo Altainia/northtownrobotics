@@ -363,6 +363,10 @@ namespace admin
 			// The version a draft write expects: the unsaved copy's base
 			// when the form was loaded from one, else the loaded draft's.
 			std::optional<int> expected_version() const;
+			// The live revision a copy stored now is based on: the loaded
+			// copy's, else, with no draft, the page's newest now
+			// (unsaved_copy::base_revision).
+			std::optional<long long> copy_base_revision() const;
 			// Preview: keeps what is typed as this person's unsaved copy and
 			// opens its preview, or the draft's when nothing differs.
 			void preview_now();
@@ -370,7 +374,8 @@ namespace admin
 			void discard_unsaved_now();
 			// Removes the copy this editor loaded, and only while it is
 			// still the one stored: another tab's newer copy is kept.
-			void discard_loaded_copy();
+			// False when the discard failed (logged); the copy stays.
+			bool discard_loaded_copy();
 
 			void save_draft();
 			void add_section();
@@ -600,7 +605,7 @@ namespace admin
 			admin_shell::enableAjax();
 			if(m_copy.has_value())
 			{
-				m_frame->mark_dirty();
+				m_frame->mark_restored();
 			}
 		}
 
@@ -617,6 +622,19 @@ namespace admin
 				return m_copy->base_version;
 			}
 			return m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
+		}
+
+		std::optional<long long> page_editor_screen::copy_base_revision() const
+		{
+			if(m_copy.has_value())
+			{
+				return m_copy->base_revision;
+			}
+			if(m_draft.has_value())
+			{
+				return std::nullopt;
+			}
+			return m_revisions.latest_revision_id(entity_kind::page, m_page_id).value_or(0);
 		}
 
 		std::optional<bool> page_editor_screen::save_typing(const std::string& refused, const std::string& failed)
@@ -815,7 +833,7 @@ namespace admin
 			  "Delete the page '" + m_live->slug + "'? It leaves the site at once, with its sections and its draft.");
 			if(m_copy.has_value())
 			{
-				m_frame->mark_dirty();
+				m_frame->mark_restored();
 			}
 		}
 
@@ -1362,7 +1380,10 @@ namespace admin
 			const auto based_on = m_draft.has_value()
 			                        ? m_draft->based_on_revision
 			                        : m_revisions.latest_revision_id(entity_kind::page, m_page_id).value_or(0);
-			switch(m_drafts.save(entity_kind::page, m_page_id, payload, expected_version(), m_session.user_id, based_on))
+			// A copy made with no draft is also checked against the live
+			// revision it was made from: a publish since is not undone.
+			switch(m_drafts.save(entity_kind::page, m_page_id, payload, expected_version(), m_session.user_id, based_on,
+			                     m_copy.has_value() ? m_copy->base_revision : std::nullopt))
 			{
 			case draft_save::saved:
 				// The typing is in the draft now: this person's copy has done
@@ -1381,7 +1402,8 @@ namespace admin
 		{
 			// The form is NOT rebuilt: the typing is the person's, and it is
 			// still in front of them to copy.
-			report(stale_draft_sentence(m_drafts.find(entity_kind::page, m_page_id).has_value(), m_copy.has_value()));
+			report(stale_draft_sentence(m_drafts.find(entity_kind::page, m_page_id).has_value(), m_copy.has_value(),
+			                            !m_copy.has_value() || m_copy->base_version.has_value()));
 		}
 
 		void page_editor_screen::save_draft()
@@ -1438,7 +1460,8 @@ namespace admin
 			payload.snapshot_json = to_json(state);
 			payload.placements    = placements;
 			payload.album_changes = saved_album_changes();
-			if(!m_drafts.put_unsaved(m_session.user_id, entity_kind::page, m_page_id, payload, expected_version()))
+			if(!m_drafts.put_unsaved(m_session.user_id, entity_kind::page, m_page_id, payload, expected_version(),
+			                         copy_base_revision()))
 			{
 				report("Your changes could not be kept for the preview. Try again in a moment.");
 				return;
@@ -1446,12 +1469,11 @@ namespace admin
 			m_frame->leave_for(unsaved_preview_path(m_live->slug));
 		}
 
-		void page_editor_screen::discard_loaded_copy()
+		bool page_editor_screen::discard_loaded_copy()
 		{
-			if(m_copy_at.has_value())
-			{
-				m_drafts.discard_unsaved(m_session.user_id, entity_kind::page, m_page_id, *m_copy_at);
-			}
+			// Never throws (draft_db): this follows a write that succeeded.
+			return !m_copy_at.has_value() ||
+			       m_drafts.discard_unsaved(m_session.user_id, entity_kind::page, m_page_id, *m_copy_at);
 		}
 
 		void page_editor_screen::discard_unsaved_now()
@@ -1460,8 +1482,19 @@ namespace admin
 			{
 				return;
 			}
-			discard_loaded_copy();
+			if(!discard_loaded_copy())
+			{
+				report("Your unsaved changes could not be discarded. Try again in a moment.");
+				return;
+			}
 			rebuilt(false);
+			// Another tab of this person's stored newer changes since this
+			// one loaded: those are kept, and the form now shows them.
+			if(m_copy_at.has_value())
+			{
+				announce(std::string{newer_unsaved_words});
+				return;
+			}
 			announce(m_draft.has_value() ? "Discarded your unsaved changes. This is the draft."
 			                             : "Discarded your unsaved changes. This is the live page.");
 		}

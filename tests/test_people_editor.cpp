@@ -2160,6 +2160,8 @@ TEST_CASE("a takedown overrides an unsaved copy naming the photo: the photo goes
 			// The copy no longer names the key, and keeps everything else.
 			const auto after = fixture.drafts.find_unsaved(4242, admin::entity_kind::page, page);
 			REQUIRE(after.has_value());
+			// Marked, so its owner's editor says a photo was taken out.
+			CHECK(after->photo_removed);
 			CHECK_FALSE(admin::image_keys_of(*after).contains(row.key));
 			const auto kept = admin::page_from_json(after->payload.snapshot_json);
 			REQUIRE(kept.has_value());
@@ -2198,6 +2200,7 @@ TEST_CASE("a takedown still keeps a photo a saved draft uses, whatever copies do
 	      "Their photo is used in a draft (Draft of the Title frc page), so it will be kept.");
 	// Nothing was detached, so the copy is untouched.
 	CHECK(fixture.drafts.find_unsaved(4242, admin::entity_kind::page, page)->payload.placements.size() == 1);
+	CHECK_FALSE(fixture.drafts.find_unsaved(4242, admin::entity_kind::page, page)->photo_removed);
 }
 
 TEST_CASE("a Save that changes the photo, box ticked, overrides an unsaved copy naming the previous one",
@@ -2228,6 +2231,7 @@ TEST_CASE("a Save that changes the photo, box ticked, overrides an unsaved copy 
 	CHECK_FALSE(has_asset(fixture.manifest.load().document, staff_row.key));
 	const auto after = fixture.drafts.find_unsaved(4242, admin::entity_kind::page, page);
 	REQUIRE(after.has_value());
+	CHECK(after->photo_removed);
 	REQUIRE(after->payload.placements.size() == 1);
 	CHECK(after->payload.placements[0].key == "spare.photo");
 }

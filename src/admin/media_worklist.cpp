@@ -289,7 +289,7 @@ namespace admin
 		std::vector<missing_image> missing;
 		for(const auto& ref: refs)
 		{
-			if(listed.contains(ref.key))
+			if(listed.contains(ref.key) || ref.unsaved_copy)
 			{
 				continue;
 			}

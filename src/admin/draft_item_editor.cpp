@@ -147,12 +147,30 @@ namespace admin
 	}
 
 	template<typename Entry>
-	void draft_item_editor<Entry>::discard_loaded_copy()
+	std::optional<long long> draft_item_editor<Entry>::copy_base_revision() const
 	{
-		if(m_copy_at.has_value())
+		if(m_copy.has_value())
 		{
-			m_drafts.discard_unsaved(m_session.user_id, traits::kind, m_id, *m_copy_at);
+			return m_copy->base_revision;
 		}
+		if(m_draft.has_value())
+		{
+			return std::nullopt;
+		}
+		return m_revisions.latest_revision_id(traits::kind, m_id).value_or(0);
+	}
+
+	template<typename Entry>
+	bool draft_item_editor<Entry>::previewable(const Entry&)
+	{
+		return true;
+	}
+
+	template<typename Entry>
+	bool draft_item_editor<Entry>::discard_loaded_copy()
+	{
+		// Never throws (draft_db): this follows a write that succeeded.
+		return !m_copy_at.has_value() || m_drafts.discard_unsaved(m_session.user_id, traits::kind, m_id, *m_copy_at);
 	}
 
 	template<typename Entry>
@@ -161,7 +179,7 @@ namespace admin
 		admin_shell::enableAjax();
 		if(m_copy.has_value())
 		{
-			m_frame->mark_dirty();
+			m_frame->mark_restored();
 		}
 	}
 
@@ -262,7 +280,7 @@ namespace admin
 		  "Delete the " + noun() + " '" + name + "'? It leaves the site at once, with its draft.");
 		if(m_copy.has_value())
 		{
-			m_frame->mark_dirty();
+			m_frame->mark_restored();
 		}
 	}
 
@@ -357,7 +375,10 @@ namespace admin
 		// refused rather than overwritten.
 		const auto based_on = m_draft.has_value() ? m_draft->based_on_revision
 		                                          : m_revisions.latest_revision_id(traits::kind, m_id).value_or(0);
-		const auto saved = m_drafts.save(traits::kind, m_id, payload, expected_version(), m_session.user_id, based_on);
+		// A copy made with no draft is also checked against the live
+		// revision it was made from: a publish since is not undone.
+		const auto saved = m_drafts.save(traits::kind, m_id, payload, expected_version(), m_session.user_id, based_on,
+		                                 m_copy.has_value() ? m_copy->base_revision : std::nullopt);
 		// The typing is in the draft now: this person's copy has done its
 		// job. A refused write keeps it.
 		if(saved == draft_save::saved)
@@ -372,7 +393,8 @@ namespace admin
 	{
 		// The form is NOT rebuilt: the typing is the person's, and it is
 		// still in front of them to copy.
-		report(stale_draft_sentence(m_drafts.find(traits::kind, m_id).has_value(), m_copy.has_value()));
+		report(stale_draft_sentence(m_drafts.find(traits::kind, m_id).has_value(), m_copy.has_value(),
+		                            !m_copy.has_value() || m_copy->base_version.has_value()));
 	}
 
 	template<typename Entry>
@@ -467,11 +489,16 @@ namespace admin
 			m_frame->leave_for(std::format("{}/{}/preview", path_for(traits::list), m_id));
 			return;
 		}
-		// No checks: a copy may hold anything typed. Saving it is checked.
-		// Its base is the one it was loaded with, so a copy kept again is
-		// still compared with the draft it was made from.
+		// Only what the entry cannot hold is refused (previewable): a copy
+		// may hold anything else typed. Saving it is checked. Its base is
+		// the one it was loaded with, so a copy kept again is still compared
+		// with the draft (or the live revision) it was made from.
+		if(!previewable(state))
+		{
+			return;
+		}
 		if(!m_drafts.put_unsaved(m_session.user_id, traits::kind, m_id, payload_for(state, placements, std::nullopt),
-		                         expected_version()))
+		                         expected_version(), copy_base_revision()))
 		{
 			report("Your changes could not be kept for the preview. Try again in a moment.");
 			return;
@@ -486,8 +513,19 @@ namespace admin
 		{
 			return;
 		}
-		discard_loaded_copy();
+		if(!discard_loaded_copy())
+		{
+			report("Your unsaved changes could not be discarded. Try again in a moment.");
+			return;
+		}
 		rebuilt(false);
+		// Another tab of this person's stored newer changes since this one
+		// loaded: those are kept, and the form now shows them.
+		if(m_copy_at.has_value())
+		{
+			announce(std::string{newer_unsaved_words});
+			return;
+		}
 		announce(m_draft.has_value() ? "Discarded your unsaved changes. This is the draft."
 		                             : "Discarded your unsaved changes. This is the live " + noun() + ".");
 	}

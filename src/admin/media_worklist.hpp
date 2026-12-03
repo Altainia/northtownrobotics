@@ -119,7 +119,10 @@ namespace admin
 		std::vector<image_reference> uses;
 	};
 
-	// Sorted by key; each row's uses in `refs` order.
+	// Sorted by key; each row's uses in `refs` order. Someone's unsaved copy
+	// is never a use here: only its owner can change what it names, and
+	// nobody else may see it, so a key only a copy names is not Missing (it
+	// still counts as a use everywhere an image is protected from deletion).
 	std::vector<missing_image> find_missing_images(const std::vector<image_reference>& refs,
 	                                               const media::manifest_document&     doc);
 

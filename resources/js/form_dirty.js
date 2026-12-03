@@ -34,6 +34,13 @@
 // asks (Back to editing: the editor loads the kept typing again).
 // A confirmed leave from a kept form clears every dirty form on the page.
 //
+// data-dirty-kept="restored" is an editor form the server has just filled
+// from typing it stored (.restore(id), the editor reopened over the person's
+// unsaved copy): dirty, so the bar offers Save draft, but kept, and with no
+// discard function a kept form asks on no link either, because leaving loses
+// nothing. The first new typing or change ends it (the guard is pushed
+// then), and so does a clean.
+//
 // A form inside a <dialog> is marked, cleaned and followed by its controls
 // like any other, but is none of the above's business: it pushes no guard,
 // raises no beforeunload and asks on no link. The popup asks its own question
@@ -106,6 +113,20 @@
     }
   }
 
+  // A form kept only because the server restored it (see the header): the
+  // first change of the person's own ends that.
+  function unrestore(form) {
+    if (!form || form.getAttribute('data-dirty-kept') !== 'restored') return;
+    form.removeAttribute('data-dirty-kept');
+    if (isDirty(form) && !inPopup(form)) pushGuard();
+  }
+
+  // Whether a link off the page asks about this dirty form: not when the
+  // server kept its typing and has nothing to discard on leaving.
+  function asksOnLink(form) {
+    return !kept(form) || form.hasAttribute('data-dirty-discard');
+  }
+
   function mark(form) {
     if (!form || isDirty(form)) return;
     form.setAttribute('data-dirty', '1');
@@ -114,8 +135,18 @@
   }
 
   function clean(form) {
-    if (form) form.setAttribute('data-dirty', '0');
+    if (form) {
+      if (form.getAttribute('data-dirty-kept') === 'restored') form.removeAttribute('data-dirty-kept');
+      form.setAttribute('data-dirty', '0');
+    }
     sync();
+  }
+
+  // Filled by the server from stored typing: dirty and kept (see the header).
+  function restore(form) {
+    if (!form) return;
+    form.setAttribute('data-dirty-kept', 'restored');
+    mark(form);
   }
 
   // Typing the server has not been told about yet: an `input` since the last
@@ -139,6 +170,7 @@
     if (target.closest('[data-dirty-ignore]')) return;
     var form = target.closest('[data-dirty-form]');
     mark(form);
+    unrestore(form);
     if (form) form[TYPED] = event.type === 'input';
   }
 
@@ -196,7 +228,7 @@
       if (!target) return;
       var link = target.closest('a[href]');
       if (!link || link.hasAttribute('data-dirty-exempt')) return;
-      var dirty = dirtyForms(true);
+      var dirty = dirtyForms(true).filter(asksOnLink);
       if (dirty.length === 0 || !leavesPage(link)) return;
       if (!window.confirm(QUESTION)) {
         event.preventDefault();
@@ -269,7 +301,12 @@
 
   window.ntrFormDirty = {
     mark: function (id) {
-      mark(document.getElementById(id));
+      var form = document.getElementById(id);
+      mark(form);
+      unrestore(form);
+    },
+    restore: function (id) {
+      restore(document.getElementById(id));
     },
     clean: function (id) {
       clean(document.getElementById(id));

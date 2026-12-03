@@ -623,22 +623,12 @@ TEST_CASE("the re-point summary says what is true of unsaved copies, naming nobo
 	auto       ctx    = fixture.context();
 	const auto screen = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::missing)}, ctx);
 	REQUIRE(screen != nullptr);
-	REQUIRE(text_of(*screen, "count-unresolved") == "1");
-	click(*screen, "dashboard-missing-add-1");
-	click(*screen, "picker-tab-choose");
-	press(*screen, "picker-tile-0");
-	click(*screen, "picker-use");
-	CHECK(text_of(*screen, "repoint-question") ==
-	      "Nothing on the site or in a draft refers to \"robot.gone\", so there is nothing to change here.");
-	CHECK(text_of(*screen, "repoint-copies") ==
-	      "Someone's unsaved changes use it; it can be removed once they save or discard them.");
-	CHECK(text_of(*screen, "repoint-drafts").empty());
-	CHECK(find_by_id<Wt::WPushButton>(*screen, "repoint-confirm") == nullptr);
-	CHECK(render(*screen).find("draft's editor") == std::string::npos);
+	// A key only a copy names is not Missing: only its owner can change it.
+	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-missing-add-1") == nullptr);
+	CHECK(render(*screen).find("robot.gone") == std::string::npos);
 
 	// Beside a live use: the live robot is re-pointed, the copy sentence
 	// added, and the copy left as its owner typed it.
-	click(*screen, "repoint-back");
 	robot_entry live = robot;
 	live.slug        = "other";
 	live.name        = "Other";

@@ -1155,7 +1155,7 @@ TEST_CASE("an image a robot draft's hero uses is not deleted, and the refusal na
 
 // ── Unsaved copies (preview-unsaved spec: "It counts as a use of its images") ──
 
-TEST_CASE("the worklists count an image used only in a copy", "[worklist][drafts][unsaved]")
+TEST_CASE("the worklists count an image used only in a copy as used, never as Missing", "[worklist][drafts][unsaved]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1187,20 +1187,24 @@ TEST_CASE("the worklists count an image used only in a copy", "[worklist][drafts
 	REQUIRE(unused.size() == 1);
 	CHECK(unused[0].key == "robot.idle");
 
-	// Missing, named as someone's unsaved changes to the robot by its live
-	// name: never its owner, never the name the copy holds, and once however
-	// many people hold a copy.
-	const auto missing = admin::find_missing_images(admin::collect_image_references(ctx, doc), doc);
-	REQUIRE(missing.size() == 1);
-	CHECK(missing[0].key == "robot.nowhere");
-	REQUIRE(missing[0].uses.size() == 1);
-	const auto& use = missing[0].uses[0];
-	CHECK(use.kind == admin::reference_kind::draft);
-	CHECK(use.label == "Someone's unsaved changes to the robot Tim");
-	CHECK(use.view_path == "/admin/robots/" + std::to_string(robot.id));
-	CHECK(use.owner_id == robot.id);
-	CHECK(use.draft_of == "Tim");
-	CHECK(admin::describe_uses(missing[0].uses).find("Ada") == std::string::npos);
+	// Collected as someone's unsaved changes to the robot by its live name:
+	// never its owner, never the name the copy holds, and once however many
+	// people hold a copy.
+	const auto refs = admin::collect_image_references(ctx, doc);
+	const auto nowhere =
+	  std::ranges::find_if(refs, [](const admin::image_reference& ref) { return ref.key == "robot.nowhere"; });
+	REQUIRE(nowhere != refs.end());
+	CHECK(std::ranges::count_if(refs, [](const admin::image_reference& ref) { return ref.key == "robot.nowhere"; }) ==
+	      1);
+	CHECK(nowhere->kind == admin::reference_kind::draft);
+	CHECK(nowhere->unsaved_copy);
+	CHECK(nowhere->label == "Someone's unsaved changes to the robot Tim");
+	CHECK(nowhere->view_path == "/admin/robots/" + std::to_string(robot.id));
+	CHECK(nowhere->owner_id == robot.id);
+	CHECK(nowhere->draft_of == "Tim");
+	// But never Missing: only the copy's owner can change what it names,
+	// and nobody else is shown it.
+	CHECK(admin::find_missing_images(refs, doc).empty());
 
 	// A delete from the image list is refused, naming nobody and giving no
 	// advice nobody but the copy's owner could follow.
@@ -1234,7 +1238,6 @@ TEST_CASE("the worklists count an image used only in a copy", "[worklist][drafts
 	fx.drafts.discard_unsaved(ada->user_id, admin::entity_kind::robot, robot.id);
 	CHECK_FALSE(admin::delete_asset_and_file(ctx, "robot.copied").empty());
 	fx.drafts.discard_unsaved(ben->user_id, admin::entity_kind::robot, robot.id);
-	CHECK(admin::find_missing_images(admin::collect_image_references(ctx, doc), doc).empty());
 	CHECK(admin::delete_asset_and_file(ctx, "robot.copied").empty());
 }
 

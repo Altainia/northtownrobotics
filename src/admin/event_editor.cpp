@@ -217,6 +217,7 @@ namespace admin
 			event_entry form_state() const override;
 			std::vector<placement> form_placements(const event_entry& state) const override;
 			bool valid(event_entry& state, const std::string& refused) override;
+			bool previewable(const event_entry& state) override;
 			bool form_differs(const event_entry& state, const std::vector<placement>& placements) const override;
 
 			std::string starts_text() const { return trim(m_starts_at.control->valueText().toUTF8()); }
@@ -401,6 +402,30 @@ namespace admin
 			{
 				set_field_error(m_ends_at, "Use the form " + datetime_example + ", or leave it empty.");
 				report(refused + ": the end time must read like " + datetime_example + ", or be left empty.");
+				return false;
+			}
+			return true;
+		}
+		bool event_editor_screen::previewable(const event_entry& state)
+		{
+			// A copy holds the entry, and the entry cannot hold a time that
+			// does not parse: previewed, it would show the event without it,
+			// and Save draft from the preview would save it so. The same
+			// fields and sentences as Save draft's (valid()); the typing is
+			// kept.
+			clear_field_error(m_starts_at);
+			clear_field_error(m_ends_at);
+			const std::string lead = "Nothing was previewed";
+			if(!state.starts_at.isValid())
+			{
+				set_field_error(m_starts_at, "Use the form " + datetime_example + ".");
+				report(lead + ": the start time must read like " + datetime_example + ".");
+				return false;
+			}
+			if(!ends_text().empty() && !state.ends_at.isValid())
+			{
+				set_field_error(m_ends_at, "Use the form " + datetime_example + ", or leave it empty.");
+				report(lead + ": the end time must read like " + datetime_example + ", or be left empty.");
 				return false;
 			}
 			return true;

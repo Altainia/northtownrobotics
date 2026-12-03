@@ -54,8 +54,16 @@ namespace admin
 	// draft again (`draft_still_there`) or discarded it since this editor
 	// loaded it, or, `from_copy`, since the person's unsaved changes were
 	// made. Reload does not help a copy (it loads the copy again), so that
-	// sentence says to discard them instead.
-	std::string stale_draft_sentence(bool draft_still_there, bool from_copy);
+	// sentence says to discard them instead. A copy made with no draft to
+	// base it on (`copy_had_draft` false) is stale when a draft has been
+	// saved since, or when the live item was published, unpublished or
+	// reverted since (draft_db::save's expected_revision).
+	std::string stale_draft_sentence(bool draft_still_there, bool from_copy, bool copy_had_draft = true);
+
+	// What "Discard them" says when the copy it discarded had been replaced
+	// since the editor loaded it, by the same person's Preview in another
+	// tab: that newer copy is kept, and the rebuilt form shows it.
+	inline constexpr std::string_view newer_unsaved_words = "Your newer unsaved changes from another tab are shown.";
 
 	// The Publish confirmation's details (confirmation::details): what
 	// History will record, then each list publish_preview holds, under its
@@ -197,6 +205,9 @@ namespace admin
 		// not type (a picked image).
 		void mark_clean();
 		void mark_dirty();
+		// Dirty, from the person's stored unsaved copy: leaving asks nothing
+		// until they type again (ui::mark_restored).
+		void mark_restored();
 
 		// Leaves the editor for `path` (Preview): the form is marked clean
 		// first, so neither the leave question nor the browser's own
