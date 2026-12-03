@@ -188,6 +188,28 @@ TEST_CASE("ask without Ajax fills #editor-confirm with the question, Keep editin
 	CHECK(host->count() == 0);
 }
 
+TEST_CASE("a popup closed without its confirm forgets the question, so a late confirm press does nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	frame_fixture              f{app};
+
+	int confirmed = 0;
+	f.frame->ask({.title         = "Delete thing",
+	              .question      = "Delete the thing?",
+	              .confirm_label = "Delete thing",
+	              .confirm_id    = "delete-thing-confirm",
+	              .action        = [&confirmed] { ++confirmed; }});
+	REQUIRE(f.dialog->is_open());
+	auto* const yes = find_by_id<Wt::WPushButton>(*f.dialog->content(), "delete-thing-confirm");
+	REQUIRE(yes != nullptr);
+
+	// Closed some other way (Escape, Close, outside): the question goes.
+	f.dialog->close();
+	yes->clicked().emit(Wt::WMouseEvent{});
+	CHECK(confirmed == 0);
+}
+
 TEST_CASE("this block for a drafter has no Unpublish or Delete")
 {
 	Wt::Test::WTestEnvironment env;

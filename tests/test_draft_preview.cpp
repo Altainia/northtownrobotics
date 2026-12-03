@@ -677,6 +677,29 @@ TEST_CASE("a drafter's robot preview draws a hero they may not see as words", "[
 	CHECK(html.find("alt=\"Coach Rivera smiling\"") != std::string::npos);
 }
 
+TEST_CASE("a drafter's sponsor preview draws a logo they may not see as words", "[draft_preview][items][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png", .alt_text = "Coach Rivera smiling"});
+	auto sponsor           = *fixture.content.find_sponsor_by_id(fixture.sponsor_id);
+	sponsor.logo_asset_key = "staff.rivera";
+	fixture.save(admin::entity_kind::sponsor, fixture.sponsor_id, admin::to_json(sponsor));
+
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content);
+	auto html                    = render(*admin::make_sponsor_preview(fixture.sponsor_id, fixture.context()));
+	CHECK(html.find("An image a coach set here.") != std::string::npos);
+	CHECK(html.find("Coach Rivera") == std::string::npos);
+	CHECK(html.find("staff.png") == std::string::npos);
+	CHECK(html.find("<img") == std::string::npos);
+
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+	html                         = render(*admin::make_sponsor_preview(fixture.sponsor_id, fixture.context()));
+	CHECK(html.find("alt=\"Coach Rivera smiling\"") != std::string::npos);
+}
+
 TEST_CASE("a sponsor's preview draws the sponsors section with the draft in its tier", "[draft_preview][items]")
 {
 	Wt::Test::WTestEnvironment env;
