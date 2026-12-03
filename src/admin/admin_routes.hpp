@@ -203,7 +203,8 @@ namespace admin
 				}
 				// The four content screens, each list and each item's editor
 				// and preview: an item's slug or id, optionally followed by
-				// /preview and nothing else. Publish, unpublish and delete
+				// /preview or /preview/unsaved (their own unsaved copy) and
+				// nothing else. Publish, unpublish and delete
 				// stay with administer_site (each editor asks publish_refusal
 				// at the press as well).
 				constexpr std::array<std::string_view, 4> lists{"/admin/pages", "/admin/robots", "/admin/sponsors",
@@ -225,7 +226,7 @@ namespace admin
 					}
 					if(const auto slash = rest.find('/'); slash != std::string_view::npos)
 					{
-						return slash != 0 && rest.substr(slash) == "/preview";
+						return slash != 0 && (rest.substr(slash) == "/preview" || rest.substr(slash) == "/preview/unsaved");
 					}
 					return true;
 				}

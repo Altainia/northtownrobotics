@@ -181,6 +181,17 @@ namespace admin
 			// exist (slugify strips it), so anything with a further separator is
 			// a probe and resolves to nullptr — which routing turns into a 404.
 			const std::string rest = path.substr(std::string_view{"/admin/pages/"}.size());
+			// <slug>/preview/unsaved: the viewer's unsaved copy of the page.
+			constexpr std::string_view unsaved = "/preview/unsaved";
+			if(rest.ends_with(unsaved))
+			{
+				const std::string slug = rest.substr(0, rest.size() - unsaved.size());
+				if(slug.empty() || slug.find('/') != std::string::npos)
+				{
+					return nullptr;
+				}
+				return make_unsaved_preview(slug, ctx);
+			}
 			// <slug>/preview, and nothing else after a slug: the draft (or
 			// the live page) drawn by the public renderers.
 			constexpr std::string_view preview = "/preview";
@@ -210,16 +221,18 @@ namespace admin
 		// section with the sponsor in its tier, the schedule with the event
 		// in place.
 		using item_screen = std::unique_ptr<Wt::WWidget> (*)(long long, const render_context&);
+		// <id>/preview/unsaved: the viewer's unsaved copy of the item.
 		struct item_routes
 		{
 			std::string_view prefix;
+			entity_kind      kind;
 			item_screen      editor;
 			item_screen      preview;
 		};
 		static constexpr item_routes items[] = {
-		  {"/admin/robots/", make_robot_editor, make_robot_preview},
-		  {"/admin/sponsors/", make_sponsor_editor, make_sponsor_preview},
-		  {"/admin/events/", make_event_editor, make_event_preview},
+		  {"/admin/robots/", entity_kind::robot, make_robot_editor, make_robot_preview},
+		  {"/admin/sponsors/", entity_kind::sponsor, make_sponsor_editor, make_sponsor_preview},
+		  {"/admin/events/", entity_kind::event, make_event_editor, make_event_preview},
 		};
 		for(const auto& item: items)
 		{
@@ -228,6 +241,12 @@ namespace admin
 				continue;
 			}
 			const auto rest = std::string_view{path}.substr(item.prefix.size());
+			constexpr std::string_view unsaved = "/preview/unsaved";
+			if(rest.ends_with(unsaved))
+			{
+				const auto id = parse_id(rest.substr(0, rest.size() - unsaved.size()));
+				return id.has_value() ? make_unsaved_preview(item.kind, *id, ctx) : nullptr;
+			}
 			constexpr std::string_view preview = "/preview";
 			if(rest.ends_with(preview))
 			{

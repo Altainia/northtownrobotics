@@ -47,6 +47,18 @@ namespace admin
 		publish_preview (*describe)(const render_context&, long long);
 	};
 
+	// Each kind's words, defined beside its editor (robot_editor.cpp,
+	// sponsor_editor.cpp, event_editor.cpp): the editor says them, and the
+	// preview of unsaved changes asks Publish… in the same words.
+	template<typename Entry>
+	const item_editor_words& item_words();
+	template<>
+	const item_editor_words& item_words<robot_entry>();
+	template<>
+	const item_editor_words& item_words<sponsor_entry>();
+	template<>
+	const item_editor_words& item_words<event_entry>();
+
 	// One item's editor on drafts (drafts spec §7, Part B), written once for
 	// robots, sponsors and events: the title with its pills, the frame's
 	// banner, bar, "This <noun>" block and confirmations, and every handler

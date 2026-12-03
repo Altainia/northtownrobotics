@@ -40,6 +40,22 @@
 
 namespace admin
 {
+	// The editor's words, which the preview of unsaved changes asks Publish… in too.
+	template<>
+	const item_editor_words& item_words<robot_entry>()
+	{
+		static const item_editor_words words{.shell_title  = "Edit robot",
+		  .publish_live = "Publish this draft? The robot's page changes at once.",
+		  .publish_new  = "Publish this robot? Its page goes on the site at once.",
+		  .off_where    = "the site",
+		  .unpublished  = "Unpublished. The robot's page is off the site; it "
+		                  "stays here, with its draft, and can be published again.",
+		  .publish      = publish_robot_draft,
+		  .unpublish    = unpublish_robot,
+		  .describe     = describe_robot_publish};
+		return words;
+	}
+
 	namespace
 	{
 		// Keyed on the row id, not on the slug: see make_robot_editor's header
@@ -234,15 +250,7 @@ namespace admin
 
 		robot_editor_screen::robot_editor_screen(const robot_entry& robot, const render_context& ctx):
 		  draft_item_editor{robot.id, ctx,
-		                    item_editor_words{.shell_title  = "Edit robot",
-		                                      .publish_live = "Publish this draft? The robot's page changes at once.",
-		                                      .publish_new  = "Publish this robot? Its page goes on the site at once.",
-		                                      .off_where    = "the site",
-		                                      .unpublished  = "Unpublished. The robot's page is off the site; it "
-		                                                      "stays here, with its draft, and can be published again.",
-		                                      .publish      = publish_robot_draft,
-		                                      .unpublish    = unpublish_robot,
-		                                      .describe     = describe_robot_publish}},
+		                    item_words<robot_entry>()},
 		  m_hero{placed_image_words{.where = std::string{traits::image_where}}, m_ctx, m_placements}
 		{
 			m_album = std::make_unique<album_draft_editor>(

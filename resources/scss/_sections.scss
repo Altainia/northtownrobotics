@@ -57,6 +57,29 @@ $reading-width: 35rem;
   }
 }
 
+// /admin/<kind>/<id>/preview/unsaved: the bar over a person's unsaved copy is
+// the same note, its heading and words a level down (beside the status
+// region and, without JavaScript, Publish's question), its actions a row.
+.unsaved-bar {
+  h2 {
+    margin: 0 0 v.$space-xs;
+    font-size: 1.125rem;
+    color: inherit;
+  }
+
+  p {
+    margin: 0 0 v.$space-xs;
+  }
+
+  &:focus {
+    outline-offset: 2px;
+  }
+}
+
+.unsaved-bar-actions {
+  margin-top: v.$space-sm;
+}
+
 // A drafter's preview: an image they may not see (withholding_images), as
 // words in a dashed frame of the text's own colour, where the picture would be.
 .image-withheld {

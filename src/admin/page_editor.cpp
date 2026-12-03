@@ -59,6 +59,11 @@ namespace admin
 		return editor_path(slug) + "/preview";
 	}
 
+	std::string page_publish_question(bool live)
+	{
+		return live ? "Publish this draft? The live page changes at once." : "Publish this page? It goes on the site at once.";
+	}
+
 	namespace
 	{
 		// The id of the editor's form: what form_dirty.js marks dirty and
@@ -1687,8 +1692,7 @@ namespace admin
 			// saved before the press, where there was none, is refused.
 			const auto version = std::optional<int>{m_draft.has_value() ? m_draft->version : expect_no_draft};
 			m_frame->ask({.title         = "Publish page",
-			     .question      = m_live->published ? "Publish this draft? The live page changes at once."
-			                                        : "Publish this page? It goes on the site at once.",
+			     .question      = page_publish_question(m_live->published),
 			     .confirm_label = "Publish",
 			     .confirm_id    = "publish-confirm",
 			     .action        = [this, version] { publish_now(version); },

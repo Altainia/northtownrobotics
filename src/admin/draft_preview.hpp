@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "admin/entity_snapshot.hpp"
 #include "widgets/render_context.hpp"
 
 namespace admin
@@ -41,4 +42,27 @@ namespace admin
 	std::unique_ptr<Wt::WWidget> make_robot_preview(long long id, const render_context& ctx);
 	std::unique_ptr<Wt::WWidget> make_sponsor_preview(long long id, const render_context& ctx);
 	std::unique_ptr<Wt::WWidget> make_event_preview(long long id, const render_context& ctx);
+
+	// /admin/pages/<slug>/preview/unsaved and /admin/<robots|sponsors|events>/
+	// <id>/preview/unsaved (preview-unsaved spec): the viewer's OWN unsaved
+	// copy of the item (draft_db::find_unsaved with the session's account,
+	// never anyone else's), drawn as the draft preview draws a draft — the
+	// public renderer over draft_images, withholding_images for a drafter —
+	// under a bar: "You're previewing unsaved changes.", Back to editing (a
+	// page link to the editor, which loads the copy), Save draft (the
+	// editor's checks and the copy's base version; a refusal or a stale
+	// base keeps the copy) and, for a publisher, Publish… (Save draft first,
+	// then the editor's confirmation). After a save the bar says "Saved as
+	// the draft." over the draft preview.
+	//
+	// With no copy (or another person's only), the draft preview under
+	// "There are no unsaved changes to preview."; with one that cannot be
+	// read, the draft preview saying so. A link off the page asks first
+	// (resources/js/form_dirty.js), and confirming it discards the copy.
+	//
+	// Null, as the draft preview, for an item no row has or a viewer holding
+	// neither draft_content nor administer_site. The item overload is for
+	// robot, sponsor and event; a page is named by its live slug.
+	std::unique_ptr<Wt::WWidget> make_unsaved_preview(const std::string& slug, const render_context& ctx);
+	std::unique_ptr<Wt::WWidget> make_unsaved_preview(entity_kind kind, long long id, const render_context& ctx);
 } // namespace admin

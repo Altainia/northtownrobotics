@@ -39,6 +39,22 @@
 
 namespace admin
 {
+	// The editor's words, which the preview of unsaved changes asks Publish… in too.
+	template<>
+	const item_editor_words& item_words<sponsor_entry>()
+	{
+		static const item_editor_words words{.shell_title  = "Edit sponsor",
+		  .publish_live = "Publish this draft? The sponsors page changes at once.",
+		  .publish_new  = "Publish this sponsor? It goes on the sponsors page at once.",
+		  .off_where    = "the sponsors page",
+		  .unpublished  = "Unpublished. The sponsor is off the sponsors page; it "
+		                  "stays here, with its draft, and can be published again.",
+		  .publish      = publish_sponsor_draft,
+		  .unpublish    = unpublish_sponsor,
+		  .describe     = describe_sponsor_publish};
+		return words;
+	}
+
 	namespace
 	{
 		std::string editor_path(long long id)
@@ -233,15 +249,7 @@ namespace admin
 
 		sponsor_editor_screen::sponsor_editor_screen(const sponsor_entry& sponsor, const render_context& ctx):
 		  draft_item_editor{sponsor.id, ctx,
-		                    item_editor_words{.shell_title  = "Edit sponsor",
-		                                      .publish_live = "Publish this draft? The sponsors page changes at once.",
-		                                      .publish_new  = "Publish this sponsor? It goes on the sponsors page at once.",
-		                                      .off_where    = "the sponsors page",
-		                                      .unpublished  = "Unpublished. The sponsor is off the sponsors page; it "
-		                                                      "stays here, with its draft, and can be published again.",
-		                                      .publish      = publish_sponsor_draft,
-		                                      .unpublish    = unpublish_sponsor,
-		                                      .describe     = describe_sponsor_publish}},
+		                    item_words<sponsor_entry>()},
 		  m_logo{placed_image_words{.where = std::string{traits::image_where}}, m_ctx, m_placements}
 		{
 			load();

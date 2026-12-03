@@ -1,7 +1,12 @@
+#include <catch2/generators/catch_generators.hpp>
+#include <functional>
 #include <iostream>
 #include <sstream>
 
 #include "admin/admin_shell.hpp"
+#include "admin/draft_checks.hpp"
+#include "admin/draft_editor_frame.hpp"
+#include "admin/draft_item_editor.hpp"
 #include "admin/draft_preview.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin_test_fixture.hpp"
@@ -848,4 +853,422 @@ TEST_CASE("an event's preview is routed at /admin/events/<id>/preview and nothin
 	const auto editor = admin::render_admin_screen(base, fixture.context());
 	REQUIRE(editor != nullptr);
 	CHECK(render(*editor).find("id=\"event-editor-form\"") != std::string::npos);
+}
+
+// ── The preview of unsaved changes ────────────────────────────────────────────
+
+namespace
+{
+	// A student holding "Allow drafting site content", signed in, so a press's
+	// sign-in re-check passes.
+	long long sign_in_drafter(editor_fixture& fx)
+	{
+		const auto granter = fx.users.create_user("granter", "Granter", auth::role::admin, auth::actor::system());
+		REQUIRE(granter.has_value());
+		const auto drafter = fx.users.create_user("drafter", "Ava Quill", auth::role::student, auth::actor::system());
+		REQUIRE(drafter.has_value());
+		REQUIRE(fx.users.set_content_drafter(auth::actor::user(granter->user_id), drafter->user_id, true));
+		REQUIRE(sign_in_for_test(fx.users, drafter->user_id, fx.session));
+		return drafter->user_id;
+	}
+
+	// The page "frc" as it stands, changed by `edit`: what Preview keeps.
+	admin::draft_payload page_copy(preview_fixture& fx, const std::function<void(admin::page_snapshot&)>& edit)
+	{
+		admin::page_snapshot snap{*fx.content.find_page("frc"), fx.content.load_sections(fx.page_id)};
+		edit(snap);
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(snap);
+		return payload;
+	}
+
+	template<typename Entry>
+	admin::draft_payload item_copy(const Entry& entry)
+	{
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(entry);
+		return payload;
+	}
+
+	std::string page_from_json_title(preview_fixture& fx)
+	{
+		return admin::page_from_json(fx.drafts.find(admin::entity_kind::page, fx.page_id)->payload.snapshot_json)->page.title;
+	}
+
+	std::string attribute_of(const std::string& html, const std::string& id, const std::string& attribute)
+	{
+		const auto at = html.find("id=\"" + id + "\"");
+		if(at == std::string::npos)
+		{
+			return {};
+		}
+		const auto open  = html.rfind('<', at);
+		const auto close = html.find('>', at);
+		const auto tag   = html.substr(open, close - open);
+		const auto name  = tag.find(" " + attribute + "=\"");
+		if(name == std::string::npos)
+		{
+			return {};
+		}
+		const auto value = name + attribute.size() + 3;
+		return tag.substr(value, tag.find('"', value) - value);
+	}
+} // namespace
+
+TEST_CASE("preview of a copy renders the copy, not the draft", "[draft_preview][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	const auto      me = fixture.sign_in_as(auth::role::admin);
+	fixture.save_draft();
+	const auto version = fixture.drafts.find(admin::entity_kind::page, fixture.page_id)->version;
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::page, fixture.page_id,
+	                                   page_copy(fixture, [](admin::page_snapshot& s) { s.page.title = "Typed title"; }),
+	                                   version));
+
+	const auto widget = admin::render_admin_screen("/admin/pages/frc/preview/unsaved", fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	const auto bar   = html.find("You're previewing unsaved changes.");
+	const auto title = html.find("Typed title");
+	REQUIRE(bar != std::string::npos);
+	REQUIRE(title != std::string::npos);
+	CHECK(bar < title);
+	CHECK(html.find("Drafted title") == std::string::npos);
+	CHECK(html.find("Preview of a draft") == std::string::npos);
+	CHECK(count(html, "<h1") == 1);
+
+	// Back to editing: a page link to the editor, exempt from the leave
+	// question; Save draft; Publish… for a coach.
+	CHECK(attribute_of(html, "unsaved-back", "href").ends_with("admin/pages/frc"));
+	CHECK(attribute_of(html, "unsaved-back", "data-dirty-exempt") == "1");
+	CHECK(html.find("Back to editing") != std::string::npos);
+	CHECK(html.find("id=\"unsaved-save\"") != std::string::npos);
+	CHECK(html.find("id=\"unsaved-publish\"") != std::string::npos);
+
+	// form_dirty.js's form: dirty, its typing kept, and the leave function.
+	CHECK(attribute_of(html, "unsaved-preview", "data-dirty-form") == "1");
+	CHECK(attribute_of(html, "unsaved-preview", "data-dirty") == "1");
+	CHECK(attribute_of(html, "unsaved-preview", "data-dirty-kept") == "1");
+	CHECK(attribute_of(html, "unsaved-preview", "data-dirty-discard") == "ntrUnsavedLeave");
+
+	// Nothing longer, and nothing for an unknown page.
+	CHECK(admin::render_admin_screen("/admin/pages/frc/preview/unsaved/x", fixture.context()) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/pages/nope/preview/unsaved", fixture.context()) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/pages//preview/unsaved", fixture.context()) == nullptr);
+}
+
+TEST_CASE("preview of a robot's, a sponsor's and an event's copy renders the copy", "[draft_preview][unsaved][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	const auto   me = fixture.sign_in_as(auth::role::admin);
+
+	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
+	robot.name = "Typed robot";
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::robot, fixture.robot_id, item_copy(robot), std::nullopt));
+	auto sponsor = *fixture.content.find_sponsor_by_id(fixture.sponsor_id);
+	sponsor.name = "Typed sponsor";
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::sponsor, fixture.sponsor_id, item_copy(sponsor),
+	                                   std::nullopt));
+	auto event  = *fixture.content.find_event_by_id(fixture.event_id);
+	event.title = "Typed event";
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::event, fixture.event_id, item_copy(event), std::nullopt));
+
+	const std::vector<std::pair<std::string, std::string>> cases{
+	  {"/admin/robots/" + std::to_string(fixture.robot_id), "Typed robot"},
+	  {"/admin/sponsors/" + std::to_string(fixture.sponsor_id), "Typed sponsor"},
+	  {"/admin/events/" + std::to_string(fixture.event_id), "Typed event"}};
+	for(const auto& [base, typed]: cases)
+	{
+		INFO(base);
+		const auto widget = admin::render_admin_screen(base + "/preview/unsaved", fixture.context());
+		REQUIRE(widget != nullptr);
+		const auto html = render(*widget);
+		CHECK(html.find("You're previewing unsaved changes.") != std::string::npos);
+		CHECK(html.find(typed) != std::string::npos);
+		CHECK(attribute_of(html, "unsaved-back", "href").ends_with(base.substr(1)));
+		CHECK(admin::render_admin_screen(base + "/preview/unsaved/x", fixture.context()) == nullptr);
+	}
+	CHECK(admin::render_admin_screen("/admin/robots/999999/preview/unsaved", fixture.context()) == nullptr);
+}
+
+TEST_CASE("a drafter's copy with a key they may not see is withheld", "[draft_preview][unsaved][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png", .alt_text = "Coach Rivera smiling"});
+	const auto me        = sign_in_drafter(fixture);
+	auto       robot     = *fixture.content.find_robot_by_id(fixture.robot_id);
+	robot.hero_asset_key = "staff.rivera";
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::robot, fixture.robot_id, item_copy(robot), std::nullopt));
+
+	const auto widget = admin::make_unsaved_preview(admin::entity_kind::robot, fixture.robot_id, fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("You're previewing unsaved changes.") != std::string::npos);
+	CHECK(html.find("An image a coach set here.") != std::string::npos);
+	CHECK(html.find("Coach Rivera") == std::string::npos);
+	CHECK(html.find("staff.png") == std::string::npos);
+	// A drafter saves; publishing is a coach's.
+	CHECK(html.find("id=\"unsaved-save\"") != std::string::npos);
+	CHECK(html.find("id=\"unsaved-publish\"") == std::string::npos);
+}
+
+TEST_CASE("Save draft from the preview refuses what the editor refuses", "[draft_preview][unsaved][drafter]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	SECTION("a robot hero a drafter may not see")
+	{
+		item_fixture fixture;
+		fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png", .alt_text = "Coach Rivera smiling"});
+		const auto me        = sign_in_drafter(fixture);
+		auto       robot     = *fixture.content.find_robot_by_id(fixture.robot_id);
+		robot.hero_asset_key = "staff.rivera";
+		REQUIRE(
+		  fixture.drafts.put_unsaved(me, admin::entity_kind::robot, fixture.robot_id, item_copy(robot), std::nullopt));
+		const auto ctx    = fixture.context();
+		const auto widget = admin::make_unsaved_preview(admin::entity_kind::robot, fixture.robot_id, ctx);
+		REQUIRE(widget != nullptr);
+
+		click(*widget, "unsaved-save");
+
+		// The editor's own check, in the editor's words.
+		const auto expected = admin::item_draft_refusal(
+		  ctx, robot, {}, *admin::item_draft_base_of<robot_entry>(ctx, fixture.robot_id, std::nullopt));
+		REQUIRE(expected);
+		CHECK(text_of(*widget, "unsaved-preview-summary") == expected.led("The draft was not saved"));
+		CHECK(text_of(*widget, "unsaved-preview-summary") == "The draft was not saved: the hero image key is not one you can use.");
+		CHECK_FALSE(fixture.drafts.find(admin::entity_kind::robot, fixture.robot_id).has_value());
+		CHECK(fixture.drafts.find_unsaved(me, admin::entity_kind::robot, fixture.robot_id).has_value());
+		CHECK(render(*widget).find("You're previewing unsaved changes.") != std::string::npos);
+	}
+	SECTION("a page with no title")
+	{
+		preview_fixture fixture;
+		const auto      me = sign_in_drafter(fixture);
+		REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::page, fixture.page_id,
+		                                   page_copy(fixture, [](admin::page_snapshot& s) { s.page.title.clear(); }),
+		                                   std::nullopt));
+		const auto widget = admin::make_unsaved_preview("frc", fixture.context());
+		REQUIRE(widget != nullptr);
+		click(*widget, "unsaved-save");
+		CHECK(text_of(*widget, "unsaved-preview-summary") == "The draft was not saved: the page needs a title.");
+		CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, fixture.page_id).has_value());
+		CHECK(fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id).has_value());
+	}
+}
+
+TEST_CASE("Save draft from the preview saves the copy as the draft and discards only that copy",
+          "[draft_preview][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	const auto   me = sign_in_drafter(fixture);
+	auto         sponsor = *fixture.content.find_sponsor_by_id(fixture.sponsor_id);
+	sponsor.name         = "Typed sponsor";
+	sponsor.url          = "example.com";
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::sponsor, fixture.sponsor_id, item_copy(sponsor),
+	                                   std::nullopt));
+	const auto widget = admin::make_unsaved_preview(admin::entity_kind::sponsor, fixture.sponsor_id, fixture.context());
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "unsaved-save");
+
+	const auto draft = fixture.drafts.find(admin::entity_kind::sponsor, fixture.sponsor_id);
+	REQUIRE(draft.has_value());
+	const auto saved = admin::sponsor_from_json(draft->payload.snapshot_json);
+	REQUIRE(saved.has_value());
+	CHECK(saved->name == "Typed sponsor");
+	// Completed as the editor completes it.
+	CHECK(saved->url == "https://example.com");
+	CHECK(draft->saved_by == me);
+	CHECK_FALSE(fixture.drafts.find_unsaved(me, admin::entity_kind::sponsor, fixture.sponsor_id).has_value());
+	CHECK(text_of(*widget, "unsaved-preview-live") == "Saved as the draft.");
+	const auto html = render(*widget);
+	CHECK(html.find("You're previewing unsaved changes.") == std::string::npos);
+	CHECK(html.find("Preview of a draft — not on the site") != std::string::npos);
+	CHECK(html.find("id=\"unsaved-save\"") == std::string::npos);
+	CHECK(attribute_of(html, "unsaved-preview", "data-dirty") == "0");
+}
+
+TEST_CASE("Save draft from the preview keeps a copy another tab stored since", "[draft_preview][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	const auto   me    = sign_in_drafter(fixture);
+	auto         event = *fixture.content.find_event_by_id(fixture.event_id);
+	event.title        = "Typed once";
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::event, fixture.event_id, item_copy(event), std::nullopt));
+	const auto widget = admin::make_unsaved_preview(admin::entity_kind::event, fixture.event_id, fixture.context());
+	REQUIRE(widget != nullptr);
+
+	// Another tab keeps newer typing after this preview loaded.
+	const auto first = fixture.drafts.find_unsaved(me, admin::entity_kind::event, fixture.event_id)->saved_at;
+	event.title      = "Typed twice";
+	do
+	{
+		REQUIRE(
+		  fixture.drafts.put_unsaved(me, admin::entity_kind::event, fixture.event_id, item_copy(event), std::nullopt));
+	} while(fixture.drafts.find_unsaved(me, admin::entity_kind::event, fixture.event_id)->saved_at == first);
+
+	click(*widget, "unsaved-save");
+
+	// What this preview showed is the draft; the newer copy stays.
+	CHECK(admin::event_from_json(fixture.drafts.find(admin::entity_kind::event, fixture.event_id)->payload.snapshot_json)->title ==
+	      "Typed once");
+	const auto kept = fixture.drafts.find_unsaved(me, admin::entity_kind::event, fixture.event_id);
+	REQUIRE(kept.has_value());
+	CHECK(admin::event_from_json(kept->payload.snapshot_json)->title == "Typed twice");
+}
+
+TEST_CASE("Save draft from a stale copy is refused and keeps the copy", "[draft_preview][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	const auto      me = fixture.sign_in_as(auth::role::admin);
+	fixture.save_draft();
+	const auto base = fixture.drafts.find(admin::entity_kind::page, fixture.page_id)->version;
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::page, fixture.page_id,
+	                                   page_copy(fixture, [](admin::page_snapshot& s) { s.page.title = "Typed title"; }),
+	                                   base));
+	// Someone saves the draft again after the copy was made.
+	save_page_draft(fixture, fixture.page_id, [](admin::page_snapshot& s) { s.page.title = "Newer title"; });
+
+	const auto widget = admin::make_unsaved_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+
+	SECTION("Save draft")
+	{
+		click(*widget, "unsaved-save");
+	}
+	SECTION("Publish…")
+	{
+		click(*widget, "unsaved-publish");
+	}
+
+	CHECK(text_of(*widget, "unsaved-preview-summary") == admin::stale_draft_sentence(true, true));
+	CHECK(page_from_json_title(fixture) == "Newer title");
+	CHECK(fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id).has_value());
+	CHECK(fixture.content.find_page("frc")->title == "Live title");
+	CHECK(render(*widget).find("Typed title") != std::string::npos);
+}
+
+TEST_CASE("another person's copy is never shown", "[draft_preview][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	const auto      other = fixture.users.create_user("other", "Other Coach", auth::role::admin, auth::actor::system());
+	REQUIRE(other.has_value());
+	REQUIRE(fixture.drafts.put_unsaved(other->user_id, admin::entity_kind::page, fixture.page_id,
+	                                   page_copy(fixture, [](admin::page_snapshot& s) { s.page.title = "Their typing"; }),
+	                                   std::nullopt));
+	fixture.sign_in_as(auth::role::admin);
+
+	const auto widget = admin::make_unsaved_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("Their typing") == std::string::npos);
+	CHECK(html.find("There are no unsaved changes to preview.") != std::string::npos);
+	CHECK(html.find("id=\"unsaved-save\"") == std::string::npos);
+	// Theirs is untouched.
+	CHECK(fixture.drafts.find_unsaved(other->user_id, admin::entity_kind::page, fixture.page_id).has_value());
+}
+
+TEST_CASE("no copy → the draft preview with the note", "[draft_preview][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	fixture.sign_in_as(auth::role::admin);
+	fixture.save_draft();
+
+	const auto widget = admin::make_unsaved_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	const auto note = html.find("There are no unsaved changes to preview.");
+	const auto draft = html.find("Preview of a draft — not on the site");
+	REQUIRE(note != std::string::npos);
+	REQUIRE(draft != std::string::npos);
+	CHECK(note < draft);
+	CHECK(html.find("Drafted title") != std::string::npos);
+	CHECK(html.find("You're previewing unsaved changes.") == std::string::npos);
+	CHECK(attribute_of(html, "unsaved-preview", "data-dirty") == "0");
+
+	// Not for a viewer who may not preview at all.
+	fixture.session.capabilities = auth::to_set(auth::capability::upload_photos);
+	CHECK(admin::make_unsaved_preview("frc", fixture.context()) == nullptr);
+	CHECK(admin::make_unsaved_preview(admin::entity_kind::robot, 1, fixture.context()) == nullptr);
+}
+
+TEST_CASE("an unreadable copy previews the draft and says so", "[draft_preview][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	const auto      me = fixture.sign_in_as(auth::role::admin);
+	admin::draft_payload broken;
+	broken.snapshot_json = "{not json";
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::page, fixture.page_id, broken, std::nullopt));
+
+	const auto widget = admin::make_unsaved_preview("frc", fixture.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(text_of(*widget, "unsaved-bar-text").find("could not be read") != std::string::npos);
+	CHECK(html.find("There is no draft; this is the live page") != std::string::npos);
+	CHECK(html.find("id=\"unsaved-save\"") == std::string::npos);
+	CHECK(attribute_of(html, "unsaved-preview", "data-dirty") == "0");
+}
+
+TEST_CASE("Publish… from the preview saves the copy, asks, and publishes it", "[draft_preview][unsaved]")
+{
+	const bool scripted = GENERATE(true, false);
+	CAPTURE(scripted);
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(scripted);
+	Wt::WApplication app{env};
+
+	item_fixture fixture;
+	const auto   me = fixture.sign_in_as(auth::role::admin);
+	auto         robot = *fixture.content.find_robot_by_id(fixture.robot_id);
+	robot.name         = "Published robot";
+	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::robot, fixture.robot_id, item_copy(robot), std::nullopt));
+	const auto widget = admin::make_unsaved_preview(admin::entity_kind::robot, fixture.robot_id, fixture.context());
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "unsaved-publish");
+	// Saved first: the draft holds the copy, and the copy is gone.
+	REQUIRE(fixture.drafts.find(admin::entity_kind::robot, fixture.robot_id).has_value());
+	CHECK_FALSE(fixture.drafts.find_unsaved(me, admin::entity_kind::robot, fixture.robot_id).has_value());
+	CHECK(fixture.content.find_robot_by_id(fixture.robot_id)->name == "Live robot");
+	// The editor's question.
+	CHECK(render(*widget).find(admin::item_words<robot_entry>().publish_new) != std::string::npos);
+	CHECK(render(*widget).find("id=\"publish-details\"") != std::string::npos);
+
+	click(*widget, "publish-confirm");
+	const auto live = fixture.content.find_robot_by_id(fixture.robot_id);
+	CHECK(live->name == "Published robot");
+	CHECK(live->published);
+	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::robot, fixture.robot_id).has_value());
+	CHECK(text_of(*widget, "unsaved-preview-summary").empty());
+	CHECK_FALSE(text_of(*widget, "unsaved-preview-live").empty());
 }

@@ -23,6 +23,16 @@
 //     address, a form post) gets the browser's own "Leave page?" prompt
 //     (beforeunload).
 //
+// A form marked data-dirty-kept holds typing the server has already stored
+// (the preview of unsaved changes, whose copy outlives the page): reloading,
+// closing the tab and Back and Forward lose nothing, so it pushes no guard and
+// raises no beforeunload. A link off the page still asks; when the question is
+// confirmed and the form names a function in data-dirty-discard, that function
+// (window[name], defined by the server like window.ntrBoardDrop) is called
+// with the link's address in place of following it, so the server can discard
+// what it kept and then go there itself. A link marked data-dirty-exempt never
+// asks (Back to editing: the editor loads the kept typing again).
+//
 // A form inside a <dialog> is marked, cleaned and followed by its controls
 // like any other, but is none of the above's business: it pushes no guard,
 // raises no beforeunload and asks on no link. The popup asks its own question
@@ -48,14 +58,26 @@
     return !!form.closest && form.closest('dialog') !== null;
   }
 
-  // Whether leaving the page would lose typing: a dirty form outside any
-  // <dialog>.
-  function anyDirty() {
+  // Typing the server has kept already (see the header).
+  function kept(form) {
+    return !!form && form.hasAttribute('data-dirty-kept');
+  }
+
+  // The dirty forms outside any <dialog>; with `withKept` false, only those
+  // whose typing leaving the page would lose.
+  function dirtyForms(withKept) {
+    var found = [];
     var forms = document.querySelectorAll('[data-dirty-form]');
     for (var i = 0; i < forms.length; i++) {
-      if (isDirty(forms[i]) && !inPopup(forms[i])) return true;
+      if (isDirty(forms[i]) && !inPopup(forms[i]) && (withKept || !kept(forms[i]))) found.push(forms[i]);
     }
-    return false;
+    return found;
+  }
+
+  // Whether leaving the page would lose typing: a dirty form outside any
+  // <dialog>, its typing not kept by the server.
+  function anyDirty() {
+    return dirtyForms(false).length > 0;
   }
 
   function sync() {
@@ -87,7 +109,7 @@
     if (!form || isDirty(form)) return;
     form.setAttribute('data-dirty', '1');
     sync();
-    if (!inPopup(form)) pushGuard();
+    if (!inPopup(form) && !kept(form)) pushGuard();
   }
 
   function clean(form) {
@@ -172,14 +194,30 @@
       var target = event.target && event.target.closest ? event.target : null;
       if (!target) return;
       var link = target.closest('a[href]');
-      if (!link || !anyDirty() || !leavesPage(link)) return;
+      if (!link || link.hasAttribute('data-dirty-exempt')) return;
+      var dirty = dirtyForms(true);
+      if (dirty.length === 0 || !leavesPage(link)) return;
       if (!window.confirm(QUESTION)) {
         event.preventDefault();
         event.stopImmediatePropagation();
         return;
       }
+      // A form whose typing the server kept: the server discards it, then
+      // goes where the link points.
+      var discard = null;
+      for (var i = 0; i < dirty.length && !discard; i++) {
+        // Only one of this site's own functions (ntr…), never a browser's.
+        var name = kept(dirty[i]) ? dirty[i].getAttribute('data-dirty-discard') || '' : '';
+        var fn = /^ntr[A-Za-z]+$/.test(name) ? window[name] : null;
+        if (typeof fn === 'function') discard = fn;
+      }
       // Discarded: nothing on this page is worth a second question.
       clearAll();
+      if (discard) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        discard(link.href);
+      }
     },
     true
   );

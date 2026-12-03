@@ -32,6 +32,25 @@
 
 namespace admin
 {
+	// The editor's words, which the preview of unsaved changes asks Publish… in too.
+	template<>
+	const item_editor_words& item_words<event_entry>()
+	{
+		static const item_editor_words words{.shell_title  = "Edit event",
+		  .publish_live = "Publish this draft? The schedule and Upcoming Events "
+		                  "change at once.",
+		  .publish_new  = "Publish this event? It goes on the schedule and "
+		                  "Upcoming Events at once.",
+		  .off_where    = "the schedule",
+		  .unpublished  = "Unpublished. The event is off the schedule and "
+		                  "Upcoming Events; it stays here, with its draft, and "
+		                  "can be published again.",
+		  .publish      = publish_event_draft,
+		  .unpublish    = unpublish_event,
+		  .describe     = describe_event_publish};
+		return words;
+	}
+
 	namespace
 	{
 		std::string editor_path(long long id)
@@ -214,18 +233,7 @@ namespace admin
 
 		event_editor_screen::event_editor_screen(const event_entry& event, const render_context& ctx):
 		  draft_item_editor{event.id, ctx,
-		                    item_editor_words{.shell_title  = "Edit event",
-		                                      .publish_live = "Publish this draft? The schedule and Upcoming Events "
-		                                                      "change at once.",
-		                                      .publish_new  = "Publish this event? It goes on the schedule and "
-		                                                      "Upcoming Events at once.",
-		                                      .off_where    = "the schedule",
-		                                      .unpublished  = "Unpublished. The event is off the schedule and "
-		                                                      "Upcoming Events; it stays here, with its draft, and "
-		                                                      "can be published again.",
-		                                      .publish      = publish_event_draft,
-		                                      .unpublish    = unpublish_event,
-		                                      .describe     = describe_event_publish}}
+		                    item_words<event_entry>()}
 		{
 			load();
 			build();
