@@ -263,7 +263,7 @@ cleared by a role change to anything else): "Allow uploading photos" (`upload_ph
 session like `edit_attendance`, never returned by `capabilities_for()`. **Who opens what in `/admin`
 is one table**, `admin::access_of` / `may_open` (`admin_routes.hpp`): `administer_site` everything; a
 drafter `/admin` (the drafts tile only), `/admin/pages`, `/admin/robots`, `/admin/sponsors` and
-`/admin/events`, each item's editor and its `/preview`, `/admin/photos` and
+`/admin/events`, each item's editor, its `/preview` and its `/preview/unsaved`, `/admin/photos` and
 `/admin/worklists/drafts`; an uploader `/admin/photos` alone (and `/admin` sends them there);
 anything else the ordinary 404. The member area's Admin link and My account's "Site admin" follow
 `access_of`. **The photo tray** is the Photos tab, `/admin/photos` (`src/admin/photo_tray_view.cpp`):
@@ -482,17 +482,22 @@ phase (before `in_session.js` and Wt's own handlers), `beforeunload` asks the br
 and **a guard copy of the page's history entry** is pushed with the native `pushState` (past
 `history_path.js`'s wrapper), so Back lands on the page's own entry and asks before Wt sees it. It
 is made for one step back; Forward, a multi-step jump and the extra entry left after typing are
-`docs/known-issues.md`'s. A form may be marked
-`data-dirty-kept` when its typing is already stored (the preview of an unsaved copy): reload, closing the
-tab and browser Back then ask nothing, while other same-tab links still ask. A link marked
-`data-dirty-exempt` (the preview's "Back to editing") never asks. A confirmed leave calls
-`window.ntrUnsavedLeave(href)`, a `JSignal` and never a `JSlot`, which tells the server to discard the
-copy before the page loads. A form inside a `<dialog>` is marked, cleaned and followed like any other
+`docs/known-issues.md`'s. A form is marked
+`data-dirty-kept` when its typing is already stored, and then pushes no guard and raises no
+`beforeunload`. Two kinds: the preview of an unsaved copy (`ui::keep_dirty(form, "ntrUnsavedLeave")`,
+which also names its **`data-dirty-discard`** function, and `ui::render_dirty` for its rendered mark),
+where a same-tab link still asks and a confirmed one calls `window.ntrUnsavedLeave(href)` (a `JSignal`,
+never a `JSlot`) in place of following it, so the server discards the copy and goes there itself; and
+an editor just restored from that copy (`ui::mark_restored`, `data-dirty-kept="restored"`), dirty but
+asking nothing on any way out until the first new typing or `mark_changed` (leaving loses nothing),
+then an ordinary dirty form. A kept form with no discard function never asks on a link. A link marked
+`data-dirty-exempt` (`ui::exempt_from_leave`, the preview's "Back to editing") never asks. A form inside a `<dialog>` is marked, cleaned and followed like any other
 but pushes no guard, raises no `beforeunload` and asks on no link: the popup asks its own question.
 A new editor that keeps unsaved typing uses it, never a second listener, and sets its attributes and
 calls through `src/widgets/dirty_form.hpp` (`ui::track_dirty`, `follow_dirty` for a Save button,
 `follow_dirty_label` / `disable_when_clean` for any other control, `mark_saved`, `mark_clean`,
-`mark_changed`, `settle_clean`), never by hand. `clean(id)` is unconditional; `settle(id)` is ignored
+`mark_changed`, `settle_clean`, `mark_restored`, `keep_dirty`, `render_dirty`, `exempt_from_leave`), never
+by hand. `clean(id)` is unconditional; `settle(id)` is ignored
 while the form holds an `input` since its last `change` (typing the server has not been sent), so a
 server that found nothing unsaved after one field's change cannot clean away a second field typed
 during that round trip.
@@ -500,8 +505,12 @@ during that round trip.
 **Unsaved copies: Preview keeps what was typed** (spec `2026-12-03-preview-unsaved-design.md`). Pressing
 Preview in a page, robot, sponsor or event editor with unsaved typing stores it as an **unsaved copy**:
 one `unsaved_copy` row per person per item in the `draft` domain (`admin::draft_db`). A copy is
-**private to its owner** (never listed to others; the worklists and refusals say only that a photo is
-"in someone's unsaved changes"), has **no time limit**, and the editor restores it on the next open. It
+**private to its owner** (never listed to others; the Photos tab says a photo is "Used in someone's unsaved
+changes to the robot Tim" and a refused delete "Someone's unsaved changes use it; it can be removed once
+they save or discard them.", naming nobody), has **no time limit**, and the editor restores it on the next
+open, dirty but asking nothing on leaving until new typing (`ui::mark_restored`). A copy **counts as a use
+of its images** (deletes, Unused, the tray, a takedown) **but never as Missing**: only its owner can
+change what it names (`find_missing_images` skips `image_reference::unsaved_copy`). It
 ends on Save draft, Publish, "Discard them", or the deletion of the item or the account. **A person-photo
 takedown overrides copies**: the key is stripped from every copy (the field cleared, placements and album
 adds dropped), the rest stays, and the owner's editor says the photo was removed (`photo_removed`). The
@@ -512,8 +521,14 @@ returning a `draft_refusal` with `led`, over bases built by `page_draft_base_of`
 **Leaving it**: reload, closing the tab and browser Back do not ask (the copy is stored); any other link
 asks "Discard what you've entered?" and, if confirmed, discards the copy and loads the target; Back to
 editing never asks. **A leave target must be this site** (the configured host or the host the request
-came in on), never another. A copy that the draft has since moved past is stale and must be discarded
-before it can be saved.
+came in on), never another, and a web address whose host does not read is refused. **A copy is stale**,
+refused with `stale_draft_sentence` and kept, when the draft it was based on was saved again or
+discarded since, or, made with no draft, when a draft was saved since or the live item gained a revision
+(published, unpublished or reverted: `unsaved_copy::base_revision`, checked by `draft_db::save`'s
+`expected_revision`); it must be discarded before it can be saved. An event's Preview is refused while a
+time does not parse (`draft_item_editor::previewable`): a copy holds the entry, which cannot hold the
+text. The `unsaved_copy` discards never throw: they follow a write that succeeded, log a failure and
+answer false.
 
 **`media/tasks/` holds task attachment files, outside git like the rest of `media/`.** A second
 directory alongside `media/img/` and `media/manifest.json`, created on first upload rather than
@@ -534,19 +549,22 @@ holds the team's entire task board — every task, its full edit history, the se
 change log, every comment and its edit history, every watch row, notification preference and
 digest time, every notification and whether it was read, every attachment row, and every blocker link — alongside every
 contact submission, every contact read mark, every account's email address and verification
-state, every member's Dates and times setting, every draft of a page and the photo tray's rows (without
+state, every member's Dates and times setting, every draft of a page, robot, sponsor and event, every
+person's unsaved copies of them (`unsaved_copy`), and the photo tray's rows (without
 which the files in `media/tray/` are nobody's), the mail outbox, and attendance: every student's
 attendance number and who held each number when (the history every terminal entry is credited
 through), every entry the terminal sent and every correction to them, which forgotten sign-out
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Six domains carry real migrations, and the `tasks` and `auth` ones are at version 6.** Two newer
+**Seven domains carry real migrations, and the `tasks` and `auth` ones are at version 6.** Two newer
 domains, `draft` (`content_draft`, `unsaved_copy`, `admin::draft_db`) and `tray` (`photo_tray`,
 `media::tray_db`), come from `createTables()` at their baseline. `tray` has no migration yet; the first
-column added to it needs the `pragma_table_info` guard. **`draft` is at version 3**: version 2 is the
-`unsaved_copy` table (guarded on `sqlite_master`) and version 3 `unsaved_copy.photo_removed` (the
-takedown note, guarded on `pragma_table_info`). The fifth is
+column added to it needs the `pragma_table_info` guard. **`draft` is at version 4**: version 2 is the
+`unsaved_copy` table (guarded on `sqlite_master`), version 3 `unsaved_copy.photo_removed` (the
+takedown note) and version 4 `unsaved_copy.has_base_revision` and `base_revision` (the live revision a
+copy with no draft was made from), each column guarded on `pragma_table_info`, because version 2
+creates the table from today's `persist()`. The fifth is
 `attendance` (sub-project 13, `src/attendance/`): every one of its tables comes from
 `createTables()` at the baseline, and it has two migrations (version 2,
 `attendance_refused.client_entry_id`, so a resent refusal is stored once, guarded on
@@ -630,14 +648,14 @@ with drafts (sub-project 14), so that Part B's robots, sponsors and events reuse
 copy them; `image_keys_of` replaced four derivations of "the keys a draft uses" that had already
 started to disagree. The thirtieth, `dirty_form`, came with the admin polish, so that every Save
 shares the page editor's rule.
-The thirty-eighth, `draft_checks`, came with previewing unsaved changes (below), so that the editor's
-Save draft and the preview's Save draft and Publish ask one question per kind of item.
 The thirty-first to thirty-seventh came with drafts Part B, so that robots, sponsors and events are
 not three more copies of the page editor: `draft_editor_frame` (extracted from the page editor
 first), `draft_publish_steps`, `draft_item` with `draft_item_editor` and `placed_image_field`,
 `album_draft_editor` (a page's gallery and a robot's), and `draft_subject`, which replaced the page-only
-naming the worklists, Needs input and the Photos tab each did. Adding another copy of any of these
-is the specific mistake they exist to prevent.
+naming the worklists, Needs input and the Photos tab each did. The thirty-eighth, `draft_checks`, came
+with previewing unsaved changes, so that the editor's Save draft and the preview's Save draft and
+Publish ask one question per kind of item. Adding another copy of any of these is the specific mistake
+they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -1065,11 +1083,26 @@ and the Photos tab's "Used in a draft" all ask it, and a list that names a draft
 **`admin::image_keys_of` (`src/admin/draft_db.hpp`) — the image keys a draft uses.** A page draft's
 image sections (`content::section_asset_key_is_image`: never a gallery's album name), a robot draft's
 hero and a sponsor draft's logo (as the snapshot names them, placed or typed), every placement's key,
-and every photo an album change adds; a removal is not a use. The worklists
-(`collect_draft_references`), the Photos tab's "Used in a draft" and the tray's key uniqueness
-(`draft_db::keys_in_use`) read it. `tray_keys_in_use` is a different question (tray placements
-only) and stays separate. Name a draft by `admin::subject_of` (`draft_subject.hpp`, above): the
+and every photo an album change adds; a removal is not a use. Its `unsaved_copy` overload is the
+same rule over a person's unsaved copy. The worklists (`collect_draft_references`, which adds one
+reference per item and key for every copy, marked `unsaved_copy` and labelled without its owner), the
+Photos tab's "Used in a draft" and the tray's key uniqueness (`draft_db::keys_in_use`) read it, over
+every draft and every copy. `tray_keys_in_use` is a different question (tray placements only, drafts
+and copies both) and stays separate. Name a draft by `admin::subject_of` (`draft_subject.hpp`, above): the
 title the draft holds, so a renamed or new item is called what its editor shows.
+
+**`src/admin/draft_checks.hpp` — Save draft's checks, with no form.** `page_draft_refusal(ctx, state,
+placements, base)` and `item_draft_refusal<Entry>(…)` (a robot, a sponsor or an event) say what a draft
+of that kind may hold: the slug, title or name and the kind's own fields, then every image key (a
+drafter only a key they may see, or one already kept; a tray photo with its alt text).
+`page_section_keys_refusal` is Add section's and Delete section's narrower question. Each answers a
+`draft_refusal`: `sentence` without a lead, `stands_alone` for the one that is its own sentence, and
+`marks` naming the fields at fault; `led("The draft was not saved")` punctuates it as the editors always
+have. The bases come from `page_draft_base_of` / `item_draft_base_of` over the current saved draft, and
+`complete_item_draft` is what a passed write stores (a sponsor's bare domain completed to https://).
+**The page editor, the three item editors and the preview of unsaved changes all ask these**, and only
+mark their own fields around the answer, so a Save draft from the editor and one from the preview refuse
+the same things in the same words; a second copy of a check is the one that drifts.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a

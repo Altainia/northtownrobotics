@@ -4334,21 +4334,43 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
 
 - **A copy pins its tray photos until its owner ends it.** An unsaved copy is private to its owner, so
   a photo it uses cannot be deleted from the Photos tab or the image list, and the refusal says only
-  that "someone's unsaved changes" use it. A coach cannot see or clear a student's copy; it ends when
+  "Someone's unsaved changes use it; it can be removed once they save or discard them." (the Photos tab
+  card: "Used in someone's unsaved changes to the robot Tim"). A coach cannot see or clear a student's copy; it ends when
   its owner saves, publishes or discards it, or when the item or the account is deleted. A person-photo
   takedown is the exception: it strips the key from every copy.
 - **The bar's Preview no longer opens in a new tab.** It stores the copy and navigates this tab to
   `/preview/unsaved`; "Back to editing" returns.
 - **A confirmed in-app leave is a full page load**, not an Ajax navigation, and it also drops any other
-  dirty form on the page (none exists today). A confirmed same-tab leave to another site does nothing.
+  dirty form on the page (none exists today). A confirmed same-tab leave to another site (or to an
+  address whose host does not read) does nothing: the server refuses it and marks the page dirty again,
+  so the next link still asks.
+- **A leave confirmed before the page's Ajax upgrade keeps the copy.** A preview's first response is
+  plain HTML; a link pressed and confirmed in the moment before the upgrade finds no
+  `window.ntrUnsavedLeave` yet, so the browser follows it and the copy stays. Harmless: the editor
+  restores it on the next open, with "Discard them".
+- **A key only someone's copy names is not on the Missing worklist.** Only the copy's owner can change
+  it, and nobody else may see the copy, so a coach is not shown it; the owner's own preview draws
+  nothing for it, and Save draft refuses it for a drafter as the editor does.
+- **Copies left behind by a delete that failed part-way can pin a tray photo.** Deleting an item
+  discards every copy of it after the item's row is gone; if that discard fails (logged as
+  "draft_db: discarding a deleted item's unsaved copies failed"), the orphan copies name an item that no
+  longer exists, nobody's editor can reach them, and a tray photo they place stays "in use" until
+  someone deletes the rows by hand (`delete from unsaved_copy where entity_kind = ? and entity_id = ?`).
+  An account deletion's purge does not leave orphans: it runs inside the removal's own transaction, so
+  the account and its copies go together or not at all.
 - **After Save draft from the preview the address stays at `/preview/unsaved`**; reloading it then says
   there are no unsaved changes.
 - **Without JavaScript, switching a section's type and then pressing Preview** can make the preview
   refuse an image key the editor still lets through, until the page is rebuilt.
 - **A page renamed to another slug in another tab** makes Preview from the stale tab land on the
   ordinary 404, because the path uses the slug the editor loaded.
-- **A stale copy must be discarded before saving.** If the draft moved on after the copy was made, Save
-  draft refuses, as any stale save does, and the owner must discard the copy and retype over the newer
-  draft.
+- **A stale copy must be discarded before saving.** If the draft moved on after the copy was made (or,
+  for a copy made with no draft, a draft was saved or the live item was published, unpublished or
+  reverted since), Save draft refuses, as any stale save does, and the owner must discard the copy and
+  retype over what is saved now. A copy stored before draft migration version 4 has no live revision
+  recorded and is not checked against one.
+- **An event's Preview is refused while a time does not parse.** A copy holds the event as an entry,
+  which cannot hold a mistyped date, so Preview says what the editor's Save draft would and keeps the
+  typing.
 - **Closing the tab on a preview leaves the copy behind**; it is restored the next time the editor is
   opened.
