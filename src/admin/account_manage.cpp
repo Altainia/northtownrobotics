@@ -656,7 +656,7 @@ namespace admin
 			const auto  link   = Wt::WApplication::instance()->environment().ajax()
 			                       ? Wt::WLink{Wt::LinkType::InternalPath, path}
 			                       : ui::page_link(path);
-			auto* const record = links->addNew<Wt::WAnchor>(link);
+			auto* const record = add_div(links, "account-manage-link-row")->addNew<Wt::WAnchor>(link);
 			record->setId("attendance-record-" + id);
 			record->setStyleClass("attendance-record-link");
 			ui::set_plain_text(record, "Attendance record");
@@ -669,9 +669,11 @@ namespace admin
 		// account already set up the link is a takeover in the wrong hands,
 		// so the press asks first, naming whom; one not yet set up mints at
 		// once, as it always has.
+		// Its own row: the claim link has nothing to do with the record above it.
+		auto* const claim_row = add_div(links, "account-manage-link-row");
 		if(user.id == m_deps.session.user_id)
 		{
-			auto* const note = add_div(links, "account-claim-own-note");
+			auto* const note = add_div(claim_row, "account-claim-own-note");
 			note->setId("account-claim-own-note");
 			ui::add_text(note, "To change your own password, use ");
 			auto* const mine = note->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::members_path}));
@@ -682,14 +684,14 @@ namespace admin
 		else if(!m_deps.users.has_usable_credential(user.id))
 		{
 			auto* const reclaim =
-			  ui::add_button(links, "New claim link (with QR code)", ui::button_kind::secondary, "new-claim-link-" + id);
+			  ui::add_button(claim_row, "New claim link (with QR code)", ui::button_kind::secondary, "new-claim-link-" + id);
 			reclaim->addStyleClass("new-claim-link");
 			reclaim->clicked().connect([this] { mint_link(); });
 		}
 		else if(m_mode == account_mode::page)
 		{
 			// Without a popup the confirmation is a page of its own.
-			auto* const reclaim = links->addNew<Wt::WAnchor>(ui::page_link(
+			auto* const reclaim = claim_row->addNew<Wt::WAnchor>(ui::page_link(
 			  std::string{paths::accounts_path} + "/" + std::to_string(user.id) + "/claim-link"));
 			ui::set_plain_text(reclaim, "New claim link…");
 			reclaim->setId("new-claim-link-" + id);
@@ -699,7 +701,7 @@ namespace admin
 		else
 		{
 			auto* const reclaim =
-			  ui::add_button(links, "New claim link…", ui::button_kind::secondary, "new-claim-link-" + id);
+			  ui::add_button(claim_row, "New claim link…", ui::button_kind::secondary, "new-claim-link-" + id);
 			reclaim->addStyleClass("new-claim-link");
 			reclaim->clicked().connect([this] { show_claim_confirm(); });
 		}

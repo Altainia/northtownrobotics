@@ -472,9 +472,12 @@
   justify-self: start;
 }
 
+// Set apart from the role and number above it, as the links are below.
 .account-manage-permissions {
   grid-column: 1 / -1;
   margin: v.$space-sm 0 0;
+  padding-top: v.$space-md;
+  border-top: 1px solid v.role(divider);
   font-size: 1rem;
 }
 
@@ -495,11 +498,12 @@
   }
 }
 
+// One row per control: the record and the claim link are not related.
 .account-manage-links {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: v.$space-sm v.$space-md;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: v.$space-sm;
   padding-top: v.$space-md;
   border-top: 1px solid v.role(divider);
 }

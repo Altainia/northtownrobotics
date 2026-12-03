@@ -1193,6 +1193,24 @@ TEST_CASE("a coach sees a link to a student's attendance record, and none for an
 	}
 }
 
+TEST_CASE("Manage puts the attendance record link and the claim link on rows of their own")
+{
+	number_fixture f;
+	f.view(f.coach_id, f.student_id, &f.store);
+	const auto  id     = std::to_string(f.student_id);
+	auto* const record = find_by_id<Wt::WAnchor>(*f.widget, "attendance-record-" + id);
+	auto* const claim  = find_by_id<Wt::WWidget>(*f.widget, "new-claim-link-" + id);
+	REQUIRE(record != nullptr);
+	REQUIRE(claim != nullptr);
+	auto* const record_row = record->parent();
+	auto* const claim_row  = claim->parent();
+	REQUIRE(record_row != nullptr);
+	REQUIRE(claim_row != nullptr);
+	CHECK(record_row != claim_row);
+	CHECK(record_row->hasStyleClass("account-manage-link-row"));
+	CHECK(claim_row->hasStyleClass("account-manage-link-row"));
+}
+
 // ── Create ─────────────────────────────────────────────────────────────────
 
 namespace
