@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <cctype>
 #include <format>
 #include <functional>
 #include <map>
@@ -169,14 +170,18 @@ namespace admin
 			std::map<std::string, std::string> uses;
 			for(const auto& draft: m_drafts.all())
 			{
-				std::string label{to_string(draft.kind)};
+				// "the draft of the robot Tim": the worklists' label
+				// (draft_label), so a sponsor and a page of the same name are
+				// told apart, and every screen names a draft the same way.
+				std::string label = "a draft of a " + std::string{to_string(draft.kind)};
 				if(const auto subject = subject_of(draft, m_content); subject.has_value())
 				{
-					// A page by its title, as before Part B; another kind
-					// with its noun ("robot Tim"), so a sponsor and a page
-					// of the same name are told apart.
-					label = draft.kind == entity_kind::page ? subject->title
-					                                        : std::format("{} {}", to_string(draft.kind), subject->title);
+					label = subject->label;
+					if(!label.empty())
+					{
+						label.front() = static_cast<char>(std::tolower(static_cast<unsigned char>(label.front())));
+					}
+					label = "the " + label;
 				}
 				for(const auto& key: image_keys_of(draft))
 				{
@@ -260,7 +265,7 @@ namespace admin
 
 			const auto used = used_by.find(photo.key);
 			ui::add_block(card, used == used_by.end() ? std::string{"Not used in a draft"}
-			                                          : "Used in a draft: " + used->second,
+			                                          : "Used in " + used->second,
 			              "photo-tray-uses")
 			  ->setId("photo-uses-" + id_text);
 
@@ -372,7 +377,7 @@ namespace admin
 			const auto used_by = draft_uses();
 			if(const auto used = used_by.find(photo->key); used != used_by.end())
 			{
-				finish(true, "Nothing was deleted. Used in a draft: " + used->second + ".");
+				finish(true, "Nothing was deleted. It is used in " + used->second + ".");
 				return;
 			}
 			if(const auto error = media::delete_tray_photo(m_tray, m_media_dir, id); !error.empty())

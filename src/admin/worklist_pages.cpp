@@ -2,6 +2,7 @@
 
 #include <Wt/WAnchor.h>
 
+#include <cctype>
 #include <format>
 
 #include "attendance/team_clock.hpp"
@@ -90,7 +91,7 @@ namespace admin
 
 		auto* const body = ui::add_scrolling_table(
 		  section, "Every saved draft, newest first",
-		  {"Item", "On the site", "Last saved by", "Saved", "Tray photos", "NEEDS-INPUT"});
+		  {"Item", "Kind", "On the site", "Last saved by", "Saved", "Tray photos", "NEEDS-INPUT"});
 		const auto* const zone = attendance::team_zone().value_or(nullptr);
 		for(const auto& row: rows)
 		{
@@ -106,6 +107,11 @@ namespace admin
 			// A page link: it works without JavaScript and in a new tab.
 			auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(row.editor_path));
 			add_text(link, row.title);
+
+			// What it is, in a word: a page and a robot may share a title.
+			auto kind = std::string{to_string(row.kind)};
+			kind.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(kind.front())));
+			ui::add_cell(tr, kind)->setId("draft-kind-" + id);
 
 			auto* const state = ui::add_data_cell(tr);
 			add_text(state, row.live ? "Live" : "Not on site",

@@ -8,6 +8,7 @@
 #include <string>
 
 #include "admin/draft_db.hpp"
+#include "admin/entity_snapshot.hpp"
 #include "admin/photo_tray_view.hpp"
 #include "admin_test_fixture.hpp"
 #include "attendance/team_clock.hpp"
@@ -171,7 +172,31 @@ TEST_CASE("a photo a draft uses has no Delete and names the draft", "[photo_tray
 
 	auto widget = f.open();
 	CHECK_FALSE(has_button(*widget, "photo-delete-" + std::to_string(mine)));
-	CHECK(render(*widget).find("Used in a draft: FRC") != std::string::npos);
+	CHECK(render(*widget).find("Used in the draft of the FRC page") != std::string::npos);
+}
+
+TEST_CASE("a photo a robot's draft uses names it as every other screen does", "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	tray_fixture f;
+	f.add_photo("2026-11-19-1", f.ada, 19);
+	robot_entry robot;
+	robot.name = "Tim";
+	robot.slug = "tim";
+	robot.year = 2016;
+	robot.id   = f.fixture.content.add_robot(robot);
+	robot.hero_asset_key = "photo.2026-11-19-1";
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(robot);
+	payload.placements.push_back({"robot-hero", "photo.2026-11-19-1", "alt", "", "", true});
+	REQUIRE(f.fixture.drafts.save(admin::entity_kind::robot, robot.id, payload, std::nullopt, f.coach, 0) ==
+	        admin::draft_save::saved);
+	f.sign_in(f.coach);
+
+	auto widget = f.open();
+	CHECK(render(*widget).find("Used in the draft of the robot Tim") != std::string::npos);
 }
 
 TEST_CASE("a confirmed Delete removes the row and the file", "[photo_tray_view]")
@@ -206,7 +231,7 @@ TEST_CASE("a draft that took the photo since the page rendered refuses the press
 	f.draft_uses("photo.2026-11-19-1", "FRC");
 	click(*widget, "photo-delete-confirm");
 	CHECK(f.fixture.tray.find(mine).has_value());
-	CHECK(render(*widget).find("Used in a draft: FRC") != std::string::npos);
+	CHECK(render(*widget).find("Used in the draft of the FRC page") != std::string::npos);
 }
 
 TEST_CASE("the upload control accepts several files", "[photo_tray_view]")
@@ -249,5 +274,5 @@ TEST_CASE("a draft is named by the title it holds, and a key only its snapshot n
 
 	auto widget = f.open();
 	CHECK_FALSE(has_button(*widget, "photo-delete-" + std::to_string(mine)));
-	CHECK(render(*widget).find("Used in a draft: FRC, renamed in the draft") != std::string::npos);
+	CHECK(render(*widget).find("Used in the draft of the FRC, renamed in the draft page") != std::string::npos);
 }
