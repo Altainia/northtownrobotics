@@ -688,6 +688,33 @@ TEST_CASE("the toggle is saved for the member", "[notifications_view]")
 	CHECK(render(view).find("You have no notifications.") != std::string::npos);
 }
 
+TEST_CASE("toggling Show read clears an earlier status rather than leaving it standing", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-toggle-clears"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
+	REQUIRE(actor.has_value());
+	edited_then_moved(db, actor->user_id, "Fix the intake roller");
+	const auto rows = db.notifications_for(99, false, 0, 0);
+	REQUIRE(rows.size() == 2);
+
+	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
+	press(mark_button(&view, rows[0].id));
+	REQUIRE(live_text(&view).find("Marked read.") != std::string::npos);
+
+	auto* const box = dynamic_cast<ui::form_checkbox*>(find_by_id(&view, "notifications-show-read"));
+	REQUIRE(box != nullptr);
+	box->setChecked(true);
+	box->changed().emit();
+	// "Marked read." was about the earlier press, not this one.
+	CHECK(live_text(&view).find("Marked read.") == std::string::npos);
+	CHECK(live_text(&view).find("Saved.") == std::string::npos);
+}
+
 TEST_CASE("without JavaScript the toggle's own Save still says Saved.", "[notifications_view]")
 {
 	Wt::Test::WTestEnvironment env;

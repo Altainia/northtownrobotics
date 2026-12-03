@@ -420,8 +420,10 @@ test.describe('the quick look, as a coach', () => {
     const link = page.locator('#task-open-full-page');
     await expect(link).toHaveAttribute('target', '_blank');
     const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
-    await tab.waitForLoadState();
-    await expect(tab).toHaveURL(new RegExp(`/tasks/${id}$`));
+    // A new tab is a new Wt session: under the full suite's parallel load its
+    // first response once took longer than the default 10s to commit (the
+    // tab's URL was still empty), so it gets the test's whole budget.
+    await tab.waitForURL(new RegExp(`/tasks/${id}$`), { timeout: 25_000 });
     await expect(tab.locator('.task-editor')).toBeVisible();
 
     await expect(page.locator('#board-dialog')).toBeVisible();

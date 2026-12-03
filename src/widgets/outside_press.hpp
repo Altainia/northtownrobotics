@@ -26,7 +26,8 @@
 //
 // `window_key` names the window property the listener is kept under: arming a
 // second time with the same key replaces the first listener. One key per
-// kind of thing that opens (the bell, the board's move menus), so one open
+// kind of thing that opens (the bell's ntNotifOutside, the board's move menus'
+// ntMoveOutside, the task page's "⋯" menu's ntTaskMoreOutside), so one open
 // menu's listener never removes the bell's.
 //
 // Written once for the notification bell, and factored here when the board's

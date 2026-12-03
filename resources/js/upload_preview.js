@@ -88,12 +88,11 @@
 
       // A closed popup keeps its content in the document until the next
       // open, so the preview does not leave it: release on the dialog's close.
+      // One listener per dialog, however many times files are chosen.
       var dialog = preview.closest && preview.closest('dialog');
-      if (dialog) {
-        dialog.addEventListener('close', function onClose() {
-          dialog.removeEventListener('close', onClose);
-          release();
-        });
+      if (dialog && !dialog.ntrPreviewReleases) {
+        dialog.ntrPreviewReleases = true;
+        dialog.addEventListener('close', release);
       }
 
       observer = new MutationObserver(function () {

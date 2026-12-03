@@ -818,7 +818,10 @@ picker's Add tab are the same fields, copy and `accept_upload` rules (JPEG, PNG,
 `submit_upload`. Two upload forms are two places for those rules to drift apart in. What an SVG
 lost to the cleaner reaches every success announcement through `notes_out` and
 `admin::notes_sentence` ("Removed from the SVG: an embedded picture.") — an upload or adoption
-that announces without it is the silent loss the cleaner's notes exist to prevent.
+that announces without it is the silent loss the cleaner's notes exist to prevent. The preview of
+chosen files is `add_upload_preview` (one item per file, drawn by `resources/js/upload_preview.js`)
+and `clear_upload_preview`; the Photos tab is its third caller, and a fourth upload control uses it
+rather than a second preview.
 
 **`src/media/svg_clean.hpp` — `media::clean_svg`, the SVG allow-list rebuild.** Reached only
 through `media::strip_metadata`, which `media::sniff` dispatches; never called around them.

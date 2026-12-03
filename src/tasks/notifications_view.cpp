@@ -520,5 +520,10 @@ namespace tasks
 		{
 			m_status.announce("Saved.");
 		}
+		else
+		{
+			// Nothing to say, and an earlier press's words are not about this.
+			m_status.clear();
+		}
 	}
 } // namespace tasks
