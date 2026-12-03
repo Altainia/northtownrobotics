@@ -4310,8 +4310,22 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   that changes the slug moves the live album first (`move_robot_album`) and then applies the changes.
   If the move fails, the content is live, the message says so, and the album changes are applied under
   the new slug, so the old album's photos need moving by hand on `/admin/media`.
-- **"Save & publish" failing on the image says "The draft was not saved"** for a robot or sponsor
-  whose image key is not one the person may use, even though the press was a publish.
+- **Unpublish… saves what is typed first**, as Save & publish… does, for a page, robot, sponsor or
+  event alike: the rebuild that shows it off the site would otherwise drop the typing. Typing Save
+  draft would refuse (an empty name, a slug in use, an image key a drafter may not use) stops the
+  Unpublish with "Nothing was unpublished: …", so a coach taking something down in a hurry with a
+  half-typed form fixes or clears the field first. An album add or remove likewise refuses with Save
+  draft's own sentence while what is typed would not save.
+- **A Not-on-site robot, sponsor or event is not on its public page even for an administrator.** A
+  page not on the site still renders for an administrator at its own address; a robot's
+  `/robots/<slug>` is the ordinary 404 for everyone, and a sponsor or event is simply absent from its
+  section. The preview is `/admin/<robots|sponsors|events>/<id>/preview`, which says above it whether
+  what it shows is on the site.
+- **A robot's slug change drops its "Our robots" line until the link is changed.** A link list's line
+  naming `/robots/<old slug>` names no robot once the slug changes, so a visitor's page leaves it out;
+  the Publish confirmation lists the live pages that link the old address. Only a site-relative link
+  (`/robots/…`, the form the list is written in) is checked: an absolute link to this site's own host
+  (`https://northtownrobotics.com/robots/…`) is neither filtered for a Not-on-site robot nor listed.
 - **A Publish is not one transaction**, exactly as for a page ("Publishing is not one transaction"
   above): the media step, History, content, the album move and the album step, with the media step
   undone on a failure before content.

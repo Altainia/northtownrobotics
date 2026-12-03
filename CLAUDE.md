@@ -263,7 +263,8 @@ cleared by a role change to anything else): "Allow uploading photos" (`upload_ph
 session like `edit_attendance`, never returned by `capabilities_for()`. **Who opens what in `/admin`
 is one table**, `admin::access_of` / `may_open` (`admin_routes.hpp`): `administer_site` everything; a
 drafter `/admin` (the drafts tile only), `/admin/pages`, `/admin/robots`, `/admin/sponsors` and
-`/admin/events`, each item's editor and its `/preview`, `/admin/photos` and `/admin/worklists/drafts`; an uploader `/admin/photos` alone (and `/admin` sends them there);
+`/admin/events`, each item's editor and its `/preview`, `/admin/photos` and
+`/admin/worklists/drafts`; an uploader `/admin/photos` alone (and `/admin` sends them there);
 anything else the ordinary 404. The member area's Admin link and My account's "Site admin" follow
 `access_of`. **The photo tray** is the Photos tab, `/admin/photos` (`src/admin/photo_tray_view.cpp`):
 several files at once, no alt text asked, every upload stored under a **neutral key and file name**
@@ -288,7 +289,8 @@ the tray ("Not yet on the site") and asks for alt text as used here; album adds 
 page editor are draft changes, coaches' included. The overview's "Drafts waiting for review" tile
 and `/admin/worklists/drafts` list every draft of every kind; every image worklist, delete and
 takedown counts drafts, each named by `admin::subject_of` (`draft_subject.hpp`: "Draft of the FRC
-page", "Draft of the robot …", "… sponsor …", "… event …", linking its editor). **Raster uploads are shrunk** (`src/media/image_shrink.cpp`, libvips): up to 40 MB received,
+page", "Draft of the robot …", "… sponsor …", "… event …", linking its editor). **Raster uploads are
+shrunk** (`src/media/image_shrink.cpp`, libvips): up to 40 MB received,
 over 2400 px on the long side scaled down, oriented, converted to sRGB, re-encoded (JPEG and WebP at
 85), refused over 100 megapixels before decoding, and the stored result held to 8 MB.
 
@@ -551,7 +553,8 @@ site, guarded on `pragma_table_info` per table, `content_migrations()` in `conte
 `load_sponsors_by_tier`, `load_upcoming_events`, `load_events_by_season`, each with
 `published_only = true` as the one form; an admin or preview read passes false), a new item starts
 false, a fixture or snapshot without the key reads as true, and a History revert keeps the row's
-current value (a restored deleted item comes back false). **Every `tasks` migration must be idempotent** — version 2 generates its SQL from
+current value (a restored deleted item comes back false). **Every `tasks` migration must be
+idempotent** — version 2 generates its SQL from
 today's `persist()` definitions, so it already emits columns that later migrations add, and
 version 3 needs a `pragma_table_info` guard because of it.
 Version 4 creates a table rather than adding a column, so it cannot collide with what version 2's
@@ -600,12 +603,14 @@ system, when about a hundred and ten hand-built buttons had drifted into a dozen
 twenty-seventh to twenty-ninth, `image_source`, `draft_publish` and `draft_db`'s `image_keys_of`, came
 with drafts (sub-project 14), so that Part B's robots, sponsors and events reuse them rather than
 copy them; `image_keys_of` replaced four derivations of "the keys a draft uses" that had already
-started to disagree. The thirtieth, `dirty_form`, came with the admin polish, so that every Save shares the page editor's rule.
+started to disagree. The thirtieth, `dirty_form`, came with the admin polish, so that every Save
+shares the page editor's rule.
 The thirty-first to thirty-seventh came with drafts Part B, so that robots, sponsors and events are
 not three more copies of the page editor: `draft_editor_frame` (extracted from the page editor
 first), `draft_publish_steps`, `draft_item` with `draft_item_editor` and `placed_image_field`,
 `album_draft_editor` (a page's gallery and a robot's), and `draft_subject`, which replaced the page-only
-naming the worklists, Needs input and the Photos tab each did. Adding another copy of any of these is the specific mistake they exist to prevent.
+naming the worklists, Needs input and the Photos tab each did. Adding another copy of any of these
+is the specific mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -995,8 +1000,11 @@ saying what it does), the "This <kind>" block (Unpublish…, Delete <kind>…) a
 (a `ui::modal_dialog` with JavaScript, the inline `#editor-confirm` box without, the same ids either
 way), with `form_dirty.js` wired to the bar. A kind differs only in its `frame_words`: `kind_noun` is
 spelled into the delete ids (`delete-<kind>`, `delete-<kind>-confirm`) and the sentences, while
-`publish_id` and `this_id` are fields the caller fills (`publish-<kind>`, `this-<kind>` by convention). The page editor and
-`draft_item_editor` use it; `mark_clean` follows `add_bar` in the same rebuild.
+`publish_id` and `this_id` are fields the caller fills (`publish-<kind>`, `this-<kind>` by
+convention). The page editor and
+`draft_item_editor` use it; every rebuild after a press goes through the editor's `rebuilt()`, so
+`mark_clean` follows `add_bar` in the same rebuild, and an action that rebuilds the form (Save &
+publish…, Unpublish…) saves what is typed first through `save_typing()`.
 
 **`src/admin/draft_item.hpp` and `draft_item_editor.hpp` — one editor for robots, sponsors and events.**
 `item_traits<Entry>` says what each kind is to the drafts code (kind, noun, list screen, whether it
@@ -1016,7 +1024,9 @@ them (from a fresh read of the image list, the draft's adds and removes marked),
 album" and each photo's "Remove from this album", every change a draft write. A page's gallery section
 and a robot's gallery are its two callers, so the two ask the same questions and refuse the same things;
 for a robot whose draft changes its slug it shows the live album's photos and the draft's (the album
-moves on publish).
+moves on publish). **Its host's `write` checks what is typed as Save draft does** (the editor's
+`valid()`) and refuses with Save draft's sentence: an album change saves the typing with it, so
+without that check it was a way round Save draft's refusals, a drafter's image keys among them.
 
 **`src/admin/draft_subject.hpp` — what a draft is a draft of.** `admin::subject_of(draft, content)`
 names any kind's draft: its title (the name the draft holds, else the live row's, else "Untitled
