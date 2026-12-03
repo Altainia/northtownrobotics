@@ -327,6 +327,35 @@ test.describe('member accounts', () => {
   // is the ?wtd= every scripted request carries. Unit tests cannot cover
   // this: WebSession::generateNewSessionId() is a no-op until the page has
   // rendered, which a WTestEnvironment never does.
+  test('Sign out sits apart from Site admin: far right on a desktop, its own line on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', adminCredentials.username],
+        ['#signin-password', adminCredentials.password],
+      ],
+      '.button-primary',
+    );
+    const site = page.locator('.account-site-admin');
+    const signOut = page.locator('.account-sign-out');
+    await expect(signOut).toBeVisible();
+    const wideSite = (await site.boundingBox())!;
+    const wideOut = (await signOut.boundingBox())!;
+    // Same row, with a wide gap between them.
+    expect(wideOut.x - (wideSite.x + wideSite.width)).toBeGreaterThanOrEqual(96);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(async () => {
+      const narrowSite = (await site.boundingBox())!;
+      const narrowOut = (await signOut.boundingBox())!;
+      expect(narrowOut.y).toBeGreaterThanOrEqual(narrowSite.y + narrowSite.height);
+    }).toPass();
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+    expect(sideways).toBe(false);
+  });
+
   test('signing in issues a new Wt session id', async ({ page }) => {
     const ids: string[] = [];
     page.on('request', (request) => {

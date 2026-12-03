@@ -414,6 +414,43 @@ TEST_CASE("a manage_tasks holder sees Edit on every comment", "[comment_thread]"
 	CHECK(find_by_id(&thread, "comment-edit-" + std::to_string(bob_comment)) != nullptr);
 }
 
+TEST_CASE("the attach form puts the file before Alt text", "[comment_thread]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-attach-order"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	tasks::comment_thread thread{db, task_id,
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
+
+	auto* const form = dynamic_cast<Wt::WContainerWidget*>(find_by_style_class(&thread, "attachment-form"));
+	REQUIRE(form != nullptr);
+	// The index of the fieldset's child that holds `id`.
+	const auto position = [form](const std::string& id) {
+		for(int i = 0; i < form->count(); ++i)
+		{
+			if(find_by_id(form->widget(i), id) != nullptr)
+			{
+				return i;
+			}
+		}
+		return -1;
+	};
+	const auto file_at = position("attachment-file");
+	const auto alt_at  = position("attachment-alt");
+	REQUIRE(file_at >= 0);
+	REQUIRE(alt_at >= 0);
+	// The file is chosen first; its alt text describes what was chosen.
+	CHECK(file_at < alt_at);
+}
+
 TEST_CASE("posting refreshes the thread and clears the form", "[comment_thread]")
 {
 	Wt::Test::WTestEnvironment env;

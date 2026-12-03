@@ -723,6 +723,37 @@ TEST_CASE("an administer_site holder gets Site admin and not Manage accounts, an
 	CHECK(site->link().type() == Wt::LinkType::Url);
 }
 
+TEST_CASE("Sign out sits in a group of its own, apart from Site admin")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db         tasks_store{":memory:"};
+	mail::config           mail_cfg;
+	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+	make_signed_up_user(db, "coach", auth::role::coach, "another-passphrase");
+
+	auth::session_data coach;
+	REQUIRE(db.authenticate("coach", "another-passphrase", coach));
+	db.create_session_token(coach);
+	const auto view = make_members_section(
+	  members_gate_section(), db, coach, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  tasks_store, mail_service, "https://northtownrobotics.com");
+	auto* const site     = find_by_style_class(view.get(), "account-site-admin");
+	auto* const sign_out = find_by_style_class(view.get(), "account-sign-out");
+	REQUIRE(site != nullptr);
+	REQUIRE(sign_out != nullptr);
+	REQUIRE(site->parent() != nullptr);
+	REQUIRE(sign_out->parent() != nullptr);
+	CHECK(site->parent()->hasStyleClass("account-actions"));
+	CHECK(sign_out->parent()->hasStyleClass("account-sign-out-group"));
+}
+
 TEST_CASE("a session holding manage_users without administer_site gets Manage accounts and not Site admin")
 {
 	// No role holds this pair today, so the session is built by hand: the

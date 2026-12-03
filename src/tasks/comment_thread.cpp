@@ -633,11 +633,6 @@ namespace tasks
 
 		m_attachment_error = add_error_summary(form, "attachment-error");
 
-		// NOT required — see attachment_entry::alt_text's comment in
-		// task.hpp and this class's own header comment for the rule.
-		m_attachment_alt_field =
-		  add_form_field(form, "attachment-alt", "Alt text (optional)", std::make_unique<Wt::WLineEdit>(), false);
-
 		// WFileUpload is a WWebWidget, not a WFormWidget, so it cannot go
 		// through add_form_field's setBuddy() wiring — the same wall
 		// media_editor.cpp's build_upload_section() documents at length.
@@ -650,6 +645,12 @@ namespace tasks
 		file_group->addNew<Wt::WText>("File");
 		m_attachment_upload = file_group->addNew<Wt::WFileUpload>();
 		m_attachment_upload->setId("attachment-file");
+
+		// Below the file it describes: the file is chosen first.
+		// NOT required — see attachment_entry::alt_text's comment in
+		// task.hpp and this class's own header comment for the rule.
+		m_attachment_alt_field =
+		  add_form_field(form, "attachment-alt", "Alt text (optional)", std::make_unique<Wt::WLineEdit>(), false);
 
 		// The accessibility exception to this project's "no custom
 		// JavaScript" rule — NOT a feature that depends on JavaScript to

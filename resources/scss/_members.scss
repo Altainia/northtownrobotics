@@ -21,7 +21,7 @@
 .account-header {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
   gap: v.$space-md;
   padding: v.$space-md;
@@ -77,6 +77,18 @@
   display: flex;
   flex-wrap: wrap;
   gap: v.$space-sm;
+}
+
+// Sign out at the far end of the card, away from Site admin; on a phone, a
+// line of its own below the links.
+.account-sign-out-group {
+  margin-inline-start: auto;
+}
+
+@media (max-width: 47.99rem) {
+  .account-sign-out-group {
+    flex-basis: 100%;
+  }
 }
 
 .account-cards {

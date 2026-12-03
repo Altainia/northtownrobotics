@@ -751,7 +751,11 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 		manage->addStyleClass("account-manage");
 	}
 
-	auto* const sign_out = ui::add_button(actions, "Sign out", ui::button_kind::secondary);
+	// Apart from the links above, at the far end of the card: the two look
+	// alike, and a slip from Site admin onto Sign out costs a sign-in.
+	auto* const sign_out_group = card->addNew<Wt::WContainerWidget>();
+	sign_out_group->setStyleClass("account-sign-out-group");
+	auto* const sign_out = ui::add_button(sign_out_group, "Sign out", ui::button_kind::secondary);
 	sign_out->addStyleClass("account-sign-out");
 	sign_out->clicked().connect([this] {
 		// The re-check first, as every press: a tab whose sign-in another
