@@ -61,9 +61,29 @@ namespace admin
 			{
 				c.base_version = row->base_version;
 			}
+			if(row->has_base_revision)
+			{
+				c.base_revision = row->base_revision;
+			}
 			c.saved_at      = row->saved_at;
 			c.photo_removed = row->photo_removed;
 			return c;
+		}
+
+		// After a write that failed: what the session still holds unflushed
+		// (a removal or a change whose flush threw) is dropped, or the next
+		// query's autoflush would throw it again and every later call on this
+		// session would fail too.
+		void forget_unflushed(Wt::Dbo::Session& session) noexcept
+		{
+			try
+			{
+				session.discardUnflushed();
+			}
+			catch(...)
+			{
+				// Nothing more to drop; the caller has already logged.
+			}
 		}
 
 		// The unsaved_copy table's CREATE statement, from the same generator
@@ -75,6 +95,20 @@ namespace admin
 			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
 			scratch.mapClass<unsaved_copy_record>("unsaved_copy");
 			return scratch.tableCreationSql();
+		}
+
+		// Adds `column` to unsaved_copy unless it is there: version 2 creates
+		// the table from today's persist(), which already has every column.
+		void add_copy_column(Wt::Dbo::Session& session, const std::string& column, const std::string& definition)
+		{
+			const auto has = session
+			                   .query<int>("select count(*) from pragma_table_info('unsaved_copy') where name = ?")
+			                   .bind(column)
+			                   .resultValue();
+			if(has == 0)
+			{
+				session.execute("alter table unsaved_copy add column " + column + " " + definition);
+			}
 		}
 
 		bool unsaved_table_exists(Wt::Dbo::Session& session)
@@ -99,17 +133,20 @@ namespace admin
 			        // A copy a takedown took a photo out of. Guarded on
 			        // pragma_table_info: version 2 creates the table from
 			        // today's persist(), which already has the column.
-			        db::migrator::migration{3, "Unsaved copies: a photo removed", [](Wt::Dbo::Session& session) {
-				                                const auto has = session
-				                                                   .query<int>("select count(*) from "
-				                                                               "pragma_table_info('unsaved_copy') "
-				                                                               "where name = 'photo_removed'")
-				                                                   .resultValue();
-				                                if(has == 0)
-				                                {
-					                                session.execute("alter table unsaved_copy add column "
-					                                                "photo_removed boolean not null default 0");
-				                                }
+			        db::migrator::migration{3, "Unsaved copies: a photo removed",
+			                                    [](Wt::Dbo::Session& session) {
+				                                    add_copy_column(session, "photo_removed",
+				                                                    "boolean not null default 0");
+			                                    }},
+			        // The live revision a copy with no draft base was made from,
+			        // so a publish since makes it stale. Its own version, not
+			        // version 3's: a development database may already be at 3.
+			        // A copy stored before it has none recorded, and is not
+			        // checked.
+			        db::migrator::migration{4, "Unsaved copies: the live revision", [](Wt::Dbo::Session& session) {
+				                                add_copy_column(session, "has_base_revision",
+				                                                "boolean not null default 0");
+				                                add_copy_column(session, "base_revision", "bigint not null default 0");
 			                                }}};
 		}
 
@@ -228,7 +265,8 @@ namespace admin
 	}
 
 	draft_save draft_db::save(entity_kind kind, long long entity_id, const draft_payload& payload,
-	                          std::optional<int> expected_version, long long actor, long long based_on_revision)
+	                          std::optional<int> expected_version, long long actor, long long based_on_revision,
+	                          std::optional<long long> expected_revision)
 	{
 		auto guard = db::begin_immediate(*m_conn, m_dbo);
 		if(!guard)
@@ -249,7 +287,7 @@ namespace admin
 
 			if(!expected_version)
 			{
-				if(row)
+				if(row || (expected_revision.has_value() && *expected_revision != based_on_revision))
 				{
 					return draft_save::stale;
 				}
@@ -380,7 +418,7 @@ namespace admin
 	}
 
 	bool draft_db::put_unsaved(long long owner, entity_kind kind, long long entity_id, const draft_payload& payload,
-	                           std::optional<int> base_version)
+	                           std::optional<int> base_version, std::optional<long long> base_revision)
 	{
 		auto guard = db::begin_immediate(*m_conn, m_dbo);
 		if(!guard)
@@ -405,6 +443,9 @@ namespace admin
 				r.album_changes_json = album_changes_to_json(payload.album_changes);
 				r.has_base_version   = base_version.has_value();
 				r.base_version       = base_version.value_or(0);
+				// Only with no draft base: a draft version says it all.
+				r.has_base_revision  = !base_version.has_value() && base_revision.has_value();
+				r.base_revision      = r.has_base_revision ? *base_revision : 0;
 				r.saved_at           = Wt::WDateTime::currentDateTime();
 				r.photo_removed      = false;
 			};
@@ -430,52 +471,93 @@ namespace admin
 		catch(const std::exception& e)
 		{
 			std::cerr << "draft_db: storing an unsaved copy failed: " << e.what() << "\n";
+			forget_unflushed(m_dbo);
 			return false;
 		}
 	}
 
-	void draft_db::discard_unsaved(long long owner, entity_kind kind, long long entity_id)
+	bool draft_db::discard_unsaved(long long owner, entity_kind kind, long long entity_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		m_dbo.execute("delete from unsaved_copy where owner_id = ? and entity_kind = ? and entity_id = ?")
-		  .bind(owner)
-		  .bind(std::string{to_string(kind)})
-		  .bind(entity_id);
-		t.commit();
-	}
-
-	void draft_db::discard_unsaved(long long owner, entity_kind kind, long long entity_id, const Wt::WDateTime& saved_at)
-	{
-		Wt::Dbo::Transaction t{m_dbo};
-		auto                 row = m_dbo.find<unsaved_copy_record>()
-		                     .where("owner_id = ?")
-		                     .bind(owner)
-		                     .where("entity_kind = ?")
-		                     .bind(std::string{to_string(kind)})
-		                     .where("entity_id = ?")
-		                     .bind(entity_id)
-		                     .resultValue();
-		if(row && row->saved_at == saved_at)
+		try
 		{
-			row.remove();
+			Wt::Dbo::Transaction t{m_dbo};
+			m_dbo.execute("delete from unsaved_copy where owner_id = ? and entity_kind = ? and entity_id = ?")
+			  .bind(owner)
+			  .bind(std::string{to_string(kind)})
+			  .bind(entity_id);
+			t.commit();
+			return true;
 		}
-		t.commit();
+		catch(const std::exception& e)
+		{
+			std::cerr << "draft_db: discarding an unsaved copy failed: " << e.what() << "\n";
+			forget_unflushed(m_dbo);
+			return false;
+		}
 	}
 
-	void draft_db::discard_unsaved_for_item(entity_kind kind, long long entity_id)
+	bool draft_db::discard_unsaved(long long owner, entity_kind kind, long long entity_id, const Wt::WDateTime& saved_at)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		m_dbo.execute("delete from unsaved_copy where entity_kind = ? and entity_id = ?")
-		  .bind(std::string{to_string(kind)})
-		  .bind(entity_id);
-		t.commit();
+		try
+		{
+			Wt::Dbo::Transaction t{m_dbo};
+			auto                 row = m_dbo.find<unsaved_copy_record>()
+			                     .where("owner_id = ?")
+			                     .bind(owner)
+			                     .where("entity_kind = ?")
+			                     .bind(std::string{to_string(kind)})
+			                     .where("entity_id = ?")
+			                     .bind(entity_id)
+			                     .resultValue();
+			if(row && row->saved_at == saved_at)
+			{
+				row.remove();
+			}
+			t.commit();
+			return true;
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "draft_db: discarding an unsaved copy failed: " << e.what() << "\n";
+			forget_unflushed(m_dbo);
+			return false;
+		}
 	}
 
-	void draft_db::discard_unsaved_for_owner(long long owner)
+	bool draft_db::discard_unsaved_for_item(entity_kind kind, long long entity_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		purge_unsaved_of(owner, m_dbo);
-		t.commit();
+		try
+		{
+			Wt::Dbo::Transaction t{m_dbo};
+			m_dbo.execute("delete from unsaved_copy where entity_kind = ? and entity_id = ?")
+			  .bind(std::string{to_string(kind)})
+			  .bind(entity_id);
+			t.commit();
+			return true;
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "draft_db: discarding a deleted item's unsaved copies failed: " << e.what() << "\n";
+			forget_unflushed(m_dbo);
+			return false;
+		}
+	}
+
+	bool draft_db::discard_unsaved_for_owner(long long owner)
+	{
+		try
+		{
+			Wt::Dbo::Transaction t{m_dbo};
+			purge_unsaved_of(owner, m_dbo);
+			t.commit();
+			return true;
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "draft_db: discarding an account's unsaved copies failed: " << e.what() << "\n";
+			forget_unflushed(m_dbo);
+			return false;
+		}
 	}
 
 	bool draft_db::strip_key_from_unsaved(const std::string& key)
@@ -549,6 +631,7 @@ namespace admin
 		catch(const std::exception& e)
 		{
 			std::cerr << "draft_db: removing an image from unsaved copies failed: " << e.what() << "\n";
+			forget_unflushed(m_dbo);
 			return false;
 		}
 	}

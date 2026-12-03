@@ -87,6 +87,13 @@ namespace admin
 		// The draft version it was based on; nullopt when there was no draft.
 		// A save from the copy is checked against it, as a stale save is.
 		std::optional<int> base_version;
+		// With no draft to be based on (base_version nullopt): the live
+		// item's newest revision when the copy was first stored (0 for none
+		// yet). A save from the copy is stale once the live item has a newer
+		// one (a publish, an unpublish, a History revert), as draft_db::save
+		// checks; nullopt for a copy stored before migration version 4,
+		// which is not checked.
+		std::optional<long long> base_revision;
 		Wt::WDateTime      saved_at;
 		// A person-photo takedown took a photo out of it since it was stored
 		// (strip_key_from_unsaved): the editor's note says so. The next store
@@ -108,6 +115,10 @@ namespace admin
 		Wt::WDateTime saved_at;
 		// Draft migration version 3.
 		bool          photo_removed{false};
+		// Draft migration version 4: base_revision; has_base_revision false
+		// is "not recorded".
+		bool          has_base_revision{false};
+		long long     base_revision{0};
 
 		template<class Action>
 		void persist(Action& a)
@@ -123,6 +134,8 @@ namespace admin
 			Wt::Dbo::field(a, base_version, "base_draft_version");
 			Wt::Dbo::field(a, saved_at, "saved_at");
 			Wt::Dbo::field(a, photo_removed, "photo_removed");
+			Wt::Dbo::field(a, has_base_revision, "has_base_revision");
+			Wt::Dbo::field(a, base_revision, "base_revision");
 		}
 	};
 
@@ -153,8 +166,15 @@ namespace admin
 		// it loaded no draft. Nullopt inserts, and is stale when a row now
 		// exists; a value updates only a row still at that version. Checked
 		// and written under BEGIN IMMEDIATE.
+		//
+		// expected_revision, with a nullopt expected_version: the live
+		// revision the typing was based on (an unsaved copy's base_revision).
+		// Stale when it is not based_on_revision, which such a caller passes
+		// as the live item's newest revision now: something was published,
+		// unpublished or reverted since, and the typing would undo it.
 		draft_save save(entity_kind kind, long long entity_id, const draft_payload& payload,
-		                std::optional<int> expected_version, long long actor, long long based_on_revision);
+		                std::optional<int> expected_version, long long actor, long long based_on_revision,
+		                std::optional<long long> expected_revision = std::nullopt);
 
 		// `only_version`, when given: deleted only while the row is still that
 		// version (a publish discards the draft it published, never one saved
@@ -172,18 +192,23 @@ namespace admin
 		// ── Unsaved copies (table unsaved_copy) ─────────────────────────────
 		std::optional<unsaved_copy> find_unsaved(long long owner, entity_kind kind, long long entity_id);
 		// Inserts or replaces the owner's copy of the item, stamped now.
-		// False when it could not be written.
+		// base_revision: see unsaved_copy (nullopt when base_version has a
+		// value). False when it could not be written.
 		bool put_unsaved(long long owner, entity_kind kind, long long entity_id, const draft_payload& payload,
-		                 std::optional<int> base_version);
-		void discard_unsaved(long long owner, entity_kind kind, long long entity_id);
+		                 std::optional<int> base_version, std::optional<long long> base_revision = std::nullopt);
+		// The discards below never throw: each follows a write that has
+		// already succeeded (a Save draft, a publish, a delete), whose
+		// handler must still finish. A failure is logged and answers false,
+		// and the copy stays until its owner ends it.
+		bool discard_unsaved(long long owner, entity_kind kind, long long entity_id);
 		// The owner's copy only while it is still the one stored at
 		// `saved_at` (the copy an editor loaded): a copy another tab of the
-		// same person has stored since is kept.
-		void discard_unsaved(long long owner, entity_kind kind, long long entity_id, const Wt::WDateTime& saved_at);
+		// same person has stored since is kept (and answers true).
+		bool discard_unsaved(long long owner, entity_kind kind, long long entity_id, const Wt::WDateTime& saved_at);
 		// Every owner's copy of the item: the item is being deleted.
-		void discard_unsaved_for_item(entity_kind kind, long long entity_id);
+		bool discard_unsaved_for_item(entity_kind kind, long long entity_id);
 		// Every copy the owner holds: their account is being deleted.
-		void discard_unsaved_for_owner(long long owner);
+		bool discard_unsaved_for_owner(long long owner);
 		// A person-photo takedown overrides unsaved copies: `key` leaves
 		// every copy that names it (a page section's image key, a robot's
 		// hero and a sponsor's logo cleared; every placement of it and every
