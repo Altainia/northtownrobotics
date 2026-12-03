@@ -1152,3 +1152,101 @@ TEST_CASE("an image a robot draft's hero uses is not deleted, and the refusal na
 	CHECK(admin::delete_asset_and_file(ctx, "robot.tim-hero").empty());
 }
 
+
+// ── Unsaved copies (preview-unsaved spec: "It counts as a use of its images") ──
+
+TEST_CASE("the worklists count an image used only in a copy", "[worklist][drafts][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"worklist-unsaved"};
+	fx.sign_in_as(auth::role::coach);
+	const auto ada = fx.users.create_user("ada", "Ada Nguyen", auth::role::student, auth::actor::system());
+	const auto ben = fx.users.create_user("ben", "Ben Ortiz", auth::role::student, auth::actor::system());
+	REQUIRE((ada && ben));
+	robot_entry robot;
+	robot.name = "Tim";
+	robot.slug = "tim";
+	robot.year = 2025;
+	robot.id   = fx.content.add_robot(robot);
+	const auto doc = listing(fx, {"robot.copied", "robot.idle"});
+
+	// Two people's copies, each naming the listed key and one nothing holds,
+	// under a name of their own typing.
+	robot.name           = "Ada's private rename";
+	robot.hero_asset_key = "robot.copied";
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(robot);
+	payload.placements    = {{.where = "robot-hero", .key = "robot.nowhere", .alt_text = "A robot", .from_tray = false}};
+	REQUIRE(fx.drafts.put_unsaved(ada->user_id, admin::entity_kind::robot, robot.id, payload, std::nullopt));
+	REQUIRE(fx.drafts.put_unsaved(ben->user_id, admin::entity_kind::robot, robot.id, payload, std::nullopt));
+
+	auto ctx = fx.context();
+	// Not Unused: the copy will show it once saved and published.
+	const auto unused = admin::find_unused_images(admin::collect_image_references(ctx, doc), doc);
+	REQUIRE(unused.size() == 1);
+	CHECK(unused[0].key == "robot.idle");
+
+	// Missing, named as someone's unsaved changes to the robot by its live
+	// name: never its owner, never the name the copy holds, and once however
+	// many people hold a copy.
+	const auto missing = admin::find_missing_images(admin::collect_image_references(ctx, doc), doc);
+	REQUIRE(missing.size() == 1);
+	CHECK(missing[0].key == "robot.nowhere");
+	REQUIRE(missing[0].uses.size() == 1);
+	const auto& use = missing[0].uses[0];
+	CHECK(use.kind == admin::reference_kind::draft);
+	CHECK(use.label == "Someone's unsaved changes to the robot Tim");
+	CHECK(use.view_path == "/admin/robots/" + std::to_string(robot.id));
+	CHECK(use.owner_id == robot.id);
+	CHECK(use.draft_of == "Tim");
+	CHECK(admin::describe_uses(missing[0].uses).find("Ada") == std::string::npos);
+
+	// A delete from the image list is refused, naming nobody.
+	const auto refusal = admin::delete_asset_and_file(ctx, "robot.copied");
+	CHECK(refusal.find("Someone's unsaved changes to the robot Tim") != std::string::npos);
+	CHECK(refusal.find("Ada") == std::string::npos);
+	CHECK(std::filesystem::exists(fx.media_root / "img" / "robot.copied.png"));
+
+	// A draft of the same item is still its own use, beside the copies'.
+	admin::draft_payload drafted;
+	drafted.snapshot_json = admin::to_json(robot);
+	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot.id, drafted, std::nullopt, 1, 0) ==
+	        admin::draft_save::saved);
+	CHECK(admin::drafts_using(admin::collect_draft_references(fx.drafts, fx.content, fx.tray), "robot.copied") ==
+	      std::vector<std::string>{"Draft of the robot Ada's private rename", "Someone's unsaved changes to the robot Tim"});
+	REQUIRE(fx.drafts.discard(admin::entity_kind::robot, robot.id));
+
+	// Every copy gone, it is free.
+	fx.drafts.discard_unsaved(ada->user_id, admin::entity_kind::robot, robot.id);
+	CHECK_FALSE(admin::delete_asset_and_file(ctx, "robot.copied").empty());
+	fx.drafts.discard_unsaved(ben->user_id, admin::entity_kind::robot, robot.id);
+	CHECK(admin::find_missing_images(admin::collect_image_references(ctx, doc), doc).empty());
+	CHECK(admin::delete_asset_and_file(ctx, "robot.copied").empty());
+}
+
+TEST_CASE("a removed account's copies go with it and stop pinning a tray photo", "[worklist][drafts][unsaved]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"worklist-unsaved-account"};
+	// northtown_app installs the same hook on every session's user_db.
+	fx.users.add_removal_hook(&admin::draft_db::purge_unsaved_of);
+	const auto ada = fx.users.create_user("ada", "Ada Nguyen", auth::role::student, auth::actor::system());
+	const auto ben = fx.users.create_user("ben", "Ben Ortiz", auth::role::student, auth::actor::system());
+	REQUIRE((ada && ben));
+	const auto page  = add_page(fx.content, "frc", "FRC", true);
+	const auto photo = tray_photo_on_disk(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
+	admin::draft_payload payload;
+	payload.placements = {{.where = "section:new-1", .key = photo.key, .alt_text = "A robot", .from_tray = true}};
+	REQUIRE(fx.drafts.put_unsaved(ada->user_id, admin::entity_kind::page, page, payload, std::nullopt));
+	REQUIRE(fx.drafts.put_unsaved(ben->user_id, admin::entity_kind::page, page, admin::draft_payload{}, std::nullopt));
+	CHECK(fx.drafts.keys_in_use().contains(photo.key));
+
+	fx.remove_account(ada->user_id);
+
+	CHECK_FALSE(fx.drafts.find_unsaved(ada->user_id, admin::entity_kind::page, page).has_value());
+	CHECK(fx.drafts.find_unsaved(ben->user_id, admin::entity_kind::page, page).has_value());
+	CHECK_FALSE(fx.drafts.keys_in_use().contains(photo.key));
+	CHECK_FALSE(fx.drafts.tray_keys_in_use().contains(photo.key));
+}

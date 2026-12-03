@@ -35,6 +35,27 @@ namespace admin
 		return "Draft of " + title;
 	}
 
+	// "Someone's unsaved changes to the FRC page", "... to the robot Tim":
+	// how an unsaved copy is named wherever a list says what uses an image.
+	// Never its owner and never what it holds (the copy is private to its
+	// owner), only the item's live name; a coach still learns why the image
+	// is in use.
+	inline std::string unsaved_label(entity_kind kind, const std::string& title)
+	{
+		switch(kind)
+		{
+			case entity_kind::page:
+				return "Someone's unsaved changes to the " + title + " page";
+			case entity_kind::robot:
+				return "Someone's unsaved changes to the robot " + title;
+			case entity_kind::sponsor:
+				return "Someone's unsaved changes to the sponsor " + title;
+			case entity_kind::event:
+				return "Someone's unsaved changes to the event " + title;
+		}
+		return "Someone's unsaved changes to " + title;
+	}
+
 	// The title a page draft is named by: the title it holds (a new page's
 	// live row still has the title it was created with), else the live
 	// page's, else the live page's slug.
@@ -67,5 +88,10 @@ namespace admin
 	// Null when the live row is gone (a draft of a deleted item is deleted
 	// with it; one left behind shows nothing anywhere).
 	std::optional<draft_subject> subject_of(const draft_entry& draft, content_db& content);
+
+	// What an unsaved copy is of, named by the live item alone (never the
+	// copy's own title: that is what its owner typed): label unsaved_label,
+	// title the live name. Null when the live row is gone.
+	std::optional<draft_subject> subject_of(const unsaved_copy& copy, content_db& content);
 
 } // namespace admin

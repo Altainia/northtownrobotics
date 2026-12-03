@@ -1515,8 +1515,11 @@ namespace admin
 
 			m_content.delete_page(m_page_id);
 			m_revisions.record(entity_kind::page, m_page_id, to_json(before), m_session.user_id, summary);
-			// Its draft goes with it: nothing could ever publish it.
+			// Its draft goes with it: nothing could ever publish it. So does
+			// everyone's unsaved copy of it, which nobody could save or publish
+			// either, and which would otherwise keep its images in use.
 			m_drafts.discard(entity_kind::page, m_page_id);
+			m_drafts.discard_unsaved_for_item(entity_kind::page, m_page_id);
 			// A deleted page leaves the public nav in this tab now.
 			nav_changed();
 

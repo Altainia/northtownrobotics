@@ -1,6 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
 #include "admin/draft_db.hpp"
+#include "db/migrator.hpp"
+#include "db/open.hpp"
 #include "temp_path.hpp"
 
 namespace
@@ -205,4 +210,180 @@ TEST_CASE("image_keys_of counts a robot draft's hero and a sponsor draft's logo"
 	event_draft.kind                  = admin::entity_kind::event;
 	event_draft.payload.snapshot_json = admin::to_json(event);
 	CHECK(admin::image_keys_of(event_draft).empty());
+}
+
+// ── Unsaved copies ──────────────────────────────────────────────────────────
+
+TEST_CASE("put_unsaved then find_unsaved returns the payload and base", "[draft_db][unsaved]")
+{
+	auto db = make_db();
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::robot, 3).has_value());
+
+	auto p = payload("{\"name\":\"Tim\"}", {{"robot-hero", "photo.1", "A robot", "", "", true}});
+	p.album_changes.push_back({"tim", "photo.2", true, "A caption"});
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::robot, 3, p, 4));
+
+	const auto c = db.find_unsaved(7, admin::entity_kind::robot, 3);
+	REQUIRE(c.has_value());
+	CHECK(c->owner == 7);
+	CHECK(c->kind == admin::entity_kind::robot);
+	CHECK(c->entity_id == 3);
+	CHECK(c->payload.snapshot_json == "{\"name\":\"Tim\"}");
+	REQUIRE(c->payload.placements.size() == 1);
+	CHECK(c->payload.placements[0].key == "photo.1");
+	CHECK(c->payload.placements[0].from_tray);
+	REQUIRE(c->payload.album_changes.size() == 1);
+	CHECK(c->payload.album_changes[0].key == "photo.2");
+	CHECK(c->base_version == std::optional<int>{4});
+	CHECK(c->saved_at.isValid());
+
+	// No draft to base it on is its own answer, not version 0.
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::page, 3, payload("page"), std::nullopt));
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::page, 3)->base_version.has_value());
+	// Another kind with the same id is another copy.
+	CHECK(db.find_unsaved(7, admin::entity_kind::robot, 3)->payload.snapshot_json == "{\"name\":\"Tim\"}");
+	// It is not a draft.
+	CHECK_FALSE(db.find(admin::entity_kind::robot, 3).has_value());
+	CHECK(db.all().empty());
+}
+
+TEST_CASE("put_unsaved twice keeps one row (upsert)", "[draft_db][unsaved]")
+{
+	auto db = make_db();
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::page, 3, payload("one"), 1));
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::page, 3, payload("two"), std::nullopt));
+
+	const auto all = db.all_unsaved();
+	REQUIRE(all.size() == 1);
+	CHECK(all[0].payload.snapshot_json == "two");
+	CHECK_FALSE(all[0].base_version.has_value());
+	CHECK(db.find_unsaved(7, admin::entity_kind::page, 3)->payload.snapshot_json == "two");
+}
+
+TEST_CASE("two owners keep separate copies", "[draft_db][unsaved]")
+{
+	auto db = make_db();
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::sponsor, 3, payload("seven's"), 2));
+	REQUIRE(db.put_unsaved(8, admin::entity_kind::sponsor, 3, payload("eight's"), 1));
+
+	CHECK(db.find_unsaved(7, admin::entity_kind::sponsor, 3)->payload.snapshot_json == "seven's");
+	CHECK(db.find_unsaved(8, admin::entity_kind::sponsor, 3)->payload.snapshot_json == "eight's");
+	CHECK(db.find_unsaved(8, admin::entity_kind::sponsor, 3)->base_version == std::optional<int>{1});
+	CHECK(db.all_unsaved().size() == 2);
+
+	db.discard_unsaved(7, admin::entity_kind::sponsor, 3);
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::sponsor, 3).has_value());
+	CHECK(db.find_unsaved(8, admin::entity_kind::sponsor, 3)->payload.snapshot_json == "eight's");
+}
+
+TEST_CASE("discard_unsaved_for_item and _for_owner remove only theirs", "[draft_db][unsaved]")
+{
+	auto db = make_db();
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::robot, 3, payload("7 robot 3"), std::nullopt));
+	REQUIRE(db.put_unsaved(8, admin::entity_kind::robot, 3, payload("8 robot 3"), std::nullopt));
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::robot, 4, payload("7 robot 4"), std::nullopt));
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::event, 3, payload("7 event 3"), std::nullopt));
+	REQUIRE(db.put_unsaved(9, admin::entity_kind::page, 1, payload("9 page 1"), std::nullopt));
+	REQUIRE(db.save(admin::entity_kind::robot, 3, payload("the draft"), std::nullopt, 7, 0) ==
+	        admin::draft_save::saved);
+
+	// The item: every owner's copy of robot 3, nothing of robot 4 or event 3,
+	// and never the draft (its own discard is the editor's call).
+	db.discard_unsaved_for_item(admin::entity_kind::robot, 3);
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::robot, 3).has_value());
+	CHECK_FALSE(db.find_unsaved(8, admin::entity_kind::robot, 3).has_value());
+	CHECK(db.find_unsaved(7, admin::entity_kind::robot, 4).has_value());
+	CHECK(db.find_unsaved(7, admin::entity_kind::event, 3).has_value());
+	CHECK(db.find(admin::entity_kind::robot, 3).has_value());
+
+	// The owner: every copy of 7's, nobody else's.
+	db.discard_unsaved_for_owner(7);
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::robot, 4).has_value());
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::event, 3).has_value());
+	CHECK(db.find_unsaved(9, admin::entity_kind::page, 1).has_value());
+	CHECK(db.all_unsaved().size() == 1);
+}
+
+TEST_CASE("a draft domain at version 1 migrates to 2 and keeps its drafts", "[draft_db][unsaved][migration]")
+{
+	const auto path = test_support::unique_temp_path("draft-db-v1").string() + ".sqlite3";
+	{
+		// The draft domain as deployed before unsaved copies: content_draft
+		// alone, stamped at the baseline.
+		Wt::Dbo::Session old;
+		db::open_domain(old, path, "draft",
+		                [](Wt::Dbo::Session& session) { session.mapClass<admin::draft_record>("content_draft"); });
+		REQUIRE(db::migrator::current_version(old, "draft") == 1);
+		Wt::Dbo::Transaction t{old};
+		auto                 row = std::make_unique<admin::draft_record>();
+		row->entity_kind_name    = "page";
+		row->entity_id           = 3;
+		row->snapshot_json       = "kept";
+		row->placements_json     = "[]";
+		row->album_changes_json  = "[]";
+		row->created_at          = Wt::WDateTime::currentDateTime();
+		row->saved_at            = row->created_at;
+		old.add(std::move(row));
+		REQUIRE(old.query<int>("select count(*) from sqlite_master where name = 'unsaved_copy'").resultValue() == 0);
+		t.commit();
+	}
+
+	admin::draft_db db{path};
+	const auto draft = db.find(admin::entity_kind::page, 3);
+	REQUIRE(draft.has_value());
+	CHECK(draft->payload.snapshot_json == "kept");
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::page, 3, payload("copy"), draft->version));
+	CHECK(db.find_unsaved(7, admin::entity_kind::page, 3)->payload.snapshot_json == "copy");
+
+	Wt::Dbo::Session check;
+	check.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+	CHECK(db::migrator::current_version(check, "draft") == 2);
+	{
+		Wt::Dbo::Transaction t{check};
+		// The uniqueness the upsert relies on is there on an upgraded database too.
+		CHECK(check.query<int>("select count(*) from sqlite_master where type = 'index' and "
+		                       "name = 'idx_unsaved_copy_owner_item'")
+		        .resultValue() == 1);
+	}
+
+	// A second open runs nothing again.
+	admin::draft_db again{path};
+	CHECK(again.find_unsaved(7, admin::entity_kind::page, 3).has_value());
+}
+
+TEST_CASE("a fresh draft domain is at version 2 with the unsaved_copy table", "[draft_db][unsaved][migration]")
+{
+	const auto      path = test_support::unique_temp_path("draft-db-fresh").string() + ".sqlite3";
+	admin::draft_db db{path};
+	Wt::Dbo::Session check;
+	check.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+	CHECK(db::migrator::current_version(check, "draft") == 2);
+	CHECK(db.put_unsaved(1, admin::entity_kind::event, 1, payload("x"), std::nullopt));
+}
+
+TEST_CASE("keys_in_use counts a tray photo placed only in a copy", "[draft_db][unsaved]")
+{
+	auto db = make_db();
+	auto p  = payload("{not json", {{"section:new-1", "photo.2026-12-01-1", "A robot", "", "", true},
+	                                {"section:2", "site.key", "x", "", "", false}});
+	p.album_changes.push_back({"frc", "photo.2026-12-01-2", true, ""});
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::page, 1, p, std::nullopt));
+
+	CHECK(db.keys_in_use() == std::set<std::string>{"photo.2026-12-01-1", "photo.2026-12-01-2", "site.key"});
+	CHECK(db.tray_keys_in_use() == std::set<std::string>{"photo.2026-12-01-1"});
+
+	// image_keys_of reads a copy by the draft's rule: a robot's hero.
+	robot_entry robot;
+	robot.name           = "Tim";
+	robot.slug           = "tim";
+	robot.hero_asset_key = "robot.hero";
+	admin::unsaved_copy copy;
+	copy.kind                  = admin::entity_kind::robot;
+	copy.payload.snapshot_json = admin::to_json(robot);
+	CHECK(admin::image_keys_of(copy) == std::set<std::string>{"robot.hero"});
+
+	// Discarded, it holds nothing.
+	db.discard_unsaved(7, admin::entity_kind::page, 1);
+	CHECK(db.keys_in_use().empty());
+	CHECK(db.tray_keys_in_use().empty());
 }

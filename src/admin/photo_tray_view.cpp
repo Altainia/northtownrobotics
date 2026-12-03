@@ -188,6 +188,26 @@ namespace admin
 					uses.emplace(key, label);
 				}
 			}
+			// An unsaved copy holds its photos as a draft does, named
+			// without its owner ("someone's unsaved changes to the robot
+			// Tim"): the copy is private, but whoever cannot delete the
+			// photo is told why.
+			for(const auto& copy: m_drafts.all_unsaved())
+			{
+				std::string label = "someone's unsaved changes to a " + std::string{to_string(copy.kind)};
+				if(const auto subject = subject_of(copy, m_content); subject.has_value())
+				{
+					label = subject->label;
+					if(!label.empty())
+					{
+						label.front() = static_cast<char>(std::tolower(static_cast<unsigned char>(label.front())));
+					}
+				}
+				for(const auto& key: image_keys_of(copy))
+				{
+					uses.emplace(key, label);
+				}
+			}
 			return uses;
 		}
 

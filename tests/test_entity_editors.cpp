@@ -517,7 +517,7 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 	// A real signed-in administrator: the editor re-reads this account's row
 	// before it deletes anything, so a session with no row behind it is one
 	// the delete control now refuses to act for.
-	fx.sign_in_as(auth::role::admin);
+	const auto me = fx.sign_in_as(auth::role::admin);
 	auto           ctx  = fx.context();
 	auto           list = admin::make_robot_list(ctx);
 	REQUIRE(list != nullptr);
@@ -553,6 +553,15 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 	CHECK_FALSE(both.back().published);
 	CHECK_FALSE(fx.content.find_robot("new-robot").has_value());
 
+	// Unsaved copies of both robots, two people's of the one deleted.
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, created.front().id, admin::draft_payload{},
+	                              std::nullopt));
+	REQUIRE(fx.drafts.put_unsaved(me + 100, admin::entity_kind::robot, created.front().id, admin::draft_payload{},
+	                              std::nullopt));
+	const auto other = fx.content.find_robot("new-robot-2", false);
+	REQUIRE(other.has_value());
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, other->id, admin::draft_payload{}, std::nullopt));
+
 	auto ed = admin::make_robot_editor(created.front().id, ctx);
 	REQUIRE(ed != nullptr);
 	// Asked first: nothing is deleted by the first press.
@@ -569,6 +578,10 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 	REQUIRE(remaining.size() == 1);
 	CHECK(remaining.front().slug == "new-robot-2");
 	CHECK_FALSE(fx.content.find_robot_by_id(created.front().id).has_value());
+	// Every unsaved copy of it went with it; the other robot's stays.
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, created.front().id).has_value());
+	CHECK_FALSE(fx.drafts.find_unsaved(me + 100, admin::entity_kind::robot, created.front().id).has_value());
+	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::robot, remaining.front().id).has_value());
 
 	// The delete is the last moment the robot's content exists, so the revision
 	// has to hold it — otherwise the history screen records a deletion whose

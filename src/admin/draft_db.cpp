@@ -5,8 +5,10 @@
 #include <iostream>
 #include <memory>
 
-#include "db/immediate_transaction.hpp"
+#include <Wt/Dbo/backend/Sqlite3.h>
+
 #include "content/section_types.hpp"
+#include "db/immediate_transaction.hpp"
 #include "db/open.hpp"
 
 namespace admin
@@ -38,15 +40,159 @@ namespace admin
 			e.version                    = row->version;
 			return e;
 		}
+
+		std::optional<unsaved_copy> to_copy(const Wt::Dbo::ptr<unsaved_copy_record>& row)
+		{
+			const auto kind = entity_kind_from_string(row->entity_kind_name);
+			if(!kind)
+			{
+				std::cerr << "draft_db: skipping unsaved copy " << row.id() << " with unrecognized entity_kind '"
+				          << row->entity_kind_name << "'\n";
+				return std::nullopt;
+			}
+			unsaved_copy c;
+			c.owner                 = row->owner_id;
+			c.kind                  = *kind;
+			c.entity_id             = row->entity_id;
+			c.payload.snapshot_json = row->snapshot_json;
+			c.payload.placements    = placements_from_json(row->placements_json);
+			c.payload.album_changes = album_changes_from_json(row->album_changes_json);
+			if(row->has_base_version)
+			{
+				c.base_version = row->base_version;
+			}
+			c.saved_at = row->saved_at;
+			return c;
+		}
+
+		// The unsaved_copy table's CREATE statement, from the same generator
+		// createTables() uses, so a fresh database and an upgraded one cannot
+		// disagree. The in-memory connection only tells Dbo the dialect.
+		std::string unsaved_copy_creation_sql()
+		{
+			Wt::Dbo::Session scratch;
+			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
+			scratch.mapClass<unsaved_copy_record>("unsaved_copy");
+			return scratch.tableCreationSql();
+		}
+
+		bool unsaved_table_exists(Wt::Dbo::Session& session)
+		{
+			return session
+			         .query<int>("select count(*) from sqlite_master where type = 'table' and name = 'unsaved_copy'")
+			         .resultValue() > 0;
+		}
+
+		// The draft domain's first migration. Every deployed northtown.db that
+		// has drafts is stamped "draft" = 1 and holds only content_draft.
+		std::vector<db::migrator::migration> draft_migrations()
+		{
+			return {db::migrator::migration{2, "Unsaved copies", [](Wt::Dbo::Session& session) {
+				                                // Guarded on sqlite_master: a new table, so the only
+				                                // collision is meeting one this migration already made.
+				                                if(!unsaved_table_exists(session))
+				                                {
+					                                session.execute(unsaved_copy_creation_sql());
+				                                }
+			                                }}};
+		}
+
+		// The image keys a payload of `kind` uses: the rule image_keys_of
+		// states, shared by a draft and an unsaved copy.
+		std::set<std::string> payload_image_keys(entity_kind kind, const draft_payload& payload)
+		{
+			std::set<std::string> keys;
+			if(kind == entity_kind::page)
+			{
+				if(const auto snap = page_from_json(payload.snapshot_json); snap.has_value())
+				{
+					for(const auto& section: snap->sections)
+					{
+						if(!section.asset_key.empty() && content::section_asset_key_is_image(section.type))
+						{
+							keys.insert(section.asset_key);
+						}
+					}
+				}
+			}
+			// A robot's hero and a sponsor's logo are keys the snapshot names as
+			// it is, with or without a placement (one a coach typed has none).
+			else if(kind == entity_kind::robot)
+			{
+				if(const auto robot = robot_from_json(payload.snapshot_json);
+				   robot.has_value() && !robot->hero_asset_key.empty())
+				{
+					keys.insert(robot->hero_asset_key);
+				}
+			}
+			else if(kind == entity_kind::sponsor)
+			{
+				if(const auto sponsor = sponsor_from_json(payload.snapshot_json);
+				   sponsor.has_value() && !sponsor->logo_asset_key.empty())
+				{
+					keys.insert(sponsor->logo_asset_key);
+				}
+			}
+			for(const auto& p: payload.placements)
+			{
+				if(!p.key.empty())
+				{
+					keys.insert(p.key);
+				}
+			}
+			for(const auto& c: payload.album_changes)
+			{
+				if(c.add && !c.key.empty())
+				{
+					keys.insert(c.key);
+				}
+			}
+			return keys;
+		}
+
+		void insert_tray_keys(std::set<std::string>& keys, const draft_payload& payload)
+		{
+			for(const auto& p: payload.placements)
+			{
+				if(p.from_tray)
+				{
+					keys.insert(p.key);
+				}
+			}
+		}
 	} // namespace
 
 	draft_db::draft_db(const std::string& db_path)
 	{
 		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
 		m_conn    = conn.get();
-		db::open_domain(m_dbo, std::move(conn), "draft", [](Wt::Dbo::Session& session) {
-			session.mapClass<draft_record>("content_draft");
-		});
+		db::open_domain(
+		  m_dbo, std::move(conn), "draft",
+		  [](Wt::Dbo::Session& session) {
+			  session.mapClass<draft_record>("content_draft");
+			  session.mapClass<unsaved_copy_record>("unsaved_copy");
+		  },
+		  draft_migrations());
+
+		// Outside the migration, as contact_read's is, so a fresh database and
+		// an upgraded one both gain it: one copy per owner per item, which
+		// put_unsaved's upsert relies on. Guarded rather than left to throw,
+		// because draft_db is constructed once per session; it can fail only
+		// on duplicate rows already present.
+		try
+		{
+			Wt::Dbo::Transaction t{m_dbo};
+			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_unsaved_copy_owner_item ON unsaved_copy "
+			              "(owner_id, entity_kind, entity_id)");
+			t.commit();
+		}
+		catch(const Wt::Dbo::Exception& e)
+		{
+			std::cerr << "draft_db: could not create the unsaved_copy uniqueness index -- this database likely "
+			             "already holds duplicate (owner_id, entity_kind, entity_id) rows; delete the duplicates, "
+			             "then restart so the index can be created. Original error: "
+			          << e.what() << "\n";
+		}
 	}
 
 	std::optional<draft_entry> draft_db::find(entity_kind kind, long long entity_id)
@@ -176,13 +322,11 @@ namespace admin
 		std::set<std::string> keys;
 		for(const auto& d: all())
 		{
-			for(const auto& p: d.payload.placements)
-			{
-				if(p.from_tray)
-				{
-					keys.insert(p.key);
-				}
-			}
+			insert_tray_keys(keys, d.payload);
+		}
+		for(const auto& c: all_unsaved())
+		{
+			insert_tray_keys(keys, c.payload);
 		}
 		return keys;
 	}
@@ -194,56 +338,143 @@ namespace admin
 		{
 			keys.merge(image_keys_of(d));
 		}
+		for(const auto& c: all_unsaved())
+		{
+			keys.merge(image_keys_of(c));
+		}
 		return keys;
+	}
+
+	std::optional<unsaved_copy> draft_db::find_unsaved(long long owner, entity_kind kind, long long entity_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto           row = m_dbo.find<unsaved_copy_record>()
+		                     .where("owner_id = ?")
+		                     .bind(owner)
+		                     .where("entity_kind = ?")
+		                     .bind(std::string{to_string(kind)})
+		                     .where("entity_id = ?")
+		                     .bind(entity_id)
+		                     .resultValue();
+		if(!row)
+		{
+			return std::nullopt;
+		}
+		return to_copy(row);
+	}
+
+	bool draft_db::put_unsaved(long long owner, entity_kind kind, long long entity_id, const draft_payload& payload,
+	                           std::optional<int> base_version)
+	{
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			return false;
+		}
+		try
+		{
+			const std::string kind_name{to_string(kind)};
+			auto              row = m_dbo.find<unsaved_copy_record>()
+			             .where("owner_id = ?")
+			             .bind(owner)
+			             .where("entity_kind = ?")
+			             .bind(kind_name)
+			             .where("entity_id = ?")
+			             .bind(entity_id)
+			             .resultValue();
+			const auto fill = [&](unsaved_copy_record& r)
+			{
+				r.snapshot_json      = payload.snapshot_json;
+				r.placements_json    = placements_to_json(payload.placements);
+				r.album_changes_json = album_changes_to_json(payload.album_changes);
+				r.has_base_version   = base_version.has_value();
+				r.base_version       = base_version.value_or(0);
+				r.saved_at           = Wt::WDateTime::currentDateTime();
+			};
+			if(row)
+			{
+				fill(*row.modify());
+			}
+			else
+			{
+				// Filled before add(): a modify() on a row just added leaves it
+				// in the session's dirty list after the commit.
+				auto fresh              = std::make_unique<unsaved_copy_record>();
+				fresh->owner_id         = owner;
+				fresh->entity_kind_name = kind_name;
+				fresh->entity_id        = entity_id;
+				fill(*fresh);
+				m_dbo.add(std::move(fresh));
+			}
+			m_dbo.flush();
+			guard->commit();
+			return true;
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "draft_db: storing an unsaved copy failed: " << e.what() << "\n";
+			return false;
+		}
+	}
+
+	void draft_db::discard_unsaved(long long owner, entity_kind kind, long long entity_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		m_dbo.execute("delete from unsaved_copy where owner_id = ? and entity_kind = ? and entity_id = ?")
+		  .bind(owner)
+		  .bind(std::string{to_string(kind)})
+		  .bind(entity_id);
+		t.commit();
+	}
+
+	void draft_db::discard_unsaved_for_item(entity_kind kind, long long entity_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		m_dbo.execute("delete from unsaved_copy where entity_kind = ? and entity_id = ?")
+		  .bind(std::string{to_string(kind)})
+		  .bind(entity_id);
+		t.commit();
+	}
+
+	void draft_db::discard_unsaved_for_owner(long long owner)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		purge_unsaved_of(owner, m_dbo);
+		t.commit();
+	}
+
+	std::vector<unsaved_copy> draft_db::all_unsaved()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto rows = m_dbo.find<unsaved_copy_record>().orderBy("saved_at desc, id desc").resultList();
+
+		std::vector<unsaved_copy> out;
+		for(const auto& row: rows)
+		{
+			if(auto copy = to_copy(row))
+			{
+				out.push_back(std::move(*copy));
+			}
+		}
+		return out;
+	}
+
+	void draft_db::purge_unsaved_of(long long owner, Wt::Dbo::Session& session)
+	{
+		// A database whose draft domain was never opened has no copies.
+		if(unsaved_table_exists(session))
+		{
+			session.execute("delete from unsaved_copy where owner_id = ?").bind(owner);
+		}
 	}
 
 	std::set<std::string> image_keys_of(const draft_entry& draft)
 	{
-		std::set<std::string> keys;
-		if(draft.kind == entity_kind::page)
-		{
-			if(const auto snap = page_from_json(draft.payload.snapshot_json); snap.has_value())
-			{
-				for(const auto& section: snap->sections)
-				{
-					if(!section.asset_key.empty() && content::section_asset_key_is_image(section.type))
-					{
-						keys.insert(section.asset_key);
-					}
-				}
-			}
-		}
-		// A robot's hero and a sponsor's logo are keys the snapshot names as
-		// it is, with or without a placement (one a coach typed has none).
-		else if(draft.kind == entity_kind::robot)
-		{
-			if(const auto robot = robot_from_json(draft.payload.snapshot_json); robot.has_value() && !robot->hero_asset_key.empty())
-			{
-				keys.insert(robot->hero_asset_key);
-			}
-		}
-		else if(draft.kind == entity_kind::sponsor)
-		{
-			if(const auto sponsor = sponsor_from_json(draft.payload.snapshot_json);
-			   sponsor.has_value() && !sponsor->logo_asset_key.empty())
-			{
-				keys.insert(sponsor->logo_asset_key);
-			}
-		}
-		for(const auto& p: draft.payload.placements)
-		{
-			if(!p.key.empty())
-			{
-				keys.insert(p.key);
-			}
-		}
-		for(const auto& c: draft.payload.album_changes)
-		{
-			if(c.add && !c.key.empty())
-			{
-				keys.insert(c.key);
-			}
-		}
-		return keys;
+		return payload_image_keys(draft.kind, draft.payload);
+	}
+
+	std::set<std::string> image_keys_of(const unsaved_copy& copy)
+	{
+		return payload_image_keys(copy.kind, copy.payload);
 	}
 } // namespace admin

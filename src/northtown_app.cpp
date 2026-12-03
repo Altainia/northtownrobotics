@@ -175,6 +175,11 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	  [](long long user_id, Wt::Dbo::Session& session) { tasks::purge_assignments_on(session, user_id); });
 	m_users->add_removal_hook(
 	  [](long long user_id, Wt::Dbo::Session& session) { contact_db::purge_reads_of(user_id, session); });
+	// A removed account's unsaved copies (preview-unsaved spec): private to
+	// their owner, so nobody else could ever end them, and a tray photo one
+	// placed would stay pinned for good. The same session and transaction.
+	m_users->add_removal_hook(
+	  [](long long user_id, Wt::Dbo::Session& session) { admin::draft_db::purge_unsaved_of(user_id, session); });
 
 	// Attendance, the same way and for the same reasons: a removed account's
 	// attendance rows go with it, and one leaving the student role loses its

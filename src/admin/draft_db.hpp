@@ -72,6 +72,53 @@ namespace admin
 		}
 	};
 
+	// A person's unsaved copy of an item (preview-unsaved spec, "The unsaved
+	// copy"): what the editor would save as a draft, kept for its owner alone
+	// so they can preview it, leave and come back. One per (owner, kind, item).
+	// Not a draft: never in History, --export-content, the drafts list, or
+	// anyone else's screen. It ends only on its owner's Save draft, Publish or
+	// "Discard them", or when the item or the owner's account is deleted.
+	struct unsaved_copy
+	{
+		long long          owner{0};
+		entity_kind        kind{entity_kind::page};
+		long long          entity_id{0};
+		draft_payload      payload;
+		// The draft version it was based on; nullopt when there was no draft.
+		// A save from the copy is checked against it, as a stale save is.
+		std::optional<int> base_version;
+		Wt::WDateTime      saved_at;
+	};
+
+	struct unsaved_copy_record
+	{
+		long long     owner_id{0};
+		std::string   entity_kind_name;
+		long long     entity_id{0};
+		std::string   snapshot_json;
+		std::string   placements_json;
+		std::string   album_changes_json;
+		// base_version: has_base_version false is "no draft".
+		bool          has_base_version{false};
+		int           base_version{0};
+		Wt::WDateTime saved_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, owner_id, "owner_id");
+			Wt::Dbo::field(a, entity_kind_name, "entity_kind");
+			Wt::Dbo::field(a, entity_id, "entity_id");
+			Wt::Dbo::field(a, snapshot_json, "snapshot_json");
+			Wt::Dbo::field(a, placements_json, "placements_json");
+			Wt::Dbo::field(a, album_changes_json, "album_changes_json");
+			Wt::Dbo::field(a, has_base_version, "has_base_version");
+			// Not "version": Wt::Dbo adds its own optimistic-locking column of that name.
+			Wt::Dbo::field(a, base_version, "base_draft_version");
+			Wt::Dbo::field(a, saved_at, "saved_at");
+		}
+	};
+
 	// The image keys one draft uses: for a page draft, its snapshot's image
 	// sections (content::section_asset_key_is_image: never a gallery's
 	// album name); for a robot draft its hero and for a sponsor draft its
@@ -81,6 +128,10 @@ namespace admin
 	// of "keys a draft uses": the worklists, the Photos tab's "in a draft"
 	// and the tray's key uniqueness all read it.
 	std::set<std::string> image_keys_of(const draft_entry& draft);
+	// The same rule over an unsaved copy's payload: a copy counts as a use
+	// of its images as a draft does (a tray photo it places cannot be
+	// deleted, and the worklists count it).
+	std::set<std::string> image_keys_of(const unsaved_copy& copy);
 
 	// The only class that touches content_draft (domain "draft"): at most one
 	// draft per (entity_kind, entity_id).
@@ -106,10 +157,35 @@ namespace admin
 		// Newest saved first.
 		std::vector<draft_entry> all();
 
-		// Keys of from_tray placements over every draft.
+		// Keys of from_tray placements over every draft and unsaved copy.
 		std::set<std::string> tray_keys_in_use();
-		// image_keys_of over every draft.
+		// image_keys_of over every draft and unsaved copy.
 		std::set<std::string> keys_in_use();
+
+		// ── Unsaved copies (table unsaved_copy) ─────────────────────────────
+		std::optional<unsaved_copy> find_unsaved(long long owner, entity_kind kind, long long entity_id);
+		// Inserts or replaces the owner's copy of the item, stamped now.
+		// False when it could not be written.
+		bool put_unsaved(long long owner, entity_kind kind, long long entity_id, const draft_payload& payload,
+		                 std::optional<int> base_version);
+		void discard_unsaved(long long owner, entity_kind kind, long long entity_id);
+		// Every owner's copy of the item: the item is being deleted.
+		void discard_unsaved_for_item(entity_kind kind, long long entity_id);
+		// Every copy the owner holds: their account is being deleted.
+		void discard_unsaved_for_owner(long long owner);
+		// Every copy of every owner, newest saved first. For the image-use
+		// readers only; a screen shows a person their own (find_unsaved).
+		std::vector<unsaved_copy> all_unsaved();
+
+		// A removed account's copies, deleted on the session handed in --
+		// auth::user_db's own, inside remove_user's transaction (see
+		// user_db::add_removal_hook for why it must be that session). Raw
+		// SQL, so src/auth needs nothing of src/admin and the user_db's
+		// session need not map unsaved_copy. northtown_app installs it as a
+		// removal hook on each session's user_db, beside the contact
+		// inbox's, so every account removal takes the account's copies
+		// along in its own transaction, whoever calls remove_user.
+		static void purge_unsaved_of(long long owner, Wt::Dbo::Session& session);
 
 	private:
 		Wt::Dbo::Session       m_dbo;

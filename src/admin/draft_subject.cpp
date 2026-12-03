@@ -73,4 +73,18 @@ namespace admin
 		}
 		return std::nullopt;
 	}
+
+	std::optional<draft_subject> subject_of(const unsaved_copy& copy, content_db& content)
+	{
+		// An empty payload names the item by its live row alone.
+		draft_entry live_only;
+		live_only.kind      = copy.kind;
+		live_only.entity_id = copy.entity_id;
+		auto subject        = subject_of(live_only, content);
+		if(subject.has_value())
+		{
+			subject->label = unsaved_label(subject->kind, subject->title);
+		}
+		return subject;
+	}
 } // namespace admin

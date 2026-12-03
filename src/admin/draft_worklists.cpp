@@ -57,6 +57,31 @@ namespace admin
 				                .draft_of  = subject->title});
 			}
 		}
+		// Unsaved copies count like drafts (preview-unsaved spec): one
+		// reference per item and key however many people hold a copy, named
+		// without its owner or what it holds.
+		std::set<std::tuple<entity_kind, long long, std::string>> copied;
+		for(const auto& copy: drafts.all_unsaved())
+		{
+			const auto subject = subject_of(copy, content);
+			if(!subject.has_value())
+			{
+				continue;
+			}
+			for(const auto& key: image_keys_of(copy))
+			{
+				if(in_tray.contains(key) || !copied.emplace(copy.kind, copy.entity_id, key).second)
+				{
+					continue;
+				}
+				refs.push_back({.kind      = reference_kind::draft,
+				                .key       = key,
+				                .label     = subject->label,
+				                .view_path = subject->editor_path,
+				                .owner_id  = subject->id,
+				                .draft_of  = subject->title});
+			}
+		}
 		sort_references(refs);
 		return refs;
 	}

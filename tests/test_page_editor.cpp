@@ -793,6 +793,10 @@ TEST_CASE("deleting a page records the sections the delete cascades away, and re
 	const auto untouched = add_filled_section(fx, alumni, 1, "Another page's heading");
 	save_draft_as(fx, frc, "Drafted", me);
 	save_draft_as(fx, alumni, "Alumni draft", me);
+	// Two people's unsaved copies of the page, and one of the other page.
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, frc, admin::draft_payload{}, std::nullopt));
+	REQUIRE(fx.drafts.put_unsaved(me + 100, admin::entity_kind::page, frc, admin::draft_payload{}, 1));
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, alumni, admin::draft_payload{}, 1));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);
@@ -806,6 +810,10 @@ TEST_CASE("deleting a page records the sections the delete cascades away, and re
 	CHECK_FALSE(fx.content.find_page_by_id(frc).has_value());
 	CHECK(fx.content.load_sections(frc).empty());
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, frc).has_value());
+	// Everyone's unsaved copy of it goes too.
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, frc).has_value());
+	CHECK_FALSE(fx.drafts.find_unsaved(me + 100, admin::entity_kind::page, frc).has_value());
+	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::page, alumni).has_value());
 
 	// Scoped to this page: the other page, its section and its draft stay.
 	REQUIRE(fx.content.find_page_by_id(alumni).has_value());

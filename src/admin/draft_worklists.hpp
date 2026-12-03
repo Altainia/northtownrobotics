@@ -39,7 +39,10 @@ namespace admin
 	// reference per draft and key, labelled and linked by its draft_subject,
 	// owner_id the item's id, draft_of its title. A key the tray holds is
 	// left out: a tray photo is not in the image list by design, so it is
-	// neither Missing nor a listed image's use. Sorted by key, then label.
+	// neither Missing nor a listed image's use. Every person's unsaved copy
+	// counts the same way, as one reference per item and key labelled by
+	// unsaved_label ("Someone's unsaved changes to the robot Tim"): never its
+	// owner, never its own title. Sorted by key, then label.
 	std::vector<image_reference> collect_draft_references(draft_db& drafts, content_db& content, media::tray_db& tray);
 
 	// The labels of the drafts in `refs` that use `key` ("Draft of the FRC

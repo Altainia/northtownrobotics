@@ -199,6 +199,40 @@ TEST_CASE("a photo a robot's draft uses names it as every other screen does", "[
 	CHECK(render(*widget).find("Used in the draft of the robot Tim") != std::string::npos);
 }
 
+TEST_CASE("a photo only someone's unsaved copy uses has no Delete, and the copy's owner is not named",
+          "[photo_tray_view][unsaved]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	tray_fixture f;
+	const auto   mine = f.add_photo("2026-11-19-1", f.ada, 19);
+	robot_entry  robot;
+	robot.name = "Tim";
+	robot.slug = "tim";
+	robot.year = 2016;
+	robot.id   = f.fixture.content.add_robot(robot);
+	// Ben's copy, under a name of his own typing: neither is shown.
+	robot.name = "Ben's secret rename";
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(robot);
+	payload.placements.push_back({"robot-hero", "photo.2026-11-19-1", "alt", "", "", true});
+	REQUIRE(f.fixture.drafts.put_unsaved(f.ben, admin::entity_kind::robot, robot.id, payload, std::nullopt));
+	f.sign_in(f.ada);
+
+	auto       widget = f.open();
+	const auto html   = render(*widget);
+	CHECK_FALSE(has_button(*widget, "photo-delete-" + std::to_string(mine)));
+	CHECK(html.find("Used in someone's unsaved changes to the robot Tim") != std::string::npos);
+	CHECK(html.find("secret rename") == std::string::npos);
+	CHECK(html.find("Ben Ortiz") == std::string::npos);
+
+	// Once discarded, the photo is Ada's to delete again.
+	f.fixture.drafts.discard_unsaved(f.ben, admin::entity_kind::robot, robot.id);
+	auto after = f.open();
+	CHECK(has_button(*after, "photo-delete-" + std::to_string(mine)));
+}
+
 TEST_CASE("a confirmed Delete removes the row and the file", "[photo_tray_view]")
 {
 	Wt::Test::WTestEnvironment environment;
