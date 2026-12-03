@@ -165,7 +165,7 @@ namespace admin
 
 		std::map<std::string, std::string> photo_tray_screen::draft_uses()
 		{
-			// The worklists' naming (draft_title) and keys (image_keys_of).
+			// The worklists' naming (subject_of) and keys (image_keys_of).
 			std::map<std::string, std::string> uses;
 			for(const auto& draft: m_drafts.all())
 			{

@@ -299,8 +299,8 @@ on it (`find_robot`, `load_sponsors_by_tier`, `load_upcoming_events`, `load_even
 ordinary 404, and a Not-on-site sponsor or event is left out of Sponsors, the schedule and Upcoming
 Events. **"Our robots" drops the line of a link to a robot a visitor cannot open** (a preview keeps
 it). **A new robot, sponsor or event starts Not on site with no draft**, until its first Save draft
-(the list's "On the site: No" says so; a never-saved new item is not in "Drafts waiting for
-review"); drafters may create one. `--export-content` writes `published` and the seed loader reads
+(the list's "On the site" column says "Not on site"; a never-saved new item is not in "Drafts
+waiting for review"); drafters may create one. `--export-content` writes `published` and the seed loader reads
 it, a missing key as true. **A History revert restores the content and keeps the current
 `published`**, so an old snapshot cannot republish an item taken off; an item restored after deletion
 comes back Not on site, for a coach to publish again. The three editors are one
@@ -993,8 +993,9 @@ a second copy of the sequence.
 Not on site pill, the bottom bar (status, Discard draft…, Preview, Save draft, Publish… with its label
 saying what it does), the "This <kind>" block (Unpublish…, Delete <kind>…) and the confirmation host
 (a `ui::modal_dialog` with JavaScript, the inline `#editor-confirm` box without, the same ids either
-way), with `form_dirty.js` wired to the bar. A kind differs only in its `frame_words` (`kind_noun` is
-spelled into ids: `publish-<kind>`, `delete-<kind>`, `this-<kind>`). The page editor and
+way), with `form_dirty.js` wired to the bar. A kind differs only in its `frame_words`: `kind_noun` is
+spelled into the delete ids (`delete-<kind>`, `delete-<kind>-confirm`) and the sentences, while
+`publish_id` and `this_id` are fields the caller fills (`publish-<kind>`, `this-<kind>` by convention). The page editor and
 `draft_item_editor` use it; `mark_clean` follows `add_bar` in the same rebuild.
 
 **`src/admin/draft_item.hpp` and `draft_item_editor.hpp` — one editor for robots, sponsors and events.**

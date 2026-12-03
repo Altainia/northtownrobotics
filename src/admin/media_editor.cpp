@@ -136,10 +136,10 @@ namespace admin
 			if(const auto drafts = drafts_using(collect_draft_references(ctx.drafts, ctx.content, ctx.tray), key);
 			   !drafts.empty())
 			{
-				outcome.error = (drafts.size() == 1 ? "A draft of the " + drafts.front() + " page uses"
-				                                    : "Drafts of the " + text::join(drafts, ", ") + " pages use") +
-				                " that image, so it was not deleted. Take it out of the draft, or publish or discard "
-				                "the draft, first.";
+				outcome.error = "That image is used by " + std::string{drafts.size() == 1 ? "a draft" : "drafts"} +
+				                " (" + text::join(drafts, "; ") +
+				                "), so it was not deleted. Take it out of the draft, or publish or discard the draft, "
+				                "first.";
 				return outcome;
 			}
 

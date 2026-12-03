@@ -310,6 +310,9 @@ test.describe('Drafts and visitors', () => {
       await clickSettled(coach.page, '#publish-page');
       await clickSettled(coach.page, '#publish-confirm');
       await expect(coach.page.locator('#page-editor-live')).toContainText('Published.');
+      // Published under liveSlug: its generated new-page[-N] slug is free
+      // again and may be another worker's page by the time this cleans up.
+      liveCreated = '';
 
       // The uploader and the drafter each put a photo in the tray.
       await uploadToTray(uploader.page, 'section.jpg');
@@ -380,6 +383,8 @@ test.describe('Drafts and visitors', () => {
         await clickSettled(coach.page, '#publish-confirm');
         published = true;
         await expect(coach.page.locator('#page-editor-live')).toContainText('Published.');
+        // As liveCreated above: the generated slug is not this page's now.
+        if (editor === newPageLive) newPageLive = '';
       }
 
       // And the visitor sees all of it.

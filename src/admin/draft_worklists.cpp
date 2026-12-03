@@ -68,7 +68,7 @@ namespace admin
 		{
 			if(ref.kind == reference_kind::draft && ref.key == key)
 			{
-				titles.push_back(ref.draft_of);
+				titles.push_back(ref.label);
 			}
 		}
 		return titles;

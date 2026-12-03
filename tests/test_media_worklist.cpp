@@ -1110,8 +1110,8 @@ TEST_CASE("an image a draft uses is not deleted from the image list", "[worklist
 
 	auto       ctx     = fx.context();
 	const auto refusal = admin::delete_asset_and_file(ctx, "robot.drafted");
-	CHECK(refusal == "A draft of the FRC page uses that image, so it was not deleted. Take it out of the draft, or "
-	                 "publish or discard the draft, first.");
+	CHECK(refusal == "That image is used by a draft (Draft of the FRC page), so it was not deleted. Take it out of "
+	                 "the draft, or publish or discard the draft, first.");
 	CHECK(std::ranges::any_of(fx.manifest.load().document.assets,
 	                          [](const asset_entry& a) { return a.key == "robot.drafted"; }));
 	CHECK(std::filesystem::exists(fx.media_root / "img" / "robot.drafted.png"));
@@ -1122,3 +1122,33 @@ TEST_CASE("an image a draft uses is not deleted from the image list", "[worklist
 	REQUIRE(fx.drafts.discard(admin::entity_kind::page, page));
 	CHECK(admin::delete_asset_and_file(ctx, "robot.drafted").empty());
 }
+
+TEST_CASE("an image a robot draft's hero uses is not deleted, and the refusal names the robot's draft",
+          "[worklist][drafts]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"worklist-draft-delete-robot"};
+	fx.sign_in_as(auth::role::coach);
+	listing(fx, {"robot.tim-hero"});
+	robot_entry robot;
+	robot.name = "Tim";
+	robot.slug = "tim";
+	robot.year = 2025;
+	robot.id   = fx.content.add_robot(robot);
+	robot.hero_asset_key = "robot.tim-hero";
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(robot);
+	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot.id, payload, std::nullopt, 1, 0) ==
+	        admin::draft_save::saved);
+
+	auto ctx = fx.context();
+	CHECK(admin::delete_asset_and_file(ctx, "robot.tim-hero") ==
+	      "That image is used by a draft (Draft of the robot Tim), so it was not deleted. Take it out of the "
+	      "draft, or publish or discard the draft, first.");
+	CHECK(std::filesystem::exists(fx.media_root / "img" / "robot.tim-hero.png"));
+
+	REQUIRE(fx.drafts.discard(admin::entity_kind::robot, robot.id));
+	CHECK(admin::delete_asset_and_file(ctx, "robot.tim-hero").empty());
+}
+

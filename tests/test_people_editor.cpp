@@ -2076,7 +2076,7 @@ TEST_CASE("deleting a person whose photo a draft places keeps the photo and says
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
 			CHECK(text_of(*widget, "people-editor-live") ==
-			      "Removed " + row.name + ". Their photo was kept because a draft uses it: Title frc.");
+			      "Removed " + row.name + ". Their photo was kept because a draft uses it: Draft of the Title frc page.");
 		}
 	}
 }
@@ -2098,5 +2098,5 @@ TEST_CASE("a row whose photo a draft uses says so and offers no box", "[people_e
 	REQUIRE(widget != nullptr);
 	CHECK(find_by_id<Wt::WCheckBox>(*widget, staff_row.prefix + "-delete-photo-0") == nullptr);
 	CHECK(text_of(*widget, staff_row.prefix + "-photo-kept-0") ==
-	      "Their photo is used in a draft (Title frc), so it will be kept.");
+	      "Their photo is used in a draft (Draft of the Title frc page), so it will be kept.");
 }

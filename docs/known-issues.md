@@ -4290,7 +4290,7 @@ The spec is `docs/superpowers/specs/2026-12-02-content-drafts-part-b-design.md` 
 CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do not show:
 
 - **A new robot, sponsor or event has no draft until its first Save draft.** "New robot" makes a
-  Not-on-site row (the list says "On the site: No"), and a draft of an empty item would add nothing,
+  Not-on-site row (the list's "On the site" column says "Not on site"), and a draft of an empty item would add nothing,
   so until someone saves it is not in "Drafts waiting for review". Drafters may create them too; a
   drafter's "Untitled robot" that nobody ever saves is a Not-on-site row only a coach can delete, and
   a create records nothing in History.

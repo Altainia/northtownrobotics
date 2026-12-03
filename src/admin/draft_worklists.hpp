@@ -42,8 +42,10 @@ namespace admin
 	// neither Missing nor a listed image's use. Sorted by key, then label.
 	std::vector<image_reference> collect_draft_references(draft_db& drafts, content_db& content, media::tray_db& tray);
 
-	// The titles of the drafts in `refs` that use `key`, in `refs` order;
-	// empty when none does.
+	// The labels of the drafts in `refs` that use `key` ("Draft of the FRC
+	// page", "Draft of the robot Tim"), in `refs` order; empty when none
+	// does. A label, never a bare title, so a page and a robot of the same
+	// name are told apart.
 	std::vector<std::string> drafts_using(const std::vector<image_reference>& refs, const std::string& key);
 
 	// `refs` without the drafts' references: what the live site and the

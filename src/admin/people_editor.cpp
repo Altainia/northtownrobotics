@@ -1060,7 +1060,7 @@ namespace admin
 			if(!photo.kept_for_drafts.empty())
 			{
 				return "Removed " + name + ". Their photo was kept because a draft uses it: " +
-				       text::join(photo.kept_for_drafts, ", ") + ".";
+				       text::join(photo.kept_for_drafts, "; ") + ".";
 			}
 			return "Removed. Their details are gone from the site and from every backup.";
 		}
@@ -1084,7 +1084,7 @@ namespace admin
 				const bool only_drafts =
 				  !drafts.empty() && photo_used_only_by_its_person(live_references(m_built_refs), asset_key);
 				auto* const kept = add_paragraph(row, only_drafts ? "Their photo is used in a draft (" +
-				                                                      text::join(drafts, ", ") + "), so it will be kept."
+				                                                      text::join(drafts, "; ") + "), so it will be kept."
 				                                                  : "Their photo is also used elsewhere, so it will be kept.");
 				kept->setId(prefix + "-photo-kept-" + index_text);
 				return {};
@@ -1171,7 +1171,7 @@ namespace admin
 			if(!photo.kept_for_drafts.empty())
 			{
 				return "Saved. Their previous photo was kept because a draft uses it: " +
-				       text::join(photo.kept_for_drafts, ", ") + ".";
+				       text::join(photo.kept_for_drafts, "; ") + ".";
 			}
 			return "Saved.";
 		}
