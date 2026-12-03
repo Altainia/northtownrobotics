@@ -333,6 +333,15 @@ export const sponsorDraftsAdminClaimLinkFile = path.join(TEST_DIR, 'sponsor-draf
 export const sponsorDraftsAdminStateFile = path.join(TEST_DIR, 'sponsor-drafts-admin-storage-state.json');
 export const sponsorDraftsStateFile = (who: string) =>
   path.join(TEST_DIR, `sponsor-drafts-${who}-storage-state.json`);
+// event-drafts.spec.ts's own, for robot-drafts.spec.ts's reason.
+const EVENT_DRAFTS_ADMIN_USERNAME = 'e2e-event-drafts-admin';
+export const eventDraftsAdminCredentials = {
+  username: EVENT_DRAFTS_ADMIN_USERNAME,
+  password: 'e2e-event-drafts-passphrase',
+};
+export const eventDraftsAdminClaimLinkFile = path.join(TEST_DIR, 'event-drafts-admin-claim.txt');
+export const eventDraftsAdminStateFile = path.join(TEST_DIR, 'event-drafts-admin-storage-state.json');
+export const eventDraftsStateFile = (who: string) => path.join(TEST_DIR, `event-drafts-${who}-storage-state.json`);
 // public.spec.ts's own: it creates a robot, which needs administer_site, and
 // every other bootstrap admin's single-use link is claimed by another file, in
 // another worker.
@@ -436,6 +445,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PUBLIC_ADMIN_USERNAME} > ${TEST_DIR}/public-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ROBOT_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/robot-drafts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${SPONSOR_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/sponsor-drafts-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${EVENT_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/event-drafts-admin-claim.txt &&`,
       // In braces so the redirections below apply to the server alone.
       `{ ${BINARY}`,
       `--approot ${TEST_DIR}`,

@@ -73,14 +73,21 @@ function chicagoDay(at: Date): string {
 
 // The number at the end of the first link on this page whose path starts
 // with `prefix` and continues with digits: an entity's id, read off its list.
-async function firstIdUnder(page: Page, prefix: string): Promise<string> {
-  const id = await page.evaluate((p) => {
-    for (const a of Array.from(document.querySelectorAll('a[href]'))) {
-      const m = new URL((a as HTMLAnchorElement).href).pathname.match(new RegExp(`^${p}(\\d+)$`));
-      if (m) return m[1];
-    }
-    return '';
-  }, prefix);
+// `named`: only a link with that text, for a list where other specs add and
+// delete rows meanwhile (event-drafts.spec.ts's events sort first and are
+// gone by the time this visits them).
+async function firstIdUnder(page: Page, prefix: string, named?: string): Promise<string> {
+  const id = await page.evaluate(
+    ([p, n]) => {
+      for (const a of Array.from(document.querySelectorAll('a[href]'))) {
+        if (n !== undefined && a.textContent?.trim() !== n) continue;
+        const m = new URL((a as HTMLAnchorElement).href).pathname.match(new RegExp(`^${p}(\\d+)$`));
+        if (m) return m[1];
+      }
+      return '';
+    },
+    [prefix, named] as const,
+  );
   expect(id, `no link to ${prefix}<id>`).not.toBe('');
   return id;
 }
@@ -245,13 +252,14 @@ test.describe.serial('no page scrolls sideways', () => {
     typeId = ((await typeRow.getAttribute('id')) ?? '').replace('tasks-settings-type-', '');
 
     // An existing robot, sponsor and event, read off their lists.
-    for (const [list, set] of [
-      ['/admin/robots', (id: string) => (robotId = id)],
-      ['/admin/sponsors', (id: string) => (sponsorId = id)],
-      ['/admin/events', (id: string) => (eventId = id)],
+    for (const [list, set, named] of [
+      ['/admin/robots', (id: string) => (robotId = id), undefined],
+      ['/admin/sponsors', (id: string) => (sponsorId = id), undefined],
+      // global-setup's seeded event, which no spec deletes.
+      ['/admin/events', (id: string) => (eventId = id), 'Fixture Regional'],
     ] as const) {
       await gotoSettled(page, list);
-      set(await firstIdUnder(page, `${list}/`));
+      set(await firstIdUnder(page, `${list}/`, named));
     }
 
     const now = new Date();
@@ -340,6 +348,7 @@ test.describe.serial('no page scrolls sideways', () => {
     `/admin/sponsors/${sponsorId}/preview`,
     '/admin/events',
     `/admin/events/${eventId}`,
+    `/admin/events/${eventId}/preview`,
     '/admin/media',
     '/admin/media/people',
     '/admin/media/tasks',

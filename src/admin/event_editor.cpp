@@ -9,10 +9,15 @@
 #include <Wt/WTextArea.h>
 
 #include <chrono>
+#include <format>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "admin/admin_shell.hpp"
+#include "admin/draft_db.hpp"
+#include "admin/draft_item_editor.hpp"
+#include "admin/draft_publish.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/revision_db.hpp"
@@ -21,7 +26,6 @@
 #include "paths.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/button.hpp"
-#include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
 #include "widgets/page_link.hpp"
@@ -68,6 +72,7 @@ namespace admin
 			void create_event();
 
 			content_db&           m_content;
+			draft_db&             m_drafts;
 			// For the sign-in re-check Create runs first (revocation.hpp).
 			auth::user_db&        m_users;
 			auth::session_data&   m_session;
@@ -78,6 +83,7 @@ namespace admin
 		event_list_screen::event_list_screen(const render_context& ctx):
 		  admin_shell{screen::events, "Events"},
 		  m_content{ctx.content},
+		  m_drafts{ctx.drafts},
 		  m_users{ctx.users},
 		  m_session{ctx.session},
 		  m_on_signed_out{ctx.on_signed_out}
@@ -97,7 +103,9 @@ namespace admin
 			}
 			// Still signed in is not still permitted: a demotion since the render
 			// leaves the account present and the write refused.
-			if(const auto refusal = content_write_refusal(m_session, "created"); !refusal.empty())
+			// A drafter may create one: it starts Not on site, and only a
+			// coach's Publish puts it there.
+			if(const auto refusal = draft_write_refusal(m_session, "created"); !refusal.empty())
 			{
 				report(refusal);
 				return;
@@ -142,7 +150,7 @@ namespace admin
 			auto* const create = ui::add_button(m_body, "New event", ui::button_kind::primary, "new-event");
 			create->clicked().connect([this] { create_event(); });
 
-			auto* const rows = ui::add_scrolling_table(m_body, "All events", {"Title", "Starts", "Ends", "Season", "Kind"});
+			auto* const rows = ui::add_scrolling_table(m_body, "All events", {"Title", "Starts", "Ends", "Season", "Kind", "On the site"});
 
 			// load_events_all(), never load_upcoming_events(). /upcoming-events
 			// filters to the future; an editor that did the same would make an
@@ -169,39 +177,35 @@ namespace admin
 				add_cell(row, format_datetime(event.ends_at), "event-row-ends");
 				add_cell(row, std::to_string(event.season), "event-row-season");
 				add_cell(row, event.kind, "event-row-kind");
+				// In words, never a colour: Live or Not on site, and whether a
+				// draft is waiting.
+				add_cell(row,
+				         std::string{event.published ? "Live" : "Not on site"} +
+				           (m_drafts.find(entity_kind::event, event.id).has_value() ? ", with a draft" : ""),
+				         "event-row-state");
 			}
 		}
 
 		// ── One event's editor ────────────────────────────────────────────────
 
-		class event_editor_screen: public admin_shell
+		// An event on drafts: draft_item_editor's lifecycle with the event's
+		// fields. An event shows no image, so its editor has no picker and
+		// its draft no placements.
+		class event_editor_screen final: public draft_item_editor<event_entry>
 		{
 		public:
 			event_editor_screen(const event_entry& event, const render_context& ctx);
 
 		private:
-			void build();
-			void save();
-			void remove_event();
+			void reset_fields() override;
+			void build_fields(Wt::WContainerWidget* parent) override;
+			event_entry form_state() const override;
+			std::vector<placement> form_placements(const event_entry& state) const override;
+			bool valid(event_entry& state, const std::string& refused) override;
+			bool form_differs(const event_entry& state, const std::vector<placement>& placements) const override;
 
-			content_db&           m_content;
-			revision_db&          m_revisions;
-			auth::user_db&        m_users;
-			// render_context's own sign-out callback, copied by value the way
-			// members_section copies it. remove_event() needs it because a delete
-			// pressed by an account that has since been REMOVED must end the
-			// session rather than merely refuse the press — see revocation.hpp.
-			std::function<void()> m_on_signed_out;
-			auth::session_data&   m_session;
-
-			long long m_event_id{0};
-
-			Wt::WText*            m_title_text{nullptr};
-			Wt::WContainerWidget* m_body{nullptr};
-
-			// True for the build() that follows a successful save: Save then
-			// reads "Saved ✓" until the next change.
-			bool m_just_saved{false};
+			std::string starts_text() const { return trim(m_starts_at.control->valueText().toUTF8()); }
+			std::string ends_text() const { return trim(m_ends_at.control->valueText().toUTF8()); }
 
 			form_field m_title;
 			form_field m_starts_at;
@@ -213,54 +217,49 @@ namespace admin
 		};
 
 		event_editor_screen::event_editor_screen(const event_entry& event, const render_context& ctx):
-		  admin_shell{screen::events, "Edit event"},
-		  m_content{ctx.content},
-		  m_revisions{ctx.revisions},
-		  m_users{ctx.users},
-		  m_on_signed_out{ctx.on_signed_out},
-		  m_session{ctx.session},
-		  m_event_id{event.id}
+		  draft_item_editor{event.id, ctx,
+		                    item_editor_words{.shell_title  = "Edit event",
+		                                      .publish_live = "Publish this draft? The schedule changes at once.",
+		                                      .publish_new  = "Publish this event? It goes on the schedule at once.",
+		                                      .off_where    = "the schedule",
+		                                      .unpublished  = "Unpublished. The event is off the schedule and "
+		                                                      "Upcoming Events; it stays here, with its draft, and "
+		                                                      "can be published again.",
+		                                      .publish      = publish_event_draft,
+		                                      .unpublish    = unpublish_event,
+		                                      .describe     = describe_event_publish}}
 		{
-			// Left empty here and filled by build(), for the reason
-			// page_editor_screen's constructor spells out.
-			m_title_text = add_heading(body(), "h2", "", "admin-entity-title");
-
-			attach_status("event-editor-summary");
-
-			m_body = body()->addNew<Wt::WContainerWidget>();
+			load();
 			build();
 		}
 
-		void event_editor_screen::build()
+		void event_editor_screen::reset_fields()
 		{
-			m_body->clear();
+			m_title = m_starts_at = m_ends_at = m_location = m_description = m_season = m_kind = {};
+		}
 
-			const auto event = m_content.find_event_by_id(m_event_id);
-			if(!event.has_value())
-			{
-				add_paragraph(m_body, "This event no longer exists.");
-				return;
-			}
+		void event_editor_screen::build_fields(Wt::WContainerWidget* parent)
+		{
+			const auto& event = m_base;
 
-			set_plain_text(m_title_text, event->title);
+			auto* const group = parent->addNew<Wt::WContainerWidget>();
+			group->setStyleClass("editor-group editor-group-details");
+			add_heading(group, "h3", "Event details");
 
-			add_heading(m_body, "h3", "Event details");
-
-			auto* const form = m_body->addNew<Wt::WContainerWidget>();
+			auto* const form = group->addNew<Wt::WContainerWidget>();
 			// A <div>, never a nested <form>: Wt's progressive-bootstrap fallback
 			// already wraps the page body in one, and HTML5 forbids nesting.
 			form->setStyleClass("admin-form event-fields");
-			ui::track_dirty(form, "event-form");
 
 			m_title = add_form_field(form, "event-title", "Title", std::make_unique<Wt::WLineEdit>(), true);
-			m_title.control->setValueText(Wt::WString::fromUTF8(event->title));
+			m_title.control->setValueText(Wt::WString::fromUTF8(event.title));
 
 			// Two text fields rather than a date widget: the format is the one
 			// admin::datetime_format names, which is also what a snapshot and an
 			// exported fixture carry, and a JavaScript date picker would leave a
 			// coach with no way to type a date at all when scripting is off.
 			m_starts_at = add_form_field(form, "event-starts-at", "Starts", std::make_unique<Wt::WLineEdit>(), true);
-			m_starts_at.control->setValueText(Wt::WString::fromUTF8(format_datetime(event->starts_at)));
+			m_starts_at.control->setValueText(Wt::WString::fromUTF8(format_datetime(event.starts_at)));
 
 			// Through add_paragraph rather than a hand-rolled WText:
 			// setInline(false) alone emits a bare <div>, which is not what a
@@ -282,7 +281,7 @@ namespace admin
 			// "Null" and an epoch value formats as 1970 — either one, pre-filled
 			// into the field, invites a coach to save it as a real end time. See
 			// format_datetime.
-			m_ends_at.control->setValueText(Wt::WString::fromUTF8(format_datetime(event->ends_at)));
+			m_ends_at.control->setValueText(Wt::WString::fromUTF8(format_datetime(event.ends_at)));
 
 			auto* const ends_help =
 			  add_paragraph(form,
@@ -293,189 +292,112 @@ namespace admin
 			m_ends_at.control->setAttributeValue("aria-describedby", "event-ends-at-help event-ends-at-error");
 
 			m_location = add_form_field(form, "event-location", "Location", std::make_unique<Wt::WLineEdit>(), false);
-			m_location.control->setValueText(Wt::WString::fromUTF8(event->location));
+			m_location.control->setValueText(Wt::WString::fromUTF8(event.location));
 
 			m_description =
 			  add_form_field(form, "event-description", "Description", std::make_unique<Wt::WTextArea>(), false);
-			m_description.control->setValueText(Wt::WString::fromUTF8(event->description));
+			m_description.control->setValueText(Wt::WString::fromUTF8(event.description));
 
 			m_season = add_form_field(form, "event-season", "Season", std::make_unique<Wt::WLineEdit>(), false);
 			// A native input attribute, so the field still constrains input with
 			// JavaScript off.
 			m_season.control->setAttributeValue("type", "number");
-			m_season.control->setValueText(std::to_string(event->season));
+			m_season.control->setValueText(std::to_string(event.season));
 
 			m_kind = add_form_field(form, "event-kind", "Kind", std::make_unique<Wt::WLineEdit>(), false);
-			m_kind.control->setValueText(Wt::WString::fromUTF8(event->kind));
-
-			auto* const actions = m_body->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("admin-actions");
-
-			auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "save-event");
-			ui::follow_dirty(save_button, "event-form", "Save", "event-editor-summary", m_just_saved);
-			m_just_saved = false;
-			save_button->clicked().connect([this] { save(); });
-
-			// Not offered at all to a session that may no longer edit this
-			// site's content. handle_path refreshes the session before every
-			// internal navigation, so this reads the account's CURRENT
-			// authority rather than whatever it held when the tab was opened
-			// — and remove_event() re-reads the row itself for the press that
-			// beats the next navigation to it.
-			if(!may_edit_content(m_session))
-			{
-				return;
-			}
-
-			auto* const delete_button = ui::add_button(actions, "Delete event", ui::button_kind::destructive, "delete-event");
-			delete_button->clicked().connect([this] { remove_event(); });
+			m_kind.control->setValueText(Wt::WString::fromUTF8(event.kind));
 		}
 
-		void event_editor_screen::save()
+		event_entry event_editor_screen::form_state() const
 		{
-			// The sign-in first, as every admin write: signed out, the tab is
-			// already on /members and nothing below may run.
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			event_entry state = m_base;
+			if(m_title.control == nullptr)
 			{
-				return;
+				return state;
 			}
-			// Still signed in is not still permitted: a demotion since the render
-			// leaves the account present and the write refused.
-			if(const auto refusal = content_write_refusal(m_session, "saved"); !refusal.empty())
+			state.title = trim(m_title.control->valueText().toUTF8());
+			// A time that does not parse is an invalid WDateTime here, and
+			// valid() refuses it by its text, which says which mistake it is.
+			state.starts_at = Wt::WDateTime::fromString(starts_text(), datetime_format);
+			const auto ends = ends_text();
+			state.ends_at   = ends.empty() ? Wt::WDateTime{} : Wt::WDateTime::fromString(ends, datetime_format);
+			state.location  = trim(m_location.control->valueText().toUTF8());
+			// Prose, so leading whitespace may be deliberate and NEEDS-INPUT
+			// markers stay verbatim.
+			state.description = m_description.control->valueText().toUTF8();
+			state.season      = parse_int(m_season.control->valueText().toUTF8(), m_base.season);
+			state.kind        = trim(m_kind.control->valueText().toUTF8());
+			return state;
+		}
+
+		std::vector<placement> event_editor_screen::form_placements(const event_entry&) const
+		{
+			return {};
+		}
+
+		bool event_editor_screen::form_differs(const event_entry& state, const std::vector<placement>& placements) const
+		{
+			// An end time typed wrongly parses to "no end time", which an event
+			// with none already has: compared as entries the form would look
+			// unchanged, and Publish would put the draft live without it.
+			// Typed text that is not a time is a change, for valid() to refuse.
+			if(m_title.control != nullptr)
 			{
-				report(refusal);
-				return;
+				const auto ends = ends_text();
+				if(!ends.empty() && !Wt::WDateTime::fromString(ends, datetime_format).isValid())
+				{
+					return true;
+				}
 			}
+			return draft_item_editor::form_differs(state, placements);
+		}
+
+		bool event_editor_screen::valid(event_entry& state, const std::string& refused)
+		{
 			clear_field_error(m_title);
 			clear_field_error(m_starts_at);
 			clear_field_error(m_ends_at);
 
-			const auto current = m_content.find_event_by_id(m_event_id);
-			if(!current.has_value())
-			{
-				report("This event no longer exists, so nothing was saved.");
-				build();
-				return;
-			}
-
-			const auto title       = trim(m_title.control->valueText().toUTF8());
-			const auto starts_text = trim(m_starts_at.control->valueText().toUTF8());
-			const auto ends_text   = trim(m_ends_at.control->valueText().toUTF8());
-
-			if(title.empty())
+			if(state.title.empty())
 			{
 				set_field_error(m_title, "An event needs a title.");
-				report("The event was not saved: it needs a title.");
-				return;
+				report(refused + ": the event needs a title.");
+				return false;
 			}
 
 			// A start time is required and must parse. Storing an invalid one
 			// would drop the event out of /upcoming-events and out of its season
 			// on /schedule at once — visibly gone from the site, with nothing
 			// anywhere saying why.
-			const auto starts = Wt::WDateTime::fromString(starts_text, datetime_format);
-			if(!starts.isValid())
+			if(!state.starts_at.isValid())
 			{
 				set_field_error(m_starts_at, "Use the form " + datetime_example + ".");
-				report("The event was not saved: the start time must read like " + datetime_example + ".");
-				return;
+				report(refused + ": the start time must read like " + datetime_example + ".");
+				return false;
 			}
 
-			// Default-constructed, i.e. invalid, and that is what an empty field
-			// means: no end time. Only a NON-empty field that fails to parse is a
-			// mistake, and it is refused rather than quietly stored as "no end
-			// time" — a coach who typed a date wrongly must not have it silently
-			// discarded.
-			Wt::WDateTime ends;
-			if(!ends_text.empty())
+			// An empty end field means no end time. Only a NON-empty field that
+			// fails to parse is a mistake, and it is refused rather than quietly
+			// stored as "no end time" — a coach who typed a date wrongly must
+			// not have it silently discarded.
+			if(!ends_text().empty() && !state.ends_at.isValid())
 			{
-				ends = Wt::WDateTime::fromString(ends_text, datetime_format);
-				if(!ends.isValid())
-				{
-					set_field_error(m_ends_at, "Use the form " + datetime_example + ", or leave it empty.");
-					report("The event was not saved: the end time must read like " + datetime_example +
-					       ", or be left empty.");
-					return;
-				}
-
-				if(ends < starts)
-				{
-					// schedule_section renders both times as written, so an event
-					// that ends before it starts is published exactly as typed —
-					// there is no downstream check, and the only reading a visitor
-					// gets is that the team cannot tell the time.
-					set_field_error(m_ends_at, "An event cannot end before it starts.");
-					report("The event was not saved: it would end before it starts.");
-					return;
-				}
+				set_field_error(m_ends_at, "Use the form " + datetime_example + ", or leave it empty.");
+				report(refused + ": the end time must read like " + datetime_example + ", or be left empty.");
+				return false;
 			}
 
-			// Snapshot BEFORE the write, so the revision holds what the event used
-			// to be rather than a copy of what it has become.
-			const event_entry before = *current;
-
-			event_entry updated = before;
-			updated.title       = title;
-			updated.starts_at   = starts;
-			updated.ends_at     = ends;
-			updated.location    = trim(m_location.control->valueText().toUTF8());
-			// Prose, so leading whitespace may be deliberate and NEEDS-INPUT
-			// markers stay verbatim.
-			updated.description = m_description.control->valueText().toUTF8();
-			updated.season      = parse_int(m_season.control->valueText().toUTF8(), before.season);
-			updated.kind        = trim(m_kind.control->valueText().toUTF8());
-
-			if(!m_content.update_event(updated))
+			if(state.ends_at.isValid() && state.ends_at < state.starts_at)
 			{
-				report("This event no longer exists, so nothing was saved.");
-				build();
-				return;
+				// schedule_section renders both times as written, so an event
+				// that ends before it starts is published exactly as typed —
+				// there is no downstream check, and the only reading a visitor
+				// gets is that the team cannot tell the time.
+				set_field_error(m_ends_at, "An event cannot end before it starts.");
+				report(refused + ": it would end before it starts.");
+				return false;
 			}
-
-			const auto summary = describe_event_change(before, updated);
-			// Outside any transaction_scope, and none is opened: a single
-			// content_db write is already atomic, and revision_db is a separate
-			// connection that would block on a lock this thread held.
-			m_revisions.record(entity_kind::event, m_event_id, to_json(before), m_session.user_id, summary);
-
-			announce("Saved. " + summary);
-			m_just_saved = true;
-			build();
-		}
-
-		void event_editor_screen::remove_event()
-		{
-			// The actor's ROW, re-read here and nowhere earlier. A delete
-			// cascades and the only way back is the revision this handler is
-			// about to record, so the authority it runs on must come from the
-			// database and not from the render that built the button.
-			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
-			{
-				build();
-				report(refusal);
-				return;
-			}
-
-			const auto current = m_content.find_event_by_id(m_event_id);
-			if(!current.has_value())
-			{
-				report("This event no longer exists.");
-				build();
-				return;
-			}
-
-			const auto summary = "Deleted the event '" + current->title + "'";
-
-			m_content.delete_event(m_event_id);
-			m_revisions.record(entity_kind::event, m_event_id, to_json(*current), m_session.user_id, summary);
-
-			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
-			{
-				app->setInternalPath(std::string{paths::admin_path} + "/events", true);
-				return;
-			}
-			report(summary + ".");
-			build();
+			return true;
 		}
 	} // namespace
 

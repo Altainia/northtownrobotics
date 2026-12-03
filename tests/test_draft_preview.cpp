@@ -773,3 +773,28 @@ TEST_CASE("a sponsor's preview is routed at /admin/sponsors/<id>/preview and not
 	CHECK(admin::render_admin_screen(base + "/previews", fixture.context()) == nullptr);
 	CHECK(admin::render_admin_screen("/admin/sponsors/999999/preview", fixture.context()) == nullptr);
 }
+
+TEST_CASE("an event's preview is routed at /admin/events/<id>/preview and nothing longer", "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+	auto event                   = *fixture.content.find_event_by_id(fixture.event_id);
+	event.title                  = "Routed event";
+	fixture.save(admin::entity_kind::event, fixture.event_id, admin::to_json(event));
+
+	const auto base   = "/admin/events/" + std::to_string(fixture.event_id);
+	const auto widget = admin::render_admin_screen(base + "/preview", fixture.context());
+	REQUIRE(widget != nullptr);
+	CHECK(render(*widget).find("Routed event") != std::string::npos);
+	CHECK(render(*widget).find("Preview of a draft — not on the site") != std::string::npos);
+	CHECK(admin::render_admin_screen(base + "/preview/x", fixture.context()) == nullptr);
+	CHECK(admin::render_admin_screen(base + "/previews", fixture.context()) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/events/999999/preview", fixture.context()) == nullptr);
+	// The editor is still at the bare id.
+	const auto editor = admin::render_admin_screen(base, fixture.context());
+	REQUIRE(editor != nullptr);
+	CHECK(render(*editor).find("id=\"event-editor-form\"") != std::string::npos);
+}

@@ -174,4 +174,22 @@ namespace admin
 
 	// What the sponsor's publish confirmation shows.
 	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id);
+
+	// An event's draft through the same sequence: its title re-checked (not
+	// blank), a start time, and an end not before the start. No image, no
+	// album, nothing after the content step. An event not on the site with
+	// no draft is published as it stands. `expected_version` as for a page.
+	publish_result publish_event_draft(const render_context& ctx,
+	                                   long long             event_id,
+	                                   const publish_hooks&  hooks            = {},
+	                                   std::optional<int>    expected_version = std::nullopt);
+
+	// Takes a live event off the schedule and Upcoming Events, keeping it
+	// and its draft. Records "Unpublished the event '<title>'". False when it
+	// was not live, is gone, or the actor may not publish.
+	bool unpublish_event(const render_context& ctx, long long event_id);
+
+	// What the event's publish confirmation shows (no media lists: an event
+	// has no image).
+	publish_preview describe_event_publish(const render_context& ctx, long long event_id);
 } // namespace admin

@@ -85,6 +85,20 @@ namespace
 		click(editor, "delete-sponsor");
 		click(editor, "delete-sponsor-confirm");
 	}
+
+	// An event editor's Publish… (Save & publish… when the form has
+	// changed) and its confirmation.
+	void publish_event(Wt::WWidget& editor)
+	{
+		click(editor, "publish-event");
+		click(editor, "publish-confirm");
+	}
+
+	void delete_event(Wt::WWidget& editor)
+	{
+		click(editor, "delete-event");
+		click(editor, "delete-event-confirm");
+	}
 } // namespace
 
 // ── What the brief pins ───────────────────────────────────────────────────────
@@ -858,7 +872,10 @@ TEST_CASE("an event with no end time saves and stays empty")
 	REQUIRE(ed != nullptr);
 
 	type_into(*ed, "event-location", "The workshop");
-	click(*ed, "save-event");
+	click(*ed, "save-draft");
+	// A draft, until it is published.
+	CHECK(fx.content.find_event_by_id(e.id)->location.empty());
+	publish_event(*ed);
 
 	const auto after = fx.content.find_event_by_id(e.id);
 	REQUIRE(after.has_value());
@@ -892,7 +909,7 @@ TEST_CASE("an unparseable or backwards event time is refused")
 	// drops the event out of /upcoming-events and out of its season on
 	// /schedule at once, visibly gone with nothing saying why.
 	type_into(*ed, "event-starts-at", "10 January 2026");
-	click(*ed, "save-event");
+	click(*ed, "save-draft");
 	CHECK(fx.content.find_event_by_id(e.id)->starts_at == e.starts_at);
 	CHECK_FALSE(text_of(*ed, "event-starts-at-error").empty());
 
@@ -901,7 +918,7 @@ TEST_CASE("an unparseable or backwards event time is refused")
 	// silently discarded.
 	type_into(*ed, "event-starts-at", "2026-01-10T09:00");
 	type_into(*ed, "event-ends-at", "half past four");
-	click(*ed, "save-event");
+	click(*ed, "save-draft");
 	CHECK_FALSE(fx.content.find_event_by_id(e.id)->ends_at.isValid());
 	// The MESSAGE, not merely some message. Dropping this guard leaves the
 	// invalid end time to fall through to the ends-before-starts check below —
@@ -914,19 +931,20 @@ TEST_CASE("an unparseable or backwards event time is refused")
 	// An end before the start is published exactly as typed: schedule_section
 	// renders both times as written and nothing downstream checks them.
 	type_into(*ed, "event-ends-at", "2026-01-10T08:00");
-	click(*ed, "save-event");
+	click(*ed, "save-draft");
 	CHECK_FALSE(fx.content.find_event_by_id(e.id)->ends_at.isValid());
 	CHECK(text_of(*ed, "event-ends-at-error").find("before it starts") != std::string::npos);
 
 	// An empty title is refused on its own field.
 	type_into(*ed, "event-ends-at", "");
 	type_into(*ed, "event-title", "  ");
-	click(*ed, "save-event");
+	click(*ed, "save-draft");
 	CHECK(fx.content.find_event_by_id(e.id)->title == "Kickoff");
 	CHECK_FALSE(text_of(*ed, "event-title-error").empty());
 
-	// None of the four refusals wrote anything, so none of them may have
-	// recorded a revision claiming otherwise.
+	// None of the four refusals wrote anything — no draft either — so none
+	// of them may have recorded a revision claiming otherwise.
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::event, e.id).has_value());
 	CHECK(fx.revisions.history_for(admin::entity_kind::event, e.id).empty());
 }
 
@@ -950,7 +968,8 @@ TEST_CASE("an event save records the state it replaced")
 
 	type_into(*ed, "event-starts-at", "2026-01-17T09:00");
 	type_into(*ed, "event-ends-at", "2026-01-17T17:00");
-	click(*ed, "save-event");
+	// Save & publish: the typing goes into the draft, then live.
+	publish_event(*ed);
 
 	const auto after = fx.content.find_event_by_id(e.id);
 	REQUIRE(after.has_value());
@@ -989,12 +1008,31 @@ TEST_CASE("the events list creates an event and the editor deletes it")
 	// Not on site until it is published.
 	CHECK_FALSE(created.front().published);
 
+	// The list says so in words, in the row's own cell (the intro
+	// paragraph names "Not on site" too).
+	// (A fresh list: create moves the tab to the editor without redrawing
+	// this one.)
+	const auto listed = render(*admin::make_event_list(ctx));
+	const auto cell   = listed.find("event-row-state");
+	REQUIRE(cell != std::string::npos);
+	CHECK(listed.find(">Not on site<", cell) != std::string::npos);
+
 	auto ed = admin::make_event_editor(created.front().id, ctx);
 	REQUIRE(ed != nullptr);
+	// A draft, which goes with the event.
+	type_into(*ed, "event-location", "The workshop");
+	click(*ed, "save-draft");
+	REQUIRE(fx.drafts.find(admin::entity_kind::event, created.front().id).has_value());
+	// Asked first: nothing is deleted by the first press.
 	click(*ed, "delete-event");
+	CHECK(fx.content.load_events_all().size() == 1);
+	CHECK(text_of(*ed, "editor-confirm-question") ==
+	      "Delete the event 'Untitled event'? It leaves the site at once, with its draft.");
+	click(*ed, "delete-event-confirm");
 
 	CHECK(fx.content.load_events_all().empty());
 	CHECK(fx.revisions.history_for(admin::entity_kind::event, created.front().id).size() == 1);
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::event, created.front().id).has_value());
 }
 
 // ── The change summaries ──────────────────────────────────────────────────────
@@ -1294,7 +1332,7 @@ TEST_CASE("a demotion between the render and the press deletes no event")
 
 	fx.demote(editor_id, auth::role::student);
 
-	click(*ed, "delete-event");
+	delete_event(*ed);
 
 	CHECK(fx.content.find_event_by_id(ev.id).has_value());
 	CHECK(text_of(*ed, "event-editor-summary").find("access changed") != std::string::npos);
@@ -1783,4 +1821,160 @@ TEST_CASE("without JavaScript a coach's sponsor Publish asks in the page, and Un
 	      "Take Acme Robotics off the sponsors page? It stays here and can be published again.");
 	click(*ed, "unpublish-confirm");
 	CHECK_FALSE(fx.content.find_sponsor_by_id(sponsor)->published);
+}
+
+// ── The event editor on drafts (Part B) ───────────────────────────────────────
+
+namespace
+{
+	long long add_kickoff(editor_fixture& fx)
+	{
+		event_entry e;
+		e.title     = "Kickoff";
+		e.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
+		e.season    = 2026;
+		e.location  = "The gym";
+		return fx.content.add_event(e);
+	}
+} // namespace
+
+TEST_CASE("a drafter's event editor saves in a draft, with Preview but no Publish, Unpublish or Delete")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     event = add_kickoff(fx);
+	sign_in_drafter(fx);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(event, ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "save-draft") != nullptr);
+	CHECK(find_by_id<Wt::WAnchor>(*ed, "preview-draft") != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "publish-event") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "unpublish-event") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "delete-event") == nullptr);
+	const auto html = render(*ed);
+	CHECK(html.find("admin/events/" + std::to_string(event) + "/preview") != std::string::npos);
+	CHECK(html.find("id=\"event-editor-form\"") != std::string::npos);
+	// An event shows no image: its editor carries no picker to open.
+	CHECK(html.find("picker-dialog") == std::string::npos);
+
+	type_into(*ed, "event-starts-at", "2026-01-17T10:00");
+	type_into(*ed, "event-location", "The cafeteria");
+	click(*ed, "save-draft");
+	const auto draft = fx.drafts.find(admin::entity_kind::event, event);
+	REQUIRE(draft.has_value());
+	CHECK(draft->payload.placements.empty());
+	const auto drafted = admin::event_from_json(draft->payload.snapshot_json);
+	REQUIRE(drafted.has_value());
+	CHECK(drafted->location == "The cafeteria");
+	CHECK(drafted->starts_at == Wt::WDateTime{Wt::WDate{2026, 1, 17}, Wt::WTime{10, 0}});
+	// The live event is untouched until a coach publishes.
+	CHECK(fx.content.find_event_by_id(event)->location == "The gym");
+	CHECK(fx.revisions.history_for(admin::entity_kind::event, event).empty());
+	// Reopened, the form is the draft's.
+	auto reopened = admin::make_event_editor(event, ctx);
+	CHECK(value_of(*reopened, "event-location") == "The cafeteria");
+	CHECK(value_of(*reopened, "event-starts-at") == "2026-01-17T10:00");
+}
+
+TEST_CASE("a drafter may create an event from the list, and it starts Not on site with no draft")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	auto ctx  = fx.context();
+	auto list = admin::make_event_list(ctx);
+	REQUIRE(list != nullptr);
+	click(*list, "new-event");
+
+	const auto created = fx.content.load_events_all();
+	REQUIRE(created.size() == 1);
+	CHECK_FALSE(created.front().published);
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::event, created.front().id).has_value());
+}
+
+TEST_CASE("a second Save draft over a newer event draft is refused and keeps the typing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     event = add_kickoff(fx);
+	fx.sign_in_as(auth::role::admin);
+	auto ctx   = fx.context();
+	auto first = admin::make_event_editor(event, ctx);
+	auto other = admin::make_event_editor(event, ctx);
+	REQUIRE(first != nullptr);
+	REQUIRE(other != nullptr);
+
+	type_into(*first, "event-location", "The cafeteria");
+	click(*first, "save-draft");
+	REQUIRE(fx.drafts.find(admin::entity_kind::event, event).has_value());
+
+	type_into(*other, "event-location", "The library");
+	click(*other, "save-draft");
+	CHECK(text_of(*other, "event-editor-summary").find("Someone else saved this draft") != std::string::npos);
+	CHECK(value_of(*other, "event-location") == "The library");
+	CHECK(admin::event_from_json(fx.drafts.find(admin::entity_kind::event, event)->payload.snapshot_json)->location ==
+	      "The cafeteria");
+}
+
+TEST_CASE("an event's Publish… with an end time that is not a time refuses rather than dropping it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     event = add_kickoff(fx);
+	fx.sign_in_as(auth::role::admin);
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(event, ctx);
+	REQUIRE(ed != nullptr);
+	// A saved draft, so Publish… has something to put live.
+	type_into(*ed, "event-location", "The cafeteria");
+	click(*ed, "save-draft");
+	REQUIRE(fx.drafts.find(admin::entity_kind::event, event).has_value());
+
+	// The event has no end time, and garbage parses to none: the form must
+	// still count as changed, so the refusal says what is wrong.
+	type_into(*ed, "event-ends-at", "half past four");
+	click(*ed, "publish-event");
+	CHECK(text_of(*ed, "event-editor-summary").starts_with("Nothing was published: the end time must read like"));
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "publish-confirm") == nullptr);
+	CHECK(fx.content.find_event_by_id(event)->location == "The gym");
+	CHECK(value_of(*ed, "event-ends-at") == "half past four");
+}
+
+TEST_CASE("without JavaScript a coach's event Publish asks in the page, and Unpublish takes it off")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     event = add_kickoff(fx);
+	fx.sign_in_as(auth::role::admin);
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(event, ctx);
+	REQUIRE(ed != nullptr);
+
+	type_into(*ed, "event-title", "Season kickoff");
+	click(*ed, "save-draft");
+	click(*ed, "publish-event");
+	CHECK(text_of(*ed, "editor-confirm-question") == "Publish this draft? The schedule changes at once.");
+	CHECK(fx.content.find_event_by_id(event)->title == "Kickoff");
+	click(*ed, "publish-confirm");
+	CHECK(fx.content.find_event_by_id(event)->title == "Season kickoff");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::event, event).has_value());
+
+	click(*ed, "unpublish-event");
+	CHECK(text_of(*ed, "editor-confirm-question") ==
+	      "Take Season kickoff off the schedule? It stays here and can be published again.");
+	click(*ed, "unpublish-confirm");
+	CHECK_FALSE(fx.content.find_event_by_id(event)->published);
 }

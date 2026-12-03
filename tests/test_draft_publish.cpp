@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -1498,4 +1499,246 @@ TEST_CASE("describe_sponsor_publish says what a sponsor's publish will do")
 	CHECK(preview.needs_input == std::vector<std::string>{"Name: the sponsor is not listed"});
 	REQUIRE(preview.tray_photos.size() == 1);
 	CHECK(preview.tray_photos.front().alt_text == "The Acme logo");
+}
+
+// ── Events ────────────────────────────────────────────────────────────────────
+
+namespace
+{
+	long long add_event(editor_fixture& fx, bool published = true)
+	{
+		event_entry e;
+		e.title     = "Kickoff";
+		e.starts_at = Wt::WDateTime{Wt::WDate{2099, 1, 10}, Wt::WTime{9, 0}};
+		e.season    = 2099;
+		e.location  = "The gym";
+		e.published = published;
+		return fx.content.add_event(e);
+	}
+
+	void save_event_draft(editor_fixture& fx, const event_entry& snap, long long by)
+	{
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(snap);
+		const auto existing   = fx.drafts.find(admin::entity_kind::event, snap.id);
+		REQUIRE(fx.drafts.save(admin::entity_kind::event, snap.id, payload,
+		                       existing ? std::optional<int>{existing->version} : std::nullopt, by, 0) ==
+		        admin::draft_save::saved);
+	}
+
+	// Whether a visitor's Upcoming Events (from 2000) shows the event titled `title`.
+	bool upcoming_shows(editor_fixture& fx, const std::string& title)
+	{
+		const auto events = fx.content.load_upcoming_events(Wt::WDateTime{Wt::WDate{2000, 1, 1}, Wt::WTime{0, 0}});
+		return std::ranges::any_of(events, [&](const event_entry& e) { return e.title == title; });
+	}
+
+	bool schedule_shows(editor_fixture& fx, const std::string& title)
+	{
+		for(const auto& [season, events]: fx.content.load_events_by_season())
+		{
+			if(std::ranges::any_of(events, [&](const event_entry& e) { return e.title == title; }))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+} // namespace
+
+TEST_CASE("publish_event_draft writes the event and records History")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"event-publish"};
+	const auto                 event   = add_event(fx);
+	const auto                 drafter = make_drafter(fx);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+
+	auto snap      = *fx.content.find_event_by_id(event);
+	snap.title     = "Season kickoff";
+	snap.starts_at = Wt::WDateTime{Wt::WDate{2099, 1, 17}, Wt::WTime{10, 0}};
+	snap.location  = "The cafeteria";
+	save_event_draft(fx, snap, drafter);
+	sign_in(fx, coach);
+	auto       ctx     = fx.context();
+	const auto version = fx.drafts.find(admin::entity_kind::event, event)->version;
+	// The draft is nowhere a visitor looks before the publish.
+	CHECK_FALSE(upcoming_shows(fx, "Season kickoff"));
+	CHECK_FALSE(schedule_shows(fx, "Season kickoff"));
+
+	const auto result = admin::publish_event_draft(ctx, event, {}, version);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(result.message == "Published. The schedule now shows this version.");
+	CHECK(result.summary == "Published Ava Quill's draft: changed title, start time and location");
+
+	const auto live = fx.content.find_event_by_id(event);
+	CHECK(live->title == "Season kickoff");
+	CHECK(live->location == "The cafeteria");
+	CHECK(live->published);
+	CHECK(upcoming_shows(fx, "Season kickoff"));
+	CHECK(schedule_shows(fx, "Season kickoff"));
+
+	const auto history = fx.revisions.history_for(admin::entity_kind::event, event);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary == result.summary);
+	// What it replaced, not what it made.
+	CHECK(admin::event_from_json(history.front().snapshot_json)->title == "Kickoff");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::event, event).has_value());
+}
+
+TEST_CASE("a new event is in neither Upcoming Events nor the schedule until it is published")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"event-publish-new"};
+	const auto                 event = add_event(fx, false);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	auto ctx = fx.context();
+	CHECK_FALSE(upcoming_shows(fx, "Kickoff"));
+	CHECK_FALSE(schedule_shows(fx, "Kickoff"));
+
+	const auto result = admin::publish_event_draft(ctx, event, {}, admin::expect_no_draft);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(result.summary == "Published the new event 'Kickoff'");
+	CHECK(upcoming_shows(fx, "Kickoff"));
+	CHECK(schedule_shows(fx, "Kickoff"));
+}
+
+TEST_CASE("publish_event_draft refuses a blank title, no start, or an end before the start, keeping the draft")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"event-publish-refused"};
+	const auto                 event = add_event(fx);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	auto ctx = fx.context();
+
+	auto snap    = *fx.content.find_event_by_id(event);
+	snap.ends_at = Wt::WDateTime{Wt::WDate{2099, 1, 10}, Wt::WTime{8, 0}};
+	save_event_draft(fx, snap, coach);
+	auto result = admin::publish_event_draft(ctx, event);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message == "The draft was not published: the event would end before it starts.");
+
+	snap.ends_at   = Wt::WDateTime{};
+	snap.starts_at = Wt::WDateTime{};
+	save_event_draft(fx, snap, coach);
+	result = admin::publish_event_draft(ctx, event);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message == "The draft was not published: the event needs a start time.");
+
+	snap.starts_at = Wt::WDateTime{Wt::WDate{2099, 1, 10}, Wt::WTime{9, 0}};
+	snap.title     = "   ";
+	save_event_draft(fx, snap, coach);
+	result = admin::publish_event_draft(ctx, event);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message == "The draft was not published: the event needs a title.");
+
+	CHECK(fx.content.find_event_by_id(event)->title == "Kickoff");
+	CHECK(fx.revisions.history_for(admin::entity_kind::event, event).empty());
+	CHECK(fx.drafts.find(admin::entity_kind::event, event).has_value());
+}
+
+TEST_CASE("publish_event_draft refuses a stale expected_version and keeps the newer draft")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"event-publish-stale"};
+	const auto                 event = add_event(fx);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	auto snap     = *fx.content.find_event_by_id(event);
+	snap.location = "Asked about";
+	save_event_draft(fx, snap, coach);
+	const auto asked = fx.drafts.find(admin::entity_kind::event, event)->version;
+	// Saved again after the confirmation was drawn.
+	snap.location = "Saved since";
+	save_event_draft(fx, snap, coach);
+	auto ctx = fx.context();
+
+	const auto result = admin::publish_event_draft(ctx, event, {}, asked);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(fx.content.find_event_by_id(event)->location == "The gym");
+	const auto kept = fx.drafts.find(admin::entity_kind::event, event);
+	REQUIRE(kept.has_value());
+	CHECK(admin::event_from_json(kept->payload.snapshot_json)->location == "Saved since");
+
+	const auto none = admin::publish_event_draft(ctx, event, {}, admin::expect_no_draft);
+	CHECK(none.outcome == admin::publish_outcome::refused);
+	CHECK(fx.revisions.history_for(admin::entity_kind::event, event).empty());
+}
+
+TEST_CASE("unpublish_event takes it off Upcoming Events and the schedule, and it publishes again as it stands")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"event-unpublish"};
+	const auto                 event = add_event(fx);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	auto ctx = fx.context();
+
+	REQUIRE(admin::unpublish_event(ctx, event));
+	CHECK_FALSE(fx.content.find_event_by_id(event)->published);
+	CHECK_FALSE(upcoming_shows(fx, "Kickoff"));
+	CHECK_FALSE(schedule_shows(fx, "Kickoff"));
+	const auto history = fx.revisions.history_for(admin::entity_kind::event, event);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary == "Unpublished the event 'Kickoff'");
+	CHECK_FALSE(admin::unpublish_event(ctx, event));
+
+	const auto again = admin::publish_event_draft(ctx, event, {}, admin::expect_no_draft);
+	REQUIRE(again.outcome == admin::publish_outcome::published);
+	CHECK(again.summary == "Published the event 'Kickoff'");
+	CHECK(upcoming_shows(fx, "Kickoff"));
+}
+
+TEST_CASE("a drafter may not unpublish or publish an event")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"event-drafter-refused"};
+	const auto                 event   = add_event(fx);
+	const auto                 drafter = make_drafter(fx);
+	auto                       snap    = *fx.content.find_event_by_id(event);
+	snap.title                         = "Kickoff, drafted";
+	save_event_draft(fx, snap, drafter);
+	sign_in(fx, drafter);
+	auto ctx = fx.context();
+
+	CHECK_FALSE(admin::unpublish_event(ctx, event));
+	CHECK(admin::publish_event_draft(ctx, event).outcome == admin::publish_outcome::refused);
+	CHECK(fx.content.find_event_by_id(event)->title == "Kickoff");
+	CHECK(fx.content.find_event_by_id(event)->published);
+}
+
+TEST_CASE("describe_event_publish says what an event's publish will do")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"event-describe"};
+	const auto                 event = add_event(fx, false);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	auto snap        = *fx.content.find_event_by_id(event);
+	snap.description = "NEEDS-INPUT: what the kickoff covers";
+	save_event_draft(fx, snap, coach);
+	auto ctx = fx.context();
+
+	const auto preview = admin::describe_event_publish(ctx, event);
+	CHECK(preview.summary == "Published the new event 'Kickoff'");
+	CHECK(preview.needs_input == std::vector<std::string>{"Description: hidden from visitors"});
+	CHECK(preview.tray_photos.empty());
+	CHECK(preview.alt_changes.empty());
+	CHECK(preview.not_listed.empty());
+
+	snap.title = "NEEDS-INPUT: the event's title";
+	snap.location = "NEEDS-INPUT: where";
+	save_event_draft(fx, snap, coach);
+	CHECK(admin::describe_event_publish(ctx, event).needs_input ==
+	      std::vector<std::string>{"Title: the event is not listed", "Location: hidden from visitors",
+	                               "Description: hidden from visitors"});
 }

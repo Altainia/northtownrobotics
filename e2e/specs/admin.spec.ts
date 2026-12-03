@@ -467,8 +467,18 @@ async function createEvent(page: Page, title: string) {
       ['#event-starts-at', '2020-03-12T08:30'],
       ['#event-location', 'Northtown build space'],
     ],
-    '#save-event',
+    '#save-draft',
   );
+  // Published, so the list names it by its title and History has its rows;
+  // then taken off again, so no public page (the schedule) changes under a
+  // scan another worker is running.
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  await clickSettled(page, '#publish-event');
+  await clickSettled(page, page.locator('dialog#editor-dialog[open] #publish-confirm'));
+  await expect(page.locator('#event-editor-live')).toContainText('Published.');
+  await clickSettled(page, '#unpublish-event');
+  await clickSettled(page, page.locator('dialog#editor-dialog[open] #unpublish-confirm'));
+  await expect(page.locator('#event-editor-live')).toContainText('Unpublished.');
 }
 
 // ── The authorization boundary, part one: it needs no fixtures ──────────────
@@ -4041,13 +4051,27 @@ test.describe('Save buttons follow the form', () => {
     }
   });
 
-  test('event Save is disabled until something changes', async ({ browser }) => {
+  // The event editor's bar is the drafts frame's too (event-drafts.spec.ts
+  // drives its saves and publishes).
+  test('event Save draft is disabled until something changes', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await createEvent(page, 'E2E Save Button Event');
       await gotoSettled(page, new URL(page.url()).pathname);
-      await expectSaveCycle(page, '#event-title', '#save-event');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const save = page.locator('#save-draft');
+      await expect(save).toBeDisabled();
+      await expect(save).toHaveText('Save draft');
+      await page.locator('#event-title').pressSequentially(' ');
+      await expect(save).toBeEnabled();
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      await expect(page.locator('#publish-event')).toHaveText('Save & publish…');
+      await clickSettled(page, save);
+      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await expect(save).toBeDisabled();
       await clickSettled(page, '#delete-event');
+      await clickSettled(page, '#delete-event-confirm');
+      await page.waitForURL(/\/admin\/events(\?|$)/);
     } finally {
       await context.close();
     }

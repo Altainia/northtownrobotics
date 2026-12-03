@@ -317,6 +317,50 @@ async function discardSponsorDraft(page: Page) {
   await expect(page.locator('#discard-draft')).toHaveCount(0);
 }
 
+// The event editor on drafts. content/events.json seeds no event, so each
+// state makes its own (Not on site, so no public page changes) and its undo()
+// deletes it, by the editor path remembered here under its title.
+const a11yEventPaths = new Map<string, string>();
+
+function a11yEventTitle(what: string, scheme: Scheme) {
+  return `E2E A11y ${what} event (${scheme})`;
+}
+
+// A new event, its title saved in a draft; the editor is open on a page load.
+async function createA11yEvent(page: Page, title: string) {
+  await gotoSettled(page, '/admin/events');
+  await clickSettled(page, '#new-event');
+  await page.waitForURL(/\/admin\/events\/\d+$/);
+  const editor = new URL(page.url()).pathname;
+  a11yEventPaths.set(title, editor);
+  await openA11yEvent(page, title);
+  await setForm(page, [['#event-title', title]]);
+  await page.locator('#save-draft').click();
+  await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+  await openA11yEvent(page, title);
+}
+
+async function openA11yEvent(page: Page, title: string) {
+  const editor = a11yEventPaths.get(title);
+  expect(editor, `no event made for ${title}`).toBeTruthy();
+  await gotoSettled(page, editor!);
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  await expect(page.locator('#editor-bar')).toBeVisible();
+}
+
+async function deleteA11yEvent(page: Page, title: string) {
+  const editor = a11yEventPaths.get(title);
+  if (!editor) return;
+  await gotoSettled(page, editor);
+  if ((await page.locator('#delete-event').count()) > 0) {
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await clickSettled(page, '#delete-event');
+    await clickSettled(page, '#delete-event-confirm');
+    await page.waitForURL(/\/admin\/events(\?|$)/);
+  }
+  a11yEventPaths.delete(title);
+}
+
 // A gallery section's album controls (page_editor.cpp), on the seeded Media
 // page: the one gallery section whose album global-setup.ts gave a photo
 // ("2025"). Nothing here presses Add to album, so no gallery entry is written.
@@ -2681,6 +2725,93 @@ const states: PageState[] = [
     undo: async (page) => {
       await clickSettled(page, '#confirm-keep');
       await expect(page.locator('dialog#editor-dialog[open]')).toHaveCount(0);
+    },
+  },
+  {
+    // The event editor on drafts: a draft's banner, its Preview link, the
+    // bar with Discard draft… and "This event", on a page load.
+    name: 'event editor with a draft banner',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await createA11yEvent(page, a11yEventTitle('banner', scheme));
+    },
+    present: [
+      '#draft-banner[role="status"]',
+      '#draft-banner-preview',
+      '#editor-bar',
+      '#discard-draft',
+      '#this-event',
+      '#delete-event',
+    ],
+    undo: async (page, scheme) => {
+      await deleteA11yEvent(page, a11yEventTitle('banner', scheme));
+    },
+  },
+  {
+    // Publish…'s question for an event's draft, with its summary and the
+    // NEEDS-INPUT list (a marker in the description). Answered Keep editing;
+    // the event is deleted.
+    name: 'event publish confirmation',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const title = a11yEventTitle('publish', scheme);
+      await createA11yEvent(page, title);
+      await setForm(page, [['#event-description', `NEEDS-INPUT: a11y event ${scheme}`]]);
+      await page.locator('#save-draft').click();
+      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await openA11yEvent(page, title);
+      await clickSettled(page, '#publish-event');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-needs-input li',
+      'dialog#editor-dialog[open] #publish-confirm',
+      'dialog#editor-dialog[open] #confirm-keep',
+    ],
+    undo: async (page, scheme) => {
+      await clickSettled(page, '#confirm-keep');
+      await deleteA11yEvent(page, a11yEventTitle('publish', scheme));
+    },
+  },
+  {
+    // Delete event…'s question, in the editor's popup. Answered Keep
+    // editing; undo then deletes the event for real.
+    name: 'event delete confirmation',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await createA11yEvent(page, a11yEventTitle('delete', scheme));
+      await clickSettled(page, '#delete-event');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#editor-dialog[open] #delete-event-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    undo: async (page, scheme) => {
+      await clickSettled(page, '#confirm-keep');
+      await expect(page.locator('dialog#editor-dialog[open]')).toHaveCount(0);
+      await deleteA11yEvent(page, a11yEventTitle('delete', scheme));
+    },
+  },
+  {
+    // Unpublish…'s question for a live event (published here, in the past
+    // so Upcoming Events never shows it), in the editor's popup. Answered
+    // Keep editing; undo deletes the event.
+    name: 'event unpublish confirmation',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const title = a11yEventTitle('unpublish', scheme);
+      await createA11yEvent(page, title);
+      await setForm(page, [['#event-starts-at', '2001-03-12T08:30']]);
+      await clickSettled(page, '#publish-event');
+      await clickSettled(page, page.locator('dialog#editor-dialog[open] #publish-confirm'));
+      await expect(page.locator('#event-editor-live')).toContainText('Published.');
+      await openA11yEvent(page, title);
+      await clickSettled(page, '#unpublish-event');
+      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#editor-dialog[open] #unpublish-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    undo: async (page, scheme) => {
+      await clickSettled(page, '#confirm-keep');
+      await deleteA11yEvent(page, a11yEventTitle('unpublish', scheme));
     },
   },
   {

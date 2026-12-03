@@ -44,7 +44,12 @@ namespace admin
 
 		m_body = body()->addNew<Wt::WContainerWidget>();
 		m_body->setStyleClass("page-editor-form");
-		m_picker           = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
+		// Only for a kind that shows an image: an event's editor has no
+		// picker to open, so it carries no dialog for one.
+		if constexpr(traits::has_image)
+		{
+			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
+		}
 		auto* const dialog = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
 		m_frame            = std::make_unique<draft_editor_frame>(m_body, kind + "-editor-form",
 		                                                         frame_words{.kind_noun    = kind,
@@ -71,6 +76,13 @@ namespace admin
 		                          ? std::move(*album_changes)
 		                          : (m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{});
 		return payload;
+	}
+
+	template<typename Entry>
+	bool draft_item_editor<Entry>::form_differs(const Entry& state, const std::vector<placement>& placements) const
+	{
+		const auto saved = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
+		return to_json(state) != to_json(m_base) || placements != saved;
 	}
 
 	template<typename Entry>
@@ -322,8 +334,7 @@ namespace admin
 		// whose Publish… is always enabled, gets the same.
 		auto       state      = form_state();
 		const auto placements = form_placements(state);
-		const auto saved      = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
-		if(to_json(state) != to_json(m_base) || placements != saved)
+		if(form_differs(state, placements))
 		{
 			if(!valid(state, "Nothing was published"))
 			{
@@ -474,4 +485,5 @@ namespace admin
 
 	template class draft_item_editor<robot_entry>;
 	template class draft_item_editor<sponsor_entry>;
+	template class draft_item_editor<event_entry>;
 } // namespace admin

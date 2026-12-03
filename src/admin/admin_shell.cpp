@@ -205,40 +205,37 @@ namespace admin
 		// slug. Sponsors and events have no slug at all, and a robot's slug is
 		// the one field its editor exists to repair — a slug-keyed path cannot
 		// open the row whose slug is the problem.
-		if(path.starts_with("/admin/robots/"))
+		// <id>/preview, and nothing else after an id: the draft (or the live
+		// item) drawn by the public renderer — a robot's page, the sponsors
+		// section with the sponsor in its tier, the schedule with the event
+		// in place.
+		using item_screen = std::unique_ptr<Wt::WWidget> (*)(long long, const render_context&);
+		struct item_routes
 		{
-			auto rest = std::string_view{path}.substr(std::string_view{"/admin/robots/"}.size());
-			// <id>/preview, and nothing else after an id: the draft (or the
-			// live robot) drawn by the public robot page.
+			std::string_view prefix;
+			item_screen      editor;
+			item_screen      preview;
+		};
+		static constexpr item_routes items[] = {
+		  {"/admin/robots/", make_robot_editor, make_robot_preview},
+		  {"/admin/sponsors/", make_sponsor_editor, make_sponsor_preview},
+		  {"/admin/events/", make_event_editor, make_event_preview},
+		};
+		for(const auto& item: items)
+		{
+			if(!path.starts_with(item.prefix))
+			{
+				continue;
+			}
+			const auto rest = std::string_view{path}.substr(item.prefix.size());
 			constexpr std::string_view preview = "/preview";
 			if(rest.ends_with(preview))
 			{
 				const auto id = parse_id(rest.substr(0, rest.size() - preview.size()));
-				return id.has_value() ? make_robot_preview(*id, ctx) : nullptr;
+				return id.has_value() ? item.preview(*id, ctx) : nullptr;
 			}
 			const auto id = parse_id(rest);
-			return id.has_value() ? make_robot_editor(*id, ctx) : nullptr;
-		}
-
-		if(path.starts_with("/admin/sponsors/"))
-		{
-			auto rest = std::string_view{path}.substr(std::string_view{"/admin/sponsors/"}.size());
-			// <id>/preview, as for a robot: the sponsors section with the
-			// draft (or the live sponsor) in its tier.
-			constexpr std::string_view preview = "/preview";
-			if(rest.ends_with(preview))
-			{
-				const auto id = parse_id(rest.substr(0, rest.size() - preview.size()));
-				return id.has_value() ? make_sponsor_preview(*id, ctx) : nullptr;
-			}
-			const auto id = parse_id(rest);
-			return id.has_value() ? make_sponsor_editor(*id, ctx) : nullptr;
-		}
-
-		if(path.starts_with("/admin/events/"))
-		{
-			const auto id = parse_id(std::string_view{path}.substr(std::string_view{"/admin/events/"}.size()));
-			return id.has_value() ? make_event_editor(*id, ctx) : nullptr;
+			return id.has_value() ? item.editor(*id, ctx) : nullptr;
 		}
 
 		// Before the id parse: "all" is not a number, so it can never be a

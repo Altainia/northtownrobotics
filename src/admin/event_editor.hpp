@@ -18,8 +18,10 @@ namespace admin
 	// and a date typo is the single most likely reason to open this screen.
 	std::unique_ptr<Wt::WWidget> make_event_list(const render_context& ctx);
 
-	// One event's fields. Null for an unknown id, which routing turns into the
-	// site's 404.
+	// One event's editor, on drafts (as make_sponsor_editor's, with no image):
+	// Save draft, Preview (/admin/events/<id>/preview), Publish…, Discard
+	// draft…, Unpublish… and Delete event…. Form id event-editor-form. Null
+	// for an unknown id, which routing turns into the site's 404.
 	std::unique_ptr<Wt::WWidget> make_event_editor(long long id, const render_context& ctx);
 
 	// The revision summary: which fields a save actually changed.

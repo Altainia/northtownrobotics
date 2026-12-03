@@ -92,6 +92,13 @@ namespace admin
 		                                  std::vector<placement>                   placements,
 		                                  std::optional<std::vector<album_change>> album_changes);
 
+		// Whether what the form holds differs from what this editor loaded,
+		// so that Publish… saves it first (Save & publish…). The default
+		// compares the snapshot and the placements; a kind whose fields can
+		// hold text its entry cannot (an event's unparseable time) says so
+		// too, so that valid() refuses it rather than Publish dropping it.
+		virtual bool form_differs(const Entry& state, const std::vector<placement>& placements) const;
+
 		void load();
 		void build();
 		// load(), build() and the form clean, after a write.
@@ -154,7 +161,8 @@ namespace admin
 		// render that built this screen has returned.
 		render_context                      m_ctx;
 		// Built in the constructor, outside m_body (which build() clears),
-		// never in an Ajax update.
+		// never in an Ajax update. Null for a kind with no image
+		// (item_traits::has_image).
 		ui::modal_dialog*                   m_picker{nullptr};
 		std::unique_ptr<draft_editor_frame> m_frame;
 
@@ -165,4 +173,5 @@ namespace admin
 
 	extern template class draft_item_editor<robot_entry>;
 	extern template class draft_item_editor<sponsor_entry>;
+	extern template class draft_item_editor<event_entry>;
 } // namespace admin

@@ -6,11 +6,12 @@
 
 #include "admin/admin_routes.hpp"
 #include "admin/entity_snapshot.hpp"
+#include "admin/event_editor.hpp"
 #include "admin/robot_editor.hpp"
 #include "admin/sponsor_editor.hpp"
 #include "content/content_db.hpp"
 
-// What a robot, a sponsor and (Task 7) an event each are to the drafts code:
+// What a robot, a sponsor and an event each are to the drafts code:
 // one content row, kept in a draft as its to_json snapshot. The publish
 // sequence (draft_publish.cpp) and the editor's lifecycle
 // (draft_item_editor.hpp) are written once, over these traits; a new kind of
@@ -27,6 +28,9 @@ namespace admin
 		// One lower-case word, spelled into sentences ("the robot").
 		static constexpr std::string_view noun = "robot";
 		static constexpr screen           list = screen::robots;
+		// Whether it shows an image (its editor then has the picker, and its
+		// confirmation the media lists). An event has none.
+		static constexpr bool             has_image = true;
 
 		static std::optional<robot_entry> find(content_db& content, long long id) { return content.find_robot_by_id(id); }
 		static bool update(content_db& content, const robot_entry& entry) { return content.update_robot(entry); }
@@ -48,6 +52,7 @@ namespace admin
 		static constexpr entity_kind      kind = entity_kind::sponsor;
 		static constexpr std::string_view noun = "sponsor";
 		static constexpr screen           list = screen::sponsors;
+		static constexpr bool             has_image = true;
 
 		static std::optional<sponsor_entry> find(content_db& content, long long id)
 		{
@@ -62,5 +67,30 @@ namespace admin
 			return describe_sponsor_change(before, after);
 		}
 		static const std::string& image_key(const sponsor_entry& entry) { return entry.logo_asset_key; }
+	};
+
+	template<>
+	struct item_traits<event_entry>
+	{
+		static constexpr entity_kind      kind = entity_kind::event;
+		static constexpr std::string_view noun = "event";
+		static constexpr screen           list = screen::events;
+		static constexpr bool             has_image = false;
+
+		static std::optional<event_entry> find(content_db& content, long long id) { return content.find_event_by_id(id); }
+		static bool update(content_db& content, const event_entry& entry) { return content.update_event(entry); }
+		static bool erase(content_db& content, long long id) { return content.delete_event(id); }
+		static std::optional<event_entry> parse(const std::string& json) { return event_from_json(json); }
+		static const std::string& name(const event_entry& entry) { return entry.title; }
+		static std::string describe_change(const event_entry& before, const event_entry& after)
+		{
+			return describe_event_change(before, after);
+		}
+		// None: an event shows no image.
+		static const std::string& image_key(const event_entry&)
+		{
+			static const std::string none;
+			return none;
+		}
 	};
 } // namespace admin

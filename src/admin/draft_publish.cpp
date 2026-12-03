@@ -237,7 +237,7 @@ namespace admin
 			scope.commit();
 		}
 
-		// ── Robots and sponsors: what is each kind's own ─────────────────
+		// ── Robots, sponsors and events: what is each kind's own ─────────
 		//
 		// The read, the History summary, the publish and unpublish and the
 		// confirmation's lists are written once below (item_draft and the
@@ -314,6 +314,34 @@ namespace admin
 			if(!ctx.content.update_sponsor(after))
 			{
 				throw std::runtime_error{"the sponsor row was not updated"};
+			}
+		}
+
+		// The event editor's own refusals, re-run at Publish: a title, a
+		// start time (an invalid one drops the event out of both public
+		// views at once), and an end that is not before the start.
+		std::string event_field_refusal(const event_entry& snap)
+		{
+			if(text::is_blank(snap.title))
+			{
+				return "The draft was not published: the event needs a title.";
+			}
+			if(!snap.starts_at.isValid())
+			{
+				return "The draft was not published: the event needs a start time.";
+			}
+			if(snap.ends_at.isValid() && snap.ends_at < snap.starts_at)
+			{
+				return "The draft was not published: the event would end before it starts.";
+			}
+			return {};
+		}
+
+		void write_event(const render_context& ctx, const event_entry& after)
+		{
+			if(!ctx.content.update_event(after))
+			{
+				throw std::runtime_error{"the event row was not updated"};
 			}
 		}
 
@@ -589,11 +617,17 @@ namespace admin
 		// own reference, `own`, left out of "Also shown on"), and its image
 		// key when the draft brings in one nothing provides, said as
 		// "Not in the image list yet: <key> — <not_listed_tail>".
+		// What the confirmation says about an item's one image: its own
+		// reference kind, and what a key nothing provides leaves out.
+		struct item_image_words
+		{
+			reference_kind own;
+			std::string    not_listed_tail;
+		};
+
 		template<typename Entry>
-		publish_preview describe_item(const render_context&                                                  ctx,
-		                              long long                                                              id,
-		                              reference_kind                                                         own,
-		                              const std::string&                                                     not_listed_tail,
+		publish_preview describe_item(const render_context& ctx, long long id,
+		                              const std::optional<item_image_words>& image,
 		                              const std::function<void(const item_draft<Entry>&, const Entry&, publish_preview&)>& extra)
 		{
 			publish_preview preview;
@@ -606,7 +640,13 @@ namespace admin
 			const auto after = item_published_state(*read);
 			preview.summary  = item_publish_summary(ctx, *read, after);
 			extra(*read, after, preview);
+			if(!image.has_value())
+			{
+				// No image (an event): no photos, alt texts or keys to list.
+				return preview;
+			}
 
+			const auto own    = image->own;
 			const auto loaded = describe_media(ctx, preview, read->draft.payload, item_image_keys(after),
 			                                   [own, id](const image_reference& ref)
 			                                   { return ref.kind == own && ref.owner_id == id; });
@@ -614,7 +654,7 @@ namespace admin
 			if(loaded.has_value() && !key.empty() && key != item_traits<Entry>::image_key(read->live) &&
 			   !image_list_holds(loaded->document, key) && !ctx.tray.find_by_key(key).has_value())
 			{
-				preview.not_listed.push_back("Not in the image list yet: " + key + " — " + not_listed_tail);
+				preview.not_listed.push_back("Not in the image list yet: " + key + " — " + image->not_listed_tail);
 			}
 			return preview;
 		}
@@ -818,7 +858,7 @@ namespace admin
 	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id)
 	{
 		return describe_item<robot_entry>(
-		  ctx, robot_id, reference_kind::robot, "the robot's page shows no hero image until it is added.",
+		  ctx, robot_id, item_image_words{reference_kind::robot, "the robot's page shows no hero image until it is added."},
 		  [&ctx](const item_draft<robot_entry>& read, const robot_entry& after, publish_preview& preview)
 		  {
 			  if(content::is_needs_input(after.name))
@@ -878,7 +918,7 @@ namespace admin
 	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id)
 	{
 		return describe_item<sponsor_entry>(
-		  ctx, sponsor_id, reference_kind::sponsor, "the sponsor shows no logo until it is added.",
+		  ctx, sponsor_id, item_image_words{reference_kind::sponsor, "the sponsor shows no logo until it is added."},
 		  [](const item_draft<sponsor_entry>&, const sponsor_entry& after, publish_preview& preview)
 		  {
 			  // sponsors_section.cpp's rules: a marker for a name leaves the
@@ -890,6 +930,48 @@ namespace admin
 			  if(content::is_needs_input(after.url))
 			  {
 				  preview.needs_input.emplace_back("Website: the name is not a link");
+			  }
+		  });
+	}
+
+	publish_result publish_event_draft(const render_context& ctx,
+	                                   long long             event_id,
+	                                   const publish_hooks&  hooks,
+	                                   std::optional<int>    expected_version)
+	{
+		return publish_item_draft<event_entry>(
+		  ctx, event_id, hooks, expected_version,
+		  {.field_refusal      = [](const event_entry&, const event_entry& snap) { return event_field_refusal(snap); },
+		   .write              = [&ctx](const event_entry& after) { write_event(ctx, after); },
+		   .published          = "Published. The schedule now shows this version.",
+		   .albums_failed_lead = "The event is published, but the image list was not updated: "});
+	}
+
+	bool unpublish_event(const render_context& ctx, long long event_id)
+	{
+		return unpublish_item<event_entry>(ctx, event_id);
+	}
+
+	publish_preview describe_event_publish(const render_context& ctx, long long event_id)
+	{
+		return describe_item<event_entry>(
+		  ctx, event_id, std::nullopt,
+		  [](const item_draft<event_entry>&, const event_entry& after, publish_preview& preview)
+		  {
+			  // schedule_section.cpp's rules: a marker for a title leaves the
+			  // event out, and one for a location or description is dropped
+			  // alone.
+			  if(content::is_needs_input(after.title))
+			  {
+				  preview.needs_input.emplace_back("Title: the event is not listed");
+			  }
+			  if(content::is_needs_input(after.location))
+			  {
+				  preview.needs_input.emplace_back("Location: hidden from visitors");
+			  }
+			  if(content::is_needs_input(after.description))
+			  {
+				  preview.needs_input.emplace_back("Description: hidden from visitors");
 			  }
 		  });
 	}

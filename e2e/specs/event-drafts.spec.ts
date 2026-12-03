@@ -1,0 +1,365 @@
+import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+import {
+  eventDraftsAdminClaimLinkFile,
+  eventDraftsAdminCredentials,
+  eventDraftsAdminStateFile,
+  eventDraftsStateFile,
+} from '../playwright.config';
+import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
+import { claimAccount } from '../claim-flow';
+import { freshMembers, newContext } from '../fresh-member';
+import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { scanBothSchemes } from '../axe-scan';
+
+// The event editor on drafts (drafts Part B): Save draft writes the event's
+// draft and never the live event; a new event is Not on site (in neither
+// Upcoming Events nor the schedule) until a coach publishes it; and a stale
+// second Save draft is refused with the typing kept. An event has no image,
+// so its editor has no picker.
+//
+// Every event here is one the test makes and deletes. Every account signs in
+// once and each test opens a browser from that saved sign-in. Serial, retries
+// 0: the first test spends this file's own single-use claim link.
+test.describe.configure({ mode: 'serial', retries: 0 });
+
+// A drafter opens /admin/events only once the route table lets them (drafts
+// Part B, Task 8: admin_routes.hpp's may_open). Until then the tests that
+// need a drafter in the event editor are fixme; the editor's drafter rules
+// are covered by test_entity_editors' unit tests meanwhile.
+const DRAFTER_OPENS_EVENTS = false;
+const DRAFTER_ROUTE = 'a drafter opens /admin/events from Task 8 (admin_routes.hpp may_open)';
+
+const PASSWORD = 'northtown-event-drafts-secret';
+const members = freshMembers({ prefix: 'e2e-edraft-', adminStateFile: eventDraftsAdminStateFile, password: PASSWORD });
+
+// Upcoming, whatever day the suite runs on.
+const UPCOMING = '2099-04-18T09:00';
+
+type Account = { username: string; password: string };
+
+async function signIn(page: Page, who: Account) {
+  await gotoSettled(page, '/members');
+  await submitForm(
+    page,
+    [
+      ['#signin-username', who.username],
+      ['#signin-password', who.password],
+    ],
+    '.button-primary',
+  );
+  await expect(page.locator('.account-panel')).toBeVisible();
+}
+
+// A browser signed in as `who`, from the sign-in the setup test saved.
+async function as(
+  browser: Browser,
+  who: 'coach' | 'drafter',
+  javaScriptEnabled = true,
+): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({ storageState: eventDraftsStateFile(who), javaScriptEnabled });
+  if (!javaScriptEnabled) markUnscripted(context);
+  return { context, page: await context.newPage() };
+}
+
+async function scripted(page: Page) {
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+}
+
+// As the account `page` is signed in as: a new event (Not on site), its
+// editor open on a page load, nothing saved. Returns the editor's path.
+async function newEvent(page: Page) {
+  await gotoSettled(page, '/admin/events');
+  await clickSettled(page, '#new-event');
+  await page.waitForURL(/\/admin\/events\/\d+$/);
+  const path = new URL(page.url()).pathname;
+  await gotoSettled(page, path);
+  await scripted(page);
+  return path;
+}
+
+// The event editor's Publish… and its confirmation's Publish (scripted).
+async function publish(page: Page) {
+  await clickSettled(page, '#publish-event');
+  await expect(page.locator('dialog#editor-dialog[open] #publish-confirm')).toBeVisible();
+  await clickSettled(page, '#publish-confirm');
+  await expect(page.locator('#event-editor-live')).toContainText('Published.');
+}
+
+// Deletes the event whose editor is at `path`, through Delete event… and its
+// confirmation, when it is there.
+async function deleteEventAt(page: Page, path: string) {
+  await gotoSettled(page, path);
+  if ((await page.locator('#delete-event').count()) === 0) return;
+  await scripted(page);
+  await clickSettled(page, '#delete-event');
+  await clickSettled(page, '#delete-event-confirm');
+  await page.waitForURL(/\/admin\/events(\?|$)/);
+  await waitForDomQuiet(page);
+}
+
+// Whether a visitor (no session) finds `title` on Upcoming Events and on the
+// schedule.
+async function visitorSees(browser: Browser, title: string, shown: boolean) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    for (const path of ['/upcoming-events', '/schedule']) {
+      await gotoSettled(page, path);
+      await expect(page.locator('main').getByText(title, { exact: true }), `${title} on ${path}`).toHaveCount(
+        shown ? 1 : 0,
+      );
+    }
+  } finally {
+    await context.close();
+  }
+}
+
+test.describe('Event drafts', () => {
+  let coach: Account;
+  let drafter: Account;
+
+  test.afterAll(async ({ browser }) => {
+    test.setTimeout(60_000 + members.count() * 8_000);
+    await members.deleteAll(browser);
+  });
+
+  test('the event-drafts admin claims the account and signs in', async ({ page }) => {
+    const claim = readFileSync(eventDraftsAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
+    expect(claim, 'no claim link in the --create-admin output').toMatch(CLAIM_LINK);
+    await claimAccount(page, claim, eventDraftsAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+    await signIn(page, eventDraftsAdminCredentials);
+    await page.context().storageState({ path: eventDraftsAdminStateFile });
+  });
+
+  test('a coach and a drafter are made and signed in once', async ({ browser }) => {
+    test.setTimeout(120_000);
+    coach = await members.create(browser, 'coach', 'Coach');
+    drafter = await members.create(browser, 'ava');
+    const admin = await members.adminPage(browser);
+    try {
+      const id = await openManagePage(admin.page, drafter.username);
+      await clickSettled(admin.page, `#content-drafter-${id}`);
+      await expect(manageStatus(admin.page)).toContainText('can now draft site content.');
+    } finally {
+      await admin.context.close();
+    }
+    for (const [who, account] of [
+      ['coach', coach],
+      ['drafter', drafter],
+    ] as const) {
+      const context = await newContext(browser);
+      try {
+        const page = await context.newPage();
+        await signIn(page, account);
+        await context.storageState({ path: eventDraftsStateFile(who) });
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  test('a new upcoming event is in neither Upcoming Events nor the schedule until a coach publishes it', async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000);
+    const title = `E2E New Event ${Date.now().toString(36)}`;
+    const { context, page } = await as(browser, 'coach');
+    let path = '';
+    try {
+      path = await newEvent(page);
+      await expect(page.locator('.editor-title-pills')).toContainText('Not on site');
+      await expect(page.locator('#event-state-text')).toHaveText('This event is not on the site.');
+      // No image, so no picker.
+      await expect(page.locator('#picker-dialog')).toHaveCount(0);
+      await setForm(page, [
+        ['#event-title', title],
+        ['#event-starts-at', UPCOMING],
+        ['#event-location', 'Northtown build space'],
+      ]);
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#draft-banner-text')).toContainText('This event is not on the site yet.');
+
+      // The list says so in words (the row is the live event's).
+      await gotoSettled(page, '/admin/events');
+      const row = page.locator('main tr').filter({ has: page.locator(`a[href$="${path}"]`) });
+      await expect(row).toContainText('Not on site, with a draft');
+      // The list's Starts keeps the form the editor takes (the live row's).
+      await expect(row.locator('.event-row-starts')).toHaveText(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+
+      await visitorSees(browser, title, false);
+
+      // The preview draws it on Upcoming Events and in its season.
+      await gotoSettled(page, `${path}/preview`);
+      await expect(page.locator('#preview-note h2')).toHaveText('Preview of a draft — not on the site');
+      await expect(page.locator('main').getByText(title, { exact: true })).toHaveCount(2);
+      await scanBothSchemes(page, "an event's draft preview");
+
+      await gotoSettled(page, path);
+      await scripted(page);
+      await expect(page.locator('#publish-event')).toHaveText('Publish draft…');
+      await publish(page);
+      await expect(page.locator('.editor-title-pills')).toContainText('Live');
+      await expect(page.locator('#draft-banner')).toHaveCount(0);
+      await visitorSees(browser, title, true);
+
+      // Unpublish takes it off both again.
+      await clickSettled(page, '#unpublish-event');
+      await clickSettled(page, '#unpublish-confirm');
+      await expect(page.locator('#event-editor-live')).toContainText('Unpublished.');
+      await visitorSees(browser, title, false);
+    } finally {
+      try {
+        if (path) await deleteEventAt(page, path);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  test('a drafter drafts an upcoming event; visitors see it only once a coach publishes', async ({ browser }) => {
+    test.fixme(!DRAFTER_OPENS_EVENTS, DRAFTER_ROUTE);
+    test.setTimeout(150_000);
+    const title = `E2E Drafted Event ${Date.now().toString(36)}`;
+    const coachSide = await as(browser, 'coach');
+    const drafterSide = await as(browser, 'drafter');
+    let path = '';
+    try {
+      const page = drafterSide.page;
+      path = await newEvent(page);
+      await expect(page.locator('#publish-event')).toHaveCount(0);
+      await expect(page.locator('#delete-event')).toHaveCount(0);
+      await setForm(page, [
+        ['#event-title', title],
+        ['#event-starts-at', UPCOMING],
+      ]);
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await visitorSees(browser, title, false);
+
+      await gotoSettled(coachSide.page, path);
+      await scripted(coachSide.page);
+      await publish(coachSide.page);
+      await visitorSees(browser, title, true);
+    } finally {
+      try {
+        if (path) await deleteEventAt(coachSide.page, path);
+      } finally {
+        await coachSide.context.close();
+        await drafterSide.context.close();
+      }
+    }
+  });
+
+  test('a second Save draft over a newer one is refused and keeps the typing', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const first = await as(browser, 'coach');
+    const second = await as(browser, 'coach');
+    let path = '';
+    try {
+      path = await newEvent(first.page);
+      await setForm(first.page, [['#event-title', `E2E Stale Event ${Date.now().toString(36)}`]]);
+      await clickSettled(first.page, '#save-draft');
+      await expect(first.page.locator('#event-editor-live')).toHaveText('Saved.');
+
+      // Both open the draft; the first saves again, then the second saves.
+      await gotoSettled(second.page, path);
+      await scripted(second.page);
+      await first.page.locator('#event-location').fill('Saved first');
+      await clickSettled(first.page, '#save-draft');
+      await expect(first.page.locator('#event-editor-live')).toHaveText('Saved.');
+
+      await second.page.locator('#event-location').fill('Typed second');
+      await clickSettled(second.page, '#save-draft');
+      await expect(second.page.locator('#event-editor-summary')).toContainText(
+        'Someone else saved this draft since you opened it. Your changes are still here',
+      );
+      await expect(second.page.locator('#event-location')).toHaveValue('Typed second');
+
+      // The draft is the first one's.
+      await gotoSettled(first.page, path);
+      await expect(first.page.locator('#event-location')).toHaveValue('Saved first');
+    } finally {
+      try {
+        if (path) await deleteEventAt(first.page, path);
+      } finally {
+        await first.context.close();
+        await second.context.close();
+      }
+    }
+  });
+
+  test("without JavaScript the drafter's Save draft works", async ({ browser }) => {
+    test.fixme(!DRAFTER_OPENS_EVENTS, DRAFTER_ROUTE);
+    test.setTimeout(120_000);
+    const scriptedCoach = await as(browser, 'coach');
+    const drafterSide = await as(browser, 'drafter', false);
+    let path = '';
+    try {
+      path = await newEvent(scriptedCoach.page);
+      await gotoSettled(drafterSide.page, path);
+      await expect(drafterSide.page.locator('#save-draft')).toBeEnabled();
+      await submitForm(drafterSide.page, [['#event-location', 'Drafted without scripts']], '#save-draft');
+      await expect(drafterSide.page.locator('#event-editor-live')).toHaveText('Saved.');
+      await expect(drafterSide.page.locator('#draft-banner')).toBeVisible();
+    } finally {
+      try {
+        if (path) await deleteEventAt(scriptedCoach.page, path);
+      } finally {
+        await scriptedCoach.context.close();
+        await drafterSide.context.close();
+      }
+    }
+  });
+
+  test("without JavaScript a coach's Save draft, Publish and Delete work", async ({ browser }) => {
+    test.setTimeout(150_000);
+    const title = `E2E No-script Event ${Date.now().toString(36)}`;
+    const scriptedSide = await as(browser, 'coach');
+    const { context, page } = await as(browser, 'coach', false);
+    let path = '';
+    try {
+      // Made with scripts (the list's New event moves the tab to the
+      // editor); everything after it without.
+      path = await newEvent(scriptedSide.page);
+
+      await gotoSettled(page, path);
+      await expect(page.locator('#save-draft')).toBeEnabled();
+      await submitForm(
+        page,
+        [
+          ['#event-title', title],
+          ['#event-starts-at', UPCOMING],
+        ],
+        '#save-draft',
+      );
+      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await visitorSees(browser, title, false);
+
+      await clickSettled(page, '#publish-event');
+      await expect(page.locator('#editor-confirm #publish-confirm')).toBeVisible();
+      await clickSettled(page, '#publish-confirm');
+      await expect(page.locator('#event-editor-live')).toContainText('Published.');
+      await visitorSees(browser, title, true);
+
+      await clickSettled(page, '#delete-event');
+      await expect(page.locator('#editor-confirm #delete-event-confirm')).toBeVisible();
+      await clickSettled(page, '#delete-event-confirm');
+      // The events list, drawn in the post's own answer (without scripts the
+      // address stays the form's).
+      await expect(page.locator('#new-event')).toBeVisible();
+      await expect(page.locator(`main a[href$="${path}"]`)).toHaveCount(0);
+      path = '';
+      await visitorSees(browser, title, false);
+    } finally {
+      try {
+        if (path) await deleteEventAt(scriptedSide.page, path);
+      } finally {
+        await scriptedSide.context.close();
+        await context.close();
+      }
+    }
+  });
+});
