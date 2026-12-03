@@ -217,7 +217,6 @@ namespace admin
 			                          std::vector<placement>                   placements,
 			                          std::optional<std::vector<album_change>> album_changes) override;
 
-			bool valid_fields(const robot_entry& state, const std::string& refused);
 			void build_gallery(Wt::WContainerWidget* parent);
 
 			form_field m_year;
@@ -244,8 +243,7 @@ namespace admin
 		                                      .publish      = publish_robot_draft,
 		                                      .unpublish    = unpublish_robot,
 		                                      .describe     = describe_robot_publish}},
-		  m_hero{placed_image_words{.where = "robot-hero", .key_noun = "hero image key", .photo_noun = "hero photo"},
-		         m_ctx, m_placements}
+		  m_hero{placed_image_words{.where = std::string{traits::image_where}}, m_ctx, m_placements}
 		{
 			m_album = std::make_unique<album_draft_editor>(
 			  ctx, *m_picker,
@@ -380,59 +378,40 @@ namespace admin
 
 		bool robot_editor_screen::valid(robot_entry& state, const std::string& refused)
 		{
-			return valid_fields(state, refused) &&
-			       m_hero.valid(state.hero_asset_key, image_kept(state.hero_asset_key), refused,
-			                    [this](const std::string& message) { report(message); });
-		}
-
-		bool robot_editor_screen::valid_fields(const robot_entry& state, const std::string& refused)
-		{
+			// Save draft's checks are item_draft_refusal's; this marks the
+			// field each answer is about. The hero's own error is cleared
+			// only once the check reaches it, as it always was.
+			const auto refusal = draft_check(state);
 			clear_field_error(m_slug);
 			clear_field_error(m_name);
-			const auto& slug = state.slug;
-			if(state.name.empty())
+			const auto* const mark = refusal.marks.empty() ? nullptr : &refusal.marks.front();
+			if(!refusal || (mark != nullptr && mark->field == draft_field::image))
 			{
-				set_field_error(m_name, "A robot needs a name.");
-				report(refused + ": the robot needs a name.");
-				return false;
+				m_hero.clear_error();
 			}
-			if(slug.empty())
+			if(!refusal)
 			{
-				set_field_error(m_slug, "A robot needs a slug.");
-				report(refused + ": the robot needs a slug.");
-				return false;
+				return true;
 			}
-			// slugify is what derived every existing slug, so anything it
-			// would change is something no URL can carry — a slash above all,
-			// which would make /robots/<slug> parse as three segments. The
-			// page reserved list is deliberately NOT applied: those are
-			// first-segment claims and this slug is the second segment.
-			if(paths::slugify(slug) != slug)
+			if(mark != nullptr)
 			{
-				set_field_error(m_slug, "Use lowercase letters, digits and hyphens only.");
-				report(refused + ": a slug may contain lowercase letters, digits and hyphens only.");
-				return false;
+				switch(mark->field)
+				{
+				case draft_field::name:
+					set_field_error(m_name, mark->message);
+					break;
+				case draft_field::slug:
+					set_field_error(m_slug, mark->message);
+					break;
+				case draft_field::image:
+					m_hero.mark(state.hero_asset_key, *mark);
+					break;
+				default:
+					break;
+				}
 			}
-			// Nothing in the schema enforces slug uniqueness, and find_robot
-			// resolves a slug through resultValue(), which throws on two rows
-			// and takes both robots down with a 500.
-			if(std::ranges::any_of(m_content.load_robots(), [&](const robot_entry& other)
-			                       { return other.id != m_id && other.slug == slug; }))
-			{
-				set_field_error(m_slug, "Another robot already uses that slug.");
-				report(refused + ": another robot already uses the slug '" + slug + "'.");
-				return false;
-			}
-			// The gallery is the album named by the slug, and it moves on
-			// publish: refused now as Publish would refuse it, rather than
-			// found out by the coach who publishes.
-			if(const auto refusal = robot_album_move_refusal(m_ctx, m_live->slug, slug); !refusal.empty())
-			{
-				set_field_error(m_slug, refusal);
-				report(refused + ". " + refusal);
-				return false;
-			}
-			return true;
+			report(refusal.led(refused));
+			return false;
 		}
 
 		draft_payload robot_editor_screen::payload_for(const robot_entry&                       state,

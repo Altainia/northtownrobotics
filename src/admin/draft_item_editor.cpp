@@ -308,10 +308,20 @@ namespace admin
 	}
 
 	template<typename Entry>
-	bool draft_item_editor<Entry>::image_kept(const std::string& key) const
+	item_draft_base<Entry> draft_item_editor<Entry>::draft_base() const
 	{
-		return traits::image_key(*m_live) == key ||
-		       (m_draft.has_value() && !m_draft_unreadable && traits::image_key(m_base) == key);
+		item_draft_base<Entry> base{.live = *m_live};
+		if(m_draft.has_value() && !m_draft_unreadable)
+		{
+			base.draft_image_key = traits::image_key(m_base);
+		}
+		return base;
+	}
+
+	template<typename Entry>
+	draft_refusal draft_item_editor<Entry>::draft_check(const Entry& state) const
+	{
+		return item_draft_refusal(m_ctx, state, form_placements(state), draft_base());
 	}
 
 	template<typename Entry>

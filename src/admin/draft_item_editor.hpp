@@ -11,6 +11,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/album_draft_editor.hpp"
+#include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
 #include "admin/draft_item.hpp"
@@ -130,9 +131,14 @@ namespace admin
 		                       std::vector<placement>                   placements,
 		                       std::optional<std::vector<album_change>> album_changes = std::nullopt);
 		void report_stale();
-		// Whether `key` is the live item's image, or the readable saved
-		// draft's: a drafter may keep what a coach put there.
-		bool image_kept(const std::string& key) const;
+		// What item_draft_refusal compares `state` with: the live item as
+		// loaded, and the readable saved draft's image key (a drafter may
+		// keep what a coach put there).
+		item_draft_base<Entry> draft_base() const;
+		// item_draft_refusal for `state` and the placements the form holds
+		// for it: Save draft's checks, which every write of what is typed
+		// asks (Save draft, Save & publish, Unpublish, an album change).
+		draft_refusal draft_check(const Entry& state) const;
 
 		void save_draft();
 		void discard_draft(int version);

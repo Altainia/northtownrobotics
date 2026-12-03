@@ -1,10 +1,12 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
 #include <string>
 
 #include <Wt/WAnchor.h>
 
 #include "admin/admin_shell.hpp"
+#include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/event_editor.hpp"
@@ -2098,4 +2100,231 @@ TEST_CASE("without JavaScript a coach's event Publish asks in the page, and Unpu
 	      "Take Season kickoff off the schedule? It stays here and can be published again.");
 	click(*ed, "unpublish-confirm");
 	CHECK_FALSE(fx.content.find_event_by_id(event)->published);
+}
+
+// ── One draft check per kind (preview of unsaved changes, Task 2) ─────────────
+//
+// item_draft_refusal is Save draft's check with no form, which the preview of
+// unsaved changes also asks: each case gives the function and the editor the
+// same typing and expects the same words.
+
+namespace
+{
+	media::tray_photo tray_photo_for_check(editor_fixture& fx)
+	{
+		media::tray_photo photo;
+		photo.key           = "photo.2026-12-02-7";
+		photo.file          = "2026-12-02-7.jpg";
+		photo.original_name = "IMG_7.jpg";
+		photo.uploaded_by   = 1;
+		photo.width         = 64;
+		photo.height        = 48;
+		REQUIRE(fx.tray.add(photo) > 0);
+		return photo;
+	}
+
+	// What the editor's Save draft reports for `state` ("" when it saves).
+	std::string robot_editor_refusal(editor_fixture& fx, const robot_entry& state)
+	{
+		auto ctx = fx.context();
+		auto ed  = admin::make_robot_editor(state.id, ctx);
+		REQUIRE(ed != nullptr);
+		type_into(*ed, "robot-name", state.name);
+		type_into(*ed, "robot-slug", state.slug);
+		type_into(*ed, "robot-hero-asset-key", state.hero_asset_key);
+		click(*ed, "save-draft");
+		return fx.drafts.find(admin::entity_kind::robot, state.id).has_value() ? std::string{}
+		                                                                      : text_of(*ed, "robot-editor-summary");
+	}
+
+	std::string sponsor_editor_refusal(editor_fixture& fx, const sponsor_entry& state)
+	{
+		auto ctx = fx.context();
+		auto ed  = admin::make_sponsor_editor(state.id, ctx);
+		REQUIRE(ed != nullptr);
+		type_into(*ed, "sponsor-name", state.name);
+		type_into(*ed, "sponsor-url", state.url);
+		type_into(*ed, "sponsor-logo-asset-key", state.logo_asset_key);
+		click(*ed, "save-draft");
+		return fx.drafts.find(admin::entity_kind::sponsor, state.id).has_value()
+		         ? std::string{}
+		         : text_of(*ed, "sponsor-editor-summary");
+	}
+
+	std::string event_editor_refusal(editor_fixture& fx, const event_entry& state, const std::string& starts,
+	                                 const std::string& ends)
+	{
+		auto ctx = fx.context();
+		auto ed  = admin::make_event_editor(state.id, ctx);
+		REQUIRE(ed != nullptr);
+		type_into(*ed, "event-title", state.title);
+		type_into(*ed, "event-starts-at", starts);
+		type_into(*ed, "event-ends-at", ends);
+		click(*ed, "save-draft");
+		return fx.drafts.find(admin::entity_kind::event, state.id).has_value() ? std::string{}
+		                                                                      : text_of(*ed, "event-editor-summary");
+	}
+} // namespace
+
+TEST_CASE("item_draft_refusal refuses a robot as Save draft does, in the same words")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	robot_entry    other;
+	other.name = "Zappy";
+	other.slug = "zappy";
+	fx.content.add_robot(other);
+	sign_in_drafter(fx);
+	const auto photo = tray_photo_for_check(fx);
+
+	struct typed
+	{
+		std::string        name;
+		std::string        slug;
+		std::string        key;
+		std::string        sentence;
+		admin::draft_field field;
+	};
+	const auto t = GENERATE_COPY(
+	  typed{"", "sparky", "", "the robot needs a name.", admin::draft_field::name},
+	  typed{"Sparky", "", "", "the robot needs a slug.", admin::draft_field::slug},
+	  typed{"Sparky", "Sparky Two", "", "a slug may contain lowercase letters, digits and hyphens only.",
+	        admin::draft_field::slug},
+	  typed{"Sparky", "zappy", "", "another robot already uses the slug 'zappy'.", admin::draft_field::slug},
+	  typed{"Sparky", "sparky", "staff.coach-rivera", "the hero image key is not one you can use.",
+	        admin::draft_field::image},
+	  typed{"Sparky", "sparky", photo.key, "the hero photo needs alt text.", admin::draft_field::image});
+
+	auto state           = *fx.content.find_robot_by_id(robot);
+	state.name           = t.name;
+	state.slug           = t.slug;
+	state.hero_asset_key = t.key;
+	auto       ctx       = fx.context();
+	const auto base      = admin::item_draft_base_of<robot_entry>(ctx, robot, std::nullopt);
+	REQUIRE(base.has_value());
+	const auto refusal = admin::item_draft_refusal(ctx, state, {}, *base);
+	CHECK(refusal.sentence == t.sentence);
+	REQUIRE(refusal.marks.size() == 1);
+	CHECK(refusal.marks.front().field == t.field);
+	CHECK(robot_editor_refusal(fx, state) == refusal.led("The draft was not saved"));
+}
+
+TEST_CASE("item_draft_refusal passes a robot's tray photo with its alt text, and a kept key")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	sign_in_drafter(fx);
+	const auto photo = tray_photo_for_check(fx);
+	auto       ctx   = fx.context();
+
+	auto state           = *fx.content.find_robot_by_id(robot);
+	state.hero_asset_key = photo.key;
+	const auto base      = *admin::item_draft_base_of<robot_entry>(ctx, robot, std::nullopt);
+	const std::vector<admin::placement> placed{
+	  {.where = "robot-hero", .key = photo.key, .alt_text = "Sparky at the pit", .from_tray = true}};
+	CHECK_FALSE(admin::item_draft_refusal(ctx, state, placed, base));
+
+	// A key the readable saved draft holds (a coach put it there) is kept,
+	// though the drafter may not see it.
+	state.hero_asset_key = "staff.coach-rivera";
+	CHECK(admin::item_draft_refusal(ctx, state, {}, base));
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(state);
+	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
+	const auto with_draft =
+	  admin::item_draft_base_of<robot_entry>(ctx, robot, fx.drafts.find(admin::entity_kind::robot, robot));
+	REQUIRE(with_draft.has_value());
+	CHECK(with_draft->draft_image_key == "staff.coach-rivera");
+	CHECK_FALSE(admin::item_draft_refusal(ctx, state, {}, *with_draft));
+}
+
+TEST_CASE("item_draft_refusal refuses a sponsor as Save draft does, and completes a bare domain")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     sponsor = add_acme(fx);
+	sign_in_drafter(fx);
+	const auto photo = tray_photo_for_check(fx);
+
+	struct typed
+	{
+		std::string        name;
+		std::string        url;
+		std::string        key;
+		std::string        sentence;
+		admin::draft_field field;
+	};
+	const auto t = GENERATE_COPY(
+	  typed{"", "https://acme.example.org", "", "the sponsor needs a name.", admin::draft_field::name},
+	  typed{"Acme", "javascript:fetch('/admin')", "", "the sponsor's website is not a web address.",
+	        admin::draft_field::url},
+	  typed{"Acme", "https://acme.example.org", "staff.coach-rivera", "the logo key is not one you can use.",
+	        admin::draft_field::image},
+	  typed{"Acme", "https://acme.example.org", photo.key, "the logo needs alt text.", admin::draft_field::image});
+
+	auto state           = *fx.content.find_sponsor_by_id(sponsor);
+	state.name           = t.name;
+	state.url            = t.url;
+	state.logo_asset_key = t.key;
+	auto       ctx       = fx.context();
+	const auto base      = admin::item_draft_base_of<sponsor_entry>(ctx, sponsor, std::nullopt);
+	REQUIRE(base.has_value());
+	const auto refusal = admin::item_draft_refusal(ctx, state, {}, *base);
+	CHECK(refusal.sentence == t.sentence);
+	REQUIRE(refusal.marks.size() == 1);
+	CHECK(refusal.marks.front().field == t.field);
+	CHECK(sponsor_editor_refusal(fx, state) == refusal.led("The draft was not saved"));
+
+	// A bare domain passes, and is completed as it is saved; what the live
+	// sponsor shows is kept as it is.
+	auto bare = *fx.content.find_sponsor_by_id(sponsor);
+	bare.url  = "acme.com";
+	CHECK_FALSE(admin::item_draft_refusal(ctx, bare, {}, *base));
+	admin::complete_item_draft(bare, *base);
+	CHECK(bare.url == "https://acme.com");
+}
+
+TEST_CASE("item_draft_refusal refuses an event as Save draft does, in the same words")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     event = add_kickoff(fx);
+	sign_in_drafter(fx);
+
+	struct typed
+	{
+		std::string        title;
+		std::string        starts;
+		std::string        ends;
+		std::string        sentence;
+		admin::draft_field field;
+	};
+	const auto t = GENERATE(typed{"", "2026-01-10T09:00", "", "the event needs a title.", admin::draft_field::title},
+	                        typed{"Kickoff", "10 January 2026", "", "the start time must read like 2026-03-12T08:30.",
+	                              admin::draft_field::starts_at},
+	                        typed{"Kickoff", "2026-01-10T09:00", "2026-01-10T08:00", "it would end before it starts.",
+	                              admin::draft_field::ends_at});
+
+	auto state      = *fx.content.find_event_by_id(event);
+	state.title     = t.title;
+	state.starts_at = Wt::WDateTime::fromString(t.starts, admin::datetime_format);
+	state.ends_at   = t.ends.empty() ? Wt::WDateTime{} : Wt::WDateTime::fromString(t.ends, admin::datetime_format);
+	auto       ctx  = fx.context();
+	const auto base = admin::item_draft_base_of<event_entry>(ctx, event, std::nullopt);
+	REQUIRE(base.has_value());
+	const auto refusal = admin::item_draft_refusal(ctx, state, {}, *base);
+	CHECK(refusal.sentence == t.sentence);
+	REQUIRE(refusal.marks.size() == 1);
+	CHECK(refusal.marks.front().field == t.field);
+	CHECK(event_editor_refusal(fx, state, t.starts, t.ends) == refusal.led("The draft was not saved"));
 }

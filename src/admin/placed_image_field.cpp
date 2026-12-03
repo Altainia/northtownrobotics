@@ -7,6 +7,7 @@
 #include <optional>
 #include <ranges>
 
+#include "admin/draft_checks.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/image_picker.hpp"
 #include "admin/revocation.hpp"
@@ -80,42 +81,20 @@ namespace admin
 		m_key.control->changed().connect([mark_dirty = std::move(mark_dirty)] { mark_dirty(); });
 	}
 
-	bool placed_image_field::valid(const std::string& key, bool kept, const std::string& refused,
-	                               const std::function<void(const std::string&)>& report)
+	void placed_image_field::clear_error()
 	{
 		clear_field_error(m_key);
-		if(key.empty())
+	}
+
+	void placed_image_field::mark(const std::string& key, const draft_field_mark& mark)
+	{
+		// The fields to write the alt text in, shown now if they were not
+		// (a key typed without JavaScript).
+		if(mark.needs_alt_text && m_box != nullptr && (m_box->isHidden() || m_shown_key != key))
 		{
-			return true;
+			show(key, nullptr);
 		}
-		// Not the drafter's choice: what the live item shows, or what the
-		// saved draft already holds (a coach put it in), is kept as it is.
-		if(!may_see(key) && !kept)
-		{
-			set_field_error(m_key, "That key is not one you can use here. Choose an image with Choose image….");
-			report(refused + ": the " + m_words.key_noun + " is not one you can use.");
-			return false;
-		}
-		// A photo still in the tray goes on the site only with the alt text
-		// its placement carries (drafts spec §4).
-		if(m_ctx.tray.find_by_key(key).has_value())
-		{
-			const auto placements = placements_for(key);
-			const auto placed     = std::ranges::find(placements, m_words.where, &placement::where);
-			if(placed == placements.end() || text::is_blank(placed->alt_text))
-			{
-				if(m_box != nullptr && (m_box->isHidden() || m_shown_key != key))
-				{
-					show(key, nullptr);
-				}
-				set_field_error(m_key,
-				                "This photo is not on the site yet, so it needs alt text: say what it shows in "
-				                "\"Alt text, as used here\".");
-				report(refused + ": the " + m_words.photo_noun + " needs alt text.");
-				return false;
-			}
-		}
-		return true;
+		set_field_error(m_key, mark.message);
 	}
 
 	std::vector<placement> placed_image_field::placements_for(const std::string& key) const

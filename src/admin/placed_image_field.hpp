@@ -17,18 +17,16 @@ namespace ui
 
 namespace admin
 {
+	struct draft_field_mark;
+
 	// What one item's image field is called (drafts Part B): a robot's hero,
 	// a sponsor's logo.
 	struct placed_image_words
 	{
-		// The placement's `where` ("robot-hero", "sponsor-logo"), and the id
-		// prefix of its fields: <prefix>-placement, <prefix>-alt and
-		// <prefix>-credit.
+		// The placement's `where` ("robot-hero", "sponsor-logo",
+		// item_traits::image_where), and the id prefix of its fields:
+		// <prefix>-placement, <prefix>-alt and <prefix>-credit.
 		std::string where;
-		// In "<refused>: the <key_noun> is not one you can use."
-		std::string key_noun;
-		// In "<refused>: the <photo_noun> needs alt text."
-		std::string photo_noun;
 	};
 
 	// An item's single image, placed (drafts spec §4): the image-key field's
@@ -68,13 +66,13 @@ namespace admin
 		// it names that key, with the typed words, or made from them.
 		std::vector<placement> placements_for(const std::string& key) const;
 
-		// Whether `key` may be saved: a drafter may use only what they may
-		// see, unless `kept` (the live row's key, or the saved draft's); a
-		// tray photo needs its alt text. Reports (field error and
-		// `report`, led by the editor's `refused`: "The draft was not
-		// saved", "Nothing was published") and returns false otherwise.
-		bool valid(const std::string& key, bool kept, const std::string& refused,
-		           const std::function<void(const std::string&)>& report);
+		// Whether a key may be saved is item_draft_refusal's question
+		// (draft_checks.hpp); these show its answer. clear_error() before
+		// each check reaches the image; mark() with its image mark, which
+		// for a tray photo with no alt text also shows the fields to write
+		// it in, for `key`.
+		void clear_error();
+		void mark(const std::string& key, const draft_field_mark& mark);
 
 	private:
 		void show(const std::string& key, const placement* with);

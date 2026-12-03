@@ -56,10 +56,6 @@ namespace admin
 			return value.isValid() ? value.toString(datetime_format).toUTF8() : std::string{};
 		}
 
-		// The shape the two date fields ask for, quoted in the help text and in
-		// every refusal, so the message names the thing the coach has to type.
-		const std::string datetime_example = "2026-03-12T08:30";
-
 		// ── The events list ───────────────────────────────────────────────────
 
 		class event_list_screen: public admin_shell
@@ -360,43 +356,43 @@ namespace admin
 			clear_field_error(m_starts_at);
 			clear_field_error(m_ends_at);
 
-			if(state.title.empty())
+			// Save draft's checks are item_draft_refusal's; this marks the
+			// field each answer is about.
+			if(const auto refusal = draft_check(state); refusal)
 			{
-				set_field_error(m_title, "An event needs a title.");
-				report(refused + ": the event needs a title.");
-				return false;
-			}
-
-			// A start time is required and must parse. Storing an invalid one
-			// would drop the event out of /upcoming-events and out of its season
-			// on /schedule at once — visibly gone from the site, with nothing
-			// anywhere saying why.
-			if(!state.starts_at.isValid())
-			{
-				set_field_error(m_starts_at, "Use the form " + datetime_example + ".");
-				report(refused + ": the start time must read like " + datetime_example + ".");
+				if(!refusal.marks.empty())
+				{
+					const auto& mark = refusal.marks.front();
+					switch(mark.field)
+					{
+					case draft_field::title:
+						set_field_error(m_title, mark.message);
+						break;
+					case draft_field::starts_at:
+						set_field_error(m_starts_at, mark.message);
+						break;
+					case draft_field::ends_at:
+						set_field_error(m_ends_at, mark.message);
+						break;
+					default:
+						break;
+					}
+				}
+				report(refusal.led(refused));
 				return false;
 			}
 
 			// An empty end field means no end time. Only a NON-empty field that
 			// fails to parse is a mistake, and it is refused rather than quietly
 			// stored as "no end time" — a coach who typed a date wrongly must
-			// not have it silently discarded.
+			// not have it silently discarded. The entry cannot tell the two
+			// apart, so this one is the form's, asked after the title and the
+			// start time (an end that does not parse never ends before the
+			// start, the entry's last question).
 			if(!ends_text().empty() && !state.ends_at.isValid())
 			{
 				set_field_error(m_ends_at, "Use the form " + datetime_example + ", or leave it empty.");
 				report(refused + ": the end time must read like " + datetime_example + ", or be left empty.");
-				return false;
-			}
-
-			if(state.ends_at.isValid() && state.ends_at < state.starts_at)
-			{
-				// schedule_section renders both times as written, so an event
-				// that ends before it starts is published exactly as typed —
-				// there is no downstream check, and the only reading a visitor
-				// gets is that the team cannot tell the time.
-				set_field_error(m_ends_at, "An event cannot end before it starts.");
-				report(refused + ": it would end before it starts.");
 				return false;
 			}
 			return true;

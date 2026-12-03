@@ -23,6 +23,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/album_draft_editor.hpp"
+#include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
 #include "admin/draft_publish.hpp"
@@ -90,11 +91,6 @@ namespace admin
 		std::string section_prefix(long long id)
 		{
 			return id < 0 ? "section-new-" + std::to_string(-id) : "section-" + std::to_string(id);
-		}
-
-		std::string placement_where(long long id)
-		{
-			return id < 0 ? "section:new-" + std::to_string(-id) : "section:" + std::to_string(id);
 		}
 
 		// Whether this session may draft: hold draft_content, or
@@ -370,31 +366,30 @@ namespace admin
 			// The press's re-check for a draft write: false (and the reason
 			// reported) when it may not go ahead.
 			bool may_write_draft(const std::string& verb);
-			// `refused` leads the report ("The draft was not saved: ").
-			bool valid_page_fields(const page_snapshot& state, const std::string& refused = "The draft was not saved: ");
+			// What page_draft_refusal compares `state` with: the live
+			// sections as they are now, and the readable saved draft's.
+			page_draft_base draft_base() const;
+			// Save draft's checks (page_draft_refusal), which every write of
+			// what is typed asks (Save draft, Save & publish, Unpublish, an
+			// album change): false, with the fields marked and the reason
+			// reported led by `refused` ("The draft was not saved"), when it
+			// may not go ahead.
+			bool valid_draft(const page_snapshot& state, const std::string& refused = "The draft was not saved");
 			// The placements a write of `state` carries (drafts spec §4): the
 			// album ones, and each section's only while that section is in
 			// `state` showing the key it was written for.
 			std::vector<placement> placements_for(const page_snapshot& state) const;
-			// Save draft's and Save & publish's check of the image fields:
-			// a photo from the tray needs its alt text, and a drafter may put
-			// in a field only a key drafter_visible_keys names (one the live
-			// section already shows stays). False, with the fields marked and
-			// the reason reported, when it may not go ahead.
-			//
-			// Add section and Delete section ask only the key question
-			// (`keys_only`): they write the draft too, and a key a drafter may
-			// not use, saved by one of them, would come back as one "the saved
-			// draft already holds". A tray photo's alt text is Save draft's
-			// question, asked where its words are written. `refused` leads the
-			// report ("The draft was not saved: ").
-			enum class image_check
-			{
-				all,
-				keys_only,
-			};
-			bool valid_images(const page_snapshot& state, image_check check = image_check::all,
-			                  const std::string& refused = "The draft was not saved: ");
+			// Add section's and Delete section's check (page_section_keys_refusal):
+			// they write the draft too, and a key a drafter may not use, saved
+			// by one of them, would come back as one "the saved draft already
+			// holds". A tray photo's alt text is Save draft's question, asked
+			// where its words are written. `refused` leads the report ("The
+			// section was not added").
+			bool valid_section_keys(const page_snapshot& state, const std::string& refused);
+			// Marks the image key fields `refusal` names (every section's
+			// error cleared first) and reports the first in the form's order:
+			// false when one remains.
+			bool show_image_marks(const page_snapshot& state, const draft_refusal& refusal, const std::string& refused);
 			// The placement fields under section `id`'s key: shown for `key`
 			// with `with`'s words (empty without one), or hidden.
 			void show_placement_fields(long long id, const std::string& key, const placement* with);
@@ -526,7 +521,7 @@ namespace admin
 				    // what is typed, so it may save only what Save draft
 				    // would. They have reported (field errors, the summary);
 				    // the popup repeats it.
-				    if(!valid_page_fields(state) || !valid_images(state))
+				    if(!valid_draft(state))
 				    {
 					    return album_write{.refusal = status().summary()->text().toUTF8()};
 				    }
@@ -575,7 +570,7 @@ namespace admin
 			{
 				return false;
 			}
-			if(!valid_page_fields(state, refused) || !valid_images(state, image_check::all, refused))
+			if(!valid_draft(state, refused))
 			{
 				return std::nullopt;
 			}
@@ -1050,49 +1045,72 @@ namespace admin
 			return true;
 		}
 
-		bool page_editor_screen::valid_page_fields(const page_snapshot& state, const std::string& refused)
+		page_draft_base page_editor_screen::draft_base() const
 		{
+			page_draft_base base{.page_id = m_page_id, .live_sections = m_content.load_sections(m_page_id)};
+			if(m_draft.has_value() && !m_draft_unreadable)
+			{
+				base.draft_sections = m_base.sections;
+			}
+			return base;
+		}
+
+		bool page_editor_screen::valid_draft(const page_snapshot& state, const std::string& refused)
+		{
+			const auto refusal = page_draft_refusal(m_ctx, state, placements_for(state), draft_base());
 			clear_field_error(m_slug);
 			clear_field_error(m_title);
-			const auto& slug = state.page.slug;
+			// The page's own fields first: the image keys are asked only once
+			// they pass, and keep their marks until then.
+			if(refusal && !refusal.marks.empty() && refusal.marks.front().field != draft_field::image)
+			{
+				const auto& mark = refusal.marks.front();
+				set_field_error(mark.field == draft_field::title ? m_title : m_slug, mark.message);
+				report(refusal.led(refused));
+				return false;
+			}
+			return show_image_marks(state, refusal, refused);
+		}
 
-			if(slug.empty())
+		bool page_editor_screen::valid_section_keys(const page_snapshot& state, const std::string& refused)
+		{
+			return show_image_marks(state, page_section_keys_refusal(m_ctx, state, draft_base()), refused);
+		}
+
+		bool page_editor_screen::show_image_marks(const page_snapshot& state, const draft_refusal& refusal,
+		                                          const std::string& refused)
+		{
+			std::optional<std::string> first_problem;
+			for(auto& fields: m_sections)
 			{
-				set_field_error(m_slug, "A page needs a slug.");
-				report(refused + "the page needs a slug.");
-				return false;
+				if(fields.asset_key.control == nullptr)
+				{
+					continue;
+				}
+				clear_field_error(fields.asset_key);
+				// A section whose form has no key field (its type changed in
+				// the picker since the form was built) is not asked about here.
+				for(const auto& mark: refusal.marks)
+				{
+					if(mark.field != draft_field::image || mark.section_id != fields.id)
+					{
+						continue;
+					}
+					const auto section = std::ranges::find(state.sections, fields.id, &section_entry::id);
+					if(mark.needs_alt_text && section != state.sections.end() && fields.place_box != nullptr &&
+					   (fields.place_box->isHidden() || fields.place_key != section->asset_key))
+					{
+						// The fields to write it in, shown now if they were not
+						// (a key typed without JavaScript).
+						show_placement_fields(fields.id, section->asset_key, nullptr);
+					}
+					set_field_error(fields.asset_key, mark.message);
+					first_problem = first_problem.value_or(mark.sentence);
+				}
 			}
-			// The check seed_loader.cpp applies at seed time. Wt's built-in
-			// httpd answers under a mounted resource's or a static
-			// directory's prefix before the request reaches the application,
-			// so a page slugged "admin" or "asset" is unreachable however it
-			// got there — silently, with no redirect. Caught here, at the
-			// draft, rather than at a Publish.
-			if(paths::reserved_slugs().contains(slug))
+			if(first_problem.has_value())
 			{
-				set_field_error(m_slug, "'/" + slug + "/' is reserved by the site and cannot be a page slug.");
-				report(refused + "'" + slug + "' is a reserved path prefix.");
-				return false;
-			}
-			// slugify is what derived every existing slug, so anything it
-			// would change is something no URL can carry.
-			if(paths::slugify(slug) != slug)
-			{
-				set_field_error(m_slug, "Use lowercase letters, digits and hyphens only.");
-				report(refused + "a slug may contain lowercase letters, digits and hyphens only.");
-				return false;
-			}
-			if(state.page.title.empty())
-			{
-				set_field_error(m_title, "A page needs a title.");
-				report(refused + "the page needs a title.");
-				return false;
-			}
-			if(std::ranges::any_of(m_content.load_pages(false),
-			                       [&](const page_entry& other) { return other.id != m_page_id && other.slug == slug; }))
-			{
-				set_field_error(m_slug, "Another page already uses that slug.");
-				report(refused + "another page already uses the slug '" + slug + "'.");
+				report(draft_refusal{.sentence = *first_problem}.led(refused));
 				return false;
 			}
 			return true;
@@ -1227,83 +1245,6 @@ namespace admin
 			}
 		}
 
-		bool page_editor_screen::valid_images(const page_snapshot& state, image_check check, const std::string& refused)
-		{
-			const auto placements = placements_for(state);
-			const bool drafter    = !may_edit_content(m_session);
-			std::optional<std::set<std::string>> visible;
-			std::vector<section_entry>           live;
-			if(drafter)
-			{
-				visible = drafter_visible_keys(m_ctx);
-				live    = m_content.load_sections(m_page_id);
-			}
-
-			std::optional<std::string> first_problem;
-			for(auto& fields: m_sections)
-			{
-				if(fields.asset_key.control == nullptr)
-				{
-					continue;
-				}
-				clear_field_error(fields.asset_key);
-				const auto section = std::ranges::find(state.sections, fields.id, &section_entry::id);
-				if(section == state.sections.end() || section->asset_key.empty() ||
-				   !content::section_asset_key_is_image(section->type))
-				{
-					continue;
-				}
-				const auto& key = section->asset_key;
-				const auto  label = "Section " + std::to_string(section->ordinal);
-
-				if(drafter && !visible->contains(key))
-				{
-					// Not the drafter's choice: what the live section shows, or
-					// what the saved draft already holds there (a coach put it
-					// in), is kept as it is and never shown to them.
-					const auto was   = std::ranges::find(live, section->id, &section_entry::id);
-					const auto saved = std::ranges::find(m_base.sections, section->id, &section_entry::id);
-					const bool kept  = (was != live.end() && was->asset_key == key) ||
-					                  (m_draft.has_value() && !m_draft_unreadable && saved != m_base.sections.end() &&
-					                   saved->asset_key == key);
-					if(!kept)
-					{
-						set_field_error(fields.asset_key,
-						                "That key is not one you can use here. Choose an image with Choose image….");
-						first_problem = first_problem.value_or(label + "'s image key is not one you can use.");
-						continue;
-					}
-				}
-
-				// A photo still in the tray goes on the site only with the alt
-				// text its placement carries (drafts spec §4).
-				if(check == image_check::all && m_ctx.tray.find_by_key(key).has_value())
-				{
-					const auto placed = std::ranges::find(placements, placement_where(section->id), &placement::where);
-					if(placed == placements.end() || text::is_blank(placed->alt_text))
-					{
-						// The fields to write it in, shown now if they were
-						// not (a key typed without JavaScript).
-						if(fields.place_box != nullptr &&
-						   (fields.place_box->isHidden() || fields.place_key != key))
-						{
-							show_placement_fields(fields.id, key, nullptr);
-						}
-						set_field_error(fields.asset_key,
-						                "This photo is not on the site yet, so it needs alt text: say what it shows "
-						                "in \"Alt text, as used here\".");
-						first_problem = first_problem.value_or(label + "'s photo needs alt text.");
-					}
-				}
-			}
-			if(first_problem.has_value())
-			{
-				report(refused + *first_problem);
-				return false;
-			}
-			return true;
-		}
-
 		page_editor_screen::write_result
 		page_editor_screen::write_draft(const page_snapshot&                     state,
 		                                std::vector<placement>                   placements,
@@ -1353,7 +1294,7 @@ namespace admin
 				return;
 			}
 			const auto state = form_state();
-			if(!valid_page_fields(state) || !valid_images(state))
+			if(!valid_draft(state))
 			{
 				return;
 			}
@@ -1381,7 +1322,7 @@ namespace admin
 			// What is typed goes into the draft first, then the new section,
 			// then the form is rebuilt from the draft: nothing typed is lost.
 			auto state = form_state();
-			if(!valid_images(state, image_check::keys_only, "The section was not added: "))
+			if(!valid_section_keys(state, "The section was not added"))
 			{
 				return;
 			}
@@ -1437,7 +1378,7 @@ namespace admin
 			}
 			// The sections that stay: deleting the one holding a key the
 			// drafter may not use is allowed, and takes the key with it.
-			if(!valid_images(state, image_check::keys_only, "The section was not deleted: "))
+			if(!valid_section_keys(state, "The section was not deleted"))
 			{
 				return;
 			}
@@ -1574,7 +1515,7 @@ namespace admin
 			}
 
 			// Save & publish: what is typed goes into the draft first.
-			if(!save_typing("The draft was not saved: ",
+			if(!save_typing("The draft was not saved",
 			                "The draft could not be saved, so nothing was published. Try again in a moment.")
 			      .has_value())
 			{
@@ -1668,7 +1609,7 @@ namespace admin
 			// otherwise drop it. Typing Save draft would refuse stops the
 			// Unpublish, with the typing kept and the reason said.
 			const auto saved = save_typing(
-			  "Nothing was unpublished: ", "The draft could not be saved, so nothing was unpublished. Try again in a moment.");
+			  "Nothing was unpublished", "The draft could not be saved, so nothing was unpublished. Try again in a moment.");
 			if(!saved.has_value())
 			{
 				return;

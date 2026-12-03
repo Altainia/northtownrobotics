@@ -217,9 +217,6 @@ namespace admin
 			std::vector<placement> form_placements(const sponsor_entry& state) const override;
 			bool valid(sponsor_entry& state, const std::string& refused) override;
 
-			// Also completes a bare domain in `state.url`, as it is saved.
-			bool valid_fields(sponsor_entry& state, const std::string& refused);
-
 			// False when the form's tier is not one of the three the site
 			// renders. The picker then carries an extra "keep it" entry at
 			// index 0, and form_state() shifts by one and keeps the tier as
@@ -245,8 +242,7 @@ namespace admin
 		                                      .publish      = publish_sponsor_draft,
 		                                      .unpublish    = unpublish_sponsor,
 		                                      .describe     = describe_sponsor_publish}},
-		  m_logo{placed_image_words{.where = "sponsor-logo", .key_noun = "logo key", .photo_noun = "logo"}, m_ctx,
-		         m_placements}
+		  m_logo{placed_image_words{.where = std::string{traits::image_where}}, m_ctx, m_placements}
 		{
 			load();
 			build();
@@ -382,40 +378,42 @@ namespace admin
 
 		bool sponsor_editor_screen::valid(sponsor_entry& state, const std::string& refused)
 		{
-			return valid_fields(state, refused) &&
-			       m_logo.valid(state.logo_asset_key, image_kept(state.logo_asset_key), refused,
-			                    [this](const std::string& message) { report(message); });
-		}
-
-		bool sponsor_editor_screen::valid_fields(sponsor_entry& state, const std::string& refused)
-		{
+			// Save draft's checks are item_draft_refusal's; this marks the
+			// field each answer is about. The logo's own error is cleared
+			// only once the check reaches it, as it always was.
+			const auto refusal = draft_check(state);
 			clear_field_error(m_name);
 			clear_field_error(m_url);
-			if(state.name.empty())
+			const auto* const mark = refusal.marks.empty() ? nullptr : &refusal.marks.front();
+			if(!refusal || (mark != nullptr && mark->field == draft_field::image))
 			{
-				set_field_error(m_name, "A sponsor needs a name.");
-				report(refused + ": the sponsor needs a name.");
-				return false;
+				m_logo.clear_error();
 			}
-			// Stored only as a web address, or empty: the public page draws it
-			// as the href of the sponsor's name, which Wt passes through as
-			// written, so a javascript: one would run on this site's origin
-			// when clicked. A bare "acme.com" is completed to https://, as
-			// people write it. What the live sponsor already shows (a
-			// NEEDS-INPUT marker, say) is kept as it is, as Publish keeps it.
-			if(state.url == m_live->url)
+			if(!refusal)
 			{
+				// A bare domain is completed to https://, as it is saved.
+				complete_item_draft(state, draft_base());
 				return true;
 			}
-			const auto website = links::website_from(state.url);
-			if(!website.has_value())
+			if(mark != nullptr)
 			{
-				set_field_error(m_url, "Write the sponsor's website as an address, such as https://example.com.");
-				report(refused + ": the sponsor's website is not a web address.");
-				return false;
+				switch(mark->field)
+				{
+				case draft_field::name:
+					set_field_error(m_name, mark->message);
+					break;
+				case draft_field::url:
+					set_field_error(m_url, mark->message);
+					break;
+				case draft_field::image:
+					m_logo.mark(state.logo_asset_key, *mark);
+					break;
+				default:
+					break;
+				}
 			}
-			state.url = *website;
-			return true;
+			report(refusal.led(refused));
+			return false;
 		}
 	} // namespace
 

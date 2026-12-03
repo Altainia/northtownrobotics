@@ -46,6 +46,11 @@ namespace admin
 		}
 		// Its one image key (empty: none).
 		static const std::string& image_key(const robot_entry& entry) { return entry.hero_asset_key; }
+		// The image's placement `where` (and its fields' id prefix), and what
+		// a refusal calls its key and its photo (placed_image_words).
+		static constexpr std::string_view image_where      = "robot-hero";
+		static constexpr std::string_view image_key_noun   = "hero image key";
+		static constexpr std::string_view image_photo_noun = "hero photo";
 	};
 
 	template<>
@@ -70,6 +75,9 @@ namespace admin
 			return describe_sponsor_change(before, after, also);
 		}
 		static const std::string& image_key(const sponsor_entry& entry) { return entry.logo_asset_key; }
+		static constexpr std::string_view image_where      = "sponsor-logo";
+		static constexpr std::string_view image_key_noun   = "logo key";
+		static constexpr std::string_view image_photo_noun = "logo";
 	};
 
 	template<>

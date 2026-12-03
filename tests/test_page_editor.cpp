@@ -3,6 +3,7 @@
 #include <string>
 
 #include "admin_test_fixture.hpp"
+#include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/history_view.hpp"
 #include "auth/capability.hpp"
@@ -1353,4 +1354,146 @@ TEST_CASE("the publish confirmation shows the alt text it rewrites and each new 
 	// Visible words beside the thumbnail, not only its alt attribute.
 	CHECK(asked.find("Alt text: Students at the library") != std::string::npos);
 	CHECK(asked.find("Credit: Photo: Ava") != std::string::npos);
+}
+
+// ── One draft check per kind (preview of unsaved changes, Task 2) ─────────────
+//
+// page_draft_refusal is Save draft's check with no form, which the preview of
+// unsaved changes also asks: each case gives the function and the editor the
+// same typing and expects the same words.
+
+namespace
+{
+	// What the editor's Save draft reports for `state`, typed into a fresh
+	// editor's page fields and its first section's key.
+	std::string editor_refusal(editor_fixture& fx, const admin::page_snapshot& state, long long section = 0)
+	{
+		auto ctx = fx.context();
+		auto ed  = admin::make_page_editor(fx.content.find_page_by_id(state.page.id)->slug, ctx);
+		REQUIRE(ed != nullptr);
+		type_into(*ed, "page-slug", state.page.slug);
+		type_into(*ed, "page-title", state.page.title);
+		if(section != 0)
+		{
+			const auto found = std::ranges::find(state.sections, section, &section_entry::id);
+			REQUIRE(found != state.sections.end());
+			type_into(*ed, "section-" + std::to_string(section) + "-asset-key", found->asset_key);
+		}
+		click(*ed, "save-draft");
+		if(fx.drafts.find(admin::entity_kind::page, state.page.id).has_value())
+		{
+			return {};
+		}
+		return text_of(*ed, "page-editor-summary");
+	}
+
+	admin::page_snapshot live_snapshot(editor_fixture& fx, long long page_id)
+	{
+		return admin::page_snapshot{*fx.content.find_page_by_id(page_id), fx.content.load_sections(page_id)};
+	}
+
+	media::tray_photo tray_photo_for_check()
+	{
+		media::tray_photo photo;
+		photo.key         = "photo.2026-12-02-7";
+		photo.file        = "2026-12-02-7.jpg";
+		photo.uploaded_by = 1;
+		return photo;
+	}
+} // namespace
+
+TEST_CASE("page_draft_refusal refuses a page's fields as Save draft does, in the same words")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	const auto page = fx.add_page("frc", true);
+	fx.add_page("home", true);
+
+	struct typed
+	{
+		std::string slug;
+		std::string title;
+		std::string sentence;
+	};
+	const auto [slug, title, sentence] =
+	  GENERATE(typed{"", "Title", "the page needs a slug."}, typed{"admin", "Title", "'admin' is a reserved path prefix."},
+	           typed{"Frc Page", "Title", "a slug may contain lowercase letters, digits and hyphens only."},
+	           typed{"frc", "", "the page needs a title."},
+	           typed{"home", "Title", "another page already uses the slug 'home'."});
+
+	auto state       = live_snapshot(fx, page);
+	state.page.slug  = slug;
+	state.page.title = title;
+	auto       ctx     = fx.context();
+	const auto refusal = admin::page_draft_refusal(ctx, state, {}, admin::page_draft_base_of(ctx, page, std::nullopt));
+	CHECK(refusal.sentence == sentence);
+	REQUIRE_FALSE(refusal.marks.empty());
+	CHECK(refusal.marks.front().field ==
+	      (sentence == "the page needs a title." ? admin::draft_field::title : admin::draft_field::slug));
+	CHECK(refusal.led("The draft was not saved") == "The draft was not saved: " + sentence);
+	CHECK(editor_refusal(fx, state) == refusal.led("The draft was not saved"));
+
+	// The page's own slug and title, unchanged, are nothing to refuse.
+	CHECK_FALSE(admin::page_draft_refusal(ctx, live_snapshot(fx, page), {},
+	                                      admin::page_draft_base_of(ctx, page, std::nullopt)));
+}
+
+TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without alt text as Save draft does")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_image_section(fx, page, 1, "frc.hero");
+	const auto photo   = tray_photo_for_check();
+	REQUIRE(fx.tray.add(photo) != 0);
+	auto       ctx  = fx.context();
+	const auto base = admin::page_draft_base_of(ctx, page, std::nullopt);
+
+	// What the live section already shows is kept, though the drafter may
+	// not see it.
+	CHECK_FALSE(admin::page_draft_refusal(ctx, live_snapshot(fx, page), {}, base));
+
+	SECTION("a key the drafter may not use")
+	{
+		auto state                       = live_snapshot(fx, page);
+		state.sections.front().asset_key = "staff.coach-rivera";
+		const auto refusal               = admin::page_draft_refusal(ctx, state, {}, base);
+		CHECK(refusal.sentence == "Section 1's image key is not one you can use.");
+		REQUIRE(refusal.marks.size() == 1);
+		CHECK(refusal.marks.front().field == admin::draft_field::image);
+		CHECK(refusal.marks.front().section_id == section);
+		CHECK_FALSE(refusal.marks.front().needs_alt_text);
+		CHECK(editor_refusal(fx, state, section) == refusal.led("The draft was not saved"));
+		// Add and Delete section ask the same key question.
+		CHECK(admin::page_section_keys_refusal(ctx, state, base).sentence == refusal.sentence);
+
+		// A key the readable saved draft already holds there is kept too.
+		auto with_draft = base;
+		with_draft.draft_sections = state.sections;
+		CHECK_FALSE(admin::page_draft_refusal(ctx, state, {}, with_draft));
+	}
+
+	SECTION("a tray photo with no alt text")
+	{
+		auto state                       = live_snapshot(fx, page);
+		state.sections.front().asset_key = photo.key;
+		const auto refusal               = admin::page_draft_refusal(ctx, state, {}, base);
+		CHECK(refusal.sentence == "Section 1's photo needs alt text.");
+		REQUIRE(refusal.marks.size() == 1);
+		CHECK(refusal.marks.front().needs_alt_text);
+		CHECK(editor_refusal(fx, state, section) == refusal.led("The draft was not saved"));
+		// Not Add or Delete section's question.
+		CHECK_FALSE(admin::page_section_keys_refusal(ctx, state, base));
+
+		// With its alt text written where it is used, it may be saved.
+		const std::vector<admin::placement> placed{
+		  {.where = where_of(section), .key = photo.key, .alt_text = "Students at the library", .from_tray = true}};
+		CHECK_FALSE(admin::page_draft_refusal(ctx, state, placed, base));
+	}
 }
