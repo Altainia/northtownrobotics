@@ -154,6 +154,9 @@ namespace admin
 		void preview_now();
 		// "Discard them": this person's copy only, never the draft.
 		void discard_unsaved_now();
+		// Removes the copy this editor loaded, and only while it is still
+		// the one stored: another tab's newer copy is kept.
+		void discard_loaded_copy();
 		void start_publish();
 		void publish_now(std::optional<int> draft_version);
 		void unpublish_now();
@@ -183,6 +186,11 @@ namespace admin
 		std::optional<Entry>        m_live;
 		std::optional<draft_entry>  m_draft;
 		std::optional<unsaved_copy> m_copy;
+		// When the copy this editor saw was stored, readable or not, and
+		// whether it could not be read (the note then offers only Discard
+		// them).
+		std::optional<Wt::WDateTime> m_copy_at;
+		bool                         m_copy_unreadable{false};
 		Entry                       m_saved;
 		Entry                       m_base;
 		bool                       m_draft_unreadable{false};

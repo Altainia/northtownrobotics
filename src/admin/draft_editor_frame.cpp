@@ -148,9 +148,16 @@ namespace admin
 		note->setStyleClass("editor-unsaved-note");
 		const auto when = ui::short_when(*state.unsaved_from, m_formats, attendance::team_zone().value_or(nullptr));
 		ui::add_paragraph(note,
-		                  "You have unsaved changes from " + when + ". They're not in the draft yet.",
+		                  state.unsaved_unreadable
+		                    ? "You have unsaved changes from " + when + ", but they could not be read."
+		                    : "You have unsaved changes from " + when + ". They're not in the draft yet.",
 		                  "editor-unsaved-note-text")
 		  ->setId("unsaved-note-text");
+		if(state.unsaved_photo_removed && !state.unsaved_unreadable)
+		{
+			ui::add_paragraph(note, "A photo in your unsaved changes was removed from the site.")
+			  ->setId("unsaved-note-photo");
+		}
 
 		auto* const actions = note->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("admin-actions");

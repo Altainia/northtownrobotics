@@ -61,7 +61,8 @@ namespace admin
 			{
 				c.base_version = row->base_version;
 			}
-			c.saved_at = row->saved_at;
+			c.saved_at      = row->saved_at;
+			c.photo_removed = row->photo_removed;
 			return c;
 		}
 
@@ -93,6 +94,21 @@ namespace admin
 				                                if(!unsaved_table_exists(session))
 				                                {
 					                                session.execute(unsaved_copy_creation_sql());
+				                                }
+			                                }},
+			        // A copy a takedown took a photo out of. Guarded on
+			        // pragma_table_info: version 2 creates the table from
+			        // today's persist(), which already has the column.
+			        db::migrator::migration{3, "Unsaved copies: a photo removed", [](Wt::Dbo::Session& session) {
+				                                const auto has = session
+				                                                   .query<int>("select count(*) from "
+				                                                               "pragma_table_info('unsaved_copy') "
+				                                                               "where name = 'photo_removed'")
+				                                                   .resultValue();
+				                                if(has == 0)
+				                                {
+					                                session.execute("alter table unsaved_copy add column "
+					                                                "photo_removed boolean not null default 0");
 				                                }
 			                                }}};
 		}
@@ -390,6 +406,7 @@ namespace admin
 				r.has_base_version   = base_version.has_value();
 				r.base_version       = base_version.value_or(0);
 				r.saved_at           = Wt::WDateTime::currentDateTime();
+				r.photo_removed      = false;
 			};
 			if(row)
 			{
@@ -424,6 +441,24 @@ namespace admin
 		  .bind(owner)
 		  .bind(std::string{to_string(kind)})
 		  .bind(entity_id);
+		t.commit();
+	}
+
+	void draft_db::discard_unsaved(long long owner, entity_kind kind, long long entity_id, const Wt::WDateTime& saved_at)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto                 row = m_dbo.find<unsaved_copy_record>()
+		                     .where("owner_id = ?")
+		                     .bind(owner)
+		                     .where("entity_kind = ?")
+		                     .bind(std::string{to_string(kind)})
+		                     .where("entity_id = ?")
+		                     .bind(entity_id)
+		                     .resultValue();
+		if(row && row->saved_at == saved_at)
+		{
+			row.remove();
+		}
 		t.commit();
 	}
 
@@ -505,6 +540,7 @@ namespace admin
 				m->snapshot_json      = payload.snapshot_json;
 				m->placements_json    = placements_to_json(payload.placements);
 				m->album_changes_json = album_changes_to_json(payload.album_changes);
+				m->photo_removed      = true;
 			}
 			m_dbo.flush();
 			guard->commit();

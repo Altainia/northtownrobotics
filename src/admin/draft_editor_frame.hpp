@@ -124,6 +124,10 @@ namespace admin
 		// When the fields were loaded from this person's unsaved copy: when
 		// it was stored (the note under the banner).
 		std::optional<Wt::WDateTime> unsaved_from;
+		// That copy could not be read: the note offers only Discard them.
+		bool                         unsaved_unreadable{false};
+		// A person-photo takedown took a photo out of that copy.
+		bool                         unsaved_photo_removed{false};
 	};
 
 	// The parts every draft editor shares (drafts spec §7): the draft banner,

@@ -363,6 +363,9 @@ namespace admin
 			void preview_now();
 			// "Discard them": this person's copy only, never the draft.
 			void discard_unsaved_now();
+			// Removes the copy this editor loaded, and only while it is
+			// still the one stored: another tab's newer copy is kept.
+			void discard_loaded_copy();
 
 			void save_draft();
 			void add_section();
@@ -442,6 +445,11 @@ namespace admin
 			std::optional<page_entry>   m_live;
 			std::optional<draft_entry>  m_draft;
 			std::optional<unsaved_copy> m_copy;
+			// When the copy this editor saw was stored, readable or not,
+			// and whether it could not be read (the note then offers only
+			// Discard them).
+			std::optional<Wt::WDateTime> m_copy_at;
+			bool                         m_copy_unreadable{false};
 			page_snapshot               m_saved;
 			page_snapshot               m_base;
 			bool                       m_draft_unreadable{false};
@@ -644,6 +652,8 @@ namespace admin
 			m_live  = m_content.find_page_by_id(m_page_id);
 			m_draft = m_drafts.find(entity_kind::page, m_page_id);
 			m_copy  = std::nullopt;
+			m_copy_at.reset();
+			m_copy_unreadable  = false;
 			m_draft_unreadable = false;
 			m_placements       = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
 			if(!m_live.has_value())
@@ -680,9 +690,13 @@ namespace admin
 			{
 				return;
 			}
+			m_copy_at  = copy->saved_at;
 			auto typed = page_from_json(copy->payload.snapshot_json);
 			if(!typed.has_value())
 			{
+				// The note says so and offers Discard them; the form is the
+				// saved one.
+				m_copy_unreadable = true;
 				return;
 			}
 			m_base = std::move(*typed);
@@ -816,7 +830,9 @@ namespace admin
 			  .publisher      = publish_refusal(m_session, {}).empty(),
 			  .may_delete     = true,
 			  .preview_path   = preview_path(m_live->slug),
-			  .unsaved_from   = m_copy.has_value() ? std::optional{m_copy->saved_at} : std::nullopt};
+			  .unsaved_from          = m_copy_at,
+			  .unsaved_unreadable    = m_copy_unreadable,
+			  .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed};
 		}
 
 		void page_editor_screen::build_title()
@@ -1346,7 +1362,7 @@ namespace admin
 			case draft_save::saved:
 				// The typing is in the draft now: this person's copy has done
 				// its job. A refused write keeps it.
-				m_drafts.discard_unsaved(m_session.user_id, entity_kind::page, m_page_id);
+				discard_loaded_copy();
 				return write_result::saved;
 			case draft_save::stale:
 				return write_result::stale;
@@ -1401,6 +1417,12 @@ namespace admin
 			// mark: the same answer with JavaScript and without.
 			if(!form_differs(state, placements))
 			{
+				// Typed back to what is saved: a loaded copy no longer holds
+				// anything, and would otherwise bring the old typing back.
+				if(m_copy.has_value())
+				{
+					discard_loaded_copy();
+				}
 				m_frame->leave_for(preview_path(m_live->slug));
 				return;
 			}
@@ -1419,13 +1441,21 @@ namespace admin
 			m_frame->leave_for(unsaved_preview_path(m_live->slug));
 		}
 
+		void page_editor_screen::discard_loaded_copy()
+		{
+			if(m_copy_at.has_value())
+			{
+				m_drafts.discard_unsaved(m_session.user_id, entity_kind::page, m_page_id, *m_copy_at);
+			}
+		}
+
 		void page_editor_screen::discard_unsaved_now()
 		{
 			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
 			{
 				return;
 			}
-			m_drafts.discard_unsaved(m_session.user_id, entity_kind::page, m_page_id);
+			discard_loaded_copy();
 			rebuilt(false);
 			announce(m_draft.has_value() ? "Discarded your unsaved changes. This is the draft."
 			                             : "Discarded your unsaved changes. This is the live page.");
@@ -1682,7 +1712,7 @@ namespace admin
 				// Published: this person's copy, if any, held nothing the
 				// draft did not (a differing one was saved into it first, or
 				// refused).
-				m_drafts.discard_unsaved(m_session.user_id, entity_kind::page, m_page_id);
+				discard_loaded_copy();
 				rebuilt(false, result.outcome == publish_outcome::published);
 				if(result.outcome == publish_outcome::published)
 				{

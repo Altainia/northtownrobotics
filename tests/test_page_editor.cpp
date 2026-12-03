@@ -1627,3 +1627,44 @@ TEST_CASE("Save draft of a page from a stale copy is refused and keeps the copy;
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
 	CHECK(find_by_id<Wt::WWidget>(*ed, "unsaved-note") == nullptr);
 }
+
+TEST_CASE("a loaded page copy typed back to the draft goes when Preview finds nothing unsaved")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	save_draft_as(fx, page, "Drafted", me);
+	const auto version = fx.drafts.find(admin::entity_kind::page, page)->version;
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, page, page_titled(fx, page, "Kept"), version));
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	type_into(*ed, "page-title", "Drafted");
+	click(*ed, "preview-draft");
+	CHECK(app.internalPath() == "/admin/pages/frc/preview");
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+}
+
+TEST_CASE("a page copy that cannot be read is said so, and Discard them removes it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	admin::draft_payload broken;
+	broken.snapshot_json = "{not json";
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, page, broken, std::nullopt));
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	CHECK(text_of(*ed, "unsaved-note-text").ends_with(", but they could not be read."));
+	CHECK(value_of(*ed, "page-title") == "Title frc");
+	click(*ed, "discard-unsaved");
+	click(*ed, "discard-unsaved-confirm");
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+}

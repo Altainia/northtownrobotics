@@ -2613,3 +2613,129 @@ TEST_CASE("Publish from a loaded copy saves it first, publishes, and discards th
 	CHECK(fx.content.find_robot_by_id(robot)->season == "Same");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 }
+
+TEST_CASE("a copy a takedown took a photo out of says so in the note, until the next Preview")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	const auto     me    = fx.sign_in_as(auth::role::admin);
+	auto           typed = *fx.content.find_robot_by_id(robot);
+	typed.season         = "Kept";
+	typed.hero_asset_key = "coach.photo";
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(typed);
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, payload, std::nullopt));
+
+	auto ctx = fx.context();
+	{
+		auto ed = admin::make_robot_editor(robot, ctx);
+		CHECK(find_by_id<Wt::WWidget>(*ed, "unsaved-note-photo") == nullptr);
+	}
+
+	REQUIRE(fx.drafts.strip_key_from_unsaved("coach.photo"));
+	{
+		auto ed = admin::make_robot_editor(robot, ctx);
+		CHECK(text_of(*ed, "unsaved-note-photo") == "A photo in your unsaved changes was removed from the site.");
+		CHECK(value_of(*ed, "robot-season") == "Kept");
+		// Preview stores the copy again: what it holds now is what the
+		// person has seen.
+		type_into(*ed, "robot-season", "Kept, then previewed");
+		click(*ed, "preview-draft");
+	}
+	auto ed = admin::make_robot_editor(robot, ctx);
+	CHECK(find_by_id<Wt::WWidget>(*ed, "unsaved-note-photo") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*ed, "unsaved-note") != nullptr);
+}
+
+TEST_CASE("a loaded copy typed back to the draft goes when Preview finds nothing unsaved")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	const auto     me    = fx.sign_in_as(auth::role::admin);
+	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted"), std::nullopt,
+	                       me, 0) == admin::draft_save::saved);
+	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept"),
+	                              version));
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot, ctx);
+	type_into(*ed, "robot-season", "Drafted");
+	click(*ed, "preview-draft");
+	CHECK(app.internalPath() == "/admin/robots/" + std::to_string(robot) + "/preview");
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+	auto reopened = admin::make_robot_editor(robot, ctx);
+	CHECK(value_of(*reopened, "robot-season") == "Drafted");
+	CHECK(find_by_id<Wt::WWidget>(*reopened, "unsaved-note") == nullptr);
+}
+
+TEST_CASE("a save in one tab keeps the copy another tab of the same person stored since")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	const auto     me    = fx.sign_in_as(auth::role::admin);
+	auto           ctx   = fx.context();
+
+	// Tab A opens with no copy; tab B then keeps one.
+	auto tab_a = admin::make_robot_editor(robot, ctx);
+	auto tab_b = admin::make_robot_editor(robot, ctx);
+	type_into(*tab_b, "robot-season", "Typed in B");
+	click(*tab_b, "preview-draft");
+	REQUIRE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+
+	type_into(*tab_a, "robot-season", "Saved in A");
+	click(*tab_a, "save-draft");
+	CHECK(season_of_draft(fx, robot) == "Saved in A");
+	CHECK(season_of_copy(fx, robot) == "Typed in B");
+
+	// A tab that loaded an older copy keeps the newer one too.
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Older"),
+	                              fx.drafts.find(admin::entity_kind::robot, robot)->version));
+	auto       loaded = admin::make_robot_editor(robot, ctx);
+	auto       later  = sparky_with_season(fx, robot, "Newer");
+	const auto before = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot)->saved_at;
+	// Stored later than the one `loaded` saw (saved_at must differ).
+	while(Wt::WDateTime::currentDateTime() == before)
+	{
+	}
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, later,
+	                              fx.drafts.find(admin::entity_kind::robot, robot)->version));
+	click(*loaded, "save-draft");
+	CHECK(season_of_draft(fx, robot) == "Older");
+	CHECK(season_of_copy(fx, robot) == "Newer");
+}
+
+TEST_CASE("a copy that cannot be read is said so, with only Discard them")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	const auto     me    = fx.sign_in_as(auth::role::admin);
+	admin::draft_payload broken;
+	broken.snapshot_json = "{not json";
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, broken, std::nullopt));
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot, ctx);
+	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot);
+	CHECK(text_of(*ed, "unsaved-note-text") ==
+	      "You have unsaved changes from " +
+	        ui::short_when(copy->saved_at, ctx.formats, attendance::team_zone().value_or(nullptr)) +
+	        ", but they could not be read.");
+	CHECK(value_of(*ed, "robot-season").empty());
+	click(*ed, "discard-unsaved");
+	click(*ed, "discard-unsaved-confirm");
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+	CHECK(find_by_id<Wt::WWidget>(*ed, "unsaved-note") == nullptr);
+}

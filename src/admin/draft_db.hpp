@@ -88,6 +88,10 @@ namespace admin
 		// A save from the copy is checked against it, as a stale save is.
 		std::optional<int> base_version;
 		Wt::WDateTime      saved_at;
+		// A person-photo takedown took a photo out of it since it was stored
+		// (strip_key_from_unsaved): the editor's note says so. The next store
+		// (put_unsaved) clears it.
+		bool               photo_removed{false};
 	};
 
 	struct unsaved_copy_record
@@ -102,6 +106,8 @@ namespace admin
 		bool          has_base_version{false};
 		int           base_version{0};
 		Wt::WDateTime saved_at;
+		// Draft migration version 3.
+		bool          photo_removed{false};
 
 		template<class Action>
 		void persist(Action& a)
@@ -116,6 +122,7 @@ namespace admin
 			// Not "version": Wt::Dbo adds its own optimistic-locking column of that name.
 			Wt::Dbo::field(a, base_version, "base_draft_version");
 			Wt::Dbo::field(a, saved_at, "saved_at");
+			Wt::Dbo::field(a, photo_removed, "photo_removed");
 		}
 	};
 
@@ -169,6 +176,10 @@ namespace admin
 		bool put_unsaved(long long owner, entity_kind kind, long long entity_id, const draft_payload& payload,
 		                 std::optional<int> base_version);
 		void discard_unsaved(long long owner, entity_kind kind, long long entity_id);
+		// The owner's copy only while it is still the one stored at
+		// `saved_at` (the copy an editor loaded): a copy another tab of the
+		// same person has stored since is kept.
+		void discard_unsaved(long long owner, entity_kind kind, long long entity_id, const Wt::WDateTime& saved_at);
 		// Every owner's copy of the item: the item is being deleted.
 		void discard_unsaved_for_item(entity_kind kind, long long entity_id);
 		// Every copy the owner holds: their account is being deleted.

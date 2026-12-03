@@ -91,6 +91,8 @@ namespace admin
 		m_live             = traits::find(m_content, m_id);
 		m_draft            = m_drafts.find(traits::kind, m_id);
 		m_copy             = std::nullopt;
+		m_copy_at          = std::nullopt;
+		m_copy_unreadable  = false;
 		m_draft_unreadable = false;
 		m_placements       = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
 		if(!m_live.has_value())
@@ -118,9 +120,13 @@ namespace admin
 		{
 			return;
 		}
+		m_copy_at  = copy->saved_at;
 		auto typed = traits::parse(copy->payload.snapshot_json);
 		if(!typed.has_value())
 		{
+			// The note says so and offers Discard them; the form is the
+			// saved one.
+			m_copy_unreadable = true;
 			return;
 		}
 		m_base           = std::move(*typed);
@@ -138,6 +144,15 @@ namespace admin
 			return m_copy->base_version;
 		}
 		return m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::discard_loaded_copy()
+	{
+		if(m_copy_at.has_value())
+		{
+			m_drafts.discard_unsaved(m_session.user_id, traits::kind, m_id, *m_copy_at);
+		}
 	}
 
 	template<typename Entry>
@@ -267,7 +282,9 @@ namespace admin
 		  .publisher      = publish_refusal(m_session, {}).empty(),
 		  .may_delete     = true,
 		  .preview_path   = std::format("{}/{}/preview", path_for(traits::list), m_id),
-		  .unsaved_from   = m_copy.has_value() ? std::optional{m_copy->saved_at} : std::nullopt};
+		  .unsaved_from          = m_copy_at,
+		  .unsaved_unreadable    = m_copy_unreadable,
+		  .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed};
 	}
 
 	template<typename Entry>
@@ -345,7 +362,7 @@ namespace admin
 		// job. A refused write keeps it.
 		if(saved == draft_save::saved)
 		{
-			m_drafts.discard_unsaved(m_session.user_id, traits::kind, m_id);
+			discard_loaded_copy();
 		}
 		return saved;
 	}
@@ -441,6 +458,12 @@ namespace admin
 		// mark: the same answer with JavaScript and without.
 		if(!form_differs(state, placements))
 		{
+			// Typed back to what is saved: a loaded copy no longer holds
+			// anything, and would otherwise bring the old typing back.
+			if(m_copy.has_value())
+			{
+				discard_loaded_copy();
+			}
 			m_frame->leave_for(std::format("{}/{}/preview", path_for(traits::list), m_id));
 			return;
 		}
@@ -463,7 +486,7 @@ namespace admin
 		{
 			return;
 		}
-		m_drafts.discard_unsaved(m_session.user_id, traits::kind, m_id);
+		discard_loaded_copy();
 		rebuilt(false);
 		announce(m_draft.has_value() ? "Discarded your unsaved changes. This is the draft."
 		                             : "Discarded your unsaved changes. This is the live " + noun() + ".");
@@ -522,7 +545,7 @@ namespace admin
 		case publish_outcome::albums_failed:
 			// Published: this person's copy, if any, held nothing the draft
 			// did not (a differing one was saved into it first, or refused).
-			m_drafts.discard_unsaved(m_session.user_id, traits::kind, m_id);
+			discard_loaded_copy();
 			rebuilt(false, result.outcome == publish_outcome::published);
 			if(result.outcome == publish_outcome::published)
 			{
