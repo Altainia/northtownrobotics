@@ -2414,7 +2414,11 @@ test.describe('the board, signed in as a coach', () => {
     } finally {
       release();
     }
-    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    // The server's answer is in when the named words give way to the
+    // generic ones: it found nothing unsaved in what it was sent, but the
+    // words follow the browser's mark, which the description keeps dirty.
+    // Its settle must not have cleaned that typing away.
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes.');
     await page.unroute(/\?wtd=/);
     await expect(page.locator('#task-form')).toHaveAttribute('data-dirty', '1');
     await expect(save).toBeEnabled();
