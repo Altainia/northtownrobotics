@@ -26,9 +26,12 @@ namespace ui
 	// CLOSE REQUESTS ARE THE BROWSER'S. Escape, the visible Close button and
 	// a click outside the dialog (press and release both on the backdrop) are
 	// requests, answered in dialog.js with no server round trip: a clean
-	// dialog closes; one with typed work in it shows the confirmation strip
-	// (DOM id `<id>-confirm`, question `<id>-confirm-q`, buttons `<id>-keep`
-	// and `<id>-discard`) and closes only on Discard. "Typed work" is an
+	// dialog closes; one with typed work in it asks first, in the close
+	// question: a <dialog> of its own (DOM id `<id>-confirm`, heading
+	// `<id>-confirm-q` "Discard what you've entered?", buttons `<id>-keep`,
+	// focused, and `<id>-discard`), built nested in this one and opened over
+	// it with showModal(). Keep editing (or Escape) closes only the question;
+	// Discard closes both. "Typed work" is an
 	// `input` in a text control or a `change` in a select or file input, since
 	// the last open() or mark_clean(); a control carrying `data-dialog-ignore`
 	// (a search box) never counts. A server close() never asks: the server
@@ -51,8 +54,8 @@ namespace ui
 		modal_dialog(const std::string& id, const std::string& title);
 
 		// Where the popup's own content goes. A caller clears and refills it
-		// for each use; the heading, Close button and discard confirmation
-		// are not inside it.
+		// for each use; the heading, Close button and close question are not
+		// inside it.
 		Wt::WContainerWidget* content() { return m_content; }
 
 		void set_title(const std::string& title);

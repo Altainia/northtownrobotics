@@ -754,7 +754,8 @@ const states: PageState[] = [
     session: 'coach',
     reach: async (page) => {
       await openManagePopup(page, A11Y_STUDENT);
-      await clickSettled(page, `${ACCOUNT_DIALOG} .button-destructive`);
+      // By its id: the popup's close question holds a destructive Discard too.
+      await clickSettled(page, `${ACCOUNT_DIALOG} button[id^="delete-user-"]`);
       await expect(page.locator('#account-delete-confirm')).toBeVisible();
     },
     present: [`${ACCOUNT_DIALOG} #account-delete-confirm-text`, '#account-delete-cancel', '#account-delete-confirm'],
@@ -3685,9 +3686,10 @@ const states: PageState[] = [
     ],
   },
   {
-    // The discard confirmation (widgets/modal_dialog.hpp): typed work in a
-    // popup, then Escape. Shown only by script, inside the open dialog,
-    // with focus on Keep editing. Never discarded here, so nothing changes.
+    // The close question (widgets/modal_dialog.hpp): typed work in a popup,
+    // then Escape. Its own <dialog>, nested in the popup and opened over it
+    // by script, with focus on Keep editing. Never discarded here, so
+    // nothing changes.
     name: 'popup discard confirmation',
     session: 'coach',
     reach: async (page) => {
@@ -3702,9 +3704,8 @@ const states: PageState[] = [
     },
     present: [
       'dialog#review-dialog[open][aria-labelledby="review-dialog-title"]',
-      '[id$="-confirm"]:not([hidden])',
-      '#review-dialog-confirm[role="group"][aria-labelledby="review-dialog-confirm-q"]',
-      '#review-dialog-confirm-q[aria-live="polite"]',
+      'dialog#review-dialog[open] > dialog#review-dialog-confirm[open][aria-labelledby="review-dialog-confirm-q"]',
+      'h2#review-dialog-confirm-q',
       '#review-dialog-keep',
       '#review-dialog-discard',
     ],

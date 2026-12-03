@@ -60,7 +60,7 @@ TEST_CASE("a modal_dialog renders a dialog element labelled by its heading", "[m
 	CHECK(render(dialog).find("Review &lt;an&gt; image") != std::string::npos);
 }
 
-TEST_CASE("the confirm strip is rendered hidden, labelled by its question", "[modal_dialog]")
+TEST_CASE("the close question is its own dialog element", "[modal_dialog]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -68,21 +68,25 @@ TEST_CASE("the confirm strip is rendered hidden, labelled by its question", "[mo
 	ui::modal_dialog dialog{"review", "Review"};
 	const auto       html = render(dialog);
 
-	const auto strip = html.find("id=\"review-confirm\"");
-	REQUIRE(strip != std::string::npos);
-	const auto open_tag = html.substr(html.rfind('<', strip), html.find('>', strip) - html.rfind('<', strip));
-	CHECK(open_tag.find("role=\"group\"") != std::string::npos);
+	const auto question_dialog = html.find("id=\"review-confirm\"");
+	REQUIRE(question_dialog != std::string::npos);
+	const auto tag_start = html.rfind('<', question_dialog);
+	const auto open_tag  = html.substr(tag_start, html.find('>', question_dialog) - tag_start);
+	// A <dialog> of its own, opened over the popup with showModal() by
+	// dialog.js: built here, on the full render, because Wt cannot create one
+	// in an Ajax update.
+	CHECK(open_tag.starts_with("<dialog"));
 	CHECK(open_tag.find("aria-labelledby=\"review-confirm-q\"") != std::string::npos);
-	CHECK(open_tag.find(" hidden") != std::string::npos);
+	CHECK(open_tag.find(" open") == std::string::npos);
+	CHECK(open_tag.find("data-dialog-question") != std::string::npos);
 
-	// Between the heading row and the content.
-	CHECK(html.find("id=\"review-close\"") < strip);
-	CHECK(strip < html.find("modal-dialog-body"));
+	// Inside the popup, after its content, so the popup's own body is the
+	// first one found and the question nests in the popup's DOM.
+	CHECK(html.find("modal-dialog-body") < question_dialog);
 
 	const auto question = html.find("id=\"review-confirm-q\"");
 	REQUIRE(question != std::string::npos);
-	const auto q_tag = html.substr(html.rfind('<', question), html.find('>', question) - html.rfind('<', question));
-	CHECK(q_tag.find("aria-live=\"polite\"") != std::string::npos);
+	CHECK(html.substr(html.rfind('<', question), 3) == "<h2");
 	const auto text_at = html.find('>', question) + 1;
 	CHECK(html.substr(text_at, html.find('<', text_at) - text_at) == "Discard what you've entered?");
 
@@ -92,6 +96,11 @@ TEST_CASE("the confirm strip is rendered hidden, labelled by its question", "[mo
 	REQUIRE(discard != nullptr);
 	CHECK(keep->text().toUTF8() == "Keep editing");
 	CHECK(discard->text().toUTF8() == "Discard");
+	// Keep editing first, and the one showModal() focuses.
+	CHECK(html.find("id=\"review-keep\"") < html.find("id=\"review-discard\""));
+	CHECK(keep->attributeValue("autofocus") == "autofocus");
+	CHECK(keep->attributeValue("data-dialog-action") == "keep");
+	CHECK(discard->attributeValue("data-dialog-action") == "discard");
 }
 
 TEST_CASE("mark_clean sends the clean call", "[modal_dialog]")

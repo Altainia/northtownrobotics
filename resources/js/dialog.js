@@ -12,9 +12,11 @@
 // outside the dialog — except an Escape something inside has already handled
 // (defaultPrevented) and a click outside while something inside that closes
 // first is open (data-closes-first). A clean dialog closes. A dirty one — typed work since
-// the last open or ntrDialog.clean — shows the server-rendered confirmation
-// strip (<id>-confirm) instead, and closes only on its Discard. A server
-// close never asks.
+// the last open or ntrDialog.clean — asks instead: the server-rendered close
+// question, its own <dialog id="<id>-confirm" data-dialog-question> nested in
+// the popup, opened with showModal() over it. Keep editing (or Escape, or the
+// question's own cancel) closes only the question and puts focus back where it
+// was; Discard closes both. A server close never asks.
 //
 // Focus on close is the browser's: a modal <dialog> returns it to the element
 // that had it when showModal() ran, the Review button that opened it. The one
@@ -97,7 +99,7 @@
       if (!mine(event)) return;
       var target = event.target;
       if (target.closest('[data-dialog-ignore]')) return;
-      var body = dialog.querySelector('.modal-dialog-body');
+      var body = bodyOf(dialog);
       if (!body || !body.contains(target)) return;
       if (event.type === 'input' ? isTextEntry(target) : isChoice(target)) dialog.ntrDirty = true;
     }
@@ -110,7 +112,7 @@
     // wherever the browser put it.
     dialog.addEventListener('focusin', function (event) {
       if (!mine(event)) return;
-      var body = dialog.querySelector('.modal-dialog-body');
+      var body = bodyOf(dialog);
       if (body && body.contains(event.target)) dialog.ntrLastFocus = event.target;
     });
 
@@ -131,12 +133,6 @@
         // request, and its default (the native cancel) is already stopped.
         if (event.defaultPrevented) return;
         dialog.ntrNativeEscape = false;
-        if (stripShowing(dialog)) {
-          // The strip is already asking: Escape answers Keep editing.
-          event.preventDefault();
-          keep(dialog);
-          return;
-        }
         if (escapeBelongsToControl(event.target)) {
           // An open select closes, a search field empties: that keypress is
           // theirs, and the popup neither closes nor asks.
@@ -161,9 +157,9 @@
         event.preventDefault();
         return;
       }
-      if (dialog.ntrDirty || stripShowing(dialog)) {
+      if (dialog.ntrDirty || questionShowing(dialog)) {
         event.preventDefault();
-        if (!stripShowing(dialog)) showStrip(dialog);
+        if (!questionShowing(dialog)) showQuestion(dialog);
         return;
       }
       dialog.ntrQueue.push({ report: dialog.ntrReport, focus: null });
@@ -190,7 +186,7 @@
     });
 
     dialog.addEventListener('close', function () {
-      hideStrip(dialog);
+      hideQuestion(dialog);
       dialog.ntrDirty = false;
       var entry = dialog.ntrQueue.shift() || { report: dialog.ntrReport, focus: null };
       if (entry.focus) focusById(entry.focus);
@@ -247,63 +243,105 @@
     );
   }
 
-  function strip(dialog) {
-    return document.getElementById(dialog.id + '-confirm');
+  // The popup's own content: its direct child, never the body of a dialog
+  // nested in it (its close question, a confirmation popup).
+  function bodyOf(dialog) {
+    return dialog.querySelector(':scope > .modal-dialog-body');
   }
 
-  function stripShowing(dialog) {
-    var element = strip(dialog);
-    return !!element && !element.hidden;
+  // The close question (modal_dialog.cpp): a <dialog> nested in the popup,
+  // opened over it. Its events are its own (mine(), above, gives the popup
+  // none of them), and its answers are the popup's: Escape, a native cancel
+  // and Keep editing keep the popup; Discard closes it.
+  function question(dialog) {
+    var element = document.getElementById(dialog.id + '-confirm');
+    if (!element || element.tagName !== 'DIALOG') return null;
+    bindQuestion(element, dialog);
+    return element;
   }
 
-  function hideStrip(dialog) {
-    var element = strip(dialog);
-    if (element) element.hidden = true;
+  function bindQuestion(asking, dialog) {
+    if (asking.ntrQuestionBound) return;
+    asking.ntrQuestionBound = true;
+    // In the capture phase, as the popup's own Escape is, and prevented so no
+    // native cancel follows: Escape answers Keep editing.
+    asking.addEventListener(
+      'keydown',
+      function (event) {
+        if (event.key !== 'Escape' && event.key !== 'Esc') return;
+        event.preventDefault();
+        keep(dialog);
+      },
+      true,
+    );
+    asking.addEventListener('cancel', function (event) {
+      if (event.target !== asking) return;
+      event.preventDefault();
+      keep(dialog);
+    });
+    // A close this file did not make (a cancel the browser would not let be
+    // prevented): still Keep editing, so focus goes back into the popup.
+    asking.addEventListener('close', function (event) {
+      if (event.target !== asking) return;
+      if (asking.ntrClosing) {
+        asking.ntrClosing = false;
+        return;
+      }
+      if (dialog.open) restoreFocus(dialog);
+    });
   }
 
-  function showStrip(dialog) {
-    var element = strip(dialog);
-    if (!element) {
-      // No strip rendered: nothing can ask, so nothing is kept from closing.
+  function questionShowing(dialog) {
+    var asking = question(dialog);
+    return !!asking && asking.open;
+  }
+
+  function hideQuestion(dialog) {
+    var asking = question(dialog);
+    if (!asking || !asking.open) return;
+    asking.ntrClosing = true;
+    asking.close();
+  }
+
+  function showQuestion(dialog) {
+    var asking = question(dialog);
+    if (!asking) {
+      // No question rendered: nothing can ask, so nothing is kept from closing.
       discard(dialog);
       return;
     }
     dialog.ntrReturn = dialog.ntrLastFocus || null;
-    element.hidden = false;
-    // Announced through the question's polite live region: emptied and
-    // refilled, because a region that merely becomes visible with its text
-    // already in it is not reliably announced.
-    var question = document.getElementById(dialog.id + '-confirm-q');
-    if (question) {
-      var text = question.textContent;
-      question.textContent = '';
-      setTimeout(function () {
-        if (question.textContent === '') question.textContent = text;
-      }, 50);
-    }
+    if (!asking.open) asking.showModal();
+    // showModal() focuses the autofocus button; said again in case a browser
+    // put it on the first control instead.
     focusOn(document.getElementById(dialog.id + '-keep'));
   }
 
   function requestClose(dialog) {
     if (!dialog.open) return;
     // Already asking: a further request does nothing more.
-    if (stripShowing(dialog)) return;
+    if (questionShowing(dialog)) return;
     if (dialog.ntrDirty) {
-      showStrip(dialog);
+      showQuestion(dialog);
       return;
     }
     discard(dialog);
   }
 
-  // Keep editing: the strip goes, focus goes back where it was.
+  // Keep editing: the question closes, the popup stays, and focus goes back
+  // where it was.
   function keep(dialog) {
-    hideStrip(dialog);
+    hideQuestion(dialog);
+    restoreFocus(dialog);
+  }
+
+  function restoreFocus(dialog) {
     var back = dialog.ntrReturn;
     dialog.ntrReturn = null;
-    if (back && back.isConnected && dialog.contains(back)) {
+    if (back && back.isConnected && bodyOf(dialog) && bodyOf(dialog).contains(back)) {
       focusOn(back);
     } else {
-      var body = dialog.querySelector('.modal-dialog-body');
+      var body = bodyOf(dialog);
       var first = body ? body.querySelector(FOCUSABLE) : null;
       if (first) first.focus();
     }
@@ -314,7 +352,9 @@
   // target from its closed() handler.
   function discard(dialog) {
     if (!dialog.open) return;
-    hideStrip(dialog);
+    // The question first, so the popup's own close returns focus to its
+    // opener rather than into the closed popup.
+    hideQuestion(dialog);
     dialog.ntrDirty = false;
     dialog.ntrQueue.push({ report: dialog.ntrReport, focus: null });
     dialog.close();
@@ -364,6 +404,12 @@
     if (!button) return;
     var dialog = button.closest('dialog');
     if (!dialog) return;
+    // Keep editing and Discard sit in the close question, which answers for
+    // the popup it is nested in.
+    if (dialog.hasAttribute('data-dialog-question')) {
+      dialog = dialog.parentElement ? dialog.parentElement.closest('dialog') : null;
+      if (!dialog) return;
+    }
     bind(dialog);
     switch (button.getAttribute('data-dialog-action')) {
       case 'request-close': requestClose(dialog); break;
@@ -382,14 +428,14 @@
       dialog.ntrDirty = false;
       dialog.ntrReturn = null;
       dialog.ntrLastFocus = null;
-      hideStrip(dialog);
+      hideQuestion(dialog);
       if (!dialog.open) dialog.showModal();
     },
     // A server close: never asks.
     close: function (id, focusId) {
       var dialog = byId(id);
       if (!dialog) return;
-      hideStrip(dialog);
+      hideQuestion(dialog);
       dialog.ntrDirty = false;
       if (!dialog.open) {
         if (focusId) focusById(focusId);
@@ -431,7 +477,7 @@
       var dialog = byId(id);
       if (!dialog) return;
       dialog.ntrDirty = false;
-      hideStrip(dialog);
+      hideQuestion(dialog);
     },
   };
 })();

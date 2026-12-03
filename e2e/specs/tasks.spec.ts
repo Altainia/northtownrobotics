@@ -1526,6 +1526,48 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('.board-card')).toHaveCount(before);
   });
 
+  test('typing in New task then Escape opens the question as a second open dialog; Keep editing leaves New task open with the typing; Discard closes both', async ({
+    page,
+  }) => {
+    await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page);
+    const title = page.locator('#task-title');
+    const question = page.locator('dialog#board-dialog-confirm');
+    await title.fill('Typed, then asked about');
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+
+    // The question is a popup of its own, over New task, and nested in it.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(2);
+    await expect(question).toHaveAttribute('open', '');
+    expect(await question.evaluate((q) => q.matches(':modal') && q.parentElement!.closest('dialog')!.id)).toBe(
+      'board-dialog',
+    );
+    await expect(page.getByRole('dialog', { name: "Discard what you've entered?" })).toBeVisible();
+    await expect(page.locator('#board-dialog-keep')).toBeFocused();
+
+    // Keep editing closes only the question; the typing and the focus stay.
+    await page.locator('#board-dialog-keep').click();
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+    await expect(page.locator('#board-dialog')).toBeVisible();
+    await expect(title).toHaveValue('Typed, then asked about');
+    await expect(title).toBeFocused();
+
+    // Escape inside the question is Keep editing too.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+    await expect(title).toBeFocused();
+
+    // Discard closes both, and focus is back on "+ New task".
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(2);
+    await clickSettled(page, '#board-dialog-discard');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(page.locator('#board-new-task')).toBeFocused();
+  });
+
   test("the New task popup keeps its size while Assignees' matches come and go", async ({ page }) => {
     for (const [width, height] of [
       [1280, 800],

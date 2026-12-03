@@ -58,31 +58,42 @@ namespace ui
 		// Close, Keep editing and Discard did nothing at all.
 		close_button->setAttributeValue("data-dialog-action", "request-close");
 
-		// The discard confirmation, hidden until dialog.js shows it. Its copy
-		// and markup are here so they go through the text helpers; the
-		// script only shows, hides and focuses.
-		auto* const strip = addNew<Wt::WContainerWidget>();
-		strip->setId(id + "-confirm");
-		strip->setStyleClass("modal-dialog-confirm");
-		strip->setAttributeValue("role", "group");
-		strip->setAttributeValue("aria-labelledby", id + "-confirm-q");
-		strip->setAttributeValue("hidden", "hidden");
-		auto* const question = add_paragraph(strip, "Discard what you've entered?");
-		question->setId(id + "-confirm-q");
-		question->setAttributeValue("aria-live", "polite");
-		auto* const actions = strip->addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("modal-dialog-confirm-actions");
-		const auto add_strip_button = [actions](const std::string& button_id, const std::string& label,
-		                                        button_kind kind, const std::string& action) {
+		m_content = addNew<Wt::WContainerWidget>();
+		m_content->setStyleClass("modal-dialog-body");
+
+		// The close question, "Discard what you've entered?": a <dialog> of
+		// its own, which dialog.js opens with showModal() over this one when
+		// a close request meets typed work. Built here, on the full render,
+		// because Wt 4.15 cannot create a <dialog> in an Ajax update; nested
+		// inside this one (after the content, so this popup's own body is the
+		// first `.modal-dialog-body` in it), so its events reach this one's
+		// listeners and dialog.js's innermost-dialog rule keeps them its own.
+		// Its copy and markup are here so they go through the text helpers;
+		// the script only opens, closes and focuses.
+		auto* const question_dialog = addNew<Wt::WContainerWidget>();
+		question_dialog->setHtmlTagName("dialog");
+		question_dialog->setId(id + "-confirm");
+		question_dialog->setStyleClass("modal-dialog confirm-dialog close-question");
+		question_dialog->setAttributeValue("aria-labelledby", id + "-confirm-q");
+		question_dialog->setAttributeValue("data-dialog-question", "");
+		auto* const question_header = question_dialog->addNew<Wt::WContainerWidget>();
+		question_header->setStyleClass("modal-dialog-header");
+		add_heading(question_header, "h2", "Discard what you've entered?")->setId(id + "-confirm-q");
+		auto* const question_body = question_dialog->addNew<Wt::WContainerWidget>();
+		question_body->setStyleClass("modal-dialog-body");
+		auto* const actions = question_body->addNew<Wt::WContainerWidget>();
+		actions->setStyleClass("confirm-actions");
+		const auto add_question_button = [actions](const std::string& button_id, const std::string& label,
+		                                           button_kind kind, const std::string& action) {
 			auto* const button = add_button(actions, label, kind, button_id);
 			button->setAttributeValue("type", "button");
 			button->setAttributeValue("data-dialog-action", action);
+			return button;
 		};
-		add_strip_button(id + "-keep", "Keep editing", button_kind::primary, "keep");
-		add_strip_button(id + "-discard", "Discard", button_kind::secondary, "discard");
-
-		m_content = addNew<Wt::WContainerWidget>();
-		m_content->setStyleClass("modal-dialog-body");
+		// The safe answer first, and the one showModal() focuses.
+		add_question_button(id + "-keep", "Keep editing", button_kind::secondary, "keep")
+		    ->setAttributeValue("autofocus", "autofocus");
+		add_question_button(id + "-discard", "Discard", button_kind::destructive, "discard");
 
 		// Connected here, before anything renders, so the signal is exposed
 		// and Wt accepts the browser's emit of it.

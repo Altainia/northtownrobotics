@@ -63,8 +63,9 @@ namespace
 		std::vector<std::string> out;
 		for(auto* const t: texts)
 		{
-			// The columns' headings; the New task popup's own is not one.
-			if(t->htmlTagName() == "h2" && t->id() != "board-dialog-title")
+			// The columns' headings; the New task popup's own is not one, nor
+			// is its close question's ("Discard what you've entered?").
+			if(t->htmlTagName() == "h2" && t->id() != "board-dialog-title" && t->id() != "board-dialog-confirm-q")
 			{
 				out.push_back(t->text().toUTF8());
 			}

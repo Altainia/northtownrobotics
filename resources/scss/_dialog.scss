@@ -55,38 +55,6 @@
   overflow-wrap: anywhere;
 }
 
-// The discard confirmation (modal_dialog.cpp), between the heading row and
-// the content, shown by dialog.js when a close request meets typed work.
-// The `surface` fill, on which text, border and the focus ring are already
-// measured pairs (body-surface, ui-border-surface, focus-surface) in both
-// palettes; its buttons bring their own (.button-secondary on raised,
-// .button-primary on brand). No new pair.
-.modal-dialog-confirm {
-  margin: v.$space-sm v.$space-md 0;
-  padding: v.$space-sm v.$space-md;
-  border: 2px solid v.role(border);
-  border-radius: 4px;
-  background: v.role(surface);
-  color: v.role(text);
-}
-
-// `hidden` is the state dialog.js toggles; stated so no display rule set
-// on the class can override it.
-.modal-dialog-confirm[hidden] {
-  display: none;
-}
-
-.modal-dialog-confirm p {
-  margin: 0 0 v.$space-sm;
-  font-weight: 700;
-}
-
-.modal-dialog-confirm-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: v.$space-sm;
-}
-
 .modal-dialog-body {
   padding: v.$space-md;
   overflow-wrap: anywhere;
@@ -100,6 +68,8 @@
 // text and controls keep whatever measured pairs their page already has, and
 // `border` is measured on both page fills. No new pair.
 
+// Also the close question, "Discard what you've entered?" (modal_dialog.cpp):
+// a dialog of this width nested in each popup and opened over it.
 .confirm-dialog {
   width: min(32rem, calc(100% - 2 * #{v.$space-md}));
 }

@@ -1284,14 +1284,15 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	CHECK(count_of(html, "class=\"admin-tile-count\"") == 1);
 
 	// A worklist page: still one h1 (the list's name), then Needs attention,
-	// the list, and the review dialog's own heading (closed, but in the
-	// markup).
+	// the list, the review dialog's own heading and its close question's
+	// (both closed, but in the markup).
 	const auto page = admin::render_admin_screen(missing_page, ctx);
 	REQUIRE(page != nullptr);
 	const auto page_html = render(*page);
 	CHECK(count_of(page_html, "<h1") == 1);
 	CHECK(page_html.find(">Missing images</h1>") != std::string::npos);
-	CHECK(count_of(page_html, "<h2") == 3);
+	CHECK(count_of(page_html, "<h2") == 4);
+	CHECK(page_html.find("id=\"review-dialog-confirm-q\"") != std::string::npos);
 	CHECK(count_of(page_html, "<h4") == 0);
 }
 

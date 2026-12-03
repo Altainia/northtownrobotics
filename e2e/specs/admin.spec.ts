@@ -2641,13 +2641,14 @@ test.describe('the editing cycle', () => {
       await expect(page.locator('#picker-tab-add')).toHaveAttribute('aria-selected', 'true');
 
       // Typed work, used by the upload: the server's close never asks. A
-      // MutationObserver notes any moment the discard confirmation showed,
-      // since once the popup has closed the strip is hidden either way.
-      await page.locator('#review-dialog-confirm').evaluate((strip) => {
+      // MutationObserver notes any moment the close question opened, since
+      // once the popup has closed the question is closed either way.
+      await page.locator('#review-dialog-confirm').evaluate((question) => {
         (window as unknown as { stripShown: boolean }).stripShown = false;
         new MutationObserver(() => {
-          if (strip instanceof HTMLElement && !strip.hidden) (window as unknown as { stripShown: boolean }).stripShown = true;
-        }).observe(strip, { attributes: true });
+          if (question instanceof HTMLDialogElement && question.open)
+            (window as unknown as { stripShown: boolean }).stripShown = true;
+        }).observe(question, { attributes: true, attributeFilter: ['open'] });
       });
       await page.locator('#picker-upload-alt').fill('An e2e image uploaded from the dashboard');
       await dialog.locator('input[type="file"]').setInputFiles({
