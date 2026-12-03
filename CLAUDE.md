@@ -108,7 +108,10 @@ Sub-project 10 (popups, the two-way picker, and WebP/SVG uploads) is complete: t
 (`media::strip_webp`) and SVG uploads rebuilt by our own allow-list (`src/media/svg_clean.cpp`),
 the missing-key chooser (`src/admin/key_chooser.hpp`) on every "add an unlisted file", unlisted
 files offered on the picker's Choose tab, and adding a photo to a gallery section's album from
-the page editor, with previews of a chosen file and of the image a key names.
+the page editor, with previews of a chosen file and of the image a key names. The preview of chosen
+files (`admin::add_upload_preview`, `resources/js/upload_preview.js`) draws one item per file in the
+browser; the Photos tab uses it for several at once and, after an upload, replaces its file control
+with an empty one (`clear_upload_preview`), so Upload cannot add the same files twice.
 Sub-project 11 (admin navigation and the inbox) is complete: the Inbox tab at the end of the bar,
 listing unhandled messages by default (labelled "Inbox (N unhandled)" then; "Inbox" and a badge
 since the layout overhaul, below); per-person read marks
@@ -200,10 +203,11 @@ Notifications one at a time (spec `2026-11-29-notifications-design.md`) are comp
 to the task's watchers less the actor, with `assigned` / `unassigned` ("assigned you to this task",
 "removed you from this task") for whoever a save adds or removes, watching or not. **The per-task
 watermark is gone** (`task_read_mark`, `mark_read`, the watch seeding: tasks versions 5 and 6).
+The bell's panel always ends with "View all notifications" (`#notifications-view-all`).
 `/tasks/notifications` groups rows under their task, each with its own "Mark read" or "Mark unread"
 (`notification-mark-<id>`), "Mark all as read", "Show read notifications" (a `ui::form_checkbox` on
 `task_user_prefs.show_read_notifications`, off by default, saving as it changes with JavaScript and
-with its own Save without), and 50 rows a page with "Show older notifications" (appended in place,
+saying nothing, and with its own Save, which says "Saved.", without), and 50 rows a page with "Show older notifications" (appended in place,
 or `/tasks/notifications/before/<id>`). **Viewing a task reads every row of the viewer's on it**
 (`mark_task_viewed`: the task page, with or without JavaScript, and the board's quick look), and the
 bell and the sub-nav's "(N unread)" (`tasks_shell::set_unread`) follow every mark; all of them, the
@@ -777,8 +781,10 @@ one's, and a focus target created in the same Ajax update is looked for once mor
 `doJavaScript` by `arm(inside)` when the thing opens and removed by `disarm()` on every other close
 route and by its destructor; a press inside `inside` is ignored, any other removes the listener and
 emits `pressed()` (a `JSignal`, so the server keeps the open/closed state) once. Focus stays where
-the press put it. One `window_key` per kind of thing that opens: the bell (`ntNotifOutside`) and the
-board's move menus (`ntMoveOutside`, one open at a time). A hand-written copy is the one that
+the press put it. One `window_key` per kind of thing that opens: the bell (`ntNotifOutside`), the
+board's move menus (`ntMoveOutside`, one open at a time) and the task page's "⋯" menu
+(`ntTaskMoreOutside`, the quick look's included). The site's phone menu is the exception: its state
+lives only in `resources/js/nav.js`, so its outside-press close is there. A hand-written copy is the one that
 forgets the disarm on some close route.
 
 **`src/widgets/scripted_slot.hpp` — a control that only works with JavaScript.** `ui::scripted_slot`
