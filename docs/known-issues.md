@@ -4389,3 +4389,58 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   no-JS confirmation; `e2e/specs/preview-unsaved.spec.ts` and `robot-drafts.spec.ts` press both.
 - **Closing the tab on a preview leaves the copy behind**; it is restored the next time the editor is
   opened.
+
+## Confirmations as popups
+
+The spec is `docs/superpowers/specs/2026-12-03-confirmation-popups-design.md`; CLAUDE.md has the shape
+(`ui::confirm_popup`, the nested close question, the value baseline, `#leave-dialog`). What follows is
+what the gates do not show.
+
+### The in-place questions without JavaScript are not axe-scanned
+
+Every confirmation has an in-place form for a browser without scripts (`ui::add_inline_confirmation`):
+People's and Media's in-row Delete, a gallery entry's Delete…, the Photos tab, a comment's Delete, the
+attachments page's Remove, My account's Remove my email, Terminals' Revoke and the inbox's Delete
+permanently. None has an `a11y-states` entry: each appears only after a plain form post, and every
+no-JavaScript response after the first carries Wt's `<meta http-equiv="refresh" content="200">`, which
+axe flags as critical (the same reason as the change-password and unsaved-copy no-JS states, above).
+Their markup is the popup's own content with the same ids, which the popup states do scan, and each is
+pressed by a unit test and, for most, a `javaScriptEnabled: false` e2e test (the gallery entry's removal
+by the unit test only). The pages of their own (`/admin/accounts/<id>/claim-link`, `/delete`) are
+reached by a load, not a post, and are scanned.
+
+### A change undone is no change, with three exceptions
+
+- **A field the server marks on change stays dirty when typed back**: People's photo key, a page
+  section's image key and `placed_image_field` call `mark_changed`, so Save stays enabled and leaving
+  asks until a save or a discard. It errs toward asking.
+- **A field edited before any touch** (a browser's autofill) has no baseline and counts as changed until
+  the next clean.
+- **A popup cleaned by the server forgets its baselines twice**: at `ntrDialog.clean()` and again in a
+  `setTimeout(0)` (skipped if the popup was marked dirty since), because the task editor's Revert puts
+  values back in the same update that focuses Title, and the focus took the not-yet-reverted value as
+  the baseline. A key typed inside that one tick becomes part of the new baseline, so closing straight
+  afterwards would not ask about it.
+
+### The leave popup
+
+- **Discard on a link that Wt redrew while the question was open does nothing**: the marks are cleared
+  and the detached link is not followed, so the person presses the link again (which no longer asks).
+- The Back cases (a second Back while it is open, a Back during a link question) are under "The
+  history guard handles one step back", above.
+
+### The attachments page's quick look
+
+It is the board's quick look (`where = "board"`), so a task archived since the page was drawn is
+announced as "… is no longer on the board." on `/admin/media/tasks` too. An archived or removed task's
+name is a plain page link there, not a quick look.
+
+### Testing traps
+
+- **A closed `confirm_popup` keeps its last question in the page**: the `<dialog>` is never rebuilt, so
+  its `h2` (empty before the first question, the last question's words after) is in the markup while
+  closed. A unit test that counts a screen's `<h2>`s, or searches its text for a deleted name, sees it;
+  scope such a check outside the popup. Every `modal_dialog`'s nested close question adds an `h2` the
+  same way.
+- **`<dialog> .button-destructive` also finds the close question's Discard**, which is destructive.
+  Select an action by its id.

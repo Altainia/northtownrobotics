@@ -79,6 +79,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   steps, the tray's neutral keys, and its Part A (pages) / Part B (robots, sponsors, events) split
 - `docs/superpowers/specs/2026-12-02-admin-polish-design.md` — the inbox's Handled / Unhandled marks and
   "Reply by email", Manage's grid and Permissions block, and one Save rule for every editor
+- `docs/superpowers/specs/2026-12-03-confirmation-popups-design.md` — every "are you sure?" one popup
+  (and in place without JavaScript), a question stacked over a popup, the typed-username account
+  delete, a change undone being no change, Revert changes on the task page, and the leave popup
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -338,6 +341,23 @@ form** (`src/widgets/dirty_form.hpp`): disabled with nothing to save, then "Save
 a save, in the page editor, the robot, sponsor and event editors, People and Media rows, the task page
 (`task-form`), Board settings, comment edit and Manage's attendance number.
 
+Confirmations as popups (spec `2026-12-03-confirmation-popups-design.md`) is complete. **Every "are you
+sure?" is one `ui::confirm_popup`** (below), stacked over whatever popup is open, with the safe button
+first and focused, and **in place without JavaScript** (`ui::add_inline_confirmation`, the same ids and
+words, or a page of its own: `/admin/accounts/<id>/claim-link` and `/delete`,
+`/tasks/settings/types/<id>/delete`): Accounts' new claim link and Delete account (which now asks for the
+username to be typed, `#delete-account-typed`), Media's image Delete… and a gallery entry's Delete…
+(newly asking: "Remove from album"), the Photos tab, the review popups and the re-point, **Staff and
+alumni's Delete** (newly asking, on the photo box as the question showed it), a comment's Delete, Delete
+type, the task attachments page's Remove, My account's Remove my email, Terminals' Revoke and the inbox's
+"Delete this message permanently…" (newly asking). The task page's undo is **"Revert changes…"**
+(`#task-revert`, scripts only), answered by Keep changes / Revert changes. **A change undone is no
+change**: a field typed and erased, a select moved back or a box unticked leaves the form clean, in every
+editor and every popup, and the task page's status line agrees with its Save as one types. Leaving a dirty
+editor asks in the site's own `#leave-dialog`, never `window.confirm`. The task attachments page opens a
+live task's name in the quick look. The drafted editors' frame (Publish…, Discard draft…) and Archive
+task keep the popups they already had.
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
@@ -478,12 +498,19 @@ reads the uploaded bytes, not `strip_metadata`'s output, because stripping drops
 and the colour profile it needs; the re-encode keeps no metadata anyway.
 
 **`resources/js/form_dirty.js` guards a dirty editor form, and adds a history entry while it is
-dirty.** A form marked `data-dirty-form` is dirty after typing and clean after the server's
-`window.ntrFormDirty.clean(id)`; controls naming it in `data-dirty-for` take their label and disabled
+dirty.** A form marked `data-dirty-form` is dirty when **the server marked it** (`.mark`, `.restore`,
+or `data-dirty="1"` as rendered: a change the fields cannot show, an image picked or a chip added) **or a
+field's value differs from its baseline**, and clean after the server's `window.ntrFormDirty.clean(id)`.
+A control's baseline is its value just before the person first touches the form (a focus, press, key or
+edit inside it), so a value the server writes into an untouched field is never a change, and is forgotten
+on every clean, settle and `mark_saved`; a field edited with no touch first (autofill) counts as changed
+until the next clean. **A change undone is no change**: typed and erased, a select moved back, a box
+unticked. Controls inside `data-dirty-ignore` and those of a nested form are not compared. A server-marked
+field (an image key field, `mark_changed` on change) stays dirty when typed back, until a save. Controls naming the form in `data-dirty-for` take their label and disabled
 state from it (the server renders the clean words, enabled, which a browser without JavaScript
 keeps). While a form is dirty: a same-tab link is held in the capture phase (before `in_session.js` and
 Wt's own handlers) and "Discard what you've entered?" is asked in the site's own popup, `#leave-dialog`
-(built by `site_shell` on every page, opened only by the script: `leave-keep` focused, `leave-discard`,
+(built by `site_shell` on every page, opened only by the script, never `window.confirm`: `leave-keep` focused, and Escape, Close or a click outside count as Keep editing; `leave-discard`,
 which clicks the link again and lets that click through), `beforeunload` asks the browser's own question,
 and **a guard copy of the page's history entry** is pushed with the native `pushState` (past
 `history_path.js`'s wrapper), so Back lands on the page's own entry and asks in the same popup before
@@ -629,7 +656,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Thirty-eight headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Thirty-nine headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -661,7 +688,9 @@ first), `draft_publish_steps`, `draft_item` with `draft_item_editor` and `placed
 `album_draft_editor` (a page's gallery and a robot's), and `draft_subject`, which replaced the page-only
 naming the worklists, Needs input and the Photos tab each did. The thirty-eighth, `draft_checks`, came
 with previewing unsaved changes, so that the editor's Save draft and the preview's Save draft and
-Publish ask one question per kind of item. Adding another copy of any of these is the specific mistake
+Publish ask one question per kind of item. The thirty-ninth, `confirm_popup`, came with confirmations
+as popups, when about a dozen screens each asked "are you sure?" in a box of their own, some below the
+fold. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
@@ -773,11 +802,47 @@ carrying the open's sequence number, so a stale report for an earlier open is ig
 `closed()` / `on_next_close()` fire exactly once per open however it closed. Focus returns to the
 opener unless `return_focus_to()` names another target — which a handler must, when the row the
 opener sat in is being removed. A hand-rolled overlay gets none of that, and the focus rule is
-the part that drifts. One dialog per screen, cleared and refilled per use. `set_wide(true)` gives it
+the part that drifts. A screen owns its popups, built in its constructor, each cleared and refilled
+per use, never rebuilt: a `modal_dialog` for its forms and a `ui::confirm_popup` (below) for its
+questions. `set_wide(true)` gives it
 `.modal-dialog-wide` (the task quick look; `set_wide(false)` for the next use). **A popup may open
-inside a popup** (the quick look's archive confirmation): `dialog.js` hands every event to the
-innermost `<dialog>` holding its target, so an inner Escape, typing or focus is never the outer
-one's, and a focus target created in the same Ajax update is looked for once more after it.
+inside a popup** (the quick look's archive confirmation, every `confirm_popup` question):
+`dialog.js` hands every event to the innermost `<dialog>` holding its target, so an inner Escape,
+typing or focus is never the outer one's, and a focus target created in the same Ajax update is
+looked for once more after it. **Closing a popup with work in it asks "Discard what you've
+entered?" in a popup over it**: every `modal_dialog` builds, in its constructor, a nested
+`<dialog id="<id>-confirm" data-dialog-question>` (heading `<id>-confirm-q`, `<id>-keep` "Keep
+editing", secondary, first and focused, then `<id>-discard` "Discard", destructive) after its
+`:scope > .modal-dialog-body`; Keep editing or Escape closes only the question, Discard both.
+**`dialog.js` judges "work" as `form_dirty.js` does**: a mark (`ntrDialog.dirtyFrom(id)`, for a choice made with buttons such as the
+assignee picker's chips; cleared by `mark_clean`) or a field whose value differs from its baseline (taken at the first touch inside the
+popup, forgotten on open, clean, discard and close), so a title typed and erased closes without the
+question. A field marked `data-dialog-ignore` (a search box, a must-type field, the attachments
+page's removal reason) never counts.
+
+**`src/widgets/confirm_popup.hpp` and `resources/js/confirm.js` — every "are you sure?".** A question is
+a `ui::confirmation` (`question`, the heading; `explanation`; `safe_label`, "Cancel", "Keep it", "Keep
+changes"; `action_label` and `action_kind`, destructive for anything that loses something; `id`; optional
+`must_type`, `on_confirm(typed)`, `on_cancel` and `details`, a builder for more than sentences, such as
+the re-point's list of places), asked with JavaScript in a **`ui::confirm_popup`**: `ask(c, opener)`
+refills its one `<dialog>` and opens it, over whatever popup is already open (Manage, a review, the
+quick look); `close()` is a server close that calls no `on_cancel`; `is_open()`; `return_focus_to(target)`
+for an `on_confirm` that removes the opener's row. Ids are `<id>-safe` then `<id>-action` (and
+`<id>-typed`, `<id>-typed-error`); **the safe button comes first and takes the focus**, so Enter or a
+second click never acts. The safe button, Escape and Close each call `on_cancel` once (an Escape's may
+not ask again: the dialog is mid-close); the action calls `on_confirm`, then closes unless it asked the
+next question. **A long-lived screen builds its popup in its constructor** (the board, the timeline, the
+task page's shell, Board settings, Accounts, the dashboard, Media, Photos, People, the attachments page,
+the inbox, Terminals, My account), **never in an Ajax update** (see the `<dialog>` hazard), and hands it
+by pointer to widgets built later (`task_editor`, `comment_thread`, `account_manage`). Without
+JavaScript, **`ui::add_inline_confirmation(parent, c)`** draws the same question, words and ids in place
+(`role="group"`, labelled by `<id>-question`), or on a page of its own where one exists; the caller
+removes it once answered. `must_type` asks for exact text (the username, Delete account):
+`confirm.js` keeps the action disabled until the field holds it, and the server checks
+**`ui::typed_matches`** (surrounding ASCII whitespace ignored, else exact) on the press regardless,
+refusing with "Type <text> to confirm.". **A screen that confirms any other way is the copy**: the
+drafted editors' frame and Archive task keep the popups they had (spec non-goal); nothing new joins
+them.
 
 **`src/widgets/outside_press.hpp` — a press outside an open panel or menu closes it.**
 `ui::outside_press` is one capture-phase `pointerdown` listener on the document, sent with
@@ -1012,8 +1077,11 @@ literals that function's calls pass, and fails when it cannot.
 
 **`src/widgets/dirty_form.hpp` — when a Save is enabled, and what it says.** `ui::track_dirty(form, id)`
 marks a form for `form_dirty.js` (the id must match `[A-Za-z0-9_-]+` or it throws
-`std::invalid_argument`); `ui::follow_dirty(button, id, ...)` makes a Save button disabled while the form
-is clean; `follow_dirty_label` / `disable_when_clean` do the same for any other control;
+`std::invalid_argument`), dirty while the server marked it or a field differs from its baseline (a change
+undone is no change: see the `form_dirty.js` hazard); `ui::follow_dirty(button, id, ...)` makes a Save
+button disabled while the form is clean; `follow_dirty_label` / `disable_when_clean` do the same for any other control (the task page's
+`#task-unsaved` line follows the form this way, "Unsaved changes." / "No unsaved changes.", so it and Save
+never disagree; the server only names the fields, "Unsaved changes: Title and End.");
 `mark_saved` shows `saved_label` ("Saved ✓") until the next change, `mark_changed` and `mark_clean`
 set the state from the server. `settle_clean` is the clean for "a field's change left nothing unsaved"
 (the task page's revert): the browser ignores it while typing since the last change is unsent; after
