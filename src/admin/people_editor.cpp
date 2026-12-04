@@ -288,6 +288,9 @@ namespace admin
 			// once a deleted person's row has gone with its opener.
 			Wt::WWidget* m_staff_heading{nullptr};
 			Wt::WWidget* m_alumni_heading{nullptr};
+			// Counts build()s, so an answer can tell whether its outcome
+			// rebuilt the rows (and with them its in-place question).
+			unsigned m_build_serial{0};
 			// Every image reference on the site as this screen was last built,
 			// for add_photo_choice. Never what a delete acts on.
 			std::vector<image_reference> m_built_refs;
@@ -477,6 +480,7 @@ namespace admin
 		void people_editor_screen::build()
 		{
 			m_host->clear();
+			++m_build_serial;
 			m_staff_heading  = nullptr;
 			m_alumni_heading = nullptr;
 
@@ -914,10 +918,27 @@ namespace admin
 			  .details      = {},
 			};
 
+			// The question named the photo's fate as the box stood when it was
+			// asked. Without JavaScript the box stays live under the question
+			// (and every press posts it), so the answer checks it again: a box
+			// changed since asks again with the words it says now, and nothing
+			// is removed against what the person sees.
+			const auto box_changed = [photo_box, with_photo]
+			{ return (photo_box != nullptr && photo_box->isChecked()) != with_photo; };
+			const auto ask_again = [this, row, actions, opener, confirm_id, name, photo_box, staff, perform]
+			{ ask_delete(row, actions, opener, confirm_id, name, photo_box, staff, perform); };
+
 			if(Wt::WApplication::instance()->environment().ajax())
 			{
-				c.on_confirm = [this, perform, with_photo, staff](const std::string&)
+				c.on_confirm = [this, perform, with_photo, staff, box_changed, ask_again](const std::string&)
 				{
+					if(box_changed())
+					{
+						// Asked from inside the answer: the popup stays open
+						// with the new words.
+						ask_again();
+						return;
+					}
 					perform(with_photo);
 					// The row and its Delete are gone (or, refused, a summary
 					// says why): focus goes there, not to the opener's id,
@@ -937,12 +958,32 @@ namespace admin
 
 			// Without JavaScript: in place of the row's buttons, the same ids.
 			auto box = std::make_shared<Wt::WContainerWidget*>(nullptr);
-			c.on_confirm = [perform, with_photo](const std::string&) { perform(with_photo); };
-			c.on_cancel  = [this, row, actions, box]
+			// The question goes and the row's buttons come back. Kept alive in
+			// m_retired_question: its own button's click is what is running.
+			const auto put_back = [this, row, actions, box]
 			{
 				m_retired_question = row->removeWidget(*box);
 				actions->show();
 			};
+			c.on_confirm = [this, perform, with_photo, box_changed, ask_again, put_back](const std::string&)
+			{
+				if(box_changed())
+				{
+					put_back();
+					ask_again();
+					return;
+				}
+				// Every outcome that rebuilds m_host takes the question with
+				// it; one that does not (the manifest unreadable, or a save
+				// refused) must not leave it standing over hidden buttons.
+				const auto built = m_build_serial;
+				perform(with_photo);
+				if(m_build_serial == built)
+				{
+					put_back();
+				}
+			};
+			c.on_cancel = put_back;
 			actions->hide();
 			const auto safe_id = c.id + "-safe";
 			*box               = ui::add_inline_confirmation(row, std::move(c));

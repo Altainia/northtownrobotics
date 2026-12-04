@@ -2384,3 +2384,91 @@ TEST_CASE("without JavaScript a row's Delete asks in place, with the same ids", 
 		}
 	}
 }
+
+TEST_CASE("without JavaScript a photo box changed under the question asks again and removes nothing",
+          "[people_editor][confirm][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		for(const bool ticked_at_ask: {true, false})
+		{
+			DYNAMIC_SECTION(row.prefix << (ticked_at_ask ? " ticked then unticked" : " unticked then ticked"))
+			{
+				Wt::Test::WTestEnvironment environment;
+				environment.setAjax(false);
+				Wt::WApplication app{environment};
+
+				editor_fixture fixture{"people-delete-box-changed"};
+				fixture.sign_in_as(auth::role::admin);
+				REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+				auto ctx    = fixture.context();
+				auto widget = admin::make_people_editor(ctx);
+				REQUIRE(widget != nullptr);
+
+				const auto confirm_id = row.prefix + "-delete-confirm-0";
+				const auto box_id     = row.prefix + "-delete-photo-0";
+				find_by_id<Wt::WCheckBox>(*widget, box_id)->setChecked(ticked_at_ask);
+				click(*widget, row.prefix + "-delete-0");
+				auto* form = find_by_id<Wt::WWidget>(*widget, row.prefix + "-form-0");
+				CHECK((render(*form).find("Their photo is deleted too.") != std::string::npos) == ticked_at_ask);
+
+				// The box is still there under the question; it changes.
+				find_by_id<Wt::WCheckBox>(*widget, box_id)->setChecked(!ticked_at_ask);
+				click(*widget, confirm_id + "-action");
+
+				// Nobody removed, and asked again with the words the box says now.
+				auto document = fixture.manifest.load().document;
+				CHECK(person_listed(document, row));
+				CHECK(has_asset(document, row.key));
+				form = find_by_id<Wt::WWidget>(*widget, row.prefix + "-form-0");
+				REQUIRE(find_by_id<Wt::WPushButton>(*form, confirm_id + "-action") != nullptr);
+				CHECK((render(*form).find("Their photo is deleted too.") != std::string::npos) == !ticked_at_ask);
+				// One question, not two.
+				const auto html = render(*form);
+				CHECK(html.find("id=\"" + confirm_id + "-question\"") ==
+				      html.rfind("id=\"" + confirm_id + "-question\""));
+
+				// Answered now, it does what the box says.
+				click(*widget, confirm_id + "-action");
+				document = fixture.manifest.load().document;
+				CHECK_FALSE(person_listed(document, row));
+				CHECK(has_asset(document, row.key) == ticked_at_ask);
+			}
+		}
+	}
+}
+
+TEST_CASE("without JavaScript a refused delete that rebuilds nothing takes the question away and puts the buttons "
+          "back",
+          "[people_editor][confirm]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"people-delete-refused-plain"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-delete-0");
+	REQUIRE(find_by_id<Wt::WWidget>(*widget, "staff-delete-confirm-0-action") != nullptr);
+	// The manifest stops parsing between the question and the answer:
+	// apply() reports and returns without rebuilding the rows.
+	{
+		std::ofstream out{fixture.media_root / "manifest.json", std::ios::trunc};
+		out << "{ not json";
+	}
+	click(*widget, "staff-delete-confirm-0-action");
+
+	CHECK(text_of(*widget, "people-editor-summary").find("cannot be parsed") != std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-delete-confirm-0-action") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-delete-confirm-0-question") == nullptr);
+	auto* const opener = find_by_id<Wt::WWidget>(*widget, "staff-delete-0");
+	REQUIRE(opener != nullptr);
+	CHECK_FALSE(opener->parent()->isHidden());
+}
