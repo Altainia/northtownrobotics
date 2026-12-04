@@ -196,10 +196,7 @@ namespace site_url
 		// The variable is named and the value quoted back so the line is
 		// actionable without knowing what set it.
 		std::string warning = "site: NORTHTOWN_SITE_URL is set to \"" + value + "\", which ";
-		for(std::size_t i = 0; i < problems.size(); ++i)
-		{
-			warning += (i == 0 ? "" : (i + 1 == problems.size() ? " and " : ", ")) + problems[i];
-		}
+		warning += text::join_and(problems);
 		warning +=
 		  ". Every absolute link the site builds — claim links and their QR codes, address"
 		  " verification, password resets, digest links — will be wrong; nothing else is affected."

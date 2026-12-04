@@ -24,6 +24,7 @@
 #include "tasks/new_task_form.hpp"
 #include "tasks/task_editor.hpp"
 #include "widgets/button.hpp"
+#include "text.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/icons.hpp"
@@ -84,12 +85,7 @@ namespace tasks
 			{
 				return {};
 			}
-			std::string out = "Assigned to " + names.front();
-			for(std::size_t i = 1; i < names.size(); ++i)
-			{
-				out += (i + 1 == names.size() ? " and " : ", ") + names[i];
-			}
-			return out;
+			return "Assigned to " + text::join_and(names);
 		}
 	} // namespace
 

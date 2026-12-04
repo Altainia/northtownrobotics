@@ -50,16 +50,7 @@ namespace tasks
 		// "Title", "Title and End", "Title, Type and End".
 		std::string field_list(const std::vector<std::string>& fields)
 		{
-			std::string list;
-			for(std::size_t i = 0; i < fields.size(); ++i)
-			{
-				if(i > 0)
-				{
-					list += i + 1 == fields.size() ? " and " : ", ";
-				}
-				list += fields[i];
-			}
-			return list;
+			return text::join_and(fields);
 		}
 
 		// The display layer's job, per Task 4's review carry-over: update_task

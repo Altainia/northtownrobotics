@@ -114,6 +114,15 @@ TEST_CASE("join_with projects each element on the way out", "[text]")
 	CHECK(text::join_with(std::vector<int>{}, ", ", [](int i) { return std::to_string(i); }) == "");
 }
 
+TEST_CASE("join_and reads as a sentence list with no serial comma", "[text]")
+{
+	CHECK(text::join_and(std::vector<std::string>{}) == "");
+	CHECK(text::join_and(std::vector<std::string>{"A"}) == "A");
+	CHECK(text::join_and(std::vector<std::string>{"A", "B"}) == "A and B");
+	CHECK(text::join_and(std::vector<std::string>{"A", "B", "C"}) == "A, B and C");
+	CHECK(text::join_and(std::vector<std::string>{"A", "B", "C", "D"}) == "A, B, C and D");
+}
+
 TEST_CASE("slugify lowercases, collapses runs, and trims the edges", "[text]")
 {
 	CHECK(text::slugify("Hello World") == "hello-world");

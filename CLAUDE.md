@@ -763,7 +763,7 @@ hand-set `target`.
 
 **`src/text.hpp` — strings, no Wt, no project headers.** `trim` (view in, view out; a
 temporary gets an owning copy, a literal gets a view), `trim_copy`, `is_blank`, `to_lower`,
-`iequals`, `istarts_with`, `join`, `join_with`, `slugify`, `read_file`. All ASCII and
+`iequals`, `istarts_with`, `join`, `join_with`, `join_and` ("A, B and C", no serial comma), `slugify`, `read_file`. All ASCII and
 locale-independent on purpose — the nine call sites this replaced went through
 locale-dependent `std::tolower`/`std::isspace` while every one of them was asking an ASCII
 question. `paths::slugify` forwards here, and so does `media::filename_for`, which used to

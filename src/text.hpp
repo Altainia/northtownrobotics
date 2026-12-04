@@ -168,6 +168,23 @@ namespace text
 		return out;
 	}
 
+	// "A", "A and B", "A, B and C": a sentence's list, with no comma before the
+	// "and". Empty for none. `join` is for a list; this is for prose, which is
+	// why the last separator differs and the rule is written once.
+	inline std::string join_and(std::span<const std::string> parts)
+	{
+		std::string out;
+		for(std::size_t i = 0; i < parts.size(); ++i)
+		{
+			if(i > 0)
+			{
+				out += i + 1 == parts.size() ? " and " : ", ";
+			}
+			out += parts[i];
+		}
+		return out;
+	}
+
 	// Join a range through a projection, for the callers whose elements are
 	// not strings yet — a list of user ids rendered as display names, say.
 	// Deliberately a plain loop rather than views::transform: several callers

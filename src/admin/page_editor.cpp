@@ -1872,16 +1872,7 @@ namespace admin
 			return "Saved with no changes";
 		}
 
-		std::string out = "Changed ";
-		for(std::size_t i = 0; i < changed.size(); ++i)
-		{
-			if(i > 0)
-			{
-				out += i + 1 == changed.size() ? " and " : ", ";
-			}
-			out += changed[i];
-		}
-		return out;
+		return "Changed " + text::join_and(changed);
 	}
 
 	std::unique_ptr<Wt::WWidget> make_page_list(const render_context& ctx)

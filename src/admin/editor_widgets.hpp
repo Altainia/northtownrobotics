@@ -95,8 +95,7 @@ namespace admin
 	// nothing moved" is itself the answer to "why does this still look wrong".
 	// An empty history cell reads as a bug instead.
 	//
-	// Not text::join: the last separator is " and ", not the one between the
-	// others, because this is a sentence rather than a list.
+	// text::join_and, not text::join: this is a sentence rather than a list.
 	inline std::string describe_changes(const std::vector<std::string>& changed)
 	{
 		if(changed.empty())
@@ -104,16 +103,7 @@ namespace admin
 			return "Saved with no changes";
 		}
 
-		std::string out = "Changed ";
-		for(std::size_t i = 0; i < changed.size(); ++i)
-		{
-			if(i > 0)
-			{
-				out += i + 1 == changed.size() ? " and " : ", ";
-			}
-			out += changed[i];
-		}
-		return out;
+		return "Changed " + text::join_and(changed);
 	}
 
 	// One field of a before/after pair, named if it moved.

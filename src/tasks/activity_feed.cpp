@@ -7,6 +7,7 @@
 #include <optional>
 #include <ranges>
 
+#include "text.hpp"
 #include "widgets/date_text.hpp"
 
 namespace tasks
@@ -65,16 +66,7 @@ namespace tasks
 		// "a", "a and b", "a, b and c".
 		std::string and_list(const std::vector<std::string>& parts)
 		{
-			std::string out;
-			for(std::size_t i = 0; i < parts.size(); ++i)
-			{
-				if(i > 0)
-				{
-					out += i + 1 == parts.size() ? " and " : ", ";
-				}
-				out += parts[i];
-			}
-			return out;
+			return text::join_and(parts);
 		}
 
 		// Clauses of one edit: "a", "a, and b", "a, b, and c" — the comma
