@@ -811,6 +811,7 @@ test.describe('Page drafts', () => {
           const remove = coachPage.locator(`[id^="item-delete-"][id$="--${album}"]`);
           if ((await remove.count()) > 0) {
             await clickSettled(coachPage, remove.first());
+            await clickSettled(coachPage, coachPage.locator('button[id^="item-delete-confirm-"][id$="-action"]:visible'));
             await expect(remove).toHaveCount(0);
           }
         }

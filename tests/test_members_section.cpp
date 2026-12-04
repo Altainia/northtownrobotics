@@ -2120,16 +2120,61 @@ namespace
 		std::string address() { return db.email_for(user_id).address; }
 	};
 
+	// The popup, My account's one confirmation.
+	ui::modal_dialog* remove_dialog(Wt::WWidget* root)
+	{
+		auto* const dialog = dynamic_cast<ui::modal_dialog*>(find_by_id(root, "account-page-confirm"));
+		REQUIRE(dialog != nullptr);
+		return dialog;
+	}
+
+	// The first plain-text WText under `root` carrying `style`.
+	const Wt::WText* text_with_class(const Wt::WWidget* root, const std::string& style)
+	{
+		if(const auto* const text = dynamic_cast<const Wt::WText*>(root); text != nullptr && text->hasStyleClass(style))
+		{
+			return text;
+		}
+		for(const auto* const child: root->children())
+		{
+			if(const auto* const found = text_with_class(child, style))
+			{
+				return found;
+			}
+		}
+		return nullptr;
+	}
+
+	// The question and its explanation, as one sentence pair: the popup's
+	// heading and its first paragraph with JavaScript, the in-place
+	// question and its paragraph without.
 	std::string question_text(Wt::WWidget* root)
 	{
-		auto* const question = dynamic_cast<Wt::WText*>(find_by_id(root, "email-remove-question"));
-		REQUIRE(question != nullptr);
-		CHECK(question->textFormat() == Wt::TextFormat::Plain);
-		return question->text().toUTF8();
+		std::string question;
+		const Wt::WWidget* scope = root;
+		if(auto* const in_place = find_by_id(root, "email-remove-ask"))
+		{
+			auto* const text = dynamic_cast<Wt::WText*>(find_by_id(root, "email-remove-question"));
+			REQUIRE(text != nullptr);
+			CHECK(text->textFormat() == Wt::TextFormat::Plain);
+			question = text->text().toUTF8();
+			scope    = in_place;
+		}
+		else
+		{
+			auto* const dialog = remove_dialog(root);
+			REQUIRE(dialog->is_open());
+			question = dialog->title();
+			scope    = dialog;
+		}
+		const auto* const explanation = text_with_class(scope, "confirm-explanation");
+		REQUIRE(explanation != nullptr);
+		CHECK(explanation->textFormat() == Wt::TextFormat::Plain);
+		return question + " " + explanation->text().toUTF8();
 	}
 }
 
-TEST_CASE("the first press of Remove my email asks and removes nothing")
+TEST_CASE("the first press of Remove my email asks in a popup and removes nothing")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2139,21 +2184,27 @@ TEST_CASE("the first press of Remove my email asks and removes nothing")
 	auto* const remove = dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "email-remove"));
 	REQUIRE(remove != nullptr);
 	CHECK(remove->text().toUTF8() == "Remove my email");
+	CHECK(remove->hasStyleClass("button-destructive"));
 
 	click(widget.get(), "email-remove");
 
 	CHECK(f.address() == "ada@example.org");
-	CHECK(question_text(widget.get()).find("ada@example.org") != std::string::npos);
-	CHECK(find_by_id(widget.get(), "email-remove-keep") != nullptr);
-	CHECK(find_by_id(widget.get(), "email-remove-confirm") != nullptr);
-	CHECK(find_by_id(widget.get(), "email-remove") == nullptr);
-	auto* const group = dynamic_cast<Wt::WWebWidget*>(find_by_id(widget.get(), "email-remove-ask"));
-	REQUIRE(group != nullptr);
-	CHECK(group->attributeValue("role") == "group");
-	CHECK(group->attributeValue("aria-labelledby") == "email-remove-question");
+	auto* const dialog = remove_dialog(widget.get());
+	CHECK(dialog->is_open());
+	CHECK(dialog->title() == "Remove ada@example.org from your account?");
+	auto* const keep = dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "email-remove-safe"));
+	REQUIRE(keep != nullptr);
+	CHECK(keep->text().toUTF8() == "Keep it");
+	auto* const confirm = dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "email-remove-action"));
+	REQUIRE(confirm != nullptr);
+	CHECK(confirm->text().toUTF8() == "Remove email");
+	CHECK(confirm->hasStyleClass("button-destructive"));
+	// Asked over the card, not in it: the button stays where it was.
+	CHECK(find_by_id(widget.get(), "email-remove") != nullptr);
+	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
 }
 
-TEST_CASE("Keep it puts Remove my email back and keeps the address")
+TEST_CASE("Keep it closes the question and keeps the address")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2161,11 +2212,11 @@ TEST_CASE("Keep it puts Remove my email back and keeps the address")
 	const auto                 widget = f.render();
 
 	click(widget.get(), "email-remove");
-	click(widget.get(), "email-remove-keep");
+	click(widget.get(), "email-remove-safe");
 
 	CHECK(f.address() == "ada@example.org");
+	CHECK_FALSE(remove_dialog(widget.get())->is_open());
 	CHECK(find_by_id(widget.get(), "email-remove") != nullptr);
-	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
 }
 
 TEST_CASE("Remove email a second after asking removes the address")
@@ -2177,14 +2228,14 @@ TEST_CASE("Remove email a second after asking removes the address")
 
 	click(widget.get(), "email-remove");
 	f.t += std::chrono::milliseconds{1000};
-	click(widget.get(), "email-remove-confirm");
+	click(widget.get(), "email-remove-action");
 
 	CHECK(f.address().empty());
-	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
+	CHECK_FALSE(remove_dialog(widget.get())->is_open());
 	CHECK(find_by_id(widget.get(), "email-remove") == nullptr);
 }
 
-TEST_CASE("Remove email pressed inside the guard is ignored")
+TEST_CASE("Remove email pressed inside the guard is ignored, and the question stays")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2193,13 +2244,14 @@ TEST_CASE("Remove email pressed inside the guard is ignored")
 
 	click(widget.get(), "email-remove");
 	f.t += std::chrono::milliseconds{999};
-	click(widget.get(), "email-remove-confirm");
+	click(widget.get(), "email-remove-action");
 
 	CHECK(f.address() == "ada@example.org");
-	CHECK(find_by_id(widget.get(), "email-remove-confirm") != nullptr);
+	CHECK(remove_dialog(widget.get())->is_open());
+	CHECK(find_by_id(widget.get(), "email-remove-action") != nullptr);
 
 	f.t += std::chrono::milliseconds{1};
-	click(widget.get(), "email-remove-confirm");
+	click(widget.get(), "email-remove-action");
 	CHECK(f.address().empty());
 }
 
@@ -2252,7 +2304,7 @@ TEST_CASE("Remove email re-checks the sign-in before removing")
 	click(widget.get(), "email-remove");
 	f.t += std::chrono::milliseconds{1000};
 	f.db.delete_session_token(f.raw_token);
-	click(widget.get(), "email-remove-confirm");
+	click(widget.get(), "email-remove-action");
 
 	CHECK(f.address() == "ada@example.org");
 }
@@ -2267,11 +2319,11 @@ TEST_CASE("Remove email after another tab already removed the address")
 	click(widget.get(), "email-remove");
 	REQUIRE(f.db.remove_email(f.user_id, auth::actor::user(f.user_id)) == auth::email_error::none);
 	f.t += std::chrono::milliseconds{1000};
-	click(widget.get(), "email-remove-confirm");
+	click(widget.get(), "email-remove-action");
 
 	CHECK(f.address().empty());
+	CHECK_FALSE(remove_dialog(widget.get())->is_open());
 	CHECK(find_by_id(widget.get(), "email-remove") == nullptr);
-	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
 }
 
 TEST_CASE("an address typed but not saved survives Remove my email, Keep it and Remove email")
@@ -2289,12 +2341,12 @@ TEST_CASE("an address typed but not saved survives Remove my email, Keep it and 
 	type_into(widget.get(), "email-address", "ada.draft@example.org");
 	click(widget.get(), "email-remove");
 	CHECK(field_text() == "ada.draft@example.org");
-	click(widget.get(), "email-remove-keep");
+	click(widget.get(), "email-remove-safe");
 	CHECK(field_text() == "ada.draft@example.org");
 
 	click(widget.get(), "email-remove");
 	f.t += std::chrono::milliseconds{1000};
-	click(widget.get(), "email-remove-confirm");
+	click(widget.get(), "email-remove-action");
 	CHECK(f.address().empty());
 	CHECK(field_text() == "ada.draft@example.org");
 }
@@ -2308,7 +2360,7 @@ TEST_CASE("the saved address, untouched, leaves the field empty once removed")
 
 	click(widget.get(), "email-remove");
 	f.t += std::chrono::milliseconds{1000};
-	click(widget.get(), "email-remove-confirm");
+	click(widget.get(), "email-remove-action");
 
 	auto* const field = dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "email-address"));
 	REQUIRE(field != nullptr);
@@ -2318,9 +2370,10 @@ TEST_CASE("the saved address, untouched, leaves the field empty once removed")
 TEST_CASE("an open removal question does not carry over to the next account signed in on the tab")
 {
 	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	email_remove_fixture       f{"ada@example.org"};
-	const auto                 bob = make_signed_up_user(f.db, "bob", auth::role::student, "a-fine-passphrase");
+	env.setAjax(false);
+	Wt::WApplication     app{env};
+	email_remove_fixture f{"ada@example.org"};
+	const auto           bob = make_signed_up_user(f.db, "bob", auth::role::student, "a-fine-passphrase");
 	REQUIRE(f.db.set_email(bob, "bob@example.org", auth::actor::user(bob)) == auth::email_error::none);
 	const auto widget = f.render();
 
@@ -2338,6 +2391,21 @@ TEST_CASE("an open removal question does not carry over to the next account sign
 	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
 }
 
+TEST_CASE("signing out closes an open removal question")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	email_remove_fixture       f{"ada@example.org"};
+	const auto                 widget = f.render();
+
+	click(widget.get(), "email-remove");
+	REQUIRE(remove_dialog(widget.get())->is_open());
+	click(widget.get(), "account-sign-out");
+	REQUIRE_FALSE(f.session.logged_in);
+	CHECK_FALSE(remove_dialog(widget.get())->is_open());
+	CHECK(f.address() == "ada@example.org");
+}
+
 TEST_CASE("Remove email asks again when another tab changed the address it named")
 {
 	Wt::Test::WTestEnvironment env;
@@ -2348,13 +2416,13 @@ TEST_CASE("Remove email asks again when another tab changed the address it named
 	click(widget.get(), "email-remove");
 	REQUIRE(f.db.set_email(f.user_id, "ada.new@example.org", auth::actor::user(f.user_id)) == auth::email_error::none);
 	f.t += std::chrono::milliseconds{1000};
-	click(widget.get(), "email-remove-confirm");
+	click(widget.get(), "email-remove-action");
 
 	// Never removes an address it did not name: it asks about the new one.
 	CHECK(f.address() == "ada.new@example.org");
 	CHECK(question_text(widget.get()).find("ada.new@example.org") != std::string::npos);
 	f.t += std::chrono::milliseconds{999};
-	click(widget.get(), "email-remove-confirm");
+	click(widget.get(), "email-remove-action");
 	CHECK(f.address() == "ada.new@example.org");
 }
 
@@ -2369,7 +2437,7 @@ TEST_CASE("Email removed. is announced in an update after the card is rebuilt")
 
 	click(widget.get(), "email-remove");
 	f.t += std::chrono::milliseconds{1000};
-	click(widget.get(), "email-remove-confirm");
+	click(widget.get(), "email-remove-action");
 	REQUIRE(f.address().empty());
 
 	// The rebuild made a new live region: text written into it in the same
@@ -2382,6 +2450,45 @@ TEST_CASE("Email removed. is announced in an update after the card is rebuilt")
 	CHECK(live->text().toUTF8() == "Email removed.");
 }
 
+TEST_CASE("without JavaScript Remove my email asks in place, with the same ids and words")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication     app{env};
+	email_remove_fixture f{"ada@example.org", true};
+	const auto           widget = f.render();
+
+	click(widget.get(), "email-remove");
+
+	CHECK(f.address() == "ada@example.org");
+	CHECK_FALSE(remove_dialog(widget.get())->is_open());
+	CHECK(find_by_id(widget.get(), "email-remove") == nullptr);
+	auto* const group = dynamic_cast<Wt::WWebWidget*>(find_by_id(widget.get(), "email-remove-ask"));
+	REQUIRE(group != nullptr);
+	CHECK(group->attributeValue("role") == "group");
+	CHECK(group->attributeValue("aria-labelledby") == "email-remove-question");
+	CHECK(question_text(widget.get()) ==
+	      "Remove ada@example.org from your account? Password reset links and task summary emails stop. "
+	      "To use it again you would add it and confirm it by mail again.");
+	auto* const keep = dynamic_cast<Wt::WPushButton*>(find_by_id(group, "email-remove-safe"));
+	REQUIRE(keep != nullptr);
+	CHECK(keep->text().toUTF8() == "Keep it");
+	REQUIRE(find_by_id(group, "email-remove-action") != nullptr);
+
+	click(widget.get(), "email-remove-safe");
+	CHECK(f.address() == "ada@example.org");
+	CHECK(find_by_id(widget.get(), "email-remove") != nullptr);
+	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
+
+	// The guard holds in place too: the press that asked, repeated, lands
+	// where the button was.
+	click(widget.get(), "email-remove");
+	f.t += std::chrono::milliseconds{999};
+	click(widget.get(), "email-remove-action");
+	CHECK(f.address() == "ada@example.org");
+	CHECK(find_by_id(widget.get(), "email-remove-ask") != nullptr);
+}
+
 TEST_CASE("without JavaScript Email removed. is on the page the removal returns")
 {
 	Wt::Test::WTestEnvironment env;
@@ -2392,8 +2499,10 @@ TEST_CASE("without JavaScript Email removed. is on the page the removal returns"
 
 	click(widget.get(), "email-remove");
 	f.t += std::chrono::milliseconds{1000};
-	click(widget.get(), "email-remove-confirm");
+	click(widget.get(), "email-remove-action");
 
+	CHECK(f.address().empty());
+	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
 	auto* const live = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-card-status"));
 	REQUIRE(live != nullptr);
 	CHECK(live->text().toUTF8() == "Email removed.");

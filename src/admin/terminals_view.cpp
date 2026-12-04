@@ -1,5 +1,7 @@
 #include "admin/terminals_view.hpp"
 
+#include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WText.h>
 
@@ -21,6 +23,7 @@
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/ui_text.hpp"
 #include "widgets/scroll_region.hpp"
@@ -90,6 +93,9 @@ namespace admin
 			                    std::optional<const attendance::time_zone*> zone);
 			void register_now();
 			void revoke_now(long long id, const std::string& name);
+			// "Revoke <name>?", asked in m_confirm with JavaScript and in the
+			// terminal's row without (m_confirming), with the same ids.
+			ui::confirmation revoke_question(long long id, const std::string& name);
 			// Re-reads the actor and answers whether they are still an admin;
 			// reports why not, after a rebuild, when they are not.
 			bool still_admin(const std::string& what_did_not_happen);
@@ -107,9 +113,17 @@ namespace admin
 			// draws it, and the next press that rebuilds clears it.
 			std::optional<attendance::registered_terminal> m_fresh;
 			std::string                                    m_fresh_name;
+			// The terminal whose Revoke is being asked in its row, without
+			// JavaScript only.
 			std::optional<long long>                       m_confirming;
 
 			Wt::WContainerWidget* m_host{nullptr};
+			// Revoke's question, outside m_host: a <dialog> is built on the
+			// full render, never in an Ajax update.
+			ui::confirm_popup*    m_confirm{nullptr};
+			// "Terminals", rebuilt with m_host: where focus goes once a
+			// revoke has redrawn the row its opener sat in.
+			Wt::WWidget*          m_terminals_heading{nullptr};
 			form_field            m_name;
 		};
 
@@ -127,13 +141,15 @@ namespace admin
 			attach_status("terminals-summary");
 			status().live()->setId("terminals-live");
 
-			m_host = body()->addNew<Wt::WContainerWidget>();
+			m_host    = body()->addNew<Wt::WContainerWidget>();
+			m_confirm = body()->addNew<ui::confirm_popup>("terminal-confirm");
 			build();
 		}
 
 		void terminals_screen::build()
 		{
 			m_host->clear();
+			m_terminals_heading = nullptr;
 			m_name = form_field{};
 
 			const auto zone = attendance::team_zone();
@@ -201,7 +217,8 @@ namespace admin
 		void terminals_screen::build_terminals(const std::vector<attendance::terminal_entry>& terminals,
 		                                       std::optional<const attendance::time_zone*>    zone)
 		{
-			add_heading(m_host, "h2", "Terminals");
+			m_terminals_heading = add_heading(m_host, "h2", "Terminals");
+			m_terminals_heading->setId("terminals-heading");
 			if(terminals.empty())
 			{
 				add_paragraph(m_host, "No terminal has been registered yet.")->setId("terminals-empty");
@@ -229,33 +246,76 @@ namespace admin
 				}
 				if(m_confirming == terminal.id)
 				{
-					add_paragraph(action,
-					              "Revoke " + terminal.name + "? Its key stops working at once, and the terminal is "
-					                "turned away until it is registered again with a new key.",
-					              "delete-warning");
-					// The name in the visible label rather than only an
-					// aria-label, so what is read out is what is seen.
-					auto* const confirm = ui::add_button(action, "Revoke " + terminal.name + " now",
-					                                     ui::button_kind::destructive, "terminal-revoke-confirm");
-					confirm->clicked().connect(
-					  [this, id = terminal.id, name = terminal.name] { revoke_now(id, name); });
-					auto* const cancel = ui::add_button(action, "Cancel", ui::button_kind::secondary, "terminal-revoke-cancel");
-					cancel->clicked().connect([this] {
-						m_confirming.reset();
-						build();
-					});
+					// Without JavaScript: the question in place of Revoke, as
+					// the popup asks it, with the same ids.
+					auto c      = revoke_question(terminal.id, terminal.name);
+					c.on_cancel = [this]
+					{
+						auto* const self = this;
+						self->m_confirming.reset();
+						self->build();
+					};
+					const auto safe_id = c.id + "-safe";
+					auto* const box    = ui::add_inline_confirmation(action, std::move(c));
+					if(auto* const safe = box->findById(safe_id))
+					{
+						safe->setFocus();
+					}
 					continue;
 				}
 				auto* const revoke =
 				  ui::add_button(action, "Revoke", ui::button_kind::destructive, "terminal-revoke-" + std::to_string(terminal.id));
 				revoke->addStyleClass("terminal-revoke");
 				revoke->setAttributeValue("aria-label", Wt::WString::fromUTF8("Revoke " + terminal.name));
-				revoke->clicked().connect([this, id = terminal.id] {
+				revoke->clicked().connect([this, revoke, id = terminal.id, name = terminal.name] {
+					if(Wt::WApplication::instance()->environment().ajax())
+					{
+						m_confirm->ask(revoke_question(id, name), *revoke);
+						return;
+					}
 					m_confirming = id;
 					m_fresh.reset();
 					build();
 				});
 			}
+		}
+
+		ui::confirmation terminals_screen::revoke_question(long long id, const std::string& name)
+		{
+			return ui::confirmation{
+			  .question    = "Revoke " + name + "?",
+			  .explanation = "Its key stops working at once, and the terminal is turned away until it is registered "
+			                 "again with a new key.",
+			  .safe_label  = "Cancel",
+			  // The name in the visible label, so what is read out is what is
+			  // seen, and the action is never mistaken for another terminal's.
+			  .action_label = "Revoke " + name + " now",
+			  .action_kind  = ui::button_kind::destructive,
+			  .id           = "terminal-revoke",
+			  .must_type    = std::nullopt,
+			  .on_confirm   = [this, id, name](const std::string&)
+			  {
+				  auto* const self = this;
+				  const auto  n    = name;
+				  self->revoke_now(id, n);
+				  // The row was redrawn under its opener, or a refusal says
+				  // why: focus goes there (a no-op without the popup open).
+				  if(!self->m_confirm->is_open())
+				  {
+					  return;
+				  }
+				  if(self->status().summary() != nullptr && !self->status().summary()->isHidden())
+				  {
+					  self->m_confirm->return_focus_to(*self->status().summary());
+				  }
+				  else if(self->m_terminals_heading != nullptr)
+				  {
+					  self->m_confirm->return_focus_to(*self->m_terminals_heading);
+				  }
+			  },
+			  .on_cancel = {},
+			  .details   = {},
+			};
 		}
 
 		void terminals_screen::build_refusals(const std::map<long long, std::string>&     names,

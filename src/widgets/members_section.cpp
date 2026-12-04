@@ -4,6 +4,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WCheckBox.h>
 #include <Wt/WComboBox.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WText.h>
@@ -201,9 +202,21 @@ members_section::members_section(const section_entry&                    section
 		}
 	});
 
-	m_body = addNew<Wt::WContainerWidget>();
+	m_body    = addNew<Wt::WContainerWidget>();
+	m_confirm = addNew<ui::confirm_popup>("account-page-confirm");
 	rebuild();
 }
+
+namespace
+{
+	// Whether this session's browser runs scripts: a confirmation is the
+	// popup then, and in place otherwise.
+	bool scripted()
+	{
+		const auto* const app = Wt::WApplication::instance();
+		return app != nullptr && app->environment().ajax();
+	}
+} // namespace
 
 void members_section::keep_email_draft()
 {
@@ -276,9 +289,17 @@ void members_section::rebuild()
 {
 	// The select and the popup are about to be destroyed with the rest of the
 	// body.
-	m_digest_select   = nullptr;
-	m_password_dialog = nullptr;
-	m_email_input     = nullptr;
+	m_digest_select       = nullptr;
+	m_password_dialog     = nullptr;
+	m_email_input         = nullptr;
+	m_email_remove_button = nullptr;
+	// Signed out (or another account signed in) with a question open: it
+	// was not this session's, and its opener is about to go.
+	if(m_confirm != nullptr && m_confirm->is_open() &&
+	   (!m_session.logged_in || (m_remove_asked.has_value() && m_remove_asked->user_id != m_session.user_id)))
+	{
+		m_confirm->close();
+	}
 	m_digest_offered.clear();
 	m_body->clear();
 	update_page_heading();
@@ -1338,27 +1359,67 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 	{
 		return;
 	}
-	if(!m_remove_asked.has_value())
+	// With JavaScript the question is the popup, over the card, so the
+	// button stays; without, it takes the button's place.
+	if(!m_remove_asked.has_value() || scripted())
 	{
 		auto* const remove = ui::add_button(section, "Remove my email", ui::button_kind::destructive, "email-remove");
-		remove->clicked().connect([this] {
-			// ui::actor_check's call-site rule: nothing after a sign-out.
-			if(!m_check())
-			{
-				return;
-			}
-			m_remove_asked = remove_question{.at      = m_now(),
-			                                  .user_id = m_session.user_id,
-			                                  .address = m_users.email_for(m_session.user_id).address};
-			keep_email_draft();
-			rebuild();
-			// Never on Remove email: a held Enter or Space then presses Keep
-			// it, which asks again, and so on, never confirming.
-			ui::focus_in_place({"email-remove-keep"});
-		});
+		m_email_remove_button = remove;
+		remove->clicked().connect(this, &members_section::ask_email_removal);
 		return;
 	}
 	build_email_remove_question(section, state);
+}
+
+ui::confirmation members_section::email_remove_question(const auth::email_state& state)
+{
+	return ui::confirmation{
+	  .question = "Remove " + state.address + " from your account?",
+	  .explanation =
+	    state.verified ? "Password reset links and task summary emails stop. To use it again you would add it and "
+	                     "confirm it by mail again."
+	                   : "The confirmation link we sent will stop working.",
+	  .safe_label   = "Keep it",
+	  .action_label = "Remove email",
+	  .action_kind  = ui::button_kind::destructive,
+	  .id           = "email-remove",
+	  .must_type    = std::nullopt,
+	  .on_confirm   = [this](const std::string&) { confirm_email_removal(); },
+	  .on_cancel    = [this] { keep_email(); },
+	  .details      = {},
+	};
+}
+
+void members_section::ask_email_removal()
+{
+	// ui::actor_check's call-site rule: nothing after a sign-out.
+	if(!m_check())
+	{
+		return;
+	}
+	const auto state = m_users.email_for(m_session.user_id);
+	if(state.address.empty())
+	{
+		// Removed in another tab since: the card says so.
+		m_remove_asked.reset();
+		keep_email_draft();
+		rebuild();
+		ui::focus_in_place({"email-address"});
+		return;
+	}
+	m_remove_asked = remove_question{.at = m_now(), .user_id = m_session.user_id, .address = state.address};
+	if(scripted() && m_email_remove_button != nullptr)
+	{
+		// The safe answer is the one focus lands on, so a held Enter or
+		// Space presses Keep it, which closes, and so on, never confirming.
+		m_confirm->ask(email_remove_question(state), *m_email_remove_button);
+		return;
+	}
+	keep_email_draft();
+	rebuild();
+	// Never on Remove email: a held Enter or Space then presses Keep it,
+	// which asks again, and so on, never confirming.
+	ui::focus_in_place({"email-remove-safe"});
 }
 
 void members_section::build_email_remove_question(Wt::WContainerWidget* section, const auth::email_state& state)
@@ -1366,64 +1427,83 @@ void members_section::build_email_remove_question(Wt::WContainerWidget* section,
 	// In place of the button, the way deleting a comment asks: the question
 	// takes the button's spot and the two buttons follow it, so a second
 	// click where the button was lands on words, never on Remove email.
-	auto* const ask = section->addNew<Wt::WContainerWidget>();
+	auto* const ask = ui::add_inline_confirmation(section, email_remove_question(state));
 	ask->setId("email-remove-ask");
-	ask->setStyleClass("email-remove-ask");
-	ask->setAttributeValue("role", "group");
-	ask->setAttributeValue("aria-labelledby", "email-remove-question");
+}
 
-	const std::string consequence =
-	  state.verified ? "Password reset links and task summary emails stop. To use it again you would add it and "
-	                   "confirm it by mail again."
-	                 : "The confirmation link we sent will stop working.";
-	ui::add_paragraph(ask, "Remove " + state.address + " from your account? " + consequence, "email-remove-question")
-	  ->setId("email-remove-question");
-
-	// The safe answer first, and the one focus lands on.
-	auto* const keep = ui::add_button(ask, "Keep it", ui::button_kind::secondary, "email-remove-keep");
-	keep->clicked().connect([this] {
-		if(!m_check())
-		{
-			return;
-		}
+void members_section::keep_email()
+{
+	// From the popup (its Keep it, Escape or Close) nothing on the page
+	// changed, and focus goes back to Remove my email by itself.
+	if(scripted())
+	{
 		m_remove_asked.reset();
+		return;
+	}
+	if(!m_check())
+	{
+		return;
+	}
+	m_remove_asked.reset();
+	keep_email_draft();
+	rebuild();
+	ui::focus_in_place({"email-remove"});
+}
+
+void members_section::confirm_email_removal()
+{
+	if(!m_check())
+	{
+		return;
+	}
+	const bool in_popup = scripted() && m_confirm->is_open();
+	// Within a second of asking, the press is the tail of the one that asked
+	// (a double or triple click, a key held down): ignored, and the question
+	// stays.
+	if(!m_remove_asked.has_value() || m_now() - m_remove_asked->at < std::chrono::milliseconds{1000})
+	{
+		if(in_popup && m_remove_asked.has_value() && m_email_remove_button != nullptr)
+		{
+			m_confirm->ask(email_remove_question(m_users.email_for(m_session.user_id)), *m_email_remove_button);
+		}
+		return;
+	}
+	// Never an address the question did not name: changed in another tab
+	// since, it asks again about the new one, guard and all.
+	const auto current = m_users.email_for(m_session.user_id);
+	if(current.address != m_remove_asked->address)
+	{
+		m_remove_asked = current.address.empty() ? std::nullopt
+		                                         : std::optional{remove_question{.at      = m_now(),
+		                                                                         .user_id = m_session.user_id,
+		                                                                         .address = current.address}};
 		keep_email_draft();
 		rebuild();
-		ui::focus_in_place({"email-remove"});
-	});
-
-	auto* const confirm = ui::add_button(ask, "Remove email", ui::button_kind::destructive, "email-remove-confirm");
-	confirm->clicked().connect([this] {
-		if(!m_check())
+		if(in_popup)
 		{
+			if(m_remove_asked.has_value() && m_email_remove_button != nullptr)
+			{
+				m_confirm->ask(email_remove_question(current), *m_email_remove_button);
+			}
+			else if(m_email_input != nullptr)
+			{
+				m_confirm->return_focus_to(*m_email_input);
+			}
 			return;
 		}
-		// Within a second of asking, the press is the tail of the one that
-		// asked (a double or triple click, a key held down): ignored.
-		if(!m_remove_asked.has_value() || m_now() - m_remove_asked->at < std::chrono::milliseconds{1000})
-		{
-			return;
-		}
-		// Never an address the question did not name: changed in another tab
-		// since, it asks again about the new one, guard and all.
-		const auto current = m_users.email_for(m_session.user_id).address;
-		if(current != m_remove_asked->address)
-		{
-			m_remove_asked = current.empty() ? std::nullopt
-			                                 : std::optional{remove_question{.at      = m_now(),
-			                                                                 .user_id = m_session.user_id,
-			                                                                 .address = current}};
-			keep_email_draft();
-			rebuild();
-			ui::focus_in_place({current.empty() ? "email-address" : "email-remove-keep"});
-			return;
-		}
-		keep_email_draft();
-		m_users.remove_email(m_session.user_id, auth::actor::user(m_session.user_id));
-		m_remove_asked.reset();
-		rebuild();
-		focus_after_removal();
-	});
+		ui::focus_in_place({current.address.empty() ? "email-address" : "email-remove-safe"});
+		return;
+	}
+	keep_email_draft();
+	m_users.remove_email(m_session.user_id, auth::actor::user(m_session.user_id));
+	m_remove_asked.reset();
+	rebuild();
+	focus_after_removal();
+	// The opener went with the rebuild: the popup's close focuses the field.
+	if(in_popup && m_email_input != nullptr)
+	{
+		m_confirm->return_focus_to(*m_email_input);
+	}
 }
 
 std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&                    section,

@@ -11,9 +11,10 @@ import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, reloadSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
 
-// My account's "Remove my email" asks in place before it removes anything, and
-// no burst of clicks or key presses on it can reach the Remove email that
-// confirms (spec 2026-11-30-confirm-remove-email-design.md).
+// My account's "Remove my email" asks before it removes anything, in a popup
+// with JavaScript and in place without (specs 2026-11-30-confirm-remove-email
+// and 2026-12-03-confirmation-popups), and no burst of clicks or key presses
+// on it can reach the Remove email that confirms.
 
 test.describe.configure({ mode: 'serial', retries: 0 });
 
@@ -66,15 +67,21 @@ test.describe('Remove my email', () => {
     await page.context().storageState({ path: removeEmailAdminStateFile });
   });
 
-  test('asking names the address and puts focus on Keep it', async ({ browser }) => {
+  test('asking names the address in a popup and puts focus on Keep it', async ({ browser }) => {
     const address = 'rme-focus@example.invalid';
     const { context, page } = await memberWithAddress(browser, 'focus', address);
     try {
       await expect(page.locator('#email-remove')).toHaveText('Remove my email');
       await clickSettled(page, '#email-remove');
-      await expect(page.locator('#email-remove-question')).toContainText(address);
-      await expect(page.locator('#email-remove-keep')).toBeFocused();
-      await expect(page.locator('#email-remove-confirm')).not.toBeFocused();
+      await expect(page.locator('#account-page-confirm')).toBeVisible();
+      await expect(page.locator('#account-page-confirm-title')).toHaveText(`Remove ${address} from your account?`);
+      await expect(page.locator('#email-remove-safe')).toBeFocused();
+      await expect(page.locator('#email-remove-action')).not.toBeFocused();
+      // Escape is Keep it: the popup closes and focus goes back.
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#account-page-confirm')).toBeHidden();
+      await expect(page.locator('#email-remove')).toBeFocused();
+      expect(await addressAfterReload(page)).toBe(address);
     } finally {
       await context.close();
     }
@@ -115,7 +122,7 @@ test.describe('Remove my email', () => {
       // (three clicks sent at once all reach the old button before the
       // server's answer arrives, which tests nothing).
       await page.mouse.click(x, y);
-      await expect(page.locator('#email-remove-ask')).toBeVisible();
+      await expect(page.locator('#account-page-confirm')).toBeVisible();
       await page.mouse.click(x, y);
       await page.waitForTimeout(100);
       await page.mouse.click(x, y);
@@ -141,13 +148,13 @@ test.describe('Remove my email', () => {
         const before = await page.locator('#email-remove').boundingBox();
         expect(before).not.toBeNull();
         await clickSettled(page, '#email-remove');
-        const confirm = page.locator('#email-remove-confirm');
+        const confirm = page.locator('#email-remove-action');
         await expect(confirm).toBeVisible();
 
         const cx = before!.x + before!.width / 2;
         const cy = before!.y + before!.height / 2;
         const hit = await page.evaluate(
-          ([x, y]) => document.elementFromPoint(x, y)?.closest('#email-remove-confirm') !== null,
+          ([x, y]) => document.elementFromPoint(x, y)?.closest('#email-remove-action') !== null,
           [cx, cy],
         );
         expect(hit, 'Remove email is under the old button').toBe(false);
@@ -165,18 +172,20 @@ test.describe('Remove my email', () => {
     });
   }
 
-  test('Keep it puts the button back, and Remove email after a pause removes the address', async ({ browser }) => {
+  test('Keep it closes the popup, and Remove email after a pause removes the address', async ({ browser }) => {
     const address = 'rme-flow@example.invalid';
     const { context, page } = await memberWithAddress(browser, 'flow', address);
     try {
       await clickSettled(page, '#email-remove');
-      await clickSettled(page, '#email-remove-keep');
+      await clickSettled(page, '#email-remove-safe');
+      await expect(page.locator('#account-page-confirm')).toBeHidden();
       await expect(page.locator('#email-remove')).toBeFocused();
       await expect(page.locator('#email-address')).toHaveValue(address);
 
       await clickSettled(page, '#email-remove');
       await page.waitForTimeout(PAST_THE_GUARD_MS);
-      await clickSettled(page, '#email-remove-confirm');
+      await clickSettled(page, '#email-remove-action');
+      await expect(page.locator('#account-page-confirm')).toBeHidden();
       await expect(page.locator('#signin-card-status')).toContainText('Email removed.');
       await expect(page.locator('#email-address')).toHaveValue('');
       await expect(page.locator('#email-address')).toBeFocused();
@@ -187,19 +196,22 @@ test.describe('Remove my email', () => {
     }
   });
 
-  test('without JavaScript the same question asks first and the same buttons answer it', async ({ browser }) => {
+  test('without JavaScript the same question asks in place and the same buttons answer it', async ({ browser }) => {
     const address = 'rme-nojs@example.invalid';
     const { context, page } = await memberWithAddress(browser, 'nojs', address, false);
     try {
       await clickSettled(page, '#email-remove');
-      await expect(page.locator('#email-remove-question')).toContainText(address);
-      await clickSettled(page, '#email-remove-keep');
+      await expect(page.locator('#account-page-confirm')).toBeHidden();
+      await expect(page.locator('#email-remove-ask')).toBeVisible();
+      await expect(page.locator('#email-remove-question')).toHaveText(`Remove ${address} from your account?`);
+      await expect(page.locator('#email-remove')).toHaveCount(0);
+      await clickSettled(page, '#email-remove-safe');
       await expect(page.locator('#email-remove')).toBeVisible();
       await expect(page.locator('#email-address')).toHaveValue(address);
 
       await clickSettled(page, '#email-remove');
       await page.waitForTimeout(PAST_THE_GUARD_MS);
-      await clickSettled(page, '#email-remove-confirm');
+      await clickSettled(page, '#email-remove-action');
       await expect(page.locator('#email-remove')).toHaveCount(0);
       expect(await addressAfterReload(page)).toBe('');
     } finally {

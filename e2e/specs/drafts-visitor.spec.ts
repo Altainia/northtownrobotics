@@ -403,6 +403,7 @@ test.describe('Drafts and visitors', () => {
           const remove = coach.page.locator(`[id^="item-delete-"][id$="--${album}"]`);
           if ((await remove.count()) > 0) {
             await clickSettled(coach.page, remove.first());
+            await clickSettled(coach.page, coach.page.locator('button[id^="item-delete-confirm-"][id$="-action"]:visible'));
             await expect(remove).toHaveCount(0);
           }
         }

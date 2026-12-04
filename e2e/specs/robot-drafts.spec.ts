@@ -144,6 +144,8 @@ async function removeAlbumEntries(page: Page, album: string) {
   while ((await remove.count()) > 0) {
     const before = await remove.count();
     await clickSettled(page, remove.first());
+    // Delete… asks first (the popup, or the row without scripts).
+    await clickSettled(page, page.locator('button[id^="item-delete-confirm-"][id$="-action"]:visible'));
     await expect(remove).toHaveCount(before - 1);
   }
 }

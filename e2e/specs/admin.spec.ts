@@ -1980,6 +1980,55 @@ test.describe('the editing cycle', () => {
     });
   }
 
+  // A gallery entry's Delete… asks too (the partner's ruling, 2026-12-03):
+  // its caption, year and order go with it, though the image stays listed.
+  // Only Cancel is pressed here, on an entry the server already holds; the
+  // removal itself goes through the same action in the drafts specs'
+  // clean-ups and in test_media_editor.
+  for (const scripted of [true, false]) {
+    test(`a gallery entry's Delete… asks first, ${scripted ? 'in a popup' : 'in its row without JavaScript'}`, async ({
+      browser,
+    }) => {
+      const { context, page } = await coachBrowser(browser, { javaScriptEnabled: scripted });
+      try {
+        await gotoSettled(page, '/admin/media');
+        if (scripted) {
+          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        }
+        const opener = page.locator('.media-item-row button[id^="item-delete-"]').first();
+        const openerId = (await opener.getAttribute('id')) ?? '';
+        expect(openerId).not.toBe('');
+        const confirmId = openerId.replace(/^item-delete-/, 'item-delete-confirm-');
+        await expect(opener).toHaveText('Delete…');
+        await clickSettled(page, `#${openerId}`);
+        const question = scripted ? page.locator('#media-confirm-title') : page.locator(`#${confirmId}-question`);
+        await expect(question).toHaveText(/^Remove ".+" from the album ".+"\?$/);
+        const explanation = scripted
+          ? page.locator('dialog#media-confirm[open] .confirm-explanation')
+          : page.locator(`#${confirmId}-question ~ .confirm-explanation`);
+        await expect(explanation).toContainText('Its caption, year and order in that album are removed with it.');
+        await expect(explanation).toContainText("The image itself stays on the site's image list.");
+        await expect(page.locator(`#${confirmId}-action`)).toHaveText('Remove from album');
+        if (scripted) {
+          await expect(page.locator('dialog[open]')).toHaveCount(1);
+          await expect(page.locator(`#${confirmId}-safe`)).toBeFocused();
+        } else {
+          await expect(page.locator(`#${openerId}`)).toHaveCount(0);
+        }
+        await clickSettled(page, `#${confirmId}-safe`);
+        if (scripted) {
+          await expect(page.locator('dialog[open]')).toHaveCount(0);
+          await expect(page.locator(`#${openerId}`)).toBeFocused();
+        } else {
+          await expect(page.locator(`#${confirmId}-question`)).toHaveCount(0);
+        }
+        await expect(page.locator(`#${openerId}`)).toHaveCount(1);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
   test('without JavaScript each Review button is a sentence naming the file', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     await gotoSettled(page, '/admin/worklists/unlisted');
@@ -3267,6 +3316,7 @@ test.describe('the editing cycle', () => {
         if (added) {
           await gotoSettled(page, '/admin/media');
           await clickSettled(page, '#item-delete-logo-site--e2e-album-add');
+          await clickSettled(page, '#item-delete-confirm-logo-site--e2e-album-add-action');
           await expect(page.locator('#item-delete-logo-site--e2e-album-add')).toHaveCount(0);
         }
         if (pageMade) {

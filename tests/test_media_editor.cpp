@@ -2092,7 +2092,91 @@ TEST_CASE("Delete on one album's row removes only that entry", "[media_editor][g
 	REQUIRE(widget != nullptr);
 
 	click(*widget, "item-delete-logo-site--2024");
+	click(*widget, "item-delete-confirm-logo-site--2024-action");
 
+	CHECK(caption_for(fixture, "2024") == "<absent>");
+	CHECK(caption_for(fixture, "2025") == "Caption A");
+}
+
+TEST_CASE("a gallery entry's Delete asks in the screen's popup, and only its action removes the entry",
+          "[media_editor][gallery]")
+{
+	// The entry's caption, year and order go with it, so one press never
+	// does it (the partner's ruling, 2026-12-03); the image stays listed.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-two-albums-delete-asks"};
+	fixture.sign_in_as(auth::role::admin);
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(one_photo_in_two_albums()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "item-delete-logo-site--2024");
+	CHECK(caption_for(fixture, "2024") == "Caption B");
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "media-confirm");
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->is_open());
+	CHECK(dialog->title() == "Remove \"logo.site\" from the album \"2024\"?");
+	const auto words = render(*dialog);
+	CHECK(words.find("Its caption, year and order in that album are removed with it.") != std::string::npos);
+	CHECK(words.find("The image itself stays on the site") != std::string::npos);
+	auto* const safe = find_by_id<Wt::WPushButton>(*widget, "item-delete-confirm-logo-site--2024-safe");
+	REQUIRE(safe != nullptr);
+	CHECK(safe->text().toUTF8() == "Cancel");
+	auto* const action = find_by_id<Wt::WPushButton>(*widget, "item-delete-confirm-logo-site--2024-action");
+	REQUIRE(action != nullptr);
+	CHECK(action->text().toUTF8() == "Remove from album");
+	CHECK(action->hasStyleClass("button-destructive"));
+
+	click(*widget, "item-delete-confirm-logo-site--2024-safe");
+	CHECK_FALSE(dialog->is_open());
+	CHECK(caption_for(fixture, "2024") == "Caption B");
+
+	click(*widget, "item-delete-logo-site--2024");
+	click(*widget, "item-delete-confirm-logo-site--2024-action");
+	CHECK(caption_for(fixture, "2024") == "<absent>");
+	CHECK(caption_for(fixture, "2025") == "Caption A");
+	// The image itself stays listed, and its file stays.
+	CHECK(fixture.manifest.load().document.assets.size() == 1);
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
+}
+
+TEST_CASE("without JavaScript a gallery entry's Delete asks in its row, with the same ids", "[media_editor][gallery]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"media-two-albums-delete-plain"};
+	fixture.sign_in_as(auth::role::admin);
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(one_photo_in_two_albums()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "item-delete-logo-site--2024");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "media-confirm")->is_open());
+	CHECK(caption_for(fixture, "2024") == "Caption B");
+	auto* const row = find_by_id<Wt::WWidget>(*widget, "item-form-logo-site--2024");
+	REQUIRE(row != nullptr);
+	CHECK(text_of(*row, "item-delete-confirm-logo-site--2024-question") ==
+	      "Remove \"logo.site\" from the album \"2024\"?");
+	CHECK(find_by_id<Wt::WPushButton>(*row, "item-delete-logo-site--2024") == nullptr);
+	// The other album's row is untouched.
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "item-delete-logo-site--2025") != nullptr);
+
+	click(*widget, "item-delete-confirm-logo-site--2024-safe");
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "item-delete-logo-site--2024") != nullptr);
+	CHECK(caption_for(fixture, "2024") == "Caption B");
+
+	click(*widget, "item-delete-logo-site--2024");
+	click(*widget, "item-delete-confirm-logo-site--2024-action");
 	CHECK(caption_for(fixture, "2024") == "<absent>");
 	CHECK(caption_for(fixture, "2025") == "Caption A");
 }

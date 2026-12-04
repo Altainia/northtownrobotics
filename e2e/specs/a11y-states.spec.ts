@@ -957,17 +957,23 @@ const states: PageState[] = [
     undo: async (page, scheme) => revokeTerminal(page, terminalFixtureName('refusals', scheme)),
   },
   {
-    // Revoke's confirmation step, drawn in the terminal's row only after
-    // Revoke is pressed.
+    // Revoke's question, asked in the screen's popup only after Revoke is
+    // pressed.
     name: 'terminals screen asking to confirm a revoke',
     session: 'admin',
     reach: async (page, scheme) => {
       const name = terminalFixtureName('confirm', scheme);
       await registerTerminal(page, name);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await clickSettled(page, page.getByRole('button', { name: `Revoke ${name}`, exact: true }));
-      await expect(page.locator('#terminal-revoke-confirm')).toBeVisible();
+      await expect(page.locator('dialog#terminal-confirm[open]')).toBeVisible();
     },
-    present: ['#terminal-revoke-confirm', '#terminal-revoke-cancel', '#terminals-table .delete-warning'],
+    present: [
+      'dialog#terminal-confirm[open][aria-labelledby="terminal-confirm-title"]',
+      'dialog#terminal-confirm[open] .confirm-explanation',
+      'dialog#terminal-confirm[open] #terminal-revoke-safe',
+      'dialog#terminal-confirm[open] #terminal-revoke-action',
+    ],
     undo: async (page, scheme) => revokeTerminal(page, terminalFixtureName('confirm', scheme)),
   },
   {
@@ -1576,10 +1582,10 @@ const states: PageState[] = [
     ],
   },
   {
-    // "Remove my email"'s question, asked in place: it exists only after the
-    // coach has an address and has pressed the button. The address is the
-    // coach's own and is taken off again in undo(), so every other state sees
-    // the coach with none, as before.
+    // "Remove my email"'s question, asked in My account's popup: it exists
+    // only after the coach has an address and has pressed the button. The
+    // address is the coach's own and is taken off again in undo(), so every
+    // other state sees the coach with none, as before.
     name: '/members signed in, asking before removing the email address',
     session: 'coach',
     reach: async (page) => {
@@ -1588,13 +1594,15 @@ const states: PageState[] = [
       await submitForm(page, [['#email-address', 'a11y-coach@example.invalid']], '#email-save');
       // The save's own update first: a press on the button it replaces is lost.
       await expect(page.locator('#email-status')).toContainText('not confirmed');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await clickSettled(page, '#email-remove');
+      await expect(page.locator('dialog#account-page-confirm[open]')).toBeVisible();
     },
     present: [
-      '#email-remove-ask[role="group"][aria-labelledby="email-remove-question"]',
-      '#email-remove-question',
-      '#email-remove-keep',
-      '#email-remove-confirm',
+      'dialog#account-page-confirm[open][aria-labelledby="account-page-confirm-title"]',
+      'dialog#account-page-confirm[open] .confirm-explanation',
+      'dialog#account-page-confirm[open] #email-remove-safe',
+      'dialog#account-page-confirm[open] #email-remove-action',
     ],
     undo: async (page) => {
       // From a fresh load, whatever reach() got as far as: a new session has
@@ -1605,10 +1613,10 @@ const states: PageState[] = [
       await expect(page.locator('#email-address')).toBeVisible();
       if ((await page.locator('#email-remove').count()) === 0) return;
       await clickSettled(page, '#email-remove');
-      await expect(page.locator('#email-remove-confirm')).toBeVisible();
+      await expect(page.locator('#email-remove-action')).toBeVisible();
       // Past the second within which Remove email is ignored.
       await page.waitForTimeout(1100);
-      await clickSettled(page, '#email-remove-confirm');
+      await clickSettled(page, '#email-remove-action');
       await expect(page.locator('#email-remove')).toHaveCount(0);
       await expect(page.locator('#email-address')).toHaveValue('');
     },
@@ -3655,6 +3663,25 @@ const states: PageState[] = [
       'dialog#media-confirm[open] .confirm-explanation',
       'dialog#media-confirm[open] [id^="asset-delete-confirm-"][id$="-safe"]',
       'dialog#media-confirm[open] [id^="asset-delete-confirm-"][id$="-action"]',
+    ],
+  },
+  {
+    // A gallery entry's Delete… on /admin/media asks too (the partner's
+    // ruling, 2026-12-03: its caption, year and order go with it), in the
+    // same popup. Cancel is all the scan presses, so the entry stays.
+    name: '/admin/media, a gallery entry asking to confirm its removal from the album',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, page.locator('.media-item-row button[id^="item-delete-"]').first());
+      await expect(page.locator('dialog#media-confirm[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#media-confirm[open][aria-labelledby="media-confirm-title"]',
+      'dialog#media-confirm[open] .confirm-explanation',
+      'dialog#media-confirm[open] [id^="item-delete-confirm-"][id$="-safe"]',
+      'dialog#media-confirm[open] [id^="item-delete-confirm-"][id$="-action"]',
     ],
   },
   {

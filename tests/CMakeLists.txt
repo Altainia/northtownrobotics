@@ -741,6 +741,8 @@ add_executable(test_members_section test_members_section.cpp
   # the form queues.
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
+  # Remove my email asks in a ui::confirm_popup.
+  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp

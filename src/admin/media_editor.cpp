@@ -301,6 +301,24 @@ namespace admin
 			               Wt::WFormWidget* album_control, Wt::WFormWidget* year_control,
 			               Wt::WFormWidget* ordinal_control, const std::string& form_id);
 			void delete_item(const std::string& asset_key, const std::string& album);
+			// A gallery entry's Save and Delete, or, once Delete is pressed
+			// without JavaScript, the question and its Cancel and Remove from
+			// album in their place (with JavaScript the question is m_confirm,
+			// with the same ids): the entry's caption, year and order go with
+			// it, so one press never does it. The image stays listed.
+			struct item_row
+			{
+				std::string      asset_key;
+				std::string      album;
+				std::string      suffix;
+				std::string      form_id;
+				Wt::WFormWidget* album_control{nullptr};
+				Wt::WFormWidget* year_control{nullptr};
+				Wt::WFormWidget* ordinal_control{nullptr};
+			};
+			void show_item_actions(Wt::WContainerWidget* actions, item_row row, bool confirming);
+			ui::confirmation remove_item_question(const std::string& asset_key, const std::string& album,
+			                                      const std::string& suffix);
 
 			// Applies `mutate` to a fresh load of the manifest and saves the
 			// result. Every mutation on this screen goes through here, so the
@@ -357,6 +375,8 @@ namespace admin
 			// The "Assets" heading, rebuilt with m_host: where focus goes once
 			// a deleted image's row has gone with its opener.
 			Wt::WWidget*          m_assets_heading{nullptr};
+			// "Gallery entries", the same for a removed gallery entry.
+			Wt::WWidget*          m_items_heading{nullptr};
 
 			// The document the controls were built from, so a save sends back
 			// every field including the ones this screen does not edit.
@@ -404,6 +424,7 @@ namespace admin
 		{
 			m_host->clear();
 			m_assets_heading = nullptr;
+			m_items_heading  = nullptr;
 			m_alt_fields.clear();
 			m_credit_fields.clear();
 			m_caption_fields.clear();
@@ -638,7 +659,8 @@ namespace admin
 
 		void media_editor_screen::build_items()
 		{
-			add_heading(m_host, "h2", "Gallery entries");
+			m_items_heading = add_heading(m_host, "h2", "Gallery entries");
+			m_items_heading->setId("media-items-heading");
 			add_paragraph(m_host, "Each photo placed into an album, with the caption shown beside it.");
 
 			std::set<std::string> suffixes;
@@ -691,22 +713,112 @@ namespace admin
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
 
-				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "item-save-" + suffix);
-				ui::follow_dirty(save_button, form_id, "Save", "media-editor-summary", m_saved_form == form_id);
 				// Album, year and ordinal have no error target, so they are
-				// captured by pointer straight into the handler rather than
-				// routed through a member map the way the alt/credit/caption
-				// fields are — nothing else needs to find them later.
-				auto* const album_control   = album_field.control;
-				auto* const year_control    = year_field.control;
-				auto* const ordinal_control = ordinal_field.control;
-				save_button->clicked().connect(
-				  [this, asset_key, album, album_control, year_control, ordinal_control, form_id]
-				  { save_item(asset_key, album, album_control, year_control, ordinal_control, form_id); });
-
-				auto* const delete_button = ui::add_button(actions, "Delete", ui::button_kind::destructive, "item-delete-" + suffix);
-				delete_button->clicked().connect([this, asset_key, album] { delete_item(asset_key, album); });
+				// captured by pointer straight into the Save handler rather
+				// than routed through a member map the way the
+				// alt/credit/caption fields are — nothing else needs to find
+				// them later.
+				show_item_actions(actions,
+				                  item_row{.asset_key       = asset_key,
+				                           .album           = album,
+				                           .suffix          = suffix,
+				                           .form_id         = form_id,
+				                           .album_control   = album_field.control,
+				                           .year_control    = year_field.control,
+				                           .ordinal_control = ordinal_field.control},
+				                  false);
 			}
+		}
+
+		// `row` by value, and each handler below copies what it captured
+		// before calling, as show_asset_actions does: each clears or rebuilds
+		// the container that owns it.
+		void media_editor_screen::show_item_actions(Wt::WContainerWidget* actions, item_row row, bool confirming)
+		{
+			actions->clear();
+			if(!confirming)
+			{
+				auto* const save_button =
+				  ui::add_button(actions, "Save", ui::button_kind::primary, "item-save-" + row.suffix);
+				ui::follow_dirty(save_button, row.form_id, "Save", "media-editor-summary", m_saved_form == row.form_id);
+				save_button->clicked().connect(
+				  [this, row]
+				  {
+					  auto* const self = this;
+					  const auto  r    = row;
+					  self->save_item(r.asset_key, r.album, r.album_control, r.year_control, r.ordinal_control, r.form_id);
+				  });
+
+				auto* const delete_button =
+				  ui::add_button(actions, "Delete…", ui::button_kind::destructive, "item-delete-" + row.suffix);
+				delete_button->clicked().connect(
+				  [this, actions, delete_button, row]
+				  {
+					  auto* const self = this;
+					  const auto  r    = row;
+					  if(Wt::WApplication::instance()->environment().ajax())
+					  {
+						  self->m_confirm->ask(self->remove_item_question(r.asset_key, r.album, r.suffix), *delete_button);
+						  return;
+					  }
+					  self->show_item_actions(actions, r, true);
+				  });
+				return;
+			}
+
+			// Without JavaScript: the question in place of the buttons, as
+			// the popup asks it, with the same ids.
+			auto c      = remove_item_question(row.asset_key, row.album, row.suffix);
+			c.on_cancel = [this, actions, row]
+			{
+				auto* const self = this;
+				const auto  r    = row;
+				self->show_item_actions(actions, r, false);
+			};
+			const auto safe_id = c.id + "-safe";
+			auto* const box    = ui::add_inline_confirmation(actions, std::move(c));
+			if(auto* const safe = box->findById(safe_id))
+			{
+				safe->setFocus();
+			}
+		}
+
+		ui::confirmation media_editor_screen::remove_item_question(const std::string& asset_key, const std::string& album,
+		                                                           const std::string& suffix)
+		{
+			return ui::confirmation{
+			  .question     = "Remove \"" + asset_key + "\" from the album \"" + album + "\"?",
+			  .explanation  = "Its caption, year and order in that album are removed with it. The image itself stays "
+			                  "on the site's image list.",
+			  .safe_label   = "Cancel",
+			  .action_label = "Remove from album",
+			  .action_kind  = ui::button_kind::destructive,
+			  .id           = "item-delete-confirm-" + suffix,
+			  .must_type    = std::nullopt,
+			  .on_confirm   = [this, asset_key, album](const std::string&)
+			  {
+				  auto* const self = this;
+				  const auto  k    = asset_key;
+				  const auto  a    = album;
+				  self->delete_item(k, a);
+				  // The row is gone with its opener, or a refusal says why:
+				  // focus goes there (a no-op without the popup open).
+				  if(!self->m_confirm->is_open())
+				  {
+					  return;
+				  }
+				  if(self->status().summary() != nullptr && !self->status().summary()->isHidden())
+				  {
+					  self->m_confirm->return_focus_to(*self->status().summary());
+				  }
+				  else if(self->m_items_heading != nullptr)
+				  {
+					  self->m_confirm->return_focus_to(*self->m_items_heading);
+				  }
+			  },
+			  .on_cancel = {},
+			  .details   = {},
+			};
 		}
 
 		void media_editor_screen::save_asset(const std::string& key)

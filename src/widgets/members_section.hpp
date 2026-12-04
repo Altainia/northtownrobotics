@@ -21,6 +21,7 @@
 #include "mail/mail_service.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/status_region.hpp"
 
@@ -100,9 +101,16 @@ private:
 	// "Signing in": whether a password is set, Change password…, then the
 	// email controls.
 	void build_signin_card(Wt::WContainerWidget* panel);
-	// "Remove my email"'s question, Keep it and Remove email, in the
-	// button's place in the email card.
+	// "Remove my email"'s question, Keep it and Remove email: asked in
+	// m_confirm with JavaScript, and without it drawn in the button's place
+	// in the email card (build_email_remove_question), with the same ids.
+	ui::confirmation email_remove_question(const auth::email_state& state);
 	void build_email_remove_question(Wt::WContainerWidget* section, const auth::email_state& state);
+	// Remove my email pressed: asks (the popup, or in place after a rebuild).
+	void ask_email_removal();
+	// The question's Remove email; its Keep it.
+	void confirm_email_removal();
+	void keep_email();
 
 	// Before a rebuild the removal question causes: what the Email address
 	// field holds, if it is not the saved address, to be put back after it.
@@ -182,7 +190,8 @@ private:
 	// downgrades the message to "ask a coach".
 	bool                                     m_email_notification_failed{false};
 	// "Remove my email"'s open question: when it was asked, and of which
-	// account and which address. Empty while the card shows the button. It is
+	// account and which address. Empty while nothing is asked (with
+	// JavaScript the button stays under the popup while it is). It is
 	// shown only to that account about that address, so a Sign out and
 	// another member's sign-in on the tab, or an address changed since, drop
 	// it. A Remove email pressed within a second of `at` is ignored, so a
@@ -223,6 +232,13 @@ private:
 	// the account panel (see build_account_panel for why that is safe in an
 	// Ajax update) and reset by every rebuild, which destroys it.
 	ui::modal_dialog*                       m_password_dialog{nullptr};
+	// My account's confirmation popup (Remove my email), built with the
+	// section and outside m_body, so a rebuild never destroys it: the
+	// removal rebuilds the card from inside the popup's own action.
+	ui::confirm_popup*                      m_confirm{nullptr};
+	// The card's Remove my email, the popup's opener; null while the card
+	// has none. Reset by every rebuild, which destroys it.
+	Wt::WWidget*                            m_email_remove_button{nullptr};
 	// content_page's <h1>, when bound; see bind_page_heading.
 	Wt::WText*                              m_page_heading{nullptr};
 	std::string                             m_signed_out_title;

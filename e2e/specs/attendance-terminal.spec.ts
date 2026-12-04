@@ -205,10 +205,25 @@ test.describe('the door terminal endpoint', () => {
       await expect(refusedTile).toHaveAttribute('href', /\/attendance\/terminals$/);
       await gotoSettled(page, '/attendance/terminals');
 
-      // §14: revoking stops the key at once.
-      await clickSettled(page, page.getByRole('button', { name: `Revoke ${TERMINAL}`, exact: true }));
+      // §14: revoking stops the key at once. Revoke asks first, in a popup
+      // with Cancel focused; Cancel puts focus back on Revoke and keeps the
+      // key working.
+      const revokeButton = page.getByRole('button', { name: `Revoke ${TERMINAL}`, exact: true });
+      await clickSettled(page, revokeButton);
+      const popup = page.locator('#terminal-confirm');
+      await expect(popup).toBeVisible();
+      await expect(page.locator('#terminal-confirm-title')).toHaveText(`Revoke ${TERMINAL}?`);
+      await expect(page.locator('#terminal-revoke-safe')).toBeFocused();
+      await clickSettled(page, '#terminal-revoke-safe');
+      await expect(popup).toBeHidden();
+      await expect(revokeButton).toBeFocused();
+      expect((await post(request, key, { roster_after: through, entries: [] })).status()).toBe(200);
+
+      await clickSettled(page, revokeButton);
       await clickSettled(page, page.getByRole('button', { name: `Revoke ${TERMINAL} now`, exact: true }));
       await expect(page.locator('#terminals-live')).toContainText(`Revoked ${TERMINAL}.`);
+      await expect(popup).toBeHidden();
+      await expect(page.locator('#terminals-heading')).toBeFocused();
       const afterRevoke = await post(request, key, { roster_after: through, entries: [] });
       expect(afterRevoke.status()).toBe(401);
     } finally {
