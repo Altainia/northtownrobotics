@@ -1614,8 +1614,6 @@ const states: PageState[] = [
       if ((await page.locator('#email-remove').count()) === 0) return;
       await clickSettled(page, '#email-remove');
       await expect(page.locator('#email-remove-action')).toBeVisible();
-      // Past the second within which Remove email is ignored.
-      await page.waitForTimeout(1100);
       await clickSettled(page, '#email-remove-action');
       await expect(page.locator('#email-remove')).toHaveCount(0);
       await expect(page.locator('#email-address')).toHaveValue('');

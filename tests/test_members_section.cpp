@@ -2084,7 +2084,6 @@ namespace
 		auth::session_data    session;
 		long long             user_id{0};
 		std::string           raw_token;
-		members_clock::time_point t{};
 
 		explicit email_remove_fixture(const std::string& address, bool confirmed = false)
 		{
@@ -2113,7 +2112,6 @@ namespace
 			                                   [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
 			auto* const section = dynamic_cast<members_section*>(widget.get());
 			REQUIRE(section != nullptr);
-			section->set_clock_for_test([this] { return t; });
 			return widget;
 		}
 
@@ -2219,7 +2217,7 @@ TEST_CASE("Keep it closes the question and keeps the address")
 	CHECK(find_by_id(widget.get(), "email-remove") != nullptr);
 }
 
-TEST_CASE("Remove email a second after asking removes the address")
+TEST_CASE("Remove email after asking removes the address")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2227,32 +2225,11 @@ TEST_CASE("Remove email a second after asking removes the address")
 	const auto                 widget = f.render();
 
 	click(widget.get(), "email-remove");
-	f.t += std::chrono::milliseconds{1000};
 	click(widget.get(), "email-remove-action");
 
 	CHECK(f.address().empty());
 	CHECK_FALSE(remove_dialog(widget.get())->is_open());
 	CHECK(find_by_id(widget.get(), "email-remove") == nullptr);
-}
-
-TEST_CASE("Remove email pressed inside the guard is ignored, and the question stays")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	email_remove_fixture       f{"ada@example.org"};
-	const auto                 widget = f.render();
-
-	click(widget.get(), "email-remove");
-	f.t += std::chrono::milliseconds{999};
-	click(widget.get(), "email-remove-action");
-
-	CHECK(f.address() == "ada@example.org");
-	CHECK(remove_dialog(widget.get())->is_open());
-	CHECK(find_by_id(widget.get(), "email-remove-action") != nullptr);
-
-	f.t += std::chrono::milliseconds{1};
-	click(widget.get(), "email-remove-action");
-	CHECK(f.address().empty());
 }
 
 TEST_CASE("removing a confirmed address warns about resets and summaries")
@@ -2302,7 +2279,6 @@ TEST_CASE("Remove email re-checks the sign-in before removing")
 	const auto                 widget = f.render();
 
 	click(widget.get(), "email-remove");
-	f.t += std::chrono::milliseconds{1000};
 	f.db.delete_session_token(f.raw_token);
 	click(widget.get(), "email-remove-action");
 
@@ -2318,7 +2294,6 @@ TEST_CASE("Remove email after another tab already removed the address")
 
 	click(widget.get(), "email-remove");
 	REQUIRE(f.db.remove_email(f.user_id, auth::actor::user(f.user_id)) == auth::email_error::none);
-	f.t += std::chrono::milliseconds{1000};
 	click(widget.get(), "email-remove-action");
 
 	CHECK(f.address().empty());
@@ -2345,7 +2320,6 @@ TEST_CASE("an address typed but not saved survives Remove my email, Keep it and 
 	CHECK(field_text() == "ada.draft@example.org");
 
 	click(widget.get(), "email-remove");
-	f.t += std::chrono::milliseconds{1000};
 	click(widget.get(), "email-remove-action");
 	CHECK(f.address().empty());
 	CHECK(field_text() == "ada.draft@example.org");
@@ -2359,7 +2333,6 @@ TEST_CASE("the saved address, untouched, leaves the field empty once removed")
 	const auto                 widget = f.render();
 
 	click(widget.get(), "email-remove");
-	f.t += std::chrono::milliseconds{1000};
 	click(widget.get(), "email-remove-action");
 
 	auto* const field = dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "email-address"));
@@ -2415,15 +2388,14 @@ TEST_CASE("Remove email asks again when another tab changed the address it named
 
 	click(widget.get(), "email-remove");
 	REQUIRE(f.db.set_email(f.user_id, "ada.new@example.org", auth::actor::user(f.user_id)) == auth::email_error::none);
-	f.t += std::chrono::milliseconds{1000};
 	click(widget.get(), "email-remove-action");
 
 	// Never removes an address it did not name: it asks about the new one.
 	CHECK(f.address() == "ada.new@example.org");
 	CHECK(question_text(widget.get()).find("ada.new@example.org") != std::string::npos);
-	f.t += std::chrono::milliseconds{999};
+	// Answered about the address it now names, it removes that one.
 	click(widget.get(), "email-remove-action");
-	CHECK(f.address() == "ada.new@example.org");
+	CHECK(f.address().empty());
 }
 
 TEST_CASE("Email removed. is announced in an update after the card is rebuilt")
@@ -2436,7 +2408,6 @@ TEST_CASE("Email removed. is announced in an update after the card is rebuilt")
 	REQUIRE(section != nullptr);
 
 	click(widget.get(), "email-remove");
-	f.t += std::chrono::milliseconds{1000};
 	click(widget.get(), "email-remove-action");
 	REQUIRE(f.address().empty());
 
@@ -2479,14 +2450,6 @@ TEST_CASE("without JavaScript Remove my email asks in place, with the same ids a
 	CHECK(f.address() == "ada@example.org");
 	CHECK(find_by_id(widget.get(), "email-remove") != nullptr);
 	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
-
-	// The guard holds in place too: the press that asked, repeated, lands
-	// where the button was.
-	click(widget.get(), "email-remove");
-	f.t += std::chrono::milliseconds{999};
-	click(widget.get(), "email-remove-action");
-	CHECK(f.address() == "ada@example.org");
-	CHECK(find_by_id(widget.get(), "email-remove-ask") != nullptr);
 }
 
 TEST_CASE("without JavaScript Email removed. is on the page the removal returns")
@@ -2498,7 +2461,6 @@ TEST_CASE("without JavaScript Email removed. is on the page the removal returns"
 	const auto           widget = f.render();
 
 	click(widget.get(), "email-remove");
-	f.t += std::chrono::milliseconds{1000};
 	click(widget.get(), "email-remove-action");
 
 	CHECK(f.address().empty());

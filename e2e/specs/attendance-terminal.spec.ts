@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import { attendanceAdminClaimLinkFile, attendanceAdminCredentials } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
-import { clickSettled, gotoSettled, setForm, submitForm } from '../wt-helpers';
+import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import {
   allowAttendanceEditing,
   createAccount,
@@ -217,6 +217,39 @@ test.describe('the door terminal endpoint', () => {
       await clickSettled(page, '#terminal-revoke-safe');
       await expect(popup).toBeHidden();
       await expect(revokeButton).toBeFocused();
+      expect((await post(request, key, { roster_after: through, entries: [] })).status()).toBe(200);
+
+      // A double click on Revoke never answers the question it opens
+      // (confirm.js, dialog.js): the popup opens one round trip after the
+      // first click, and the second lands on the backdrop or, when the
+      // opener sits under the action, on the action. Both are the second
+      // click of a double click (detail 2), and neither closes the question
+      // nor revokes.
+      await clickSettled(page, revokeButton);
+      await expect(popup).toBeVisible();
+      const secondClick = async (x: number, y: number) => {
+        await page.mouse.move(x, y);
+        await page.mouse.down({ clickCount: 2 });
+        await page.mouse.up({ clickCount: 2 });
+        await waitForDomQuiet(page);
+      };
+      const opener = (await revokeButton.boundingBox())!;
+      const box = (await popup.boundingBox())!;
+      const [ox, oy] = [opener.x + opener.width / 2, opener.y + opener.height / 2];
+      // Where the opener was is the backdrop, outside the popup's box.
+      expect(ox < box.x || ox > box.x + box.width || oy < box.y || oy > box.y + box.height).toBe(true);
+      await secondClick(ox, oy);
+      await expect(popup).toBeVisible();
+      const action = (await page.locator('#terminal-revoke-action').boundingBox())!;
+      await secondClick(action.x + action.width / 2, action.y + action.height / 2);
+      await expect(popup).toBeVisible();
+      await clickSettled(page, '#terminal-revoke-safe');
+      await expect(popup).toBeHidden();
+      // Settled after Cancel, so a revoke the stray click had started would
+      // have landed by now.
+      await waitForDomQuiet(page);
+      await expect(page.locator('#terminals-live')).not.toContainText(`Revoked ${TERMINAL}.`);
+      await expect(revokeButton).toBeVisible();
       expect((await post(request, key, { roster_after: through, entries: [] })).status()).toBe(200);
 
       await clickSettled(page, revokeButton);

@@ -92,6 +92,9 @@ namespace ui
 			out.safe   = add_button(actions, c.safe_label, button_kind::secondary, c.id + "-safe");
 			out.action = add_button(actions, c.action_label, c.action_kind, c.id + "-action");
 			out.action->setAttributeValue("data-confirm-action", "");
+			// Both answers: confirm.js drops a double click's second click on
+			// either, so the click that asked never answers too.
+			out.safe->setAttributeValue("data-confirm-safe", "");
 			if(c.must_type && in_popup)
 			{
 				// The attribute, not setDisabled(): Wt ignores a click on a

@@ -5,6 +5,8 @@
 // rule ui::typed_matches applies on the server, which checks the press again
 // whatever this file did.
 //
+// Also the double-click guard on both answers (below).
+//
 // Delegated from the document, and every field synced when it appears, so a
 // popup refilled in an Ajax update, or a page drawn as plain HTML and
 // upgraded afterwards, needs nothing of its own
@@ -50,6 +52,47 @@
       }
     }).observe(document.body, { childList: true, subtree: true });
   }
+
+  // ── A double click never answers ──
+  //
+  // A confirmation opens one round trip after the click that asked, so the
+  // second click of a double click lands on whatever is now where the opener
+  // was: the backdrop (dialog.js ignores it there) or, when the opener sits
+  // under the popup's centered buttons, an answer. Focusing the safe button
+  // only guards Enter. So a click on either answer (data-confirm-action,
+  // data-confirm-safe) is dropped, in the capture phase before Wt's own
+  // handler sees it, when it is the second (or third) click of a burst
+  // (detail >= 2) or when its press began before its popup opened
+  // (dialog.js stamps ntrOpenedAt). A keyboard press (detail 0) always
+  // counts.
+  var lastPress = -Infinity;
+  document.addEventListener(
+    'pointerdown',
+    function (event) {
+      lastPress = event.timeStamp;
+    },
+    true,
+  );
+
+  function stray(event, button) {
+    if (event.detail >= 2) return true;
+    if (event.detail < 1) return false;
+    var dialog = button.closest('dialog');
+    var opened = dialog ? dialog.ntrOpenedAt : undefined;
+    return typeof opened === 'number' && lastPress < opened;
+  }
+
+  document.addEventListener(
+    'click',
+    function (event) {
+      var target = event.target && event.target.closest ? event.target : null;
+      var button = target ? target.closest('[data-confirm-action], [data-confirm-safe]') : null;
+      if (!button || !stray(event, button)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },
+    true,
+  );
 
   if (document.body) start();
   else document.addEventListener('DOMContentLoaded', start);

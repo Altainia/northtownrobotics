@@ -25,10 +25,6 @@
 #include "widgets/modal_dialog.hpp"
 #include "widgets/status_region.hpp"
 
-// The clock "Remove my email" is guarded by: steady, so a wall-clock step
-// can neither shorten nor stretch the second a confirm must wait.
-using members_clock = std::chrono::steady_clock;
-
 // The /members gate. Renders the sign-in form when signed out, and "My
 // account" when signed in: a header card (initials, name, who they are, Sign
 // out, "Site admin" for administer_site, or "Manage accounts" for a
@@ -74,9 +70,6 @@ public:
 	// the document title to match. Unbound (every unit test that does not
 	// ask), nothing outside this widget changes.
 	void bind_page_heading(Wt::WText* heading, std::string signed_out_title);
-
-	// Replaces the removal guard's clock (members_clock::now) for a unit test.
-	void set_clock_for_test(std::function<members_clock::time_point()> now) { m_now = std::move(now); }
 
 	// What the browser emits, a moment after a removal's update lands, to
 	// have "Email removed." announced into the card's rebuilt status region.
@@ -194,13 +187,13 @@ private:
 	// JavaScript the button stays under the popup while it is). It is
 	// shown only to that account about that address, so a Sign out and
 	// another member's sign-in on the tab, or an address changed since, drop
-	// it. A Remove email pressed within a second of `at` is ignored, so a
-	// double click or a held key on the button cannot confirm.
+	// it. A double click on the button never confirms: confirm.js drops
+	// the second click on either answer, and the popup's safe button has
+	// the focus, so a held key presses Keep it.
 	struct remove_question
 	{
-		members_clock::time_point at;
-		long long                 user_id{0};
-		std::string               address;
+		long long   user_id{0};
+		std::string address;
 	};
 	std::optional<remove_question>             m_remove_asked;
 	// The Email address field, while the card that holds it exists, and what
@@ -208,7 +201,6 @@ private:
 	// question's buttons cause (keep_email_draft).
 	Wt::WFormWidget*                           m_email_input{nullptr};
 	std::optional<std::string>                 m_email_draft;
-	std::function<members_clock::time_point()> m_now{[] { return members_clock::now(); }};
 	Wt::JSignal<>                              m_email_removed{this, "emailRemoved"};
 	// Called after a Dates and times save, once m_session.prefs holds the new
 	// choice: the application recomputes its date_format from it and redraws

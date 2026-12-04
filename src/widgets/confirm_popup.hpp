@@ -24,9 +24,12 @@ namespace ui
 	// asked in a ui::confirm_popup with JavaScript and laid out in place by
 	// ui::add_inline_confirmation without it, with the same ids and words.
 	//
-	// The safe button comes first and takes the focus, so Enter or a stray
-	// second click on whatever opened the question never performs the
-	// action. `action_kind` stays destructive for anything that loses work.
+	// The safe button comes first and takes the focus, so Enter never
+	// performs the action; and a double click on whatever opened the
+	// question never answers it, because confirm.js drops a click on either
+	// answer that is a burst's second or whose press began before the popup
+	// opened (dialog.js does the same for the backdrop). `action_kind`
+	// stays destructive for anything that loses work.
 	//
 	// With `must_type`, the person types that text (a username) to confirm:
 	// the field is `<id>-typed`, labelled "Type <text> to confirm.", and the

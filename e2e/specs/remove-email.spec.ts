@@ -19,8 +19,6 @@ import { clickSettled, gotoSettled, reloadSettled, submitForm, waitForDomQuiet }
 test.describe.configure({ mode: 'serial', retries: 0 });
 
 const PASSWORD = 'northtown-remove-email-secret';
-// The guard ignores a Remove email within a second of the question.
-const PAST_THE_GUARD_MS = 1100;
 
 const members = freshMembers({ prefix: 'e2e-rme-', adminStateFile: removeEmailAdminStateFile, password: PASSWORD });
 
@@ -172,7 +170,7 @@ test.describe('Remove my email', () => {
     });
   }
 
-  test('Keep it closes the popup, and Remove email after a pause removes the address', async ({ browser }) => {
+  test('Keep it closes the popup, and Remove email removes the address', async ({ browser }) => {
     const address = 'rme-flow@example.invalid';
     const { context, page } = await memberWithAddress(browser, 'flow', address);
     try {
@@ -183,7 +181,6 @@ test.describe('Remove my email', () => {
       await expect(page.locator('#email-address')).toHaveValue(address);
 
       await clickSettled(page, '#email-remove');
-      await page.waitForTimeout(PAST_THE_GUARD_MS);
       await clickSettled(page, '#email-remove-action');
       await expect(page.locator('#account-page-confirm')).toBeHidden();
       await expect(page.locator('#signin-card-status')).toContainText('Email removed.');
@@ -210,7 +207,6 @@ test.describe('Remove my email', () => {
       await expect(page.locator('#email-address')).toHaveValue(address);
 
       await clickSettled(page, '#email-remove');
-      await page.waitForTimeout(PAST_THE_GUARD_MS);
       await clickSettled(page, '#email-remove-action');
       await expect(page.locator('#email-remove')).toHaveCount(0);
       expect(await addressAfterReload(page)).toBe('');

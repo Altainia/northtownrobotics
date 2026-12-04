@@ -1407,7 +1407,7 @@ void members_section::ask_email_removal()
 		ui::focus_in_place({"email-address"});
 		return;
 	}
-	m_remove_asked = remove_question{.at = m_now(), .user_id = m_session.user_id, .address = state.address};
+	m_remove_asked = remove_question{.user_id = m_session.user_id, .address = state.address};
 	if(scripted() && m_email_remove_button != nullptr)
 	{
 		// The safe answer is the one focus lands on, so a held Enter or
@@ -1457,25 +1457,20 @@ void members_section::confirm_email_removal()
 		return;
 	}
 	const bool in_popup = scripted() && m_confirm->is_open();
-	// Within a second of asking, the press is the tail of the one that asked
-	// (a double or triple click, a key held down): ignored, and the question
-	// stays.
-	if(!m_remove_asked.has_value() || m_now() - m_remove_asked->at < std::chrono::milliseconds{1000})
+	// Nothing asked (a forged post): nothing to answer. A double click on
+	// the button that asks never reaches here: confirm.js drops the second
+	// click on either answer (confirm_popup.hpp).
+	if(!m_remove_asked.has_value())
 	{
-		if(in_popup && m_remove_asked.has_value() && m_email_remove_button != nullptr)
-		{
-			m_confirm->ask(email_remove_question(m_users.email_for(m_session.user_id)), *m_email_remove_button);
-		}
 		return;
 	}
 	// Never an address the question did not name: changed in another tab
-	// since, it asks again about the new one, guard and all.
+	// since, it asks again about the new one.
 	const auto current = m_users.email_for(m_session.user_id);
 	if(current.address != m_remove_asked->address)
 	{
 		m_remove_asked = current.address.empty() ? std::nullopt
-		                                         : std::optional{remove_question{.at      = m_now(),
-		                                                                         .user_id = m_session.user_id,
+		                                         : std::optional{remove_question{.user_id = m_session.user_id,
 		                                                                         .address = current.address}};
 		keep_email_draft();
 		rebuild();

@@ -10,8 +10,9 @@
 // Close requests are this file's, not the server's: Escape, the visible
 // Close button (data-dialog-action="request-close", a client-only click) and a click
 // outside the dialog — except an Escape something inside has already handled
-// (defaultPrevented) and a click outside while something inside that closes
-// first is open (data-closes-first). A clean dialog closes. A dirty one asks
+// (defaultPrevented), a click outside while something inside that closes
+// first is open (data-closes-first), and the rest of the double click that
+// opened the popup (below). A clean dialog closes. A dirty one asks
 // instead — one where a field differs from what it held when the popup opened
 // or was last cleaned (ntrDialog.clean), or that the server marked
 // (ntrDialog.dirtyFrom, a choice made with buttons) since; a field typed and
@@ -186,9 +187,22 @@
     // While something inside is open that closes first (data-closes-first
     // with anything in it: the assignee picker's list), a press outside
     // closes that, through its own listener, and not the dialog.
+    //
+    // Never the second click of a double click, nor a press begun before the
+    // popup opened: a popup opens one round trip after the click that asked
+    // for it, and the rest of that double click lands here, on the backdrop
+    // where the opener was. The press's own count arrives with the
+    // compatibility mousedown that follows pointerdown (a PointerEvent's
+    // detail is always 0); a touch has none before its pointerup.
     dialog.addEventListener('pointerdown', function (event) {
       dialog.ntrPressedOutside =
-        event.target === dialog && outsideBox(dialog, event) && !nestedOpen(dialog);
+        event.target === dialog &&
+        outsideBox(dialog, event) &&
+        !nestedOpen(dialog) &&
+        !(typeof dialog.ntrOpenedAt === 'number' && event.timeStamp < dialog.ntrOpenedAt);
+    });
+    dialog.addEventListener('mousedown', function (event) {
+      if (event.detail >= 2) dialog.ntrPressedOutside = false;
     });
     dialog.addEventListener('pointerup', function (event) {
       var pressed = dialog.ntrPressedOutside;
@@ -508,6 +522,9 @@
       dialog.ntrLastFocus = null;
       hideQuestion(dialog);
       if (!dialog.open) dialog.showModal();
+      // For the double-click guards (here and confirm.js): a press before
+      // this moment belongs to the click that opened it.
+      dialog.ntrOpenedAt = performance.now();
     },
     // A server close: never asks.
     close: function (id, focusId) {
