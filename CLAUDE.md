@@ -355,7 +355,7 @@ type, the task attachments page's Remove, My account's Remove my email, Terminal
 change**: a field typed and erased, a select moved back or a box unticked leaves the form clean, in every
 editor and every popup, and the task page's status line agrees with its Save as one types. Leaving a dirty
 editor asks in the site's own `#leave-dialog` (`window.confirm` only as a fallback on a page without the
-site shell); `docs/known-issues.md` has the three exceptions to "a change undone is no change". The task attachments page opens a
+site shell); `docs/known-issues.md` has the two exceptions to "a change undone is no change". The task attachments page opens a
 live task's name in the quick look. The drafted editors' frame (Publish…, Discard draft…) and Archive
 task keep the popups they already had.
 
@@ -503,7 +503,7 @@ dirty.** A form marked `data-dirty-form` is dirty when **the server marked it** 
 or `data-dirty="1"` as rendered: a change the fields cannot show, an image picked or a chip added) **or a
 field's value differs from its baseline**, and clean after the server's `window.ntrFormDirty.clean(id)`.
 A control's baseline is its value just before the person first touches the form (a focus, press, key or
-edit inside it), so a value the server writes into an untouched field is never a change, and is forgotten
+edit inside it; never a focus the browser moves while `dialog.js` opens or closes a popup), so a value the server writes into an untouched field is never a change, and is forgotten
 on every clean, settle and `mark_saved`; a field edited with no touch first (autofill) counts as changed
 until the next clean. **A change undone is no change**: typed and erased, a select moved back, a box
 unticked. Controls inside `data-dirty-ignore` and those of a nested form are not compared. A server-marked
@@ -820,8 +820,15 @@ editing", secondary, first and focused, then `<id>-discard` "Discard", destructi
 **`dialog.js` judges "work" as `form_dirty.js` does**: a mark (`ntrDialog.dirtyFrom(id)`, for a choice made with buttons such as the
 assignee picker's chips; cleared by `mark_clean`) or a field whose value differs from its baseline (taken at the first touch inside the
 popup, forgotten on open, clean, discard and close), so a title typed and erased closes without the
-question. A field marked `data-dialog-ignore` (a search box, a must-type field, the attachments
-page's removal reason) never counts.
+question, and a box ticked and unticked too. A field marked `data-dialog-ignore` (a search box, a
+must-type field, the attachments page's removal reason) never counts. **What a field holds and whether
+it differs is one module, `resources/js/field_value.js`** (`window.ntrFieldValue`: `hasValue`,
+`valueOf`, `baselines(key)`, and `quietly` / `isTouch`, which keep the focus a popup's own open or
+close moves from taking baselines in the middle of a response), loaded before `dialog.js` and
+`form_dirty.js`; each caller keeps only its rule for which controls count and its own baselines, and
+a third copy of the value rule is the one that drifts. `tests/js/test_field_value.mjs` (ctest
+`js_field_value`) checks it, and `test_confirm_rules.mjs` (`js_confirm_rules`) `confirm.js`'s two
+rules, `window.ntrConfirmRules`.
 
 **`src/widgets/confirm_popup.hpp` and `resources/js/confirm.js` — every "are you sure?".** A question is
 a `ui::confirmation` (`question`, the heading; `explanation`; `safe_label`, "Cancel", "Keep it", "Keep

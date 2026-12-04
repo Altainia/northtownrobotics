@@ -21,6 +21,8 @@ namespace ui
 			// depend on that.
 			if(auto* const app = Wt::WApplication::instance())
 			{
+				// field_value.js first: dialog.js asks it what a field holds.
+				app->require("/js/field_value.js?v=" BUILD_VERSION);
 				app->require("/js/dialog.js?v=" BUILD_VERSION);
 			}
 		}

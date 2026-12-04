@@ -1599,6 +1599,36 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('#board-new-task')).toBeFocused();
   });
 
+  // A box counts as a popup's work the way it counts in an editor's form
+  // (resources/js/field_value.js): ticked, closing asks; ticked and unticked
+  // again, nothing has changed and closing asks nothing. No popup draws a
+  // checkbox with JavaScript today, so the test adds one to New task's form.
+  test('a box ticked in a popup is work; ticked and unticked again is no change', async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page);
+    await page.evaluate(() => {
+      const title = document.getElementById('task-title')!;
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.id = 'e2e-popup-box';
+      label.append(box, ' A box');
+      title.closest('.modal-dialog-body')!.append(label);
+    });
+    const box = page.locator('#e2e-popup-box');
+
+    await box.check();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(2);
+    await clickSettled(page, '#board-dialog-keep');
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+
+    await box.uncheck();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(page.locator('#board-new-task')).toBeFocused();
+  });
+
   test("the New task popup keeps its size while Assignees' matches come and go", async ({ page }) => {
     for (const [width, height] of [
       [1280, 800],
@@ -2313,6 +2343,28 @@ test.describe('the board, signed in as a coach', () => {
     await clickSettled(page, '#save-task');
     await expect(page.locator('.task-page [role="status"]')).toHaveText('Saved.');
     await expect(page.locator('h1')).toHaveText('Task page save bar fixture, saved');
+  });
+
+  // Revert changes… writes the loaded values back and cleans the form, and
+  // what was written back is the baseline: a keystroke typed straight after
+  // it is a change, and Save changes says so.
+  test('a keystroke at once after Revert changes… enables Save changes', async ({ page }) => {
+    await freshTask(page, 'Task page revert then type fixture');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const title = page.locator('#task-editor-title');
+    await title.fill('Task page revert then type fixture, edited');
+    await title.blur();
+    await expect(page.locator('#task-revert')).toBeVisible();
+    await clickSettled(page, '#task-revert');
+    await page.locator('#task-revert-action').click();
+    await expect(title).toHaveValue('Task page revert then type fixture');
+    await expect(title).toBeFocused();
+    await page.keyboard.type('x');
+    await expect(title).toHaveValue('Task page revert then type fixturex');
+    await expect(page.locator('#save-task')).toBeEnabled();
+    await expect(page.locator('#task-unsaved')).toHaveText(/^Unsaved changes/);
+    await page.keyboard.press('Backspace');
+    await expect(page.locator('#save-task')).toBeDisabled();
   });
 
   // Save changes follows the task page's form (admin polish spec §3):

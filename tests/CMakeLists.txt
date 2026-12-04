@@ -475,6 +475,17 @@ if(NODE_EXECUTABLE)
     NAME    button_system
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_button_system.mjs
   )
+  # dialog.js and form_dirty.js share one rule for what a field holds and
+  # when it differs from its baseline (resources/js/field_value.js).
+  add_test(
+    NAME    js_field_value
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_field_value.mjs
+  )
+  # confirm.js's must-type match and double-click rule, without a browser.
+  add_test(
+    NAME    js_confirm_rules
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_confirm_rules.mjs
+  )
 else()
   message(STATUS "Node.js not found — skipping the CSS contrast gate")
 endif()

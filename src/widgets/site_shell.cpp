@@ -115,6 +115,9 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	app->require("/js/history_path.js?v=" BUILD_VERSION);
 	app->require("/js/nav.js?v=" BUILD_VERSION);
 	app->require("/js/theme.js?v=" BUILD_VERSION);
+	// What a field holds and when it differs from its baseline: dialog.js and
+	// form_dirty.js both ask it, so it comes before either.
+	app->require("/js/field_value.js?v=" BUILD_VERSION);
 	// ui::modal_dialog's browser half. modal_dialog requires it too; loaded
 	// here as well so it is in place before the first popup opens.
 	app->require("/js/dialog.js?v=" BUILD_VERSION);

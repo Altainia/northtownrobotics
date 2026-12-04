@@ -4409,18 +4409,23 @@ pressed by a unit test and, for most, a `javaScriptEnabled: false` e2e test (the
 by the unit test only). The pages of their own (`/admin/accounts/<id>/claim-link`, `/delete`) are
 reached by a load, not a post, and are scanned.
 
-### A change undone is no change, with three exceptions
+### A change undone is no change, with two exceptions
 
 - **A field the server marks on change stays dirty when typed back**: People's photo key, a page
   section's image key and `placed_image_field` call `mark_changed`, so Save stays enabled and leaving
   asks until a save or a discard. It errs toward asking.
 - **A field edited before any touch** (a browser's autofill) has no baseline and counts as changed until
   the next clean.
-- **A popup cleaned by the server forgets its baselines twice**: at `ntrDialog.clean()` and again in a
-  `setTimeout(0)` (skipped if the popup was marked dirty since), because the task editor's Revert puts
-  values back in the same update that focuses Title, and the focus took the not-yet-reverted value as
-  the baseline. A key typed inside that one tick becomes part of the new baseline, so closing straight
-  afterwards would not ask about it.
+
+The value rule is one module, `resources/js/field_value.js`, for popups and editors alike, so a box
+ticked in a popup is work there as it is in an editor's form (no popup draws a checkbox with JavaScript
+today; `tasks.spec.ts` adds one to New task to prove it). **A focus the browser moves while `dialog.js`
+opens or closes a popup is not a touch** (`ntrFieldValue.quietly`): closing a question puts focus back
+on its opener at once, in the middle of the server's response, and after the task editor's Revert
+that focus landed on Revert changes… before the put-back values did, so the typed values became the
+baselines. A server-named focus (`return_focus_to`, `setFocus`) still is a touch; it is applied after
+the response's values, by the `close` event or at the end of the update. The popup used to forget its
+baselines a second time in a `setTimeout(0)` instead, which swallowed a key typed inside that tick.
 
 ### The leave popup
 

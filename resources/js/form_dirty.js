@@ -10,7 +10,8 @@
 //     loaded or last cleaned. A field typed and erased, a select moved and
 //     moved back, a box ticked and unticked: clean again. Each control's
 //     baseline is taken just before the person first touches the form (any
-//     focus, press, key or edit inside it) and forgotten on every clean, so a
+//     focus, press, key or edit inside it, but not a focus the browser moves
+//     as a popup opens or closes) and forgotten on every clean, so a
 //     value the server writes into a field nobody has touched is the
 //     baseline, never a change. Controls inside [data-dirty-ignore], and
 //     those of a form nested in this one, are not compared;
@@ -69,6 +70,8 @@
 // popup); .settle(id) is a clean that waits for typing the server has not yet
 // been sent (see settle below). A clean or settle drops the server's mark and
 // takes the fields as they now are as the new baselines.
+// What a field holds and when it differs is resources/js/field_value.js's
+// rule, shared with dialog.js and loaded before this file.
 // src/widgets/dirty_form.hpp is its half. One set of delegated listeners,
 // never a Wt JSlot (CLAUDE.md's JSlot hazard).
 (function () {
@@ -148,64 +151,43 @@
 
   // ── Baselines (see the header) ──────────────────────────────────────────
 
-  var BASELINE = 'ntrBaseline';
-  // A control first seen already edited (no press or focus before it, such
-  // as a browser's autofill): its loaded value is unknown, so it counts as
-  // changed until the next clean.
-  var UNKNOWN = {};
-  var SKIPPED_TYPES = ['button', 'submit', 'reset', 'image', 'hidden'];
+  // What a field holds and when it differs from its baseline is
+  // field_value.js's rule, shared with dialog.js; which controls count, and
+  // the baselines themselves, are this file's.
+  var FIELDS = window.ntrFieldValue;
+  var baselines = FIELDS.baselines('ntrBaseline');
 
-  // The controls whose values make `form` dirty.
-  function controlsOf(form) {
+  // Every control of `form`, its own and not a nested form's.
+  function ownControls(form) {
     var found = [];
     var all = form.querySelectorAll('input, select, textarea');
     for (var i = 0; i < all.length; i++) {
-      var control = all[i];
-      if (control.tagName === 'INPUT' && SKIPPED_TYPES.indexOf((control.type || '').toLowerCase()) >= 0) continue;
-      if (control.closest('[data-dirty-form]') !== form || control.closest('[data-dirty-ignore]')) continue;
-      found.push(control);
+      if (all[i].closest('[data-dirty-form]') === form) found.push(all[i]);
     }
     return found;
   }
 
-  function valueOf(control) {
-    if (control.tagName === 'SELECT') {
-      var chosen = [];
-      for (var i = 0; i < control.options.length; i++) {
-        if (control.options[i].selected) chosen.push(i + ':' + control.options[i].value);
-      }
-      return chosen.join('\n');
-    }
-    var type = (control.type || '').toLowerCase();
-    if (type === 'checkbox' || type === 'radio') return control.checked ? '1' : '0';
-    return control.value;
+  // The controls whose values make `form` dirty: those with a value, outside
+  // data-dirty-ignore.
+  function controlsOf(form) {
+    return ownControls(form).filter(function (control) {
+      return FIELDS.hasValue(control) && !control.closest('[data-dirty-ignore]');
+    });
   }
 
   // Every control of `form` without a baseline takes its current value as
   // one. Called before anything inside the form can change a value.
   function takeBaselines(form) {
-    var controls = controlsOf(form);
-    for (var i = 0; i < controls.length; i++) {
-      if (!(BASELINE in controls[i])) controls[i][BASELINE] = valueOf(controls[i]);
-    }
+    baselines.take(controlsOf(form));
   }
 
   // A nested form's controls keep theirs.
   function forgetBaselines(form) {
-    var controls = form.querySelectorAll('input, select, textarea');
-    for (var i = 0; i < controls.length; i++) {
-      if (controls[i].closest('[data-dirty-form]') === form) delete controls[i][BASELINE];
-    }
+    baselines.forget(ownControls(form));
   }
 
   function differs(form) {
-    var controls = controlsOf(form);
-    for (var i = 0; i < controls.length; i++) {
-      if (!(BASELINE in controls[i])) continue;
-      var baseline = controls[i][BASELINE];
-      if (baseline === UNKNOWN || baseline !== valueOf(controls[i])) return true;
-    }
-    return false;
+    return baselines.differs(controlsOf(form));
   }
 
   // The server's mark: as rendered (data-dirty="1", the preview of a copy)
@@ -272,9 +254,7 @@
     var form = target.closest('[data-dirty-form]');
     if (!form) return;
     // Edited with no touch seen first: what it held is not known.
-    if (!(BASELINE in target) && target.matches && target.matches('input, select, textarea')) {
-      target[BASELINE] = UNKNOWN;
-    }
+    if (target.matches && target.matches('input, select, textarea')) baselines.unknown(target);
     recompute(form);
     unrestore(form);
     form[TYPED] = event.type === 'input';
@@ -285,6 +265,9 @@
   function onTouch(event) {
     var target = event.target;
     if (!target || !target.closest) return;
+    // Not a focus the browser moves itself as a popup opens or closes
+    // (field_value.js).
+    if (!FIELDS.isTouch(event)) return;
     var form = target.closest('[data-dirty-form]');
     if (form) takeBaselines(form);
   }

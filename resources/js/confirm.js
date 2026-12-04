@@ -14,17 +14,36 @@
 //
 // Loaded by confirm_popup.cpp via WApplication::require(), once per session.
 (function () {
-  // ASCII whitespace only, as text::trim has it: a value the server would
-  // refuse is never shown as accepted.
-  function trimAscii(value) {
-    return value.replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g, '');
+  // The two rules, apart from the listeners so tests/js/test_confirm_rules.mjs
+  // can check them without a browser.
+
+  // Whether `value` is the text `must` asks for: surrounding ASCII
+  // whitespace ignored (as text::trim has it), everything else exact, so a
+  // value the server would refuse is never shown as accepted. No text to
+  // match is never a match.
+  function typedMatches(value, must) {
+    if (typeof must !== 'string') return false;
+    return value.replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g, '') === must;
   }
+
+  // Whether a click on an answer is a stray (see below): the second or later
+  // click of a burst (`detail`), or a pointer press (`pressedAt`, the last
+  // pointerdown's timeStamp) begun before the popup opened (`openedAt`,
+  // dialog.js's ntrOpenedAt, undefined when not stamped). A keyboard press
+  // (detail 0) always counts.
+  function isStray(detail, pressedAt, openedAt) {
+    if (detail >= 2) return true;
+    if (detail < 1) return false;
+    return typeof openedAt === 'number' && pressedAt < openedAt;
+  }
+
+  window.ntrConfirmRules = { typedMatches: typedMatches, isStray: isStray };
 
   function sync(field) {
     var box = field.closest('[data-confirm]');
     var action = box ? box.querySelector('[data-confirm-action]') : null;
     if (!action) return;
-    action.disabled = trimAscii(field.value) !== field.getAttribute('data-confirm-must');
+    action.disabled = !typedMatches(field.value, field.getAttribute('data-confirm-must'));
   }
 
   document.addEventListener('input', function (event) {
@@ -75,11 +94,8 @@
   );
 
   function stray(event, button) {
-    if (event.detail >= 2) return true;
-    if (event.detail < 1) return false;
     var dialog = button.closest('dialog');
-    var opened = dialog ? dialog.ntrOpenedAt : undefined;
-    return typeof opened === 'number' && lastPress < opened;
+    return isStray(event.detail, lastPress, dialog ? dialog.ntrOpenedAt : undefined);
   }
 
   document.addEventListener(

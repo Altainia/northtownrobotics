@@ -461,6 +461,65 @@ test.describe('the quick look, as a coach', () => {
     await tab.close();
   });
 
+  // Revert changes… inside the quick look writes the loaded values back and
+  // cleans the popup: those values are its baselines, so closing it then
+  // asks nothing, and a keystroke landing the moment the revert has (before
+  // any timer the update left behind) still counts as work.
+  async function typedThenAskRevert(page: Page, title: string) {
+    await createTask(page, title);
+    await openQuickLook(page, title);
+    const field = page.locator('#board-dialog #task-editor-title');
+    await field.fill(`${title}, typed`);
+    await field.blur();
+    await expect(page.locator('#board-dialog #task-revert')).toBeVisible();
+    await clickSettled(page, page.locator('#board-dialog #task-revert'));
+    await expect(page.locator('#task-revert-action')).toBeVisible();
+    return field;
+  }
+
+  test('after Revert changes… in the quick look, closing it asks nothing', async ({ page }) => {
+    const title = uniqueTitle('revert');
+    const field = await typedThenAskRevert(page, title);
+    await clickSettled(page, '#task-revert-action');
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+    await expect(field).toHaveValue(title);
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+  });
+
+  test('a keystroke at once after Revert changes… in the quick look still counts', async ({ page }) => {
+    const title = uniqueTitle('revert type');
+    const field = await typedThenAskRevert(page, title);
+    // The keystroke, typed in the first task after the revert's update: a
+    // timer set before the popup's clean runs, so it comes ahead of any the
+    // clean sets for itself.
+    await page.evaluate(() => {
+      const dialogs = (window as unknown as { ntrDialog: { clean: (id: string) => void } }).ntrDialog;
+      const clean = dialogs.clean;
+      dialogs.clean = function (id: string) {
+        dialogs.clean = clean;
+        setTimeout(() => {
+          const input = document.querySelector<HTMLInputElement>('#board-dialog #task-editor-title')!;
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+          input.dispatchEvent(new InputEvent('beforeinput', { data: 'x', inputType: 'insertText', bubbles: true }));
+          input.value += 'x';
+          input.dispatchEvent(new InputEvent('input', { data: 'x', inputType: 'insertText', bubbles: true }));
+          (window as unknown as { ntrTypedAtOnce: boolean }).ntrTypedAtOnce = true;
+        }, 0);
+        clean(id);
+      };
+    });
+    await clickSettled(page, '#task-revert-action');
+    await page.waitForFunction(() => (window as unknown as { ntrTypedAtOnce?: boolean }).ntrTypedAtOnce === true);
+    await expect(field).toHaveValue(`${title}x`);
+    await expect(page.locator('#board-dialog #save-task')).toBeEnabled();
+    // Work in the popup: closing it asks.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(2);
+    await expect(page.locator('#board-dialog-keep')).toBeFocused();
+  });
+
   test('closing a quick look on a scrolled board keeps its place', async ({ page }) => {
     const title = uniqueTitle('scrolled');
     // Narrow and short, so the columns stack and the board scrolls.
