@@ -31,10 +31,11 @@ namespace ui
 	// `<id>-confirm-q` "Discard what you've entered?", buttons `<id>-keep`,
 	// focused, and `<id>-discard`), built nested in this one and opened over
 	// it with showModal(). Keep editing (or Escape) closes only the question;
-	// Discard closes both. "Typed work" is an
-	// `input` in a text control or a `change` in a select or file input, since
-	// the last open() or mark_clean(); a control carrying `data-dialog-ignore`
-	// (a search box) never counts. A server close() never asks: the server
+	// Discard closes both. "Typed work" is a text control, select or file
+	// input whose value differs from the one it held when first touched after
+	// the last open() or mark_clean() (typed and erased is no work), or a mark
+	// the server made (ntrDialog.dirtyFrom, a choice made with buttons); a
+	// control carrying `data-dialog-ignore` (a search box) never counts. A server close() never asks: the server
 	// knows the work was used.
 	//
 	// Focus: on a close, the browser returns focus to the control that had

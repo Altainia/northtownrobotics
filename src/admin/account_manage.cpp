@@ -920,6 +920,15 @@ namespace admin
 			account_vanished();
 			return;
 		}
+		if(user->id == m_deps.session.user_id)
+		{
+			// remove_user would refuse it, so no "Type <username> to
+			// confirm." for an answer that cannot succeed: the sections,
+			// whose delete zone says why in the refusal's own words.
+			// /admin/accounts/<own id>/delete, typed or forged.
+			refresh();
+			return;
+		}
 		// Names who, and says exactly what goes — the same sentence the
 		// Manage body shows — so the confirmation is never a bare "Are you
 		// sure?"; and the username typed, so the wrong row is not deleted

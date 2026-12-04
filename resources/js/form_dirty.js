@@ -406,6 +406,10 @@
       } finally {
         passing = null;
       }
+    } else {
+      // Wt redrew the link while the question was open: there is no click to
+      // let through, so its address is loaded.
+      location.assign(what.link.href);
     }
   }
 

@@ -1482,3 +1482,21 @@ TEST_CASE("without JavaScript the attendance record link is a page link")
 	CHECK(link->link().url().ends_with("attendance/student/" + std::to_string(student)));
 	CHECK(link->link().url().find("wtd") == std::string::npos);
 }
+
+TEST_CASE("the delete question is never offered on one's own account")
+{
+	// /admin/accounts/<own id>/delete, typed or forged: no "Type coach to
+	// confirm." that remove_user would only refuse; the sections, saying why.
+	for(const auto mode: {admin::account_mode::page, admin::account_mode::popup})
+	{
+		manage_fixture f;
+		f.open(f.coach_id, mode);
+		f.widget->show_delete_confirm();
+		CHECK_FALSE(f.confirm->is_open());
+		CHECK(find_by_id<Wt::WWidget>(*f.widget, "delete-account-typed") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*f.confirm, "delete-account-typed") == nullptr);
+		CHECK(render(*f.widget).find("You cannot delete your own account. Ask another coach or admin.") !=
+		      std::string::npos);
+		CHECK(f.db.find_user("coach").has_value());
+	}
+}

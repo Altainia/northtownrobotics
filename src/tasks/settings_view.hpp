@@ -38,8 +38,8 @@ namespace ui
 //   what it allows, and "Save permissions" in the card's footer;
 // - the card "Task types": a table of the types (chip, how many tasks use it,
 //   Edit, Delete…), "+ Add a type" in its header. Add and Edit open the
-//   screen's one popup holding `type_form`; Delete… opens it holding the
-//   confirmation, which says how many tasks use the type. Without JavaScript
+//   screen's popup holding `type_form`; Delete… asks in the screen's
+//   confirm_popup, which says how many tasks use the type. Without JavaScript
 //   each is a page of its own (tasks_routes.hpp's type_route):
 //   /tasks/settings/types/new, /tasks/settings/types/<id> and
 //   /tasks/settings/types/<id>/delete;

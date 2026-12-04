@@ -456,6 +456,18 @@ test.describe('Page drafts', () => {
       await expect(page).toHaveURL(/\/$/);
       await expect(page.locator('#editor-bar')).toHaveCount(0);
       expect(asked).toEqual([]);
+
+      // A link Wt redrew away while the question was open: Discard still goes
+      // where it led, by its address, and asks nothing more.
+      await openEditor(page);
+      await setForm(page, [['#page-meta-description', typed]]);
+      await page.locator('.site-brand').click();
+      await expect(page.locator('dialog#leave-dialog[open]')).toBeVisible();
+      await page.evaluate(() => document.querySelector('.site-brand')!.remove());
+      await answerLeave(page, 'discard');
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.locator('#editor-bar')).toHaveCount(0);
+      expect(asked).toEqual([]);
     } finally {
       await context.close();
     }

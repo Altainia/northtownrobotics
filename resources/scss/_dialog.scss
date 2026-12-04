@@ -25,13 +25,14 @@
 
 // A wide variant (set_wide), for a popup that holds a whole screen's worth of
 // content: the quick look at a task. Declared before the phone block so a
-// phone still gets the full viewport. Its body is a size container, so what
-// is inside lays out by the dialog's width and not the viewport's.
+// phone still gets the full viewport. Its own body is a size container, so
+// what is inside lays out by the dialog's width and not the viewport's; a
+// popup nested in it (its close question, a confirmation) is not one.
 .modal-dialog-wide {
   width: min(72rem, calc(100% - 2 * #{v.$space-md}));
 }
 
-.modal-dialog-wide .modal-dialog-body {
+.modal-dialog-wide > .modal-dialog-body {
   container-type: inline-size;
 }
 

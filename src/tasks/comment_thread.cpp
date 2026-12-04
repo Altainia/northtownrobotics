@@ -461,8 +461,11 @@ namespace tasks
 				return;
 			}
 			// The Delete it was asked from is redrawn away: the question's
-			// close sends focus to the comment's item instead.
-			if(auto* const target = self->perform_delete(comment_id); target != nullptr && self->m_confirm != nullptr)
+			// close sends focus to the comment's item instead. Watched again
+			// after the delete: its settled() may have rebuilt the quick look
+			// that held this thread.
+			auto* const target = self->perform_delete(comment_id);
+			if(self && target != nullptr && self->m_confirm != nullptr)
 			{
 				self->m_confirm->return_focus_to(*target);
 			}
@@ -477,9 +480,10 @@ namespace tasks
 		const long long comment_id = c.id;
 		auto            question   = delete_question(comment_id);
 		question.on_confirm        = [this, comment_id](const std::string&) { perform_delete(comment_id); };
-		question.on_cancel         = [this, comment_id] {
-                         m_confirming_delete_id.reset();
-                         rebuild_focusing("comment-delete-" + std::to_string(comment_id), false);
+		question.on_cancel         = [this, comment_id]
+		{
+			m_confirming_delete_id.reset();
+			rebuild_focusing("comment-delete-" + std::to_string(comment_id), false);
 		};
 		ui::add_inline_confirmation(item, std::move(question))->addStyleClass("comment-delete-confirm");
 	}

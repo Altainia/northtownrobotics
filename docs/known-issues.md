@@ -4424,8 +4424,10 @@ reached by a load, not a post, and are scanned.
 
 ### The leave popup
 
-- **Discard on a link that Wt redrew while the question was open does nothing**: the marks are cleared
-  and the detached link is not followed, so the person presses the link again (which no longer asks).
+- **Discard on a link that Wt redrew while the question was open loads its address**: there is no click
+  left to let through, so `location.assign(href)` follows it as a page load. A Wt internal-path link that
+  would have moved the session in place starts a fresh page there instead; nothing typed is kept either
+  way, which is what Discard asked for.
 - The Back cases (a second Back while it is open, a Back during a link question) are under "The
   history guard handles one step back", above.
 
@@ -4437,10 +4439,11 @@ name is a plain page link there, not a quick look.
 
 ### Testing traps
 
-- **A closed `confirm_popup` keeps its last question in the page**: the `<dialog>` is never rebuilt, so
-  its `h2` (empty before the first question, the last question's words after) is in the markup while
-  closed. A unit test that counts a screen's `<h2>`s, or searches its text for a deleted name, sees it;
-  scope such a check outside the popup. Every `modal_dialog`'s nested close question adds an `h2` the
-  same way.
+- **A closed `confirm_popup` still has its (empty) `h2` in the page**: the `<dialog>` is never rebuilt,
+  so its heading is in the markup while closed. Every close (the action, the safe button, Escape, Close,
+  an outside click or a server `close()`) empties it and takes the question's content out
+  (`retire_fill`), so no deleted name stays behind; a unit test that counts a screen's `<h2>`s still
+  sees the empty one, and should scope the count outside the popup. Every `modal_dialog`'s nested close
+  question adds an `h2` the same way.
 - **`<dialog> .button-destructive` also finds the close question's Discard**, which is destructive.
   Select an action by its id.

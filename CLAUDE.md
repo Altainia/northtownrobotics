@@ -354,7 +354,8 @@ type, the task attachments page's Remove, My account's Remove my email, Terminal
 (`#task-revert`, scripts only), answered by Keep changes / Revert changes. **A change undone is no
 change**: a field typed and erased, a select moved back or a box unticked leaves the form clean, in every
 editor and every popup, and the task page's status line agrees with its Save as one types. Leaving a dirty
-editor asks in the site's own `#leave-dialog`, never `window.confirm`. The task attachments page opens a
+editor asks in the site's own `#leave-dialog` (`window.confirm` only as a fallback on a page without the
+site shell); `docs/known-issues.md` has the three exceptions to "a change undone is no change". The task attachments page opens a
 live task's name in the quick look. The drafted editors' frame (Publish…, Discard draft…) and Archive
 task keep the popups they already had.
 
@@ -506,12 +507,14 @@ edit inside it), so a value the server writes into an untouched field is never a
 on every clean, settle and `mark_saved`; a field edited with no touch first (autofill) counts as changed
 until the next clean. **A change undone is no change**: typed and erased, a select moved back, a box
 unticked. Controls inside `data-dirty-ignore` and those of a nested form are not compared. A server-marked
-field (an image key field, `mark_changed` on change) stays dirty when typed back, until a save. Controls naming the form in `data-dirty-for` take their label and disabled
-state from it (the server renders the clean words, enabled, which a browser without JavaScript
+field (an image key field, `mark_changed` on change) stays dirty when typed back, until a save. Controls
+naming the form in `data-dirty-for` take their label and disabled state from it (the server renders the clean words, enabled, which a browser without JavaScript
 keeps). While a form is dirty: a same-tab link is held in the capture phase (before `in_session.js` and
 Wt's own handlers) and "Discard what you've entered?" is asked in the site's own popup, `#leave-dialog`
-(built by `site_shell` on every page, opened only by the script, never `window.confirm`: `leave-keep` focused, and Escape, Close or a click outside count as Keep editing; `leave-discard`,
-which clicks the link again and lets that click through), `beforeunload` asks the browser's own question,
+(built by `site_shell` on every page and opened only by the script; `window.confirm` only as a fallback on a
+page without the site shell: `leave-keep` focused, and Escape, Close or a click outside count as Keep
+editing; `leave-discard`, which clicks the link again and lets that click through, or loads its address
+when Wt redrew the link while the question was open), `beforeunload` asks the browser's own question,
 and **a guard copy of the page's history entry** is pushed with the native `pushState` (past
 `history_path.js`'s wrapper), so Back lands on the page's own entry and asks in the same popup before
 Wt sees it (Keep editing pushes the guard again, Discard steps back). It
@@ -827,17 +830,23 @@ changes"; `action_label` and `action_kind`, destructive for anything that loses 
 the re-point's list of places), asked with JavaScript in a **`ui::confirm_popup`**: `ask(c, opener)`
 refills its one `<dialog>` and opens it, over whatever popup is already open (Manage, a review, the
 quick look); `close()` is a server close that calls no `on_cancel`; `is_open()`; `return_focus_to(target)`
-for an `on_confirm` that removes the opener's row. Ids are `<id>-safe` then `<id>-action` (and
-`<id>-typed`, `<id>-typed-error`); **the safe button comes first and takes the focus**, so Enter or a
-second click never acts. The safe button, Escape and Close each call `on_cancel` once (an Escape's may
+for an `on_confirm` that removes the opener's row, and **`focus_after(status, fallback)`** for the usual
+case of it (the screen's error summary when it is showing, else `fallback`, a heading; nothing when the
+popup is not open). Every close empties the popup, so a closed one holds no name, and the popup is
+described by its explanation (`<id>-explanation`, `aria-describedby`). Ids are `<id>-safe` then `<id>-action` (and
+`<id>-typed`, `<id>-typed-error`); **the safe button comes first and takes the focus**, so Enter never
+acts, and **a double click on the opener never answers**: `confirm.js` drops, in the capture phase, a
+click on either answer (`data-confirm-action`, `data-confirm-safe`) that is a burst's second (`detail >=
+2`) or whose press began before its popup opened (`ntrOpenedAt`, stamped by `dialog.js`), and `dialog.js`
+ignores such a press on the backdrop too, for every popup. The safe button, Escape and Close each call `on_cancel` once (an Escape's may
 not ask again: the dialog is mid-close); the action calls `on_confirm`, then closes unless it asked the
 next question. **A long-lived screen builds its popup in its constructor** (the board, the timeline, the
 task page's shell, Board settings, Accounts, the dashboard, Media, Photos, People, the attachments page,
 the inbox, Terminals, My account), **never in an Ajax update** (see the `<dialog>` hazard), and hands it
 by pointer to widgets built later (`task_editor`, `comment_thread`, `account_manage`). Without
-JavaScript, **`ui::add_inline_confirmation(parent, c)`** draws the same question, words and ids in place
-(`role="group"`, labelled by `<id>-question`), or on a page of its own where one exists; the caller
-removes it once answered. `must_type` asks for exact text (the username, Delete account):
+JavaScript, **`ui::add_inline_confirmation(parent, c, focus)`** draws the same question, words and ids in
+place (`role="group"`, labelled by `<id>-question`), or on a page of its own where one exists; the caller
+removes it once answered, and `ui::inline_focus::safe` focuses its safe button as the popup does. `must_type` asks for exact text (the username, Delete account):
 `confirm.js` keeps the action disabled until the field holds it, and the server checks
 **`ui::typed_matches`** (surrounding ASCII whitespace ignored, else exact) on the press regardless,
 refusing with "Type <text> to confirm.". **A screen that confirms any other way is the copy**: the
