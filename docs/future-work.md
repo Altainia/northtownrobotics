@@ -71,3 +71,18 @@ the copy. That retires the leave guard (`data-dirty-form`, the history guard ent
 one revision per item covering live and draft. It changes behaviour, since everything typed is
 stored, and the preview spec's "Not included" ruled autosave out, so it needs its own design. Build
 it only if the drafted editors keep costing rounds; today they work and are tested.
+
+## Team documents
+
+**From:** the partner, 2026-12-03, during the confirmations-as-popups work. A page of documents for
+signed-in members only: team guidelines, image assets (logos and the like), role responsibilities,
+permission slip forms, and whatever else the team wants to hand round. Generic on purpose: a list of
+files with a title and a line each, perhaps grouped under headings, not a screen per kind of document.
+
+What it involves: somewhere members find it (the member area, beside the task board); a way for a
+coach or admin to add, rename, re-order and remove documents; and serving the files through the app
+with a sign-in check on every request, the way `/attachment/` is, never file-served, because a
+permission slip or a guidelines document is not for the public. Its own directory under `media/`
+(outside git like the rest), a new entry in `paths::claimed_prefixes` for its path, and file types
+beyond images (PDF, Word, spreadsheets), which overlaps the task-attachment types work in group 5 of
+the 2026-12-03 list and should share its type rules rather than grow a second list.
