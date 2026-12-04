@@ -5,8 +5,9 @@
 // rule ui::typed_matches applies on the server, which checks the press again
 // whatever this file did.
 //
-// Delegated from the document, so a popup refilled in an Ajax update, or a
-// page drawn as plain HTML and upgraded afterwards, needs nothing of its own
+// Delegated from the document, and every field synced when it appears, so a
+// popup refilled in an Ajax update, or a page drawn as plain HTML and
+// upgraded afterwards, needs nothing of its own
 // (no Wt client function: see CLAUDE.md on JSlot).
 //
 // Loaded by confirm_popup.cpp via WApplication::require(), once per session.
@@ -28,4 +29,28 @@
     var field = event.target;
     if (field && field.matches && field.matches('[data-confirm-must]')) sync(field);
   });
+
+  // Every must-type field this script can see starts in sync, not only
+  // after typing: the server never draws the in-place form's action disabled
+  // (without JavaScript nothing could enable it again), so a scripted page
+  // disables it here, on load and whenever an update adds a field.
+  function syncWithin(node) {
+    if (!node || node.nodeType !== 1) return;
+    if (node.matches('[data-confirm-must]')) sync(node);
+    var fields = node.querySelectorAll('[data-confirm-must]');
+    for (var i = 0; i < fields.length; ++i) sync(fields[i]);
+  }
+
+  function start() {
+    syncWithin(document.body);
+    new MutationObserver(function (records) {
+      for (var i = 0; i < records.length; ++i) {
+        var added = records[i].addedNodes;
+        for (var j = 0; j < added.length; ++j) syncWithin(added[j]);
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
+  if (document.body) start();
+  else document.addEventListener('DOMContentLoaded', start);
 })();

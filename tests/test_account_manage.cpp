@@ -460,7 +460,10 @@ TEST_CASE("an account not yet set up mints a claim link at once")
 {
 	manage_fixture f;
 	f.mint_a_claim_link();
-	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-confirm") == nullptr);
+	// Nothing asked, in place or in the popup.
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-action") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.confirm, "account-claim-action") == nullptr);
+	CHECK_FALSE(f.confirm->is_open());
 	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") != nullptr);
 	CHECK(manage_success(*f.widget) ==
 	      "New claim link for 'ada'. Copy it below — it is shown once, and it replaces any earlier link.");

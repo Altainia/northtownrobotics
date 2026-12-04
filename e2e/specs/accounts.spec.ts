@@ -504,6 +504,47 @@ test.describe('accounts', () => {
     }
   });
 
+  test('the delete page with scripts waits for the username, and the server refuses a forged press', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    const username = `${PREFIX}forged`;
+    try {
+      await createAccount(page, username, 'Forged Press', 'Student');
+      const id = await accountId(page, username);
+      await gotoSettled(page, `/admin/accounts/${id}/delete`);
+      const action = page.locator('#delete-account-action');
+      const typed = page.locator('#delete-account-typed');
+      // In place, drawn enabled for a browser without scripts: confirm.js
+      // disables it as soon as it runs, before anything is typed.
+      await expect(page.locator('#delete-account-question')).toHaveText('Delete this account?');
+      await expect(action).toBeDisabled();
+      await typed.fill(username.toUpperCase());
+      await expect(action).toBeDisabled();
+      await typed.fill(username);
+      await expect(action).toBeEnabled();
+
+      // A forged press: the wrong text sent past the disabled button. The
+      // server's own check refuses it and keeps the account.
+      await typed.fill(username.toUpperCase());
+      await expect(action).toBeDisabled();
+      await action.evaluate((button) => button.removeAttribute('disabled'));
+      await clickSettled(page, action);
+      await expect(page.locator('#delete-account-typed-error')).toHaveText(`Type ${username} to confirm.`);
+      await expect(page.locator('#delete-account-typed')).toHaveAttribute('aria-invalid', 'true');
+      expect(await accountId(page, username)).not.toBeNull();
+
+      await gotoSettled(page, `/admin/accounts/${id}/delete`);
+      await page.locator('#delete-account-typed').fill(username);
+      await clickSettled(page, '#delete-account-action');
+      await expect(manageStatus(page)).toContainText(`Deleted the account '${username}'.`);
+      expect(await accountId(page, username)).toBeNull();
+    } finally {
+      await deleteAccountIfPresent(page, username);
+      await context.close();
+    }
+  });
+
   test('Manage changes a role in the popup, and Delete account… confirms, removes the row and returns focus', async ({
     browser,
   }) => {

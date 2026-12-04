@@ -103,6 +103,8 @@ namespace ui
 	};
 
 	// The same content in place, for a page without JavaScript (same ids).
+	// A must-type action is drawn enabled here, the server's check being the
+	// guard; with scripts, confirm.js disables it until the field matches.
 	// Returns the container, which the caller removes once either button has
 	// been answered; a mismatch on a must-type field is reported inside it.
 	Wt::WContainerWidget* add_inline_confirmation(Wt::WContainerWidget* parent, confirmation c);

@@ -44,7 +44,8 @@ namespace ui
 		// The explanation, the must-type field when there is one, then the
 		// buttons, safe first. `in_popup`: the action starts disabled when
 		// something must be typed, for confirm.js to enable — never in place,
-		// where no script may be running to enable it.
+		// where no script may be running to enable it (confirm.js disables it
+		// there itself, when it runs).
 		parts add_body(Wt::WContainerWidget* box, const confirmation& c, bool in_popup)
 		{
 			parts out;

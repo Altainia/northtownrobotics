@@ -807,15 +807,20 @@ const states: PageState[] = [
   {
     // The same page's refusal, reached WITH scripts: a plain-HTML answer to
     // a post carries Wt's own <meta http-equiv="refresh"> (see the
-    // /account/password refusal below), which axe calls a violation. In
-    // place the action starts enabled and confirm.js only acts on typing, so
-    // pressing it with the field empty reaches the server's refusal.
+    // /account/password refusal below), which axe calls a violation. With
+    // scripts confirm.js holds the action disabled until the username is
+    // typed, so the press is forged: the wrong text, the disabled attribute
+    // removed, as a hand-made post would arrive. The server refuses it.
     name: '/admin/accounts/<id>/delete, the username refused',
     session: 'coach',
     reach: async (page) => {
       const id = await openManagePage(page, A11Y_STUDENT);
       await gotoSettled(page, `/admin/accounts/${id}/delete`);
-      await clickSettled(page, '#delete-account-action');
+      const action = page.locator('#delete-account-action');
+      await page.locator('#delete-account-typed').fill(A11Y_STUDENT.toUpperCase());
+      await expect(action).toBeDisabled();
+      await action.evaluate((button) => button.removeAttribute('disabled'));
+      await clickSettled(page, action);
       await expect(page.locator('#delete-account-typed-error')).toHaveText(`Type ${A11Y_STUDENT} to confirm.`);
     },
     present: [
