@@ -20,13 +20,19 @@
 #include "widgets/external_links.hpp"
 #include "widgets/form_field.hpp"
 
+namespace ui
+{
+	class confirm_popup;
+}
+
 namespace tasks
 {
 	// The task page's Activity (task_editor's activity_host()): one list, in
 	// time order, of what happened to the task (its events, in words, with
 	// people's names), every comment with its "Mentioned:" line and, for the
-	// author or a manage_tasks holder, Edit and Delete (Delete confirms in
-	// place, so it works the same without JavaScript), and every attachment
+	// author or a manage_tasks holder, Edit and Delete (Delete asks first: in
+	// the screen's confirmation popup, `confirm`, with JavaScript; in place
+	// without it, or with no popup, with the same ids), and every attachment
 	// as its own item at its upload time. activity_feed.hpp does the merge
 	// and the wording. Below the list, the comment box, with "Attach a file"
 	// inside it. An attachment is the task's, never tied to a comment.
@@ -62,7 +68,7 @@ namespace tasks
 		              auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
 		              auth::user_db& users, std::filesystem::path media_dir, std::string site_url = {},
 		              display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr,
-		              ui::own_links own = ui::own_links::same_tab);
+		              ui::own_links own = ui::own_links::same_tab, ui::confirm_popup* confirm = nullptr);
 
 		// Redraws the list from the database, leaving the comment box and an
 		// open comment edit as they are typed: task_editor calls this after a
@@ -174,8 +180,11 @@ namespace tasks
 		// paired with m_pending_edit_body above and consumed the same way.
 		std::optional<std::string> m_pending_edit_error;
 
-		// The comment whose Delete was pressed and is asking to be confirmed.
-		// Cleared by either answer and by any other action on the list.
+		// The screen's confirmation popup (task_editor's), or null.
+		ui::confirm_popup*       m_confirm{nullptr};
+		// The comment whose Delete was pressed and is asking, in place, to be
+		// confirmed (no JavaScript, or no popup). Cleared by either answer and
+		// by any other action on the list.
 		std::optional<long long> m_confirming_delete_id;
 		// The open edit form's field, so refresh() can carry what is typed in
 		// it across a redraw.
@@ -222,7 +231,10 @@ namespace tasks
 		// the rebuild did not produce (the comment vanished meanwhile)
 		// falls back to the list itself, never to nothing. `whole` false
 		// redraws the list only (rebuild_feed).
-		void rebuild_focusing(const std::string& widget_id, bool whole = true);
+		// Returns what it focused, or null.
+		Wt::WWidget* rebuild_focusing(const std::string& widget_id, bool whole = true);
+		// Delete's question: in m_confirm with JavaScript, else in place.
+		void ask_delete(long long comment_id, const Wt::WWidget& opener);
 
 		// "<who> <what> · <when>", the line every item starts with.
 		void build_byline(Wt::WContainerWidget* item, long long actor_id, const std::string& what,
@@ -274,7 +286,9 @@ namespace tasks
 		// rebuild's edit form reopens showing what was typed and why it
 		// was refused, rather than discarding it silently.
 		void perform_edit(long long comment_id, const std::string& body, int expected_version);
-		void perform_delete(long long comment_id);
+		// Returns what it focused afterwards (the comment's item), or null
+		// (after a sign-out, nothing).
+		Wt::WWidget* perform_delete(long long comment_id);
 
 		std::optional<comment_entry> find_comment(long long comment_id);
 		bool                          may_moderate(long long author_id) const;

@@ -107,7 +107,7 @@ async function newStudent(browser: Browser, admin: Page, what: string): Promise<
 async function readyTaskPage(page: Page, path: string) {
   await gotoSettled(page, path);
   await expect(page.locator('.task-editor')).toBeVisible();
-  await expect(page.locator('#task-discard')).toBeAttached();
+  await expect(page.locator('#task-revert')).toBeAttached();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await waitForDomQuiet(page);
 }

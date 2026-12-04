@@ -17,6 +17,7 @@
 #include "tasks/task_editor.hpp"
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scroll_region.hpp"
@@ -135,6 +136,12 @@ namespace tasks
 		// must not be rebuilt with the table.
 		m_dialog = addNew<ui::modal_dialog>("timeline-dialog", "Task");
 		m_dialog->set_wide(true);
+		// The quick look's confirmations ("Revert changes…", a comment's
+		// Delete), built with the screen for the same reason, and opened
+		// over the quick look. After the dialog: the question's close puts
+		// focus back in the editor, and must run after the editor's own
+		// changes in the same update (widgets' scripts run in tree order).
+		m_confirm = addNew<ui::confirm_popup>("timeline-confirm");
 		m_quick_look = std::make_unique<quick_look>(
 		  *m_dialog,
 		  quick_look_deps{.db        = m_db,
@@ -145,7 +152,8 @@ namespace tasks
 		                  .site_url  = m_options.site_url,
 		                  .formats   = m_options.formats,
 		                  .zone      = m_options.zone,
-		                  .on_viewed = m_options.on_viewed},
+		                  .on_viewed = m_options.on_viewed,
+		                  .confirm   = m_confirm},
 		  quick_look_host{
 		    .where  = "timeline",
 		    .redraw = [this] { redraw(); },

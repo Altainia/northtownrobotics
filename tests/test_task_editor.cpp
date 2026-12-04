@@ -17,6 +17,8 @@
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
 #include "tasks/task_editor.hpp"
+#include "widgets/confirm_popup.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
 
@@ -1417,26 +1419,61 @@ TEST_CASE("the save bar lists the unsaved fields with JavaScript", "[task_page]"
 	CHECK(editor.unsaved_text_for_test() == "No unsaved changes.");
 }
 
-TEST_CASE("Discard asks first, naming the fields, then restores the saved values", "[task_page]")
+TEST_CASE("Revert changes… asks in the screen's popup, naming the fields, then restores the saved values",
+          "[task_page][confirm]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	temp_db        file{"page-discard"};
+	temp_db        file{"page-revert"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Original"), 1);
 
-	auto editor = make_coach_editor(db, users, id);
+	// The screen's popup, built with the screen: the editor is handed it.
+	ui::confirm_popup  popup{"task-confirm"};
+	const auto         held = auth::capabilities_for(auth::role::coach);
+	tasks::task_editor editor{db,    id,  tasks::permissions_for(held, db.settings()),
+	                          held,  fixed_actor(held), 1, users, {}, {}, {}, nullptr,
+	                          tasks::editor_host::page, {}, &popup};
 	editor.set_title_for_test("Edited");
+	editor.set_end_date_for_test("2026-12-18");
 
-	editor.press_discard_for_test();
-	CHECK(editor.discard_question_for_test() == "Discard your changes to Title?");
+	auto* const opener = dynamic_cast<Wt::WPushButton*>(editor.findById("task-revert"));
+	REQUIRE(opener != nullptr);
+	CHECK(opener->text().toUTF8() == "Revert changes…");
+	CHECK(opener->hasStyleClass("button-secondary"));
+	CHECK(editor.findById("task-discard") == nullptr);
+
+	opener->clicked().emit(Wt::WMouseEvent{});
+	auto* const dialog = dynamic_cast<ui::modal_dialog*>(popup.findById("task-confirm"));
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->is_open());
+	CHECK(dialog->title() == "Revert your changes to Title and End?");
+	auto* const keep   = dynamic_cast<Wt::WPushButton*>(popup.findById("task-revert-safe"));
+	auto* const revert = dynamic_cast<Wt::WPushButton*>(popup.findById("task-revert-action"));
+	REQUIRE(keep != nullptr);
+	REQUIRE(revert != nullptr);
+	CHECK(keep->text().toUTF8() == "Keep changes");
+	CHECK_FALSE(keep->hasStyleClass("button-destructive"));
+	CHECK(revert->text().toUTF8() == "Revert changes");
+	CHECK(revert->hasStyleClass("button-destructive"));
+	// Nothing put back by asking.
 	CHECK(editor.title_value() == "Edited");
 
-	editor.confirm_discard_for_test();
+	// Keep changes keeps them.
+	keep->clicked().emit(Wt::WMouseEvent{});
+	CHECK_FALSE(dialog->is_open());
+	CHECK(editor.title_value() == "Edited");
+	CHECK(editor.unsaved_text_for_test() == "Unsaved changes: Title and End.");
+
+	// Revert changes puts back what was saved.
+	opener->clicked().emit(Wt::WMouseEvent{});
+	dynamic_cast<Wt::WPushButton*>(popup.findById("task-revert-action"))->clicked().emit(Wt::WMouseEvent{});
+	CHECK_FALSE(dialog->is_open());
 	CHECK(editor.title_value() == "Original");
 	CHECK(editor.unsaved_text_for_test() == "No unsaved changes.");
+	CHECK(editor.announcement_for_test() == "Your changes were reverted.");
 	CHECK(db.find_task(id)->title == "Original");
 }
 
@@ -1454,7 +1491,7 @@ TEST_CASE("without JavaScript the save bar is a plain Save", "[task_page]")
 	auto editor = make_coach_editor(db, users, id);
 	CHECK(editor.has_save_control());
 	CHECK(editor.unsaved_text_for_test().empty());
-	CHECK(render(editor).find("task-discard") == std::string::npos);
+	CHECK(render(editor).find("task-revert") == std::string::npos);
 }
 
 TEST_CASE("a stale save shows the conflict panel just above the save bar, typed values intact", "[task_page]")
@@ -1841,12 +1878,12 @@ TEST_CASE("the feed's settling still reaches the editor once after an archive re
 	CHECK(f.settled == 1);
 }
 
-TEST_CASE("discard settles")
+TEST_CASE("revert settles")
 {
 	settle_fixture f;
 	auto           editor = f.make(live_actor());
 	editor->set_title_for_test("Typed");
-	editor->confirm_discard_for_test();
+	editor->revert_for_test();
 	CHECK(f.settled == 1);
 	CHECK_FALSE(editor->has_unsaved_work());
 }

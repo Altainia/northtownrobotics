@@ -298,7 +298,7 @@ test.describe.serial('no page scrolls sideways', () => {
       await waitForDomQuiet(coach);
       await expect(coach.locator('.task-editor')).toBeVisible();
       await gotoSettled(coach, new URL(coach.url()).pathname);
-      await expect(coach.locator('#task-discard')).toBeAttached();
+      await expect(coach.locator('#task-revert')).toBeAttached();
       await waitForDomQuiet(coach);
       await addAssignee(coach, overflowAdminCredentials.username);
       await clickSettled(coach, '#save-task');
@@ -490,8 +490,8 @@ test.describe.serial('no page scrolls sideways', () => {
     await deleteAccountIfPresent(page, NOTIFIER);
     if (typeId !== '') {
       await gotoSettled(page, `/tasks/settings/types/${typeId}/delete`);
-      if ((await page.locator('#type-delete-confirm').count()) > 0) {
-        await clickSettled(page, '#type-delete-confirm');
+      if ((await page.locator('#type-delete-action').count()) > 0) {
+        await clickSettled(page, '#type-delete-action');
       }
     }
     // A terminal still live is revoked: there is no deleting one.

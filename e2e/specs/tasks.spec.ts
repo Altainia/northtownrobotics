@@ -513,8 +513,8 @@ test.describe('the board, signed in as a coach', () => {
         .locator('.comment-thread li', { hasText: 'This comment will be deleted.' })
         .locator('[id^="comment-delete-"]'),
     );
-    // Delete asks first, in place.
-    await clickSettled(page, page.locator('[id^="comment-delete-confirm-"]'));
+    // Delete asks first, in the task page's popup.
+    await clickSettled(page, page.locator('#task-confirm [id^="comment-delete-confirm-"][id$="-action"]'));
     // Wait for the delete's OWN round trip before navigating away. clickSettled
     // resolves once the click is dispatched, not once Wt's client has sent it,
     // and the hard navigation below cancels anything still unsent. Wt 4.15's
@@ -935,7 +935,7 @@ test.describe('the board, signed in as a coach', () => {
       await expect(page.locator('.tasks-settings > [role="status"]')).toHaveText('Type saved.');
 
       await clickSettled(page, `#tasks-settings-delete-${id}`);
-      await clickSettled(page, '#type-delete-confirm');
+      await clickSettled(page, '#type-delete-action');
       await expect(page.locator(`#tasks-settings-type-${id}`)).toHaveCount(0);
     } finally {
       // Still there after a failure: delete it on a fresh load.
@@ -944,7 +944,7 @@ test.describe('the board, signed in as a coach', () => {
       if ((await left.count()) > 0) {
         const leftId = id ?? (await left.getAttribute('id'))!.replace('tasks-settings-type-', '');
         await clickSettled(page, `#tasks-settings-delete-${leftId}`);
-        await clickSettled(page, '#type-delete-confirm');
+        await clickSettled(page, '#type-delete-action');
         await expect(page.locator(`#tasks-settings-type-${leftId}`)).toHaveCount(0);
       }
     }
@@ -999,21 +999,29 @@ test.describe('the board, signed in as a coach', () => {
     await expect(renamed).toContainText('E2E Settings Renamed');
     await expect(renamed.locator('.settings-type-chip')).toHaveAttribute('style', /--card-type-color: #d68a1f/);
 
-    // Delete… asks first; Cancel keeps it. Its name starts with the words
+    // Delete… asks first, in the confirmation popup, Cancel focused; Cancel
+    // keeps it and focus returns to Delete…. Its name starts with the words
     // on it (WCAG 2.5.3).
     await expect(page.locator(`#tasks-settings-delete-${id}`)).toHaveAccessibleName('Delete… E2E Settings Renamed');
     await clickSettled(page, `#tasks-settings-delete-${id}`);
-    await expect(dialog.locator('#type-dialog-title')).toHaveText('Delete this type?');
-    await expect(page.locator('#type-delete-sentence')).toHaveText(
+    const confirm = page.locator('#type-confirm');
+    await expect(confirm).toBeVisible();
+    await expect(confirm.locator('#type-confirm-title')).toHaveText('Delete this type?');
+    await expect(confirm.locator('.confirm-explanation')).toHaveText(
       'No task uses “E2E Settings Renamed”. Deleting it removes it from the list of types.',
     );
-    await clickSettled(page, '#type-delete-cancel');
-    await expect(dialog).toBeHidden();
+    await expect(page.locator('#type-delete-safe')).toBeFocused();
+    await expect(page.locator('#type-delete-safe')).toHaveText('Cancel');
+    await expect(page.locator('#type-delete-action')).toHaveText('Delete type');
+    await clickSettled(page, '#type-delete-safe');
+    await expect(confirm).toBeHidden();
+    await expect(page.locator(`#tasks-settings-delete-${id}`)).toBeFocused();
     await expect(renamed).toBeVisible();
 
     await clickSettled(page, `#tasks-settings-delete-${id}`);
-    await clickSettled(page, '#type-delete-confirm');
-    await expect(dialog).toBeHidden();
+    await clickSettled(page, '#type-delete-action');
+    await expect(confirm).toBeHidden();
+    await expect(page.locator('#tasks-settings-add-type')).toBeFocused();
     await expect(page.locator('.tasks-settings > [role="status"]')).toHaveText('Type deleted.');
     await expect(renamed).toHaveCount(0);
   });
@@ -1025,9 +1033,11 @@ test.describe('the board, signed in as a coach', () => {
     expect(uses).toMatch(/^[1-9]\d* tasks?(, \d+ archived)?$/);
     const id = (await row.getAttribute('id'))!.replace('tasks-settings-type-', '');
     await clickSettled(page, `#tasks-settings-delete-${id}`);
-    await expect(page.locator('#type-delete-sentence')).toContainText(`“Mechanical” is used by ${uses}.`);
-    await clickSettled(page, '#type-delete-cancel');
-    await expect(page.locator('#type-dialog')).toBeHidden();
+    await expect(page.locator('#type-confirm .confirm-explanation')).toContainText(
+      `“Mechanical” is used by ${uses}.`,
+    );
+    await clickSettled(page, '#type-delete-safe');
+    await expect(page.locator('#type-confirm')).toBeHidden();
     await expect(row).toBeVisible();
   });
 
@@ -1083,8 +1093,9 @@ test.describe('the board, signed in as a coach', () => {
       await expect(page.locator(`a#tasks-settings-delete-${id}`)).toHaveClass(/(^|\s)text-button-danger(\s|$)/);
       await page.locator(`a#tasks-settings-delete-${id}`).click();
       await expect(page.locator('h1')).toHaveText('Delete this type?');
-      await expect(page.locator('#type-delete-sentence')).toContainText('“E2E Plain Renamed”');
-      await page.locator('#type-delete-confirm').click();
+      await expect(page.locator('.inline-confirmation .confirm-explanation')).toContainText('“E2E Plain Renamed”');
+      await expect(page.locator('#type-delete-safe')).toHaveText('Cancel');
+      await page.locator('#type-delete-action').click();
       await expect(page).toHaveURL(/\/tasks\/settings(\?[^#]*)?$/);
       await expect(page.locator(`#tasks-settings-type-${id}`)).toHaveCount(0);
 
@@ -1281,15 +1292,18 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator(`#comment-${id}`)).toContainText('Edited.');
     await expect(page.locator(`#comment-${id}`)).toBeFocused();
 
-    // Delete: asks first, with focus on the safe answer; Keep comment goes
-    // back to Delete.
+    // Delete: asks first in the page's popup, with focus on the safe
+    // answer; Cancel goes back to Delete.
     await clickSettled(page, page.locator(`#comment-delete-${id}`));
-    await expect(page.locator(`#comment-delete-cancel-${id}`)).toBeFocused();
-    await clickSettled(page, page.locator(`#comment-delete-cancel-${id}`));
+    await expect(page.locator('#task-confirm')).toBeVisible();
+    await expect(page.locator('#task-confirm-title')).toHaveText('Delete this comment?');
+    await expect(page.locator(`#comment-delete-confirm-${id}-safe`)).toBeFocused();
+    await clickSettled(page, page.locator(`#comment-delete-confirm-${id}-safe`));
+    await expect(page.locator('#task-confirm')).toBeHidden();
     await expect(page.locator(`#comment-delete-${id}`)).toBeFocused();
     // Delete comment: to the comment's place in the list, which now says so.
     await clickSettled(page, page.locator(`#comment-delete-${id}`));
-    await clickSettled(page, page.locator(`#comment-delete-confirm-${id}`));
+    await clickSettled(page, page.locator(`#comment-delete-confirm-${id}-action`));
     await expect(page.locator(`#comment-${id} .comment-deleted`)).toBeVisible();
     await expect(page.locator(`#comment-${id}`)).toBeFocused();
 
@@ -2260,21 +2274,40 @@ test.describe('the board, signed in as a coach', () => {
     await expect(review.locator('.board-card').last()).toContainText('Task page status fixture');
   });
 
-  test('the save bar names what is unsaved, and Discard asks before restoring it', async ({ page }) => {
+  test('the save bar names what is unsaved, and Revert changes… asks in a popup before restoring it', async ({
+    page,
+  }) => {
     await freshTask(page, 'Task page save bar fixture');
     await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
-    await expect(page.locator('#task-discard')).toBeHidden();
+    await expect(page.locator('#task-revert')).toBeHidden();
 
     await page.locator('#task-editor-title').fill('Task page save bar fixture, edited');
     await page.locator('#task-editor-end-date').fill('2026-12-18');
     await page.locator('#task-editor-end-date').blur();
     await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title and End.');
+    await expect(page.locator('#task-revert')).toHaveText('Revert changes…');
 
-    await clickSettled(page, '#task-discard');
-    await expect(page.locator('#task-discard-question')).toHaveText('Discard your changes to Title and End?');
-    await clickSettled(page, '#task-discard-yes');
+    // Asked in the page's popup, "Keep changes" first and focused; keeping
+    // them changes nothing and returns to Revert changes….
+    await clickSettled(page, '#task-revert');
+    const confirm = page.locator('#task-confirm');
+    await expect(confirm).toBeVisible();
+    await expect(page.locator('#task-confirm-title')).toHaveText('Revert your changes to Title and End?');
+    await expect(page.locator('#task-revert-safe')).toHaveText('Keep changes');
+    await expect(page.locator('#task-revert-safe')).toBeFocused();
+    await expect(page.locator('#task-revert-action')).toHaveText('Revert changes');
+    await clickSettled(page, '#task-revert-safe');
+    await expect(confirm).toBeHidden();
+    await expect(page.locator('#task-revert')).toBeFocused();
+    await expect(page.locator('#task-editor-title')).toHaveValue('Task page save bar fixture, edited');
+
+    await clickSettled(page, '#task-revert');
+    await clickSettled(page, '#task-revert-action');
+    await expect(confirm).toBeHidden();
     await expect(page.locator('#task-editor-title')).toHaveValue('Task page save bar fixture');
+    await expect(page.locator('#task-editor-title')).toBeFocused();
     await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await expect(page.locator('#save-task')).toBeDisabled();
 
     await page.locator('#task-editor-title').fill('Task page save bar fixture, saved');
     await clickSettled(page, '#save-task');
@@ -2674,7 +2707,8 @@ test.describe('the board, signed in as a coach', () => {
 
       await page.locator(`#comment-delete-${id}`).click();
       await expect(page.locator(`#comment-${id}`)).toContainText('Delete this comment?');
-      await page.locator(`#comment-delete-confirm-${id}`).click();
+      await expect(page.locator(`#comment-delete-confirm-${id}-safe`)).toHaveText('Cancel');
+      await page.locator(`#comment-delete-confirm-${id}-action`).click();
       await gotoSettled(page, path);
       await expect(page.locator(`#comment-${id} .comment-deleted`)).toBeVisible();
     } finally {
@@ -2707,10 +2741,10 @@ test.describe('the board, signed in as a coach', () => {
       const page = await plain.newPage();
       await gotoSettled(page, path);
       await expect(page.locator('h1')).toHaveText('Task page without JavaScript');
-      // A plain Save: no list of unsaved fields, no Discard.
+      // A plain Save: no list of unsaved fields, no Revert changes….
       await expect(page.locator('#save-task')).toHaveText('Save changes');
       await expect(page.locator('#task-unsaved')).toHaveCount(0);
-      await expect(page.locator('#task-discard')).toHaveCount(0);
+      await expect(page.locator('#task-revert')).toHaveCount(0);
       // Assignees: a checkbox list inside a closed disclosure.
       await expect(page.locator('#task-editor-assignees details')).not.toHaveAttribute('open', /.*/);
       await expect(

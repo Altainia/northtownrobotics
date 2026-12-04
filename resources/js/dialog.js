@@ -556,6 +556,13 @@
       if (!dialog) return;
       forget(dialog);
       hideQuestion(dialog);
+      // And again once this update has finished: a field the same update
+      // puts back (the task editor's Revert changes) may be focused, and so
+      // given a baseline, before its new value lands, which would leave the
+      // put-back value reading as a change.
+      setTimeout(function () {
+        if (!dialog.ntrDirty) forget(dialog);
+      }, 0);
     },
   };
 })();

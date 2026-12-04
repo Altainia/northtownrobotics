@@ -19,6 +19,7 @@
 
 #include "text.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -392,9 +393,16 @@ namespace tasks
 			// task_editor now mounts the comment thread itself (its own
 			// class comment explains why, alongside the Watch toggle), so
 			// there is nothing more to add here.
-			shell->body()->addNew<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities, check,
+			// The page's confirmation popup ("Revert changes…", a comment's
+			// Delete), owned by the page rather than the editor: the same
+			// editor in the quick look is built in an Ajax update, where Wt
+			// cannot create a <dialog>, and is handed its host's.
+			auto* const confirm = shell->body()->addNew<ui::confirm_popup>("task-confirm");
+			shell->body()->insertWidget(
+			  0, std::make_unique<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities, check,
 			                                   ctx.session.user_id, ctx.users, ctx.media_dir, ctx.site_url,
-			                                   ctx.formats, attendance::team_zone().value_or(nullptr));
+			                                   ctx.formats, attendance::team_zone().value_or(nullptr),
+			                                   editor_host::page, popup_host{}, confirm));
 			return shell;
 		}
 

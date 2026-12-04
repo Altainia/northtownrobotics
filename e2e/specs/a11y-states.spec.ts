@@ -2091,24 +2091,42 @@ const states: PageState[] = [
     ],
   },
   {
-    // A field changed and Discard pressed: the bar names what is unsaved and
-    // asks before discarding it. Nothing is saved.
-    name: 'the task page asking before it discards unsaved changes',
+    // A field changed and Revert changes… pressed: the page's popup asks
+    // first, naming what is unsaved, Keep changes focused. Nothing is saved.
+    name: 'the task page asking before it reverts unsaved changes',
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await page.locator('#task-editor-end-date').fill('2026-12-18');
       await page.locator('#task-editor-end-date').blur();
       await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: End.');
-      await clickSettled(page, '#task-discard');
-      await expect(page.locator('#task-discard-confirm')).toBeVisible();
+      await clickSettled(page, '#task-revert');
+      await expect(page.locator('#task-confirm')).toBeVisible();
+      await expect(page.locator('#task-revert-safe')).toBeFocused();
     },
     present: [
-      '#task-discard-confirm[role="group"][aria-labelledby="task-discard-question"]',
-      '#task-discard-question',
-      '#task-discard-keep',
-      '#task-discard-yes',
+      '#task-confirm[open][aria-labelledby="task-confirm-title"]',
+      '#task-confirm-title',
+      '#task-revert-safe',
+      '#task-revert-action',
     ],
+  },
+  {
+    // The same question asked from the board's quick look: a second open
+    // dialog over it, the board's confirmation popup.
+    name: 'the quick look asking before it reverts unsaved changes',
+    session: 'coach',
+    reach: async (page) => {
+      await openFixtureQuickLook(page);
+      const look = page.locator('#board-dialog');
+      await look.locator('#task-editor-end-date').fill('2026-12-18');
+      await look.locator('#task-editor-end-date').blur();
+      await expect(look.locator('#task-unsaved')).toHaveText('Unsaved changes: End.');
+      await clickSettled(page, look.locator('#task-revert'));
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
+      await expect(page.locator('#task-revert-safe')).toBeFocused();
+    },
+    present: ['#board-dialog[open]', '#board-confirm[open]', '#board-confirm-title', '#task-revert-safe', '#task-revert-action'],
   },
   {
     // Leaving with unsaved typing (form_dirty.js): a same-tab link from a
@@ -2257,16 +2275,17 @@ const states: PageState[] = [
     present: ['#type-dialog-summary', '#type-form-name[aria-invalid="true"]', '#type-form-name-error:not(:empty)'],
   },
   {
-    // "Delete…" pressed: the popup asks first, naming how many tasks use
-    // the type.
+    // "Delete…" pressed: the screen's confirmation popup asks first, naming
+    // how many tasks use the type, Cancel focused.
     name: '/tasks/settings with the Delete type confirmation open',
     session: 'coach',
     reach: async (page) => {
       const id = await settingsTypeId(page);
       await clickSettled(page, `#tasks-settings-delete-${id}`);
-      await expect(page.locator('#type-dialog')).toBeVisible();
+      await expect(page.locator('#type-confirm')).toBeVisible();
+      await expect(page.locator('#type-delete-safe')).toBeFocused();
     },
-    present: ['#type-dialog #type-delete-sentence', '#type-delete-cancel', '#type-delete-confirm'],
+    present: ['#type-confirm[open] .confirm-explanation', '#type-delete-safe', '#type-delete-action'],
   },
   {
     // The change log opened, with at least one change in it.
@@ -2310,7 +2329,13 @@ const states: PageState[] = [
       await gotoSettled(page, `/tasks/settings/types/${id}/delete`);
       await expect(page.locator('.type-page')).toBeVisible();
     },
-    present: ['#type-delete-sentence', '#type-delete-back', '#type-delete-confirm'],
+    present: [
+      '.inline-confirmation[role="group"][aria-labelledby="type-delete-question"]',
+      '#type-delete-question',
+      '.inline-confirmation .confirm-explanation',
+      '#type-delete-safe',
+      '#type-delete-action',
+    ],
   },
   {
     // A filtered board: Unassigned, its chip the current page, the type
@@ -2466,21 +2491,70 @@ const states: PageState[] = [
     ],
   },
   {
-    // The same Activity with a comment's Delete pressed: the in-place
-    // confirmation (a question naming what goes, Keep comment and Delete
-    // comment), which exists only after the press. Nothing is deleted.
+    // The same Activity with a comment's Delete pressed: the page's popup
+    // asks (a question naming what goes, Cancel and Delete comment), which
+    // exists only after the press. Nothing is deleted.
     name: 'a comment asking to confirm its deletion',
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await expect(page.locator('.comment-actions .activity-delete')).not.toHaveCount(0);
       await clickSettled(page, page.locator('.comment-actions .activity-delete').first());
-      await expect(page.locator('button[id^="comment-delete-confirm-"]')).toBeVisible();
+      await expect(page.locator('#task-confirm')).toBeVisible();
     },
     present: [
-      '[id^="comment-delete-question-"]',
-      'button[id^="comment-delete-cancel-"]',
-      'button[id^="comment-delete-confirm-"]',
+      '#task-confirm[open] .confirm-explanation',
+      '#task-confirm button[id^="comment-delete-confirm-"][id$="-safe"]',
+      '#task-confirm button[id^="comment-delete-confirm-"][id$="-action"]',
+    ],
+  },
+  {
+    // A comment's Delete pressed inside the board's quick look: the board's
+    // confirmation popup, a second open dialog over it.
+    name: 'the quick look asking to confirm a comment deletion',
+    session: 'coach',
+    reach: async (page) => {
+      await openFixtureQuickLook(page);
+      const look = page.locator('#board-dialog');
+      await expect(look.locator('.comment-actions .activity-delete')).not.toHaveCount(0);
+      await clickSettled(page, look.locator('.comment-actions .activity-delete').first());
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
+    },
+    present: [
+      '#board-dialog[open]',
+      '#board-confirm[open] .confirm-explanation',
+      '#board-confirm button[id^="comment-delete-confirm-"][id$="-safe"]',
+    ],
+  },
+  {
+    // /admin/media/tasks with a live task's name pressed: the task in the
+    // quick look over the page (its own dialog, built with the screen).
+    name: '/admin/media/tasks with a task open in the quick look',
+    session: 'coach',
+    reach: async (page) => {
+      await reachAttachmentsPage(page);
+      await clickSettled(page, page.locator('a[data-in-place][id^="attachment-task-"]').first());
+      await expect(page.locator('#attachments-task-dialog')).toBeVisible();
+      await expect(page.locator('#attachments-task-dialog .task-editor')).toBeVisible();
+      await waitForDomQuiet(page);
+    },
+    present: ['#attachments-task-dialog[open] .task-editor', '#attachments-task-dialog-title'],
+  },
+  {
+    // /admin/media/tasks with Remove pressed: the screen's popup, with the
+    // warning and the reason field.
+    name: '/admin/media/tasks with the Remove question open',
+    session: 'coach',
+    reach: async (page) => {
+      await reachAttachmentsPage(page);
+      await clickSettled(page, page.locator('button[id^="attachment-remove-"]').first());
+      await expect(page.locator('#attachment-review-confirm')).toBeVisible();
+    },
+    present: [
+      '#attachment-review-confirm[open] [id^="attachment-remove-warning-"]',
+      '#attachment-review-confirm label[for^="attachment-remove-reason-"]',
+      '#attachment-review-confirm button[id^="attachment-remove-confirm-"][id$="-safe"]',
+      '#attachment-review-confirm button[id^="attachment-remove-confirm-"][id$="-action"]',
     ],
   },
   {
@@ -4495,6 +4569,30 @@ async function openFixtureQuickLook(page: Page) {
   await waitForDomQuiet(page);
 }
 
+// /admin/media/tasks with at least one live task's attachment on it: one is
+// attached to the fixture task (a text file, removed by nothing: the
+// attachment list is the board's own) the first time no row offers a quick
+// look.
+async function reachAttachmentsPage(page: Page) {
+  await gotoSettled(page, '/admin/media/tasks');
+  if ((await page.locator('a[data-in-place][id^="attachment-task-"]').count()) === 0) {
+    await gotoSettled(page, await fixtureTaskPath(page));
+    await readyToComment(page);
+    await page.locator('.attachment-form input[type="file"]').setInputFiles({
+      name: 'a11y-state-attachment.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('An a11y state fixture.', 'utf8'),
+    });
+    await clickSettled(page, '#attachment-submit');
+    await expect(page.locator('.attachment', { hasText: 'a11y-state-attachment.txt' })).toBeVisible({
+      timeout: 20_000,
+    });
+    await gotoSettled(page, '/admin/media/tasks');
+  }
+  await expect(page.locator('a[data-in-place][id^="attachment-task-"]').first()).toBeVisible();
+  await waitForDomQuiet(page);
+}
+
 // The id of this file's own task type on /tasks/settings, adding it through
 // the Add a type popup the first time. Left on the settings screen.
 const A11Y_TYPE = 'A11y state type';
@@ -4698,14 +4796,14 @@ test.describe('a11y state fixtures', () => {
 //
 // A full load (the admin's gotoSettled) renders plain HTML first, and a post
 // clicked before Wt's upgrade has bound the button reaches nothing. The save
-// bar's Discard is built by ui::scripted_slot ON that upgrade, so its being
+// bar's Revert changes… is built by ui::scripted_slot ON that upgrade, so its being
 // in the document says the page's handlers are bound. "Create and open" (the
 // coach's) closes the New task popup and changes the path in one response,
 // and the browser's report of that close is a second round trip after it:
 // so no dialog may still be open, and the document must have stopped moving.
 async function readyToComment(page: Page) {
   await expect(page.locator('.task-editor')).toBeVisible();
-  await expect(page.locator('#task-discard')).toBeAttached();
+  await expect(page.locator('#task-revert')).toBeAttached();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await expect(page.locator('#comment-post')).toBeEnabled();
   await waitForDomQuiet(page);

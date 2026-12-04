@@ -28,6 +28,7 @@
 #include "widgets/form_field.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/initials.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/outside_press.hpp"
 #include "widgets/page_link.hpp"
@@ -179,6 +180,12 @@ namespace tasks
 		// (DomElement.C), so it must not be rebuilt with the columns. See
 		// widgets/disclosure.hpp.
 		m_dialog = addNew<ui::modal_dialog>("board-dialog", "New task");
+		// The quick look's confirmations ("Revert changes…", a comment's
+		// Delete), built with the screen for the same reason, and opened
+		// over the quick look. After the dialog: the question's close puts
+		// focus back in the editor, and must run after the editor's own
+		// changes in the same update (widgets' scripts run in tree order).
+		m_confirm = addNew<ui::confirm_popup>("board-confirm");
 		m_quick_look = std::make_unique<quick_look>(
 		  *m_dialog,
 		  quick_look_deps{.db        = m_db,
@@ -189,7 +196,8 @@ namespace tasks
 		                  .site_url  = m_options.site_url,
 		                  .formats   = m_options.formats,
 		                  .zone      = m_options.zone,
-		                  .on_viewed = m_options.on_viewed},
+		                  .on_viewed = m_options.on_viewed,
+		                  .confirm   = m_confirm},
 		  quick_look_host{
 		    .where  = "board",
 		    .redraw = [this] { rebuild(); },

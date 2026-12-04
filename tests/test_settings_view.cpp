@@ -15,6 +15,7 @@
 #include "auth/user_db.hpp"
 #include "tasks/activity_feed.hpp"
 #include "tasks/settings_view.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
 
@@ -489,22 +490,41 @@ TEST_CASE("Delete… asks first, naming how many tasks use the type, then keeps 
 
 	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	view.open_delete_type_for_test(*business);
-	REQUIRE(view.dialog_open_for_test());
+	// Asked in the screen's confirmation popup, not the Add / Edit one.
+	auto* const confirm = dynamic_cast<ui::modal_dialog*>(view.findById("type-confirm"));
+	REQUIRE(confirm != nullptr);
+	CHECK(confirm->is_open());
+	CHECK_FALSE(view.dialog_open_for_test());
+	CHECK(confirm->title() == "Delete this type?");
 	// Nothing is deleted by asking.
 	CHECK(db.list_types().size() == 1);
-	const auto text = view.dialog_text_for_test();
+	const auto text = render(*confirm);
 	CHECK(text.find("“Business”") != std::string::npos);
 	CHECK(text.find("3 tasks, 1 archived") != std::string::npos);
-	CHECK(has(button_texts(view), "Delete type"));
+	auto* const safe   = dynamic_cast<Wt::WPushButton*>(view.findById("type-delete-safe"));
+	auto* const action = dynamic_cast<Wt::WPushButton*>(view.findById("type-delete-action"));
+	REQUIRE(safe != nullptr);
+	REQUIRE(action != nullptr);
+	CHECK(safe->text().toUTF8() == "Cancel");
+	CHECK(action->text().toUTF8() == "Delete type");
+	CHECK(action->hasStyleClass("button-destructive"));
 
+	// Cancel deletes nothing.
+	safe->clicked().emit(Wt::WMouseEvent{});
+	CHECK_FALSE(confirm->is_open());
+	CHECK(db.list_types().size() == 1);
+
+	view.open_delete_type_for_test(*business);
 	view.confirm_delete_for_test();
-	CHECK_FALSE(view.dialog_open_for_test());
+	CHECK_FALSE(confirm->is_open());
 	CHECK(db.list_types().empty());
 	// Today's rule: the tasks stay, with no type.
 	REQUIRE(db.find_task(kept).has_value());
 	CHECK(db.find_task(kept)->type_id == 0);
 	CHECK(view.live_message_for_test() == "Type deleted.");
-	CHECK(render(view).find("Business") == std::string::npos);
+	// Its row is gone (the closed popup keeps the question's words until the
+	// next one).
+	CHECK(view.findById("tasks-settings-type-" + std::to_string(*business)) == nullptr);
 }
 
 TEST_CASE("the change log: collapsed, counted, captioned, in words, with a name and the reader's time")
@@ -677,7 +697,10 @@ TEST_CASE("the delete page names the count and deletes only on Delete type")
 	CHECK(html.find("“Mechanical”") != std::string::npos);
 	CHECK(html.find("1 task") != std::string::npos);
 	CHECK(has(button_texts(page), "Delete type"));
-	CHECK(anchor_to(page, "/tasks/settings") != nullptr);
+	// The popup's question and buttons, in place, with its ids.
+	CHECK(html.find("Delete this type?") != std::string::npos);
+	CHECK(page.findById("type-delete-safe") != nullptr);
+	CHECK(page.findById("type-delete-action") != nullptr);
 	CHECK(db.list_types().size() == 1);
 
 	page.confirm_for_test();

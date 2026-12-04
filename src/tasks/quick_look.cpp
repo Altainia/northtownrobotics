@@ -104,7 +104,7 @@ namespace tasks
 		};
 		auto* const editor = holder->addNew<task_editor>(
 		  m_deps.db, task_id, fresh, *held, m_deps.check, m_deps.viewer_id, m_deps.users, m_deps.media_dir,
-		  m_deps.site_url, m_deps.formats, m_deps.zone, editor_host::popup, std::move(hooks));
+		  m_deps.site_url, m_deps.formats, m_deps.zone, editor_host::popup, std::move(hooks), m_deps.confirm);
 		m_editor = editor;
 		// After each write: when nothing typed is left unused, a close
 		// request closes without asking.

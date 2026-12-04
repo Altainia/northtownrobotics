@@ -24,6 +24,8 @@
 #include "tasks/activity_feed.hpp"
 #include "tasks/attachment_guard.hpp"
 #include "tasks/comment_thread.hpp"
+#include "widgets/confirm_popup.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
 
@@ -705,8 +707,8 @@ TEST_CASE("clicking Delete soft-deletes the comment for an authorised actor", "[
 	delete_button->clicked().emit(Wt::WMouseEvent{});
 	// Delete asks first; the confirmation's own button deletes.
 	CHECK_FALSE(db.comments_for(task_id).front().is_deleted);
-	auto* const confirm =
-	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-confirm-" + std::to_string(comment_id)));
+	auto* const confirm = dynamic_cast<Wt::WPushButton*>(
+	  find_by_id(&thread, "comment-delete-confirm-" + std::to_string(comment_id) + "-action"));
 	REQUIRE(confirm != nullptr);
 	confirm->clicked().emit(Wt::WMouseEvent{});
 
@@ -1836,6 +1838,23 @@ namespace
 			                             {},
 			                             formats};
 		}
+
+		// Drawn for a screen that hands it its confirmation popup.
+		tasks::comment_thread thread(ui::confirm_popup* popup)
+		{
+			return tasks::comment_thread{db,
+			                             task_id,
+			                             auth::capabilities_for(auth::role::student),
+			                             fixed_actor(auth::capabilities_for(auth::role::student)),
+			                             author_id,
+			                             users,
+			                             std::filesystem::path{},
+			                             {},
+			                             {},
+			                             nullptr,
+			                             ui::own_links::same_tab,
+			                             popup};
+		}
 	};
 
 	std::size_t at_or_end(const std::string& html, const std::string& needle)
@@ -1976,9 +1995,11 @@ TEST_CASE("Edit and Delete are small, below the comment, and Delete is the dange
 	CHECK(html.find("A plain comment") < html.find("comment-edit-" + std::to_string(comment_id)));
 }
 
-TEST_CASE("Delete asks first, naming what goes, and Keep comment leaves it", "[comment_thread][activity]")
+TEST_CASE("without a popup, Delete asks in place, naming what goes, and Cancel leaves it",
+          "[comment_thread][activity]")
 {
 	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
 	Wt::WApplication           app{env};
 	feed_fixture               f{"comment-thread-feed-delete-confirm"};
 
@@ -1992,18 +2013,71 @@ TEST_CASE("Delete asks first, naming what goes, and Keep comment leaves it", "[c
 	CHECK_FALSE(f.db.comments_for(f.task_id).front().is_deleted);
 	const auto asking = render(thread);
 	CHECK(asking.find("Delete this comment?") != std::string::npos);
-	auto* const keep = dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-cancel-" + suffix));
-	auto* const sure = dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-confirm-" + suffix));
+	CHECK(asking.find("Its text is removed for everyone") != std::string::npos);
+	auto* const keep = dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-confirm-" + suffix + "-safe"));
+	auto* const sure =
+	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-confirm-" + suffix + "-action"));
 	REQUIRE(keep != nullptr);
 	REQUIRE(sure != nullptr);
+	CHECK(keep->text().toUTF8() == "Cancel");
 	CHECK(sure->text().toUTF8() == "Delete comment");
 	CHECK(sure->hasStyleClass("button-destructive"));
 	CHECK_FALSE(keep->hasStyleClass("button-destructive"));
 
 	keep->clicked().emit(Wt::WMouseEvent{});
 	CHECK_FALSE(f.db.comments_for(f.task_id).front().is_deleted);
-	CHECK(find_by_id(&thread, "comment-delete-confirm-" + suffix) == nullptr);
+	CHECK(find_by_id(&thread, "comment-delete-confirm-" + suffix + "-action") == nullptr);
 	CHECK(find_by_id(&thread, "comment-delete-" + suffix) != nullptr);
+
+	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-" + suffix))->clicked().emit(Wt::WMouseEvent{});
+	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-confirm-" + suffix + "-action"))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+	CHECK(f.db.comments_for(f.task_id).front().is_deleted);
+}
+
+TEST_CASE("with JavaScript, Delete asks in the screen's popup, and only its Delete comment deletes",
+          "[comment_thread][activity][confirm]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	feed_fixture               f{"comment-thread-feed-delete-popup"};
+
+	const auto comment_id = f.db.post_comment(f.task_id, f.author_id, "Keep me", {});
+	REQUIRE(comment_id != 0);
+	const auto suffix = std::to_string(comment_id);
+
+	ui::confirm_popup popup{"task-confirm"};
+	auto              thread = f.thread(&popup);
+	auto* const       opener = dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-" + suffix));
+	REQUIRE(opener != nullptr);
+	opener->clicked().emit(Wt::WMouseEvent{});
+
+	auto* const dialog = dynamic_cast<ui::modal_dialog*>(popup.findById("task-confirm"));
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->is_open());
+	CHECK(dialog->title() == "Delete this comment?");
+	CHECK(render(*dialog).find("Its text is removed for everyone") != std::string::npos);
+	// Nothing in place: the question is the popup's.
+	CHECK(find_by_id(&thread, "comment-delete-confirm-" + suffix + "-action") == nullptr);
+	CHECK_FALSE(f.db.comments_for(f.task_id).front().is_deleted);
+
+	auto* const keep = dynamic_cast<Wt::WPushButton*>(popup.findById("comment-delete-confirm-" + suffix + "-safe"));
+	REQUIRE(keep != nullptr);
+	CHECK(keep->text().toUTF8() == "Cancel");
+	keep->clicked().emit(Wt::WMouseEvent{});
+	CHECK_FALSE(dialog->is_open());
+	CHECK_FALSE(f.db.comments_for(f.task_id).front().is_deleted);
+
+	opener->clicked().emit(Wt::WMouseEvent{});
+	auto* const sure =
+	  dynamic_cast<Wt::WPushButton*>(popup.findById("comment-delete-confirm-" + suffix + "-action"));
+	REQUIRE(sure != nullptr);
+	CHECK(sure->text().toUTF8() == "Delete comment");
+	CHECK(sure->hasStyleClass("button-destructive"));
+	sure->clicked().emit(Wt::WMouseEvent{});
+	CHECK(f.db.comments_for(f.task_id).front().is_deleted);
+	CHECK_FALSE(dialog->is_open());
 }
 
 TEST_CASE("times are in the reader's order and clock", "[comment_thread][activity]")
@@ -2104,7 +2178,7 @@ TEST_CASE("opening, cancelling and deleting a comment keep a comment typed in th
 	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-edit-" + suffix))->clicked().emit(Wt::WMouseEvent{});
 	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-cancel-" + suffix))->clicked().emit(Wt::WMouseEvent{});
 	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-" + suffix))->clicked().emit(Wt::WMouseEvent{});
-	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-confirm-" + suffix))
+	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-confirm-" + suffix + "-action"))
 	  ->clicked()
 	  .emit(Wt::WMouseEvent{});
 

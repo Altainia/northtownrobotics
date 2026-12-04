@@ -6,6 +6,9 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
+#include <Wt/WEvent.h>
+#include <Wt/WFormWidget.h>
+#include <Wt/WPushButton.h>
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -17,6 +20,8 @@
 
 #include "admin/attachment_review.hpp"
 #include "admin_test_fixture.hpp"
+#include "tasks/task_editor.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "widgets/date_text.hpp"
 #include "zone_scope.hpp"
 #include "auth/role.hpp"
@@ -415,7 +420,7 @@ TEST_CASE("removing takes the row off the screen and the file off disk", "[attac
 
 	auto widget = f.open();
 	click(*widget, "attachment-remove-" + std::to_string(id));
-	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id) + "-action");
 
 	CHECK(render(*widget).find("photo.jpg") == std::string::npos);
 	CHECK(f.fixture.tasks_store.all_attachments().empty());
@@ -446,7 +451,7 @@ TEST_CASE("a takedown whose unlink fails says so, and names the file still being
 	click(*widget, "attachment-remove-" + std::to_string(id));
 
 	const locked_tasks_dir locked{f.fixture.media_root / "tasks"};
-	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id) + "-action");
 
 	const auto summary = text_of(*widget, "attachment-review-summary");
 	// The error summary, not the live region: this is a failure, and
@@ -516,7 +521,7 @@ TEST_CASE("a viewer who stops holding take_down_attachments between the render a
 
 	f.sign_in_as(auth::role::student, f.student_id, "Ada Nguyen");
 
-	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id) + "-action");
 
 	CHECK(text_of(*widget, "attachment-review-summary").find("no longer permitted") != std::string::npos);
 	CHECK(f.fixture.tasks_store.all_attachments().size() == 1);
@@ -556,11 +561,13 @@ TEST_CASE("cancelling the confirm step leaves the file alone", "[attachment_revi
 
 	auto widget = f.open();
 	click(*widget, "attachment-remove-" + std::to_string(id));
-	click(*widget, "attachment-remove-cancel-" + std::to_string(id));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id) + "-safe");
 
 	CHECK(std::filesystem::exists(f.stored_file(id)));
 	CHECK(f.fixture.tasks_store.all_attachments().size() == 1);
-	CHECK(render(*widget).find("cannot be undone") == std::string::npos);
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "attachment-review-confirm");
+	REQUIRE(dialog != nullptr);
+	CHECK_FALSE(dialog->is_open());
 }
 
 TEST_CASE("the reason reaches the task's timeline", "[attachment_review]")
@@ -574,7 +581,7 @@ TEST_CASE("the reason reaches the task's timeline", "[attachment_review]")
 	auto widget = f.open();
 	click(*widget, "attachment-remove-" + std::to_string(id));
 	type_into(*widget, "attachment-remove-reason-" + std::to_string(id), "Parent asked us to");
-	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id) + "-action");
 
 	// events_for is oldest first, so the takedown is the last one.
 	const auto events = f.fixture.tasks_store.events_for(f.task_a);
@@ -605,7 +612,7 @@ TEST_CASE("an archived task's attachment can be removed here", "[attachment_revi
 
 	auto widget = f.open();
 	click(*widget, "attachment-remove-" + std::to_string(id));
-	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id) + "-action");
 
 	CHECK(f.fixture.tasks_store.all_attachments().empty());
 	CHECK_FALSE(std::filesystem::exists(f.stored_file(id)));
@@ -650,7 +657,7 @@ TEST_CASE("a failed removal does not leave the previous success standing beside 
 
 	// One that succeeds, leaving the live region populated.
 	click(*widget, "attachment-remove-" + std::to_string(first));
-	click(*widget, "attachment-remove-confirm-" + std::to_string(first));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(first) + "-action");
 	REQUIRE_FALSE(text_of(*widget, "attachment-review-live").empty());
 
 	// Then one that loses the race: the confirm step is open when somebody
@@ -658,7 +665,7 @@ TEST_CASE("a failed removal does not leave the previous success standing beside 
 	click(*widget, "attachment-remove-" + std::to_string(second));
 	REQUIRE(f.fixture.tasks_store.remove_attachment(second, f.coach_id, "", /*allow_archived=*/false,
 	                                                f.fixture.media_root).row_removed);
-	click(*widget, "attachment-remove-confirm-" + std::to_string(second));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(second) + "-action");
 
 	CHECK(text_of(*widget, "attachment-review-summary").find("no longer there") != std::string::npos);
 	CHECK(text_of(*widget, "attachment-review-live").empty());
@@ -685,7 +692,7 @@ TEST_CASE("a coach demoted in the database cannot take a file down", "[attachmen
 
 	f.fixture.demote(f.coach_id, auth::role::student);
 
-	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id) + "-action");
 
 	CHECK(text_of(*widget, "attachment-review-summary").find("access changed") != std::string::npos);
 	// Nothing destroyed: the row and the bytes are both still there. There is
@@ -735,7 +742,7 @@ TEST_CASE("a coach removed in the database is signed out, not refused", "[attach
 
 	f.fixture.remove_account(f.coach_id);
 
-	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id) + "-action");
 
 	CHECK(f.fixture.tasks_store.all_attachments().size() == 1);
 	CHECK(std::filesystem::exists(f.stored_file(id)));
@@ -903,8 +910,15 @@ TEST_CASE("the orphan report offers no way to delete anything, and says so", "[a
 	// The board is empty, so the ONLY buttons a takedown-capable coach could
 	// see on this screen are the per-attachment Remove controls -- of which
 	// there are none. Any button at all here would be a new one, beside the
-	// orphan list.
-	CHECK(count_occurrences(page, "<button") == 0);
+	// orphan list. (The screen's two popups, closed, hold their own Close
+	// and close-question buttons, which are not on the page until opened.)
+	auto* const confirm = find_by_id<ui::modal_dialog>(*widget, "attachment-review-confirm");
+	auto* const look    = find_by_id<ui::modal_dialog>(*widget, "attachments-task-dialog");
+	REQUIRE(confirm != nullptr);
+	REQUIRE(look != nullptr);
+	CHECK(count_occurrences(page, "<button") - count_occurrences(render(*confirm), "<button") -
+	        count_occurrences(render(*look), "<button") ==
+	      0);
 	CHECK(std::filesystem::exists(stray / "999.jpeg"));
 }
 
@@ -932,7 +946,7 @@ TEST_CASE("a takedown whose unlink fails leaves an orphan the same screen then n
 	// written (so the unlink fails). That is the state a uid mismatch on a
 	// bind mount, or a read-only remount, actually produces.
 	const locked_tasks_dir locked{f.fixture.media_root / "tasks"};
-	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id) + "-action");
 
 	CHECK(text_of(*widget, "attachment-review-summary").find("takedown is NOT complete") != std::string::npos);
 	// And the file is now in the orphan report, by name, on this same render.
@@ -960,4 +974,114 @@ TEST_CASE("an attachment's time is in the reader's format and the team's zone", 
 	  ui::short_when(all.front().created_at, f.fixture.formats, std::chrono::locate_zone("America/Chicago"));
 	REQUIRE(!expected.empty());
 	CHECK(html.find(" · " + expected + "<") != std::string::npos);
+}
+
+// ── Confirmation popups and the quick look ───────────────────────────────
+
+TEST_CASE("Remove asks in the screen's popup, with the reason field, and only its action removes",
+          "[attachment_review][confirm]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id      = f.attach_with_file("photo.jpg");
+	const auto     id_text = std::to_string(id);
+
+	auto widget = f.open();
+	click(*widget, "attachment-remove-" + id_text);
+
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "attachment-review-confirm");
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->is_open());
+	CHECK(dialog->title() == "Remove this file?");
+	const auto html = render(*dialog);
+	CHECK(html.find("cannot be undone") != std::string::npos);
+	CHECK(find_by_id<Wt::WFormWidget>(*dialog, "attachment-remove-reason-" + id_text) != nullptr);
+	auto* const safe   = find_by_id<Wt::WPushButton>(*dialog, "attachment-remove-confirm-" + id_text + "-safe");
+	auto* const action = find_by_id<Wt::WPushButton>(*dialog, "attachment-remove-confirm-" + id_text + "-action");
+	REQUIRE(safe != nullptr);
+	REQUIRE(action != nullptr);
+	CHECK(safe->text().toUTF8() == "Cancel");
+	CHECK(action->text().toUTF8() == "Confirm removal");
+	CHECK(action->hasStyleClass("button-destructive"));
+	// The row keeps its Remove: nothing is asked in place.
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attachment-remove-confirm-box-" + id_text) == nullptr);
+	CHECK(f.fixture.tasks_store.all_attachments().size() == 1);
+
+	click(*widget, "attachment-remove-confirm-" + id_text + "-action");
+	CHECK_FALSE(dialog->is_open());
+	CHECK(f.fixture.tasks_store.all_attachments().empty());
+}
+
+TEST_CASE("without JavaScript, Remove asks in the row, with the same ids", "[attachment_review][confirm]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	review_fixture f;
+	const auto     id      = f.attach_with_file("photo.jpg");
+	const auto     id_text = std::to_string(id);
+
+	auto widget = f.open();
+	click(*widget, "attachment-remove-" + id_text);
+	auto* const box = find_by_id<Wt::WWidget>(*widget, "attachment-remove-confirm-box-" + id_text);
+	REQUIRE(box != nullptr);
+	CHECK(render(*box).find("Remove this file?") != std::string::npos);
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "attachment-remove-" + id_text) == nullptr);
+
+	click(*widget, "attachment-remove-confirm-" + id_text + "-safe");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attachment-remove-confirm-box-" + id_text) == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "attachment-remove-" + id_text) != nullptr);
+	CHECK(f.fixture.tasks_store.all_attachments().size() == 1);
+
+	click(*widget, "attachment-remove-" + id_text);
+	type_into(*widget, "attachment-remove-reason-" + id_text, "Asked to");
+	click(*widget, "attachment-remove-confirm-" + id_text + "-action");
+	CHECK(f.fixture.tasks_store.all_attachments().empty());
+}
+
+TEST_CASE("a live task's name opens it in the quick look; an archived one's is a plain link",
+          "[attachment_review][quick_look]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     live_attachment = f.attach("live.jpg", "");
+	const auto     old_task        = f.add_task("Old intake");
+	const auto     old_attachment  = f.attach_to(old_task, "old.jpg", "");
+	f.archive(old_task);
+
+	auto        widget = f.open();
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "attachments-task-dialog");
+	REQUIRE(dialog != nullptr);
+	CHECK_FALSE(dialog->is_open());
+
+	// The archived task's name: the task page, and nothing opens in place.
+	auto* const old_link = find_by_id<Wt::WAnchor>(*widget, "attachment-task-" + std::to_string(old_attachment));
+	REQUIRE(old_link != nullptr);
+	CHECK(old_link->link().url() == app.bookmarkUrl("/tasks/" + std::to_string(old_task)));
+	CHECK(render(*old_link).find("data-in-place") == std::string::npos);
+	old_link->clicked().emit(Wt::WMouseEvent{});
+	CHECK_FALSE(dialog->is_open());
+
+	// A live task's name: still the task page's address, for a modified
+	// click, a new tab and no JavaScript; a plain click opens the quick look.
+	auto* const live_link = find_by_id<Wt::WAnchor>(*widget, "attachment-task-" + std::to_string(live_attachment));
+	REQUIRE(live_link != nullptr);
+	CHECK(live_link->link().url() == app.bookmarkUrl("/tasks/" + std::to_string(f.task_a)));
+	CHECK(render(*live_link).find("data-in-place") != std::string::npos);
+
+	// A modified click is the browser's: nothing opens here.
+	Wt::JavaScriptEvent ctrl{};
+	ctrl.modifiers = Wt::KeyboardModifier::Control;
+	live_link->clicked().emit(Wt::WMouseEvent{ctrl});
+	CHECK_FALSE(dialog->is_open());
+
+	live_link->clicked().emit(Wt::WMouseEvent{});
+	CHECK(dialog->is_open());
+	CHECK(dialog->title() == "Rebuild the intake");
+	CHECK(find_by_id<Wt::WWidget>(*dialog, "save-task") != nullptr);
 }

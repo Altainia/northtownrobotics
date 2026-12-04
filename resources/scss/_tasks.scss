@@ -1159,17 +1159,6 @@ html:has(.task-save-bar) {
   font-size: 0.875rem;
 }
 
-.task-discard-confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: v.$space-sm;
-}
-
-.task-discard-question {
-  font-weight: 600;
-}
-
 // ── The archive popup and /tasks/<id>/archive (archive_form.cpp) ───────────
 
 .archive-form {
@@ -1855,25 +1844,8 @@ html:has(.task-save-bar) {
   margin-inline-start: v.$space-lg;
 }
 
-.comment-delete-confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: v.$space-sm;
-  margin-top: v.$space-sm;
-  padding: v.$space-sm v.$space-md;
-  border: 2px solid v.role(border);
-  border-radius: 4px;
-}
-
-.comment-delete-question {
-  flex-basis: 100%;
-  margin: 0;
-}
-
-.comment-delete-confirm .activity-delete {
-  margin-inline-start: auto;
-}
+// A comment's Delete asked in place, without JavaScript, is an
+// .inline-confirmation (_dialog.scss), with .comment-delete-confirm as a hook.
 
 .comment-body {
   margin: 0 0 v.$space-sm;

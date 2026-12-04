@@ -1,6 +1,9 @@
 #include "attachment_review.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
+#include <Wt/WEvent.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
@@ -9,6 +12,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -22,11 +27,15 @@
 #include "paths.hpp"
 #include "tasks/attachment_orphans.hpp"
 #include "tasks/permissions.hpp"
+#include "tasks/quick_look.hpp"
 #include "tasks/task.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/button.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 
 namespace admin
@@ -46,18 +55,31 @@ namespace admin
 		// is caught by remove_attachment reporting no row removed rather than
 		// by a check here. Harder: the removal has NO undo at all, which is why the
 		// Remove button below only opens a confirm step and a second, distinct
-		// press is what actually calls remove_attachment.
+		// press is what actually calls remove_attachment. That second press is
+		// in the screen's confirmation popup with JavaScript, and in the row,
+		// with the same ids, without.
+		//
+		// A live task's name opens the task in the quick look (tasks::quick_look,
+		// over this page, in its own dialog built with the screen); an archived
+		// task's name is a plain link to its page, since the quick look opens
+		// only a live task.
 		class attachment_review_screen: public admin_shell
 		{
 		public:
 			explicit attachment_review_screen(const render_context& ctx);
+			~attachment_review_screen() override;
 
 		private:
 			void build();
 			void build_orphan_report();
-			void build_row(const tasks::attachment_review_entry& entry, bool can_take_down);
+			void build_row(const tasks::attachment_review_entry& entry, bool can_take_down, bool may_look);
+			// Remove's question: in m_confirm with JavaScript, in the row
+			// (build_confirm) without.
+			void ask_remove(const tasks::attachment_review_entry& entry, const Wt::WWidget& opener);
+			ui::confirmation remove_question(const tasks::attachment_review_entry& entry);
 			void build_confirm(Wt::WContainerWidget* row, const tasks::attachment_review_entry& entry);
 			void remove_now(long long id);
+			void open_task(long long attachment_id, long long task_id);
 
 			std::string uploader_name(long long user_id) const;
 
@@ -121,6 +143,22 @@ namespace admin
 			Wt::WFormWidget* m_reason{nullptr};
 
 			Wt::WContainerWidget* m_host{nullptr};
+			// The "Attachments" heading: where focus goes when nothing nearer
+			// is left (a removed row, a task that no longer opens).
+			Wt::WWidget*          m_list_heading{nullptr};
+
+			// Built with the screen, outside m_host, never rebuilt: Wt cannot
+			// create a <dialog> in an Ajax update. m_confirm asks Remove's
+			// question and the quick look's own (Revert changes…, a comment's
+			// Delete).
+			ui::confirm_popup*    m_confirm{nullptr};
+			ui::modal_dialog*     m_task_dialog{nullptr};
+			// Each task name's link as last built, by attachment id, and the
+			// attachment whose task name was pressed last: a quick look's close
+			// returns focus there.
+			std::map<long long, Wt::WAnchor*> m_task_links;
+			long long                         m_looked_from{0};
+			std::unique_ptr<tasks::quick_look> m_quick_look;
 		};
 
 		attachment_review_screen::attachment_review_screen(const render_context& ctx):
@@ -138,7 +176,78 @@ namespace admin
 			status().live()->setId("attachment-review-live");
 
 			m_host = body()->addNew<Wt::WContainerWidget>();
+
+			m_task_dialog = body()->addNew<ui::modal_dialog>("attachments-task-dialog", "Task");
+			m_task_dialog->set_wide(true);
+			// AFTER the quick look's dialog, and it matters: a widget's script
+			// runs in the update in the order the widgets stand, so the
+			// question's close (which puts focus back in the editor) must come
+			// after the editor's own changes, or dialog.js takes the editor's
+			// fields' baselines from the values a revert is replacing.
+			m_confirm = body()->addNew<ui::confirm_popup>("attachment-review-confirm");
+			m_quick_look = std::make_unique<tasks::quick_look>(
+			  *m_task_dialog,
+			  tasks::quick_look_deps{.db        = m_db,
+			                         .users     = m_users,
+			                         .check     = ui::make_actor_check(ctx),
+			                         .viewer_id = ctx.session.user_id,
+			                         .media_dir = m_media_dir,
+			                         .site_url  = ctx.site_url,
+			                         .formats   = m_formats,
+			                         .zone      = attendance::team_zone().value_or(nullptr),
+			                         // Opening it reads the task's notifications, as
+			                         // the board's does: the bell follows.
+			                         .on_viewed = ctx.refresh_notifications,
+			                         .confirm   = m_confirm},
+			  tasks::quick_look_host{
+			    // It opens only a live task: one archived since this page was
+			    // drawn "is no longer on the board".
+			    .where  = "board",
+			    .redraw = [this] { build(); },
+			    .link_for =
+			      [this](long long task_id) -> Wt::WWidget* {
+				      // The name that was pressed, else any row's for that task.
+				      if(const auto pressed = m_task_links.find(m_looked_from); pressed != m_task_links.end())
+				      {
+					      return pressed->second;
+				      }
+				      for(const auto& [attachment, link]: m_task_links)
+				      {
+					      if(link->link().url().ends_with("/" + std::to_string(task_id)))
+					      {
+						      return link;
+					      }
+				      }
+				      return nullptr;
+			      },
+			    .fallback_focus = [this]() -> const Wt::WWidget& { return *m_list_heading; },
+			    .announce       = [this](const std::string& words) { announce(words); },
+			    .held           = {},
+			    .known_title    = {},
+			    .focused        = {},
+			  });
+
 			build();
+		}
+
+		// Out of line: quick_look is complete here.
+		attachment_review_screen::~attachment_review_screen() = default;
+
+		void attachment_review_screen::open_task(long long attachment_id, long long task_id)
+		{
+			// A use_task_board holder only: the board's own gate. The route's
+			// administer_site implies it today, but the editor must not.
+			const auto held = ui::make_actor_check(m_users, m_session, m_on_signed_out)();
+			if(!held)
+			{
+				return;
+			}
+			if(!auth::can(*held, auth::capability::use_task_board))
+			{
+				return;
+			}
+			m_looked_from = attachment_id;
+			m_quick_look->open(task_id);
 		}
 
 		std::string attachment_review_screen::uploader_name(long long user_id) const
@@ -154,7 +263,9 @@ namespace admin
 			// Once per build, not per row: team_zone() locks and looks the zone up.
 			m_zone = attendance::team_zone().value_or(nullptr);
 			m_host->clear();
-			m_reason = nullptr;
+			m_reason       = nullptr;
+			m_list_heading = nullptr;
+			m_task_links.clear();
 
 			// Derived here for the controls, and derived AGAIN in remove_now
 			// off a session refreshed from the database before anything is
@@ -192,7 +303,8 @@ namespace admin
 			// immediately, named, on the same press that reported the failure.
 			build_orphan_report();
 
-			add_heading(m_host, "h2", "Attachments");
+			m_list_heading = add_heading(m_host, "h2", "Attachments");
+			m_list_heading->setId("attachment-review-list-heading");
 
 			const auto entries = m_db.all_attachments();
 			if(entries.empty())
@@ -206,9 +318,10 @@ namespace admin
 				return;
 			}
 
+			const bool may_look = auth::can(m_session.capabilities, auth::capability::use_task_board);
 			for(const auto& entry: entries)
 			{
-				build_row(entry, permissions.take_down_attachments);
+				build_row(entry, permissions.take_down_attachments, may_look);
 			}
 		}
 
@@ -365,7 +478,8 @@ namespace admin
 			}
 		}
 
-		void attachment_review_screen::build_row(const tasks::attachment_review_entry& entry, bool can_take_down)
+		void attachment_review_screen::build_row(const tasks::attachment_review_entry& entry, bool can_take_down,
+		                                         bool may_look)
 		{
 			const auto id_text = std::to_string(entry.id);
 
@@ -464,6 +578,25 @@ namespace admin
 			task_link->setText(Wt::WString::fromUTF8(
 			  entry.task_title.empty() ? "task " + std::to_string(entry.task_id) + " (no longer on the board)"
 			                           : entry.task_title));
+			m_task_links[entry.id] = task_link;
+
+			// A live task opens in the quick look on a plain click, as a card's
+			// title does on the board; the href stays the task page, for a
+			// modified click, a new tab and no JavaScript (in_session.js leaves
+			// those alone, and so does the handler). An archived task's name is
+			// only the link: the quick look does not open an archived task.
+			if(may_look && !entry.task_archived && !entry.task_title.empty())
+			{
+				ui::in_place(task_link);
+				task_link->clicked().connect(
+				  [this, attachment_id = entry.id, task_id = entry.task_id](const Wt::WMouseEvent& event)
+				  {
+					  if(event.modifiers().empty())
+					  {
+						  open_task(attachment_id, task_id);
+					  }
+				  });
+			}
 
 			if(entry.task_archived)
 			{
@@ -495,86 +628,128 @@ namespace admin
 			actions->setStyleClass("admin-actions");
 
 			auto* const remove = ui::add_button(actions, "Remove", ui::button_kind::destructive, "attachment-remove-" + id_text);
-			// Opens the confirm step and nothing else. This press must never
+			// Opens the question and nothing else. This press must never
 			// reach remove_attachment — see the header's rule about the undo
 			// that does not exist.
-			remove->clicked().connect(
-			  [this, id = entry.id]
-			  {
-				  m_confirming = id;
-				  build();
-			  });
+			remove->clicked().connect([this, entry, remove] { ask_remove(entry, *remove); });
+		}
+
+		ui::confirmation attachment_review_screen::remove_question(const tasks::attachment_review_entry& entry)
+		{
+			const auto id_text = std::to_string(entry.id);
+			return ui::confirmation{
+			  .question     = "Remove this file?",
+			  .explanation  = {},
+			  .safe_label   = "Cancel",
+			  .action_label = "Confirm removal",
+			  .action_kind  = ui::button_kind::destructive,
+			  .id           = "attachment-remove-confirm-" + id_text,
+			  .must_type    = std::nullopt,
+			  .on_confirm   = {},
+			  .on_cancel    = {},
+			  // The warning (with its <strong>) and the reason field, in the
+			  // popup and in the row alike.
+			  .details =
+			    [this, id_text](Wt::WContainerWidget* box)
+			    {
+				    // On the screen, not in window.confirm: the admin surface works
+				    // with JavaScript off, so a scripted dialog is not the gate. The
+				    // emphasis is a real <strong> element because set_plain_text
+				    // would (correctly) escape markup inside a plain WText.
+				    auto* const warning = box->addNew<Wt::WContainerWidget>();
+				    warning->setHtmlTagName("p");
+				    warning->setId("attachment-remove-warning-" + id_text);
+
+				    auto* const warning_lead = warning->addNew<Wt::WText>();
+				    set_plain_text(warning_lead, "Removing this file deletes it from the server and from its task's "
+				                                 "thread immediately, and ");
+
+				    auto* const warning_undo = warning->addNew<Wt::WText>();
+				    warning_undo->setHtmlTagName("strong");
+				    set_plain_text(warning_undo, "cannot be undone");
+
+				    auto* const warning_tail = warning->addNew<Wt::WText>();
+				    set_plain_text(warning_tail, ". There is no unpublish and no restore for an attachment, unlike a "
+				                                 "person on the media screen or a deleted comment: after this, the "
+				                                 "task's timeline is the only surviving record that the file ever "
+				                                 "existed.");
+
+				    // The label is a fixed string, never the filename: WLabel
+				    // renders at XHTML by default (see form_field.cpp), and
+				    // display_name is the uploader's own text. Only one question is
+				    // ever open, so "this file" is unambiguous.
+				    //
+				    // The copy says WHO SEES IT and THAT IT IS PERMANENT, and neither
+				    // half is decoration. What is typed here goes onto the task's
+				    // timeline as a task_field_change row, and task_editor's
+				    // rebuild_history() is unconditional — every holder of
+				    // use_task_board reads "Reason: → <this text>" on that task, not
+				    // only coaches. And there is no delete path for task_field_change
+				    // or task_event anywhere in this codebase: unlike a comment,
+				    // which soft-deletes, this cannot be edited or removed afterwards
+				    // by any screen or any store method. A coach honouring a request
+				    // about a student will reach for that student's name here by
+				    // reflex, and that would publish a new permanent disclosure in
+				    // the course of removing one. "(optional)" alone did not say any
+				    // of that.
+				    auto reason_field =
+				      add_form_field(box, "attachment-remove-reason-" + id_text,
+				                     "Why is this being removed? (optional — every member of the task board can "
+				                     "read this on the task's timeline, permanently: it cannot be edited or "
+				                     "removed afterwards, so do not name a student here)",
+				                     std::make_unique<Wt::WLineEdit>(), false);
+				    // A reason typed and then Cancel is not work to ask about: the
+				    // removal it was for is not happening.
+				    reason_field.control->setAttributeValue("data-dialog-ignore", "");
+				    m_reason = reason_field.control;
+			    },
+			};
+		}
+
+		void attachment_review_screen::ask_remove(const tasks::attachment_review_entry& entry,
+		                                          const Wt::WWidget& opener)
+		{
+			auto* const app = Wt::WApplication::instance();
+			if(app == nullptr || !app->environment().ajax())
+			{
+				// In the row: the screen is redrawn with the question in place of
+				// the row's Remove.
+				m_confirming = entry.id;
+				build();
+				return;
+			}
+			auto question       = remove_question(entry);
+			question.on_confirm = [this, id = entry.id](const std::string&)
+			{
+				remove_now(id);
+				// The row (or, refused, the screen's words) is what is left:
+				// the summary when it says something, else the list's heading.
+				if(status().summary() != nullptr && !status().summary()->isHidden())
+				{
+					m_confirm->return_focus_to(*status().summary());
+				}
+				else if(m_list_heading != nullptr)
+				{
+					m_confirm->return_focus_to(*m_list_heading);
+				}
+			};
+			question.on_cancel = [this] { m_reason = nullptr; };
+			m_confirm->ask(std::move(question), opener);
 		}
 
 		void attachment_review_screen::build_confirm(Wt::WContainerWidget* row,
 		                                             const tasks::attachment_review_entry& entry)
 		{
-			const auto id_text = std::to_string(entry.id);
-
-			auto* const box = row->addNew<Wt::WContainerWidget>();
-			box->setId("attachment-remove-confirm-box-" + id_text);
-			box->setStyleClass("delete-warning");
-
-			// On the screen, not in window.confirm: the admin surface works
-			// with JavaScript off, so a scripted dialog is not the gate. The
-			// emphasis is a real <strong> element because set_plain_text would
-			// (correctly) escape markup inside a plain WText.
-			auto* const warning = box->addNew<Wt::WContainerWidget>();
-			warning->setHtmlTagName("p");
-			warning->setId("attachment-remove-warning-" + id_text);
-
-			auto* const warning_lead = warning->addNew<Wt::WText>();
-			set_plain_text(warning_lead, "Removing this file deletes it from the server and from its task's "
-			                             "thread immediately, and ");
-
-			auto* const warning_undo = warning->addNew<Wt::WText>();
-			warning_undo->setHtmlTagName("strong");
-			set_plain_text(warning_undo, "cannot be undone");
-
-			auto* const warning_tail = warning->addNew<Wt::WText>();
-			set_plain_text(warning_tail, ". There is no unpublish and no restore for an attachment, unlike a "
-			                             "person on the media screen or a deleted comment: after this, the task's "
-			                             "timeline is the only surviving record that the file ever existed.");
-
-			// The label is a fixed string, never the filename: WLabel renders
-			// at XHTML by default (see form_field.cpp), and display_name is
-			// the uploader's own text. Only one confirm step is ever open, so
-			// "this file" is unambiguous.
-			//
-			// The copy says WHO SEES IT and THAT IT IS PERMANENT, and neither
-			// half is decoration. What is typed here goes onto the task's
-			// timeline as a task_field_change row, and task_editor's
-			// rebuild_history() is unconditional — every holder of
-			// use_task_board reads "Reason: → <this text>" on that task, not
-			// only coaches. And there is no delete path for task_field_change
-			// or task_event anywhere in this codebase: unlike a comment, which
-			// soft-deletes, this cannot be edited or removed afterwards by any
-			// screen or any store method. A coach honouring a request about a
-			// student will reach for that student's name here by reflex, and
-			// that would publish a new permanent disclosure in the course of
-			// removing one. "(optional)" alone did not say any of that.
-			auto reason_field =
-			  add_form_field(box, "attachment-remove-reason-" + id_text,
-			                 "Why is this being removed? (optional — every member of the task board can read "
-			                 "this on the task's timeline, permanently: it cannot be edited or removed "
-			                 "afterwards, so do not name a student here)",
-			                 std::make_unique<Wt::WLineEdit>(), false);
-			m_reason = reason_field.control;
-
-			auto* const actions = box->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("admin-actions");
-
-			auto* const confirm = ui::add_button(actions, "Confirm removal", ui::button_kind::destructive,
-			                                     "attachment-remove-confirm-" + id_text);
-			confirm->clicked().connect([this, id = entry.id] { remove_now(id); });
-
-			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "attachment-remove-cancel-" + id_text);
-			cancel->clicked().connect(
-			  [this]
-			  {
-				  m_confirming.reset();
-				  build();
-			  });
+			auto question       = remove_question(entry);
+			question.on_confirm = [this, id = entry.id](const std::string&) { remove_now(id); };
+			question.on_cancel  = [this]
+			{
+				m_confirming.reset();
+				build();
+			};
+			auto* const box = ui::add_inline_confirmation(row, std::move(question));
+			box->setId("attachment-remove-confirm-box-" + std::to_string(entry.id));
+			box->addStyleClass("delete-warning");
 		}
 
 		void attachment_review_screen::remove_now(long long id)

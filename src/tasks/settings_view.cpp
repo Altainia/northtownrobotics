@@ -18,6 +18,7 @@
 #include "tasks/tasks_routes.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/form_checkbox.hpp"
@@ -207,28 +208,24 @@ namespace tasks
 			return back;
 		}
 
-		// The confirmation body, popup and page alike: the sentence, then the
-		// way back first and "Delete type" second, so the destructive button
-		// is never the first or the heaviest thing here.
-		Wt::WPushButton* add_delete_body(Wt::WContainerWidget* parent, const task_type_entry& type,
-		                                 const type_usage& usage, type_form_mode mode)
+		// Delete type's question, popup and page alike: the sentence, then
+		// Cancel first and "Delete type" second, so the destructive button is
+		// never the first or the heaviest thing here. The answers are the
+		// caller's.
+		ui::confirmation delete_question(const task_type_entry& type, const type_usage& usage)
 		{
-			auto* const sentence = ui::add_paragraph(parent, delete_type_sentence(type.name, usage));
-			sentence->setId("type-delete-sentence");
-
-			auto* const actions = add_div(parent, "type-form-actions");
-			if(mode == type_form_mode::popup)
-			{
-				auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "type-delete-cancel");
-				cancel->setAttributeValue("type", "button");
-				cancel->setAttributeValue("data-dialog-action", "request-close");
-			}
-			else
-			{
-				add_back_link(actions, "type-delete-back");
-			}
-			auto* const confirm = ui::add_button(actions, "Delete type", ui::button_kind::destructive, "type-delete-confirm");
-			return confirm;
+			return ui::confirmation{
+			  .question     = "Delete this type?",
+			  .explanation  = delete_type_sentence(type.name, usage),
+			  .safe_label   = "Cancel",
+			  .action_label = "Delete type",
+			  .action_kind  = ui::button_kind::destructive,
+			  .id           = "type-delete",
+			  .must_type    = std::nullopt,
+			  .on_confirm   = {},
+			  .on_cancel    = {},
+			  .details      = {},
+			};
 		}
 	} // namespace
 
@@ -550,6 +547,7 @@ namespace tasks
 		// The screen's one popup, built once with it: a <dialog> is not a tag
 		// Wt can create in an Ajax update. Refilled for Add, Edit and Delete.
 		m_dialog = addNew<ui::modal_dialog>("type-dialog", "Add a type");
+		m_confirm = addNew<ui::confirm_popup>("type-confirm");
 	}
 
 	void settings_view::build_permissions(const settings_entry& current)
@@ -623,6 +621,7 @@ namespace tasks
 	{
 		m_type_rows->clear();
 		m_edit_buttons.clear();
+		m_delete_buttons.clear();
 
 		const auto types = m_db.list_types();
 		if(types.empty())
@@ -688,6 +687,7 @@ namespace tasks
 				         auto* const remove = ui::add_family_button(slot, "Delete…", ui::button_family::text_danger, del_id);
 				         remove->setAttributeValue("aria-label", del_name);
 				         remove->clicked().connect([this, id] { open_delete(id); });
+				         m_delete_buttons[id] = remove;
 			         },
 			         [id, del_id, del_name](Wt::WContainerWidget* slot) {
 				         auto* const remove = slot->addNew<Wt::WAnchor>(ui::page_link(delete_type_path(id)));
@@ -940,22 +940,15 @@ namespace tasks
 		const auto counts = type_usage_counts(m_db);
 		const auto found  = counts.find(id);
 
-		m_deleting          = id;
-		m_type_form         = nullptr;
-		auto* const content = m_dialog->content();
-		content->clear();
-		auto* const holder = content->addNew<Wt::WContainerWidget>();
-		m_dialog_status.attach(holder, "type-dialog-summary", false);
-		auto* const confirm =
-		  add_delete_body(holder, *type, found == counts.end() ? type_usage{} : found->second, type_form_mode::popup);
-		confirm->clicked().connect(this, &settings_view::perform_delete);
-		m_dialog->set_title("Delete this type?");
-		m_dialog->open();
-		// The way back has focus first; the destructive button is a choice.
-		if(auto* const cancel = dynamic_cast<Wt::WPushButton*>(holder->find("type-delete-cancel")))
-		{
-			cancel->setFocus();
-		}
+		m_deleting       = id;
+		auto question    = delete_question(*type, found == counts.end() ? type_usage{} : found->second);
+		question.on_confirm = [this](const std::string&) { perform_delete(); };
+		question.on_cancel  = [this] { m_deleting = 0; };
+		const auto opener   = m_delete_buttons.find(id);
+		const Wt::WWidget& from = opener != m_delete_buttons.end() && opener->second != nullptr
+		                            ? *opener->second
+		                            : (m_add_button != nullptr ? *m_add_button : static_cast<const Wt::WWidget&>(*this));
+		m_confirm->ask(std::move(question), from);
 	}
 
 	void settings_view::perform_delete()
@@ -970,27 +963,41 @@ namespace tasks
 		{
 			return;
 		}
-		m_dialog_status.clear();
+		const auto id = std::exchange(m_deleting, 0);
 
+		// A refusal is said on the page, where the question's close sends
+		// focus.
 		if(!may_manage_board(m_db, *held))
 		{
-			m_dialog_status.report(not_permitted);
+			m_status.report(not_permitted);
+			m_confirm->return_focus_to(*m_status.summary());
 			return;
 		}
 
-		if(!m_db.delete_type(m_deleting))
+		if(!m_db.delete_type(id))
 		{
 			rebuild_type_rows();
-			m_dialog_status.report("This type could not be deleted. It may have been deleted already.");
+			m_status.report("This type could not be deleted. It may have been deleted already.");
+			m_confirm->return_focus_to(*m_status.summary());
 			return;
 		}
 
-		m_deleting = 0;
+		// The row and its Delete… are gone.
 		rebuild_type_rows();
-		close_dialog_to(m_add_button);
-		// Nothing of the deleted type stays behind in the closed popup.
-		m_dialog->content()->clear();
+		if(m_add_button != nullptr)
+		{
+			m_confirm->return_focus_to(*m_add_button);
+		}
 		m_status.announce("Type deleted.");
+	}
+
+	void settings_view::confirm_delete_for_test()
+	{
+		if(auto* const action = dynamic_cast<Wt::WPushButton*>(m_confirm->findById("type-delete-action"));
+		   action != nullptr && m_confirm->is_open())
+		{
+			action->clicked().emit(Wt::WMouseEvent{});
+		}
 	}
 
 	void settings_view::close_dialog_to(Wt::WWidget* target)
@@ -1084,9 +1091,12 @@ namespace tasks
 		}
 		const auto counts = type_usage_counts(m_db);
 		const auto found  = counts.find(m_id);
-		add_delete_body(this, *type, found == counts.end() ? type_usage{} : found->second, type_form_mode::page)
-		  ->clicked()
-		  .connect(this, &delete_type_page::confirm);
+		// The popup's question in place, with its ids: Cancel goes back to
+		// the settings.
+		auto question       = delete_question(*type, found == counts.end() ? type_usage{} : found->second);
+		question.on_confirm = [this](const std::string&) { confirm(); };
+		question.on_cancel  = [] { go_to_settings(); };
+		ui::add_inline_confirmation(this, std::move(question));
 	}
 
 	std::string delete_type_page::summary_for_test() const { return m_status.summary()->text().toUTF8(); }

@@ -1,5 +1,6 @@
 #include "task_editor.hpp"
 
+#include <Wt/Core/observing_ptr.hpp>
 #include <Wt/WApplication.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WEnvironment.h>
@@ -22,6 +23,7 @@
 #include "tasks/comment_thread.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -108,7 +110,7 @@ namespace tasks
 	                         auth::capability_set viewer_capabilities, ui::actor_check check,
 	                         long long viewer_id, auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
 	                         display::date_format formats, const std::chrono::time_zone* zone, editor_host host,
-	                         popup_host hooks):
+	                         popup_host hooks, ui::confirm_popup* confirm):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_permissions{std::move(viewer_permissions)},
@@ -121,7 +123,8 @@ namespace tasks
 	  m_formats{formats},
 	  m_zone{zone},
 	  m_host{host},
-	  m_hooks{std::move(hooks)}
+	  m_hooks{std::move(hooks)},
+	  m_confirm{confirm}
 	{
 		setStyleClass("task-editor");
 		// Once, not per rebuild: the menu it closes is rebuilt, the signal is not.
@@ -179,9 +182,7 @@ namespace tasks
 		m_save_bar          = nullptr;
 		m_save              = nullptr;
 		m_unsaved           = nullptr;
-		m_discard           = nullptr;
-		m_discard_confirm   = nullptr;
-		m_discard_question  = nullptr;
+		m_revert            = nullptr;
 
 		// A NEW div each time, not the old one cleared: a subtree added under
 		// a new element is written as HTML in an Ajax update, rather than
@@ -283,7 +284,7 @@ namespace tasks
 		// members, never re-derived.
 		m_feed = m_activity_host->addNew<comment_thread>(m_db, m_task_id, m_viewer_capabilities, m_check, m_viewer_id,
 		                                                 m_users, m_media_dir, m_site_url, m_formats, m_zone,
-		                                                 own_link_mode());
+		                                                 own_link_mode(), m_confirm);
 		// Owned by the feed's signal, so it goes when a rebuild replaces the feed.
 		m_feed->settled().connect(this, [this] { m_settled.emit(); });
 	}
@@ -420,32 +421,16 @@ namespace tasks
 			              // disabled by a save: the summary is hidden then.
 			              m_unsaved->setAttributeValue("tabindex", "-1");
 
-			              m_discard = ui::add_button(slot, "Discard", ui::button_kind::secondary, "task-discard");
-			              m_discard->setAttributeValue("type", "button");
-			              m_discard->clicked().connect(this, &task_editor::ask_discard);
-
-			              // Discarding loses what was typed: it asks first, naming
-			              // the fields, and "Keep editing" is the safe default.
-			              m_discard_confirm = slot->addNew<Wt::WContainerWidget>();
-			              m_discard_confirm->setId("task-discard-confirm");
-			              m_discard_confirm->setStyleClass("task-discard-confirm");
-			              m_discard_confirm->setAttributeValue("role", "group");
-			              m_discard_confirm->setAttributeValue("aria-labelledby", "task-discard-question");
-			              m_discard_question = ui::add_text(m_discard_confirm, "", "task-discard-question");
-			              m_discard_question->setId("task-discard-question");
-			              auto* const keep =
-			                ui::add_button(m_discard_confirm, "Keep editing", ui::button_kind::secondary, "task-discard-keep");
-			              keep->setAttributeValue("type", "button");
-			              keep->clicked().connect(this, [this] {
-				              m_discard_confirm->hide();
-				              refresh_unsaved();
-				              m_discard->setFocus(true);
-			              });
-			              auto* const yes =
-			                ui::add_button(m_discard_confirm, "Discard changes", ui::button_kind::secondary, "task-discard-yes");
-			              yes->setAttributeValue("type", "button");
-			              yes->clicked().connect(this, &task_editor::discard);
-			              m_discard_confirm->hide();
+			              // Reverting loses what was typed: it asks first, in the
+			              // screen's popup, naming the fields, with "Keep changes"
+			              // focused. No popup to ask in, no Revert.
+			              if(m_confirm != nullptr)
+			              {
+				              m_revert = ui::add_button(slot, "Revert changes\xE2\x80\xA6", ui::button_kind::secondary,
+				                                        "task-revert");
+				              m_revert->setAttributeValue("type", "button");
+				              m_revert->clicked().connect(this, &task_editor::ask_revert);
+			              }
 			              refresh_unsaved();
 		              },
 		              [](Wt::WContainerWidget*) {})
@@ -520,8 +505,10 @@ namespace tasks
 		{
 			ui::set_plain_text(m_unsaved, std::string{no_unsaved});
 			m_unsaved->setAttributeValue("data-dirty-label", Wt::WString::fromUTF8(std::string{unsaved_generic}));
-			m_discard->hide();
-			m_discard_confirm->hide();
+			if(m_revert != nullptr)
+			{
+				m_revert->hide();
+			}
 			if(track)
 			{
 				ui::settle_clean(std::string{task_form_id});
@@ -531,27 +518,45 @@ namespace tasks
 		const std::string named = "Unsaved changes: " + field_list(fields) + ".";
 		ui::set_plain_text(m_unsaved, named);
 		m_unsaved->setAttributeValue("data-dirty-label", Wt::WString::fromUTF8(named));
-		m_discard->setHidden(!m_discard_confirm->isHidden());
+		if(m_revert != nullptr)
+		{
+			m_revert->show();
+		}
 	}
 
-	void task_editor::ask_discard()
+	void task_editor::ask_revert()
 	{
 		const auto fields = unsaved_fields();
-		if(fields.empty() || m_discard_confirm == nullptr)
+		if(fields.empty() || m_confirm == nullptr || m_revert == nullptr)
 		{
 			refresh_unsaved();
 			return;
 		}
-		ui::set_plain_text(m_discard_question, "Discard your changes to " + field_list(fields) + "?");
-		m_discard->hide();
-		m_discard_confirm->show();
-		if(auto* const keep = dynamic_cast<Wt::WPushButton*>(m_discard_confirm->widget(1)))
-		{
-			keep->setFocus(true);
-		}
+		// Watched, not captured raw: the popup outlives a quick look's editor.
+		Wt::Core::observing_ptr<task_editor> self{this};
+		m_confirm->ask(
+		  ui::confirmation{
+		    .question     = "Revert your changes to " + field_list(fields) + "?",
+		    .explanation  = "They go back to what was last saved, and what you typed in them is lost.",
+		    .safe_label   = "Keep changes",
+		    .action_label = "Revert changes",
+		    .action_kind  = ui::button_kind::destructive,
+		    .id           = "task-revert",
+		    .must_type    = std::nullopt,
+		    .on_confirm =
+		      [self](const std::string&) {
+			      if(self)
+			      {
+				      self->revert();
+			      }
+		      },
+		    .on_cancel = {},
+		    .details   = {},
+		  },
+		  *m_revert);
 	}
 
-	void task_editor::discard()
+	void task_editor::revert()
 	{
 		clear_field_error(m_title);
 		clear_field_error(m_start_date);
@@ -569,17 +574,19 @@ namespace tasks
 		m_assignees->set_selected(m_loaded_assignee_ids);
 		update_preview();
 
-		if(m_discard_confirm != nullptr)
-		{
-			m_discard_confirm->hide();
-		}
 		refresh_unsaved();
 		if(m_save != nullptr)
 		{
 			ui::mark_clean(std::string{task_form_id});
 		}
-		m_status.announce("Your changes were discarded.");
+		m_status.announce("Your changes were reverted.");
 		m_title.control->setFocus(true);
+		// Revert changes… is hidden now: the question's close returns focus
+		// to Title instead.
+		if(m_confirm != nullptr && m_confirm->is_open())
+		{
+			m_confirm->return_focus_to(*m_title.control);
+		}
 		m_settled.emit();
 	}
 
@@ -688,15 +695,6 @@ namespace tasks
 		return m_unsaved == nullptr ? std::string{} : m_unsaved->text().toUTF8();
 	}
 
-	void task_editor::press_discard_for_test() { ask_discard(); }
-
-	std::string task_editor::discard_question_for_test() const
-	{
-		return m_discard_question == nullptr || m_discard_confirm->isHidden() ? std::string{}
-		                                                                       : m_discard_question->text().toUTF8();
-	}
-
-	void task_editor::confirm_discard_for_test() { discard(); }
 
 	void task_editor::adopt_current_state(const task_entry& now)
 	{

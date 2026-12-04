@@ -22,6 +22,7 @@ namespace auth
 
 namespace ui
 {
+	class confirm_popup;
 	class modal_dialog;
 }
 
@@ -45,12 +46,19 @@ namespace tasks
 		// none, so a count that drifted is put right). Not for an archived or
 		// vanished task, which does not open. May be empty.
 		std::function<void()> on_viewed;
+		// The host's confirmation popup, built with the host on its full
+		// render: the editor's "Revert changes…" and a comment's Delete ask
+		// in it, over the quick look. Null: no Revert, Delete asks in place.
+		ui::confirm_popup* confirm{nullptr};
 	};
 
-	// The page the quick look sits over: the board, or the timeline.
+	// The page the quick look sits over: the board, the timeline, or the
+	// task attachments page.
 	struct quick_look_host
 	{
 		// "board" | "timeline", for "<title> is no longer on the <where>."
+		// (The attachments page says "board": it lists archived tasks, but the
+		// quick look opens only a live one.)
 		std::string_view where;
 		// After a close, and when the task pressed has vanished: the page is
 		// redrawn from the database.

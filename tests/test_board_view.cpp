@@ -63,9 +63,12 @@ namespace
 		std::vector<std::string> out;
 		for(auto* const t: texts)
 		{
-			// The columns' headings; the New task popup's own is not one, nor
-			// is its close question's ("Discard what you've entered?").
-			if(t->htmlTagName() == "h2" && t->id() != "board-dialog-title" && t->id() != "board-dialog-confirm-q")
+			// The columns' headings; the popups' own are not (the New task
+			// popup's and the confirmation popup's, and each one's close
+			// question, "Discard what you've entered?").
+			const auto id = t->id();
+			if(t->htmlTagName() == "h2" && id != "board-dialog-title" && id != "board-dialog-confirm-q" &&
+			   id != "board-confirm-title" && id != "board-confirm-confirm-q")
 			{
 				out.push_back(t->text().toUTF8());
 			}
@@ -2121,4 +2124,52 @@ TEST_CASE("a drop after the sign-in ended focuses nothing")
 	CHECK(board.focus_target_id().empty());
 	CHECK(app.focus().empty());
 	CHECK(db.find_task(id)->task_status == tasks::status::todo);
+}
+
+TEST_CASE("inside the quick look, Revert changes… and a comment's Delete ask over it, in the board's popup",
+          "[confirm]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-quick-look-confirm"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id      = db.create_task(minimal_task("Fix the intake"), 1);
+	const auto     comment = db.post_comment(id, 1, "A note", {});
+	REQUIRE(comment != 0);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+	board.open_quick_look_for_test(id);
+	auto* const editor = board.quick_look_for_test();
+	REQUIRE(editor != nullptr);
+	auto* const confirm = dynamic_cast<ui::modal_dialog*>(board.findById("board-confirm"));
+	REQUIRE(confirm != nullptr);
+	CHECK_FALSE(confirm->is_open());
+
+	// The revert asks in the board's popup, over the quick look.
+	editor->set_title_for_test("Typed");
+	dynamic_cast<Wt::WPushButton*>(editor->findById("task-revert"))->clicked().emit(Wt::WMouseEvent{});
+	CHECK(confirm->is_open());
+	CHECK(board.dialog_open_for_test());
+	CHECK(confirm->title() == "Revert your changes to Title?");
+	dynamic_cast<Wt::WPushButton*>(board.findById("task-revert-action"))->clicked().emit(Wt::WMouseEvent{});
+	CHECK_FALSE(confirm->is_open());
+	CHECK(board.dialog_open_for_test());
+	CHECK(editor->title_value() == "Fix the intake");
+
+	// A comment's Delete, the same.
+	const auto suffix = std::to_string(comment);
+	dynamic_cast<Wt::WPushButton*>(editor->findById("comment-delete-" + suffix))->clicked().emit(Wt::WMouseEvent{});
+	CHECK(confirm->is_open());
+	CHECK(confirm->title() == "Delete this comment?");
+	CHECK(board.dialog_open_for_test());
+	CHECK_FALSE(db.comments_for(id).front().is_deleted);
+	dynamic_cast<Wt::WPushButton*>(board.findById("comment-delete-confirm-" + suffix + "-action"))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+	CHECK(db.comments_for(id).front().is_deleted);
+	CHECK_FALSE(confirm->is_open());
+	CHECK(board.dialog_open_for_test());
 }

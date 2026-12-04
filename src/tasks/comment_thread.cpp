@@ -1,7 +1,9 @@
 #include "comment_thread.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/Core/observing_ptr.hpp>
 #include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
@@ -16,6 +18,7 @@
 #include "tasks/activity_feed.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/ui_text.hpp"
@@ -57,7 +60,7 @@ namespace tasks
 	                               auth::capability_set viewer_capabilities, ui::actor_check check,
 	                               long long viewer_id, auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
 	                               display::date_format formats, const std::chrono::time_zone* zone,
-	                               ui::own_links own):
+	                               ui::own_links own, ui::confirm_popup* confirm):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_viewer_capabilities{viewer_capabilities},
@@ -68,7 +71,8 @@ namespace tasks
 	  m_site_url{std::move(site_url)},
 	  m_own_links{own},
 	  m_formats{formats},
-	  m_zone{zone}
+	  m_zone{zone},
+	  m_confirm{confirm}
 	{
 		// Not a <section> of its own: it sits inside the task page's
 		// "Activity" section, under that heading.
@@ -278,7 +282,7 @@ namespace tasks
 		}
 	}
 
-	void comment_thread::rebuild_focusing(const std::string& widget_id, bool whole)
+	Wt::WWidget* comment_thread::rebuild_focusing(const std::string& widget_id, bool whole)
 	{
 		if(whole)
 		{
@@ -295,13 +299,14 @@ namespace tasks
 		}
 		if(target == nullptr)
 		{
-			return;
+			return nullptr;
 		}
 		if(dynamic_cast<Wt::WFormWidget*>(target) == nullptr)
 		{
 			target->setTabIndex(-1);
 		}
 		target->setFocus(true);
+		return target;
 	}
 
 	void comment_thread::build_byline(Wt::WContainerWidget* item, long long actor_id, const std::string& what,
@@ -410,42 +415,73 @@ namespace tasks
 		auto* const delete_btn = ui::add_button(actions, "Delete", ui::button_kind::destructive,
 		                                        "comment-delete-" + std::to_string(c.id), ui::button_size::small);
 		delete_btn->addStyleClass("activity-action activity-delete");
-		delete_btn->clicked().connect([this, comment_id] {
+		delete_btn->clicked().connect([this, comment_id, delete_btn] { ask_delete(comment_id, *delete_btn); });
+	}
+
+	namespace
+	{
+		// Delete's question, popup and in place alike: the actions are the
+		// caller's.
+		ui::confirmation delete_question(long long comment_id)
+		{
+			return ui::confirmation{
+			  .question     = "Delete this comment?",
+			  .explanation  = "Its text is removed for everyone, and \xE2\x80\x9C"
+			                  "Comment deleted\xE2\x80\x9D stays in its place.",
+			  .safe_label   = "Cancel",
+			  .action_label = "Delete comment",
+			  .action_kind  = ui::button_kind::destructive,
+			  .id           = "comment-delete-confirm-" + std::to_string(comment_id),
+			  .must_type    = std::nullopt,
+			  .on_confirm   = {},
+			  .on_cancel    = {},
+			  .details      = {},
+			};
+		}
+	} // namespace
+
+	void comment_thread::ask_delete(long long comment_id, const Wt::WWidget& opener)
+	{
+		auto* const app = Wt::WApplication::instance();
+		if(m_confirm == nullptr || app == nullptr || !app->environment().ajax())
+		{
+			// In place, where the list is redrawn with the question under the
+			// comment (build_delete_confirm), its Cancel focused.
 			m_confirming_delete_id = comment_id;
-			rebuild_focusing("comment-delete-cancel-" + std::to_string(comment_id), false);
-		});
+			rebuild_focusing("comment-delete-confirm-" + std::to_string(comment_id) + "-safe", false);
+			return;
+		}
+		// Watched, not captured raw: the popup is the screen's and outlives a
+		// quick look's editor.
+		Wt::Core::observing_ptr<comment_thread> self{this};
+		auto                                    question = delete_question(comment_id);
+		question.on_confirm = [self, comment_id](const std::string&) {
+			if(!self)
+			{
+				return;
+			}
+			// The Delete it was asked from is redrawn away: the question's
+			// close sends focus to the comment's item instead.
+			if(auto* const target = self->perform_delete(comment_id); target != nullptr && self->m_confirm != nullptr)
+			{
+				self->m_confirm->return_focus_to(*target);
+			}
+		};
+		m_confirm->ask(std::move(question), opener);
 	}
 
 	void comment_thread::build_delete_confirm(Wt::WContainerWidget* item, const comment_entry& c)
 	{
-		// In place, not a popup: the same two buttons work with and without
-		// JavaScript, and the comment being asked about is right above.
-		auto* const confirm = item->addNew<Wt::WContainerWidget>();
-		confirm->setStyleClass("comment-delete-confirm");
-		confirm->setAttributeValue("role", "group");
-		confirm->setAttributeValue("aria-labelledby", "comment-delete-question-" + std::to_string(c.id));
-
-		ui::add_paragraph(confirm,
-		                  "Delete this comment? Its text is removed for everyone, and \xE2\x80\x9C"
-		                  "Comment deleted\xE2\x80\x9D stays in its place.",
-		                  "comment-delete-question")
-		  ->setId("comment-delete-question-" + std::to_string(c.id));
-
+		// In place, without JavaScript (or with no popup to ask in): the same
+		// question, words and ids as the popup, right under the comment.
 		const long long comment_id = c.id;
-		// The safe answer first, and the one focus lands on.
-		auto* const keep = ui::add_button(confirm, "Keep comment", ui::button_kind::secondary,
-		                                  "comment-delete-cancel-" + std::to_string(c.id), ui::button_size::small);
-		keep->addStyleClass("activity-action");
-		keep->clicked().connect([this, comment_id] {
-			m_confirming_delete_id.reset();
-			rebuild_focusing("comment-delete-" + std::to_string(comment_id), false);
-		});
-
-		auto* const destroy = ui::add_button(confirm, "Delete comment", ui::button_kind::destructive,
-		                                     "comment-delete-confirm-" + std::to_string(c.id),
-		                                     ui::button_size::small);
-		destroy->addStyleClass("activity-action activity-delete");
-		destroy->clicked().connect([this, comment_id] { perform_delete(comment_id); });
+		auto            question   = delete_question(comment_id);
+		question.on_confirm        = [this, comment_id](const std::string&) { perform_delete(comment_id); };
+		question.on_cancel         = [this, comment_id] {
+                         m_confirming_delete_id.reset();
+                         rebuild_focusing("comment-delete-" + std::to_string(comment_id), false);
+		};
+		ui::add_inline_confirmation(item, std::move(question))->addStyleClass("comment-delete-confirm");
 	}
 
 	void comment_thread::build_edit_form(Wt::WContainerWidget* item, const comment_entry& c)
@@ -1067,25 +1103,26 @@ namespace tasks
 		m_settled.emit();
 	}
 
-	void comment_thread::perform_delete(long long comment_id)
+	Wt::WWidget* comment_thread::perform_delete(long long comment_id)
 	{
 		// ui::actor_check's call-site rule: nothing after a sign-out.
 		const auto held = m_check();
 		if(!held)
 		{
-			return;
+			return nullptr;
 		}
 		m_viewer_capabilities = *held;
 		m_confirming_delete_id.reset();
 		const auto current = find_comment(comment_id);
 		if(!current.has_value() || current->is_deleted || !may_moderate(current->author_id))
 		{
-			rebuild_focusing("comment-" + std::to_string(comment_id), false);
+			auto* const target = rebuild_focusing("comment-" + std::to_string(comment_id), false);
 			m_settled.emit();
-			return;
+			return target;
 		}
 		m_db.delete_comment(comment_id, m_viewer_id);
-		rebuild_focusing("comment-" + std::to_string(comment_id), false);
+		auto* const target = rebuild_focusing("comment-" + std::to_string(comment_id), false);
 		m_settled.emit();
+		return target;
 	}
 } // namespace tasks

@@ -28,6 +28,7 @@ namespace Wt
 
 namespace ui
 {
+	class confirm_popup;
 	class modal_dialog;
 }
 
@@ -171,7 +172,8 @@ namespace tasks
 		void        open_add_type_for_test() { open_type_form(std::nullopt); }
 		void        open_edit_type_for_test(long long id) { open_type_form(id); }
 		void        open_delete_type_for_test(long long id) { open_delete(id); }
-		void        confirm_delete_for_test() { perform_delete(); }
+		// The question's "Delete type", when it is asking.
+		void        confirm_delete_for_test();
 		type_form*  type_form_for_test() const { return m_type_form; }
 		bool        dialog_open_for_test() const;
 		std::string dialog_text_for_test() const;
@@ -198,9 +200,13 @@ namespace tasks
 		Wt::WContainerWidget*           m_type_rows{nullptr};
 		Wt::WWidget*                    m_add_button{nullptr};
 		std::map<long long, Wt::WWidget*> m_edit_buttons;
+		std::map<long long, Wt::WWidget*> m_delete_buttons;
 
 		ui::modal_dialog*        m_dialog{nullptr};
 		status_region            m_dialog_status;
+		// Delete type's question ("Delete this type?"), its own popup, built
+		// with the screen like m_dialog.
+		ui::confirm_popup*       m_confirm{nullptr};
 		type_form*               m_type_form{nullptr};
 		std::optional<long long> m_editing;
 		long long                m_deleting{0};

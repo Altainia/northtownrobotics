@@ -27,7 +27,7 @@ import { createAccount, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { removeUnusedImage } from '../media-cleanup';
 import { deleteRobotAt, openSeededRobotEditor, publishRobot } from '../robot-editor';
-import { openNewTaskPopup } from '../task-board';
+import { archiveTask, openNewTaskPopup } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
@@ -3946,13 +3946,16 @@ test.describe('accessibility across the admin surface', () => {
 
         await clickSettled(page, `#attachment-remove-${attachmentId}`);
 
-        // Direct evidence the confirm step really rendered, NOT an inference
-        // from "axe found nothing" — a scan that reached a row whose confirm
-        // box failed to open would be just as green as this one.
-        await expect(page.locator(`#attachment-remove-confirm-box-${attachmentId}`)).toBeVisible();
+        // Direct evidence the question really opened, NOT an inference from
+        // "axe found nothing" — a scan that reached a row whose popup failed
+        // to open would be just as green as this one. With JavaScript it is
+        // the screen's confirmation popup.
+        const confirm = page.locator('#attachment-review-confirm');
+        await expect(confirm).toBeVisible();
+        await expect(page.locator('#attachment-review-confirm-title')).toHaveText('Remove this file?');
         await expect(page.locator(`#attachment-remove-warning-${attachmentId}`)).toBeVisible();
-        await expect(page.locator(`#attachment-remove-confirm-${attachmentId}`)).toBeVisible();
-        await expect(page.locator(`#attachment-remove-cancel-${attachmentId}`)).toBeVisible();
+        await expect(page.locator(`#attachment-remove-confirm-${attachmentId}-action`)).toBeVisible();
+        await expect(page.locator(`#attachment-remove-confirm-${attachmentId}-safe`)).toBeFocused();
         // The reason field and its label, which is what carries the
         // "everyone on the board reads this, permanently" copy — an input
         // with no associated label is precisely what this second scan exists
@@ -3963,12 +3966,26 @@ test.describe('accessibility across the admin surface', () => {
           page.locator(`label[for="attachment-remove-reason-${attachmentId}"]`),
         ).toContainText('every member of the task board can read this');
 
-        await scan('with the Remove confirm step open');
+        await scan('with the Remove question open');
 
         // Left as found, so nothing this scan did can affect another test:
-        // Cancel closes the box without touching the row or the file.
-        await clickSettled(page, `#attachment-remove-cancel-${attachmentId}`);
-        await expect(page.locator(`#attachment-remove-confirm-box-${attachmentId}`)).toHaveCount(0);
+        // Cancel closes the question without touching the row or the file,
+        // and focus is back on Remove.
+        await clickSettled(page, `#attachment-remove-confirm-${attachmentId}-safe`);
+        await expect(confirm).toBeHidden();
+        await expect(page.locator(`#attachment-remove-${attachmentId}`)).toBeFocused();
+
+        // THE THIRD STATE: the task's name opens it in the quick look, over
+        // this page, with the task's editor in it.
+        await clickSettled(page, `#attachment-task-${attachmentId}`);
+        const look = page.locator('#attachments-task-dialog');
+        await expect(look).toBeVisible();
+        await expect(look.locator('.task-editor')).toBeVisible();
+        await expect(look.locator('#attachments-task-dialog-title')).toHaveText(A11Y_ATTACHMENT_TASK);
+        await scan('with a task open in the quick look');
+        await page.keyboard.press('Escape');
+        await expect(look).toBeHidden();
+        await expect(page.locator(`#attachment-task-${attachmentId}`)).toBeFocused();
       }
 
       await coach.close();
@@ -4211,6 +4228,130 @@ test.describe('Save buttons follow the form', () => {
       } finally {
         await context.close();
       }
+    }
+  });
+});
+
+// ── The task attachments page: Remove asks in a popup, a task opens in the quick look ──
+
+test.describe('the task attachments page', () => {
+  // A task and a file of this test's own, on the shared board.
+  async function taskWithFile(page: Page, title: string, file: string): Promise<{ path: string; id: string }> {
+    await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page);
+    await submitForm(page, [['#task-title', title]], '#task-create-open');
+    await waitForDomQuiet(page);
+    await expect(page.locator('.task-editor')).toBeVisible();
+    const path = new URL(page.url()).pathname;
+    await gotoSettled(page, path);
+    await waitForDomQuiet(page);
+    await page
+      .locator('.attachment-form input[type="file"]')
+      .setInputFiles({ name: file, mimeType: 'text/plain', buffer: Buffer.from('Attachments page fixture.', 'utf8') });
+    await clickSettled(page, '#attachment-submit');
+    await expect(page.locator('.attachment', { hasText: file })).toBeVisible({ timeout: 20_000 });
+    await gotoSettled(page, '/admin/media/tasks');
+    const row = page.locator('.attachment-review-row', { hasText: file }).first();
+    const id = ((await row.getAttribute('id')) ?? '').replace('attachment-row-', '');
+    expect(id).not.toBe('');
+    return { path, id };
+  }
+
+  test('a live task opens in the quick look; Remove asks in a popup; an archived task is its page', async ({
+    browser,
+  }) => {
+    const { context, page } = await coachBrowser(browser);
+    const stamp = Date.now();
+    const title = `E2E Attachments Quick Look ${stamp}`;
+    const file = `e2e-attachments-quick-look-${stamp}.txt`;
+    try {
+      const { path, id } = await taskWithFile(page, title, file);
+      const taskId = path.split('/').pop()!;
+      await waitForDomQuiet(page);
+
+      // The name is still the task page's link, for a new tab and no
+      // JavaScript; a plain click opens the quick look over this page.
+      const name = page.locator(`#attachment-task-${id}`);
+      await expect(name).toHaveAttribute('href', new RegExp(`(^|/)tasks/${taskId}$`));
+      await clickSettled(page, name);
+      const look = page.locator('#attachments-task-dialog');
+      await expect(look).toBeVisible();
+      await expect(look.locator('.task-editor')).toBeVisible();
+      await expect(page).toHaveURL(/\/admin\/media\/tasks(\?[^#]*)?$/);
+
+      // Inside it, Revert changes… asks over it: two dialogs open, "Keep
+      // changes" focused, and keeping them leaves the quick look as it was.
+      await look.locator('#task-editor-title').fill(`${title}, typed`);
+      await look.locator('#task-editor-title').blur();
+      await expect(look.locator('#task-revert')).toBeVisible();
+      await clickSettled(page, look.locator('#task-revert'));
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
+      await expect(page.locator('#attachment-review-confirm-title')).toHaveText('Revert your changes to Title?');
+      await expect(page.locator('#task-revert-safe')).toBeFocused();
+      await clickSettled(page, '#task-revert-action');
+      await expect(page.locator('dialog[open]')).toHaveCount(1);
+      await expect(look.locator('#task-editor-title')).toHaveValue(title);
+
+      await page.keyboard.press('Escape');
+      await expect(look).toBeHidden();
+      await expect(name).toBeFocused();
+
+      // Remove: the screen's popup, Cancel focused, and Cancel returns to it.
+      await clickSettled(page, `#attachment-remove-${id}`);
+      await expect(page.locator('#attachment-review-confirm')).toBeVisible();
+      await expect(page.locator(`#attachment-remove-confirm-${id}-safe`)).toBeFocused();
+      await clickSettled(page, `#attachment-remove-confirm-${id}-safe`);
+      await expect(page.locator('#attachment-review-confirm')).toBeHidden();
+      await expect(page.locator(`#attachment-remove-${id}`)).toBeFocused();
+
+      // Archived, its name is only the task page's link.
+      await gotoSettled(page, path);
+      await archiveTask(page);
+      await gotoSettled(page, '/admin/media/tasks');
+      await waitForDomQuiet(page);
+      await expect(page.locator(`#attachment-row-${id}`)).toContainText('Archived');
+      await clickSettled(page, `#attachment-task-${id}`);
+      await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}(\\?[^#]*)?$`));
+      await expect(page.locator('h1')).toHaveText(title);
+
+      // Removed through the popup's own action.
+      await gotoSettled(page, '/admin/media/tasks');
+      await waitForDomQuiet(page);
+      await clickSettled(page, `#attachment-remove-${id}`);
+      await clickSettled(page, `#attachment-remove-confirm-${id}-action`);
+      await expect(page.locator('#attachment-review-confirm')).toBeHidden();
+      await expect(page.locator(`#attachment-row-${id}`)).toHaveCount(0);
+      await expect(page.locator('#attachment-review-list-heading')).toBeFocused();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('without JavaScript, Remove asks in the row, with the same ids', async ({ browser }) => {
+    const scripted = await coachBrowser(browser);
+    const stamp = Date.now();
+    const file = `e2e-attachments-plain-${stamp}.txt`;
+    let id = '';
+    try {
+      id = (await taskWithFile(scripted.page, `E2E Attachments Plain ${stamp}`, file)).id;
+    } finally {
+      await scripted.context.close();
+    }
+    const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+    try {
+      await gotoSettled(page, '/admin/media/tasks');
+      await page.locator(`#attachment-remove-${id}`).click();
+      const box = page.locator(`#attachment-remove-confirm-box-${id}`);
+      await expect(box).toBeVisible();
+      await expect(box).toContainText('Remove this file?');
+      await expect(page.locator(`#attachment-remove-confirm-${id}-safe`)).toHaveText('Cancel');
+      await page.locator(`#attachment-remove-confirm-${id}-safe`).click();
+      await expect(box).toHaveCount(0);
+      await page.locator(`#attachment-remove-${id}`).click();
+      await page.locator(`#attachment-remove-confirm-${id}-action`).click();
+      await expect(page.locator(`#attachment-row-${id}`)).toHaveCount(0);
+    } finally {
+      await context.close();
     }
   });
 });

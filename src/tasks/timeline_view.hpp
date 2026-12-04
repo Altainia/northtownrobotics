@@ -24,6 +24,7 @@
 
 namespace ui
 {
+	class confirm_popup;
 	class modal_dialog;
 }
 
@@ -107,6 +108,8 @@ namespace tasks
 		std::map<long long, std::string>  m_titles;
 
 		ui::modal_dialog*           m_dialog{nullptr};
+		// The quick look's confirmation popup (quick_look_deps::confirm).
+		ui::confirm_popup* m_confirm{nullptr};
 		std::unique_ptr<quick_look> m_quick_look;
 
 		void build_controls(const std::vector<auth::capability_holder>& board_users);

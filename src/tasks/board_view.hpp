@@ -32,6 +32,7 @@ namespace auth
 
 namespace ui
 {
+	class confirm_popup;
 	class modal_dialog;
 }
 
@@ -199,6 +200,8 @@ namespace tasks
 		// <dialog> cannot be created in an Ajax update). Only its content is
 		// refilled, per open.
 		ui::modal_dialog* m_dialog{nullptr};
+		// The quick look's confirmation popup (quick_look_deps::confirm).
+		ui::confirm_popup* m_confirm{nullptr};
 		status_region     m_dialog_status;
 		new_task_form*    m_form{nullptr};
 		// What opened the popup, so focus can go back to it — or to its

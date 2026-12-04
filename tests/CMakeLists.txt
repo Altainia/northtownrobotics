@@ -77,13 +77,21 @@ set(NTR_TASK_DB_SRC
 # header, the side panel, and the rest), and it builds the shared assignee
 # picker and the archive popup's body on a modal_dialog — so all of them or
 # none.
-set(NTR_TASK_PAGE_SRC
+#
+# NTR_TASK_EDITOR_SRC is the same without the popups (modal_dialog.cpp and
+# the confirm_popup.cpp its "Revert changes…" and a comment's Delete ask in):
+# the admin core already carries those two, and its /admin/media/tasks opens
+# a task in the quick look (quick_look.cpp, the editor, its activity feed).
+set(NTR_TASK_EDITOR_SRC
   ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_header.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_details_panel.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/archive_form.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp)
+  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp)
+set(NTR_TASK_PAGE_SRC
+  ${NTR_TASK_EDITOR_SRC}
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp)
 
 # The tier-2 media store: the manifest, its scanner, and the database it
 # writes into. 15 targets. manifest_writer.cpp is deliberately NOT here — it
@@ -168,6 +176,12 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  # The attachments page opens a live task in the quick look.
+  ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
+  ${NTR_TASK_EDITOR_SRC}
+  ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/photo_tray_view.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_store.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_listing.cpp
@@ -1573,6 +1587,9 @@ catch_discover_tests(test_blockers_section)
 add_executable(test_comment_thread test_comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  # A comment's Delete asks in the screen's confirmation popup.
+  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${NTR_TASK_DB_SRC}
@@ -1612,6 +1629,7 @@ add_executable(test_settings_view test_settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp

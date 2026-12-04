@@ -31,6 +31,7 @@
 
 namespace ui
 {
+	class confirm_popup;
 	class modal_dialog;
 }
 
@@ -80,8 +81,8 @@ namespace tasks
 	//   by, and Watchers.
 	//
 	// One bar at the bottom saves what update_task saves (title, description,
-	// type, dates, assignees): "Unsaved changes: <fields>", Discard and "Save
-	// changes" with JavaScript, a plain "Save changes" without. A stale save
+	// type, dates, assignees): "Unsaved changes: <fields>", "Revert changes…"
+	// and "Save changes" with JavaScript, a plain "Save changes" without. A stale save
 	// shows the "What changed / Theirs / Yours" panel just above the bar and
 	// keeps every typed value. Status, watching, archiving and blockers each
 	// write at once, on their own.
@@ -102,6 +103,14 @@ namespace tasks
 	// and the popup stay put; every save tells hooks.title_changed, and
 	// an archive closes its own popup and tells hooks.archived rather than
 	// rebuilding.
+	//
+	// `confirm` is the screen's confirmation popup (the task page's, the
+	// board's, the timeline's or the attachments page's), built with that
+	// screen: an editor in the quick look is built in an Ajax update, where
+	// Wt cannot create a <dialog>, so it never makes its own. "Revert
+	// changes…" and a comment's Delete ask in it, over the quick look when
+	// the editor is in one. Without one (a test), there is no Revert
+	// changes… and a comment's Delete asks in place.
 	class task_editor: public Wt::WContainerWidget
 	{
 	public:
@@ -110,7 +119,8 @@ namespace tasks
 		           auth::user_db& users,
 		           std::filesystem::path media_dir = {}, std::string site_url = {},
 		           display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr,
-		           editor_host host = editor_host::page, popup_host hooks = {});
+		           editor_host host = editor_host::page, popup_host hooks = {},
+		           ui::confirm_popup* confirm = nullptr);
 
 		// What a host focuses first: Title when it may be edited, else the
 		// first enabled control; null when there is none.
@@ -191,12 +201,10 @@ namespace tasks
 		void        choose_status_for_test(status s);
 		// The polite region's text (what a success said).
 		std::string announcement_for_test() const;
-		// The save bar's sentence (empty without JavaScript), Discard and its
-		// confirmation.
+		// The save bar's sentence (empty without JavaScript).
 		std::string unsaved_text_for_test() const;
-		void        press_discard_for_test();
-		std::string discard_question_for_test() const;
-		void        confirm_discard_for_test();
+		// What the question's "Revert changes" does.
+		void        revert_for_test() { revert(); }
 		void        toggle_details_for_test();
 
 	private:
@@ -222,6 +230,8 @@ namespace tasks
 		const std::chrono::time_zone* m_zone{nullptr};
 		editor_host           m_host{editor_host::page};
 		popup_host            m_hooks;
+		// The screen's confirmation popup, never this editor's; may be null.
+		ui::confirm_popup*    m_confirm{nullptr};
 
 		// The row as this form last loaded it: construction, a successful
 		// write, or a stale refusal (adopt_current_state). NEVER re-read from
@@ -348,11 +358,10 @@ namespace tasks
 		// has_save_control()'s answer.
 		Wt::WContainerWidget*  m_save_bar{nullptr};
 		Wt::WPushButton*       m_save{nullptr};
-		// With JavaScript only: the sentence, Discard, and its confirmation.
+		// With JavaScript only: the sentence and "Revert changes…" (only with
+		// a confirmation popup to ask in).
 		Wt::WText*             m_unsaved{nullptr};
-		Wt::WPushButton*       m_discard{nullptr};
-		Wt::WContainerWidget*  m_discard_confirm{nullptr};
-		Wt::WText*             m_discard_question{nullptr};
+		Wt::WPushButton*       m_revert{nullptr};
 
 		// Tears down m_body and builds the page again from the task as it
 		// stands NOW. Called by the constructor and after a successful
@@ -389,8 +398,10 @@ namespace tasks
 		// page shows them; empty when nothing differs from the loaded row.
 		std::vector<std::string> unsaved_fields() const;
 		void refresh_unsaved();
-		void ask_discard();
-		void discard();
+		// "Revert your changes to <fields>?" in m_confirm; its "Revert
+		// changes" is revert(), which puts back what was last loaded or saved.
+		void ask_revert();
+		void revert();
 		// Moves the whole m_loaded_* snapshot onto `now`: after a successful
 		// write and after a stale refusal alike, because both mean "what
 		// this form holds is no longer what it must diff against".
