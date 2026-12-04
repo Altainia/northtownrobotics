@@ -42,6 +42,7 @@ async function deleteRemainingE2eMessages(page: Page): Promise<string[]> {
       continue;
     }
     await clickSettled(page, '#inbox-delete');
+    await clickSettled(page, page.locator('#inbox-delete-confirm-action:visible'));
     await expect(page.locator('#inbox-deleted')).toBeVisible();
   }
   throw new Error('e2e: the inbox cleanup did not converge');

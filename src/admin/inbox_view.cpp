@@ -1,6 +1,8 @@
 #include "inbox_view.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
@@ -15,6 +17,7 @@
 #include "display/date_format.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
@@ -182,6 +185,10 @@ namespace admin
 			void build();
 			void mark(bool handled);
 			void remove();
+			// "Delete the message from <name>?", asked in m_confirm with
+			// JavaScript and in place of the button without (m_asking), with
+			// the same ids: the delete is a hard one, with no undo.
+			ui::confirmation delete_question();
 
 			contact_db&              m_store;
 			auth::user_db&           m_users;
@@ -202,6 +209,11 @@ namespace admin
 			contact_submission_entry m_entry;
 
 			Wt::WContainerWidget* m_host{nullptr};
+			// The delete's question, outside m_host: a <dialog> is built on
+			// the full render, never in an Ajax update.
+			ui::confirm_popup*    m_confirm{nullptr};
+			// Without JavaScript: the question stands where the button was.
+			bool                  m_asking{false};
 		};
 
 		inbox_detail_screen::inbox_detail_screen(contact_submission_entry entry, const render_context& ctx):
@@ -230,6 +242,7 @@ namespace admin
 
 			attach_status("inbox-summary");
 			m_host    = body()->addNew<Wt::WContainerWidget>();
+			m_confirm = body()->addNew<ui::confirm_popup>("inbox-confirm");
 			build();
 		}
 
@@ -316,8 +329,78 @@ namespace admin
 				return;
 			}
 
-			auto* const destroy = ui::add_button(actions, "Delete this message permanently", ui::button_kind::destructive, "inbox-delete");
-			destroy->clicked().connect([this] { remove(); });
+			if(m_asking)
+			{
+				// Without JavaScript: the question in place of the button, as
+				// the popup asks it, with the same ids.
+				auto c      = delete_question();
+				c.on_cancel = [this]
+				{
+					auto* const self = this;
+					self->m_asking   = false;
+					self->build();
+					ui::focus_in_place({"inbox-delete"});
+				};
+				const auto safe_id = c.id + "-safe";
+				auto* const box    = ui::add_inline_confirmation(actions, std::move(c));
+				if(auto* const safe = box->findById(safe_id))
+				{
+					safe->setFocus();
+				}
+				return;
+			}
+			auto* const destroy =
+			  ui::add_button(actions, "Delete this message permanently…", ui::button_kind::destructive, "inbox-delete");
+			destroy->clicked().connect(
+			  [this, destroy]
+			  {
+				  if(Wt::WApplication::instance()->environment().ajax())
+				  {
+					  m_confirm->ask(delete_question(), *destroy);
+					  return;
+				  }
+				  m_asking = true;
+				  build();
+			  });
+		}
+
+		ui::confirmation inbox_detail_screen::delete_question()
+		{
+			// Named as the screen shows it: the sender, and the subject when
+			// there is one.
+			const auto named = "Delete the message from " + m_entry.name +
+			                   (m_entry.subject.empty() ? std::string{} : ", \"" + m_entry.subject + "\"") + "?";
+			return ui::confirmation{
+			  .question     = named,
+			  .explanation  = "It is deleted for everyone and cannot be undone.",
+			  .safe_label   = "Cancel",
+			  .action_label = "Delete permanently",
+			  .action_kind  = ui::button_kind::destructive,
+			  .id           = "inbox-delete-confirm",
+			  .must_type    = std::nullopt,
+			  .on_confirm   = [this](const std::string&)
+			  {
+				  auto* const self = this;
+				  self->m_asking   = false;
+				  self->remove();
+				  // The message is gone with its opener, or a refusal says why:
+				  // focus goes there (a no-op without the popup open).
+				  if(!self->m_confirm->is_open())
+				  {
+					  return;
+				  }
+				  if(self->status().summary() != nullptr && !self->status().summary()->isHidden())
+				  {
+					  self->m_confirm->return_focus_to(*self->status().summary());
+				  }
+				  else if(auto* const deleted = self->m_host->findById("inbox-deleted"))
+				  {
+					  self->m_confirm->return_focus_to(*deleted);
+				  }
+			  },
+			  .on_cancel = {},
+			  .details   = {},
+			};
 		}
 
 		void inbox_detail_screen::mark(bool handled)

@@ -71,6 +71,8 @@ export async function deleteContactMessages(page: Page, name: string) {
     }
     await clickSettled(page, link);
     await clickSettled(page, '#inbox-delete');
+    // Delete… asks first: the popup, or in place without scripts.
+    await clickSettled(page, page.locator('#inbox-delete-confirm-action:visible'));
     await expect(page.locator('#inbox-deleted')).toBeVisible();
   }
   throw new Error(`e2e: could not delete every contact message from '${name}'`);

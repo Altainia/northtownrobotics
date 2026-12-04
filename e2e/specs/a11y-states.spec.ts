@@ -4413,6 +4413,34 @@ const states: PageState[] = [
     undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('New row', scheme)),
   },
   {
+    // A message's "Delete this message permanently…" asks in the screen's
+    // popup (admin/inbox_view.cpp), built only by the press. The message is
+    // the scan's own and is deleted again in undo().
+    name: 'an inbox message asking to confirm its deletion',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const name = inboxFixtureName('delete question', scheme);
+      await submitContactMessage(page, {
+        name,
+        email: 'a11y-delete-question@example.invalid',
+        subject: 'Disposable',
+        body: 'Filed for the delete question scan.',
+      });
+      await gotoSettled(page, '/admin/inbox');
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#inbox-delete');
+      await expect(page.locator('dialog#inbox-confirm[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#inbox-confirm[open][aria-labelledby="inbox-confirm-title"]',
+      'dialog#inbox-confirm[open] .confirm-explanation',
+      'dialog#inbox-confirm[open] #inbox-delete-confirm-safe',
+      'dialog#inbox-confirm[open] #inbox-delete-confirm-action',
+    ],
+    undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('delete question', scheme)),
+  },
+  {
     // The bell's panel with its Contact messages group: the group, its rows
     // (a one-line, ellipsised subject beside a <time>) and "Open the inbox"
     // exist only while this reader has an unread, unhandled message, and

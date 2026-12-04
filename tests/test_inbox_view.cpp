@@ -7,6 +7,7 @@
 #include "admin/inbox_view.hpp"
 #include "admin_test_fixture.hpp"
 #include "widgets/date_text.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "zone_scope.hpp"
 
 // EVERY fixture here signs in as a real administrator, and that is not
@@ -123,7 +124,104 @@ TEST_CASE("marking handled and deleting drive the store, not just the markup", "
 	CHECK(fixture.contact_store.unhandled_count() == 0);
 
 	click(*widget, "inbox-delete");
+	click(*widget, "inbox-delete-confirm-action");
 	CHECK_FALSE(fixture.contact_store.find(id).has_value());
+}
+
+TEST_CASE("Delete this message permanently asks in the screen's popup, and only its action deletes", "[inbox]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"inbox-delete-asks"};
+	fixture.sign_in_as(auth::role::admin);
+	const auto id = add_submission(fixture.contact_store, "Someone", "text", false);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_inbox_detail(id, ctx);
+	REQUIRE(widget != nullptr);
+
+	auto* const opener = find_by_id<Wt::WPushButton>(*widget, "inbox-delete");
+	REQUIRE(opener != nullptr);
+	CHECK(opener->text().toUTF8() == "Delete this message permanently…");
+	CHECK(opener->hasStyleClass("button-destructive"));
+
+	click(*widget, "inbox-delete");
+	CHECK(fixture.contact_store.find(id).has_value());
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "inbox-confirm");
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->is_open());
+	CHECK(dialog->title() == "Delete the message from Someone, \"Subject for Someone\"?");
+	CHECK(render(*dialog).find("It is deleted for everyone and cannot be undone.") != std::string::npos);
+	auto* const safe = find_by_id<Wt::WPushButton>(*widget, "inbox-delete-confirm-safe");
+	REQUIRE(safe != nullptr);
+	CHECK(safe->text().toUTF8() == "Cancel");
+	auto* const action = find_by_id<Wt::WPushButton>(*widget, "inbox-delete-confirm-action");
+	REQUIRE(action != nullptr);
+	CHECK(action->text().toUTF8() == "Delete permanently");
+	CHECK(action->hasStyleClass("button-destructive"));
+
+	click(*widget, "inbox-delete-confirm-safe");
+	CHECK_FALSE(dialog->is_open());
+	CHECK(fixture.contact_store.find(id).has_value());
+
+	click(*widget, "inbox-delete");
+	click(*widget, "inbox-delete-confirm-action");
+	CHECK_FALSE(dialog->is_open());
+	CHECK_FALSE(fixture.contact_store.find(id).has_value());
+	CHECK(find_by_id<Wt::WWidget>(*widget, "inbox-deleted") != nullptr);
+}
+
+TEST_CASE("without JavaScript Delete this message permanently asks in place, with the same ids", "[inbox]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"inbox-delete-asks-plain"};
+	fixture.sign_in_as(auth::role::admin);
+	const auto id = add_submission(fixture.contact_store, "Someone", "text", false);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_inbox_detail(id, ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "inbox-delete");
+	CHECK(fixture.contact_store.find(id).has_value());
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "inbox-confirm")->is_open());
+	CHECK(text_of(*widget, "inbox-delete-confirm-question") == "Delete the message from Someone, \"Subject for Someone\"?");
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "inbox-delete") == nullptr);
+
+	click(*widget, "inbox-delete-confirm-safe");
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "inbox-delete") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "inbox-delete-confirm-question") == nullptr);
+	CHECK(fixture.contact_store.find(id).has_value());
+
+	click(*widget, "inbox-delete");
+	click(*widget, "inbox-delete-confirm-action");
+	CHECK_FALSE(fixture.contact_store.find(id).has_value());
+	CHECK(find_by_id<Wt::WWidget>(*widget, "inbox-deleted") != nullptr);
+}
+
+TEST_CASE("the delete question of a message with no subject names only its sender", "[inbox]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"inbox-delete-no-subject"};
+	fixture.sign_in_as(auth::role::admin);
+	contact_submission_entry entry;
+	entry.name        = "No Subject";
+	entry.email       = "sender@example.com";
+	entry.body        = "Hello.";
+	entry.received_at = Wt::WDateTime{Wt::WDate{2026, 5, 1}, Wt::WTime{12, 0}};
+	const auto id     = fixture.contact_store.record(entry);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_inbox_detail(id, ctx);
+	REQUIRE(widget != nullptr);
+	click(*widget, "inbox-delete");
+	CHECK(find_by_id<ui::modal_dialog>(*widget, "inbox-confirm")->title() == "Delete the message from No Subject?");
 }
 
 TEST_CASE("a message sent with no subject is headed \"(no subject)\", never an empty heading", "[inbox]")
@@ -147,7 +245,11 @@ TEST_CASE("a message sent with no subject is headed \"(no subject)\", never an e
 	REQUIRE(widget != nullptr);
 	const auto html = render(*widget);
 	CHECK(html.find("(no subject)</h2>") != std::string::npos);
-	CHECK(html.find("></h2>") == std::string::npos);
+	// The page's own headings, before the closed delete question, whose
+	// heading is empty until it is asked (a closed <dialog> is not shown).
+	const auto popup = html.find("id=\"inbox-confirm\"");
+	REQUIRE(popup != std::string::npos);
+	CHECK(html.substr(0, popup).find("></h2>") == std::string::npos);
 }
 
 TEST_CASE("an inbox detail path with no such submission renders nothing", "[inbox]")
@@ -188,6 +290,7 @@ TEST_CASE("a demotion between the render and the press deletes no submission", "
 	fixture.demote(editor_id, auth::role::student);
 
 	click(*widget, "inbox-delete");
+	click(*widget, "inbox-delete-confirm-action");
 
 	CHECK(fixture.contact_store.find(id).has_value());
 	CHECK(text_of(*widget, "inbox-summary").find("access changed") != std::string::npos);
@@ -238,6 +341,7 @@ TEST_CASE("an account removed between the render and the press is signed out of 
 	fixture.remove_account(editor_id);
 
 	click(*widget, "inbox-delete");
+	click(*widget, "inbox-delete-confirm-action");
 
 	CHECK(fixture.contact_store.find(id).has_value());
 	CHECK(fixture.signed_out);
@@ -277,6 +381,7 @@ TEST_CASE("marking handled, unhandled and deleting each ask the bell to refresh,
 
 	fixture.on_notification_refresh = {};
 	click(*widget, "inbox-delete");
+	click(*widget, "inbox-delete-confirm-action");
 	REQUIRE_FALSE(fixture.contact_store.find(id).has_value());
 	CHECK(fixture.notification_refreshes == after_open + 3);
 }

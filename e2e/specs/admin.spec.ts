@@ -17,6 +17,7 @@ import {
   expectFormValues,
   gotoSettled,
   markUnscripted,
+  reloadSettled,
   setForm,
   submitForm,
   waitForDomQuiet,
@@ -1260,6 +1261,80 @@ test.describe('the editing cycle', () => {
       await coach.close();
     }
   });
+
+  // "Delete this message permanently…" asks first (the controller's ruling
+  // after the partner's gallery one: an action that erases content asks): in
+  // the screen's popup with Cancel focused, or in place without JavaScript.
+  for (const scripted of [true, false]) {
+    test(`deleting a message asks first, ${scripted ? 'in a popup' : 'in place without JavaScript'}`, async ({
+      browser,
+    }) => {
+      const name = scripted ? 'E2E Inbox Delete Asks' : 'E2E Inbox Delete Asks Plain';
+      const visitorContext = await browser.newContext();
+      const visitor = await visitorContext.newPage();
+      await submitContactMessage(visitor, {
+        name,
+        email: 'inbox-delete-asks@example.invalid',
+        subject: 'Disposable',
+        body: 'Filed to be deleted by the suite.',
+      });
+      await visitorContext.close();
+
+      const { context: coach, page: coachPage } = await coachBrowser(browser);
+      const actor = scripted ? { context: coach, page: coachPage } : await coachBrowser(browser, { javaScriptEnabled: false });
+      const page = actor.page;
+      try {
+        await gotoSettled(page, '/admin/inbox/all');
+        await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+        if (scripted) {
+          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        }
+        await expect(page.locator('#inbox-delete')).toHaveText('Delete this message permanently…');
+        await clickSettled(page, '#inbox-delete');
+        const question = scripted ? page.locator('#inbox-confirm-title') : page.locator('#inbox-delete-confirm-question');
+        await expect(question).toHaveText(`Delete the message from ${name}, "Disposable"?`);
+        await expect(page.locator('#inbox-delete-confirm-action')).toHaveText('Delete permanently');
+        if (scripted) {
+          await expect(page.locator('dialog[open]')).toHaveCount(1);
+          await expect(page.locator('#inbox-delete-confirm-safe')).toBeFocused();
+          // Escape is Cancel: the popup closes and focus goes back.
+          await page.keyboard.press('Escape');
+          await expect(page.locator('dialog[open]')).toHaveCount(0);
+          await expect(page.locator('#inbox-delete')).toBeFocused();
+          await clickSettled(page, '#inbox-delete');
+          await expect(page.locator('#inbox-delete-confirm-safe')).toBeFocused();
+        } else {
+          await expect(page.locator('#inbox-delete')).toHaveCount(0);
+        }
+        await clickSettled(page, '#inbox-delete-confirm-safe');
+        if (scripted) {
+          await expect(page.locator('dialog[open]')).toHaveCount(0);
+          await expect(page.locator('#inbox-delete')).toBeFocused();
+        } else {
+          await expect(page.locator('#inbox-delete-confirm-question')).toHaveCount(0);
+        }
+        // Still there after Escape and Cancel, from a fresh load.
+        await reloadSettled(page);
+        await expect(page.locator('#inbox-name')).toHaveText(name);
+
+        await clickSettled(page, '#inbox-delete');
+        await clickSettled(page, '#inbox-delete-confirm-action');
+        await expect(page.locator('#inbox-deleted')).toBeVisible();
+        if (scripted) {
+          await expect(page.locator('dialog[open]')).toHaveCount(0);
+          await expect(page.locator('#inbox-deleted')).toBeFocused();
+        }
+        await gotoSettled(page, '/admin/inbox/all');
+        await expect(page.getByRole('link', { name: `Read the message from ${name}`, exact: true })).toHaveCount(0);
+      } finally {
+        await deleteContactMessages(coachPage, name);
+        if (!scripted) {
+          await actor.context.close();
+        }
+        await coach.close();
+      }
+    });
+  }
 
   test('reply by email link', async ({ browser }) => {
     const name = 'E2E Reply Fixture';
