@@ -526,12 +526,6 @@
   color: v.role(text-muted);
 }
 
-.account-manage-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: v.$space-sm;
-}
-
 .accounts-back {
   display: inline-block;
   margin-top: v.$space-lg;

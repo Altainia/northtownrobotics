@@ -21,6 +21,8 @@
 
 #include "admin/account_manage.hpp"
 #include "attendance/attendance_db.hpp"
+#include "widgets/confirm_popup.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "auth/user_db.hpp"
 #include "sign_in_fixture.hpp"
 #include "qr/qr.hpp"
@@ -66,6 +68,37 @@ namespace
 	{
 		auto* const text = find_by_id<Wt::WText>(root, id);
 		return text == nullptr ? std::string{} : text->text().toUTF8();
+	}
+
+	// A confirmation's explanation (ui::confirmation::explanation), which
+	// carries no id of its own: the first text with its class under `root`.
+	std::string explanation_in(Wt::WWidget& root)
+	{
+		if(auto* const text = dynamic_cast<Wt::WText*>(&root);
+		   text != nullptr && text->hasStyleClass("confirm-explanation"))
+		{
+			return text->text().toUTF8();
+		}
+		for(auto* const child: root.children())
+		{
+			if(child == nullptr)
+			{
+				continue;
+			}
+			if(auto found = explanation_in(*child); !found.empty())
+			{
+				return found;
+			}
+		}
+		return {};
+	}
+
+	// What a must-type field holds when the press arrives.
+	void type_into(Wt::WWidget& root, const std::string& id, const std::string& text)
+	{
+		auto* const field = find_by_id<Wt::WLineEdit>(root, id);
+		REQUIRE(field != nullptr);
+		field->setText(Wt::WString::fromUTF8(text));
 	}
 
 	// A button's accessible name: its markup with the tags removed, which is the
@@ -144,11 +177,12 @@ namespace
 	std::string create_success(Wt::WWidget& w) { return success_of(w, "account-create-status"); }
 
 	// A coach, a member, and a Manage popup for the member, with the hooks
-	// counted.
+	// counted, and the screen's confirmation popup it asks in.
 	struct manage_fixture
 	{
 		Wt::Test::WTestEnvironment env;
 		Wt::WApplication           app{env};
+		ui::confirm_popup*         confirm{app.root()->addNew<ui::confirm_popup>("account-confirm")};
 		auth::user_db              db{":memory:"};
 		auth::session_data         session;
 		long long                  coach_id{0};
@@ -175,6 +209,7 @@ namespace
 			on.gone    = [this] { ++gone; };
 			on.deleted = [this](const std::string& message) { deleted = message; };
 			on.retitle = [this](const std::string& t) { title = t; };
+			on.confirm = confirm;
 			widget     = std::make_unique<admin::account_manage>(deps_for(db, session, attendance), target, mode,
                                                                  std::move(on));
 		}
@@ -192,6 +227,13 @@ namespace
 		}
 
 		std::string qr_svg_markup() const { return text_of(*widget, "claim-qr-image"); }
+
+		// The confirmation popup's heading, or "" while it is closed.
+		std::string question() const
+		{
+			auto* const dialog = find_by_id<ui::modal_dialog>(*confirm, "account-confirm");
+			return confirm->is_open() && dialog != nullptr ? dialog->title() : std::string{};
+		}
 	};
 } // namespace
 
@@ -435,27 +477,35 @@ TEST_CASE("a claimed account asks first, naming whom, and only the confirmation 
 	REQUIRE(opener != nullptr);
 	CHECK(opener->text().toUTF8() == "New claim link…");
 
+	// Asked in the screen's popup, over Manage, which keeps its sections and
+	// its heading underneath.
 	f.mint_a_claim_link();
 	CHECK(f.db.claim_token_count() == before);
 	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") == nullptr);
-	CHECK(f.title == "Make a new claim link?");
-	CHECK(text_of(*f.widget, "account-claim-confirm-text") == claim_confirm_sentence);
+	CHECK(f.question() == "Make a new claim link?");
+	CHECK(explanation_in(*f.confirm) == claim_confirm_sentence);
+	CHECK(f.title == "Ada Quill");
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "new-claim-link-" + std::to_string(f.member_id)) != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-action") == nullptr);
 
-	const auto html = render(*f.widget);
-	CHECK(html.find("id=\"account-claim-cancel\"") < html.find("id=\"account-claim-confirm\""));
-	auto* const confirm = find_by_id<Wt::WPushButton>(*f.widget, "account-claim-confirm");
+	const auto html = render(*f.confirm);
+	CHECK(html.find("id=\"account-claim-safe\"") < html.find("id=\"account-claim-action\""));
+	auto* const confirm = find_by_id<Wt::WPushButton>(*f.confirm, "account-claim-action");
 	REQUIRE(confirm != nullptr);
+	CHECK(confirm->text().toUTF8() == "Make a new link");
 	CHECK(confirm->hasStyleClass("button-secondary"));
 	CHECK_FALSE(confirm->hasStyleClass("button-destructive"));
+	CHECK(find_by_id<Wt::WPushButton>(*f.confirm, "account-claim-safe")->text().toUTF8() == "Cancel");
 
-	click(*f.widget, "account-claim-cancel");
+	click(*f.confirm, "account-claim-safe");
+	CHECK_FALSE(f.confirm->is_open());
 	CHECK(f.db.claim_token_count() == before);
-	CHECK(f.title == "Ada Quill");
 	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "new-claim-link-" + std::to_string(f.member_id)) != nullptr);
 	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") == nullptr);
 
 	f.mint_a_claim_link();
-	click(*f.widget, "account-claim-confirm");
+	click(*f.confirm, "account-claim-action");
+	CHECK_FALSE(f.confirm->is_open());
 	CHECK(f.db.claim_token_count() == before + 1);
 	CHECK(f.title == "Ada Quill");
 	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") != nullptr);
@@ -475,12 +525,13 @@ TEST_CASE("a button built before the account was set up still asks once it is")
 	f.mint_a_claim_link();
 	CHECK(f.db.claim_token_count() == before);
 	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") == nullptr);
-	CHECK(f.title == "Make a new claim link?");
-	CHECK(text_of(*f.widget, "account-claim-confirm-text") == claim_confirm_sentence);
+	CHECK(f.question() == "Make a new claim link?");
+	CHECK(explanation_in(*f.confirm) == claim_confirm_sentence);
 }
 
 TEST_CASE("a claim confirmation pressed after the actor is demoted mints nothing")
 {
+	// No popup handed in: the confirmation in place of the sections.
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	auth::user_db              db{":memory:"};
@@ -492,11 +543,11 @@ TEST_CASE("a claim confirmation pressed after the actor is demoted mints nothing
 
 	admin::account_manage widget{deps_for(db, session), keeper_id, admin::account_mode::popup};
 	click(widget, "new-claim-link-" + std::to_string(keeper_id));
-	REQUIRE(find_by_id<Wt::WPushButton>(widget, "account-claim-confirm") != nullptr);
+	REQUIRE(find_by_id<Wt::WPushButton>(widget, "account-claim-action") != nullptr);
 	REQUIRE(db.change_role(mallory, auth::role::mentor, auth::actor::user(keeper_id)) == auth::admin_error::none);
 	const auto before = db.claim_token_count();
 
-	click(widget, "account-claim-confirm");
+	click(widget, "account-claim-action");
 	CHECK(db.claim_token_count() == before);
 	CHECK(find_by_id<Wt::WText>(widget, "claim-link") == nullptr);
 	CHECK(manage_failure(widget) == "You no longer have permission to manage users.");
@@ -509,7 +560,8 @@ TEST_CASE("the claim confirmation is never offered on one's own account")
 	f.open(f.coach_id, admin::account_mode::page);
 	const auto before = f.db.claim_token_count();
 	f.widget->show_claim_confirm();
-	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-confirm") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-action") == nullptr);
+	CHECK_FALSE(f.confirm->is_open());
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-own-note") != nullptr);
 	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") == nullptr);
 	CHECK(f.db.claim_token_count() == before);
@@ -526,7 +578,7 @@ TEST_CASE("the claim confirmation page for an account not yet set up mints nothi
 	REQUIRE(token.has_value());
 
 	f.widget->show_claim_confirm();
-	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-confirm") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-action") == nullptr);
 	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") == nullptr);
 	CHECK(f.db.claim_token_user(*token) == f.member_id);
 	CHECK(text_of(*f.widget, "account-manage-heading") == "Ada Quill");
@@ -536,7 +588,7 @@ TEST_CASE("the claim confirmation page for an account not yet set up mints nothi
 	CHECK_FALSE(f.db.claim_token_user(*token).has_value());
 }
 
-TEST_CASE("the page form links a claimed account's new claim link to a page that asks")
+TEST_CASE("the page form links a claimed account's new claim link to a page that asks in place")
 {
 	manage_fixture f;
 	claim(f.db, f.member_id);
@@ -545,13 +597,23 @@ TEST_CASE("the page form links a claimed account's new claim link to a page that
 	REQUIRE(link != nullptr);
 	CHECK(link->link().url().ends_with("admin/accounts/" + std::to_string(f.member_id) + "/claim-link"));
 
+	// In place of the sections, never the popup: a page has none.
 	f.widget->show_claim_confirm();
-	CHECK(text_of(*f.widget, "account-manage-heading") == "Make a new claim link?");
-	CHECK(text_of(*f.widget, "account-claim-confirm-text") == claim_confirm_sentence);
-	auto* const cancel = find_by_id<Wt::WAnchor>(*f.widget, "account-claim-cancel");
-	REQUIRE(cancel != nullptr);
-	CHECK(cancel->link().url().ends_with("admin/accounts/" + std::to_string(f.member_id)));
-	click(*f.widget, "account-claim-confirm");
+	CHECK_FALSE(f.confirm->is_open());
+	CHECK(text_of(*f.widget, "account-claim-question") == "Make a new claim link?");
+	CHECK(explanation_in(*f.widget) == claim_confirm_sentence);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "role-select-" + std::to_string(f.member_id)) == nullptr);
+	const auto html = render(*f.widget);
+	CHECK(html.find("id=\"account-claim-safe\"") < html.find("id=\"account-claim-action\""));
+
+	// Cancel goes back to the account's own page.
+	click(*f.widget, "account-claim-safe");
+	CHECK(f.app.internalPath() == "/admin/accounts/" + std::to_string(f.member_id));
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-claim-action") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "role-select-" + std::to_string(f.member_id)) != nullptr);
+
+	f.widget->show_claim_confirm();
+	click(*f.widget, "account-claim-action");
 	CHECK(find_by_id<Wt::WText>(*f.widget, "claim-link") != nullptr);
 	CHECK(text_of(*f.widget, "account-manage-heading") == "Ada Quill");
 }
@@ -691,29 +753,71 @@ TEST_CASE("the link text comes before the QR in the DOM")
 
 // ── Delete ─────────────────────────────────────────────────────────────────
 
-TEST_CASE("Delete account… confirms, naming whom and what, and only the confirmation deletes")
+TEST_CASE("Delete account… asks over Manage, naming whom and what, and only the typed confirmation deletes")
 {
 	manage_fixture f;
-	click(*f.widget, "delete-user-" + std::to_string(f.member_id));
+	const auto opener_id = "delete-user-" + std::to_string(f.member_id);
+	click(*f.widget, opener_id);
 	CHECK(f.db.find_user("ada").has_value());
-	CHECK(f.title == "Delete this account?");
-	CHECK(text_of(*f.widget, "account-delete-confirm-text") ==
+	REQUIRE(f.confirm->is_open());
+	CHECK(f.question() == "Delete this account?");
+	CHECK(explanation_in(*f.confirm) ==
 	      "Delete Ada Quill (ada)? Removes the account, its sign-in, its task assignments and its attendance "
 	      "record. This cannot be undone.");
-
-	// The way back first, the destructive button second.
-	const auto html = render(*f.widget);
-	CHECK(html.find("id=\"account-delete-cancel\"") < html.find("id=\"account-delete-confirm\""));
-
-	click(*f.widget, "account-delete-cancel");
-	CHECK(f.db.find_user("ada").has_value());
-	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "delete-user-" + std::to_string(f.member_id)) != nullptr);
+	// Manage stays as it was underneath.
 	CHECK(f.title == "Ada Quill");
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, opener_id) != nullptr);
 
-	click(*f.widget, "delete-user-" + std::to_string(f.member_id));
-	click(*f.widget, "account-delete-confirm");
+	// The way back first, the destructive button second; the field between
+	// asks for the username, and the action waits for it in the browser.
+	const auto html = render(*f.confirm);
+	CHECK(html.find("Type ada to confirm.") != std::string::npos);
+	CHECK(html.find("id=\"delete-account-typed\"") < html.find("id=\"delete-account-safe\""));
+	CHECK(html.find("id=\"delete-account-safe\"") < html.find("id=\"delete-account-action\""));
+	auto* const action = find_by_id<Wt::WPushButton>(*f.confirm, "delete-account-action");
+	REQUIRE(action != nullptr);
+	CHECK(action->text().toUTF8() == "Delete account");
+	CHECK(action->hasStyleClass("button-destructive"));
+	CHECK(action->attributeValue("disabled").toUTF8() == "disabled");
+	CHECK(find_by_id<Wt::WLineEdit>(*f.confirm, "delete-account-typed")->attributeValue("data-confirm-must").toUTF8() ==
+	      "ada");
+
+	click(*f.confirm, "delete-account-safe");
+	CHECK_FALSE(f.confirm->is_open());
+	CHECK(f.db.find_user("ada").has_value());
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, opener_id) != nullptr);
+
+	// A forged press with the wrong text: refused on the server, kept open.
+	click(*f.widget, opener_id);
+	type_into(*f.confirm, "delete-account-typed", "Ada");
+	click(*f.confirm, "delete-account-action");
+	CHECK(f.db.find_user("ada").has_value());
+	CHECK(f.confirm->is_open());
+	CHECK(text_of(*f.confirm, "delete-account-typed-error") == "Type ada to confirm.");
+
+	type_into(*f.confirm, "delete-account-typed", " ada ");
+	click(*f.confirm, "delete-account-action");
 	CHECK_FALSE(f.db.find_user("ada").has_value());
 	CHECK(f.deleted == "Deleted the account 'ada'.");
+}
+
+TEST_CASE("perform_delete checks the typed username again before deleting")
+{
+	// The handler both forms call: whatever the form did, a mismatch deletes
+	// nothing and says what to type.
+	manage_fixture f;
+	const auto bob = f.db.create_user("bob", "Bob Ray", auth::role::student, auth::actor::system())->user_id;
+	f.open(bob, admin::account_mode::page);
+	for(const auto* const typed: {"Bob", "b ob", ""})
+	{
+		INFO(typed);
+		f.widget->perform_delete(typed);
+		CHECK(f.db.find_user("bob").has_value());
+		CHECK(manage_failure(*f.widget) == "Type bob to confirm.");
+	}
+	f.widget->perform_delete("  bob ");
+	CHECK_FALSE(f.db.find_user("bob").has_value());
+	CHECK(manage_success(*f.widget) == "Deleted the account 'bob'.");
 }
 
 TEST_CASE("no delete control for the viewer's own account, saying why")
@@ -753,23 +857,39 @@ TEST_CASE("a deletion by an actor demoted mid-session is refused and changes not
 	click(*f.widget, "delete-user-" + std::to_string(f.member_id));
 	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, auth::actor::user(keeper)) == auth::admin_error::none);
 
-	click(*f.widget, "account-delete-confirm");
+	type_into(*f.confirm, "delete-account-typed", "ada");
+	click(*f.confirm, "delete-account-action");
 	CHECK(f.db.find_user("ada").has_value());
+	CHECK_FALSE(f.confirm->is_open());
 	CHECK(manage_failure(*f.widget) == "You no longer have permission to manage users.");
 	CHECK(f.deleted.empty());
 }
 
-TEST_CASE("a page deletion says so in place, with a way back")
+TEST_CASE("a page deletion asks for the username in place, and says so in place, with a way back")
 {
 	manage_fixture f;
 	f.open(f.member_id, admin::account_mode::page);
 	f.widget->show_delete_confirm();
-	CHECK(text_of(*f.widget, "account-manage-heading") == "Delete this account?");
-	auto* const cancel = find_by_id<Wt::WAnchor>(*f.widget, "account-delete-cancel");
-	REQUIRE(cancel != nullptr);
-	CHECK(cancel->link().url().ends_with("admin/accounts/" + std::to_string(f.member_id)));
+	CHECK_FALSE(f.confirm->is_open());
+	CHECK(text_of(*f.widget, "account-manage-heading") == "Ada Quill");
+	CHECK(text_of(*f.widget, "delete-account-question") == "Delete this account?");
+	REQUIRE(find_by_id<Wt::WLineEdit>(*f.widget, "delete-account-typed") != nullptr);
+	// Without JavaScript nothing would enable it: never disabled in place.
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "delete-account-action")->attributeValue("disabled").empty());
 
-	click(*f.widget, "account-delete-confirm");
+	type_into(*f.widget, "delete-account-typed", "ADA");
+	click(*f.widget, "delete-account-action");
+	CHECK(f.db.find_user("ada").has_value());
+	CHECK(text_of(*f.widget, "delete-account-typed-error") == "Type ada to confirm.");
+
+	click(*f.widget, "delete-account-safe");
+	CHECK(f.db.find_user("ada").has_value());
+	CHECK(f.app.internalPath() == "/admin/accounts/" + std::to_string(f.member_id));
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "delete-user-" + std::to_string(f.member_id)) != nullptr);
+
+	f.widget->show_delete_confirm();
+	type_into(*f.widget, "delete-account-typed", "ada");
+	click(*f.widget, "delete-account-action");
 	CHECK_FALSE(f.db.find_user("ada").has_value());
 	CHECK(manage_success(*f.widget) == "Deleted the account 'ada'.");
 	CHECK(find_by_id<Wt::WAnchor>(*f.widget, "account-manage-back") != nullptr);
@@ -779,7 +899,6 @@ TEST_CASE("a page deletion says so in place, with a way back")
 
 TEST_CASE("acting on an account someone else deleted hands it to the screen")
 {
-	const std::string target_id = "?";
 	for(const auto* const action: {"role", "mint", "delete"})
 	{
 		INFO(action);
@@ -800,7 +919,8 @@ TEST_CASE("acting on an account someone else deleted hands it to the screen")
 		}
 		else
 		{
-			click(*f.widget, "account-delete-confirm");
+			type_into(*f.confirm, "delete-account-typed", "ada");
+			click(*f.confirm, "delete-account-action");
 		}
 		CHECK(f.gone == 1);
 		CHECK(f.deleted.empty());

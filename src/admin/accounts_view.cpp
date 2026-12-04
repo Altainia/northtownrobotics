@@ -21,6 +21,7 @@
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
@@ -178,6 +179,10 @@ namespace admin
 				// content, and a stale report for an earlier open is ignored by
 				// the dialog itself, so this cannot empty a popup now showing.
 				m_dialog->closed().connect([this] { m_dialog->content()->clear(); });
+				// Manage's confirmations (a new claim link, a deletion), asked
+				// over it. Built here for the same reason as the popup: Manage's
+				// body is made in an Ajax update, where a <dialog> cannot be.
+				m_confirm = body()->addNew<ui::confirm_popup>("account-confirm");
 
 				reload();
 				rebuild_rows();
@@ -423,6 +428,12 @@ namespace admin
 				};
 				on.gone = [this] {
 					refresh_table();
+					// A press in the confirmation found it gone: that popup
+					// closes after this one, and its opener is gone with Manage.
+					if(m_confirm->is_open())
+					{
+						m_confirm->return_focus_to(*status().summary());
+					}
 					m_dialog->return_focus_to(*status().summary());
 					// close() empties the content (closed(), above).
 					m_dialog->close();
@@ -430,6 +441,12 @@ namespace admin
 				};
 				on.deleted = [this](const std::string& message) {
 					refresh_table();
+					// The confirmation closes after Manage, so its focus is the
+					// one that lands: the search, as Manage's would.
+					if(m_confirm->is_open())
+					{
+						m_confirm->return_focus_to(*m_search);
+					}
 					m_dialog->return_focus_to(*m_search);
 					// close() empties the content (closed(), above), so nothing
 					// of the deleted account stays in the closed popup.
@@ -437,6 +454,7 @@ namespace admin
 					announce(message);
 				};
 				on.retitle = [this](const std::string& title) { m_dialog->set_title(title); };
+				on.confirm = m_confirm;
 
 				holder->addNew<account_manage>(m_deps, id, account_mode::popup, std::move(on));
 				m_dialog->open();
@@ -498,6 +516,7 @@ namespace admin
 			Wt::WContainerWidget* m_rows_host{nullptr};
 
 			ui::modal_dialog*                 m_dialog{nullptr};
+			ui::confirm_popup*                m_confirm{nullptr};
 			std::map<long long, Wt::WWidget*> m_manage_buttons;
 			long long                         m_open_id{0};
 		};

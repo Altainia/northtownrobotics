@@ -338,13 +338,21 @@ TEST_CASE("deleting from the popup closes it, removes the row and says so")
 	const auto screen = f.screen();
 	click(*screen, "manage-" + std::to_string(f.ben_id));
 	click(*screen, "delete-user-" + std::to_string(f.ben_id));
-	CHECK(text_of(*screen, "account-dialog-title") == "Delete this account?");
-	click(*screen, "account-delete-confirm");
+	// The question opens over Manage, which stays open and titled beneath it.
+	auto* const confirm = find_by_id<ui::modal_dialog>(*screen, "account-confirm");
+	REQUIRE(confirm != nullptr);
+	CHECK(confirm->is_open());
+	CHECK(confirm->title() == "Delete this account?");
+	CHECK(dialog_of(*screen)->is_open());
+	CHECK(text_of(*screen, "account-dialog-title") == "Ben Tarrow");
+	find_by_id<Wt::WLineEdit>(*screen, "delete-account-typed")->setText("ben.t");
+	click(*screen, "delete-account-action");
 
 	CHECK_FALSE(f.fixture.users.find_user("ben.t").has_value());
 	CHECK_FALSE(dialog_of(*screen)->is_open());
 	CHECK_FALSE(has_row(*screen, f.ben_id));
 	CHECK(text_of(*screen, "accounts-live") == "Deleted the account 'ben.t'.");
+	CHECK_FALSE(confirm->is_open());
 }
 
 TEST_CASE("acting on an account deleted meanwhile says so, refreshes the table and focuses the status")
@@ -413,6 +421,29 @@ TEST_CASE("without JavaScript, Manage and Create are links to their pages, and s
 	CHECK(find_by_id<Wt::WPushButton>(*screen, "accounts-search-submit") != nullptr);
 }
 
+TEST_CASE("without JavaScript, the delete page asks for the username in place and checks it")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
+	const auto ava = fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
+
+	const auto page = admin::render_accounts_screen("/admin/accounts/" + std::to_string(ava) + "/delete", fixture.context());
+	REQUIRE(page != nullptr);
+	auto* const typed = find_by_id<Wt::WLineEdit>(*page, "delete-account-typed");
+	REQUIRE(typed != nullptr);
+	typed->setText("Ava.q");
+	click(*page, "delete-account-action");
+	CHECK(fixture.users.find_user("ava.q").has_value());
+	CHECK(text_of(*page, "delete-account-typed-error") == "Type ava.q to confirm.");
+
+	find_by_id<Wt::WLineEdit>(*page, "delete-account-typed")->setText("ava.q");
+	click(*page, "delete-account-action");
+	CHECK_FALSE(fixture.users.find_user("ava.q").has_value());
+}
+
 TEST_CASE("with JavaScript there is no search button: typing already filtered")
 {
 	accounts_fixture f;
@@ -433,8 +464,12 @@ TEST_CASE("/admin/accounts/<id> and /new are the popups as pages, and anything e
 
 	const auto confirm = f.screen("/admin/accounts/" + std::to_string(f.ava_id) + "/delete");
 	REQUIRE(confirm != nullptr);
-	CHECK(text_of(*confirm, "account-manage-heading") == "Delete this account?");
-	click(*confirm, "account-delete-confirm");
+	CHECK(text_of(*confirm, "account-manage-heading") == "Ava Quill");
+	CHECK(text_of(*confirm, "delete-account-question") == "Delete this account?");
+	click(*confirm, "delete-account-action");
+	CHECK(f.fixture.users.find_user("ava.q").has_value());
+	find_by_id<Wt::WLineEdit>(*confirm, "delete-account-typed")->setText("ava.q");
+	click(*confirm, "delete-account-action");
 	CHECK_FALSE(f.fixture.users.find_user("ava.q").has_value());
 
 	const auto claim_token = f.fixture.users.mint_claim_token(f.ben_id, auth::actor::system());
@@ -443,8 +478,9 @@ TEST_CASE("/admin/accounts/<id> and /new are the popups as pages, and anything e
 	        auth::claim_error::none);
 	const auto reissue = f.screen("/admin/accounts/" + std::to_string(f.ben_id) + "/claim-link");
 	REQUIRE(reissue != nullptr);
-	CHECK(text_of(*reissue, "account-manage-heading") == "Make a new claim link?");
-	click(*reissue, "account-claim-confirm");
+	CHECK(text_of(*reissue, "account-manage-heading") == "Ben Tarrow");
+	CHECK(text_of(*reissue, "account-claim-question") == "Make a new claim link?");
+	click(*reissue, "account-claim-action");
 	CHECK(find_by_id<Wt::WText>(*reissue, "claim-link") != nullptr);
 
 	const auto gone = f.screen("/admin/accounts/" + std::to_string(f.ava_id));

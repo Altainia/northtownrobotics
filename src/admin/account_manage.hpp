@@ -18,6 +18,12 @@ namespace attendance
 	class attendance_db;
 }
 
+namespace ui
+{
+	class confirm_popup;
+	struct confirmation;
+} // namespace ui
+
 namespace admin
 {
 	// What every account screen says when the account it is acting on has
@@ -96,19 +102,36 @@ namespace admin
 			std::function<void(const std::string&)> deleted;
 			// Popup only: the dialog's heading for what the body now shows.
 			std::function<void(const std::string&)> retitle;
+			// Popup only: the screen's confirmation popup, built with the
+			// screen (a <dialog> cannot be made in the Ajax update that
+			// builds this body). "New claim link…" and "Delete account…" ask
+			// in it, over Manage. Null: they ask in place of the sections, as
+			// a page does.
+			ui::confirm_popup*                      confirm{nullptr};
 		};
 
-		account_manage(account_deps deps, long long user_id, account_mode mode, hooks on = {});
+		account_manage(account_deps deps, long long user_id, account_mode mode, hooks on);
+		// No hooks (a page, or a test).
+		account_manage(account_deps deps, long long user_id, account_mode mode);
 
 		// False when the account did not exist at construction.
 		bool found() const { return m_found; }
 
-		// The confirmation, in place of the sections: popup or page alike.
+		// "Delete this account?", asking for the username: in the screen's
+		// confirmation popup over Manage, or in place of the sections on a
+		// page (/admin/accounts/<id>/delete).
 		void show_delete_confirm();
 		// Before a new claim link for an account already set up: what the
-		// link can do, and who to. Not set up, or one's own account, it shows
-		// the sections instead; it never mints by itself.
+		// link can do, and who to, asked as show_delete_confirm asks. Not set
+		// up, or one's own account, it shows the sections instead; it never
+		// mints by itself.
 		void show_claim_confirm();
+
+		// The delete itself, as both forms' confirmation calls it with what
+		// was typed. Re-checks the sign-in, then that `typed` is the
+		// account's username (ui::typed_matches), refusing with "Type
+		// <username> to confirm." and deleting nothing when it is not.
+		void perform_delete(const std::string& typed);
 
 		long long user_id() const { return m_user_id; }
 
@@ -142,7 +165,14 @@ namespace admin
 		void toggle_content_grant(bool drafting, bool granted);
 		void mint_link();
 		void perform_mint();
-		void perform_delete();
+		// One confirmation, in the popup when there is one, else in place of
+		// the sections; `opener_id` is the control that asked, where focus
+		// returns and where a page's Cancel puts it.
+		void ask(ui::confirmation c, const std::string& opener_id);
+		// While the confirmation popup is open (a press inside it): where its
+		// close puts focus, `target`, else the refusal's summary when one
+		// is showing, else the opener as usual.
+		void point_confirm_focus(Wt::WWidget* target);
 
 		// Rebuilds the sections from the database after an action, puts
 		// focus on `focus_id` when given (a success; a failure has already

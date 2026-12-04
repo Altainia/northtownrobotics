@@ -21,6 +21,7 @@ import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import {
+  ACCOUNT_CONFIRM,
   ACCOUNT_DIALOG,
   accountId,
   accountRow,
@@ -748,31 +749,100 @@ const states: PageState[] = [
     ],
   },
   {
-    // Delete account… pressed: the confirmation in place of the sections.
-    // Never confirmed.
-    name: '/admin/accounts, the Manage popup asking to confirm a deletion',
+    // Delete account… pressed: "Delete this account?" open over Manage (two
+    // open popups), with the username typed so the destructive action is
+    // enabled and its colours are measured. Never confirmed.
+    name: '/admin/accounts, the delete confirmation over Manage, the username typed',
     session: 'coach',
     reach: async (page) => {
       await openManagePopup(page, A11Y_STUDENT);
       // By its id: the popup's close question holds a destructive Discard too.
       await clickSettled(page, `${ACCOUNT_DIALOG} button[id^="delete-user-"]`);
-      await expect(page.locator('#account-delete-confirm')).toBeVisible();
+      await expect(page.locator(ACCOUNT_CONFIRM)).toBeVisible();
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
+      await page.locator('#delete-account-typed').fill(A11Y_STUDENT);
+      await expect(page.locator('#delete-account-action')).toBeEnabled();
     },
-    present: [`${ACCOUNT_DIALOG} #account-delete-confirm-text`, '#account-delete-cancel', '#account-delete-confirm'],
+    present: [
+      ACCOUNT_DIALOG,
+      `${ACCOUNT_CONFIRM} .confirm-explanation`,
+      `${ACCOUNT_CONFIRM} #delete-account-typed`,
+      '#delete-account-safe',
+      '#delete-account-action',
+    ],
   },
   {
-    // "New claim link…" pressed on an account already set up: the
-    // confirmation in place of the sections. Never confirmed. The admin's
-    // row, which the coach may manage and which is set up by this file's
-    // fixture.
-    name: '/admin/accounts, the Manage popup asking to confirm a new claim link',
+    // "New claim link…" pressed on an account already set up: the question
+    // open over Manage. Never confirmed. The admin's row, which the coach may
+    // manage and which is set up by this file's fixture.
+    name: '/admin/accounts, the new claim link confirmation over Manage',
     session: 'coach',
     reach: async (page) => {
       await openManagePopup(page, a11yAdminCredentials.username);
       await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
-      await expect(page.locator('#account-claim-confirm')).toBeVisible();
+      await expect(page.locator(ACCOUNT_CONFIRM)).toBeVisible();
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
     },
-    present: [`${ACCOUNT_DIALOG} #account-claim-confirm-text`, '#account-claim-cancel', '#account-claim-confirm'],
+    present: [ACCOUNT_DIALOG, `${ACCOUNT_CONFIRM} .confirm-explanation`, '#account-claim-safe', '#account-claim-action'],
+  },
+  {
+    // Without JavaScript, /admin/accounts/<id>/delete: the same question in
+    // place, asking for the username. Never confirmed.
+    name: '/admin/accounts/<id>/delete without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      const id = await openManagePage(page, A11Y_STUDENT);
+      await gotoSettled(page, `/admin/accounts/${id}/delete`);
+      await expect(page.locator('#delete-account-question')).toBeVisible();
+    },
+    present: [
+      '.inline-confirmation #delete-account-question',
+      '.inline-confirmation .confirm-explanation',
+      'label[for="delete-account-typed"]',
+      '#delete-account-safe',
+      '#delete-account-action',
+    ],
+  },
+  {
+    // The same page's refusal, reached WITH scripts: a plain-HTML answer to
+    // a post carries Wt's own <meta http-equiv="refresh"> (see the
+    // /account/password refusal below), which axe calls a violation. In
+    // place the action starts enabled and confirm.js only acts on typing, so
+    // pressing it with the field empty reaches the server's refusal.
+    name: '/admin/accounts/<id>/delete, the username refused',
+    session: 'coach',
+    reach: async (page) => {
+      const id = await openManagePage(page, A11Y_STUDENT);
+      await gotoSettled(page, `/admin/accounts/${id}/delete`);
+      await clickSettled(page, '#delete-account-action');
+      await expect(page.locator('#delete-account-typed-error')).toHaveText(`Type ${A11Y_STUDENT} to confirm.`);
+    },
+    present: [
+      '.inline-confirmation #delete-account-question',
+      '#delete-account-typed[aria-invalid="true"]',
+      '#delete-account-typed-error',
+      '#delete-account-safe',
+      '#delete-account-action',
+    ],
+  },
+  {
+    // Without JavaScript, /admin/accounts/<id>/claim-link for an account
+    // already set up: the question in place. Never confirmed.
+    name: '/admin/accounts/<id>/claim-link without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      const id = await openManagePage(page, a11yAdminCredentials.username);
+      await gotoSettled(page, `/admin/accounts/${id}/claim-link`);
+      await expect(page.locator('#account-claim-question')).toBeVisible();
+    },
+    present: [
+      '.inline-confirmation #account-claim-question',
+      '.inline-confirmation .confirm-explanation',
+      '#account-claim-safe',
+      '#account-claim-action',
+    ],
   },
   {
     // + Create account, submitted: the claim link and its QR in the popup.
@@ -1330,7 +1400,7 @@ const states: PageState[] = [
         const id = await openManagePage(admin, username);
         // Set up, so the new link asks first.
         await clickSettled(admin, `#new-claim-link-${id}`);
-        await clickSettled(admin, '#account-claim-confirm');
+        await clickSettled(admin, '#account-claim-action');
         await expect(manageStatus(admin)).toContainText(`New claim link for '${username}'`);
         return ((await admin.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
       });

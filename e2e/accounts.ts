@@ -81,7 +81,8 @@ export async function deleteAccountIfPresent(page: Page, username: string) {
     return;
   }
   await gotoSettled(page, `/admin/accounts/${id}/delete`);
-  await clickSettled(page, '#account-delete-confirm');
+  await page.locator('#delete-account-typed').fill(username);
+  await clickSettled(page, '#delete-account-action');
   await expect(manageStatus(page)).toContainText(`Deleted the account '${username}'`);
 }
 
@@ -109,6 +110,9 @@ export async function removeAttendanceEditing(page: Page, username: string) {
 
 // The screen's one popup, open.
 export const ACCOUNT_DIALOG = 'dialog#account-dialog[open][aria-labelledby="account-dialog-title"]';
+// The screen's confirmation popup (New claim link…, Delete account…), open
+// over Manage.
+export const ACCOUNT_CONFIRM = 'dialog#account-confirm[open][aria-labelledby="account-confirm-title"]';
 
 // The Manage popup for one account, with JavaScript: the table narrowed to
 // them by its address (a full page load, as every e2e must make at least

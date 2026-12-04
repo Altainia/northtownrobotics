@@ -21,6 +21,7 @@
 #include "qr/qr.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/page_link.hpp"
@@ -201,6 +202,11 @@ namespace admin
 	}
 
 	// ── Manage ────────────────────────────────────────────────────────────
+
+	account_manage::account_manage(account_deps deps, long long user_id, account_mode mode):
+	  account_manage{std::move(deps), user_id, mode, hooks{}}
+	{
+	}
 
 	account_manage::account_manage(account_deps deps, long long user_id, account_mode mode, hooks on):
 	  m_deps{std::move(deps)},
@@ -753,52 +759,71 @@ namespace admin
 			refresh();
 			return;
 		}
-		m_status.clear();
-		m_body->clear();
-
-		if(m_on.retitle)
-		{
-			m_on.retitle("Make a new claim link?");
-		}
-		if(m_heading != nullptr)
-		{
-			ui::set_plain_text(m_heading, "Make a new claim link?");
-		}
-
 		// Names who, and what the link can do, so the wrong row is caught
-		// here rather than by its holder.
-		ui::add_paragraph(m_body,
-		                  "Anyone with this link can set a new password for " + account_name(*user) + " (" +
-		                    user->username +
-		                    ") and sign them out everywhere. Their current password keeps working until then.",
-		                  "account-claim-confirm-text")
-		  ->setId("account-claim-confirm-text");
+		// here rather than by its holder. Secondary, not destructive: nothing
+		// is deleted.
+		ask(ui::confirmation{
+		      .question     = "Make a new claim link?",
+		      .explanation  = "Anyone with this link can set a new password for " + account_name(*user) + " (" +
+		                     user->username +
+		                     ") and sign them out everywhere. Their current password keeps working until then.",
+		      .safe_label   = "Cancel",
+		      .action_label = "Make a new link",
+		      .action_kind  = ui::button_kind::secondary,
+		      .id           = "account-claim",
+		      .must_type    = std::nullopt,
+		      .on_confirm   = [this](const std::string&) { perform_mint(); },
+		      .on_cancel    = {},
+		    },
+		    "new-claim-link-" + std::to_string(m_user_id));
+	}
 
-		// The way back first. Secondary, not destructive: nothing is deleted.
-		auto* const actions = add_div(m_body, "account-manage-actions");
-		Wt::WPushButton* cancel = nullptr;
-		if(m_mode == account_mode::popup)
+	void account_manage::ask(ui::confirmation c, const std::string& opener_id)
+	{
+		m_status.clear();
+		if(m_mode == account_mode::popup && m_on.confirm != nullptr)
 		{
-			cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "account-claim-cancel");
-			cancel->clicked().connect([this] {
-				m_status.clear();
-				refresh("new-claim-link-" + std::to_string(m_user_id));
-			});
+			// Over Manage, which stays as it is underneath. Cancel, Escape or
+			// Close return focus to the control that asked.
+			auto* const opener = m_body->findById(opener_id);
+			m_on.confirm->ask(std::move(c), opener != nullptr ? *opener : static_cast<const Wt::WWidget&>(*this));
+			return;
 		}
-		else
-		{
-			auto* const back = actions->addNew<Wt::WAnchor>(
-			  ui::page_link(std::string{paths::accounts_path} + "/" + std::to_string(m_user_id)));
-			ui::set_plain_text(back, "Cancel");
-			back->setId("account-claim-cancel");
-			ui::style_as_button(back, ui::button_kind::secondary);
-		}
-		auto* const confirm = ui::add_button(actions, "Make a new link", ui::button_kind::secondary, "account-claim-confirm");
-		confirm->clicked().connect([this] { perform_mint(); });
 
-		if(cancel != nullptr)
+		// In place of the sections. A page's Cancel goes back to the
+		// account's own page; a popup without a confirmation popup (a test)
+		// back to its sections.
+		const bool page = m_mode == account_mode::page;
+		c.on_cancel     = [this, opener_id, page] {
+			m_status.clear();
+			const auto path = std::string{paths::accounts_path} + "/" + std::to_string(m_user_id);
+			refresh(opener_id);
+			if(!page)
+			{
+				return;
+			}
+			auto* const app = Wt::WApplication::instance();
+			if(app->environment().ajax())
+			{
+				// The sections are already back: only the address follows.
+				app->setInternalPath(path, false);
+			}
+			else
+			{
+				// Absolute: bookmarkUrl is relative to this page.
+				app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
+			}
+		};
+		const auto safe_id = c.id + "-safe";
+		m_body->clear();
+		auto* const box = ui::add_inline_confirmation(m_body, std::move(c));
+		if(!page)
 		{
-			cancel->setFocus();
+			// The safe button first, as the popup has it.
+			if(auto* const safe = box->findById(safe_id))
+			{
+				safe->setFocus();
+			}
 		}
 	}
 
@@ -902,64 +927,45 @@ namespace admin
 			account_vanished();
 			return;
 		}
-		m_status.clear();
-		m_body->clear();
-
-		if(m_on.retitle)
-		{
-			m_on.retitle("Delete this account?");
-		}
-		if(m_heading != nullptr)
-		{
-			ui::set_plain_text(m_heading, "Delete this account?");
-		}
-
 		// Names who, and says exactly what goes — the same sentence the
 		// Manage body shows — so the confirmation is never a bare "Are you
-		// sure?".
-		ui::add_paragraph(m_body,
-		                  "Delete " + account_name(*user) + " (" + user->username + ")? " +
-		                    std::string{delete_account_sentence} + " This cannot be undone.",
-		                  "account-delete-confirm-text")
-		  ->setId("account-delete-confirm-text");
-
-		// The way back first, and "Delete account" second, so the
-		// destructive button is never the first or the heaviest thing here.
-		auto* const actions = add_div(m_body, "account-manage-actions");
-		if(m_mode == account_mode::popup)
-		{
-			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "account-delete-cancel");
-			cancel->clicked().connect([this] {
-				m_status.clear();
-				refresh("delete-user-" + std::to_string(m_user_id));
-			});
-		}
-		else
-		{
-			auto* const back = actions->addNew<Wt::WAnchor>(
-			  ui::page_link(std::string{paths::accounts_path} + "/" + std::to_string(m_user_id)));
-			ui::set_plain_text(back, "Cancel");
-			back->setId("account-delete-cancel");
-			ui::style_as_button(back, ui::button_kind::secondary);
-		}
-		auto* const confirm = ui::add_button(actions, "Delete account", ui::button_kind::destructive, "account-delete-confirm");
-		confirm->clicked().connect([this] { perform_delete(); });
-
-		if(m_mode == account_mode::popup)
-		{
-			if(auto* const cancel = dynamic_cast<Wt::WPushButton*>(actions->widget(0)))
-			{
-				cancel->setFocus();
-			}
-		}
+		// sure?"; and the username typed, so the wrong row is not deleted
+		// by a click meant for another.
+		ask(ui::confirmation{
+		      .question     = "Delete this account?",
+		      .explanation  = "Delete " + account_name(*user) + " (" + user->username + ")? " +
+		                     std::string{delete_account_sentence} + " This cannot be undone.",
+		      .safe_label   = "Cancel",
+		      .action_label = "Delete account",
+		      .action_kind  = ui::button_kind::destructive,
+		      .id           = "delete-account",
+		      .must_type    = user->username,
+		      .on_confirm   = [this](const std::string& typed) { perform_delete(typed); },
+		      .on_cancel    = {},
+		    },
+		    "delete-user-" + std::to_string(m_user_id));
 	}
 
-	void account_manage::perform_delete()
+	void account_manage::perform_delete(const std::string& typed)
 	{
 		// The sign-in first, as every admin write: signed out, the tab is
 		// already on /members and nothing below may run.
 		if(refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) == actor_state::signed_out)
 		{
+			return;
+		}
+		const auto user = m_deps.users.find_user_by_id(m_user_id);
+		if(!user.has_value())
+		{
+			account_vanished();
+			return;
+		}
+		// The form checked this already; the handler checks again, so a
+		// delete never rests on what a form did with the field.
+		if(!ui::typed_matches(typed, user->username))
+		{
+			m_status.report("Type " + user->username + " to confirm.");
+			point_confirm_focus(nullptr);
 			return;
 		}
 		switch(m_deps.users.remove_user(m_user_id, auth::actor::user(m_deps.session.user_id)))
@@ -1010,6 +1016,26 @@ namespace admin
 		refresh();
 	}
 
+	void account_manage::point_confirm_focus(Wt::WWidget* target)
+	{
+		// A press in the confirmation popup that rebuilt Manage: the popup
+		// closes after it, and its focus goes where this press put it — the
+		// new claim link, or the summary of a refusal — never back to an
+		// opener the rebuild replaced.
+		if(m_mode != account_mode::popup || m_on.confirm == nullptr || !m_on.confirm->is_open())
+		{
+			return;
+		}
+		if(target == nullptr && m_status.summary() != nullptr && !m_status.summary()->isHidden())
+		{
+			target = m_status.summary();
+		}
+		if(target != nullptr)
+		{
+			m_on.confirm->return_focus_to(*target);
+		}
+	}
+
 	void account_manage::refresh(const std::string& focus_id)
 	{
 		if(!build())
@@ -1020,13 +1046,16 @@ namespace admin
 		{
 			m_on.changed();
 		}
+		Wt::WWidget* target = nullptr;
 		if(!focus_id.empty())
 		{
-			if(auto* const target = m_body->findById(focus_id))
+			target = m_body->findById(focus_id);
+			if(target != nullptr)
 			{
 				target->setFocus();
 			}
 		}
+		point_confirm_focus(target);
 	}
 
 	void account_manage::account_vanished()

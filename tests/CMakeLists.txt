@@ -162,6 +162,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/placement_form.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/upload_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/reply_mailto.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
@@ -752,11 +753,14 @@ catch_discover_tests(test_members_section)
 
 # test_account_manage — /admin/accounts' Manage and Create bodies: every rule
 # the account list enforced, moved with it. No render_context, so none of the
-# admin screens: the auth and attendance stores, the QR encoder, and the
-# date formatter (in ${NTR_AUTH_SRC}) for "link created <date>".
+# admin screens: the auth and attendance stores, the QR encoder, the
+# confirmation popup, and the date formatter (in ${NTR_AUTH_SRC}) for "link created <date>".
 add_executable(test_account_manage test_account_manage.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/account_manage.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  # New claim link… and Delete account… ask in a ui::confirm_popup.
+  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   # The record link is attendance::record_path.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   # The number field writes through attendance_db.

@@ -11,6 +11,7 @@ import {
   accountsAdminStateFile,
 } from '../playwright.config';
 import {
+  ACCOUNT_CONFIRM,
   ACCOUNT_DIALOG,
   CLAIM_LINK,
   accountId,
@@ -523,12 +524,56 @@ test.describe('accounts', () => {
       await expect(accountRow(page, username).locator('.role-badge')).toHaveText('Mentor');
       await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
 
+      // The question opens over Manage: two open popups, Manage unchanged
+      // beneath, the safe button focused, and the action waiting for the
+      // username (confirm.js).
+      const confirm = page.locator(ACCOUNT_CONFIRM);
+      const action = page.locator('#delete-account-action');
+      const typed = page.locator('#delete-account-typed');
       await clickSettled(page, `#delete-user-${id}`);
-      await expect(page.locator('#account-dialog-title')).toHaveText('Delete this account?');
-      await expect(page.locator('#account-delete-confirm-text')).toContainText(`Delete Ben Tarrow (${username})?`);
-      await expect(page.locator('#account-delete-cancel')).toBeFocused();
-      await clickSettled(page, '#account-delete-confirm');
+      await expect(confirm).toBeVisible();
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await expect(page.locator('#account-dialog-title')).toHaveText('Ben Tarrow');
+      await expect(page.locator('#account-confirm-title')).toHaveText('Delete this account?');
+      await expect(confirm.locator('.confirm-explanation')).toContainText(`Delete Ben Tarrow (${username})?`);
+      await expect(confirm.locator('label[for="delete-account-typed"]')).toHaveText(`Type ${username} to confirm.`);
+      await expect(page.locator('#delete-account-safe')).toBeFocused();
+      await expect(action).toBeDisabled();
 
+      // Cancel closes only the question, and focus returns to its opener.
+      await clickSettled(page, '#delete-account-safe');
+      await expect(confirm).toHaveCount(0);
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await expect(page.locator(`#delete-user-${id}`)).toBeFocused();
+      await expect(accountRow(page, username)).toHaveCount(1);
+
+      // Escape too, and only the question.
+      await clickSettled(page, `#delete-user-${id}`);
+      await expect(confirm).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(confirm).toHaveCount(0);
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await expect(page.locator(`#delete-user-${id}`)).toBeFocused();
+
+      await clickSettled(page, `#delete-user-${id}`);
+      await expect(page.locator('#delete-account-safe')).toBeFocused();
+      await expect(action).toBeDisabled();
+      // Case matters, and so does every inner character.
+      await typed.fill(username.toUpperCase());
+      await expect(action).toBeDisabled();
+      await typed.fill(`${username}x`);
+      await expect(action).toBeDisabled();
+      // Surrounding spaces do not.
+      await typed.fill(` ${username} `);
+      await expect(action).toBeEnabled();
+      await typed.fill('');
+      await expect(action).toBeDisabled();
+      await typed.fill(username);
+      await expect(action).toBeEnabled();
+      await clickSettled(page, action);
+
+      await expect(confirm).toHaveCount(0);
       await expect(page.locator(ACCOUNT_DIALOG)).toHaveCount(0);
       await expect(page.locator('#accounts-live')).toHaveText(`Deleted the account '${username}'.`);
       await expect(accountRow(page, username)).toHaveCount(0);
@@ -818,12 +863,16 @@ test.describe('accounts', () => {
 
       const ask = async () => {
         await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
-        await expect(page.locator('#account-dialog-title')).toHaveText('Make a new claim link?');
-        await expect(page.locator('#account-claim-confirm-text')).toHaveText(
+        // Over Manage, which keeps its heading and sections beneath.
+        await expect(page.locator(ACCOUNT_CONFIRM)).toBeVisible();
+        await expect(page.locator('dialog[open]')).toHaveCount(2);
+        await expect(page.locator('#account-dialog-title')).toHaveText('Claimed Member');
+        await expect(page.locator('#account-confirm-title')).toHaveText('Make a new claim link?');
+        await expect(page.locator(`${ACCOUNT_CONFIRM} .confirm-explanation`)).toHaveText(
           `Anyone with this link can set a new password for Claimed Member (${member}) and sign them out ` +
             'everywhere. Their current password keeps working until then.',
         );
-        await expect(page.locator('#account-claim-cancel')).toBeFocused();
+        await expect(page.locator('#account-claim-safe')).toBeFocused();
         await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toHaveCount(0);
       };
 
@@ -832,14 +881,19 @@ test.describe('accounts', () => {
       await openManagePopup(page, member);
       await expect(page.locator(`${ACCOUNT_DIALOG} .new-claim-link`)).toHaveText('New claim link…');
       await ask();
-      await clickSettled(page, '#account-claim-cancel');
-      await expect(page.locator('#account-dialog-title')).toHaveText('Claimed Member');
+      await clickSettled(page, '#account-claim-safe');
+      await expect(page.locator(ACCOUNT_CONFIRM)).toHaveCount(0);
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
       await expect(page.locator(`${ACCOUNT_DIALOG} .new-claim-link`)).toBeFocused();
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toHaveCount(0);
 
+      // Only the confirmation mints; focus lands on the new link.
       await ask();
-      await clickSettled(page, '#account-claim-confirm');
+      await clickSettled(page, '#account-claim-action');
+      await expect(page.locator(ACCOUNT_CONFIRM)).toHaveCount(0);
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toContainText(CLAIM_LINK);
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toBeFocused();
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-qr svg[role="img"]`)).toBeVisible();
 
       // One's own row offers no link at all, and says where to go instead.
@@ -909,19 +963,38 @@ test.describe('accounts', () => {
       );
       await clickSettled(page, `#new-claim-link-${id}`);
       await expect(page).toHaveURL(new RegExp(`/admin/accounts/${id}/claim-link$`));
-      await expect(page.locator('#account-manage-heading')).toHaveText('Make a new claim link?');
-      await expect(page.locator('#account-claim-confirm-text')).toContainText(`(${member}) and sign them out everywhere`);
-      expect(await hrefOf(page.locator('#account-claim-cancel'))).toMatch(new RegExp(`/admin/accounts/${id}$`));
-      await clickSettled(page, '#account-claim-confirm');
+      await expect(page.locator('#account-manage-heading')).toHaveText('No Script');
+      await expect(page.locator('#account-claim-question')).toHaveText('Make a new claim link?');
+      await expect(page.locator('.inline-confirmation .confirm-explanation')).toContainText(
+        `(${member}) and sign them out everywhere`,
+      );
+      // Cancel goes back to the account's page.
+      await clickSettled(page, '#account-claim-safe');
+      await expect(page).toHaveURL(new RegExp(`/admin/accounts/${id}$`));
+      await expect(page.locator('#account-claim-question')).toHaveCount(0);
+      await clickSettled(page, `#new-claim-link-${id}`);
+      await clickSettled(page, '#account-claim-action');
       await expect(manageStatus(page)).toContainText(`New claim link for '${member}'`);
       await expect(page.locator('.claim-link')).toContainText(CLAIM_LINK);
 
       // Delete account… is a page that asks first.
+      // It asks for the username, and the server checks it: nothing runs in
+      // the browser to hold the button back.
       await clickSettled(page, `#delete-user-${id}`);
       await expect(page).toHaveURL(new RegExp(`/admin/accounts/${id}/delete$`));
-      await expect(page.locator('#account-manage-heading')).toHaveText('Delete this account?');
-      expect(await hrefOf(page.locator('#account-delete-cancel'))).toMatch(new RegExp(`/admin/accounts/${id}$`));
-      await clickSettled(page, '#account-delete-confirm');
+      await expect(page.locator('#delete-account-question')).toHaveText('Delete this account?');
+      await expect(page.locator('label[for="delete-account-typed"]')).toHaveText(`Type ${member} to confirm.`);
+      await expect(page.locator('#delete-account-action')).toBeEnabled();
+      await page.locator('#delete-account-typed').fill(member.toUpperCase());
+      await clickSettled(page, '#delete-account-action');
+      await expect(page.locator('#delete-account-typed-error')).toHaveText(`Type ${member} to confirm.`);
+      expect(await accountId(page, member)).not.toBeNull();
+      await gotoSettled(page, `/admin/accounts/${id}/delete`);
+      await clickSettled(page, '#delete-account-safe');
+      await expect(page).toHaveURL(new RegExp(`/admin/accounts/${id}$`));
+      await gotoSettled(page, `/admin/accounts/${id}/delete`);
+      await page.locator('#delete-account-typed').fill(member);
+      await clickSettled(page, '#delete-account-action');
       await expect(manageStatus(page)).toContainText(`Deleted the account '${member}'.`);
       expect(await accountId(page, member)).toBeNull();
 
