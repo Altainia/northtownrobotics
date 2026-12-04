@@ -10,6 +10,7 @@
 #include "admin/draft_db.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/photo_tray_view.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "admin_test_fixture.hpp"
 #include "attendance/team_clock.hpp"
 #include "widgets/date_text.hpp"
@@ -244,11 +245,53 @@ TEST_CASE("a confirmed Delete removes the row and the file", "[photo_tray_view]"
 
 	auto widget = f.open();
 	click(*widget, "photo-delete-" + std::to_string(mine));
-	// Opening the confirmation deletes nothing.
+	// Opening the confirmation deletes nothing; it asks in the screen's
+	// popup, Cancel first.
 	CHECK(f.fixture.tray.find(mine).has_value());
-	click(*widget, "photo-delete-confirm");
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "photo-tray-dialog");
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->is_open());
+	CHECK(dialog->title() == "Delete this photo?");
+	CHECK(render(*dialog).find("This deletes the photo from the tray and from the server. It cannot be undone.") !=
+	      std::string::npos);
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "photo-delete-safe")->text().toUTF8() == "Cancel");
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "photo-delete-action")->hasStyleClass("button-destructive"));
+	click(*widget, "photo-delete-safe");
+	CHECK_FALSE(dialog->is_open());
+	CHECK(f.fixture.tray.find(mine).has_value());
+
+	click(*widget, "photo-delete-" + std::to_string(mine));
+	click(*widget, "photo-delete-action");
+	CHECK_FALSE(dialog->is_open());
 	CHECK_FALSE(f.fixture.tray.find(mine).has_value());
 	CHECK_FALSE(std::filesystem::exists(f.fixture.media_root / "tray" / "2026-11-19-1.jpg"));
+}
+
+TEST_CASE("without JavaScript a photo's Delete asks on its card, with the same ids", "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	tray_fixture f;
+	const auto   mine = f.add_photo("2026-11-19-1", f.ada, 19);
+	f.sign_in(f.ada);
+
+	auto widget = f.open();
+	click(*widget, "photo-delete-" + std::to_string(mine));
+	CHECK(f.fixture.tray.find(mine).has_value());
+	auto* const box = find_by_id<Wt::WWidget>(*widget, "photo-delete-box-" + std::to_string(mine));
+	REQUIRE(box != nullptr);
+	CHECK(text_of(*box, "photo-delete-question") == "Delete this photo?");
+	CHECK(find_by_id<Wt::WPushButton>(*box, "photo-delete-safe") != nullptr);
+
+	click(*widget, "photo-delete-safe");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "photo-delete-box-" + std::to_string(mine)) == nullptr);
+	CHECK(f.fixture.tray.find(mine).has_value());
+
+	click(*widget, "photo-delete-" + std::to_string(mine));
+	click(*widget, "photo-delete-action");
+	CHECK_FALSE(f.fixture.tray.find(mine).has_value());
 }
 
 TEST_CASE("a draft that took the photo since the page rendered refuses the press", "[photo_tray_view]")
@@ -263,7 +306,7 @@ TEST_CASE("a draft that took the photo since the page rendered refuses the press
 	auto widget = f.open();
 	click(*widget, "photo-delete-" + std::to_string(mine));
 	f.draft_uses("photo.2026-11-19-1", "FRC");
-	click(*widget, "photo-delete-confirm");
+	click(*widget, "photo-delete-action");
 	CHECK(f.fixture.tray.find(mine).has_value());
 	CHECK(render(*widget).find("Used in the draft of the FRC page") != std::string::npos);
 }
@@ -283,7 +326,7 @@ TEST_CASE("an unsaved copy that took the photo since the page rendered refuses t
 	admin::draft_payload payload;
 	payload.placements.push_back({"section:1", "photo.2026-11-19-1", "alt", "", "", true});
 	REQUIRE(f.fixture.drafts.put_unsaved(f.ben, admin::entity_kind::page, 1, payload, std::nullopt));
-	click(*widget, "photo-delete-confirm");
+	click(*widget, "photo-delete-action");
 	CHECK(f.fixture.tray.find(mine).has_value());
 	const auto html = render(*widget);
 	CHECK(html.find("Nothing was deleted. Someone's unsaved changes use it; it can be removed once they save or "

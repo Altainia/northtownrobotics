@@ -48,6 +48,11 @@ namespace ui
 		std::optional<std::string> must_type; // exact text the person types to enable the action
 		std::function<void(const std::string& typed)> on_confirm;
 		std::function<void()>                         on_cancel; // optional
+		// Optional: more than sentences, drawn below the explanation and
+		// above the buttons in both forms — a list of what the action
+		// changes (the dashboard's re-point names every place). Called once
+		// per form drawn; plain text through ui_text like the rest.
+		std::function<void(Wt::WContainerWidget* parent)> details;
 	};
 
 	// A <dialog> built with its screen; ask() refills and opens it over

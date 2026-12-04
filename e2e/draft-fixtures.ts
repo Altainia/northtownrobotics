@@ -106,7 +106,7 @@ export async function deleteTrayPhoto(page: Page, file: string) {
   const card = trayCard(page, file);
   if ((await card.count()) === 0 || (await card.locator('button[id^="photo-delete-"]').count()) === 0) return;
   await clickSettled(page, card.locator('button[id^="photo-delete-"]'));
-  await clickSettled(page, '#photo-delete-confirm');
+  await clickSettled(page, '#photo-delete-action');
   await expect(card).toHaveCount(0);
 }
 

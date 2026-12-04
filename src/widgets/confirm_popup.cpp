@@ -55,6 +55,10 @@ namespace ui
 			{
 				add_paragraph(box, c.explanation, "confirm-explanation");
 			}
+			if(c.details)
+			{
+				c.details(box);
+			}
 
 			if(c.must_type)
 			{

@@ -1,12 +1,16 @@
 #include "people_editor.hpp"
 
+#include <Wt/WApplication.h>
 #include <Wt/WCheckBox.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WText.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
+#include <memory>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -23,6 +27,7 @@
 #include "media/media_store.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/form_checkbox.hpp"
@@ -90,11 +95,12 @@ namespace admin
 			                Wt::WCheckBox* replace_box, std::string offered_key);
 			void set_staff_published(std::size_t index, std::string identity_name, std::string identity_role,
 			                         bool published);
-			// `photo_box` and `offered_key`: the row's "Also delete their
-			// photo" box, and the photo key it was offered for when the row
-			// was built (null and empty when it was not offered).
+			// `with_photo` and `offered_key`: whether the row's "Also delete
+			// their photo" box was ticked when the question was asked (the
+			// question says so), and the photo key it was offered for when the
+			// row was built (empty when it was not offered).
 			void delete_staff(std::size_t index, std::string identity_name, std::string identity_role,
-			                  Wt::WCheckBox* photo_box, std::string offered_key);
+			                  bool with_photo, std::string offered_key);
 
 			void save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
 			                 form_field name_field, Wt::WFormWidget* year_control, Wt::WFormWidget* role_control,
@@ -103,7 +109,18 @@ namespace admin
 			void set_alumni_published(std::size_t index, std::string identity_name, int identity_grad_year,
 			                          bool published);
 			void delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
-			                   Wt::WCheckBox* photo_box, std::string offered_key);
+			                   bool with_photo, std::string offered_key);
+
+			// A row's Delete asks first: "Delete <name>?", in the screen's
+			// confirmation popup with JavaScript, and in place of the row's
+			// buttons without it (same ids: `<prefix>-delete-confirm-<i>`).
+			// Nothing is removed until its Delete; `perform` gets whether the
+			// photo box was ticked when the question was asked, since the
+			// question said so. `staff` names the section whose heading takes
+			// the focus once the row is gone.
+			void ask_delete(Wt::WContainerWidget* row, Wt::WContainerWidget* actions, Wt::WPushButton* opener,
+			                const std::string& confirm_id, const std::string& name, Wt::WCheckBox* photo_box,
+			                bool staff, std::function<void(bool with_photo)> perform);
 
 			// The same load-mutate-save-report sequence as
 			// media_editor_screen::apply, with two additions: it reports
@@ -261,6 +278,16 @@ namespace admin
 			// One picker for every image-key field here, outside m_host,
 			// which build() clears.
 			ui::modal_dialog* m_picker{nullptr};
+			// Every Delete's question, outside m_host too: a <dialog> is built
+			// on the full render, never in an Ajax update.
+			ui::confirm_popup* m_confirm{nullptr};
+			// An answered in-place question (no JavaScript), kept until the
+			// next one: its own button's click is what removed it.
+			std::unique_ptr<Wt::WWidget> m_retired_question;
+			// The two section headings, rebuilt with m_host: where focus goes
+			// once a deleted person's row has gone with its opener.
+			Wt::WWidget* m_staff_heading{nullptr};
+			Wt::WWidget* m_alumni_heading{nullptr};
 			// Every image reference on the site as this screen was last built,
 			// for add_photo_choice. Never what a delete acts on.
 			std::vector<image_reference> m_built_refs;
@@ -435,6 +462,7 @@ namespace admin
 
 			m_host   = body()->addNew<Wt::WContainerWidget>();
 			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
+			m_confirm = body()->addNew<ui::confirm_popup>("people-confirm");
 			build();
 		}
 
@@ -449,6 +477,8 @@ namespace admin
 		void people_editor_screen::build()
 		{
 			m_host->clear();
+			m_staff_heading  = nullptr;
+			m_alumni_heading = nullptr;
 
 			if(!m_load_errors.empty())
 			{
@@ -512,7 +542,8 @@ namespace admin
 
 		void people_editor_screen::build_staff()
 		{
-			add_heading(m_host, "h2", "Staff");
+			m_staff_heading = add_heading(m_host, "h2", "Staff");
+			m_staff_heading->setId("people-staff-heading");
 
 			for(std::size_t i = 0; i < m_document.staff.size(); ++i)
 			{
@@ -612,14 +643,21 @@ namespace admin
 				auto* const delete_button = ui::add_button(actions, "Delete", ui::button_kind::destructive, "staff-delete-" + index_text);
 				const auto offered_key = photo_box != nullptr ? person.asset_key : std::string{};
 				delete_button->clicked().connect(
-				  [this, index = i, identity_name, identity_role, photo_box, offered_key]
-				  { delete_staff(index, identity_name, identity_role, photo_box, offered_key); });
+				  [this, row, actions, delete_button, index = i, index_text, identity_name, identity_role, photo_box,
+				   offered_key]
+				  {
+					  ask_delete(row, actions, delete_button, "staff-delete-confirm-" + index_text, identity_name,
+					             photo_box, true,
+					             [this, index, identity_name, identity_role, offered_key](bool with_photo)
+					             { delete_staff(index, identity_name, identity_role, with_photo, offered_key); });
+				  });
 			}
 		}
 
 		void people_editor_screen::build_alumni()
 		{
-			add_heading(m_host, "h2", "Alumni");
+			m_alumni_heading = add_heading(m_host, "h2", "Alumni");
+			m_alumni_heading->setId("people-alumni-heading");
 
 			for(std::size_t i = 0; i < m_document.alumni.size(); ++i)
 			{
@@ -709,8 +747,14 @@ namespace admin
 				auto* const delete_button = ui::add_button(actions, "Delete", ui::button_kind::destructive, "alumni-delete-" + index_text);
 				const auto offered_key = photo_box != nullptr ? person.asset_key : std::string{};
 				delete_button->clicked().connect(
-				  [this, index = i, identity_name, identity_grad_year, photo_box, offered_key]
-				  { delete_alumni(index, identity_name, identity_grad_year, photo_box, offered_key); });
+				  [this, row, actions, delete_button, index = i, index_text, identity_name, identity_grad_year,
+				   photo_box, offered_key]
+				  {
+					  ask_delete(row, actions, delete_button, "alumni-delete-confirm-" + index_text, identity_name,
+					             photo_box, false,
+					             [this, index, identity_name, identity_grad_year, offered_key](bool with_photo)
+					             { delete_alumni(index, identity_name, identity_grad_year, with_photo, offered_key); });
+				  });
 			}
 		}
 
@@ -847,12 +891,70 @@ namespace admin
 			  });
 		}
 
-		void people_editor_screen::delete_staff(std::size_t index, std::string identity_name, std::string identity_role,
-		                                        Wt::WCheckBox* photo_box, std::string offered_key)
+		void people_editor_screen::ask_delete(Wt::WContainerWidget* row, Wt::WContainerWidget* actions,
+		                                      Wt::WPushButton* opener, const std::string& confirm_id,
+		                                      const std::string& name, Wt::WCheckBox* photo_box, bool staff,
+		                                      std::function<void(bool with_photo)> perform)
 		{
-			// Read NOW: apply() rebuilds the screen, which deletes the box.
+			// Read NOW, as the question is asked: it says whether the photo
+			// goes too, so the answer acts on what it said.
 			const bool with_photo = photo_box != nullptr && photo_box->isChecked();
+			ui::confirmation c{
+			  .question     = "Delete " + name + "?",
+			  .explanation  = std::string{"This removes their name, role and note from the site at once and cannot "
+			                              "be undone."} +
+			                 (with_photo ? " Their photo is deleted too." : ""),
+			  .safe_label   = "Cancel",
+			  .action_label = "Delete",
+			  .action_kind  = ui::button_kind::destructive,
+			  .id           = confirm_id,
+			  .must_type    = std::nullopt,
+			  .on_confirm   = {},
+			  .on_cancel    = {},
+			  .details      = {},
+			};
 
+			if(Wt::WApplication::instance()->environment().ajax())
+			{
+				c.on_confirm = [this, perform, with_photo, staff](const std::string&)
+				{
+					perform(with_photo);
+					// The row and its Delete are gone (or, refused, a summary
+					// says why): focus goes there, not to the opener's id,
+					// which the next person's row may now carry.
+					if(status().summary() != nullptr && !status().summary()->isHidden())
+					{
+						m_confirm->return_focus_to(*status().summary());
+					}
+					else if(auto* const heading = staff ? m_staff_heading : m_alumni_heading; heading != nullptr)
+					{
+						m_confirm->return_focus_to(*heading);
+					}
+				};
+				m_confirm->ask(std::move(c), *opener);
+				return;
+			}
+
+			// Without JavaScript: in place of the row's buttons, the same ids.
+			auto box = std::make_shared<Wt::WContainerWidget*>(nullptr);
+			c.on_confirm = [perform, with_photo](const std::string&) { perform(with_photo); };
+			c.on_cancel  = [this, row, actions, box]
+			{
+				m_retired_question = row->removeWidget(*box);
+				actions->show();
+			};
+			actions->hide();
+			const auto safe_id = c.id + "-safe";
+			*box               = ui::add_inline_confirmation(row, std::move(c));
+			if(auto* const safe = (*box)->findById(safe_id))
+			{
+				safe->setFocus();
+			}
+		}
+
+		void people_editor_screen::delete_staff(std::size_t index, std::string identity_name, std::string identity_role,
+		                                        bool with_photo, std::string offered_key)
+		{
 			// The actor's ROW, re-read here and nowhere earlier, and this is
 			// the delete on this site that needs it most: apply() rewrites the
 			// manifest without the person and purge_backups() (in
@@ -1361,11 +1463,8 @@ namespace admin
 		}
 
 		void people_editor_screen::delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
-		                                         Wt::WCheckBox* photo_box, std::string offered_key)
+		                                         bool with_photo, std::string offered_key)
 		{
-			// Read NOW: apply() rebuilds the screen, which deletes the box.
-			const bool with_photo = photo_box != nullptr && photo_box->isChecked();
-
 			// See delete_staff's comment on this same guard — same
 			// purge_backups() in finish_takedown, same absence of any undo.
 			if(const auto refusal =

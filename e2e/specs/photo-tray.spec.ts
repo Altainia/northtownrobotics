@@ -148,15 +148,19 @@ test.describe('Photos tab', () => {
       await gotoSettled(page, '/admin/photos');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await expect(cards(page)).toHaveCount(2);
-      await clickSettled(page, cards(page).first().getByRole('button', { name: 'Delete' }));
+      const opener = cards(page).first().getByRole('button', { name: 'Delete' });
+      await clickSettled(page, opener);
       const dialog = page.locator('dialog#photo-tray-dialog[open]');
       await expect(dialog).toBeVisible();
-      // Cancel deletes nothing.
+      await expect(dialog.getByRole('heading', { name: 'Delete this photo?' })).toBeVisible();
+      await expect(page.locator('#photo-delete-safe')).toBeFocused();
+      // Cancel deletes nothing, and returns to the Delete that asked.
       await clickSettled(page, dialog.getByRole('button', { name: 'Cancel' }));
       await expect(dialog).toHaveCount(0);
       await expect(cards(page)).toHaveCount(2);
+      await expect(opener).toBeFocused();
       await clickSettled(page, cards(page).first().getByRole('button', { name: 'Delete' }));
-      await clickSettled(page, '#photo-delete-confirm');
+      await clickSettled(page, '#photo-delete-action');
       await expect(page.locator('#photo-tray-live')).toContainText('Deleted the photo.');
       await expect(cards(page)).toHaveCount(1);
     } finally {
@@ -190,7 +194,7 @@ test.describe('Photos tab', () => {
       await gotoSettled(page, '/admin/photos');
       for (let left = await cards(page).count(); left > 0; left--) {
         await clickSettled(page, cards(page).first().getByRole('button', { name: 'Delete' }));
-        await clickSettled(page, '#photo-delete-confirm');
+        await clickSettled(page, '#photo-delete-action');
         await expect(cards(page)).toHaveCount(left - 1);
       }
     } finally {

@@ -14,6 +14,7 @@
 #include "admin_test_fixture.hpp"
 #include "admin/media_worklist.hpp"
 #include "widgets/form_checkbox.hpp"
+#include "widgets/modal_dialog.hpp"
 
 // EVERY fixture here signs in as a real administrator, and that is not
 // decoration. The staff and alumni takedown re-reads the actor's row immediately
@@ -24,6 +25,15 @@
 
 namespace
 {
+	// A row's Delete asks first: press it, then the question's Delete.
+	// "staff-delete-0" opens "staff-delete-confirm-0".
+	void confirm_delete(Wt::WWidget& root, const std::string& opener)
+	{
+		click(root, opener);
+		const auto dash = opener.rfind('-');
+		click(root, opener.substr(0, dash) + "-confirm" + opener.substr(dash) + "-action");
+	}
+
 	media::manifest_document with_one_of_each()
 	{
 		media::manifest_document document;
@@ -344,7 +354,7 @@ TEST_CASE("deleting a person removes them from the manifest and from the store",
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "staff-delete-0");
+	confirm_delete(*widget, "staff-delete-0");
 
 	// The full takedown sequence: rewrite the manifest without the entry, then
 	// re-scan, which prunes their database rows. No restart.
@@ -372,7 +382,7 @@ TEST_CASE("deleting a person purges every manifest backup", "[people_editor]")
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "staff-delete-0");
+	confirm_delete(*widget, "staff-delete-0");
 
 	// ALL of them. A backup is a copy of the manifest, and a manifest that
 	// still names someone who asked to be removed is a retained record of
@@ -417,7 +427,7 @@ TEST_CASE("no tier-2 edit records a revision", "[people_editor]")
 	REQUIRE(widget != nullptr);
 
 	click(*widget, "staff-unpublish-0");
-	click(*widget, "alumni-delete-0");
+	confirm_delete(*widget, "alumni-delete-0");
 
 	// Tier-2 gets NO revision history. A revision retains what a row used to
 	// say, which for tier-2 means retaining a student's name or an alumni entry
@@ -471,7 +481,7 @@ TEST_CASE("deleting a staff member saves the whole document, not just the people
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "staff-delete-0");
+	confirm_delete(*widget, "staff-delete-0");
 
 	const auto reloaded = fixture.manifest.load();
 	CHECK(reloaded.document.staff.empty());
@@ -544,7 +554,7 @@ TEST_CASE("a takedown reports when a manifest backup could not be confirmed purg
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "staff-delete-0");
+	confirm_delete(*widget, "staff-delete-0");
 
 	CHECK_FALSE(fixture.manifest.backups_dir_is_empty());
 	const auto summary = text_of(*widget, "people-editor-summary");
@@ -590,7 +600,7 @@ TEST_CASE("a concurrent removal invalidates a stale row's identity, refusing a d
 	REQUIRE(fixture.seed_manifest(without_alice).ok);
 
 	// "Staff row 2" as this screen still shows it.
-	click(*widget, "staff-delete-1");
+	confirm_delete(*widget, "staff-delete-1");
 
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.staff.size() == 2);
@@ -638,7 +648,7 @@ TEST_CASE("a concurrent removal that makes the target index out of range is refu
 
 	// "Staff row 3" as this screen still shows it: index 2, out of range
 	// against the freshly reloaded 2-person document.
-	click(*widget, "staff-delete-2");
+	confirm_delete(*widget, "staff-delete-2");
 
 	const auto reloaded = fixture.manifest.load();
 	// Nobody removed by this click: Bob and Carol, the two people the
@@ -762,7 +772,7 @@ TEST_CASE("a duplicate alumni identity is refused rather than misdirecting a del
 	// "Alumni row 1" as this screen still shows it: index 0, captured with
 	// Jane A's identity — which is ALSO Jane B's identity. In the freshly
 	// reloaded (2-entry) document, index 0 now belongs to Jane B.
-	click(*widget, "alumni-delete-0");
+	confirm_delete(*widget, "alumni-delete-0");
 
 	const auto reloaded = fixture.manifest.load();
 	// Nobody removed: Jane B and Bob, the two people the out-of-band edit
@@ -847,7 +857,7 @@ TEST_CASE("the ambiguous-identity message names the real cause and remedy, not a
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "alumni-delete-0");
+	confirm_delete(*widget, "alumni-delete-0");
 
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.alumni.size() == 3);
@@ -880,7 +890,7 @@ TEST_CASE("an unambiguous identity still succeeds even while a duplicate exists 
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "alumni-delete-2");
+	confirm_delete(*widget, "alumni-delete-2");
 
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.alumni.size() == 2);
@@ -986,7 +996,7 @@ TEST_CASE("a delete whose own rescan comes back incomplete does not purge backup
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "staff-delete-0");
+	confirm_delete(*widget, "staff-delete-0");
 
 	// The write is real: the person is gone from the manifest text on disk.
 	const auto reloaded = writer.load();
@@ -1034,7 +1044,7 @@ TEST_CASE("a demotion between the render and the press removes nobody", "[people
 	// Only the ROW changes: this tab's session struct still says admin.
 	fixture.demote(editor_id, auth::role::student);
 
-	click(*widget, "staff-delete-0");
+	confirm_delete(*widget, "staff-delete-0");
 	CHECK(fixture.manifest.load().document.staff.size() == 1);
 	CHECK(text_of(*widget, "people-editor-summary").find("access changed") != std::string::npos);
 
@@ -1050,7 +1060,7 @@ TEST_CASE("a demotion between the render and the press removes nobody", "[people
 	auto ctx2    = fixture.context();
 	auto widget2 = admin::make_people_editor(ctx2);
 	REQUIRE(widget2 != nullptr);
-	click(*widget2, "alumni-delete-0");
+	confirm_delete(*widget2, "alumni-delete-0");
 	CHECK(fixture.manifest.load().document.alumni.size() == 1);
 	CHECK(text_of(*widget2, "people-editor-summary").find("access changed") != std::string::npos);
 
@@ -1105,7 +1115,7 @@ TEST_CASE("an account removed between the render and the press is signed out of 
 
 	fixture.remove_account(editor_id);
 
-	click(*widget, "staff-delete-0");
+	confirm_delete(*widget, "staff-delete-0");
 
 	CHECK(fixture.manifest.load().document.staff.size() == 1);
 	CHECK(fixture.signed_out);
@@ -1252,7 +1262,7 @@ TEST_CASE("a shared photo shows the used elsewhere sentence and no checkbox", "[
 	CHECK(text_of(*widget, "alumni-photo-kept-1") == "Their photo is also used elsewhere, so it will be kept.");
 
 	// Removing one of the two graduates keeps the photo they share.
-	click(*widget, "alumni-delete-0");
+	confirm_delete(*widget, "alumni-delete-0");
 	const auto reloaded = fixture.manifest.load().document;
 	CHECK_FALSE(person_listed(reloaded, alumni_row));
 	CHECK(has_asset(reloaded, "grad.photo"));
@@ -1305,7 +1315,7 @@ TEST_CASE("Delete with the box ticked removes the person and their photo in one 
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 
-			click(*widget, row.prefix + "-delete-0");
+			confirm_delete(*widget, row.prefix + "-delete-0");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(person_listed(reloaded, row));
@@ -1345,7 +1355,7 @@ TEST_CASE("Delete with the box unticked keeps the photo, now unused", "[people_e
 			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
 			REQUIRE(box != nullptr);
 			box->setChecked(false);
-			click(*widget, row.prefix + "-delete-0");
+			confirm_delete(*widget, row.prefix + "-delete-0");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(person_listed(reloaded, row));
@@ -1389,7 +1399,7 @@ TEST_CASE("a use that appears after the screen was built keeps the photo", "[peo
 			robot.hero_asset_key = row.key;
 			fixture.content.add_robot(robot);
 
-			click(*widget, row.prefix + "-delete-0");
+			confirm_delete(*widget, row.prefix + "-delete-0");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(person_listed(reloaded, row));
@@ -1426,7 +1436,7 @@ TEST_CASE("a failed photo file delete reports the incomplete takedown", "[people
 			                             std::filesystem::perm_options::replace);
 			permission_restorer restore{img};
 
-			click(*widget, row.prefix + "-delete-0");
+			confirm_delete(*widget, row.prefix + "-delete-0");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(person_listed(reloaded, row));
@@ -1469,7 +1479,7 @@ TEST_CASE("a photo whose file another image also names is kept, and the takedown
 			REQUIRE(widget != nullptr);
 			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0") != nullptr);
 
-			click(*widget, row.prefix + "-delete-0");
+			confirm_delete(*widget, row.prefix + "-delete-0");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(person_listed(reloaded, row));
@@ -1525,7 +1535,7 @@ TEST_CASE("the box acts only on the photo it was offered for", "[people_editor][
 			}
 			REQUIRE(fixture.seed_manifest(changed).ok);
 
-			click(*widget, row.prefix + "-delete-0");
+			confirm_delete(*widget, row.prefix + "-delete-0");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(person_listed(reloaded, row));
@@ -2067,7 +2077,7 @@ TEST_CASE("deleting a person whose photo a draft places keeps the photo and says
 			save_page_draft(fixture, page, {},
 			                {{.where = "section:new-1", .key = row.key, .alt_text = "A photo", .from_tray = false}});
 
-			click(*widget, row.prefix + "-delete-0");
+			confirm_delete(*widget, row.prefix + "-delete-0");
 
 			const auto reloaded = fixture.manifest.load().document;
 			// The person is still removed...
@@ -2149,7 +2159,7 @@ TEST_CASE("a takedown overrides an unsaved copy naming the photo: the photo goes
 			REQUIRE(box != nullptr);
 			REQUIRE(box->isChecked());
 
-			click(*widget, row.prefix + "-delete-0");
+			confirm_delete(*widget, row.prefix + "-delete-0");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(person_listed(reloaded, row));
@@ -2234,4 +2244,143 @@ TEST_CASE("a Save that changes the photo, box ticked, overrides an unsaved copy 
 	CHECK(after->photo_removed);
 	REQUIRE(after->payload.placements.size() == 1);
 	CHECK(after->payload.placements[0].key == "spare.photo");
+}
+
+// ── Delete asks first (confirmation popups) ──────────────────────────────────
+
+TEST_CASE("a row's Delete removes nobody until the question's Delete", "[people_editor][confirm]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-delete-asks"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+
+			const auto confirm_id = row.prefix + "-delete-confirm-0";
+			click(*widget, row.prefix + "-delete-0");
+			// Asked, in the screen's popup, and nothing removed yet.
+			CHECK(person_listed(fixture.manifest.load().document, row));
+			auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "people-confirm");
+			REQUIRE(dialog != nullptr);
+			CHECK(dialog->is_open());
+			CHECK(dialog->title() == "Delete " + row.name + "?");
+			const auto html = render(*dialog);
+			CHECK(html.find("This removes their name, role and note from the site at once and cannot be undone.") !=
+			      std::string::npos);
+			// No photo on this row, so nothing said about one.
+			CHECK(html.find("Their photo is deleted too.") == std::string::npos);
+			auto* const safe   = find_by_id<Wt::WPushButton>(*widget, confirm_id + "-safe");
+			auto* const action = find_by_id<Wt::WPushButton>(*widget, confirm_id + "-action");
+			REQUIRE(safe != nullptr);
+			REQUIRE(action != nullptr);
+			CHECK(safe->text().toUTF8() == "Cancel");
+			CHECK(action->text().toUTF8() == "Delete");
+			CHECK(action->hasStyleClass("button-destructive"));
+
+			// Cancel removes nobody.
+			click(*widget, confirm_id + "-safe");
+			CHECK_FALSE(dialog->is_open());
+			CHECK(person_listed(fixture.manifest.load().document, row));
+
+			// The question's Delete does.
+			click(*widget, row.prefix + "-delete-0");
+			click(*widget, confirm_id + "-action");
+			CHECK_FALSE(person_listed(fixture.manifest.load().document, row));
+			CHECK_FALSE(dialog->is_open());
+			CHECK(text_of(*widget, "people-editor-live").starts_with("Removed"));
+		}
+	}
+}
+
+TEST_CASE("the question says the photo goes too only when Also delete their photo is ticked",
+          "[people_editor][confirm][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-delete-photo-sentence"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "people-confirm");
+			REQUIRE(dialog != nullptr);
+
+			// Ticked, as it is built.
+			click(*widget, row.prefix + "-delete-0");
+			CHECK(render(*dialog).find("cannot be undone. Their photo is deleted too.") != std::string::npos);
+			click(*widget, row.prefix + "-delete-confirm-0-safe");
+
+			// Unticked: nothing said, and the photo kept when confirmed.
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
+			REQUIRE(box != nullptr);
+			box->setChecked(false);
+			click(*widget, row.prefix + "-delete-0");
+			CHECK(render(*dialog).find("Their photo is deleted too.") == std::string::npos);
+			click(*widget, row.prefix + "-delete-confirm-0-action");
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK_FALSE(person_listed(reloaded, row));
+			CHECK(has_asset(reloaded, row.key));
+		}
+	}
+}
+
+TEST_CASE("without JavaScript a row's Delete asks in place, with the same ids", "[people_editor][confirm]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			environment.setAjax(false);
+			Wt::WApplication app{environment};
+
+			editor_fixture fixture{"people-delete-asks-plain"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+
+			const auto confirm_id = row.prefix + "-delete-confirm-0";
+			click(*widget, row.prefix + "-delete-0");
+			CHECK(person_listed(fixture.manifest.load().document, row));
+			CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "people-confirm")->is_open());
+			// In the row, in place of its buttons.
+			auto* const form = find_by_id<Wt::WWidget>(*widget, row.prefix + "-form-0");
+			REQUIRE(form != nullptr);
+			CHECK(find_by_id<Wt::WPushButton>(*form, confirm_id + "-action") != nullptr);
+			CHECK(text_of(*form, confirm_id + "-question") == "Delete " + row.name + "?");
+			CHECK(render(*form).find("Their photo is deleted too.") != std::string::npos);
+			CHECK(find_by_id<Wt::WWidget>(*form, row.prefix + "-delete-0")->parent()->isHidden());
+
+			// Cancel puts the buttons back and removes nobody.
+			click(*widget, confirm_id + "-safe");
+			CHECK(find_by_id<Wt::WWidget>(*widget, confirm_id + "-action") == nullptr);
+			CHECK_FALSE(find_by_id<Wt::WWidget>(*widget, row.prefix + "-delete-0")->parent()->isHidden());
+			CHECK(person_listed(fixture.manifest.load().document, row));
+
+			click(*widget, row.prefix + "-delete-0");
+			click(*widget, confirm_id + "-action");
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK_FALSE(person_listed(reloaded, row));
+			CHECK_FALSE(has_asset(reloaded, row.key));
+		}
+	}
 }

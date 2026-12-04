@@ -5,6 +5,7 @@
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -62,19 +63,6 @@ namespace admin
 			picture->setStyleClass("review-picture");
 		}
 
-		// The group a confirmation lives in, labelled by its question, so a
-		// screen reader entering it hears what is being confirmed. Returns
-		// the row its buttons go in.
-		Wt::WContainerWidget* add_confirmation(Wt::WContainerWidget* parent, const std::string& question)
-		{
-			auto* const group = parent->addNew<Wt::WContainerWidget>();
-			group->setId("review-confirmation");
-			group->setAttributeValue("role", "group");
-			group->setAttributeValue("aria-labelledby", "review-question");
-			ui::add_paragraph(group, question)->setId("review-question");
-			return add_button_row(group);
-		}
-
 		// One use of the dialog: what both reviews share. Held by the
 		// handlers its steps connect (each through shared_from_this), and by
 		// the dialog's one-shot close handler, so it lives exactly as long as
@@ -82,8 +70,8 @@ namespace admin
 		class review: public std::enable_shared_from_this<review>
 		{
 		public:
-			review(ui::modal_dialog& dialog, const render_context& ctx, review_done done):
-			  m_dialog{dialog}, m_ctx{ctx}, m_done{std::move(done)}
+			review(ui::modal_dialog& dialog, ui::confirm_popup& confirm, const render_context& ctx, review_done done):
+			  m_dialog{dialog}, m_confirm{confirm}, m_ctx{ctx}, m_done{std::move(done)}
 			{
 			}
 			virtual ~review() = default;
@@ -126,12 +114,39 @@ namespace admin
 			virtual bool still_belongs() const = 0;
 			virtual std::string resolved_elsewhere() const = 0;
 
-			// A success: close, and let the dashboard say it.
+			// A success: close, and let the dashboard say it. The question
+			// over the review closes first, so the review's own close is the
+			// one that places the focus.
 			void succeed(std::string announcement)
 			{
 				m_resolved     = true;
 				m_announcement = std::move(announcement);
+				m_confirm.close();
 				m_dialog.close();
+			}
+
+			// Asks over the review, which stays as it is underneath. Cancel,
+			// Escape or Close return focus to `opener`; the action runs `act`,
+			// and a refusal it reports in the review takes the focus when the
+			// question closes.
+			void ask(std::string question, std::string explanation, std::string action_label,
+			         ui::button_kind kind, const Wt::WWidget& opener, std::function<void(review&)> act)
+			{
+				m_confirm.ask(ui::confirmation{.question     = std::move(question),
+				                               .explanation  = std::move(explanation),
+				                               .safe_label   = "Cancel",
+				                               .action_label = std::move(action_label),
+				                               .action_kind  = kind,
+				                               .id           = "review-confirm",
+				                               .must_type    = std::nullopt,
+				                               .on_confirm   = [self = shared_from_this(), act](const std::string&)
+				                               {
+					                               act(*self);
+					                               self->point_focus_after_refusal();
+				                               },
+				                               .on_cancel = {},
+				                               .details   = {}},
+				              opener);
 			}
 
 			// A refusal stays in the popup. When the row has been resolved by
@@ -188,6 +203,7 @@ namespace admin
 			}
 
 			ui::modal_dialog& m_dialog;
+			ui::confirm_popup& m_confirm;
 			// A COPY of the context, for media_editor_screen's m_ctx reason:
 			// these handlers fire long after the render that built the
 			// dashboard has returned, and every member is a reference to a
@@ -197,6 +213,18 @@ namespace admin
 			Wt::WContainerWidget* m_actions{nullptr};
 
 		private:
+			void point_focus_after_refusal()
+			{
+				if(m_resolved || !m_confirm.is_open())
+				{
+					return;
+				}
+				if(auto* const summary = m_status.summary(); summary != nullptr && !summary->isHidden())
+				{
+					m_confirm.return_focus_to(*summary);
+				}
+			}
+
 			review_done m_done;
 			bool        m_resolved{false};
 			bool        m_refused{false};
@@ -208,9 +236,9 @@ namespace admin
 		class unlisted_review final: public review
 		{
 		public:
-			unlisted_review(ui::modal_dialog& dialog, const render_context& ctx, media::unlisted_file file,
-			                review_done done):
-			  review{dialog, ctx, std::move(done)}, m_file{std::move(file)}
+			unlisted_review(ui::modal_dialog& dialog, ui::confirm_popup& confirm, const render_context& ctx,
+			                media::unlisted_file file, review_done done):
+			  review{dialog, confirm, ctx, std::move(done)}, m_file{std::move(file)}
 			{
 				m_adoption = check_adoption(m_ctx, m_file.relative_path);
 			}
@@ -269,7 +297,7 @@ namespace admin
 				}
 				auto* const row    = add_button_row(m_actions);
 				auto* const remove = ui::add_button(row, "Delete file", ui::button_kind::destructive, "review-delete");
-				remove->clicked().connect(handler([](unlisted_review& r) { r.show_delete_confirmation(); }));
+				remove->clicked().connect(handler([remove](unlisted_review& r) { r.show_delete_confirmation(*remove); }));
 				Wt::WPushButton* adopt = nullptr;
 				if(m_adoption.refusal.empty())
 				{
@@ -282,31 +310,25 @@ namespace admin
 				}
 			}
 
-			void show_delete_confirmation()
+			void show_delete_confirmation(const Wt::WWidget& opener)
 			{
-				m_actions->clear();
-				auto* const row =
-				  add_confirmation(m_actions, "Delete " + m_file.relative_path + " from the server? There is no undo.");
-				auto* const confirm = ui::add_button(row, "Delete permanently", ui::button_kind::destructive, "review-confirm");
-				auto* const cancel  = ui::add_button(row, "Cancel", ui::button_kind::secondary, "review-cancel");
-				confirm->clicked().connect(handler(
-				  [](unlisted_review& r)
-				  {
-					  if(!r.actor_may("deleted"))
-					  {
-						  return;
-					  }
-					  const auto error = delete_unlisted_file(r.m_ctx, r.m_file.relative_path);
-					  if(!error.empty())
-					  {
-						  r.refuse(error, [&r] { r.show_choices_focusing("review-delete"); });
-						  return;
-					  }
-					  r.succeed("Deleted " + r.m_file.relative_path + " from the server.");
-				  }));
-				cancel->clicked().connect(handler([](unlisted_review& r) { r.show_choices_focusing("review-delete"); }));
-				// The least destructive choice, as an alert dialog's is.
-				cancel->setFocus();
+				ask("Delete " + m_file.relative_path + " from the server?", "There is no undo.", "Delete permanently",
+				    ui::button_kind::destructive, opener,
+				    [](review& base)
+				    {
+					    auto& r = static_cast<unlisted_review&>(base);
+					    if(!r.actor_may("deleted"))
+					    {
+						    return;
+					    }
+					    const auto error = delete_unlisted_file(r.m_ctx, r.m_file.relative_path);
+					    if(!error.empty())
+					    {
+						    r.refuse(error, [&r] { r.show_choices_focusing("review-delete"); });
+						    return;
+					    }
+					    r.succeed("Deleted " + r.m_file.relative_path + " from the server.");
+				    });
 			}
 
 			void show_adopt_form()
@@ -331,7 +353,7 @@ namespace admin
 				auto* const row  = add_button_row(form);
 				auto* const next = ui::add_button(row, "Continue", ui::button_kind::primary, "review-adopt-continue");
 				auto* const back = ui::add_button(row, "Cancel", ui::button_kind::secondary, "review-cancel");
-				next->clicked().connect(handler([](unlisted_review& r) { r.continue_adopt(); }));
+				next->clicked().connect(handler([next](unlisted_review& r) { r.continue_adopt(*next); }));
 				back->clicked().connect(handler(
 				  [](unlisted_review& r)
 				  {
@@ -341,7 +363,7 @@ namespace admin
 				m_chooser->focus_target()->setFocus();
 			}
 
-			void continue_adopt()
+			void continue_adopt(const Wt::WWidget& opener)
 			{
 				m_key      = m_chooser->key();
 				m_alt_text = trim(m_alt_field.control->valueText().toUTF8());
@@ -354,38 +376,35 @@ namespace admin
 					return;
 				}
 				m_status.clear();
-				show_adopt_confirmation();
+				show_adopt_confirmation(opener);
 			}
 
-			void show_adopt_confirmation()
+			// Over the form, which stays filled in underneath: Cancel goes
+			// back to it.
+			void show_adopt_confirmation(const Wt::WWidget& opener)
 			{
-				m_actions->clear();
-				auto* const row = add_confirmation(m_actions, "Add " + m_file.relative_path +
-				                                                " to the image list as \"" + m_key +
-				                                                "\"? It is rewritten without its camera details.");
-				auto* const confirm = ui::add_button(row, "Add to image list", ui::button_kind::primary, "review-confirm");
-				auto* const back    = ui::add_button(row, "Back", ui::button_kind::secondary, "review-cancel");
-				confirm->clicked().connect(handler(
-				  [](unlisted_review& r)
-				  {
-					  if(!r.actor_may("added"))
-					  {
-						  return;
-					  }
-					  std::vector<std::string> notes;
-					  const auto error = adopt_unlisted_file(r.m_ctx, r.m_file.relative_path, r.m_key, r.m_alt_text,
-					                                         r.m_credit, &notes);
-					  if(!error.empty())
-					  {
-						  r.refuse(error, [&r] { r.show_adopt_form(); });
-						  return;
-					  }
-					  const auto removed = notes_sentence(notes);
-					  r.succeed("Added " + r.m_file.relative_path + " to the image list as \"" + r.m_key + "\"." +
-					            (removed.empty() ? "" : " " + removed));
-				  }));
-				back->clicked().connect(handler([](unlisted_review& r) { r.show_adopt_form(); }));
-				back->setFocus();
+				ask("Add " + m_file.relative_path + " to the image list as \"" + m_key + "\"?",
+				    "It is rewritten without its camera details.", "Add to image list", ui::button_kind::primary,
+				    opener,
+				    [](review& base)
+				    {
+					    auto& r = static_cast<unlisted_review&>(base);
+					    if(!r.actor_may("added"))
+					    {
+						    return;
+					    }
+					    std::vector<std::string> notes;
+					    const auto error = adopt_unlisted_file(r.m_ctx, r.m_file.relative_path, r.m_key, r.m_alt_text,
+					                                           r.m_credit, &notes);
+					    if(!error.empty())
+					    {
+						    r.refuse(error, [&r] { r.show_adopt_form(); });
+						    return;
+					    }
+					    const auto removed = notes_sentence(notes);
+					    r.succeed("Added " + r.m_file.relative_path + " to the image list as \"" + r.m_key + "\"." +
+					              (removed.empty() ? "" : " " + removed));
+				    });
 			}
 
 			bool still_belongs() const override { return is_still_unlisted(m_ctx, m_file.relative_path); }
@@ -410,8 +429,9 @@ namespace admin
 		class unused_review final: public review
 		{
 		public:
-			unused_review(ui::modal_dialog& dialog, const render_context& ctx, asset_entry asset, review_done done):
-			  review{dialog, ctx, std::move(done)}, m_asset{std::move(asset)}
+			unused_review(ui::modal_dialog& dialog, ui::confirm_popup& confirm, const render_context& ctx,
+			              asset_entry asset, review_done done):
+			  review{dialog, confirm, ctx, std::move(done)}, m_asset{std::move(asset)}
 			{
 			}
 
@@ -446,38 +466,32 @@ namespace admin
 				m_actions->clear();
 				auto* const row    = add_button_row(m_actions);
 				auto* const remove = ui::add_button(row, "Remove image", ui::button_kind::destructive, "review-remove");
-				remove->clicked().connect(handler([](unused_review& r) { r.show_remove_confirmation(); }));
+				remove->clicked().connect(handler([remove](unused_review& r) { r.show_remove_confirmation(*remove); }));
 				if(focus)
 				{
 					remove->setFocus();
 				}
 			}
 
-			void show_remove_confirmation()
+			void show_remove_confirmation(const Wt::WWidget& opener)
 			{
-				m_actions->clear();
-				auto* const row = add_confirmation(m_actions, "Remove \"" + m_asset.key +
-				                                                "\" from the image list and delete its file? There "
-				                                                "is no undo.");
-				auto* const confirm = ui::add_button(row, "Remove permanently", ui::button_kind::destructive, "review-confirm");
-				auto* const cancel  = ui::add_button(row, "Cancel", ui::button_kind::secondary, "review-cancel");
-				confirm->clicked().connect(handler(
-				  [](unused_review& r)
-				  {
-					  if(!r.actor_may("removed"))
-					  {
-						  return;
-					  }
-					  const auto error = remove_unused_image(r.m_ctx, r.m_asset.key);
-					  if(!error.empty())
-					  {
-						  r.refuse(error, [&r] { r.show_choices_focusing(true); });
-						  return;
-					  }
-					  r.succeed("Removed \"" + r.m_asset.key + "\" from the image list and deleted its file.");
-				  }));
-				cancel->clicked().connect(handler([](unused_review& r) { r.show_choices_focusing(true); }));
-				cancel->setFocus();
+				ask("Remove \"" + m_asset.key + "\" from the image list and delete its file?", "There is no undo.",
+				    "Remove permanently", ui::button_kind::destructive, opener,
+				    [](review& base)
+				    {
+					    auto& r = static_cast<unused_review&>(base);
+					    if(!r.actor_may("removed"))
+					    {
+						    return;
+					    }
+					    const auto error = remove_unused_image(r.m_ctx, r.m_asset.key);
+					    if(!error.empty())
+					    {
+						    r.refuse(error, [&r] { r.show_choices_focusing(true); });
+						    return;
+					    }
+					    r.succeed("Removed \"" + r.m_asset.key + "\" from the image list and deleted its file.");
+				    });
 			}
 
 			bool still_belongs() const override { return is_still_unused(m_ctx, m_asset.key); }
@@ -492,18 +506,20 @@ namespace admin
 	} // namespace
 
 	void open_unlisted_review(ui::modal_dialog&           dialog,
+	                          ui::confirm_popup&          confirm,
 	                          const render_context&       ctx,
 	                          const media::unlisted_file& file,
 	                          review_done                 done)
 	{
-		std::make_shared<unlisted_review>(dialog, ctx, file, std::move(done))->start("Review an image file");
+		std::make_shared<unlisted_review>(dialog, confirm, ctx, file, std::move(done))->start("Review an image file");
 	}
 
 	void open_unused_review(ui::modal_dialog&     dialog,
+	                        ui::confirm_popup&    confirm,
 	                        const render_context& ctx,
 	                        const asset_entry&    asset,
 	                        review_done           done)
 	{
-		std::make_shared<unused_review>(dialog, ctx, asset, std::move(done))->start("Review an unused image");
+		std::make_shared<unused_review>(dialog, confirm, ctx, asset, std::move(done))->start("Review an unused image");
 	}
 } // namespace admin

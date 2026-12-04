@@ -2,6 +2,7 @@
 
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WFileUpload.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
@@ -34,6 +35,7 @@
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -287,11 +289,14 @@ namespace admin
 
 			void save_asset(const std::string& key);
 			void delete_asset(const std::string& key);
-			// A row's Save and Delete, or, once Delete is pressed, the question
-			// and its Delete permanently and Cancel in their place: a delete
-			// takes the entry, its gallery entries and the file, with no undo,
-			// so one press never does it (the dashboard's Remove asks too).
+			// A row's Save and Delete…, or, once Delete… is pressed without
+			// JavaScript, the question and its Cancel and Delete permanently in
+			// their place (with JavaScript the question is the screen's popup,
+			// m_confirm, with the same ids): a delete takes the entry, its
+			// gallery entries and the file, with no undo, so one press never
+			// does it (the dashboard's Remove asks too).
 			void show_asset_actions(Wt::WContainerWidget* actions, std::string key, bool confirming);
+			ui::confirmation delete_question(const std::string& key);
 			void save_item(const std::string& asset_key, const std::string& original_album,
 			               Wt::WFormWidget* album_control, Wt::WFormWidget* year_control,
 			               Wt::WFormWidget* ordinal_control, const std::string& form_id);
@@ -346,6 +351,12 @@ namespace admin
 			media::manifest_writer& m_manifest;
 
 			Wt::WContainerWidget* m_host{nullptr};
+			// Every Delete…'s question, outside m_host: a <dialog> is built on
+			// the full render, never in an Ajax update.
+			ui::confirm_popup*    m_confirm{nullptr};
+			// The "Assets" heading, rebuilt with m_host: where focus goes once
+			// a deleted image's row has gone with its opener.
+			Wt::WWidget*          m_assets_heading{nullptr};
 
 			// The document the controls were built from, so a save sends back
 			// every field including the ones this screen does not edit.
@@ -379,7 +390,8 @@ namespace admin
 			// text appeared.
 			status().live()->setId("media-editor-live");
 
-			m_host = body()->addNew<Wt::WContainerWidget>();
+			m_host    = body()->addNew<Wt::WContainerWidget>();
+			m_confirm = body()->addNew<ui::confirm_popup>("media-confirm");
 			build();
 		}
 
@@ -391,6 +403,7 @@ namespace admin
 		void media_editor_screen::build()
 		{
 			m_host->clear();
+			m_assets_heading = nullptr;
 			m_alt_fields.clear();
 			m_credit_fields.clear();
 			m_caption_fields.clear();
@@ -503,7 +516,8 @@ namespace admin
 
 		void media_editor_screen::build_assets()
 		{
-			add_heading(m_host, "h2", "Assets");
+			m_assets_heading = add_heading(m_host, "h2", "Assets");
+			m_assets_heading->setId("media-assets-heading");
 			add_paragraph(m_host,
 			              "Every image the site can show. Alt text is what a screen reader says in its place, and "
 			              "it is required — an asset without it is refused when the site starts.");
@@ -558,43 +572,68 @@ namespace admin
 				auto* const delete_button =
 				  ui::add_button(actions, "Delete…", ui::button_kind::destructive, "asset-delete-" + key);
 				delete_button->clicked().connect(
-				  [this, actions, key]
+				  [this, actions, delete_button, key]
 				  {
 					  auto* const self = this;
+					  if(Wt::WApplication::instance()->environment().ajax())
+					  {
+						  self->m_confirm->ask(self->delete_question(key), *delete_button);
+						  return;
+					  }
 					  self->show_asset_actions(actions, key, true);
 				  });
 				return;
 			}
 
-			// A group labelled by its question, so a screen reader entering it
-			// hears what is being confirmed (media_review.cpp's confirmation).
-			auto* const group = actions->addNew<Wt::WContainerWidget>();
-			group->setAttributeValue("role", "group");
-			group->setAttributeValue("aria-labelledby", "asset-delete-question-" + key);
-			ui::add_paragraph(group, "Delete \"" + key +
-			                           "\" from the image list, with its gallery entries and its image file? There is "
-			                           "no undo.")
-			  ->setId("asset-delete-question-" + key);
-			auto* const confirm =
-			  ui::add_button(group, "Delete permanently", ui::button_kind::destructive, "asset-delete-confirm-" + key);
-			confirm->clicked().connect(
-			  [this, key]
+			// Without JavaScript: the question in place of the buttons, as
+			// the popup asks it, with the same ids.
+			auto c      = delete_question(key);
+			c.on_cancel = [this, actions, key]
+			{
+				auto* const self = this;
+				self->show_asset_actions(actions, key, false);
+			};
+			const auto safe_id = c.id + "-safe";
+			auto* const box    = ui::add_inline_confirmation(actions, std::move(c));
+			if(auto* const safe = box->findById(safe_id))
+			{
+				safe->setFocus();
+			}
+		}
+
+		ui::confirmation media_editor_screen::delete_question(const std::string& key)
+		{
+			return ui::confirmation{
+			  .question     = "Delete \"" + key + "\" from the image list, with its gallery entries and its image file?",
+			  .explanation  = "There is no undo.",
+			  .safe_label   = "Cancel",
+			  .action_label = "Delete permanently",
+			  .action_kind  = ui::button_kind::destructive,
+			  .id           = "asset-delete-confirm-" + key,
+			  .must_type    = std::nullopt,
+			  .on_confirm   = [this, key](const std::string&)
 			  {
 				  auto* const self = this;
 				  const auto  k    = key;
 				  self->delete_asset(k);
-			  });
-			auto* const cancel = ui::add_button(group, "Cancel", ui::button_kind::secondary, "asset-delete-cancel-" + key);
-			cancel->clicked().connect(
-			  [this, actions, key]
-			  {
-				  auto* const self  = this;
-				  auto* const where = actions;
-				  const auto  k     = key;
-				  self->show_asset_actions(where, k, false);
-				  ui::focus_in_place({"asset-delete-" + k});
-			  });
-			ui::focus_in_place({"asset-delete-cancel-" + key});
+				  // The row is gone with its opener, or a refusal says why:
+				  // focus goes there (a no-op without the popup open).
+				  if(!self->m_confirm->is_open())
+				  {
+					  return;
+				  }
+				  if(self->status().summary() != nullptr && !self->status().summary()->isHidden())
+				  {
+					  self->m_confirm->return_focus_to(*self->status().summary());
+				  }
+				  else if(self->m_assets_heading != nullptr)
+				  {
+					  self->m_confirm->return_focus_to(*self->m_assets_heading);
+				  }
+			  },
+			  .on_cancel = {},
+			  .details   = {},
+			};
 		}
 
 		void media_editor_screen::build_items()

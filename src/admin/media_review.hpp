@@ -5,6 +5,7 @@
 
 #include "media/asset.hpp"
 #include "media/media_store.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/render_context.hpp"
 
@@ -19,8 +20,10 @@ namespace admin
 	//   * an image nothing uses: its picture, key, alt text and credit, and
 	//     Remove.
 	//
-	// Every action asks for confirmation inside the popup and then calls the
-	// media_editor.hpp function that re-reads the manifest at that moment. A
+	// Every action asks first, in `confirm` (the dashboard's confirmation
+	// popup, opened over the review, which stays as it is underneath), and
+	// then calls the media_editor.hpp function that re-reads the manifest at
+	// that moment. A
 	// success closes the popup. A refusal stays in it, said through the
 	// popup's own status_region; if the row was resolved by someone else
 	// meanwhile (the file gone, or listed; the image removed, or used), the
@@ -36,11 +39,13 @@ namespace admin
 	using review_done = std::function<void(bool resolved, const std::string& announcement)>;
 
 	void open_unlisted_review(ui::modal_dialog&          dialog,
+	                          ui::confirm_popup&         confirm,
 	                          const render_context&      ctx,
 	                          const media::unlisted_file& file,
 	                          review_done                done);
 
 	void open_unused_review(ui::modal_dialog&     dialog,
+	                        ui::confirm_popup&    confirm,
 	                        const render_context& ctx,
 	                        const asset_entry&    asset,
 	                        review_done           done);

@@ -347,3 +347,40 @@ TEST_CASE("a server close is not a cancel", "[confirm_popup]")
 	CHECK(r.cancelled == 0);
 	CHECK(r.confirmed == 0);
 }
+
+TEST_CASE("details are drawn below the explanation and above the buttons, in both forms", "[confirm_popup]")
+{
+	fixture f;
+	record  r;
+	auto    with_list = [&r]
+	{
+		auto c    = delete_bob(r);
+		c.details = [](Wt::WContainerWidget* parent)
+		{
+			auto* const list = parent->addNew<Wt::WContainerWidget>();
+			list->setHtmlTagName("ul");
+			list->setId("bob-uses");
+		};
+		return c;
+	};
+
+	f.popup->ask(with_list(), *f.opener);
+	const auto popup = render(*f.popup);
+	const auto explanation_at = popup.find("This cannot be undone.");
+	const auto list_at        = popup.find("id=\"bob-uses\"");
+	const auto safe_at        = popup.find("id=\"delete-bob-safe\"");
+	REQUIRE(explanation_at != std::string::npos);
+	REQUIRE(list_at != std::string::npos);
+	REQUIRE(safe_at != std::string::npos);
+	CHECK(explanation_at < list_at);
+	CHECK(list_at < safe_at);
+	f.popup->close();
+
+	auto* const host = f.root.addNew<Wt::WContainerWidget>();
+	ui::add_inline_confirmation(host, with_list());
+	const auto inline_html = render(*host);
+	const auto inline_list = inline_html.find("id=\"bob-uses\"");
+	REQUIRE(inline_list != std::string::npos);
+	CHECK(inline_html.find("This cannot be undone.") < inline_list);
+	CHECK(inline_list < inline_html.find("id=\"delete-bob-safe\""));
+}

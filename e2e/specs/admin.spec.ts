@@ -1708,9 +1708,20 @@ test.describe('the editing cycle', () => {
       await expect(dialog).toBeVisible();
       await expect(dialog).toContainText(planted[0]);
       await clickSettled(page, '#review-delete');
-      await expect(page.locator('#review-confirmation')).toBeVisible();
-      await expect(page.locator('#review-cancel')).toBeFocused();
-      await clickSettled(page, '#review-confirm');
+      // The question is a popup of its own over the review, Cancel focused.
+      const question = page.locator('dialog#review-confirmation[open]');
+      await expect(question).toBeVisible();
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
+      await expect(question.getByRole('heading', { name: `Delete ${planted[0]} from the server?` })).toBeVisible();
+      await expect(page.locator('#review-confirm-safe')).toBeFocused();
+      // Cancel closes only the question, back to the button that asked.
+      await clickSettled(page, '#review-confirm-safe');
+      await expect(question).toHaveCount(0);
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('#review-delete')).toBeFocused();
+      await clickSettled(page, '#review-delete');
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
+      await clickSettled(page, '#review-confirm-action');
 
       await expect(dialog).toHaveCount(0);
       await expect(row).toHaveCount(0);
@@ -1776,7 +1787,7 @@ test.describe('the editing cycle', () => {
         '#review-adopt-continue',
       );
       await expect(page.locator('#review-confirmation')).toContainText(key);
-      await clickSettled(page, '#review-confirm');
+      await clickSettled(page, '#review-confirm-action');
 
       await expect(page.locator('dialog#review-dialog[open]')).toHaveCount(0);
       await expect(row).toHaveCount(0);
@@ -1885,7 +1896,7 @@ test.describe('the editing cycle', () => {
     await expect(page.getByRole('dialog', { name: 'Review an unused image' })).toBeVisible();
     await clickSettled(page, '#review-remove');
     await expect(page.locator('#review-confirmation')).toContainText(key);
-    await clickSettled(page, '#review-confirm');
+    await clickSettled(page, '#review-confirm-action');
 
     await expect(row).toHaveCount(0);
     await expectGlanceCount(page, 'count-unused', before - 1);
@@ -1904,7 +1915,7 @@ test.describe('the editing cycle', () => {
       const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
       await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
       await clickSettled(page, '#review-delete');
-      await clickSettled(page, '#review-confirm');
+      await clickSettled(page, '#review-confirm-action');
       await expect(row).toHaveCount(0);
       expect((await page.request.get('/asset/' + file)).status()).toBe(404);
     } finally {
@@ -1912,6 +1923,62 @@ test.describe('the editing cycle', () => {
       await coach.close();
     }
   });
+
+  // /admin/media's Delete… asks in a popup of its own (admin/media_editor.cpp),
+  // Cancel focused and returning to the Delete… that asked; without
+  // JavaScript the same question and ids stand in the row.
+  for (const scripted of [true, false]) {
+    test(`an image's Delete… asks first, ${scripted ? 'in a popup' : 'in its row without JavaScript'}`, async ({
+      browser,
+    }) => {
+      const key = scripted ? 'e2e-media-delete-asks' : 'e2e-media-delete-asks-plain';
+      const { context: coach, page } = await coachBrowser(browser);
+      const actor = scripted ? { context: coach, page } : await coachBrowser(browser, { javaScriptEnabled: false });
+      try {
+        await uploadImage(page, key, `An e2e image deleted from the media screen (${key})`);
+        const address = `/asset/img/${key}.png`;
+        expect((await page.request.get(address)).status()).toBe(200);
+
+        await gotoSettled(actor.page, '/admin/media');
+        if (scripted) {
+          await actor.page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        }
+        await clickSettled(actor.page, `#asset-delete-${key}`);
+        const question = scripted
+          ? actor.page.locator('dialog#media-confirm[open]')
+          : actor.page.locator(`#asset-delete-confirm-${key}-question`);
+        await expect(question).toContainText(
+          `Delete "${key}" from the image list, with its gallery entries and its image file?`,
+        );
+        if (scripted) {
+          await expect(actor.page.locator('dialog[open]')).toHaveCount(1);
+          await expect(actor.page.locator(`#asset-delete-confirm-${key}-safe`)).toBeFocused();
+        }
+        await clickSettled(actor.page, `#asset-delete-confirm-${key}-safe`);
+        await expect(question).toHaveCount(0);
+        if (scripted) {
+          await expect(actor.page.locator(`#asset-delete-${key}`)).toBeFocused();
+        }
+        expect((await page.request.get(address)).status()).toBe(200);
+
+        await clickSettled(actor.page, `#asset-delete-${key}`);
+        await clickSettled(actor.page, `#asset-delete-confirm-${key}-action`);
+        await expect(actor.page.locator(`#asset-save-${key}`)).toHaveCount(0);
+        await expect(actor.page.locator('.form-success')).toContainText(`Deleted ${key}`);
+        if (scripted) {
+          await expect(actor.page.locator('dialog[open]')).toHaveCount(0);
+          await expect(actor.page.locator('#media-assets-heading')).toBeFocused();
+        }
+        expect((await page.request.get(address)).status()).toBe(404);
+      } finally {
+        await removeUnusedImage(page, key);
+        if (!scripted) {
+          await actor.context.close();
+        }
+        await coach.close();
+      }
+    });
+  }
 
   test('without JavaScript each Review button is a sentence naming the file', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
@@ -2470,6 +2537,14 @@ test.describe('the editing cycle', () => {
         await box.uncheck();
         await expect(box).not.toBeChecked();
         await clickSettled(actor.page, `#staff-delete-${j}`);
+        // Asked first (a popup, or in the row without JavaScript), and
+        // unticked, the question does not say the photo goes.
+        const question = scripted
+          ? actor.page.locator('dialog#people-confirm[open]')
+          : actor.page.locator(`#staff-form-${j} .inline-confirmation`);
+        await expect(question).toContainText(`Delete ${name}?`);
+        await expect(question).not.toContainText('Their photo is deleted too.');
+        await clickSettled(actor.page, `#staff-delete-confirm-${j}-action`);
         await expect(actor.page.locator('.form-success')).toHaveText(
           'Removed. Their details are gone from the site and from every backup.',
         );
@@ -2679,7 +2754,7 @@ test.describe('the editing cycle', () => {
           const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
           await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
           await clickSettled(page, '#review-remove');
-          await clickSettled(page, '#review-confirm');
+          await clickSettled(page, '#review-confirm-action');
           await expect(unused).toHaveCount(0);
         }
       } finally {
@@ -2723,7 +2798,7 @@ test.describe('the editing cycle', () => {
         ],
         '#review-adopt-continue',
       );
-      await clickSettled(page, '#review-confirm');
+      await clickSettled(page, '#review-confirm-action');
       await expect(page.locator('dialog#review-dialog[open]')).toHaveCount(0);
       await expect(row).toHaveCount(0);
 
@@ -3022,14 +3097,23 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, tile);
       await clickSettled(page, dialog.getByRole('button', { name: `Use ${chosen}` }));
 
-      // The summary, before anything changes: how many, and where.
-      await expect(page.locator('#repoint-question')).toContainText(
-        `Use "${chosen}" for all of these? 2 places refer to "${missing}"`,
-      );
+      // The question, over the picker, before anything changes: how many,
+      // and where, Cancel focused.
+      const question = page.locator('dialog#repoint-confirmation[open]');
+      await expect(question.getByRole('heading', { name: `Use "${chosen}" for all of these?` })).toBeVisible();
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
+      await expect(question).toContainText(`2 places refer to "${missing}"`);
       await expect(page.locator('#repoint-uses li')).toHaveCount(2);
-      await expect(page.locator('#repoint-back')).toBeFocused();
-      await clickSettled(page, page.locator('#repoint-confirm'));
+      await expect(page.locator('#repoint-confirm-safe')).toBeFocused();
+      // Cancel: back to the picker, on the Use that asked.
+      await clickSettled(page, '#repoint-confirm-safe');
+      await expect(question).toHaveCount(0);
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('button', { name: `Use ${chosen}` })).toBeFocused();
+      await clickSettled(page, dialog.getByRole('button', { name: `Use ${chosen}` }));
+      await clickSettled(page, page.locator('#repoint-confirm-action'));
       await expect(dialog).toHaveCount(0);
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
 
       await expect(row).toHaveCount(0);
       await expectGlanceCount(page, 'count-unresolved', before - 1);
@@ -3062,7 +3146,7 @@ test.describe('the editing cycle', () => {
           const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: chosen });
           await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
           await clickSettled(page, '#review-remove');
-          await clickSettled(page, '#review-confirm');
+          await clickSettled(page, '#review-confirm-action');
           await expect(unused).toHaveCount(0);
         }
       } finally {
@@ -3363,8 +3447,25 @@ test.describe('the editing cycle', () => {
       await gotoSettled(page, '/admin/media/people');
       await expect(page.locator('#staff-name-1')).toHaveValue('Fixture Mentor');
       await expect(page.getByLabel('Also delete their photo').and(page.locator('#staff-delete-photo-1'))).toBeChecked();
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await clickSettled(page, '#staff-delete-1');
+      // Asked first, saying the photo goes too; Cancel removes nobody and
+      // returns to the Delete that asked.
+      const question = page.locator('dialog#people-confirm[open]');
+      await expect(question.getByRole('heading', { name: 'Delete Fixture Mentor?' })).toBeVisible();
+      await expect(question).toContainText(
+        'This removes their name, role and note from the site at once and cannot be undone. Their photo is deleted too.',
+      );
+      await expect(page.locator('#staff-delete-confirm-1-safe')).toBeFocused();
+      await clickSettled(page, '#staff-delete-confirm-1-safe');
+      await expect(question).toHaveCount(0);
+      await expect(page.locator('#staff-delete-1')).toBeFocused();
+      await expect(page.locator('#staff-name-1')).toHaveValue('Fixture Mentor');
+      await clickSettled(page, '#staff-delete-1');
+      await clickSettled(page, '#staff-delete-confirm-1-action');
+      await expect(question).toHaveCount(0);
       await expect(page.locator('.form-success')).toHaveText('Removed Fixture Mentor and their photo.');
+      await expect(page.locator('#people-staff-heading')).toBeFocused();
 
       // No restart: the same running server, re-reading the manifest it
       // already reloaded as part of this save. media::scan's survives-a-

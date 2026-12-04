@@ -221,6 +221,8 @@ async function openUnlistedReview(page: Page, file: string) {
 }
 
 const REVIEW_DIALOG = 'dialog#review-dialog[open][aria-labelledby="review-dialog-title"]';
+// The question asked over it: the dashboard's ui::confirm_popup.
+const REVIEW_CONFIRM = 'dialog#review-confirmation[open][aria-labelledby="review-confirmation-title"]';
 
 // The image picker (admin/image_picker.cpp), opened from a seeded robot's
 // hero-image field (openSeededRobotEditor, which says why it is not the first
@@ -627,7 +629,7 @@ async function deleteTrayPhotos(page: Page) {
   const mine = page.locator('li.photo-tray-card').filter({ hasText: a11yCoachCredentials.username });
   for (let left = await mine.count(); left > 0; left--) {
     await clickSettled(page, mine.first().locator('button[id^="photo-delete-"]'));
-    await clickSettled(page, '#photo-delete-confirm');
+    await clickSettled(page, '#photo-delete-action');
     await expect(mine).toHaveCount(left - 1);
   }
 }
@@ -3107,7 +3109,7 @@ const states: PageState[] = [
     },
   },
   {
-    // The Delete confirmation, a popup over the grid.
+    // The Delete confirmation, the screen's ui::confirm_popup over the grid.
     name: 'photo tray delete confirmation',
     session: 'coach',
     reach: async (page) => {
@@ -3116,10 +3118,15 @@ const states: PageState[] = [
       await clickSettled(page, page.locator('li.photo-tray-card button[id^="photo-delete-"]').first());
       await expect(page.locator('dialog#photo-tray-dialog[open]')).toBeVisible();
     },
-    present: ['dialog#photo-tray-dialog[open] #photo-delete-confirm', 'dialog#photo-tray-dialog[open] #photo-delete-cancel'],
+    present: [
+      'dialog#photo-tray-dialog[open][aria-labelledby="photo-tray-dialog-title"]',
+      'dialog#photo-tray-dialog[open] .confirm-explanation',
+      'dialog#photo-tray-dialog[open] #photo-delete-safe',
+      'dialog#photo-tray-dialog[open] #photo-delete-action',
+    ],
     undo: async (page) => {
       // The popup is still open: Cancel it, then remove the photo.
-      await clickSettled(page, '#photo-delete-cancel');
+      await clickSettled(page, '#photo-delete-safe');
       await deleteTrayPhotos(page);
     },
   },
@@ -3301,19 +3308,22 @@ const states: PageState[] = [
     present: [REVIEW_DIALOG, '#review-only-delete', '#review-delete'],
   },
   {
+    // The question is a popup of its own (the dashboard's ui::confirm_popup)
+    // over the review, which stays open underneath: two dialogs at once.
     name: 'a worklist page with the review popup asking to confirm a delete',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('delete', scheme);
       await openUnlistedReview(page, reviewFile('delete', scheme));
       await clickSettled(page, '#review-delete');
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
     },
     present: [
       REVIEW_DIALOG,
-      '#review-confirmation[role="group"][aria-labelledby="review-question"]',
-      '#review-question',
-      '#review-confirm',
-      '#review-cancel',
+      REVIEW_CONFIRM,
+      `${REVIEW_CONFIRM} .confirm-explanation`,
+      '#review-confirm-safe',
+      '#review-confirm-action',
     ],
     cleanup: (scheme) => removeReviewFile('delete', scheme),
   },
@@ -3374,7 +3384,7 @@ const states: PageState[] = [
         '#review-adopt-continue',
       );
     },
-    present: [REVIEW_DIALOG, '#review-confirmation[role="group"]', '#review-confirm', '#review-cancel'],
+    present: [REVIEW_DIALOG, REVIEW_CONFIRM, '#review-confirm-safe', '#review-confirm-action'],
     cleanup: (scheme) => removeReviewFile('adopt', scheme),
   },
   {
@@ -3393,7 +3403,7 @@ const states: PageState[] = [
         ],
         '#review-adopt-continue',
       );
-      await clickSettled(page, '#review-confirm');
+      await clickSettled(page, '#review-confirm-action');
       await expect(page.locator('#review-summary')).toContainText('already has an image called "fixture.svg"');
     },
     present: [REVIEW_DIALOG, '#review-summary', '#review-adopt-key-select', '#review-adopt-key-other'],
@@ -3430,7 +3440,7 @@ const states: PageState[] = [
       await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
       await clickSettled(page, '#review-remove');
     },
-    present: [REVIEW_DIALOG, 'dialog[open] dl.review-facts', '#review-confirmation[role="group"]', '#review-confirm'],
+    present: [REVIEW_DIALOG, 'dialog[open] dl.review-facts', REVIEW_CONFIRM, '#review-confirm-safe', '#review-confirm-action'],
   },
   {
     // Below 48rem the dialog IS the screen (_dialog.scss): a layout no other
@@ -3557,18 +3567,20 @@ const states: PageState[] = [
   },
   {
     // An image row's Delete… on /admin/media (admin/media_editor.cpp) asks
-    // first, in place of the row's buttons: built only by the press.
+    // first, in the screen's ui::confirm_popup: built only by the press.
     name: '/admin/media, an image row asking to confirm its deletion',
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await clickSettled(page, page.getByRole('button', { name: 'Delete…' }).first());
-      await expect(page.locator('[id^="asset-delete-confirm-"]')).toBeVisible();
+      await expect(page.locator('dialog#media-confirm[open]')).toBeVisible();
     },
     present: [
-      '[role="group"][aria-labelledby^="asset-delete-question-"]',
-      '[id^="asset-delete-confirm-"]',
-      '[id^="asset-delete-cancel-"]',
+      'dialog#media-confirm[open][aria-labelledby="media-confirm-title"]',
+      'dialog#media-confirm[open] .confirm-explanation',
+      'dialog#media-confirm[open] [id^="asset-delete-confirm-"][id$="-safe"]',
+      'dialog#media-confirm[open] [id^="asset-delete-confirm-"][id$="-action"]',
     ],
   },
   {
@@ -3809,8 +3821,8 @@ const states: PageState[] = [
   },
   {
     // The same row's Choose tab, an image picked and Use pressed: the
-    // summary a re-point is confirmed from (dashboard_view.cpp), drawn in
-    // place of the tabs. Never confirmed here, so the row stays.
+    // re-point question (dashboard_view.cpp), a popup over the picker with
+    // every place it changes. Never confirmed here, so the row stays.
     name: 'a worklist page with the re-point summary for a missing key',
     session: 'coach',
     reach: async (page) => {
@@ -3824,16 +3836,17 @@ const states: PageState[] = [
       await waitForDomQuiet(page);
       await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
       await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
-      await expect(page.locator('#repoint-confirm')).toBeVisible();
+      await expect(page.locator('dialog#repoint-confirmation[open]')).toBeVisible();
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
       await waitForDomQuiet(page);
     },
     present: [
       'dialog#review-dialog[open][aria-labelledby="review-dialog-title"]',
-      '#repoint-confirmation[role="group"][aria-labelledby="repoint-question"]',
-      '#repoint-question',
+      'dialog#repoint-confirmation[open][aria-labelledby="repoint-confirmation-title"]',
+      'dialog#repoint-confirmation[open] .confirm-explanation',
       '#repoint-uses li',
-      '#repoint-confirm',
-      '#repoint-back',
+      '#repoint-confirm-safe',
+      '#repoint-confirm-action',
     ],
   },
   {
@@ -3919,6 +3932,29 @@ const states: PageState[] = [
       'label[for^="staff-replace-photo-"]',
       '[id^="staff-replace-photo-"][id$="-help"]',
       'input[type="checkbox"][id^="staff-delete-photo-"]',
+    ],
+  },
+  {
+    // A person row's Delete asks first (people_editor.cpp's ask_delete), in
+    // the screen's ui::confirm_popup, and, the box ticked, says the photo
+    // goes too. Fixture Assistant again; never confirmed, so nothing is
+    // written.
+    name: '/admin/media/people, deleting a person asks',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media/people');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
+      await clickSettled(page, row.getByRole('button', { name: 'Delete', exact: true }));
+      const question = page.locator('dialog#people-confirm[open]');
+      await expect(question.getByRole('heading', { name: `Delete ${STAFF_WITH_PHOTO}?` })).toBeVisible();
+      await expect(question).toContainText('Their photo is deleted too.');
+    },
+    present: [
+      'dialog#people-confirm[open][aria-labelledby="people-confirm-title"]',
+      'dialog#people-confirm[open] .confirm-explanation',
+      'dialog#people-confirm[open] [id^="staff-delete-confirm-"][id$="-safe"]',
+      'dialog#people-confirm[open] [id^="staff-delete-confirm-"][id$="-action"]',
     ],
   },
   {

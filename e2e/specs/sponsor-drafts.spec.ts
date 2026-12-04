@@ -82,7 +82,7 @@ async function deleteTrayPhoto(page: Page, file: string) {
   const card = page.locator('li.photo-tray-card').filter({ has: page.locator(`img[src$="/${file}"]`) });
   if ((await card.count()) === 0) return;
   await clickSettled(page, card.locator('button[id^="photo-delete-"]'));
-  await clickSettled(page, '#photo-delete-confirm');
+  await clickSettled(page, '#photo-delete-action');
   await expect(card).toHaveCount(0);
 }
 

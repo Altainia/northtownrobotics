@@ -31,8 +31,8 @@
 #include "media/tray_store.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/date_text.hpp"
-#include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -54,7 +54,8 @@ namespace admin
 			                const std::map<std::string, std::string>& used_by);
 
 			void handle_uploaded();
-			void ask_to_delete(long long id);
+			void ask_to_delete(long long id, const Wt::WWidget& opener);
+			ui::confirmation delete_question(long long id);
 			void delete_now(long long id);
 
 			// Each draft's use of a tray key, as the page title it sits on.
@@ -92,11 +93,10 @@ namespace admin
 			void reset_file_control();
 			Wt::WContainerWidget* m_list_host{nullptr};
 			Wt::WText*            m_list_heading{nullptr};
-			ui::modal_dialog*     m_dialog{nullptr};
-			// The photo whose confirmation is open: in the popup with
-			// JavaScript, inline on the card without it.
+			ui::confirm_popup*    m_confirm{nullptr};
+			// The photo whose question is on its card, without JavaScript
+			// (with it, the question is m_confirm's popup).
 			std::optional<long long> m_confirming;
-			bool                     m_inline_confirm{false};
 		};
 
 		photo_tray_screen::photo_tray_screen(const render_context& ctx):
@@ -119,7 +119,7 @@ namespace admin
 			                  "resized.");
 
 			// Built once, here: a <dialog> cannot be created in an Ajax update.
-			m_dialog = body()->addNew<ui::modal_dialog>("photo-tray-dialog", "Delete this photo?");
+			m_confirm = body()->addNew<ui::confirm_popup>("photo-tray-dialog");
 
 			build_upload();
 
@@ -335,61 +335,49 @@ namespace admin
 				return;
 			}
 
-			if(m_confirming == photo.id && m_inline_confirm)
+			if(m_confirming == photo.id)
 			{
-				auto* const box = card->addNew<Wt::WContainerWidget>();
-				box->setStyleClass("delete-warning");
-				box->setId("photo-delete-box-" + id_text);
-				ui::add_paragraph(box, "Delete this photo? It is removed from the server and cannot be undone.");
-				auto* const actions = box->addNew<Wt::WContainerWidget>();
-				actions->setStyleClass("admin-actions");
-				ui::add_button(actions, "Delete", ui::button_kind::destructive, "photo-delete-confirm",
-				               ui::button_size::small)
-				  ->clicked()
-				  .connect([this, id = photo.id] { delete_now(id); });
-				ui::add_button(actions, "Cancel", ui::button_kind::secondary, "photo-delete-cancel",
-				               ui::button_size::small)
-				  ->clicked()
-				  .connect(
-				    [this]
-				    {
-					    m_confirming.reset();
-					    build_list();
-				    });
+				auto c      = delete_question(photo.id);
+				c.on_cancel = [this]
+				{
+					m_confirming.reset();
+					build_list();
+				};
+				ui::add_inline_confirmation(card, std::move(c))->setId("photo-delete-box-" + id_text);
 				return;
 			}
 
-			ui::add_button(card, "Delete", ui::button_kind::destructive, "photo-delete-" + id_text,
-			               ui::button_size::small)
-			  ->clicked()
-			  .connect([this, id = photo.id] { ask_to_delete(id); });
+			auto* const opener = ui::add_button(card, "Delete", ui::button_kind::destructive, "photo-delete-" + id_text,
+			                                    ui::button_size::small);
+			opener->clicked().connect([this, opener, id = photo.id] { ask_to_delete(id, *opener); });
 		}
 
-		void photo_tray_screen::ask_to_delete(long long id)
+		ui::confirmation photo_tray_screen::delete_question(long long id)
 		{
-			m_confirming = id;
-			// A scripted page confirms in the popup; a plain one on the card.
-			m_inline_confirm = !Wt::WApplication::instance()->environment().ajax();
-			if(m_inline_confirm)
+			return ui::confirmation{
+			  .question     = "Delete this photo?",
+			  .explanation  = "This deletes the photo from the tray and from the server. It cannot be undone.",
+			  .safe_label   = "Cancel",
+			  .action_label = "Delete",
+			  .action_kind  = ui::button_kind::destructive,
+			  .id           = "photo-delete",
+			  .must_type    = std::nullopt,
+			  .on_confirm   = [this, id](const std::string&) { delete_now(id); },
+			  .on_cancel    = {},
+			  .details      = {},
+			};
+		}
+
+		void photo_tray_screen::ask_to_delete(long long id, const Wt::WWidget& opener)
+		{
+			// A scripted page asks in the popup; a plain one on the card.
+			if(Wt::WApplication::instance()->environment().ajax())
 			{
-				build_list();
+				m_confirm->ask(delete_question(id), opener);
 				return;
 			}
-
-			auto* const content = m_dialog->content();
-			content->clear();
-			ui::add_paragraph(content,
-			                  "This deletes the photo from the tray and from the server. It cannot be undone.");
-			auto* const actions = content->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("admin-actions");
-			ui::add_button(actions, "Delete", ui::button_kind::destructive, "photo-delete-confirm")
-			  ->clicked()
-			  .connect([this, id] { delete_now(id); });
-			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "photo-delete-cancel");
-			cancel->setAttributeValue("type", "button");
-			cancel->setAttributeValue("data-dialog-action", "request-close");
-			m_dialog->on_next_close([this] { m_confirming.reset(); });
-			m_dialog->open();
+			m_confirming = id;
+			build_list();
 		}
 
 		void photo_tray_screen::delete_now(long long id)
@@ -397,12 +385,6 @@ namespace admin
 			m_confirming.reset();
 			const auto finish = [this](bool refused, const std::string& message)
 			{
-				// The card that opened the popup may be gone: focus the heading.
-				if(m_dialog->is_open())
-				{
-					m_dialog->return_focus_to(*m_list_heading);
-					m_dialog->close();
-				}
 				build_list();
 				if(refused)
 				{
@@ -411,6 +393,13 @@ namespace admin
 				else
 				{
 					announce(message);
+				}
+				// The card that opened the popup may be gone: focus the
+				// refusal, or the heading. The popup closes after this.
+				if(m_confirm->is_open())
+				{
+					m_confirm->return_focus_to(refused ? static_cast<const Wt::WWidget&>(*status().summary())
+					                                   : *m_list_heading);
 				}
 			};
 

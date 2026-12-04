@@ -32,6 +32,7 @@
 #include "admin/needs_input.hpp"
 #include "admin/revision_db.hpp"
 #include "admin/worklist_pages.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "attendance/attendance_db.hpp"
 #include "attendance/team_clock.hpp"
 #include "auth/role.hpp"
@@ -255,6 +256,10 @@ namespace admin
 			// every row, and only on a page whose rows open one.
 			Wt::WContainerWidget* m_body{nullptr};
 			ui::modal_dialog*     m_dialog{nullptr};
+			// The question asked over it (a review's delete, adopt or remove,
+			// or a re-point), built with it: a <dialog> cannot be created in
+			// an Ajax update.
+			ui::confirm_popup*    m_confirm{nullptr};
 
 			// The missing list is kept too: an adoption or an Add image can
 			// resolve its rows, so they leave it one at a time like the other
@@ -317,7 +322,9 @@ namespace admin
 			if(!m_drafts_only &&
 			   (m_page == worklist::missing || m_page == worklist::unlisted || m_page == worklist::unused))
 			{
-				m_dialog = body()->addNew<ui::modal_dialog>("review-dialog", "Review");
+				m_dialog  = body()->addNew<ui::modal_dialog>("review-dialog", "Review");
+				m_confirm = body()->addNew<ui::confirm_popup>(m_page == worklist::missing ? "repoint-confirmation"
+				                                                                          : "review-confirmation");
 			}
 			build();
 		}
@@ -792,11 +799,11 @@ namespace admin
 			};
 			if(&state == &m_unlisted)
 			{
-				open_unlisted_review(*m_dialog, m_ctx, row.file, std::move(done));
+				open_unlisted_review(*m_dialog, *m_confirm, m_ctx, row.file, std::move(done));
 			}
 			else
 			{
-				open_unused_review(*m_dialog, m_ctx, row.asset, std::move(done));
+				open_unused_review(*m_dialog, *m_confirm, m_ctx, row.asset, std::move(done));
 			}
 		}
 
@@ -967,11 +974,6 @@ namespace admin
 			const auto quoted_chosen  = "\"" + chosen_key + "\"";
 			const auto gallery_words  = std::to_string(gallery) + (gallery == 1 ? " gallery entry" : " gallery entries");
 
-			auto* const group = host->addNew<Wt::WContainerWidget>();
-			group->setId("repoint-confirmation");
-			group->setAttributeValue("role", "group");
-			group->setAttributeValue("aria-labelledby", "repoint-question");
-
 			// A draft keeps its own copy of the page, changed in its editor.
 			const auto drafts_sentence = (drafts == 1 ? std::string{"A draft also uses "}
 			                                          : std::to_string(drafts) + " drafts also use ") +
@@ -979,6 +981,9 @@ namespace admin
 			                             ". Drafts are not changed here: change the image in the draft's editor.";
 			if(editable.empty())
 			{
+				// Nothing to ask: what is true, and the way back.
+				auto* const group = host->addNew<Wt::WContainerWidget>();
+				group->setId("repoint-summary");
 				add_paragraph(group, gallery == 0 && drafts == 0 && copies > 0
 				                       ? "Nothing on the site or in a draft refers to " + quoted_missing +
 				                           ", so there is nothing to change here."
@@ -992,7 +997,7 @@ namespace admin
 				                       : "Only " + gallery_words + " " + (gallery == 1 ? "uses " : "use ") +
 				                           quoted_missing +
 				                           ", and gallery entries are not changed here: change them on Media.")
-				  ->setId("repoint-question");
+				  ->setId("repoint-nothing");
 				if(gallery > 0 && drafts > 0)
 				{
 					add_paragraph(group, drafts_sentence)->setId("repoint-drafts");
@@ -1009,76 +1014,100 @@ namespace admin
 			}
 
 			const auto places = std::to_string(editable.size()) + (editable.size() == 1 ? " place" : " places");
-			add_paragraph(group, "Use " + quoted_chosen + " for all of these? " + places +
-			                       (editable.size() == 1 ? " refers" : " refer") + " to " + quoted_missing +
-			                       ", and will show " + quoted_chosen + " instead:")
-			  ->setId("repoint-question");
+			// Everything below the sentence: the places, then what is not
+			// changed here, then where the change is recorded.
+			auto details = [editable, gallery, drafts, copies, person, gallery_words, quoted_missing,
+			                drafts_sentence](Wt::WContainerWidget* parent)
+			{
+				auto* const list = parent->addNew<Wt::WContainerWidget>();
+				list->setHtmlTagName("ul");
+				list->setId("repoint-uses");
+				for(const auto& ref: editable)
+				{
+					auto* const item = list->addNew<Wt::WContainerWidget>();
+					item->setHtmlTagName("li");
+					add_text(item, ref.label);
+				}
+				if(gallery > 0)
+				{
+					add_paragraph(parent, gallery_words + " also " + (gallery == 1 ? "uses " : "use ") +
+					                        quoted_missing +
+					                        ". Gallery entries are not changed here: change them on Media. Until they "
+					                        "are, " +
+					                        quoted_missing + " stays in the list.")
+					  ->setId("repoint-gallery");
+				}
+				if(drafts > 0)
+				{
+					add_paragraph(parent, drafts_sentence)->setId("repoint-drafts");
+				}
+				if(copies > 0)
+				{
+					add_paragraph(parent, std::string{copies_use_sentence})->setId("repoint-copies");
+				}
+				add_paragraph(parent, std::string{"A page, robot or sponsor changed here is recorded in the history, "
+				                                  "where it can be reverted."} +
+				                        (person ? " A staff or alumni photo is changed in the image list, which keeps "
+				                                  "no history."
+				                                : ""));
+			};
 
-			auto* const list = group->addNew<Wt::WContainerWidget>();
-			list->setHtmlTagName("ul");
-			list->setId("repoint-uses");
-			for(const auto& ref: editable)
-			{
-				auto* const item = list->addNew<Wt::WContainerWidget>();
-				item->setHtmlTagName("li");
-				add_text(item, ref.label);
-			}
-
-			if(gallery > 0)
-			{
-				add_paragraph(group, gallery_words + " also " + (gallery == 1 ? "uses " : "use ") + quoted_missing +
-				                       ". Gallery entries are not changed here: change them on Media. Until they are, " +
-				                       quoted_missing + " stays in the list.")
-				  ->setId("repoint-gallery");
-			}
-			if(drafts > 0)
-			{
-				add_paragraph(group, drafts_sentence)->setId("repoint-drafts");
-			}
-			if(copies > 0)
-			{
-				add_paragraph(group, std::string{copies_use_sentence})->setId("repoint-copies");
-			}
-			add_paragraph(group, std::string{"A page, robot or sponsor changed here is recorded in the history, where "
-			                                 "it can be reverted."} +
-			                       (person ? " A staff or alumni photo is changed in the image list, which keeps no "
-			                                 "history."
-			                               : ""));
-
-			auto* const row     = add_button_row(group);
-			auto* const confirm = ui::add_button(row, "Use " + chosen_key + " for all of these",
-			                                     ui::button_kind::primary, "repoint-confirm");
-			auto* const back    = ui::add_button(row, "Choose a different image", ui::button_kind::secondary, "repoint-back");
-			back->clicked().connect(step.back);
-			confirm->clicked().connect(
-			  [this, step, shown, chosen_key, result]
-			  {
-				  // The sign-in first, as every admin write: signed out, the
-				  // tab is already on /members and nothing below may run.
-				  if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
-				  {
-					  return;
-				  }
-				  // Still signed in is not still permitted: a demotion since the render
-				  // leaves the account present and the write refused.
-				  if(const auto refusal = content_write_refusal(m_ctx.session, "changed"); !refusal.empty())
-				  {
-				  	step.report(refusal);
-				  	return;
-				  }
-				  auto outcome = repoint_references(m_ctx, shown, chosen_key, m_ctx.session.user_id);
-				  if(outcome.changed.empty() && !outcome.error.empty())
-				  {
-					  // Nothing happened, so the popup stays, where it can
-					  // be tried again with another image.
-					  step.report(outcome.error);
-					  return;
-				  }
-				  *result = std::move(outcome);
-				  step.confirm();
-			  });
-			// The least destructive choice, as an alert dialog's is.
-			back->setFocus();
+			// Asked over the picker, which goes back underneath to its Choose
+			// tab, the image still picked: Cancel, Escape or Close leave the
+			// person there, on its Use button, to choose another.
+			step.back();
+			const Wt::WWidget* opener = m_dialog->findById("picker-use");
+			m_confirm->ask(
+			  ui::confirmation{
+			    .question     = "Use " + quoted_chosen + " for all of these?",
+			    .explanation  = places + (editable.size() == 1 ? " refers" : " refer") + " to " + quoted_missing +
+			                   ", and will show " + quoted_chosen + " instead:",
+			    .safe_label   = "Cancel",
+			    .action_label = "Use " + chosen_key + " for all of these",
+			    .action_kind  = ui::button_kind::primary,
+			    .id           = "repoint-confirm",
+			    .must_type    = std::nullopt,
+			    .on_confirm   = [this, step, shown, chosen_key, result](const std::string&)
+			    {
+				    // The sign-in first, as every admin write: signed out, the
+				    // tab is already on /members and nothing below may run.
+				    if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+				    {
+					    return;
+				    }
+				    // Nothing happened: said in the picker, still open on its
+				    // Choose tab, where another image can be tried; the
+				    // refusal takes the focus when the question closes.
+				    const auto refuse = [this, &step](const std::string& message)
+				    {
+					    step.report(message);
+					    if(auto* const summary = m_dialog->findById("picker-summary"))
+					    {
+						    m_confirm->return_focus_to(*summary);
+					    }
+				    };
+				    // Still signed in is not still permitted: a demotion since
+				    // the render leaves the account present and the write refused.
+				    if(const auto refusal = content_write_refusal(m_ctx.session, "changed"); !refusal.empty())
+				    {
+					    refuse(refusal);
+					    return;
+				    }
+				    auto outcome = repoint_references(m_ctx, shown, chosen_key, m_ctx.session.user_id);
+				    if(outcome.changed.empty() && !outcome.error.empty())
+				    {
+					    refuse(outcome.error);
+					    return;
+				    }
+				    *result = std::move(outcome);
+				    // The question first, so the picker's close places the focus.
+				    m_confirm->close();
+				    step.confirm();
+			    },
+			    .on_cancel = {},
+			    .details   = std::move(details),
+			  },
+			  opener != nullptr ? *opener : static_cast<const Wt::WWidget&>(*m_dialog));
 		}
 
 		void dashboard_screen::finish_repoint(worklist_state::row& row,

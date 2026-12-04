@@ -25,7 +25,7 @@ export async function removeUnusedImage(page: Page, key: string): Promise<boolea
   }
   await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
   await clickSettled(page, '#review-remove');
-  await clickSettled(page, '#review-confirm');
+  await clickSettled(page, '#review-confirm-action');
   await expect(unused).toHaveCount(0);
   return true;
 }

@@ -1284,15 +1284,17 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	CHECK(count_of(html, "class=\"admin-tile-count\"") == 1);
 
 	// A worklist page: still one h1 (the list's name), then Needs attention,
-	// the list, the review dialog's own heading and its close question's
-	// (both closed, but in the markup).
+	// the list, the review dialog's own heading and its close question's,
+	// and the same two for the question asked over it (all closed, but in
+	// the markup).
 	const auto page = admin::render_admin_screen(missing_page, ctx);
 	REQUIRE(page != nullptr);
 	const auto page_html = render(*page);
 	CHECK(count_of(page_html, "<h1") == 1);
 	CHECK(page_html.find(">Missing images</h1>") != std::string::npos);
-	CHECK(count_of(page_html, "<h2") == 4);
+	CHECK(count_of(page_html, "<h2") == 6);
 	CHECK(page_html.find("id=\"review-dialog-confirm-q\"") != std::string::npos);
+	CHECK(page_html.find("id=\"repoint-confirmation-title\"") != std::string::npos);
 	CHECK(count_of(page_html, "<h4") == 0);
 }
 
@@ -1409,14 +1411,23 @@ TEST_CASE("reviewing an unlisted file and deleting it removes its row and update
 	REQUIRE(dialog != nullptr);
 	CHECK(render(*dialog).find("img/first.png") != std::string::npos);
 
-	// Delete asks first; Cancel deletes nothing.
+	// Delete asks first, over the review, which stays open underneath;
+	// Cancel deletes nothing and closes only the question.
 	click(*screen, "review-delete");
-	CHECK(find_by_id<Wt::WWidget>(*screen, "review-confirmation") != nullptr);
-	click(*screen, "review-cancel");
+	auto* const question = find_by_id<ui::modal_dialog>(*screen, "review-confirmation");
+	REQUIRE(question != nullptr);
+	CHECK(question->is_open());
+	CHECK(question->title() == "Delete img/first.png from the server?");
+	CHECK(render(*question).find("There is no undo.") != std::string::npos);
+	CHECK(find_by_id<Wt::WPushButton>(*screen, "review-confirm-action")->text().toUTF8() == "Delete permanently");
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "review-dialog")->is_open());
+	click(*screen, "review-confirm-safe");
+	CHECK_FALSE(question->is_open());
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "review-dialog")->is_open());
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "first.png"));
 
 	click(*screen, "review-delete");
-	click(*screen, "review-confirm");
+	click(*screen, "review-confirm-action");
 	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / "first.png"));
 	CHECK(text_of(*screen, "count-orphans") == "1");
 	const auto after = section_html(*screen, "dashboard-unlisted");
@@ -1426,7 +1437,7 @@ TEST_CASE("reviewing an unlisted file and deleting it removes its row and update
 	// The last one: the list gives way to its empty-state sentence.
 	click(*screen, "dashboard-unlisted-review-2");
 	click(*screen, "review-delete");
-	click(*screen, "review-confirm");
+	click(*screen, "review-confirm-action");
 	CHECK(text_of(*screen, "count-orphans").empty());
 	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-unlisted-empty") != nullptr);
 	CHECK(section_html(*screen, "dashboard-unlisted").find("<ul") == std::string::npos);
@@ -1461,7 +1472,7 @@ TEST_CASE("adopting an unlisted file moves it to the unused list", "[review]")
 	type_into(*screen, "review-adopt-key-other", "found.photo");
 	type_into(*screen, "review-adopt-alt", "A photo somebody left");
 	click(*screen, "review-adopt-continue");
-	click(*screen, "review-confirm");
+	click(*screen, "review-confirm-action");
 
 	CHECK(text_of(*screen, "review-summary").empty());
 	CHECK(text_of(*screen, "count-orphans").empty());
@@ -1496,7 +1507,7 @@ TEST_CASE("adopting an unlisted SVG says what the cleaner removed", "[review][sv
 	type_into(*screen, "review-adopt-key-other", "drawing");
 	type_into(*screen, "review-adopt-alt", "A drawing somebody left");
 	click(*screen, "review-adopt-continue");
-	click(*screen, "review-confirm");
+	click(*screen, "review-confirm-action");
 
 	CHECK(text_of(*screen, "review-summary").empty());
 	CHECK(render(*screen).find("Added img/drawing.svg to the image list as \"drawing\". Removed from the SVG: a "
@@ -1524,7 +1535,7 @@ TEST_CASE("a refusal stays in the review popup", "[review]")
 	// Someone else deletes it first.
 	std::filesystem::remove(fixture.media_root / "img" / "stray.png");
 	click(*screen, "review-delete");
-	click(*screen, "review-confirm");
+	click(*screen, "review-confirm-action");
 	CHECK(text_of(*screen, "review-summary").find("no longer there") != std::string::npos);
 	// Still listed until the popup closes; then it leaves.
 	CHECK(text_of(*screen, "count-orphans") == "1");
@@ -1621,7 +1632,7 @@ TEST_CASE("adopting a file under a missing key takes that row off the missing li
 	chooser->setCurrentIndex(1);
 	type_into(*screen, "review-adopt-alt", "The photo the page was waiting for");
 	click(*screen, "review-adopt-continue");
-	click(*screen, "review-confirm");
+	click(*screen, "review-confirm-action");
 
 	CHECK(text_of(*screen, "count-orphans").empty());
 	CHECK(text_of(*screen, "count-unresolved").empty());
@@ -1690,7 +1701,7 @@ TEST_CASE("continuing without choosing a key refuses against the select", "[revi
 	type_into(*screen, "review-adopt-alt", "Some alt text");
 	click(*screen, "review-adopt-continue");
 
-	CHECK(find_by_id<Wt::WWidget>(*screen, "review-confirm") == nullptr);
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "review-confirmation")->is_open());
 	CHECK(render(*screen).find("Choose a key, or pick Another key… and type one.") != std::string::npos);
 	CHECK(text_of(*screen, "review-adopt-key-select-error") == "Choose a key.");
 }
@@ -1772,11 +1783,14 @@ TEST_CASE("a review action by a session demoted since the popup opened is refuse
 	}
 
 	fixture.demote(user, auth::role::mentor);
-	click(*screen, "review-confirm");
+	click(*screen, "review-confirm-action");
 
 	CHECK(text_of(*screen, "review-summary").starts_with("Nothing was " + verb + ": you are no longer permitted"));
 	// No action left to press: each would be refused the same way.
-	CHECK(find_by_id<Wt::WWidget>(*screen, "review-confirm") == nullptr);
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "review-confirmation")->is_open());
+	CHECK(find_by_id<Wt::WWidget>(*screen, "review-delete") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "review-adopt") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "review-remove") == nullptr);
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "found.png"));
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "unused.png"));
 	CHECK(fixture.manifest.load().on_disk_text == before);
@@ -2253,7 +2267,7 @@ TEST_CASE("resolving the last item from a review removes its row, and the empty 
 
 	click(*screen, "dashboard-unlisted-review-1");
 	click(*screen, "review-delete");
-	click(*screen, "review-confirm");
+	click(*screen, "review-confirm-action");
 
 	CHECK_FALSE(has_id(*screen, "count-orphans"));
 	CHECK(text_of(*screen, "dashboard-glance-empty") == "Nothing needs attention right now.");
@@ -2289,7 +2303,7 @@ TEST_CASE("an adopt that creates the first unused image brings the table back wi
 	type_into(*screen, "review-adopt-key-other", "found.photo");
 	type_into(*screen, "review-adopt-alt", "A photo somebody left");
 	click(*screen, "review-adopt-continue");
-	click(*screen, "review-confirm");
+	click(*screen, "review-confirm-action");
 
 	CHECK_FALSE(has_id(*screen, "count-orphans"));
 	CHECK(text_of(*screen, "count-unused") == "1");

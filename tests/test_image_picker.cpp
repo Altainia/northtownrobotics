@@ -544,29 +544,37 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	press(*screen, "picker-tile-0");
 	click(*screen, "picker-use");
 
-	// The summary, and nothing changed yet.
-	REQUIRE(find_by_id<Wt::WWidget>(*screen, "picker-review") != nullptr);
-	CHECK_FALSE(find_by_id<Wt::WWidget>(*screen, "picker-review")->isHidden());
-	CHECK(find_by_id<Wt::WWidget>(*screen, "picker-panel-choose")->isHidden());
-	CHECK(text_of(*screen, "repoint-question") ==
-	      "Use \"robot.tim.hero\" for all of these? 2 places refer to \"robot.gone\", and will show "
-	      "\"robot.tim.hero\" instead:");
+	// The question, over the picker, and nothing changed yet. The picker
+	// is back on its grid underneath, the tile still picked.
+	auto* const question = find_by_id<ui::modal_dialog>(*screen, "repoint-confirmation");
+	REQUIRE(question != nullptr);
+	CHECK(question->is_open());
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "review-dialog")->is_open());
+	CHECK(question->title() == "Use \"robot.tim.hero\" for all of these?");
+	CHECK(render(*question).find("2 places refer to \"robot.gone\", and will show \"robot.tim.hero\" instead:") !=
+	      std::string::npos);
 	const auto uses = render(*find_by_id<Wt::WWidget>(*screen, "repoint-uses"));
 	CHECK(uses.find("Robot: Unnamed Robot (2025)") != std::string::npos);
 	CHECK(uses.find("Page: Title wants-photos, section 1") != std::string::npos);
 	CHECK(fixture.content.find_robot_by_id(robot.id)->hero_asset_key == "robot.gone");
-
-	// Back returns to the grid, the tile still picked.
-	click(*screen, "repoint-back");
 	CHECK(find_by_id<Wt::WWidget>(*screen, "picker-review")->isHidden());
 	CHECK_FALSE(find_by_id<Wt::WWidget>(*screen, "picker-panel-choose")->isHidden());
+
+	// Cancel closes only the question: the grid, the tile still picked.
+	click(*screen, "repoint-confirm-safe");
+	CHECK_FALSE(question->is_open());
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "review-dialog")->is_open());
 	CHECK(find_by_id<Wt::WPushButton>(*screen, "picker-use")->text().toUTF8() == "Use robot.tim.hero");
+	CHECK(fixture.content.find_robot_by_id(robot.id)->hero_asset_key == "robot.gone");
 	click(*screen, "picker-use");
 
-	auto* const confirm = find_by_id<Wt::WPushButton>(*screen, "repoint-confirm");
+	auto* const confirm = find_by_id<Wt::WPushButton>(*screen, "repoint-confirm-action");
 	REQUIRE(confirm != nullptr);
 	CHECK(confirm->text().toUTF8() == "Use robot.tim.hero for all of these");
-	click(*screen, "repoint-confirm");
+	CHECK(confirm->hasStyleClass("button-primary"));
+	click(*screen, "repoint-confirm-action");
+	CHECK_FALSE(question->is_open());
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "review-dialog")->is_open());
 
 	CHECK(fixture.content.find_robot_by_id(robot.id)->hero_asset_key == "robot.tim.hero");
 	CHECK(fixture.content.load_sections(page)[0].asset_key == "robot.tim.hero");
@@ -586,11 +594,12 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	click(*screen, "picker-tab-choose");
 	press(*screen, "picker-tile-0");
 	click(*screen, "picker-use");
-	CHECK(text_of(*screen, "repoint-question").find("Only 1 gallery entry uses \"gallery.gone\"") == std::string::npos);
-	CHECK(find_by_id<Wt::WPushButton>(*screen, "repoint-confirm") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "repoint-nothing") == nullptr);
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "repoint-confirmation")->is_open());
+	CHECK(find_by_id<Wt::WPushButton>(*screen, "repoint-confirm-action") != nullptr);
 	const auto gallery = text_of(*screen, "repoint-gallery");
 	CHECK(gallery.find("1 gallery entry also uses \"gallery.gone\"") != std::string::npos);
-	click(*screen, "repoint-confirm");
+	click(*screen, "repoint-confirm-action");
 	CHECK(fixture.content.find_robot_by_id(other.id)->hero_asset_key == "robot.tim.hero");
 	// The gallery entry still uses it, so the row stays, its uses redrawn.
 	CHECK(text_of(*screen, "count-unresolved") == "1");
@@ -640,8 +649,8 @@ TEST_CASE("the re-point summary says what is true of unsaved copies, naming nobo
 	click(*again, "picker-use");
 	CHECK(text_of(*again, "repoint-copies") ==
 	      "Someone's unsaved changes use it; it can be removed once they save or discard them.");
-	REQUIRE(find_by_id<Wt::WPushButton>(*again, "repoint-confirm") != nullptr);
-	click(*again, "repoint-confirm");
+	REQUIRE(find_by_id<Wt::WPushButton>(*again, "repoint-confirm-action") != nullptr);
+	click(*again, "repoint-confirm-action");
 	CHECK(fixture.content.find_robot_by_id(live.id)->hero_asset_key == "robot.tim.hero");
 	CHECK(admin::robot_from_json(fixture.drafts.find_unsaved(4242, admin::entity_kind::robot, robot.id)
 	                               ->payload.snapshot_json)
