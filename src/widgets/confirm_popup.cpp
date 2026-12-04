@@ -14,6 +14,7 @@
 #include "build_version.hpp"
 #include "text.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/status_region.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace ui
@@ -31,6 +32,20 @@ namespace ui
 		}
 
 		std::string type_to_confirm(const std::string& text) { return "Type " + text + " to confirm."; }
+
+		std::string explanation_id(const confirmation& c) { return c.id + "-explanation"; }
+
+		// Counts a running handler for the length of a scope (retire_fill).
+		struct handling
+		{
+			explicit handling(int& count): m_count{count} { ++m_count; }
+			~handling() { --m_count; }
+			handling(const handling&)            = delete;
+			handling& operator=(const handling&) = delete;
+
+		private:
+			int& m_count;
+		};
 
 		// What both forms hold below the question.
 		struct parts
@@ -53,7 +68,9 @@ namespace ui
 			box->setAttributeValue("data-confirm", "");
 			if(!c.explanation.empty())
 			{
-				add_paragraph(box, c.explanation, "confirm-explanation");
+				// What describes the question: the popup's aria-describedby,
+				// and the in-place group's.
+				add_paragraph(box, c.explanation, "confirm-explanation")->setId(explanation_id(c));
 			}
 			if(c.details)
 			{
@@ -149,12 +166,13 @@ namespace ui
 	void confirm_popup::ask(confirmation c, const Wt::WWidget& opener)
 	{
 		// Refill, never rebuild: the <dialog> was made on the full render.
-		if(m_fill != nullptr)
-		{
-			m_retired = m_dialog->content()->removeWidget(m_fill);
-		}
+		retire_fill();
 		m_current = std::move(c);
 		m_dialog->set_title(m_current.question);
+		// Heard with the question. Emptied for one with no explanation: Wt
+		// cannot remove an attribute, and an empty list names nothing.
+		m_dialog->setAttributeValue("aria-describedby",
+		                            m_current.explanation.empty() ? std::string{} : explanation_id(m_current));
 		m_fill = m_dialog->content()->addNew<Wt::WContainerWidget>();
 		m_fill->setStyleClass("confirm-body");
 
@@ -165,7 +183,8 @@ namespace ui
 		// click landing where the opener was, never confirms.
 		built.safe->setAttributeValue("autofocus", "autofocus");
 		built.safe->clicked().connect([this] {
-			const auto serial  = m_dialog->open_serial();
+			const handling running{m_handling};
+			const auto     serial  = m_dialog->open_serial();
 			auto       current = std::exchange(m_current, confirmation{});
 			if(current.on_cancel)
 			{
@@ -192,7 +211,8 @@ namespace ui
 		{
 			return;
 		}
-		const auto serial  = m_dialog->open_serial();
+		const handling running{m_handling};
+		const auto     serial  = m_dialog->open_serial();
 		auto       current = std::exchange(m_current, confirmation{});
 		if(current.on_confirm)
 		{
@@ -210,6 +230,25 @@ namespace ui
 		m_server_closing = true;
 		m_dialog->close();
 		m_server_closing = false;
+		retire_fill();
+		m_current = confirmation{};
+	}
+
+	void confirm_popup::retire_fill()
+	{
+		if(m_handling == 0)
+		{
+			m_retired.clear();
+		}
+		if(m_fill != nullptr)
+		{
+			m_retired.push_back(m_dialog->content()->removeWidget(m_fill));
+		}
+		m_fill        = nullptr;
+		m_typed       = nullptr;
+		m_typed_error = nullptr;
+		m_dialog->set_title("");
+		m_dialog->setAttributeValue("aria-describedby", "");
 	}
 
 	bool confirm_popup::is_open() const
@@ -222,6 +261,22 @@ namespace ui
 		m_dialog->return_focus_to(target);
 	}
 
+	void confirm_popup::focus_after(const status_region& status, const Wt::WWidget* fallback)
+	{
+		if(!is_open())
+		{
+			return;
+		}
+		if(auto* const summary = status.summary(); summary != nullptr && !summary->isHidden())
+		{
+			return_focus_to(*summary);
+		}
+		else if(fallback != nullptr)
+		{
+			return_focus_to(*fallback);
+		}
+	}
+
 	void confirm_popup::dialog_closed()
 	{
 		if(m_server_closing)
@@ -229,19 +284,28 @@ namespace ui
 			return;
 		}
 		// The browser's close: Escape, Close or an outside click. A cancel.
-		auto current = std::exchange(m_current, confirmation{});
+		const handling running{m_handling};
+		auto           current = std::exchange(m_current, confirmation{});
 		if(current.on_cancel)
 		{
 			current.on_cancel();
 		}
+		if(!m_dialog->is_open())
+		{
+			retire_fill();
+		}
 	}
 
-	Wt::WContainerWidget* add_inline_confirmation(Wt::WContainerWidget* parent, confirmation c)
+	Wt::WContainerWidget* add_inline_confirmation(Wt::WContainerWidget* parent, confirmation c, inline_focus focus)
 	{
 		auto* const box = parent->addNew<Wt::WContainerWidget>();
 		box->setStyleClass("inline-confirmation");
 		box->setAttributeValue("role", "group");
 		box->setAttributeValue("aria-labelledby", c.id + "-question");
+		if(!c.explanation.empty())
+		{
+			box->setAttributeValue("aria-describedby", explanation_id(c));
+		}
 		auto* const question = add_paragraph(box, c.question, "confirm-question");
 		question->setId(c.id + "-question");
 
@@ -271,6 +335,10 @@ namespace ui
 				held->on_confirm(text);
 			}
 		});
+		if(focus == inline_focus::safe)
+		{
+			built.safe->setFocus();
+		}
 		require_confirm_script();
 		return box;
 	}

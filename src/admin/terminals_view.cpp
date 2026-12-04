@@ -255,12 +255,7 @@ namespace admin
 						self->m_confirming.reset();
 						self->build();
 					};
-					const auto safe_id = c.id + "-safe";
-					auto* const box    = ui::add_inline_confirmation(action, std::move(c));
-					if(auto* const safe = box->findById(safe_id))
-					{
-						safe->setFocus();
-					}
+					ui::add_inline_confirmation(action, std::move(c), ui::inline_focus::safe);
 					continue;
 				}
 				auto* const revoke =
@@ -300,18 +295,7 @@ namespace admin
 				  self->revoke_now(id, n);
 				  // The row was redrawn under its opener, or a refusal says
 				  // why: focus goes there (a no-op without the popup open).
-				  if(!self->m_confirm->is_open())
-				  {
-					  return;
-				  }
-				  if(self->status().summary() != nullptr && !self->status().summary()->isHidden())
-				  {
-					  self->m_confirm->return_focus_to(*self->status().summary());
-				  }
-				  else if(self->m_terminals_heading != nullptr)
-				  {
-					  self->m_confirm->return_focus_to(*self->m_terminals_heading);
-				  }
+				  self->m_confirm->focus_after(self->status(), self->m_terminals_heading);
 			  },
 			  .on_cancel = {},
 			  .details   = {},

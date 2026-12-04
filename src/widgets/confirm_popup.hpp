@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "widgets/button.hpp"
 
@@ -15,6 +16,8 @@ namespace Wt
 	class WLineEdit;
 	class WText;
 } // namespace Wt
+
+class status_region;
 
 namespace ui
 {
@@ -92,15 +95,32 @@ namespace ui
 		// Call it from on_confirm (or after ask()).
 		void return_focus_to(const Wt::WWidget& target);
 
+		// For an on_confirm that redrew the opener away: this question's close
+		// focuses the screen's error summary when it is showing (a refusal
+		// says why), else `fallback` (the list's heading, a row's
+		// replacement) when given, else the opener as usual. Nothing when the
+		// popup is not open — the in-place form, or an on_confirm that asked
+		// the next question and closed it. Call it from on_confirm, after the
+		// redraw.
+		void focus_after(const status_region& status, const Wt::WWidget* fallback);
+
 	private:
 		void confirm_pressed();
 		void dialog_closed();
 
+		// Takes the question's content out of the dialog (into m_retired),
+		// so a closed popup holds none of its words — a deleted account's
+		// name among them.
+		void retire_fill();
+
 		modal_dialog*                         m_dialog{nullptr};
-		// The previous question's content, kept alive until the next ask():
-		// ask() can be called from inside the action's own click, whose
-		// button must not be destroyed while its signal is emitting.
-		std::unique_ptr<Wt::WWidget>          m_retired;
+		// Questions taken out of the dialog, kept alive until no handler of
+		// this popup is running: ask() and close() are called from inside
+		// the action's own click, whose button must not be destroyed while
+		// its signal is emitting.
+		std::vector<std::unique_ptr<Wt::WWidget>> m_retired;
+		// How many of this popup's handlers are running.
+		int                                   m_handling{0};
 		Wt::WContainerWidget*                 m_fill{nullptr};
 		Wt::WLineEdit*                        m_typed{nullptr};
 		Wt::WText*                            m_typed_error{nullptr};
@@ -110,12 +130,23 @@ namespace ui
 		bool                                  m_server_closing{false};
 	};
 
+	// Where the focus goes when an in-place question is drawn.
+	enum class inline_focus
+	{
+		// The caller places it (focus_in_place, or a rebuild that focuses by id).
+		none,
+		// The safe button, as the popup has it: a press repeated where the
+		// opener was, or a held Enter, never confirms.
+		safe,
+	};
+
 	// The same content in place, for a page without JavaScript (same ids).
 	// A must-type action is drawn enabled here, the server's check being the
 	// guard; with scripts, confirm.js disables it until the field matches.
 	// Returns the container, which the caller removes once either button has
 	// been answered; a mismatch on a must-type field is reported inside it.
-	Wt::WContainerWidget* add_inline_confirmation(Wt::WContainerWidget* parent, confirmation c);
+	Wt::WContainerWidget* add_inline_confirmation(Wt::WContainerWidget* parent, confirmation c,
+	                                              inline_focus focus = inline_focus::none);
 
 	// Trimmed equality used by both forms' server-side check: surrounding
 	// whitespace ignored, everything else exact (case and inner spaces too).

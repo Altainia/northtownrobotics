@@ -943,14 +943,7 @@ namespace admin
 					// The row and its Delete are gone (or, refused, a summary
 					// says why): focus goes there, not to the opener's id,
 					// which the next person's row may now carry.
-					if(status().summary() != nullptr && !status().summary()->isHidden())
-					{
-						m_confirm->return_focus_to(*status().summary());
-					}
-					else if(auto* const heading = staff ? m_staff_heading : m_alumni_heading; heading != nullptr)
-					{
-						m_confirm->return_focus_to(*heading);
-					}
+					m_confirm->focus_after(status(), staff ? m_staff_heading : m_alumni_heading);
 				};
 				m_confirm->ask(std::move(c), *opener);
 				return;
@@ -985,12 +978,7 @@ namespace admin
 			};
 			c.on_cancel = put_back;
 			actions->hide();
-			const auto safe_id = c.id + "-safe";
-			*box               = ui::add_inline_confirmation(row, std::move(c));
-			if(auto* const safe = (*box)->findById(safe_id))
-			{
-				safe->setFocus();
-			}
+			*box = ui::add_inline_confirmation(row, std::move(c), ui::inline_focus::safe);
 		}
 
 		void people_editor_screen::delete_staff(std::size_t index, std::string identity_name, std::string identity_role,

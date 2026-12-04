@@ -814,17 +814,10 @@ namespace admin
 				app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
 			}
 		};
-		const auto safe_id = c.id + "-safe";
 		m_body->clear();
-		auto* const box = ui::add_inline_confirmation(m_body, std::move(c));
-		if(!page)
-		{
-			// The safe button first, as the popup has it.
-			if(auto* const safe = box->findById(safe_id))
-			{
-				safe->setFocus();
-			}
-		}
+		// A page puts the reader at its top; in Manage, the safe button
+		// first, as the popup has it.
+		ui::add_inline_confirmation(m_body, std::move(c), page ? ui::inline_focus::none : ui::inline_focus::safe);
 	}
 
 	void account_manage::perform_mint()
@@ -1026,14 +1019,12 @@ namespace admin
 		{
 			return;
 		}
-		if(target == nullptr && m_status.summary() != nullptr && !m_status.summary()->isHidden())
-		{
-			target = m_status.summary();
-		}
 		if(target != nullptr)
 		{
 			m_on.confirm->return_focus_to(*target);
+			return;
 		}
+		m_on.confirm->focus_after(m_status, nullptr);
 	}
 
 	void account_manage::refresh(const std::string& focus_id)

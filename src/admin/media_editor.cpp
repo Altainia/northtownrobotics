@@ -614,12 +614,7 @@ namespace admin
 				auto* const self = this;
 				self->show_asset_actions(actions, key, false);
 			};
-			const auto safe_id = c.id + "-safe";
-			auto* const box    = ui::add_inline_confirmation(actions, std::move(c));
-			if(auto* const safe = box->findById(safe_id))
-			{
-				safe->setFocus();
-			}
+			ui::add_inline_confirmation(actions, std::move(c), ui::inline_focus::safe);
 		}
 
 		ui::confirmation media_editor_screen::delete_question(const std::string& key)
@@ -639,18 +634,7 @@ namespace admin
 				  self->delete_asset(k);
 				  // The row is gone with its opener, or a refusal says why:
 				  // focus goes there (a no-op without the popup open).
-				  if(!self->m_confirm->is_open())
-				  {
-					  return;
-				  }
-				  if(self->status().summary() != nullptr && !self->status().summary()->isHidden())
-				  {
-					  self->m_confirm->return_focus_to(*self->status().summary());
-				  }
-				  else if(self->m_assets_heading != nullptr)
-				  {
-					  self->m_confirm->return_focus_to(*self->m_assets_heading);
-				  }
+				  self->m_confirm->focus_after(self->status(), self->m_assets_heading);
 			  },
 			  .on_cancel = {},
 			  .details   = {},
@@ -775,12 +759,7 @@ namespace admin
 				const auto  r    = row;
 				self->show_item_actions(actions, r, false);
 			};
-			const auto safe_id = c.id + "-safe";
-			auto* const box    = ui::add_inline_confirmation(actions, std::move(c));
-			if(auto* const safe = box->findById(safe_id))
-			{
-				safe->setFocus();
-			}
+			ui::add_inline_confirmation(actions, std::move(c), ui::inline_focus::safe);
 		}
 
 		ui::confirmation media_editor_screen::remove_item_question(const std::string& asset_key, const std::string& album,
@@ -803,18 +782,7 @@ namespace admin
 				  self->delete_item(k, a);
 				  // The row is gone with its opener, or a refusal says why:
 				  // focus goes there (a no-op without the popup open).
-				  if(!self->m_confirm->is_open())
-				  {
-					  return;
-				  }
-				  if(self->status().summary() != nullptr && !self->status().summary()->isHidden())
-				  {
-					  self->m_confirm->return_focus_to(*self->status().summary());
-				  }
-				  else if(self->m_items_heading != nullptr)
-				  {
-					  self->m_confirm->return_focus_to(*self->m_items_heading);
-				  }
+				  self->m_confirm->focus_after(self->status(), self->m_items_heading);
 			  },
 			  .on_cancel = {},
 			  .details   = {},

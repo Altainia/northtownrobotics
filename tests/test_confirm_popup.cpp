@@ -14,6 +14,7 @@
 
 #include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/status_region.hpp"
 
 namespace
 {
@@ -383,4 +384,124 @@ TEST_CASE("details are drawn below the explanation and above the buttons, in bot
 	REQUIRE(inline_list != std::string::npos);
 	CHECK(inline_html.find("This cannot be undone.") < inline_list);
 	CHECK(inline_list < inline_html.find("id=\"delete-bob-safe\""));
+}
+
+TEST_CASE("the popup is described by its explanation, and by nothing once a question has none", "[confirm_popup]")
+{
+	fixture f;
+	record  r;
+	f.popup->ask(delete_bob(r), *f.opener);
+	auto* const dialog = dialog_in(*f.popup);
+	// A screen reader hears "This cannot be undone." with the question.
+	CHECK(dialog->attributeValue("aria-describedby").toUTF8() == "delete-bob-explanation");
+	auto* const explanation = find<Wt::WText>(*f.popup, "delete-bob-explanation");
+	REQUIRE(explanation != nullptr);
+	CHECK(explanation->text().toUTF8() == "This cannot be undone.");
+	f.popup->close();
+
+	auto bare        = delete_bob(r);
+	bare.explanation = {};
+	f.popup->ask(std::move(bare), *f.opener);
+	CHECK(dialog->attributeValue("aria-describedby").toUTF8().empty());
+
+	// In place, the group is described the same way.
+	auto* const host = f.root.addNew<Wt::WContainerWidget>();
+	auto* const box  = ui::add_inline_confirmation(host, delete_bob(r));
+	CHECK(box->attributeValue("aria-describedby").toUTF8() == "delete-bob-explanation");
+}
+
+TEST_CASE("a closed popup keeps none of the last question's words, however it closed", "[confirm_popup]")
+{
+	const auto words_gone = [](fixture& f)
+	{
+		const auto html = render(*f.popup);
+		CHECK(html.find("Delete Bob?") == std::string::npos);
+		CHECK(html.find("This cannot be undone.") == std::string::npos);
+		CHECK(find<Wt::WPushButton>(*f.popup, "delete-bob-action") == nullptr);
+		CHECK(dialog_in(*f.popup)->title().empty());
+	};
+
+	SECTION("the action")
+	{
+		fixture f;
+		record  r;
+		f.popup->ask(delete_bob(r), *f.opener);
+		find<Wt::WPushButton>(*f.popup, "delete-bob-action")->clicked().emit(Wt::WMouseEvent{});
+		CHECK(r.confirmed == 1);
+		words_gone(f);
+	}
+	SECTION("the safe button")
+	{
+		fixture f;
+		record  r;
+		f.popup->ask(delete_bob(r), *f.opener);
+		find<Wt::WPushButton>(*f.popup, "delete-bob-safe")->clicked().emit(Wt::WMouseEvent{});
+		CHECK(r.cancelled == 1);
+		words_gone(f);
+	}
+	SECTION("the browser's close")
+	{
+		fixture f;
+		record  r;
+		f.popup->ask(delete_bob(r), *f.opener);
+		auto* const dialog = dialog_in(*f.popup);
+		dialog->browser_closed().emit(dialog->open_serial());
+		CHECK(r.cancelled == 1);
+		words_gone(f);
+	}
+	SECTION("a server close")
+	{
+		fixture f;
+		record  r;
+		f.popup->ask(delete_bob(r), *f.opener);
+		f.popup->close();
+		words_gone(f);
+	}
+}
+
+TEST_CASE("focus_after sends the close to a showing summary, else the fallback",
+          "[confirm_popup]")
+{
+	fixture f;
+	record  r;
+	auto* const screen = f.root.addNew<Wt::WContainerWidget>();
+	status_region status;
+	status.attach(screen, "screen-summary");
+	auto* const heading = screen->addNew<Wt::WText>("Terminals");
+	heading->setId("screen-heading");
+
+	SECTION("a refusal showing: its summary")
+	{
+		f.popup->ask(delete_bob(r), *f.opener);
+		status.report("That could not be done.");
+		f.popup->focus_after(status, heading);
+		f.popup->close();
+		const auto script = script_of(*f.popup);
+		INFO(script);
+		CHECK(script.find("'screen-summary'") != std::string::npos);
+		CHECK(script.find("'screen-heading'") == std::string::npos);
+	}
+	SECTION("nothing to report: the fallback")
+	{
+		f.popup->ask(delete_bob(r), *f.opener);
+		status.announce("Done.");
+		f.popup->focus_after(status, heading);
+		f.popup->close();
+		const auto script = script_of(*f.popup);
+		INFO(script);
+		CHECK(script.find("'screen-heading'") != std::string::npos);
+		CHECK(script.find("'screen-summary'") == std::string::npos);
+	}
+}
+
+TEST_CASE("an in-place question focuses its safe button when asked to, and nothing otherwise", "[confirm_popup]")
+{
+	fixture f;
+	record  r;
+	auto* const host = f.root.addNew<Wt::WContainerWidget>();
+	ui::add_inline_confirmation(host, delete_bob(r));
+	CHECK_FALSE(find<Wt::WPushButton>(*host, "delete-bob-safe")->hasFocus());
+	host->clear();
+	ui::add_inline_confirmation(host, delete_bob(r), ui::inline_focus::safe);
+	CHECK(find<Wt::WPushButton>(*host, "delete-bob-safe")->hasFocus());
 }

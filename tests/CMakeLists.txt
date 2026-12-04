@@ -2277,7 +2277,8 @@ catch_discover_tests(test_draft_db)
 add_executable(test_confirm_popup test_confirm_popup.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp)
+  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp)
 target_include_directories(test_confirm_popup PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_confirm_popup PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_confirm_popup)

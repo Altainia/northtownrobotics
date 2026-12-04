@@ -724,14 +724,7 @@ namespace admin
 				remove_now(id);
 				// The row (or, refused, the screen's words) is what is left:
 				// the summary when it says something, else the list's heading.
-				if(status().summary() != nullptr && !status().summary()->isHidden())
-				{
-					m_confirm->return_focus_to(*status().summary());
-				}
-				else if(m_list_heading != nullptr)
-				{
-					m_confirm->return_focus_to(*m_list_heading);
-				}
+				m_confirm->focus_after(status(), m_list_heading);
 			};
 			question.on_cancel = [this] { m_reason = nullptr; };
 			m_confirm->ask(std::move(question), opener);

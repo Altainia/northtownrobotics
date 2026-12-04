@@ -341,12 +341,7 @@ namespace admin
 					self->build();
 					ui::focus_in_place({"inbox-delete"});
 				};
-				const auto safe_id = c.id + "-safe";
-				auto* const box    = ui::add_inline_confirmation(actions, std::move(c));
-				if(auto* const safe = box->findById(safe_id))
-				{
-					safe->setFocus();
-				}
+				ui::add_inline_confirmation(actions, std::move(c), ui::inline_focus::safe);
 				return;
 			}
 			auto* const destroy =
@@ -385,18 +380,7 @@ namespace admin
 				  self->remove();
 				  // The message is gone with its opener, or a refusal says why:
 				  // focus goes there (a no-op without the popup open).
-				  if(!self->m_confirm->is_open())
-				  {
-					  return;
-				  }
-				  if(self->status().summary() != nullptr && !self->status().summary()->isHidden())
-				  {
-					  self->m_confirm->return_focus_to(*self->status().summary());
-				  }
-				  else if(auto* const deleted = self->m_host->findById("inbox-deleted"))
-				  {
-					  self->m_confirm->return_focus_to(*deleted);
-				  }
+				  self->m_confirm->focus_after(self->status(), self->m_host->findById("inbox-deleted"));
 			  },
 			  .on_cancel = {},
 			  .details   = {},
