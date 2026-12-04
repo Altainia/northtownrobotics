@@ -29,9 +29,13 @@
 //
 // While any form is dirty, every way out of the page asks:
 //   * a link (Wt's internal-path links, ui::in_session links and page links
-//     alike) asks "Discard what you've entered?" and does nothing when that
-//     is declined;
-//   * Back and Forward ask the same, through a guard entry in the history;
+//     alike) is held, and "Discard what you've entered?" is asked in the
+//     site's own popup (#leave-dialog, built by site_shell.cpp on every
+//     page): Keep editing (focused, or Escape, Close, a click outside) stays
+//     put; Discard clears the marks and clicks the link again, letting that
+//     click through to in_session.js and Wt's own handlers;
+//   * Back and Forward ask the same, through a guard entry in the history:
+//     Keep editing puts the guard back, Discard steps back for real;
 //   * anything else that unloads the page (closing the tab, typing an
 //     address, a form post) gets the browser's own "Leave page?" prompt
 //     (beforeunload).
@@ -309,7 +313,7 @@
   // Links: capture phase, so this runs before in_session.js's document
   // listener and before the link's own onclick (Wt's navigateInternalPath).
   // Any same-tab link off the page asks here, in our words; when it is
-  // accepted the marks are cleared, so a link that does unload the document
+  // discarded the marks are cleared, so a link that does unload the document
   // is not asked about a second time by beforeunload.
   function leavesPage(link) {
     if (link.hasAttribute('download')) return false;
@@ -338,6 +342,81 @@
     sync();
   }
 
+  // The leave question (site_shell.cpp's #leave-dialog, a ui::modal_dialog
+  // this script opens and closes alone; dialog.js gives it Escape, Close and
+  // the outside click, each of which closes it). `leaving` is what is waiting
+  // on the answer: a link ({link, discard}) or a Back ({back: true}). Any
+  // close that is not Discard is Keep editing.
+  var LEAVE = 'leave-dialog';
+  var leaving = null;
+  // The link Discard re-dispatches: the click listener below lets this one
+  // click through, so in_session.js and Wt's own handlers follow it as they
+  // would have followed the first.
+  var passing = null;
+
+  function leaveDialog() {
+    var dialog = document.getElementById(LEAVE);
+    return dialog && dialog.tagName === 'DIALOG' && window.ntrDialog ? dialog : null;
+  }
+
+  // Asks; false when there is no popup to ask in (a page without the site
+  // shell), and the caller asks the browser's way instead.
+  function ask(what) {
+    var dialog = leaveDialog();
+    if (!dialog) return false;
+    if (!dialog.ntrLeaveBound) {
+      dialog.ntrLeaveBound = true;
+      // A close event is dispatched some time after the close, and may come
+      // after the dialog was opened again for the next question: one that
+      // finds it open is an earlier close's, and answers nothing.
+      dialog.addEventListener('close', function (event) {
+        if (event.target === dialog && leaving && !dialog.open) answer(false);
+      });
+    }
+    leaving = what;
+    // No report: the server never hears of this dialog.
+    window.ntrDialog.open(LEAVE, null);
+    // showModal() focuses the autofocus button; said again in case a browser
+    // focused the Close button first.
+    window.ntrDialog.focus('leave-keep');
+    return true;
+  }
+
+  function answer(discarding) {
+    var what = leaving;
+    leaving = null;
+    if (!what) return;
+    var dialog = leaveDialog();
+    if (dialog && dialog.open) window.ntrDialog.close(LEAVE);
+    if (!discarding) {
+      // The guard Back used up, put back.
+      if (what.back) pushGuard();
+      return;
+    }
+    // Discarded: nothing on this page is worth a second question.
+    clearAll();
+    if (what.back) {
+      window.history.back();
+    } else if (what.discard) {
+      what.discard(what.link.href);
+    } else if (what.link.isConnected) {
+      passing = what.link;
+      try {
+        what.link.click();
+      } finally {
+        passing = null;
+      }
+    }
+  }
+
+  // Keep editing and Discard. Delegated, as dialog.js's own actions are.
+  document.addEventListener('click', function (event) {
+    var button = event.target && event.target.closest ? event.target.closest('[data-leave-action]') : null;
+    if (!button || !button.closest('#' + LEAVE)) return;
+    event.preventDefault();
+    answer(button.getAttribute('data-leave-action') === 'discard');
+  });
+
   document.addEventListener(
     'click',
     function (event) {
@@ -347,15 +426,12 @@
       if (!target) return;
       var link = target.closest('a[href]');
       if (!link || link.hasAttribute('data-dirty-exempt')) return;
+      // Discard's own click, through to the link's handlers.
+      if (link === passing) return;
       var dirty = dirtyForms(true).filter(asksOnLink);
       if (dirty.length === 0 || !leavesPage(link)) return;
-      if (!window.confirm(QUESTION)) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        return;
-      }
-      // A form whose typing the server kept: the server discards it, then
-      // goes where the link points.
+      // A form whose typing the server kept: on Discard the server discards
+      // it, then goes where the link points.
       var discard = null;
       for (var i = 0; i < dirty.length && !discard; i++) {
         // Only one of this site's own functions (ntr…), never a browser's.
@@ -363,13 +439,13 @@
         var fn = /^ntr[A-Za-z]+$/.test(name) ? window[name] : null;
         if (typeof fn === 'function') discard = fn;
       }
-      // Discarded: nothing on this page is worth a second question.
-      clearAll();
-      if (discard) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        discard(link.href);
-      }
+      // Held: the answer decides.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (ask({ link: link, discard: discard })) return;
+      if (!window.confirm(QUESTION)) return;
+      leaving = { link: link, discard: discard };
+      answer(true);
     },
     true
   );
@@ -377,8 +453,8 @@
   // Back and Forward. While a form is dirty this page's history entry has a
   // copy on top of it (the guard: the same address and state, marked), so
   // Back first lands on the page's own entry, which changes nothing Wt can
-  // see, and is answered here before Wt's own popstate listener. Declined, the
-  // guard is put back; accepted, the marks are cleared and the Back is
+  // see, and is answered here before Wt's own popstate listener. Kept, the
+  // guard is put back; discarded, the marks are cleared and the Back is
   // repeated, now for real. Pushed with History's own pushState, past
   // history_path.js's wrapper: the address is already the browser's.
   var GUARD = 'ntrDirtyGuard';
@@ -408,12 +484,12 @@
       if (!anyDirty()) return;
       // Leaving the guard for the page's own entry: nothing has moved yet.
       event.stopImmediatePropagation();
-      if (!window.confirm(QUESTION)) {
-        pushGuard();
-        return;
-      }
-      clearAll();
-      window.history.back();
+      // Already asking: a second step back while the question is open is not
+      // answered (docs/known-issues.md, a multi-step jump).
+      if (leaving) return;
+      if (ask({ back: true })) return;
+      leaving = { back: true };
+      answer(window.confirm(QUESTION));
     },
     true
   );

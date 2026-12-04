@@ -264,3 +264,31 @@ export async function expectTabAt(tab: Page, url: RegExp, timeout = 30_000) {
     .poll(() => tab.evaluate(() => location.href).catch(() => ''), { timeout, message: 'the new tab' })
     .toMatch(url);
 }
+
+// The site's own "Discard what you've entered?" for leaving a page with
+// unsaved typing (resources/js/form_dirty.js, #leave-dialog built by
+// site_shell.cpp): waits for it to be open, with Keep editing focused, and
+// answers it. A native dialog is never this question any more; a spec that
+// must see none records them with nativeDialogs().
+export const LEAVE_QUESTION = "Discard what you've entered?";
+
+export async function answerLeave(page: Page, answer: 'keep' | 'discard') {
+  const dialog = page.locator('dialog#leave-dialog[open]');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('#leave-dialog-title')).toHaveText(LEAVE_QUESTION);
+  await expect(page.locator('#leave-keep')).toBeFocused();
+  await page.locator(answer === 'keep' ? '#leave-keep' : '#leave-discard').click();
+  await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
+}
+
+// Every native dialog the page raises, as "type: message", each dismissed
+// (beforeunload accepted, so a close is not held).
+export function nativeDialogs(page: Page) {
+  const asked: string[] = [];
+  page.on('dialog', async (dialog) => {
+    asked.push(`${dialog.type()}: ${dialog.message()}`);
+    if (dialog.type() === 'beforeunload') await dialog.accept();
+    else await dialog.dismiss();
+  });
+  return asked;
+}

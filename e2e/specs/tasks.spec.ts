@@ -14,6 +14,7 @@ import {
   tasksAdminStateFile,
 } from '../playwright.config';
 import {
+  answerLeave,
   clickSettled,
   gotoSettled,
   markUnscripted,
@@ -2306,13 +2307,8 @@ test.describe('the board, signed in as a coach', () => {
     await page.locator('#task-editor-title').fill('Task page save button fixture, edited again');
     await expect(save).toBeEnabled();
     await expect(save).toHaveText('Save changes');
-    let asked = '';
-    page.once('dialog', async (dialog) => {
-      asked = dialog.message();
-      await dialog.dismiss();
-    });
     await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Task board' }).click();
-    await expect.poll(() => asked).toBe("Discard what you've entered?");
+    await answerLeave(page, 'keep');
     await expect(page.locator('#task-editor-title')).toHaveValue('Task page save button fixture, edited again');
   });
 
@@ -2424,13 +2420,8 @@ test.describe('the board, signed in as a coach', () => {
     await expect(save).toBeEnabled();
     await expect(save).toHaveText('Save changes');
 
-    let asked = '';
-    page.once('dialog', async (dialog) => {
-      asked = dialog.message();
-      await dialog.dismiss();
-    });
     await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Task board' }).click();
-    await expect.poll(() => asked).toBe("Discard what you've entered?");
+    await answerLeave(page, 'keep');
     await expect(page.locator('#task-editor-description')).toHaveValue('Typed during the round trip');
     // Its own change has now reached the server.
     await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Description.');

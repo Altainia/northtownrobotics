@@ -301,6 +301,7 @@ test.describe('the quick look, as a coach', () => {
     await page.locator('#e2e-same-tab-link').click();
     await waitForDomQuiet(page);
     expect(browserAsked).toBe(false);
+    await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
     await expect(page.locator('#board-dialog #task-form')).toHaveAttribute('data-dirty', '1');
 
     // Closing asks in the popup.

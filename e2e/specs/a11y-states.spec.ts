@@ -2034,6 +2034,28 @@ const states: PageState[] = [
     ],
   },
   {
+    // Leaving with unsaved typing (form_dirty.js): a same-tab link from a
+    // dirty task page is held and asked about in the site's own popup,
+    // #leave-dialog, built by site_shell on every page and opened only by the
+    // script. Keep editing is focused. Nothing is saved or left.
+    name: 'leave question open over a dirty editor',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#task-editor-end-date').fill('2026-12-19');
+      await expect(page.locator('#task-form')).toHaveAttribute('data-dirty', '1');
+      await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Task board' }).click();
+      await expect(page.locator('#leave-keep')).toBeFocused();
+    },
+    present: [
+      'dialog#leave-dialog[open][aria-labelledby="leave-dialog-title"]',
+      '#leave-dialog-title',
+      '#leave-keep',
+      '#leave-discard',
+    ],
+  },
+  {
     // A stale save: someone else saved the task in another tab first, so the
     // "What changed / Theirs / Yours" panel shows above the save bar. A task
     // of its own per scheme, so the fixture task's text is never touched.

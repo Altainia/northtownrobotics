@@ -11,7 +11,15 @@ import { CLAIM_LINK, deleteAccountIfPresent, manageStatus, openManagePage } from
 import { deleteTrayPhoto, newestTrayPhotoOf, placeFromTray, trayCard, uploadToTray } from '../draft-fixtures';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
-import { clickSettled, gotoSettled, markUnscripted, reloadSettled, setForm, submitForm } from '../wt-helpers';
+import {
+  answerLeave,
+  clickSettled,
+  gotoSettled,
+  markUnscripted,
+  reloadSettled,
+  setForm,
+  submitForm,
+} from '../wt-helpers';
 import { deleteRobotAt } from '../robot-editor';
 import { scanBothSchemes } from '../axe-scan';
 
@@ -30,7 +38,6 @@ test.describe.configure({ mode: 'serial', retries: 0 });
 
 const PASSWORD = 'northtown-preview-unsaved-secret';
 const members = freshMembers({ prefix: 'e2e-pvu-', adminStateFile: previewUnsavedAdminStateFile, password: PASSWORD });
-const QUESTION = "Discard what you've entered?";
 
 type Account = { username: string; password: string };
 
@@ -61,21 +68,15 @@ async function scripted(page: Page) {
   await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 }
 
-// Every question the page asks, answered by `answer` (dismiss by default).
+// Every native question the page asks, dismissed. Leaving asks in the
+// site's own popup (answerLeave), so a spec expects this to stay empty.
 function recordQuestions(page: Page) {
   const asked: string[] = [];
-  let accept = false;
   page.on('dialog', async (dialog) => {
     asked.push(`${dialog.type()}: ${dialog.message()}`);
-    if (accept) await dialog.accept();
-    else await dialog.dismiss();
+    await dialog.dismiss();
   });
-  return {
-    asked,
-    acceptNext(value: boolean) {
-      accept = value;
-    },
-  };
+  return { asked };
 }
 
 // As the coach: a new robot, saved as a draft (Not on site). Returns its
@@ -233,11 +234,9 @@ test.describe('Preview unsaved changes', () => {
       const typed = `Left behind ${stamp}`;
       await previewTyping(page, path, typed);
 
-      // Declined: still the preview of the copy.
-      questions.acceptNext(false);
+      // Keep editing: still the preview of the copy.
       await page.locator('a.site-brand').click();
-      await expect.poll(() => questions.asked.length).toBe(1);
-      expect(questions.asked[0]).toBe(`confirm: ${QUESTION}`);
+      await answerLeave(page, 'keep');
       await expect(page).toHaveURL(new RegExp(`${path}/preview/unsaved$`));
       await expect(page.locator('main')).toContainText(typed);
 
@@ -251,18 +250,18 @@ test.describe('Preview unsaved changes', () => {
         link.textContent = 'Elsewhere';
         document.querySelector('main')!.appendChild(link);
       });
-      questions.acceptNext(true);
       await page.locator('#e2e-offsite').click();
-      await expect.poll(() => questions.asked.length).toBe(2);
+      await answerLeave(page, 'discard');
       await expect(page.locator('#unsaved-preview')).toHaveAttribute('data-dirty', '1');
       await expect(page).toHaveURL(new RegExp(`${path}/preview/unsaved$`));
       await expect(page.locator('main')).toContainText(typed);
 
-      // Confirmed: the site's home page, and the copy discarded.
+      // Discard: the site's home page, and the copy discarded.
       await page.locator('a.site-brand').click();
-      await expect.poll(() => questions.asked.length).toBe(3);
+      await answerLeave(page, 'discard');
       await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
-      expect(questions.asked).toEqual([`confirm: ${QUESTION}`, `confirm: ${QUESTION}`, `confirm: ${QUESTION}`]);
+      // Asked in the site's popup every time, never the browser's.
+      expect(questions.asked).toEqual([]);
 
       await openEditor(page, path);
       await expect(page.locator('#unsaved-note')).toHaveCount(0);
@@ -431,11 +430,10 @@ test.describe('Preview unsaved changes', () => {
       await expect(page.locator('#unsaved-note')).toBeVisible();
       await page.locator('#robot-season').fill(`${typed}, and more`);
       await expect(page.locator('#robot-editor-form')).not.toHaveAttribute('data-dirty-kept', 'restored');
-      questions.acceptNext(false);
       await page.locator('a.site-brand').click();
-      await expect.poll(() => questions.asked.length).toBe(1);
-      expect(questions.asked[0]).toBe(`confirm: ${QUESTION}`);
+      await answerLeave(page, 'keep');
       await expect(page).toHaveURL(new RegExp(`${path}$`));
+      expect(questions.asked).toEqual([]);
     } finally {
       try {
         if (path) await deleteRobotAt(coachSide.page, path);

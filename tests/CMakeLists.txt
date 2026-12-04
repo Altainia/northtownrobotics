@@ -380,6 +380,7 @@ catch_discover_tests(test_nav_model)
 add_executable(test_site_shell test_site_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/theme_switch.cpp)
 target_include_directories(test_site_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_site_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
@@ -392,7 +393,8 @@ catch_discover_tests(test_site_shell)
 add_executable(test_theme_switch test_theme_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/theme_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp)
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp)
 target_include_directories(test_theme_switch PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_theme_switch PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
 catch_discover_tests(test_theme_switch)

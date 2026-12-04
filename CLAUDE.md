@@ -481,10 +481,13 @@ and the colour profile it needs; the re-encode keeps no metadata anyway.
 dirty.** A form marked `data-dirty-form` is dirty after typing and clean after the server's
 `window.ntrFormDirty.clean(id)`; controls naming it in `data-dirty-for` take their label and disabled
 state from it (the server renders the clean words, enabled, which a browser without JavaScript
-keeps). While a form is dirty: a same-tab link asks "Discard what you've entered?" in the capture
-phase (before `in_session.js` and Wt's own handlers), `beforeunload` asks the browser's own question,
+keeps). While a form is dirty: a same-tab link is held in the capture phase (before `in_session.js` and
+Wt's own handlers) and "Discard what you've entered?" is asked in the site's own popup, `#leave-dialog`
+(built by `site_shell` on every page, opened only by the script: `leave-keep` focused, `leave-discard`,
+which clicks the link again and lets that click through), `beforeunload` asks the browser's own question,
 and **a guard copy of the page's history entry** is pushed with the native `pushState` (past
-`history_path.js`'s wrapper), so Back lands on the page's own entry and asks before Wt sees it. It
+`history_path.js`'s wrapper), so Back lands on the page's own entry and asks in the same popup before
+Wt sees it (Keep editing pushes the guard again, Discard steps back). It
 is made for one step back; Forward, a multi-step jump and the extra entry left after typing are
 `docs/known-issues.md`'s. A form is marked
 `data-dirty-kept` when its typing is already stored, and then pushes no guard and raises no

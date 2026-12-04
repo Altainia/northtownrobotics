@@ -219,3 +219,45 @@ TEST_CASE("set_items replaces the nav links and keeps the active marker", "[site
 	CHECK(after.find(">FRC Team<") == std::string::npos);
 	CHECK(after.find(">Outreach<") == std::string::npos);
 }
+
+// "Discard what you've entered?" for leaving with unsaved typing is built on
+// every page's full render (Wt cannot create a <dialog> in an Ajax update);
+// resources/js/form_dirty.js opens it. Keep editing comes first, is focused
+// on opening and secondary; Discard is destructive. Each answer is marked for
+// the script, which answers it with no server round trip.
+TEST_CASE("every page carries the leave question, Keep editing first", "[site_shell]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	site_shell shell{std::vector<nav_item>{{"home", "Home"}}, theme::choice::auto_};
+	const auto html = render(shell);
+
+	const auto dialog = html.find("id=\"leave-dialog\"");
+	REQUIRE(dialog != std::string::npos);
+
+	const auto keep    = html.find("id=\"leave-keep\"", dialog);
+	const auto discard = html.find("id=\"leave-discard\"", dialog);
+	REQUIRE(keep != std::string::npos);
+	REQUIRE(discard != std::string::npos);
+	CHECK(keep < discard);
+
+	const auto tag_of = [&html](std::size_t at) {
+		const auto start = html.rfind('<', at);
+		return html.substr(start, html.find('>', at) - start);
+	};
+	CHECK(tag_of(dialog).starts_with("<dialog"));
+	const auto title = html.find("id=\"leave-dialog-title\"", dialog);
+	REQUIRE(title != std::string::npos);
+	CHECK(html.substr(html.find('>', title) + 1, 40).starts_with("Discard what you"));
+
+	const auto keep_tag    = tag_of(keep);
+	const auto discard_tag = tag_of(discard);
+	CHECK(keep_tag.find("data-leave-action=\"keep\"") != std::string::npos);
+	CHECK(keep_tag.find("autofocus") != std::string::npos);
+	CHECK(keep_tag.find("button-secondary") != std::string::npos);
+	CHECK(html.find(">Keep editing<", keep) < discard);
+	CHECK(discard_tag.find("data-leave-action=\"discard\"") != std::string::npos);
+	CHECK(discard_tag.find("button-destructive") != std::string::npos);
+	CHECK(html.find(">Discard<", discard) != std::string::npos);
+}

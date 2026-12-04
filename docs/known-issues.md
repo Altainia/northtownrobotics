@@ -4212,11 +4212,19 @@ so the first Back lands on the page's own entry, which Wt cannot tell from stayi
   address bar can name that entry while the editor is still on screen; accepted, the script goes
   one entry back from there rather than to the entry chosen. Nothing typed is lost without the
   question being asked; the address and the destination can be off by the jump.
+- **The question is the site's popup, not the browser's** (`#leave-dialog`, built by `site_shell`),
+  so unlike `window.confirm` it does not stop the browser while it is open. A second Back pressed
+  while it is showing moves the history again and is not answered (the popup still asks about the
+  first); Keep editing then pushes the guard on the entry the browser is now at, with the same
+  address-bar mismatch as a jump. Its close event is dispatched some time after the close and can
+  arrive after the next question has opened, so `form_dirty.js` reads a close that finds the popup
+  open as an earlier one's.
 - **The guard stays after a save.** Typing pushes it, and saving cleans the form without taking
   it out of the history, so the next Back after a save (or after typing and then undoing it) lands on
   the page's own entry and seems to do nothing: the person presses Back twice.
 - A tab press inside the admin (`ui::in_session`) and every other same-tab link ask through the
-  capture-phase click listener; closing the tab, typing an address or a plain form post get the
+  capture-phase click listener, which holds the click and, on Discard, clicks the link again and lets
+  that click through; closing the tab, typing an address or a plain form post get the
   browser's own "Leave page?" prompt (`beforeunload`), whose wording we cannot set.
 
 ### Publishing is not one transaction

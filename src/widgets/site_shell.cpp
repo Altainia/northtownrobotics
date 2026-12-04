@@ -7,6 +7,7 @@
 #include "build_version.hpp"
 #include "theme_switch.hpp"
 #include "widgets/button.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace
@@ -71,6 +72,30 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 
 	auto* const footer = add_landmark(this, "footer", "site-footer");
 	footer->addNew<Wt::WText>("Northtown Robotics &mdash; Team 5098 STING-R, North Kansas City High School");
+
+	// "Discard what you've entered?" for leaving a page with unsaved typing:
+	// resources/js/form_dirty.js holds the link or the Back, opens this, and
+	// follows or steps back on Discard. Built here, on every page's full
+	// render, because Wt 4.15 cannot create a <dialog> in an Ajax update and
+	// any page may grow a dirty editor later in the session. The script opens
+	// and closes it alone: the server never hears of it, and its buttons have
+	// no server half (data-leave-action, answered from the document). It has
+	// no fields, so closing it never asks its own close question; Escape,
+	// Close and a click outside are Keep editing.
+	auto* const leave = addNew<ui::modal_dialog>("leave-dialog", "Discard what you've entered?");
+	leave->addStyleClass("confirm-dialog");
+	auto* const leave_body = leave->content()->addNew<Wt::WContainerWidget>();
+	leave_body->setStyleClass("confirm-body");
+	auto* const leave_actions = leave_body->addNew<Wt::WContainerWidget>();
+	leave_actions->setStyleClass("confirm-actions");
+	// The safe answer first, and the one showModal() focuses.
+	auto* const keep = ui::add_button(leave_actions, "Keep editing", ui::button_kind::secondary, "leave-keep");
+	keep->setAttributeValue("type", "button");
+	keep->setAttributeValue("autofocus", "autofocus");
+	keep->setAttributeValue("data-leave-action", "keep");
+	auto* const discard = ui::add_button(leave_actions, "Discard", ui::button_kind::destructive, "leave-discard");
+	discard->setAttributeValue("type", "button");
+	discard->setAttributeValue("data-leave-action", "discard");
 
 	// Built ONCE, marked with the session-start choice, and from then on only
 	// re-pointed: each internal path change updates the three hrefs' `return`

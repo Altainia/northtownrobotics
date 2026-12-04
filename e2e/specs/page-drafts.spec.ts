@@ -11,7 +11,15 @@ import {
 import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
-import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import {
+  answerLeave,
+  clickSettled,
+  gotoSettled,
+  nativeDialogs,
+  setForm,
+  submitForm,
+  waitForDomQuiet,
+} from '../wt-helpers';
 import { newestTrayPhotoOf } from '../draft-fixtures';
 import { removeUnusedImage } from '../media-cleanup';
 import { scanBothSchemes } from '../axe-scan';
@@ -364,92 +372,90 @@ test.describe('Page drafts', () => {
     }
   });
 
-  test('leaving with unsaved changes asks first', async ({ browser }) => {
+  test('leaving with unsaved changes asks first, in the site\'s popup', async ({ browser }) => {
     const context = await newContext(browser);
     const page = await context.newPage();
     try {
       await signIn(page, coach);
       await openEditor(page);
       await setForm(page, [['#page-meta-description', 'Typed and never saved']]);
-
-      // An admin tab moves this session in place (no unload): it asks, and
-      // declining stays on the editor with the typing intact.
-      const tab = page.locator('a[data-in-session]').filter({ hasText: 'Robots' }).first();
-      const asked = new Promise<string>((resolve) => {
-        page.once('dialog', async (dialog) => {
-          resolve(`${dialog.type()}: ${dialog.message()}`);
-          await dialog.dismiss();
-        });
+      const asked = nativeDialogs(page);
+      // How many times the Robots list is reached (a history push counts).
+      let reached = 0;
+      page.on('framenavigated', (frame) => {
+        if (frame === page.mainFrame() && /\/admin\/robots$/.test(frame.url())) reached += 1;
       });
+
+      // An admin tab moves this session in place (no unload): it asks in the
+      // site's popup, and Keep editing stays on the editor with the typing.
+      const tab = page.locator('a[data-in-session]').filter({ hasText: 'Robots' }).first();
       await tab.click();
-      expect(await asked).toBe("confirm: Discard what you've entered?");
-      await expect(page.locator('#page-meta-description')).toHaveValue('Typed and never saved');
+      await answerLeave(page, 'keep');
       await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
+      await expect(page.locator('#page-meta-description')).toHaveValue('Typed and never saved');
+      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      expect(reached).toBe(0);
+
+      // Again, Discard: the Robots list, reached once.
+      await tab.click();
+      await answerLeave(page, 'discard');
+      await expect(page).toHaveURL(/\/admin\/robots$/);
+      await expect(page.locator('#editor-bar')).toHaveCount(0);
+      await waitForDomQuiet(page);
+      expect(reached).toBe(1);
+      expect(asked).toEqual([]);
 
       // Any other way out: the browser's own Leave page? prompt.
-      const unload = new Promise<string>((resolve) => {
-        page.once('dialog', async (dialog) => {
-          resolve(dialog.type());
-          await dialog.accept();
-        });
-      });
+      await openEditor(page);
+      await setForm(page, [['#page-meta-description', 'Typed and never saved']]);
       await page.close({ runBeforeUnload: true });
-      expect(await unload).toBe('beforeunload');
+      await expect.poll(() => asked.map((a) => a.split(':')[0])).toEqual(['beforeunload']);
     } finally {
       await context.close();
     }
   });
 
-  test('a header link and Back ask too; declining keeps the typing, accepting leaves', async ({ browser }) => {
+  test('a header link and Back ask too; Keep editing keeps the typing, Discard leaves', async ({ browser }) => {
     const context = await newContext(browser);
     const page = await context.newPage();
-    // The next dialog's "type: message", answered as asked.
-    const answer = (accept: boolean) =>
-      new Promise<string>((resolve) => {
-        page.once('dialog', async (dialog) => {
-          resolve(`${dialog.type()}: ${dialog.message()}`);
-          await (accept ? dialog.accept() : dialog.dismiss());
-        });
-      });
-    const QUESTION = "confirm: Discard what you've entered?";
     const typed = 'Typed, then a way out of the page';
     try {
       await signIn(page, coach);
       await gotoSettled(page, '/admin');
       await openEditor(page);
       await setForm(page, [['#page-meta-description', typed]]);
+      const asked = nativeDialogs(page);
 
       // A main-navigation link: a Wt internal-path link, followed in this
       // session with no unload, so beforeunload never fires for it.
       const nav = page.locator('#site-nav a[data-slug="frc"]');
-      let asked = answer(false);
       await nav.click();
-      expect(await asked).toBe(QUESTION);
+      await answerLeave(page, 'keep');
       await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
       await expect(page.locator('#page-meta-description')).toHaveValue(typed);
 
-      // Back, declined: still here, still typed.
-      asked = answer(false);
+      // Back, Keep editing: still here, still typed.
       await page.evaluate(() => window.history.back());
-      expect(await asked).toBe(QUESTION);
+      await answerLeave(page, 'keep');
       await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
       await expect(page.locator('#page-meta-description')).toHaveValue(typed);
       await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
 
-      // Back, accepted: the page before the editor, with no second question.
-      asked = answer(true);
+      // Back, Discard: the page before the editor, with no second question.
       await page.evaluate(() => window.history.back());
-      expect(await asked).toBe(QUESTION);
+      await answerLeave(page, 'discard');
       await expect(page).toHaveURL(/\/admin$/);
+      await waitForDomQuiet(page);
+      await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
 
-      // The header link, accepted: it navigates.
+      // The header link, Discard: it navigates.
       await openEditor(page);
       await setForm(page, [['#page-meta-description', typed]]);
-      asked = answer(true);
       await page.locator('.site-brand').click();
-      expect(await asked).toBe(QUESTION);
+      await answerLeave(page, 'discard');
       await expect(page).toHaveURL(/\/$/);
       await expect(page.locator('#editor-bar')).toHaveCount(0);
+      expect(asked).toEqual([]);
     } finally {
       await context.close();
     }
