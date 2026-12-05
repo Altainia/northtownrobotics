@@ -85,11 +85,20 @@ function recordQuestions(page: Page) {
 // sessionStorage (which survives the navigation) and is read afterwards.
 async function watchLeaveDialog(page: Page) {
   await page.addInitScript(() => {
+    const armedProbe = () => {
+      try {
+        sessionStorage.setItem('e2eLeaveProbe', '1');
+        sessionStorage.removeItem('e2eLeaveProbe');
+        return true;
+      } catch {
+        return false;
+      }
+    };
     const note = () => {
       try {
         sessionStorage.setItem('e2eLeaveOpened', '1');
       } catch {
-        /* storage unavailable: the check below then reads null and the test fails loudly */
+        /* storage unavailable: the armed flag below is then never set, and the read asserts it */
       }
     };
     new MutationObserver((records) => {
@@ -98,10 +107,17 @@ async function watchLeaveDialog(page: Page) {
         if (target.id === 'leave-dialog' && target.hasAttribute('open')) note();
       }
     }).observe(document, { attributes: true, attributeFilter: ['open'], subtree: true });
+    // Set only once the observer is installed and storage accepted a write, so
+    // a watcher that could not record reads as broken, not as "never opened".
+    (window as unknown as { __ntrLeaveWatchArmed?: boolean }).__ntrLeaveWatchArmed = armedProbe();
   });
 }
 
 async function leaveDialogEverOpened(page: Page): Promise<boolean> {
+  const armed = await page.evaluate(
+    () => (window as unknown as { __ntrLeaveWatchArmed?: boolean }).__ntrLeaveWatchArmed === true,
+  );
+  expect(armed, 'the leave-dialog watcher is armed on this page').toBe(true);
   return page.evaluate(() => sessionStorage.getItem('e2eLeaveOpened') === '1');
 }
 

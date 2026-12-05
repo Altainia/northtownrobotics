@@ -408,6 +408,7 @@ test.describe('the quick look, as a coach', () => {
 
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await expect(page.locator('#archive-dialog-confirm')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('#archive-dialog-confirm')).toBeHidden();
     await expect(page.locator('#board-dialog-confirm')).toBeHidden();

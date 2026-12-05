@@ -250,6 +250,9 @@ function webkitEnv(): { [key: string]: string } {
 // claim links are single-use, so each project runs alone, without `main` or
 // the other engine (each invocation starts a fresh server):
 //   for p in webkit-dialogs firefox-dialogs; do NORTHTOWN_E2E_ENGINES=1 npx playwright test --project=$p || break; done
+// This grep must select exactly 7 tests per engine (2 fixtures, 3 body-Escape,
+// 2 Revert-then-type); check with
+// `NORTHTOWN_E2E_ENGINES=1 npx playwright test --project=webkit-dialogs --list`.
 const DIALOG_ENGINE_TESTS = new RegExp(
   [
     // The specs' own fixtures, which the tests below need.

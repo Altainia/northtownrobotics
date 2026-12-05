@@ -3860,7 +3860,9 @@ Spec `docs/superpowers/specs/2026-11-28-task-quick-look-design.md`.
   2026-12-04). The opt-in projects `webkit-dialogs` and `firefox-dialogs`
   (`playwright.config.ts`, under `NORTHTOWN_E2E_ENGINES=1`) run them with their specs' fixtures, about
   a minute and a half each; they share those specs' single-use bootstrap admins, so each runs alone,
-  never with `main` or the other:
+  never with `main` or the other (`--list` on either must show exactly 7 tests, 2 fixtures, 3
+  body-Escape and 2 Revert-then-type; check with
+  `NORTHTOWN_E2E_ENGINES=1 npx playwright test --project=webkit-dialogs --list`):
   `for p in webkit-dialogs firefox-dialogs; do NORTHTOWN_E2E_ENGINES=1 npx playwright test --project=$p || break; done`.
   Putting them in the default run would need a bootstrap admin and coach per engine in both specs,
   as `webkit-iphone` has for board drag. WebKit needs `webkitEnv` too (Board drag and drop, below).

@@ -1256,7 +1256,7 @@ device to dark, checks the page really went dark, and scans again. A new scan is
 never a bare `new AxeBuilder(...).analyze()`, which is light-only and lets a dark regression
 pass.
 
-**Three Playwright projects.** `main` is every spec in `e2e/specs/`, in parallel. `serial-after-all`
+**Three Playwright projects, and two opt-in.** `main` is every spec in `e2e/specs/`, in parallel. `serial-after-all`
 (`e2e/serial-after-all/`) depends on it, so it runs alone once `main` has finished, and is skipped
 when a `main` test fails. It holds states global to the shared server: today the empty-inbox axe
 scan, whose setup deletes only messages from the suite's `@example.invalid` senders and fails on
