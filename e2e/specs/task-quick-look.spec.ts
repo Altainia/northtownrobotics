@@ -363,6 +363,46 @@ test.describe('the quick look, as a coach', () => {
     await expect(card(page, title)).toHaveCount(1);
   });
 
+  // With focus on <body> an Escape's target is outside every dialog, so no
+  // dialog's own listener sees it as its own; the browser's close request
+  // then goes to the topmost modal dialog, and only that one may close.
+  test('with focus on the page, Escape closes only the close question', async ({ page }) => {
+    const title = uniqueTitle('body escape');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    await page.locator('#task-editor-description').focus();
+    await page.locator('#task-editor-description').pressSequentially('Half a thought');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
+
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await page.keyboard.press('Escape');
+
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+    await expect(page.locator('#task-editor-description')).toHaveValue('Half a thought');
+  });
+
+  test('with focus on the page, Escape closes only the inner popup', async ({ page }) => {
+    const title = uniqueTitle('body escape nested');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    await openTaskMenu(page);
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('#archive-dialog')).toBeVisible();
+
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await page.keyboard.press('Escape');
+
+    await expect(page.locator('#archive-dialog')).toBeHidden();
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+  });
+
   test('a clean archive confirmation closes on Escape and leaves the quick look open', async ({ page }) => {
     const title = uniqueTitle('nested clean');
     await createTask(page, title);
