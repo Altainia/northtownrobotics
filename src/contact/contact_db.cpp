@@ -257,6 +257,28 @@ bool contact_db::is_read_by(long long submission_id, long long user_id)
 	return n > 0;
 }
 
+std::unordered_set<long long> contact_db::read_among(long long user_id, std::span<const long long> submission_ids)
+{
+	std::unordered_set<long long> read;
+	if(submission_ids.empty())
+	{
+		return read;
+	}
+	const std::unordered_set<long long> listed{submission_ids.begin(), submission_ids.end()};
+	Wt::Dbo::Transaction transaction{m_dbo};
+	const Wt::Dbo::collection<long long> rows =
+	  m_dbo.query<long long>("select submission_id from contact_read where user_id = ?").bind(user_id);
+	for(const long long id: rows)
+	{
+		if(listed.contains(id))
+		{
+			read.insert(id);
+		}
+	}
+	transaction.commit();
+	return read;
+}
+
 void contact_db::purge_reads_of(long long user_id, Wt::Dbo::Session& session)
 {
 	session.execute("delete from contact_read where user_id = ?").bind(user_id);

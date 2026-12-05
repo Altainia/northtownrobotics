@@ -4,7 +4,9 @@
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "contact.hpp"
@@ -62,6 +64,12 @@ public:
 	std::vector<contact_notice> newest_new_for(long long user_id, std::size_t limit);
 
 	bool is_read_by(long long submission_id, long long user_id);
+
+	// Which of `submission_ids` this user has a read mark on: one query for
+	// a whole list (the inbox's), in place of an is_read_by per row. Reads
+	// the user's marks and keeps the listed ones, so the list's length never
+	// meets SQLite's limit on bound values.
+	std::unordered_set<long long> read_among(long long user_id, std::span<const long long> submission_ids);
 
 	// A removed account's read marks, deleted on the session handed in --
 	// auth::user_db's own, inside remove_user's transaction, holding the

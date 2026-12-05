@@ -4,6 +4,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <string>
+#include <unordered_set>
+#include <vector>
 
 #include "admin/inbox_view.hpp"
 #include "admin_test_fixture.hpp"
@@ -510,6 +512,30 @@ TEST_CASE("a row the viewer has not opened is tinted, its subject bold, and New 
 	const auto read = row_html(html, "Opened Sender");
 	CHECK(opening_tag(read).find("inbox-row-new") == std::string::npos);
 	CHECK(read.find(">New<") == std::string::npos);
+}
+
+TEST_CASE("the viewer's read marks among the listed messages come from one read", "[inbox]")
+{
+	// contact_db::read_among: what the inbox list asks once, in place of one
+	// is_read_by per row.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"inbox-read-among"};
+	const auto     viewer = fixture.sign_in_as(auth::role::admin);
+	auto&          store  = fixture.contact_store;
+	const auto     read   = add_submission(store, "Read Sender", "one", false);
+	const auto     unread = add_submission(store, "Unread Sender", "two", false);
+	const auto     other  = add_submission(store, "Other Reader", "three", false);
+	const auto     unlisted = add_submission(store, "Not Listed", "four", false);
+	store.mark_read(read, viewer);
+	store.mark_read(other, viewer + 1000);
+	store.mark_read(unlisted, viewer);
+
+	const std::vector<long long> listed{read, unread, other};
+	const auto                   marks = store.read_among(viewer, listed);
+	CHECK(marks == std::unordered_set<long long>{read});
+	CHECK(store.read_among(viewer, {}).empty());
 }
 
 TEST_CASE("a handled row is muted and never New, read or not", "[inbox]")

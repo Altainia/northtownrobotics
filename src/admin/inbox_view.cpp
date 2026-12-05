@@ -153,6 +153,14 @@ namespace admin
 
 			// Once per build, not per row: team_zone() locks and looks the zone up.
 			const auto* const zone = attendance::team_zone().value_or(nullptr);
+			// And the viewer's read marks, in one query rather than one per row.
+			std::vector<long long> listed_ids;
+			listed_ids.reserve(submissions.size());
+			for(const auto& submission: submissions)
+			{
+				listed_ids.push_back(submission.id);
+			}
+			const auto read_ids = m_store.read_among(m_viewer_id, listed_ids);
 			for(const auto& submission: submissions)
 			{
 				auto* const row = rows->addNew<Wt::WContainerWidget>();
@@ -162,7 +170,7 @@ namespace admin
 				// is not asked for. A new row is tinted with full-strength text;
 				// a handled one is muted and never tinted, so no muted text is
 				// ever drawn on the tint.
-				const bool is_new = !submission.handled && !m_store.is_read_by(submission.id, m_viewer_id);
+				const bool is_new = !submission.handled && !read_ids.contains(submission.id);
 				if(is_new)
 				{
 					row->addStyleClass("inbox-row-new");
