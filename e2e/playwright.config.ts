@@ -247,12 +247,13 @@ function webkitEnv(): { [key: string]: string } {
 // The popup Escape and Revert-focus tests again, in WebKit and Firefox: by hand
 // before a release, never in the default run (docs/known-issues.md, "Popups in
 // WebKit and Firefox"). They reuse their specs' own bootstrap admins, whose
-// claim links are single-use, so each project runs alone, without `main` or
-// the other engine (each invocation starts a fresh server):
-//   for p in webkit-dialogs firefox-dialogs; do NORTHTOWN_E2E_ENGINES=1 npx playwright test --project=$p || break; done
+// claim links are single-use, so a run holds one engine and nothing else:
+// NORTHTOWN_E2E_ENGINES=webkit or =firefox defines only that engine's project,
+// never `main`, `serial-after-all` or `webkit-iphone` (any other value is an
+// error), each invocation starting a fresh server:
+//   for e in webkit firefox; do NORTHTOWN_E2E_ENGINES=$e npx playwright test || break; done
 // This grep must select exactly 7 tests per engine (2 fixtures, 3 body-Escape,
-// 2 Revert-then-type); check with
-// `NORTHTOWN_E2E_ENGINES=1 npx playwright test --project=webkit-dialogs --list`.
+// 2 Revert-then-type); check with `NORTHTOWN_E2E_ENGINES=webkit npx playwright test --list`.
 const DIALOG_ENGINE_TESTS = new RegExp(
   [
     // The specs' own fixtures, which the tests below need.
@@ -263,17 +264,26 @@ const DIALOG_ENGINE_TESTS = new RegExp(
     'a keystroke at once after Revert changes',
   ].join('|'),
 );
+// The engine named by NORTHTOWN_E2E_ENGINES, or undefined when it is unset.
+function dialogEngine(): 'webkit' | 'firefox' | undefined {
+  const engine = process.env.NORTHTOWN_E2E_ENGINES;
+  if (engine === undefined || engine === '') return undefined;
+  if (engine === 'webkit' || engine === 'firefox') return engine;
+  throw new Error(
+    `NORTHTOWN_E2E_ENGINES must be "webkit" or "firefox" (or unset), not "${engine}"`,
+  );
+}
 function dialogEngineProjects() {
-  if (!process.env.NORTHTOWN_E2E_ENGINES) return [];
+  const engine = dialogEngine();
+  if (!engine) return [];
   const shared = {
     testDir: './specs',
     testMatch: /(task-quick-look|tasks)\.spec\.ts$/,
     grep: DIALOG_ENGINE_TESTS,
   };
-  return [
-    { ...shared, name: 'webkit-dialogs', use: { browserName: 'webkit' as const, launchOptions: { env: webkitEnv() } } },
-    { ...shared, name: 'firefox-dialogs', use: { browserName: 'firefox' as const } },
-  ];
+  return engine === 'webkit'
+    ? [{ ...shared, name: 'webkit-dialogs', use: { browserName: 'webkit' as const, launchOptions: { env: webkitEnv() } } }]
+    : [{ ...shared, name: 'firefox-dialogs', use: { browserName: 'firefox' as const } }];
 }
 // The same file run again in WebKit (the `webkit-iphone` project) needs its own
 // bootstrap admin and coach: the Chromium run claims the ones above, and the
@@ -432,7 +442,8 @@ export default defineConfig({
   // while other workers are filing messages; it depends on `main`, so it runs
   // only after every main test has finished, alone. Playwright skips it if a
   // main test failed — a dependency failing is what that skip means.
-  projects: [
+  // With NORTHTOWN_E2E_ENGINES set, only that engine's project (see above).
+  projects: dialogEngine() ? dialogEngineProjects() : [
     { name: 'main', testDir: './specs' },
     { name: 'serial-after-all', testDir: './serial-after-all', dependencies: ['main'] },
     // board-drag.spec.ts again in WebKit, Safari's engine, as the nearest
@@ -448,7 +459,6 @@ export default defineConfig({
       testMatch: /board-drag\.spec\.ts$/,
       use: { browserName: 'webkit', launchOptions: { env: webkitEnv() } },
     },
-    ...dialogEngineProjects(),
   ],
   reporter: [['list'], ['html', { open: 'never' }]],
   webServer: {

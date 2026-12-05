@@ -199,7 +199,8 @@ dirty on typing, the server cleans it when the editor's `settled()` fires and
 `has_unsaved_work()` (an unsaved field, `comment_thread::has_draft()`, a chosen file) is false.
 **Archiving from it closes the popup from inside the editor's own handler, so the closed quick
 look's editor is moved into `tasks::quick_look::m_retired`, never destroyed in the close**, and
-released by the next `open()`, by `release_retired()` or by the quick look's destruction. `dialog.js` gives an event to the innermost dialog holding its target (`mine()`), so the
+released by the next `open()`, by `release_retired()` or by the quick look's destruction.
+`dialog.js` gives an event to the innermost dialog holding its target (`mine()`), so the
 archive confirmation inside it takes its own Escape and typing.
 Notifications one at a time (spec `2026-11-29-notifications-design.md`) are complete: each is a
 `task_notification` row per recipient, written in the activity's own transaction (`task_db::notify_locked`)
@@ -210,7 +211,8 @@ The bell's panel always ends with "View all notifications" (`#notifications-view
 `/tasks/notifications` groups rows under their task, each with its own "Mark read" or "Mark unread"
 (`notification-mark-<id>`), "Mark all as read", "Show read notifications" (a `ui::form_checkbox` on
 `task_user_prefs.show_read_notifications`, off by default, saving as it changes with JavaScript and
-saying nothing, and with its own Save, which says "Saved.", without), and 50 rows a page with "Show older notifications" (appended in place,
+saying nothing, and with its own Save, which says "Saved.", without), and 50 rows a page with "Show
+older notifications" (appended in place,
 or `/tasks/notifications/before/<id>`). **Viewing a task reads every row of the viewer's on it**
 (`mark_task_viewed`: the task page, with or without JavaScript, and the board's quick look), and the
 bell and the sub-nav's "(N unread)" (`tasks_shell::set_unread`) follow every mark; all of them, the
@@ -233,7 +235,8 @@ page it was posted from and hit the 404. **`tasks::quick_look` (`quick_look.{hpp
 look for both the board and the timeline**: the retired-editor rule (`quick_look::m_retired`), `on_viewed` and the
 close-and-ask behavior live there, and the host (`quick_look_host`) supplies the redraw, where focus
 returns and whether the page is "board" or "timeline". Today is the column for `today_in(zone)` in the
-team's zone, placed by `--today-column`, tinted with the `timeline-today` role and headed "Today" in text, nothing when outside the window.
+team's zone, placed by `--today-column`, tinted with the `timeline-today` role and headed "Today" in
+text, nothing when outside the window.
 Below 48rem each task row becomes a grid, the name on its own line above its bar (7 and 14 days fit a
 390px phone; 30 scrolls inside its region); **every element carries an explicit `role`** (`table`,
 `rowgroup`, `row`, `columnheader`, `rowheader`, `cell`) because that restyle changes its `display` and
@@ -258,8 +261,9 @@ and `.is-drop-over`, `body > .board-drag-copy`. **A drop-target column keeps its
 (a dashed link-surface outline and a CSS "Drop in <label>" zone), because the mockup's pale fill
 could not hold contrast. A touch drag ends on `touchcancel` and ignores `pointercancel`. Moving a
 card no longer bumps the versions of the other tasks in its destination column
-(`task_db::renumber_column_locked`). The suite is Chromium-only: a real phone's long press is a
-hand check before release (`docs/known-issues.md`).
+(`task_db::renumber_column_locked`). The suite runs in Chromium and, as `webkit-iphone`, in WebKit
+(synthesised touch): a real phone's long press is still a hand check before release
+(`docs/known-issues.md`).
 
 Sub-project 14 (drafts, review and the photo tray; spec `2026-12-01-content-drafts-design.md`) is
 **complete**: Part A (pages) and Part B (robots, sponsors and events, below). **Two per-person grants**, given in
@@ -355,7 +359,8 @@ type, the task attachments page's Remove, My account's Remove my email, Terminal
 change**: a field typed and erased, a select moved back or a box unticked leaves the form clean, in every
 editor and every popup, and the task page's status line agrees with its Save as one types. Leaving a dirty
 editor asks in the site's own `#leave-dialog` (`window.confirm` only as a fallback on a page without the
-site shell); `docs/known-issues.md` has the two exceptions to "a change undone is no change". The task attachments page opens a
+site shell); `docs/known-issues.md` has the two exceptions to "a change undone is no change". The
+task attachments page opens a
 live task's name in the quick look. The drafted editors' frame (Publish…, Discard draft…) and Archive
 task keep the popups they already had.
 
@@ -372,7 +377,8 @@ accessibility gate, not a warning. A key that names nothing renders **nothing** 
 frame, no announcement): `make_asset_image` returns null and logs `media: unresolved asset key
 '<key>'` to stderr, the e2e suite fails on that line (`e2e/serial-after-all/unresolved-assets.spec.ts`,
 reading the server's stderr from `/tmp/northtown-e2e/server-stderr.log`, which the webServer command
-tees there and to the terminal; keys starting `e2e-` are a spec's own and skipped), and the admin "Missing" worklist is where the team sees the gap.
+tees there and to the terminal; keys starting `e2e-` are a spec's own and skipped), and the admin
+"Missing" worklist is where the team sees the gap.
 `media/backups/` exists once the CMS has saved at least once: it
 holds a timestamped copy of the manifest from before each write, and a takedown (deleting a person)
 purges the whole directory, not only the backups that mention them — see `docs/known-issues.md` for
@@ -389,12 +395,14 @@ app:
 
 **Page slugs collide with paths Wt's httpd claims.** `seed_loader.cpp` reserves them and fails
 loudly at seed time. `paths::claimed_prefixes` is the single list; add a line there when mounting a
-resource or adding a static prefix. `paths::reserved_slugs` also holds the retired GoDaddy robot paths (`paths::legacy_robot_paths`,
+resource or adding a static prefix. `paths::reserved_slugs` also holds the retired GoDaddy robot
+paths (`paths::legacy_robot_paths`,
 each a 301 mounted at its own path, so a page slugged `tim-16` would be shadowed). `claimed_prefixes`
 currently holds fifteen entries: `asset`, `claim`, `verify`,
 `robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `account`, `css`, `js`, `fonts`
 and `wt-resources`. `account` is `/account/password`, the no-JavaScript change-password page,
-dispatched before page lookup and answering a signed-out visitor with the ordinary 404. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered
+dispatched before page lookup and answering a signed-out visitor with the ordinary 404. `theme` is
+`/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered
 by a stateless resource before page lookup. `claim` and `verify` are reserved for the same reason
 `robots` is: `/claim/<token>` and `/verify/<token>` are each dispatched before page lookup. `tasks`
 and `attachment` are reserved the same way `admin` is: each is dispatched before page lookup, and a
@@ -477,7 +485,10 @@ entry naming `pending/<file>`, publishes to `img/`, flips the entry, and removes
 `pending/` is an unfinished upload, finished at startup. Deleting an entry on `/admin/media` now
 deletes its file too, unless another entry names it. See `docs/known-issues.md`.
 
-**`media/tray/` holds the photo tray's files (sub-project 14), outside git like the rest of `media/`.** Created on first upload, never provisioned; served only through `/unlisted/tray/<file>` (`upload_photos`, `draft_content` or `administer_site`), keyed by neutral names (`photo.<date>-<n>`) and never by an uploaded file's name.
+**`media/tray/` holds the photo tray's files (sub-project 14), outside git like the rest of
+`media/`.** Created on first upload, never provisioned; served only through `/unlisted/tray/<file>`
+(`upload_photos`, `draft_content` or `administer_site`), keyed by neutral names (`photo.<date>-<n>`)
+and never by an uploaded file's name.
 
 **`media/tray/` holds the photo tray, outside git like the rest of `media/`.** Created on first
 upload; one `photo_tray` row each (domain `tray`, `media::tray_db`), with the uploader, the original
@@ -731,9 +742,11 @@ controls are built only through these helpers** — a hand-rolled one is the cop
 **XHTML, never UnsafeXHTML**: `tests/test_icons.cpp` renders every drawing through Wt's filter and
 checks each path, rect and circle attribute survives, which is what makes the safe format
 sufficient. **No `title` attribute**: it never shows on keyboard focus and cannot be dismissed, so
-the name is a `.visually-hidden` span, the tooltip an `aria-hidden` span that CSS shows (`_icons.scss`, and for an icon button `_buttons.scss`)
+the name is a `.visually-hidden` span, the tooltip an `aria-hidden` span that CSS shows
+(`_icons.scss`, and for an icon button `_buttons.scss`)
 on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on Escape without
-moving focus (inside a popup, Escape closes the popup instead; `docs/known-issues.md`, Popups). A label or count passed in is text and is HTML-encoded there; a `WPushButton` is not a
+moving focus (inside a popup, Escape closes the popup instead; `docs/known-issues.md`, Popups). A
+label or count passed in is text and is HTML-encoded there; a `WPushButton` is not a
 container, so `set_plain_text` has nothing to attach to.
 
 **`src/widgets/actor_check.hpp` — the re-check a press runs before it acts.** `ui::actor_check` is a
@@ -823,8 +836,10 @@ entered?" in a popup over it**: every `modal_dialog` builds, in its constructor,
 `<dialog id="<id>-confirm" data-dialog-question>` (heading `<id>-confirm-q`, `<id>-keep` "Keep
 editing", secondary, first and focused, then `<id>-discard` "Discard", destructive) after its
 `:scope > .modal-dialog-body`; Keep editing or Escape closes only the question, Discard both.
-**`dialog.js` judges "work" as `form_dirty.js` does**: a mark (`ntrDialog.dirtyFrom(id)`, for a choice made with buttons such as the
-assignee picker's chips; cleared by `mark_clean`) or a field whose value differs from its baseline (taken at the first touch inside the
+**`dialog.js` judges "work" as `form_dirty.js` does**: a mark (`ntrDialog.dirtyFrom(id)`, for a
+choice made with buttons such as the
+assignee picker's chips; cleared by `mark_clean`) or a field whose value differs from its baseline
+(taken at the first touch inside the
 popup, forgotten on open, clean, discard and close), so a title typed and erased closes without the
 question, and a box ticked and unticked too. A field marked `data-dialog-ignore` (a search box, a
 must-type field, the attachments page's removal reason) never counts. **What a field holds and whether
@@ -851,7 +866,8 @@ described by its explanation (`<id>-explanation`, `aria-describedby`). Ids are `
 acts, and **a double click on the opener never answers**: `confirm.js` drops, in the capture phase, a
 click on either answer (`data-confirm-action`, `data-confirm-safe`) that is a burst's second (`detail >=
 2`) or whose press began before its popup opened (`ntrOpenedAt`, stamped by `dialog.js`), and `dialog.js`
-ignores such a press on the backdrop too, for every popup. The safe button, Escape and Close each call `on_cancel` once (an Escape's may
+ignores such a press on the backdrop too, for every popup. The safe button, Escape and Close each
+call `on_cancel` once (an Escape's may
 not ask again: the dialog is mid-close); the action calls `on_confirm`, then closes unless it asked the
 next question. **A long-lived screen builds its popup in its constructor** (the board, the timeline, the
 task page's shell, Board settings, Accounts, the dashboard, Media, Photos, People, the attachments page,
@@ -859,7 +875,8 @@ the inbox, Terminals, My account), **never in an Ajax update** (see the `<dialog
 by pointer to widgets built later (`task_editor`, `comment_thread`, `account_manage`). Without
 JavaScript, **`ui::add_inline_confirmation(parent, c, focus)`** draws the same question, words and ids in
 place (`role="group"`, labelled by `<id>-question`), or on a page of its own where one exists; the caller
-removes it once answered, and `ui::inline_focus::safe` focuses its safe button as the popup does. `must_type` asks for exact text (the username, Delete account)
+removes it once answered, and `ui::inline_focus::safe` focuses its safe button as the popup does.
+`must_type` asks for exact text (the username, Delete account)
 in a field labelled "Type <text> to confirm.": `confirm.js` keeps the action disabled until the field
 holds it, and the server checks **`ui::typed_matches`** (surrounding ASCII whitespace ignored, else
 exact) on the press regardless, refusing with "What you typed does not match." under the field
@@ -907,7 +924,8 @@ stop asking the same question.
 
 **`src/admin/upload_form.hpp` — the image upload form.** `/admin/media`'s "Add an image" and the
 picker's Add tab are the same fields, copy and `accept_upload` rules (JPEG, PNG, WebP or SVG,
-40 MB received and 8 MB stored after shrinking, alt text required, camera details stripped) through `add_upload_rules` / `add_upload_form` /
+40 MB received and 8 MB stored after shrinking, alt text required, camera details stripped) through
+`add_upload_rules` / `add_upload_form` /
 `submit_upload`. Two upload forms are two places for those rules to drift apart in. What an SVG
 lost to the cleaner reaches every success announcement through `notes_out` and
 `admin::notes_sentence` ("Removed from the SVG: an embedded picture.") — an upload or adoption
@@ -1064,7 +1082,8 @@ the box), and pin the hidden names inside to that frame's corner instead.
 any page that scrolls sideways or any box that scrolls outside a named region; a new signed-in
 route goes in its list.
 
-**`src/widgets/button.hpp` and `resources/scss/_buttons.scss` — every button.** A button whose visible word is shorter than its full name keeps the name through `ui::set_button_label`
+**`src/widgets/button.hpp` and `resources/scss/_buttons.scss` — every button.** A button whose
+visible word is shorter than its full name keeps the name through `ui::set_button_label`
 (the visible word, then the rest as `.visually-hidden`). A button is built
 with `ui::add_button(parent, label, kind, id, size)` (or `make_button`, `style_as_button` for a link
 drawn as one). **Three kinds**: `primary` (ink on brand, the one action a screen is for),
@@ -1104,15 +1123,18 @@ literals that function's calls pass, and fails when it cannot.
 marks a form for `form_dirty.js` (the id must match `[A-Za-z0-9_-]+` or it throws
 `std::invalid_argument`), dirty while the server marked it or a field differs from its baseline (a change
 undone is no change: see the `form_dirty.js` hazard); `ui::follow_dirty(button, id, ...)` makes a Save
-button disabled while the form is clean; `follow_dirty_label` / `disable_when_clean` do the same for any other control (the task page's
+button disabled while the form is clean; `follow_dirty_label` / `disable_when_clean` do the same for
+any other control (the task page's
 `#task-unsaved` line follows the form this way, "Unsaved changes." / "No unsaved changes.", so it and Save
 never disagree; the server only names the fields, "Unsaved changes: Title and End.");
 `mark_saved` shows `saved_label` ("Saved ✓") until the next change, `mark_changed` and `mark_clean`
 set the state from the server, and `recheck_dirty` asks the browser to judge the fields again after the
 server heard of one typed (an image key typed and left; `mark_changed` there would keep the key typed back
-dirty). A pick is `mark_changed`, through `add_choose_image_button`'s `on_picked`. `settle_clean` is the clean for "a field's change left nothing unsaved"
+dirty). A pick is `mark_changed`, through `add_choose_image_button`'s `on_picked`. `settle_clean` is
+the clean for "a field's change left nothing unsaved"
 (the task page's revert): the browser ignores it while typing since the last change is unsent; after
-a save or a discard use `mark_saved` / `mark_clean`, which always clean. A field that must not count as typing (the task page's Status select,
+a save or a discard use `mark_saved` / `mark_clean`, which always clean. A field that must not count
+as typing (the task page's Status select,
 Blocked by, assignee search and comment composer) is `data-dirty-ignore`. **A new Save button goes
 through these helpers**, never a hand-set attribute or a second listener. A form inside a `<dialog>`
 follows the labels and disabled state but gets no history guard (see the `form_dirty.js` hazard).
@@ -1267,8 +1289,10 @@ A third project, `webkit-iphone`, runs `board-drag.spec.ts` alone again in WebKi
 engine), with its own bootstrap admin and coach, touch synthesised in the page (the spec's
 `finger`), and WebKit launched without a snap VS Code's GTK/GIO paths (`webkitEnv`); see
 `docs/known-issues.md`, Board drag and drop. It needs `npx playwright install webkit`.
-Two more, `webkit-dialogs` and `firefox-dialogs`, exist only under `NORTHTOWN_E2E_ENGINES=1` and are
-run by hand before a release, one per invocation: the popup Escape and Revert-focus tests in WebKit
+Two more, `webkit-dialogs` and `firefox-dialogs`, exist only under `NORTHTOWN_E2E_ENGINES=webkit` or
+`=firefox`, which defines that engine's project alone (never `main` or the others; any other value
+is an error), and are run by hand before a release, one per invocation: the popup Escape and
+Revert-focus tests in WebKit
 and Firefox (`docs/known-issues.md`, "Popups in WebKit and Firefox", has the command).
 
 The suite runs **mail-configured** (`playwright.config.ts`'s `webServer.env` sets
