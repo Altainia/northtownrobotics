@@ -796,7 +796,7 @@ TEST_CASE("Delete account… asks over Manage, naming whom and what, and only th
 	click(*f.confirm, "delete-account-action");
 	CHECK(f.db.find_user("ada").has_value());
 	CHECK(f.confirm->is_open());
-	CHECK(text_of(*f.confirm, "delete-account-typed-error") == "Type ada to confirm.");
+	CHECK(text_of(*f.confirm, "delete-account-typed-error") == "What you typed does not match.");
 
 	type_into(*f.confirm, "delete-account-typed", " ada ");
 	click(*f.confirm, "delete-account-action");
@@ -883,7 +883,7 @@ TEST_CASE("a page deletion asks for the username in place, and says so in place,
 	type_into(*f.widget, "delete-account-typed", "ADA");
 	click(*f.widget, "delete-account-action");
 	CHECK(f.db.find_user("ada").has_value());
-	CHECK(text_of(*f.widget, "delete-account-typed-error") == "Type ada to confirm.");
+	CHECK(text_of(*f.widget, "delete-account-typed-error") == "What you typed does not match.");
 
 	click(*f.widget, "delete-account-safe");
 	CHECK(f.db.find_user("ada").has_value());

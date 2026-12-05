@@ -1471,7 +1471,11 @@ TEST_CASE("adopting an unlisted file moves it to the unused list", "[review]")
 	type_into(*screen, "review-adopt-key-select", "Another key…");
 	type_into(*screen, "review-adopt-key-other", "found.photo");
 	type_into(*screen, "review-adopt-alt", "A photo somebody left");
+	// Two ways back, each saying what it gives up: the form's ends the
+	// adding, the question's goes back to the form.
+	CHECK(find_by_id<Wt::WPushButton>(*screen, "review-cancel")->text().toUTF8() == "Cancel adding");
 	click(*screen, "review-adopt-continue");
+	CHECK(find_by_id<Wt::WPushButton>(*screen, "review-confirm-safe")->text().toUTF8() == "Back to the details");
 	click(*screen, "review-confirm-action");
 
 	CHECK(text_of(*screen, "review-summary").empty());

@@ -125,16 +125,16 @@ namespace admin
 				m_dialog.close();
 			}
 
-			// Asks over the review, which stays as it is underneath. Cancel,
-			// Escape or Close return focus to `opener`; the action runs `act`,
-			// and a refusal it reports in the review takes the focus when the
-			// question closes.
-			void ask(std::string question, std::string explanation, std::string action_label,
+			// Asks over the review, which stays as it is underneath. The safe
+			// button (`safe_label`), Escape or Close return focus to `opener`;
+			// the action runs `act`, and a refusal it reports in the review
+			// takes the focus when the question closes.
+			void ask(std::string question, std::string explanation, std::string safe_label, std::string action_label,
 			         ui::button_kind kind, const Wt::WWidget& opener, std::function<void(review&)> act)
 			{
 				m_confirm.ask(ui::confirmation{.question     = std::move(question),
 				                               .explanation  = std::move(explanation),
-				                               .safe_label   = "Cancel",
+				                               .safe_label   = std::move(safe_label),
 				                               .action_label = std::move(action_label),
 				                               .action_kind  = kind,
 				                               .id           = "review-confirm",
@@ -312,8 +312,8 @@ namespace admin
 
 			void show_delete_confirmation(const Wt::WWidget& opener)
 			{
-				ask("Delete " + m_file.relative_path + " from the server?", "There is no undo.", "Delete permanently",
-				    ui::button_kind::destructive, opener,
+				ask("Delete " + m_file.relative_path + " from the server?", "There is no undo.", "Cancel",
+				    "Delete permanently", ui::button_kind::destructive, opener,
 				    [](review& base)
 				    {
 					    auto& r = static_cast<unlisted_review&>(base);
@@ -352,7 +352,9 @@ namespace admin
 
 				auto* const row  = add_button_row(form);
 				auto* const next = ui::add_button(row, "Continue", ui::button_kind::primary, "review-adopt-continue");
-				auto* const back = ui::add_button(row, "Cancel", ui::button_kind::secondary, "review-cancel");
+				// Not plain "Cancel": the question this form leads to has a way
+				// back of its own, and the two say what each gives up.
+				auto* const back = ui::add_button(row, "Cancel adding", ui::button_kind::secondary, "review-cancel");
 				next->clicked().connect(handler([next](unlisted_review& r) { r.continue_adopt(*next); }));
 				back->clicked().connect(handler(
 				  [](unlisted_review& r)
@@ -379,13 +381,13 @@ namespace admin
 				show_adopt_confirmation(opener);
 			}
 
-			// Over the form, which stays filled in underneath: Cancel goes
-			// back to it.
+			// Over the form, which stays filled in underneath: "Back to the
+			// details" goes back to it.
 			void show_adopt_confirmation(const Wt::WWidget& opener)
 			{
 				ask("Add " + m_file.relative_path + " to the image list as \"" + m_key + "\"?",
-				    "It is rewritten without its camera details.", "Add to image list", ui::button_kind::primary,
-				    opener,
+				    "It is rewritten without its camera details.", "Back to the details", "Add to image list",
+				    ui::button_kind::primary, opener,
 				    [](review& base)
 				    {
 					    auto& r = static_cast<unlisted_review&>(base);
@@ -476,7 +478,7 @@ namespace admin
 			void show_remove_confirmation(const Wt::WWidget& opener)
 			{
 				ask("Remove \"" + m_asset.key + "\" from the image list and delete its file?", "There is no undo.",
-				    "Remove permanently", ui::button_kind::destructive, opener,
+				    "Cancel", "Remove permanently", ui::button_kind::destructive, opener,
 				    [](review& base)
 				    {
 					    auto& r = static_cast<unused_review&>(base);

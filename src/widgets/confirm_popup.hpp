@@ -40,7 +40,9 @@ namespace ui
 	// browser (resources/js/confirm.js) keeps the action disabled until the
 	// field matches. The server checks typed_matches() on the press
 	// regardless — a forged post, or a page without the script — and refuses
-	// with that same sentence in `<id>-typed-error`.
+	// with "What you typed does not match." in `<id>-typed-error`, which
+	// describes the field: the label already says what to type, and saying it
+	// again there would be heard twice.
 	//
 	// Every string here is plain text: a question naming an account holds a
 	// name its owner chose.

@@ -437,7 +437,7 @@ TEST_CASE("without JavaScript, the delete page asks for the username in place an
 	typed->setText("Ava.q");
 	click(*page, "delete-account-action");
 	CHECK(fixture.users.find_user("ava.q").has_value());
-	CHECK(text_of(*page, "delete-account-typed-error") == "Type ava.q to confirm.");
+	CHECK(text_of(*page, "delete-account-typed-error") == "What you typed does not match.");
 
 	find_by_id<Wt::WLineEdit>(*page, "delete-account-typed")->setText("ava.q");
 	click(*page, "delete-account-action");

@@ -358,6 +358,60 @@ test.describe('accounts', () => {
     }
   });
 
+  // Manage's own close, made by the browser (Escape), reports which opening
+  // it ended. A report that arrives after Manage has been refilled for
+  // another account is for the earlier opening and is ignored: the popup
+  // stays open on the other account, with its content. The late report is
+  // replayed from the browser's own report call for the first opening.
+  test('a late close report for one account leaves Manage open on the next', async ({ browser }) => {
+    const { context, page } = await adminContext(browser);
+    const first = `${PREFIX}stale-one`;
+    const second = `${PREFIX}stale-two`;
+    try {
+      await createAccount(page, first, 'Stale One', 'Student');
+      await createAccount(page, second, 'Stale Two', 'Student');
+      const secondId = await accountId(page, second);
+      expect(secondId).not.toBeNull();
+
+      await gotoSettled(page, `/admin/accounts/find/${encodeURIComponent(`${PREFIX}stale-`)}`);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, accountRow(page, first).locator('.account-manage-button'));
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await expect(page.locator('#account-dialog-title')).toHaveText('Stale One');
+      // The first opening's report call, kept to send again late.
+      await page.evaluate(() => {
+        const dialog = document.getElementById('account-dialog') as HTMLDialogElement & { ntrReport?: () => void };
+        (window as unknown as { ntrStaleReport?: () => void }).ntrStaleReport = dialog.ntrReport;
+      });
+      expect(await page.evaluate(() => typeof (window as unknown as { ntrStaleReport?: unknown }).ntrStaleReport)).toBe(
+        'function',
+      );
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog#account-dialog')).not.toHaveAttribute('open', /.*/);
+      await waitForDomQuiet(page);
+
+      await clickSettled(page, accountRow(page, second).locator('.account-manage-button'));
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await expect(page.locator('#account-dialog-title')).toHaveText('Stale Two');
+
+      await page.evaluate(() => (window as unknown as { ntrStaleReport: () => void }).ntrStaleReport());
+      await waitForDomQuiet(page);
+
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await expect(page.locator('#account-dialog-title')).toHaveText('Stale Two');
+      await expect(page.locator(`${ACCOUNT_DIALOG} #new-claim-link-${secondId}`)).toBeVisible();
+      // A press in it still works: the server agrees the popup is open.
+      await clickSettled(page, `${ACCOUNT_DIALOG} #new-claim-link-${secondId}`);
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toContainText(CLAIM_LINK);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog#account-dialog')).not.toHaveAttribute('open', /.*/);
+    } finally {
+      await deleteAccountIfPresent(page, first);
+      await deleteAccountIfPresent(page, second);
+      await context.close();
+    }
+  });
+
   test('search filters as you type, the chips carry it, and a search nobody matches says so', async ({ browser }) => {
     const { context, page } = await adminContext(browser);
     try {
@@ -530,8 +584,10 @@ test.describe('accounts', () => {
       await expect(action).toBeDisabled();
       await action.evaluate((button) => button.removeAttribute('disabled'));
       await clickSettled(page, action);
-      await expect(page.locator('#delete-account-typed-error')).toHaveText(`Type ${username} to confirm.`);
+      await expect(page.locator('#delete-account-typed-error')).toHaveText('What you typed does not match.');
       await expect(page.locator('#delete-account-typed')).toHaveAttribute('aria-invalid', 'true');
+      // What to type is said once, by the field's label, not by its error too.
+      await expect(page.getByText(`Type ${username} to confirm.`, { exact: true })).toHaveCount(1);
       expect(await accountId(page, username)).not.toBeNull();
 
       await gotoSettled(page, `/admin/accounts/${id}/delete`);
@@ -1028,7 +1084,7 @@ test.describe('accounts', () => {
       await expect(page.locator('#delete-account-action')).toBeEnabled();
       await page.locator('#delete-account-typed').fill(member.toUpperCase());
       await clickSettled(page, '#delete-account-action');
-      await expect(page.locator('#delete-account-typed-error')).toHaveText(`Type ${member} to confirm.`);
+      await expect(page.locator('#delete-account-typed-error')).toHaveText('What you typed does not match.');
       expect(await accountId(page, member)).not.toBeNull();
       await gotoSettled(page, `/admin/accounts/${id}/delete`);
       await clickSettled(page, '#delete-account-safe');

@@ -436,6 +436,11 @@ namespace admin
 
 			if(!m_store.remove_submission(m_entry.id))
 			{
+				// Redrawn first, as the refusal above is: without JavaScript
+				// the question in place goes (m_asking is already false), so
+				// the screen shows the refusal and the Delete button, as the
+				// popup's close leaves it with scripts.
+				build();
 				report("This message is no longer in the inbox — someone else deleted it.");
 				return;
 			}

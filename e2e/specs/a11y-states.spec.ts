@@ -162,6 +162,17 @@ interface PageState {
    */
   scripted?: boolean;
   /**
+   * true for an unscripted state reached by a plain form post (an in-place
+   * question drawn by a press). Every no-JavaScript response after the first
+   * carries Wt's own session keep-alive, <meta http-equiv="refresh"
+   * content="200"> (docs/known-issues.md), which axe flags as meta-refresh
+   * whatever the page holds; that one tag, exactly, is taken out of the
+   * snapshot with the scripts, so the scan is of the controls the post drew.
+   * Nothing else is removed, and a state not marked keeps it. Only with
+   * scripted: false.
+   */
+  posted?: boolean;
+  /**
    * true for a state a finger reaches: openFor builds a 390 x 844 context
    * with touch, as a phone has (the drop bar below 48rem is drawn only
    * there, and a long press needs touch events).
@@ -823,7 +834,7 @@ const states: PageState[] = [
       await expect(action).toBeDisabled();
       await action.evaluate((button) => button.removeAttribute('disabled'));
       await clickSettled(page, action);
-      await expect(page.locator('#delete-account-typed-error')).toHaveText(`Type ${A11Y_STUDENT} to confirm.`);
+      await expect(page.locator('#delete-account-typed-error')).toHaveText('What you typed does not match.');
     },
     present: [
       '.inline-confirmation #delete-account-question',
@@ -3666,6 +3677,27 @@ const states: PageState[] = [
     ],
   },
   {
+    // The same Delete… without JavaScript: the question in the row, in place
+    // of its buttons (ui::add_inline_confirmation), with the same ids. Never
+    // answered, so nothing is deleted.
+    name: '/admin/media without JavaScript, an image row asking in place',
+    session: 'coach',
+    scripted: false,
+    posted: true,
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media');
+      await clickSettled(page, page.getByRole('button', { name: 'Delete…' }).first());
+      await expect(page.locator('[id^="asset-delete-confirm-"][id$="-question"]')).toBeVisible();
+    },
+    present: [
+      '.inline-confirmation[role="group"][aria-labelledby^="asset-delete-confirm-"]',
+      '[id^="asset-delete-confirm-"][id$="-question"]',
+      '.inline-confirmation .confirm-explanation',
+      '[id^="asset-delete-confirm-"][id$="-safe"]',
+      '[id^="asset-delete-confirm-"][id$="-action"]',
+    ],
+  },
+  {
     // A gallery entry's Delete… on /admin/media asks too (the partner's
     // ruling, 2026-12-03: its caption, year and order go with it), in the
     // same popup. Cancel is all the scan presses, so the entry stays.
@@ -4059,6 +4091,30 @@ const states: PageState[] = [
     ],
   },
   {
+    // The same Delete without JavaScript: the question in the person's row,
+    // in place of its buttons, with the same ids. Fixture Assistant again;
+    // never answered, so nothing is written.
+    name: '/admin/media/people without JavaScript, deleting a person asks in the row',
+    session: 'coach',
+    scripted: false,
+    posted: true,
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media/people');
+      const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
+      await clickSettled(page, row.getByRole('button', { name: 'Delete', exact: true }));
+      await expect(page.locator('[id^="staff-delete-confirm-"][id$="-question"]')).toHaveText(
+        `Delete ${STAFF_WITH_PHOTO}?`,
+      );
+    },
+    present: [
+      '.people-row .inline-confirmation[role="group"][aria-labelledby^="staff-delete-confirm-"]',
+      '[id^="staff-delete-confirm-"][id$="-question"]',
+      '.inline-confirmation .confirm-explanation',
+      '[id^="staff-delete-confirm-"][id$="-safe"]',
+      '[id^="staff-delete-confirm-"][id$="-action"]',
+    ],
+  },
+  {
     // A person row whose photo something else also shows: the sentence in
     // place of the checkbox. global-setup.ts's unpublished Shared Photo
     // Graduate names the gallery's image; nothing is written.
@@ -4439,6 +4495,36 @@ const states: PageState[] = [
       'dialog#inbox-confirm[open] #inbox-delete-confirm-action',
     ],
     undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('delete question', scheme)),
+  },
+  {
+    // The same question without JavaScript: in place of the button, with
+    // the same ids. The message is the scan's own and is deleted again in
+    // undo(), through the same question in place.
+    name: 'an inbox message without JavaScript asking to confirm its deletion in place',
+    session: 'coach',
+    scripted: false,
+    posted: true,
+    reach: async (page, scheme) => {
+      const name = inboxFixtureName('delete question in place', scheme);
+      await submitContactMessage(page, {
+        name,
+        email: 'a11y-delete-in-place@example.invalid',
+        subject: 'Disposable',
+        body: 'Filed for the in-place delete question scan.',
+      });
+      await gotoSettled(page, '/admin/inbox');
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, '#inbox-delete');
+      await expect(page.locator('#inbox-delete-confirm-question')).toBeVisible();
+    },
+    present: [
+      '.inline-confirmation[role="group"][aria-labelledby="inbox-delete-confirm-question"]',
+      '#inbox-delete-confirm-question',
+      '.inline-confirmation .confirm-explanation',
+      '#inbox-delete-confirm-safe',
+      '#inbox-delete-confirm-action',
+    ],
+    undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('delete question in place', scheme)),
   },
   {
     // The bell's panel with its Contact messages group: the group, its rows
@@ -4961,9 +5047,13 @@ async function runState(state: PageState, page: Page, scheme: Scheme) {
 // load. No script of the site's runs there, so nothing upgrades it and
 // html[data-scripted] is never set: what axe reads is what the visitor got.
 async function scanUnscripted(page: Page, state: PageState, scheme: Scheme) {
-  const html = (await page.content())
-    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
-    .replace(/<head([^>]*)>/i, `<head$1><base href="${page.url()}">`);
+  let html = (await page.content()).replace(/<script\b[\s\S]*?<\/script>/gi, '');
+  if (state.posted) {
+    const keepAlive = '<meta http-equiv="refresh" content="200">';
+    expect(html, `${state.name}: no Wt keep-alive refresh to take out; is it really posted?`).toContain(keepAlive);
+    html = html.replace(keepAlive, '');
+  }
+  html = html.replace(/<head([^>]*)>/i, `<head$1><base href="${page.url()}">`);
   const viewer = await page.context().browser()!.newContext({
     colorScheme: scheme,
     viewport: page.viewportSize() ?? undefined,

@@ -280,7 +280,7 @@ async function signIn(page: Page, who: Credentials) {
 // limiter caps attempts at ten, and this file has more coach tests than that.
 async function coachBrowser(
   browser: Browser,
-  options: { javaScriptEnabled?: boolean } = {},
+  options: { javaScriptEnabled?: boolean; hasTouch?: boolean } = {},
 ): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({ storageState: coachStateFile, ...options });
   if (options.javaScriptEnabled === false) {
@@ -1335,6 +1335,146 @@ test.describe('the editing cycle', () => {
       }
     });
   }
+
+  // A message someone else deleted while this question was asked: the press
+  // is refused, and the screen is left in one state either way. The question
+  // is gone and the refusal is reported (the popup closes, as every refused
+  // confirmation's does; in place, the Delete button is back), and with
+  // scripts the focus goes to the refusal (focus_after's summary branch).
+  for (const scripted of [true, false]) {
+    test(`a message deleted elsewhere is refused and the question goes, ${scripted ? 'in a popup' : 'in place without JavaScript'}`, async ({
+      browser,
+    }) => {
+      const name = scripted ? 'E2E Inbox Gone Refused' : 'E2E Inbox Gone Refused Plain';
+      const visitorContext = await browser.newContext();
+      const visitor = await visitorContext.newPage();
+      await submitContactMessage(visitor, {
+        name,
+        email: 'inbox-gone@example.invalid',
+        subject: 'Deleted twice',
+        body: 'Filed to be deleted by the suite, twice.',
+      });
+      await visitorContext.close();
+
+      const { context: other, page: otherPage } = await coachBrowser(browser);
+      const actor = await coachBrowser(browser, { javaScriptEnabled: scripted ? undefined : false });
+      const page = actor.page;
+      try {
+        await gotoSettled(page, '/admin/inbox/all');
+        await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+        if (scripted) {
+          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        }
+        await clickSettled(page, '#inbox-delete');
+        await expect(page.locator('#inbox-delete-confirm-action')).toBeVisible();
+
+        // Someone else deletes it while the question is asked.
+        await deleteContactMessages(otherPage, name);
+
+        await clickSettled(page, '#inbox-delete-confirm-action');
+        const summary = page.locator('#inbox-summary');
+        await expect(summary).toContainText('This message is no longer in the inbox — someone else deleted it.');
+        await expect(page.locator('#inbox-delete-confirm-question')).toHaveCount(0);
+        await expect(page.locator('#inbox-delete-confirm-action')).toHaveCount(0);
+        await expect(page.locator('#inbox-delete')).toBeVisible();
+        if (scripted) {
+          await expect(page.locator('dialog[open]')).toHaveCount(0);
+          await expect(summary).toBeFocused();
+        }
+      } finally {
+        await deleteContactMessages(otherPage, name);
+        await actor.context.close();
+        await other.close();
+      }
+    });
+  }
+
+  // A press that began before the question opened never answers it. A
+  // finger's: the opener is clicked, and a touch goes down where the action
+  // will be before the popup opens (one round trip later, held back here so
+  // it surely is later) and lifts once it is open. The tap's click lands on
+  // the action, hit-tested when the finger lifts (a mouse's would go to the
+  // common ancestor of where it went down and came up, never the action), and
+  // it is a single tap, not a double click, so only the "pressed before it
+  // opened" half of confirm.js's guard stands between it and the delete.
+  test('a press begun before the question opened does not answer it', async ({ browser }) => {
+    const name = 'E2E Inbox Early Press';
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    await submitContactMessage(visitor, {
+      name,
+      email: 'inbox-early-press@example.invalid',
+      subject: 'Pressed early',
+      body: 'Filed to be deleted by the suite.',
+    });
+    await visitorContext.close();
+
+    const { context: coach, page } = await coachBrowser(browser, { hasTouch: true });
+    try {
+      await gotoSettled(page, '/admin/inbox/all');
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+
+      // Where the action is drawn, learned from one asking and cancelled.
+      await clickSettled(page, '#inbox-delete');
+      const action = page.locator('#inbox-delete-confirm-action');
+      await expect(action).toBeVisible();
+      const box = await action.boundingBox();
+      expect(box).not.toBeNull();
+      await clickSettled(page, '#inbox-delete-confirm-safe');
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+
+      // Every click the page sees, recorded before any document listener
+      // (confirm.js's guard among them) can stop it: proof the late press's
+      // click really reached the action, so a pass is not a click that went
+      // somewhere else.
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        (window as unknown as { ntrSeenClicks: string[] }).ntrSeenClicks = seen;
+        window.addEventListener(
+          'click',
+          (event) => {
+            const target = event.target as Element | null;
+            seen.push(target && target.id ? target.id : (target?.tagName ?? ''));
+          },
+          true,
+        );
+      });
+
+      const at = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route('**/*', async (route) => {
+        if (route.request().method() === 'POST') {
+          await held;
+        }
+        await route.continue();
+      });
+      const finger = await page.context().newCDPSession(page);
+      await page.locator('#inbox-delete').click();
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+      release();
+      await expect(page.locator('dialog[open]')).toHaveCount(1);
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.unroute('**/*');
+
+      const seen = await page.evaluate(() => (window as unknown as { ntrSeenClicks: string[] }).ntrSeenClicks);
+      expect(seen).toContain('inbox-delete-confirm-action');
+      // Any answer the tap sent has had time to come back.
+      await waitForDomQuiet(page);
+      // Still asked, and the message is still there.
+      await expect(page.locator('dialog[open]')).toHaveCount(1);
+      await expect(page.locator('#inbox-deleted')).toHaveCount(0);
+      await clickSettled(page, '#inbox-delete-confirm-safe');
+      await reloadSettled(page);
+      await expect(page.locator('#inbox-name')).toHaveText(name);
+    } finally {
+      await deleteContactMessages(page, name);
+      await coach.close();
+    }
+  });
 
   test('reply by email link', async ({ browser }) => {
     const name = 'E2E Reply Fixture';

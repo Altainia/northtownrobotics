@@ -856,10 +856,12 @@ the inbox, Terminals, My account), **never in an Ajax update** (see the `<dialog
 by pointer to widgets built later (`task_editor`, `comment_thread`, `account_manage`). Without
 JavaScript, **`ui::add_inline_confirmation(parent, c, focus)`** draws the same question, words and ids in
 place (`role="group"`, labelled by `<id>-question`), or on a page of its own where one exists; the caller
-removes it once answered, and `ui::inline_focus::safe` focuses its safe button as the popup does. `must_type` asks for exact text (the username, Delete account):
-`confirm.js` keeps the action disabled until the field holds it, and the server checks
-**`ui::typed_matches`** (surrounding ASCII whitespace ignored, else exact) on the press regardless,
-refusing with "Type <text> to confirm.". **A screen that confirms any other way is the copy**: the
+removes it once answered, and `ui::inline_focus::safe` focuses its safe button as the popup does. `must_type` asks for exact text (the username, Delete account)
+in a field labelled "Type <text> to confirm.": `confirm.js` keeps the action disabled until the field
+holds it, and the server checks **`ui::typed_matches`** (surrounding ASCII whitespace ignored, else
+exact) on the press regardless, refusing with "What you typed does not match." under the field
+(`aria-invalid="true"`, and `"false"` once it matches), never the label's sentence again, which the
+error, describing the field, would have read twice. **A screen that confirms any other way is the copy**: the
 drafted editors' frame and Archive task keep the popups they had (spec non-goal); nothing new joins
 them. A question only a script opens and answers (`#leave-dialog`) is built by
 **`ui::add_scripted_question`**, the same dialog, body and buttons under the script's own answer ids.
@@ -1239,7 +1241,9 @@ a `reach()`, and a `present[]` of selectors that must be VISIBLE before the scan
 the whole procedure; it is not covered by the route its page lives on already being swept, which
 is exactly the reasoning that failed five times. Axe reports nothing at all about an element
 that is not on the page, so a green scan of a state you did not reach is indistinguishable from
-a green scan of one you did.
+a green scan of one you did. A state only a browser without scripts reaches is `scripted: false` (scanned as a
+script-free snapshot); one reached by a plain form post is also `posted: true`, which takes Wt's
+`content="200"` keep-alive refresh, and nothing else, out of that snapshot (`docs/known-issues.md`).
 
 **Every axe scan runs in both palettes.** The two sweeps run once per colour scheme; a screen
 scanned only inside its own spec (the admin surface, the task board's screens, the claim pages)

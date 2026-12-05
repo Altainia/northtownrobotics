@@ -261,8 +261,17 @@ TEST_CASE("with must_type the action refuses a mismatch on the server", "[confir
 	CHECK(f.popup->is_open());
 	auto* const error = find<Wt::WText>(*f.popup, "delete-bob-typed-error");
 	REQUIRE(error != nullptr);
-	CHECK(error->text().toUTF8() == "Type alice to confirm.");
+	// The field's label already asks "Type alice to confirm.", and the error
+	// describes the field: the refusal says what is wrong, not the label
+	// again, so the sentence is read once.
+	CHECK(error->text().toUTF8() == "What you typed does not match.");
 	CHECK(typed->attributeValue("aria-invalid") == "true");
+	{
+		const auto refused = render(*f.popup);
+		const auto first   = refused.find("Type alice to confirm.");
+		REQUIRE(first != std::string::npos);
+		CHECK(refused.find("Type alice to confirm.", first + 1) == std::string::npos);
+	}
 
 	typed->setText(" alice ");
 	action->clicked().emit(Wt::WMouseEvent{});
@@ -327,12 +336,16 @@ TEST_CASE("add_inline_confirmation renders the same ids", "[confirm_popup]")
 	typed->setText("Bob");
 	action->clicked().emit(Wt::WMouseEvent{});
 	CHECK(r.confirmed == 0);
-	CHECK(find<Wt::WText>(root, "delete-bob-typed-error")->text().toUTF8() == "Type bob to confirm.");
+	CHECK(find<Wt::WText>(root, "delete-bob-typed-error")->text().toUTF8() == "What you typed does not match.");
+	CHECK(typed->attributeValue("aria-invalid") == "true");
 
 	typed->setText("bob");
 	action->clicked().emit(Wt::WMouseEvent{});
 	CHECK(r.confirmed == 1);
 	CHECK(r.typed == "bob");
+	// Cleared as "false", never an empty value, which is no ARIA token.
+	CHECK(typed->attributeValue("aria-invalid") == "false");
+	CHECK(find<Wt::WText>(root, "delete-bob-typed-error")->text().toUTF8().empty());
 
 	safe->clicked().emit(Wt::WMouseEvent{});
 	CHECK(r.cancelled == 1);

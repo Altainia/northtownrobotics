@@ -4398,18 +4398,22 @@ The spec is `docs/superpowers/specs/2026-12-03-confirmation-popups-design.md`; C
 (`ui::confirm_popup`, the nested close question, the value baseline, `#leave-dialog`). What follows is
 what the gates do not show.
 
-### The in-place questions without JavaScript are not axe-scanned
+### Most in-place questions without JavaScript are not axe-scanned
 
-Every confirmation has an in-place form for a browser without scripts (`ui::add_inline_confirmation`):
-People's and Media's in-row Delete, a gallery entry's Delete…, the Photos tab, a comment's Delete, the
-attachments page's Remove, My account's Remove my email, Terminals' Revoke and the inbox's Delete
-permanently. None has an `a11y-states` entry: each appears only after a plain form post, and every
-no-JavaScript response after the first carries Wt's `<meta http-equiv="refresh" content="200">`, which
-axe flags as critical (the same reason as the change-password and unsaved-copy no-JS states, above).
-Their markup is the popup's own content with the same ids, which the popup states do scan, and each is
-pressed by a unit test and, for most, a `javaScriptEnabled: false` e2e test (the gallery entry's removal
-by the unit test only). The pages of their own (`/admin/accounts/<id>/claim-link`, `/delete`) are
-reached by a load, not a post, and are scanned.
+Every confirmation has an in-place form for a browser without scripts (`ui::add_inline_confirmation`).
+Three are scanned: People's in-row Delete, Media's image Delete… and the inbox's Delete permanently each
+have an `a11y-states` entry reached with `javaScriptEnabled: false` and marked `posted: true`. They
+appear only after a plain form post, and every no-JavaScript response after the first carries Wt's
+`<meta http-equiv="refresh" content="200">` keep-alive, which axe flags as critical (the same reason as
+the change-password and unsaved-copy no-JS states, above): for a `posted` state, and only for it, the
+scan's script-free snapshot leaves out that one tag, exactly as Wt writes it (the scan fails if it is
+not there), so the questions are scanned and the keep-alive stays a known issue rather than a passing
+scan. The rest (a gallery entry's Delete…, the Photos tab, a comment's Delete, the attachments page's
+Remove, My account's Remove my email, Terminals' Revoke) have no entry: their markup is the same
+`add_inline_confirmation` with the same ids, which the three scanned and the popup states cover, and
+each is pressed by a unit test and, for most, a `javaScriptEnabled: false` e2e test (the gallery
+entry's removal by the unit test only). The pages of their own (`/admin/accounts/<id>/claim-link`,
+`/delete`) are reached by a load, not a post, and are scanned.
 
 ### A change undone is no change, with two exceptions
 

@@ -33,6 +33,11 @@ namespace ui
 
 		std::string type_to_confirm(const std::string& text) { return "Type " + text + " to confirm."; }
 
+		// A must-type refusal, under a field whose label already asks
+		// type_to_confirm(): the error describes the field (aria-describedby),
+		// so repeating the label there would be heard twice.
+		constexpr const char* typed_mismatch = "What you typed does not match.";
+
 		std::string explanation_id(const confirmation& c) { return c.id + "-explanation"; }
 
 		// Counts a running handler for the length of a scope (retire_fill).
@@ -176,10 +181,12 @@ namespace ui
 			{
 				set_plain_text(error, "");
 				typed->removeStyleClass("has-error");
-				typed->setAttributeValue("aria-invalid", "");
+				// "false", not empty: Wt cannot remove an attribute, and an
+				// empty value is no ARIA token.
+				typed->setAttributeValue("aria-invalid", "false");
 				return true;
 			}
-			set_plain_text(error, type_to_confirm(*c.must_type));
+			set_plain_text(error, typed_mismatch);
 			typed->addStyleClass("has-error");
 			typed->setAttributeValue("aria-invalid", "true");
 			typed->setFocus(true);

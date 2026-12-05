@@ -203,6 +203,32 @@ TEST_CASE("without JavaScript Delete this message permanently asks in place, wit
 	CHECK(find_by_id<Wt::WWidget>(*widget, "inbox-deleted") != nullptr);
 }
 
+TEST_CASE("without JavaScript a message deleted elsewhere is refused and its question goes", "[inbox]")
+{
+	// One state after the refusal, as the popup leaves it: the question is
+	// gone, the Delete button is back, and the refusal is reported.
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"inbox-delete-gone-plain"};
+	fixture.sign_in_as(auth::role::admin);
+	const auto id = add_submission(fixture.contact_store, "Someone", "text", false);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_inbox_detail(id, ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "inbox-delete");
+	REQUIRE(fixture.contact_store.remove_submission(id));
+	click(*widget, "inbox-delete-confirm-action");
+
+	CHECK(text_of(*widget, "inbox-summary").find("someone else deleted it") != std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "inbox-delete-confirm-question") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "inbox-delete-confirm-action") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "inbox-delete") != nullptr);
+}
+
 TEST_CASE("the delete question of a message with no subject names only its sender", "[inbox]")
 {
 	Wt::Test::WTestEnvironment environment;
