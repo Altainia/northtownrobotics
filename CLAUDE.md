@@ -397,7 +397,8 @@ Navigation and notifications (group 3, spec `2026-12-05-navigation-notifications
 complete. **The mail icon** (`src/contact/mail_badge.{hpp,cpp}`, on `ui::header_panel`: `#mail-toggle`,
 `#mail-panel`, `#mail-view-inbox`) sits immediately before the bell, only for a session holding
 `administer_site`, and only while **`contact::contact_in_use`** (`src/contact/contact_in_use.hpp`) is
-true: a live page has a `contact_form` section, or any message exists, handled or not. Both are asked
+true: a live page a visitor can reach (its title and nav label not a NEEDS-INPUT marker) has a
+`contact_form` section, or any message exists, handled or not. Both are asked
 again on every refresh (every navigation, `refresh_notifications`, a page published or unpublished),
 and a no hides and blanks the icon, closing its panel. Its count is the viewer's own new messages
 (`new_count_for`), named "Contact messages" or "Contact messages: N new"; its panel the newest five

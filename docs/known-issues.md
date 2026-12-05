@@ -4494,14 +4494,6 @@ name is a plain page link there, not a quick look.
 
 ## Navigation and notifications (group 3)
 
-### "Contact in use" counts a published page visitors cannot open
-
-`contact::contact_in_use` asks only whether a page whose `published` flag is set holds a
-`contact_form` section (one count in SQL, `content_db::published_section_count`), or whether any
-message exists. A published page whose title is a NEEDS-INPUT marker still counts, though visitors get
-the ordinary 404 for it (`content::is_for_visitors`): the mail icon shows, and `/admin/inbox` shows the
-ordinary empty list rather than "Contact isn't set up yet.", while no visitor can reach the form.
-
 ### The old notifications addresses redirect with a 302, not a 301
 
 `/tasks/notifications` and `/tasks/notifications/before/<id>` lead to `/notifications` and

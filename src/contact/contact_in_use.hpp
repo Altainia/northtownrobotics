@@ -13,13 +13,12 @@ namespace contact
 	// Asked fresh on every page view and header refresh, never cached, so
 	// publishing a contact page shows the icon at the next view and
 	// unpublishing it with no messages takes the icon away. Cheap enough for
-	// that: two counts in SQL, the messages and then the contact_form
-	// sections on published pages, with no section body read.
+	// that: a count of the messages in SQL, then one query for the published
+	// pages holding a contact_form section (their titles only, no section
+	// body read).
 	//
-	// "Published" is the page's own flag and nothing more. A published page
-	// whose title is a NEEDS-INPUT marker still counts, though a visitor gets
-	// the ordinary 404 for it (content::is_for_visitors), so the mail icon
-	// shows and the inbox does not explain itself while no visitor can reach
-	// the form (docs/known-issues.md).
+	// A published page whose title or nav label is a NEEDS-INPUT marker does
+	// not count: a visitor gets the ordinary 404 for the first
+	// (content::is_for_visitors) and finds no link to the second.
 	bool contact_in_use(content_db& content, contact_db& contact);
 } // namespace contact

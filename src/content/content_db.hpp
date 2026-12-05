@@ -28,10 +28,12 @@ public:
 	std::optional<page_entry>  find_page(const std::string& slug);
 	std::vector<section_entry> load_sections(long long page_id);
 	std::size_t                page_count();
-	// How many sections of `type` sit on published pages: one count in SQL,
-	// no section bodies read. contact::contact_in_use asks it on every header
-	// refresh. Live tables only, so a draft's sections never count.
-	std::size_t                published_section_count(const std::string& type);
+	// The published pages holding at least one section of `type`, each once,
+	// with its id, slug, title, nav label and published flag filled (nothing
+	// else): one query, no section bodies read. contact::contact_in_use asks
+	// it on every header refresh and tests the titles itself. Live tables
+	// only, so a draft's sections never count.
+	std::vector<page_entry>    published_pages_with_section(const std::string& type);
 
 	long long add_robot(const robot_entry& e);
 	long long add_sponsor(const sponsor_entry& e);

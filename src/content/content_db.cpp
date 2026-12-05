@@ -8,6 +8,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 
 #include "content/section_types.hpp"
 #include "db/collect.hpp"
@@ -221,16 +222,29 @@ std::size_t content_db::page_count()
 	return static_cast<std::size_t>(m_dbo.find<page_record>().resultList().size());
 }
 
-std::size_t content_db::published_section_count(const std::string& type)
+std::vector<page_entry> content_db::published_pages_with_section(const std::string& type)
 {
+	using row = std::tuple<long long, std::string, std::string, std::string>;
 	Wt::Dbo::Transaction t{m_dbo};
-	const auto           n = m_dbo
-	                 .query<long long>("select count(*) from section s join page p on s.page_id = p.id "
-	                                   "where p.published = 1 and s.type = ?")
-	                 .bind(type)
-	                 .resultValue();
+	const Wt::Dbo::collection<row> rows =
+	  m_dbo
+	    .query<row>("select p.id, p.slug, p.title, p.nav_label from page p "
+	                "where p.published = 1 and exists "
+	                "(select 1 from section s where s.page_id = p.id and s.type = ?)")
+	    .bind(type);
+	std::vector<page_entry> pages;
+	for(const auto& [id, slug, title, nav_label]: rows)
+	{
+		page_entry page;
+		page.id        = id;
+		page.slug      = slug;
+		page.title     = title;
+		page.nav_label = nav_label;
+		page.published = true;
+		pages.push_back(std::move(page));
+	}
 	t.commit();
-	return static_cast<std::size_t>(n);
+	return pages;
 }
 
 long long content_db::add_robot(const robot_entry& e)
