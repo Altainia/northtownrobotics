@@ -130,9 +130,9 @@ The Handled / Unhandled toggle is not shown in this state. The Inbox tab stays i
 
 ### New messages in the inbox list
 
-- **Tinted rows:** a row the viewer has not opened gets a tinted background (a new color role, `inbox-new`, with contrast pairs for its text and its tags in both palettes) and its subject in bold.
+- **Tinted rows:** an unhandled row the viewer has not opened gets a tinted background (a new color role, `inbox-new`, with contrast pairs for its text and its tags in both palettes) and its subject in bold.
 - **"New" in the Status column:** "New" leaves the subject cell and becomes a tag in the Status column, before the Handled / Unhandled tag. It is still a word, never a dot, so a screen reader reads it. The subject cell holds only the subject.
-- **Handled rows** stay muted once read. A row that is both new and handled is tinted, with full-strength text and a bold subject, and is tagged New and Handled. Muting starts once the viewer has opened it. So no muted color is ever drawn on the tint, and the tint needs pairs only for normal text and the tags (builder check; my call).
+- **Handled rows** are never New, read or not: a handled message is muted and never tinted. New means unhandled and not yet opened by the viewer, as before (the user's decision, 2026-12-05, overriding an earlier draft that tinted handled rows too).
 
 ```
  Status              From        Subject
