@@ -44,7 +44,6 @@ const LIGHT_PAIRS = [
   'link-inbox-new',
   'focus-inbox-new',
   'ui-inbox-new-unhandled',
-  'ui-inbox-new-handled',
   // Text drawn on the raised fill (fields, task cards, popovers, the Menu
   // button), and body text inherited onto the pale fill (.task-archived-notice).
   'body-raised',

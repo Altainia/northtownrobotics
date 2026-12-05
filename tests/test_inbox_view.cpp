@@ -512,7 +512,7 @@ TEST_CASE("a row the viewer has not opened is tinted, its subject bold, and New 
 	CHECK(read.find(">New<") == std::string::npos);
 }
 
-TEST_CASE("a new handled row is tinted and not muted until the viewer opens it", "[inbox]")
+TEST_CASE("a handled row is muted and never New, read or not", "[inbox]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -521,14 +521,15 @@ TEST_CASE("a new handled row is tinted and not muted until the viewer opens it",
 	const auto     viewer = fixture.sign_in_as(auth::role::admin);
 	const auto     id     = add_submission(fixture.contact_store, "Handled Sender", "dealt with", true);
 
+	// Never opened by this viewer: still not New, since it has been dealt with.
 	{
 		auto       ctx    = fixture.context();
 		auto       widget = admin::make_inbox_list(ctx, true);
 		const auto row    = row_html(render(*widget), "Handled Sender");
-		CHECK(opening_tag(row).find("inbox-row-new") != std::string::npos);
-		CHECK(opening_tag(row).find("inbox-row-handled") == std::string::npos);
+		CHECK(opening_tag(row).find("inbox-row-handled") != std::string::npos);
+		CHECK(opening_tag(row).find("inbox-row-new") == std::string::npos);
 		const auto status = cell_html(row, "inbox-status-cell");
-		CHECK(status.find(">New<") != std::string::npos);
+		CHECK(status.find(">New<") == std::string::npos);
 		CHECK(status.find(">Handled<") != std::string::npos);
 	}
 
@@ -552,12 +553,23 @@ TEST_CASE("with contact not in use the inbox explains itself and links to Pages,
 	auto ctx    = fixture.context();
 	auto widget = admin::make_inbox_list(ctx, false);
 
-	auto* const explanation = find_by_id<Wt::WWidget>(*widget, "inbox-not-set-up");
+	auto* const explanation = find_by_id<Wt::WContainerWidget>(*widget, "inbox-not-set-up");
 	REQUIRE(explanation != nullptr);
-	const auto text = render(*explanation);
-	CHECK(text.find("Contact isn't set up yet. Visitors can't send messages because no page on the site has a contact "
-	                "form.") != std::string::npos);
-	CHECK(text.find("and publish it, and messages will appear here.") != std::string::npos);
+	// The words of every child, joined: the paragraph as a reader hears it.
+	std::string joined;
+	for(auto* const child: explanation->children())
+	{
+		if(auto* const text = dynamic_cast<Wt::WText*>(child))
+		{
+			joined += text->text().toUTF8();
+		}
+		else if(auto* const anchor = dynamic_cast<Wt::WAnchor*>(child))
+		{
+			joined += anchor->text().toUTF8();
+		}
+	}
+	CHECK(joined == "Contact isn't set up yet. Visitors can't send messages because no page on the site has a contact "
+	                "form. Add a contact form section to a page and publish it, and messages will appear here.");
 	auto* const link = find_by_id<Wt::WAnchor>(*widget, "inbox-set-up-link");
 	REQUIRE(link != nullptr);
 	CHECK(link->text().toUTF8() == "Add a contact form section to a page");

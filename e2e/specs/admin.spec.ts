@@ -1626,7 +1626,7 @@ test.describe('the editing cycle', () => {
     }
   });
 
-  test('a new message is tinted with New in its Status cell, and a new handled one is muted only once opened', async ({ browser }) => {
+  test('a new message is tinted with New in its Status cell, and muted once someone else handles it', async ({ browser }) => {
     const name = 'E2E Inbox New Handled';
     const visitorContext = await browser.newContext();
     const visitor = await visitorContext.newPage();
@@ -1661,18 +1661,13 @@ test.describe('the editing cycle', () => {
         await adminContext.close();
       }
 
-      // Still new to this coach: tinted at full strength, tagged New and Handled.
-      await gotoSettled(page, '/admin/inbox/all');
-      await expect(rowFor).toHaveClass(/inbox-row-new/);
-      await expect(rowFor).not.toHaveClass(/inbox-row-handled/);
-      await expect(rowFor.locator('td').nth(3)).toHaveText('New Handled');
-
-      // Opened, it recedes: muted, no New.
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      // Handled is new to nobody: though this coach never opened it, the row
+      // is muted, never tinted, and tagged Handled alone.
       await gotoSettled(page, '/admin/inbox/all');
       await expect(rowFor).toHaveClass(/inbox-row-handled/);
       await expect(rowFor).not.toHaveClass(/inbox-row-new/);
       await expect(rowFor.locator('td').nth(3)).toHaveText('Handled');
+      expect(await rowFor.evaluate((row) => getComputedStyle(row).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
     } finally {
       await deleteContactMessages(page, name);
       await coach.close();

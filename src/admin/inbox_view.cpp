@@ -157,11 +157,12 @@ namespace admin
 			{
 				auto* const row = rows->addNew<Wt::WContainerWidget>();
 				row->setHtmlTagName("tr");
-				// New is the viewer's own: a message they have not opened,
-				// handled or not. A new row is tinted with full-strength text,
-				// so a handled one is muted only once it has been opened, and
-				// no muted text is ever drawn on the tint.
-				const bool is_new = !m_store.is_read_by(submission.id, m_viewer_id);
+				// Only an unhandled message is ever new: once someone has dealt
+				// with it, it is new to nobody, read or not, and the read mark
+				// is not asked for. A new row is tinted with full-strength text;
+				// a handled one is muted and never tinted, so no muted text is
+				// ever drawn on the tint.
+				const bool is_new = !submission.handled && !m_store.is_read_by(submission.id, m_viewer_id);
 				if(is_new)
 				{
 					row->addStyleClass("inbox-row-new");

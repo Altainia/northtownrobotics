@@ -242,10 +242,11 @@
   font-weight: 600;
 }
 
-// A row this viewer has not opened, handled or not: tinted, its text at full
-// strength and its subject bold. Never muted: a handled row is muted only once
-// opened (.inbox-row-handled), so no muted text is ever drawn on the tint. Its
-// pairs are body-, link- and focus-inbox-new, and the tags' outlines below.
+// An unhandled row this viewer has not opened: tinted, its text at full
+// strength and its subject bold. A handled row is never new, so it is muted
+// (.inbox-row-handled) and never tinted: no muted text is drawn on the tint.
+// Its pairs are body-, link- and focus-inbox-new, and the Unhandled tag's
+// outline below.
 .inbox-row-new {
   background: v.role(inbox-new);
   color: v.role(text);
@@ -267,8 +268,8 @@
 }
 
 // The tags in the Status cell. Each has a 1px border, transparent except on a
-// new row, where it outlines the tag's pale fill against the tint in the tag's
-// own ink (ui-inbox-new-unhandled, ui-inbox-new-handled).
+// new row, where it outlines the Unhandled tag's pale fill against the tint in
+// the tag's own ink (ui-inbox-new-unhandled).
 .inbox-status,
 .inbox-new {
   display: inline-block;

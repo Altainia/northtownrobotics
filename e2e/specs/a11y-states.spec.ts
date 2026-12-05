@@ -4449,10 +4449,12 @@ const states: PageState[] = [
     present: ['.theme-switch', '[data-theme-choice="light"][aria-current="true"]'],
   },
   {
-    // The Inbox list with a row this coach has not opened: the "New" tag
-    // (admin/inbox_view.cpp) exists only on a message the viewer has not
-    // read, so the route sweep's scan — of whatever the inbox happened to
-    // hold — may never have seen one.
+    // The Inbox list with a row this coach has not opened: the tinted row and
+    // its "New" tag (admin/inbox_view.cpp) exist only on an unhandled message
+    // the viewer has not read, so the route sweep's scan — of whatever the
+    // inbox happened to hold — may never have seen one. (The inbox with
+    // contact not set up is not reachable on this server, which publishes
+    // /contact; glance-empty.spec.ts scans it on its own.)
     name: 'the inbox with a New row',
     session: 'coach',
     reach: async (page, scheme) => {
@@ -4467,35 +4469,6 @@ const states: PageState[] = [
     },
     present: ['table.admin-table tr.inbox-row-new .inbox-new', '#inbox-view-toggle', '.admin-nav-inbox a'],
     undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('New row', scheme)),
-  },
-  {
-    // (The inbox with contact not set up is not reachable here, because this
-    // server publishes /contact; glance-empty.spec.ts scans it on its own.)
-    // A row that is new to this coach and already handled by someone else:
-    // tinted at full strength, tagged New and Handled (admin/inbox_view.cpp).
-    // The admin marks it handled in a context of its own, which reads it for
-    // the admin only.
-    name: 'an inbox with a new, handled row',
-    session: 'coach',
-    reach: async (page, scheme) => {
-      const name = inboxFixtureName('new handled row', scheme);
-      await submitContactMessage(page, {
-        name,
-        email: 'a11y-new-handled@example.invalid',
-        body: 'Handled by the admin, still new to the coach.',
-      });
-      await asAdmin(page, async (admin) => {
-        await gotoSettled(admin, '/admin/inbox');
-        await clickSettled(admin, admin.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
-        await clickSettled(admin, '#inbox-mark-handled');
-        await expect(admin.locator('#inbox-status')).toHaveText('Handled');
-      });
-      await gotoSettled(page, '/admin/inbox/all');
-      await expect(inboxRow(page, name)).toHaveClass(/inbox-row-new/);
-      await expect(inboxRow(page, name).locator('td').nth(3)).toHaveText('New Handled');
-    },
-    present: ['table.admin-table tr.inbox-row-new .inbox-new', 'table.admin-table tr.inbox-row-new .inbox-status-handled'],
-    undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('new handled row', scheme)),
   },
   {
     // A message's "Delete this message permanently…" asks in the screen's

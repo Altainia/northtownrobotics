@@ -376,10 +376,10 @@ and a no hides and blanks the icon, closing its panel. Its count is the viewer's
 **Contact messages left the bell**: its count, name and panel are task notifications and attendance
 notices only, and `widgets/contact_notice.hpp` is gone (`contact_notice`, with its sender, is in
 `contact/contact.hpp`).
-**The inbox list** tints a row the viewer has not opened (`.inbox-row-new`, the `inbox-new` role and its
-`*-inbox-new` pairs), handled or not, with its subject bold and "New" a tag in the Status cell before
-Handled / Unhandled; a handled row is muted (`.inbox-row-handled`) only once opened, so no muted text is
-drawn on the tint. While `contact_in_use` is false, `/admin/inbox` is one explanation
+**The inbox list** tints an unhandled row the viewer has not opened (`.inbox-row-new`, the `inbox-new`
+role and its `*-inbox-new` pairs), with its subject bold and "New" a tag in the Status cell before
+Unhandled; a handled message is never New (as the mail icon counts it), so its row is muted
+(`.inbox-row-handled`) and never tinted, and no muted text is drawn on the tint. While `contact_in_use` is false, `/admin/inbox` is one explanation
 (`#inbox-not-set-up`, linking to `/admin/pages`) with no view toggle; the shared e2e server cannot reach
 it (it publishes `/contact`), so `glance-empty.spec.ts`'s own server scans it.
 

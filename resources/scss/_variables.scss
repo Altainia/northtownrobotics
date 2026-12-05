@@ -43,9 +43,9 @@ $pill-draft-ink:  #7a4300;
 $pill-draft-tint: #fde6c6;
 $timeline-today-tint: #f3effa; // the timeline's column for today, top to bottom; its
                                // header and the task names over it are timeline-ink
-$inbox-new-tint: #f1ecfb; // an inbox row the viewer has not opened (_admin.scss); its text
-                          // is full-strength, never muted, so the tint pairs only with
-                          // text, the row's link, the focus ring and the tags' outlines
+$inbox-new-tint: #f1ecfb; // an unhandled inbox row the viewer has not opened (_admin.scss);
+                          // its text is full-strength, never muted, so the tint pairs only
+                          // with text, the row's link, the focus ring and the tags' outlines
 
 // ── Dark palette ──────────────────────────────────────────────────────────
 // The same jobs on a dark ground. Every value below is measured, and the
@@ -276,19 +276,18 @@ $pair-pill-draft:     contrast.ensure-contrast($size-body, false, $pill-draft-in
 // the same darker ink everywhere on the timeline, which only gains on the page.
 $pair-timeline-today:       contrast.ensure-contrast($size-body, false, $brand-ink, $timeline-today-tint);
 $pair-focus-timeline-today: contrast.ensure-contrast($size-large, false, $ink, $timeline-today-tint);
-// An inbox row the viewer has not opened (_admin.scss .inbox-row-new), on its
-// tint: the row's text and bold subject, and the New tag's word and outline
-// (body-inbox-new); "Read the message from …" (link-inbox-new, darkened from
-// the brand ink as the timeline's is); the focus ring; and the Unhandled and
-// Handled tags' outlines, which there separate each tag's own pale fill from
-// the tint (ui-inbox-new-*: their words stay on their own fills, as pairs
-// warning and pill-off). No muted text is drawn here: a handled row is muted
-// only once opened, when it is no longer tinted.
+// An unhandled inbox row the viewer has not opened (_admin.scss .inbox-row-new),
+// on its tint: the row's text and bold subject, and the New tag's word and
+// outline (body-inbox-new); "Read the message from …" (link-inbox-new,
+// darkened from the brand ink as the timeline's is); the focus ring; and the
+// Unhandled tag's outline, which there separates the tag's own pale fill from
+// the tint (ui-inbox-new-unhandled: its words stay on their own fill, as pair
+// warning). A handled row is never new, so neither muted text nor the Handled
+// tag is ever drawn on the tint.
 $pair-body-inbox-new:         contrast.ensure-contrast($size-body, false, $ink, $inbox-new-tint);
 $pair-link-inbox-new:         contrast.ensure-contrast($size-body, false, $brand-ink, $inbox-new-tint);
 $pair-focus-inbox-new:        contrast.ensure-contrast($size-large, false, $ink, $inbox-new-tint);
 $pair-ui-inbox-new-unhandled: contrast.ensure-contrast($size-large, false, $warning-ink, $inbox-new-tint);
-$pair-ui-inbox-new-handled:   contrast.ensure-contrast($size-large, false, $pill-off-ink, $inbox-new-tint);
 // Non-text (WCAG 1.4.11, 3:1), so computed at $size-large, which is what
 // selects the 3:1 target in ensure-contrast. The gate knows them by the words
 // "focus" and "ui" in their names.
@@ -376,7 +375,6 @@ $pair-dark-body-inbox-new:         contrast.ensure-contrast($size-body, false, $
 $pair-dark-link-inbox-new:         contrast.ensure-contrast($size-body, false, $dark-link, $dark-inbox-new-tint);
 $pair-dark-focus-inbox-new:        contrast.ensure-contrast($size-large, false, $dark-focus, $dark-inbox-new-tint);
 $pair-dark-ui-inbox-new-unhandled: contrast.ensure-contrast($size-large, false, $dark-warning-text, $dark-inbox-new-tint);
-$pair-dark-ui-inbox-new-handled:   contrast.ensure-contrast($size-large, false, $dark-pill-off-ink, $dark-inbox-new-tint);
 $pair-dark-focus:         contrast.ensure-contrast($size-large, false, $dark-focus, $dark-page);
 $pair-dark-focus-surface: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-surface);
 $pair-dark-ui-border:     contrast.ensure-contrast($size-large, false, $dark-border, $dark-page);
@@ -470,7 +468,7 @@ $roles-light: (
   'holding-up-tint': list.nth($pair-holding-up, 2), // ...and its ground
   'pill-live':       list.nth($pair-pill-live, 1),  // the "Live" pill's text
   'pill-live-tint':  list.nth($pair-pill-live, 2),  // ...and its fill
-  'pill-off':        shared-fg('pill-off', $pair-pill-off, $pair-ui-inbox-new-handled), // the "Not on site" pill's and the Handled tag's text; that tag's outline on inbox-new
+  'pill-off':        list.nth($pair-pill-off, 1),   // the "Not on site" pill's text
   'pill-off-tint':   list.nth($pair-pill-off, 2),   // ...and its fill
   'pill-draft':      list.nth($pair-pill-draft, 1), // the "Draft" pill's text
   'pill-draft-tint': list.nth($pair-pill-draft, 2), // ...and its fill
@@ -479,7 +477,7 @@ $roles-light: (
   'grid-line':    rgba(0, 0, 0, 0.08), // timeline column rules
   'timeline-today': list.nth($pair-timeline-today, 2), // the timeline's column for today
   'timeline-ink':   list.nth($pair-timeline-today, 1), // its "Today" header, and every task name on the timeline
-  'inbox-new':      list.nth($pair-body-inbox-new, 2), // an inbox row the viewer has not opened
+  'inbox-new':      list.nth($pair-body-inbox-new, 2), // an unhandled inbox row the viewer has not opened
   'inbox-new-link': list.nth($pair-link-inbox-new, 1), // the links on that row
   'plaque':       $plaque,             // sponsor-logo ground: the same in BOTH palettes
   'plaque-edge':  $plaque-edge-light,  // the plaque's hairline
@@ -539,7 +537,7 @@ $roles-dark: (
   'holding-up-tint': list.nth($pair-dark-holding-up, 2),
   'pill-live':       list.nth($pair-dark-pill-live, 1),
   'pill-live-tint':  list.nth($pair-dark-pill-live, 2),
-  'pill-off':        shared-fg('dark pill-off', $pair-dark-pill-off, $pair-dark-ui-inbox-new-handled),
+  'pill-off':        list.nth($pair-dark-pill-off, 1),
   'pill-off-tint':   list.nth($pair-dark-pill-off, 2),
   'pill-draft':      list.nth($pair-dark-pill-draft, 1),
   'pill-draft-tint': list.nth($pair-dark-pill-draft, 2),
@@ -641,7 +639,6 @@ $contrast-pairs: (
   'link-inbox-new':    $pair-link-inbox-new,
   'focus-inbox-new':   $pair-focus-inbox-new,
   'ui-inbox-new-unhandled': $pair-ui-inbox-new-unhandled,
-  'ui-inbox-new-handled': $pair-ui-inbox-new-handled,
   'focus':             $pair-focus,
   'focus-surface':     $pair-focus-surface,
   'ui-border':         $pair-ui-border,
@@ -696,7 +693,6 @@ $contrast-pairs: (
   'dark-link-inbox-new': $pair-dark-link-inbox-new,
   'dark-focus-inbox-new': $pair-dark-focus-inbox-new,
   'dark-ui-inbox-new-unhandled': $pair-dark-ui-inbox-new-unhandled,
-  'dark-ui-inbox-new-handled': $pair-dark-ui-inbox-new-handled,
   'dark-focus':        $pair-dark-focus,
   'dark-focus-surface': $pair-dark-focus-surface,
   'dark-ui-border':    $pair-dark-ui-border,
