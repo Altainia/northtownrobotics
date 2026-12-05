@@ -1,0 +1,76 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WPushButton.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "widgets/member_area_focus.hpp"
+
+// Where the focus goes when northtown_app's header controls leave the page
+// under it: the decisions populate_member_area and the mail icon's
+// focus_away make, without the app.
+
+TEST_CASE("the mail icon hiding sends the focus to the bell when it is shown, else to the heading",
+          "[member_area][focus]")
+{
+	CHECK(ui::focus_after_mail_hides(true) == ui::focus_target{"notification-toggle"});
+	CHECK(ui::focus_after_mail_hides(false) == ui::focus_target{});
+}
+
+TEST_CASE("the control holding the focus is found by its own id or anything inside it", "[member_area][focus]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	auto* const area  = app.root()->addNew<Wt::WContainerWidget>();
+	auto* const tasks = area->addNew<Wt::WAnchor>();
+	tasks->setId("member-tasks");
+	auto* const mail   = area->addNew<Wt::WContainerWidget>();
+	auto* const toggle = mail->addNew<Wt::WPushButton>("Mail");
+	toggle->setId("mail-toggle");
+	auto* const row = mail->addNew<Wt::WContainerWidget>()->addNew<Wt::WAnchor>();
+	row->setId("mail-row-1");
+	auto* const elsewhere = app.root()->addNew<Wt::WPushButton>("Save");
+	elsewhere->setId("save");
+
+	const std::vector<ui::header_control> controls{{"member-tasks", tasks}, {"mail-toggle", mail}};
+
+	CHECK(ui::control_holding("member-tasks", controls) == std::optional<std::string>{"member-tasks"});
+	CHECK(ui::control_holding("mail-toggle", controls) == std::optional<std::string>{"mail-toggle"});
+	// A row of the open panel belongs to the icon whose panel it is.
+	CHECK(ui::control_holding("mail-row-1", controls) == std::optional<std::string>{"mail-toggle"});
+	// Focus outside the area, or none reported: nobody's.
+	CHECK_FALSE(ui::control_holding("save", controls).has_value());
+	CHECK_FALSE(ui::control_holding("", controls).has_value());
+	CHECK_FALSE(ui::control_holding("no-such-element", controls).has_value());
+}
+
+TEST_CASE("after a rebuild the focus goes to the same control when it is shown, else to the heading",
+          "[member_area][focus]")
+{
+	const std::vector<std::string> mentor_header{"member-tasks", "notification-toggle"};
+
+	// Focus was elsewhere: nothing moves.
+	CHECK_FALSE(ui::focus_after_rebuild(std::nullopt, mentor_header).has_value());
+
+	// A coach demoted to mentor keeps Tasks and the bell.
+	CHECK(ui::focus_after_rebuild(std::string{"member-tasks"}, mentor_header) ==
+	      std::optional<ui::focus_target>{ui::focus_target{"member-tasks"}});
+	CHECK(ui::focus_after_rebuild(std::string{"notification-toggle"}, mentor_header) ==
+	      std::optional<ui::focus_target>{ui::focus_target{"notification-toggle"}});
+
+	// But loses Admin and the mail icon: the heading.
+	CHECK(ui::focus_after_rebuild(std::string{"member-admin"}, mentor_header) ==
+	      std::optional<ui::focus_target>{ui::focus_target{}});
+	CHECK(ui::focus_after_rebuild(std::string{"mail-toggle"}, mentor_header) ==
+	      std::optional<ui::focus_target>{ui::focus_target{}});
+
+	// Signed out: an empty header, so the heading.
+	CHECK(ui::focus_after_rebuild(std::string{"notification-toggle"}, {}) ==
+	      std::optional<ui::focus_target>{ui::focus_target{}});
+}

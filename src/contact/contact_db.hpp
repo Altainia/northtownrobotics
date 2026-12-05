@@ -71,6 +71,11 @@ public:
 	// meets SQLite's limit on bound values.
 	std::unordered_set<long long> read_among(long long user_id, std::span<const long long> submission_ids);
 
+	// How many times is_read_by and read_among have read the marks, between
+	// them, since this object was made: a test hook, so a test of a screen
+	// can tell one read for a whole list from one per row.
+	std::size_t read_mark_reads() const { return m_read_mark_reads; }
+
 	// A removed account's read marks, deleted on the session handed in --
 	// auth::user_db's own, inside remove_user's transaction, holding the
 	// write lock. Installed through user_db::add_removal_hook; see its
@@ -85,4 +90,5 @@ private:
 	// row and then write it, so each takes the write lock first
 	// (db::read_then_write).
 	db::immediate_sqlite3* m_conn{nullptr};
+	std::size_t            m_read_mark_reads{0};
 };

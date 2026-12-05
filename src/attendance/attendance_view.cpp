@@ -22,6 +22,7 @@
 #include "text.hpp"
 #include "widgets/actor_check.hpp"
 #include "widgets/disclosure.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 #include "widgets/scroll_region.hpp"

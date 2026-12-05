@@ -95,6 +95,14 @@ export const revokedCoachCredentials = {
   password: 'northtown-fixture-six',
 };
 
+// Role `coach`, demoted twice by admin.spec.ts's header-focus test (to
+// Mentor, then to Parent) while the focus is in the member area. Its own
+// account for revokedCoachCredentials' reason: the demotions are permanent.
+export const focusDemotedCoachCredentials = {
+  username: 'e2e-focus-demoted-coach',
+  password: 'northtown-fixture-focus',
+};
+
 // Where admin.spec.ts parks the coach's signed-in cookie jar, written once and
 // reused by every test that drives the CMS.
 //

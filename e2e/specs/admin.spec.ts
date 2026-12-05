@@ -11,6 +11,7 @@ import {
   mediaDir,
   mentorCredentials,
   revokedCoachCredentials,
+  focusDemotedCoachCredentials,
 } from '../playwright.config';
 import {
   clickSettled,
@@ -813,6 +814,9 @@ test.describe('the authorization boundary, revoked mid-session', () => {
     // And the demoted coach gets the site's ordinary 404 — the same
     // indistinguishable answer a stranger gets, not a 403 and not a prompt.
     await expect(victimPage.locator('main h1')).toContainText('Page not found');
+    // The Admin link the focus was on went with the rebuilt header: the
+    // focus is on the page's heading, never left on <body>.
+    await expect(victimPage.locator('main h1')).toBeFocused();
     await expect(victimPage.locator('nav[aria-label="Admin sections"]')).toHaveCount(0);
     expect(await adminLinkTargets(victimPage)).toEqual([]);
     const body = (await victimPage.locator('body').textContent()) ?? '';
@@ -829,6 +833,74 @@ test.describe('the authorization boundary, revoked mid-session', () => {
 
     await victimContext.close();
     await demoter.close();
+  });
+});
+
+// ── A demotion rebuilds the header under the focus ──────────────────────────
+
+// northtown_app::populate_member_area rebuilds the member area when a
+// navigation finds the account's capabilities changed. A control the focus
+// was in leaves the page with it; the focus goes to the same control in the
+// new header when there is one, else to the page's heading, never <body>
+// (ui::member_area_focus). Both demotions are real, through Manage, and both
+// navigations are internal (the sentinel), as in the test above.
+test.describe('the header rebuilt under the focus', () => {
+  test.describe.configure({ mode: 'default', retries: 0 });
+
+  // retries: 0 for the reason above: the account is minted once and demoted.
+  test('the focus stays on a member link that survives a demotion, and goes to the heading when its control does not', async ({
+    browser,
+  }) => {
+    const { context: demoter, page: demoterPage } = await coachBrowser(browser);
+    const victim = focusDemotedCoachCredentials;
+    const claimPath = await createAccount(demoterPage, victim.username, victim.username, 'Coach');
+
+    const victimContext = await browser.newContext();
+    const victimPage = await victimContext.newPage();
+    try {
+      await claimAccount(victimPage, claimPath, victim.password);
+      await signIn(victimPage, victim);
+      await gotoSettled(victimPage, '/');
+      await expect(victimPage.locator('#member-tasks')).toBeVisible();
+      await expect(victimPage.locator('#member-admin')).toBeVisible();
+      await victimPage.evaluate(() => {
+        (window as unknown as { __sessionSentinel?: string }).__sessionSentinel = 'live';
+      });
+      const userId = await openManagePage(demoterPage, victim.username);
+      const demote = async (role: string) => {
+        await submitForm(demoterPage, [[`#role-select-${userId}`, { option: role }]], `#apply-role-${userId}`);
+        await expect(manageStatus(demoterPage)).toContainText(
+          `Changed the role for '${victim.username}' to ${role}.`,
+        );
+      };
+      const sentinel = () =>
+        victimPage.evaluate(() => (window as unknown as { __sessionSentinel?: string }).__sessionSentinel);
+
+      // ── Coach to Mentor, with the focus on Tasks: the click that moves to
+      // /tasks finds the demotion and rebuilds the header, which keeps Tasks.
+      await demote('Mentor');
+      await clickSettled(victimPage, '#member-tasks');
+      await victimPage.waitForURL(/\/tasks(\?|$)/);
+      await waitForDomQuiet(victimPage);
+      expect(await sentinel(), 'the navigation must be an internal path change').toBe('live');
+      await expect(victimPage.locator('#member-admin')).toHaveCount(0);
+      await expect(victimPage.locator('#member-tasks')).toBeFocused();
+
+      // ── Mentor to Parent, with the focus on the bell: Back to / finds it
+      // and rebuilds a header with no bell, so the focus goes to the heading.
+      await victimPage.locator('#notification-toggle').focus();
+      await expect(victimPage.locator('#notification-toggle')).toBeFocused();
+      await demote('Parent');
+      await victimPage.goBack();
+      await victimPage.waitForURL((url) => url.pathname === '/');
+      await waitForDomQuiet(victimPage);
+      expect(await sentinel(), 'Back must be an internal path change').toBe('live');
+      await expect(victimPage.locator('#notification-toggle')).toHaveCount(0);
+      await expect(victimPage.locator('main h1')).toBeFocused();
+    } finally {
+      await victimContext.close();
+      await demoter.close();
+    }
   });
 });
 

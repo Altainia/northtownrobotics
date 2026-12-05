@@ -8,7 +8,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/task_editor.hpp"
 #include "widgets/modal_dialog.hpp"
-#include "widgets/page_link.hpp"
+#include "widgets/focus.hpp"
 
 namespace tasks
 {

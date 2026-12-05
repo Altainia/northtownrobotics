@@ -26,6 +26,7 @@
 #include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"

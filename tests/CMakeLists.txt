@@ -1762,6 +1762,14 @@ target_link_libraries(test_mail_badge PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_mail_badge)
 
+# test_member_area_focus — where the focus goes when the member area's
+# controls leave the page under it (ui::member_area_focus): the same control
+# in the rebuilt header, else the page's heading; the mail icon's to the bell.
+add_executable(test_member_area_focus test_member_area_focus.cpp)
+target_include_directories(test_member_area_focus PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_member_area_focus PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_member_area_focus)
+
 # test_notification_badge — Task 11's header control: the accessible name
 # carrying the unread count as words, the disclosure (collapsed until
 # pressed, aria-expanded tracking, Escape closing the panel and restoring

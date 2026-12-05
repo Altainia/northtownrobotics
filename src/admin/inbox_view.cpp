@@ -23,6 +23,7 @@
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/page_link.hpp"
 
 namespace admin

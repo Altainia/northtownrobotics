@@ -16,7 +16,7 @@
 #include "widgets/form_checkbox.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/outside_press.hpp"
-#include "widgets/page_link.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
 

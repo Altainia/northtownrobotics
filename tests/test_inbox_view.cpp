@@ -538,6 +538,34 @@ TEST_CASE("the viewer's read marks among the listed messages come from one read"
 	CHECK(store.read_among(viewer, {}).empty());
 }
 
+TEST_CASE("the inbox list reads the viewer's read marks once, however many rows it lists", "[inbox]")
+{
+	// The wiring of read_among: a list of three unhandled messages reads the
+	// marks once. One is_read_by per row, the path read_among replaced,
+	// reads them three times.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"inbox-one-read"};
+	const auto     viewer = fixture.sign_in_as(auth::role::admin);
+	auto&          store  = fixture.contact_store;
+	const auto     read   = add_submission(store, "First Sender", "one", false);
+	add_submission(store, "Second Sender", "two", false);
+	add_submission(store, "Third Sender", "three", false);
+	store.mark_read(read, viewer);
+
+	const auto before = store.read_mark_reads();
+	auto       ctx    = fixture.context();
+	auto       widget = admin::make_inbox_list(ctx, false);
+	const auto html   = render(*widget);
+
+	CHECK(store.read_mark_reads() - before == 1);
+	// And what it read is what the rows show.
+	CHECK(opening_tag(row_html(html, "First Sender")).find("inbox-row-new") == std::string::npos);
+	CHECK(opening_tag(row_html(html, "Second Sender")).find("inbox-row-new") != std::string::npos);
+	CHECK(opening_tag(row_html(html, "Third Sender")).find("inbox-row-new") != std::string::npos);
+}
+
 TEST_CASE("a handled row is muted and never New, read or not", "[inbox]")
 {
 	Wt::Test::WTestEnvironment environment;

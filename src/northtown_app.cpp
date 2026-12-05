@@ -33,6 +33,7 @@
 #include "contact/contact_in_use.hpp"
 #include "contact/mail_badge.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/page_link.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
@@ -702,6 +703,13 @@ void northtown_app::populate_member_area()
 	m_member_area_user_id         = m_session.user_id;
 	m_member_area_capabilities    = m_session.capabilities;
 
+	// Asked before they leave the page: the control of the old header the
+	// browser reported the focus in (a link pressed to get here, the mail
+	// icon, the bell or a row of its open panel), if any. The new header
+	// gives it to the same control, else to the page's heading, below.
+	const auto had_focus = ui::control_holding(focus(), m_member_controls);
+	m_member_controls.clear();
+
 	auto* const area = m_shell->member_area();
 	// Retired, not destroyed: opening the bell re-checks the sign-in, and a
 	// sign-in found ended rebuilds this area from inside the bell's own
@@ -711,26 +719,31 @@ void northtown_app::populate_member_area()
 	// Each link names exactly the capability its route checks, so a link is
 	// never shown to someone that route would 404: use_task_board is
 	// try_tasks_path's check, administer_site is try_admin_path's.
+	// Each link has a stable id, the same in every rebuild, so the focus can
+	// find the link that replaces the one it was on.
+	const auto add_link = [this, area](std::string_view path, const char* label, const std::string& id) {
+		auto* const link = area->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{path}}, label);
+		link->setId(id);
+		m_member_controls.push_back({id, link});
+	};
 	if(auth::can(m_session.capabilities, auth::capability::use_task_board))
 	{
-		area->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::tasks_path}}, "Tasks");
+		add_link(paths::tasks_path, "Tasks", "member-tasks");
 	}
 	// Attendance: the coach table for whoever may see everyone's, and the
 	// viewer's own record for a student (attendance spec §5) — the two
 	// answers attendance::decide gives /attendance and /attendance/me.
 	if(attendance::may_view_team(m_session))
 	{
-		area->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{attendance::table_root}},
-		                          "Attendance");
+		add_link(attendance::table_root, "Attendance", "member-attendance");
 	}
 	else if(m_session.logged_in && m_session.user_role == auth::role::student)
 	{
-		area->addNew<Wt::WAnchor>(
-		  Wt::WLink{Wt::LinkType::InternalPath, std::string{attendance::own_record_path}}, "Attendance");
+		add_link(attendance::own_record_path, "Attendance", "member-attendance");
 	}
 	if(admin::access_of(m_session) != admin::admin_access::none)
 	{
-		area->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path}}, "Admin");
+		add_link(paths::admin_path, "Admin", "member-admin");
 	}
 
 	// The mail icon, immediately before the bell: only for a session that
@@ -750,18 +763,13 @@ void northtown_app::populate_member_area()
 		// it when that is shown, else the page's own heading, never <body>.
 		// Read when it runs, so the bell is whatever this area holds then.
 		auto focus_away = [this] {
-			if(m_notification_badge != nullptr && !m_notification_badge->isHidden())
-			{
-				ui::focus_in_place({"notification-toggle"});
-			}
-			else
-			{
-				ui::focus_heading_in_place("main-content");
-			}
+			ui::move_focus(
+			  ui::focus_after_mail_hides(m_notification_badge != nullptr && !m_notification_badge->isHidden()));
 		};
 		m_mail_badge = area->addNew<contact::mail_badge>(
 		  *m_contact, owner_id, m_formats, ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }),
 		  std::move(shown), std::move(focus_away));
+		m_member_controls.push_back({"mail-toggle", m_mail_badge});
 	}
 
 	// session_wants_notification_badge names the exact guard -- signed in AND
@@ -788,9 +796,27 @@ void northtown_app::populate_member_area()
 		  *m_tasks, m_session.user_id, *m_users,
 		  ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }), std::move(attendance));
 		m_notification_badge_owner_id = m_session.user_id;
+		m_member_controls.push_back({"notification-toggle", m_notification_badge});
 	}
 
 	m_shell->show_member_area(area->count() > 0);
+
+	// The focus was in a control just retired: the same control in this
+	// header when it is shown (a hidden mail icon is not), else the page's
+	// heading, never <body>. In this response, so Wt.js has no removed
+	// element to fall back from. Nothing moves when the focus was elsewhere.
+	std::vector<std::string> shown_now;
+	for(const auto& control: m_member_controls)
+	{
+		if(!control.widget->isHidden())
+		{
+			shown_now.push_back(control.focus_id);
+		}
+	}
+	if(const auto target = ui::focus_after_rebuild(had_focus, shown_now))
+	{
+		ui::move_focus(*target);
+	}
 	// Each badge above has just loaded: handle_path's refresh in this event
 	// would load the same again.
 	m_member_area_freshness.built();

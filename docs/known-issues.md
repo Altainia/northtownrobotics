@@ -4159,7 +4159,7 @@ anchor; **Wt.js then focuses the last element in its own focus history still on 
 (`focusFallbackElement`, on a timeout), which was the link pressed to get there, and the
 server's `setFocus` on the new header only arrived after that and scrolled back. A page reached
 by a load has nothing else in that history, and a tab round trip put the tab (beside the table)
-there, which is why both hid it. `ui::focus_in_place` (`src/widgets/page_link.hpp`) focuses the
+there, which is why both hid it. `ui::focus_in_place` (`src/widgets/focus.hpp`) focuses the
 rebuilt control inside the update itself, so the removed one is no longer Wt's last focus when
 its observer looks. **Refocus a rebuilt control through it, never `setFocus`.**
 

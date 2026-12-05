@@ -16,6 +16,7 @@
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_checkbox.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"

@@ -20,6 +20,7 @@
 #include "media/tray_db.hpp"
 #include "tasks/task_db.hpp"
 #include "theme.hpp"
+#include "widgets/member_area_focus.hpp"
 #include "widgets/member_area_freshness.hpp"
 #include "widgets/render_context.hpp"
 #include "widgets/site_shell.hpp"
@@ -126,6 +127,11 @@ private:
 	// own refresh would load what their constructors just did: marked by
 	// populate_member_area, forgotten by notify at the next event.
 	ui::member_area_freshness           m_member_area_freshness;
+	// The member area's controls as populate_member_area last built them
+	// (each link, the mail icon, the bell), non-owning: the next rebuild
+	// asks which held the focus before it retires them, to give the focus
+	// to the same control in the new header, or the page's heading.
+	std::vector<ui::header_control>     m_member_controls;
 	// Whom the member area was last built for: the id and the capabilities.
 	// handle_path rebuilds the area when either differs from the session's,
 	// which is how a coach demoted mid-visit loses the "Admin" link at the

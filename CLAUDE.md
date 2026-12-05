@@ -1079,8 +1079,8 @@ presses sooner misses it). Accounts' role chips, the attendance tabs, "Show this
 admin tab bar and the task sub-nav use it. `ui::in_place(anchor)` is for a link a server handler
 answers in place (the attendance sort headers): the script stops only the plain click's page load,
 and the handler ignores a modified click (`WMouseEvent::modifiers()`), so Ctrl-click opens a tab.
-**A control rebuilt under the focus is refocused with `ui::focus_in_place({id, …})`, never
-`setFocus`**: when the focused element is removed, Wt.js focuses the last element of its own focus
+**A control rebuilt under the focus is refocused with `ui::focus_in_place({id, …})`
+(`src/widgets/focus.hpp`, with `ui::focus_heading_in_place`), never `setFocus`**: when the focused element is removed, Wt.js focuses the last element of its own focus
 history still on the page (a link at the top pressed to get there), and `setFocus` arrives after
 that jump. Measure a jump in a test with `e2e/scroll-watch.ts`, which also catches one put back
 within a frame.
@@ -1146,9 +1146,15 @@ while `set_authorized(false)` holds (Wt's reload refresh never asks the host). T
 "never moves focus" is the mail icon hiding with the focus inside it (its toggle, or a row or View
 inbox in its open panel): its `focus_away` (from
 `northtown_app`) sends it to the bell's toggle when the bell is shown, else to the page's `h1`
-(`ui::focus_heading_in_place("main-content")`, `page_link.hpp`), never `<body>`. Each badge loads in
-its constructor, so `handle_path` skips its own refresh in the event that rebuilt the member area
-(`ui::member_area_freshness`, `src/widgets/member_area_freshness.hpp`).
+(`ui::focus_after_mail_hides`, then `ui::move_focus`), never `<body>`. **A rebuild of the member
+area (sign-in, sign-out, a demotion found at a navigation) with the focus in one of its controls**
+(a member link, `#member-tasks`, `#member-attendance` or `#member-admin`, the mail icon or the bell,
+or a row of their open panels) gives it to the same control in the new header when it is shown, else
+to the page's `h1`; focus elsewhere stays put. The decisions are `src/widgets/member_area_focus.hpp`
+(`control_holding`, `focus_after_rebuild`), unit-tested without the app; `move_focus` ends in
+`ui::focus_in_place` or `ui::focus_heading_in_place("main-content")` (`src/widgets/focus.hpp`). Each
+badge loads in its constructor, so `handle_path` skips its own refresh in the event that rebuilt the
+member area (`ui::member_area_freshness`, `src/widgets/member_area_freshness.hpp`).
 
 **`src/widgets/scroll_region.hpp` — wide content that scrolls sideways.** `ui::add_scroll_region(parent,
 labelled_by, style)` and `ui::add_scrolling_table(...)` (add_table's two forms, in a region named

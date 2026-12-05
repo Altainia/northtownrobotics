@@ -247,6 +247,7 @@ std::vector<contact_notice> contact_db::newest_new_for(long long user_id, std::s
 
 bool contact_db::is_read_by(long long submission_id, long long user_id)
 {
+	++m_read_mark_reads;
 	Wt::Dbo::Transaction transaction{m_dbo};
 	const auto           n = m_dbo
 	                 .query<int>("select count(*) from contact_read where submission_id = ? and user_id = ?")
@@ -264,6 +265,7 @@ std::unordered_set<long long> contact_db::read_among(long long user_id, std::spa
 	{
 		return read;
 	}
+	++m_read_mark_reads;
 	const std::unordered_set<long long> listed{submission_ids.begin(), submission_ids.end()};
 	Wt::Dbo::Transaction transaction{m_dbo};
 	const Wt::Dbo::collection<long long> rows =
