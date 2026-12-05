@@ -19,11 +19,10 @@ namespace contact
 		{
 			return true;
 		}
-		// A page a visitor can reach and find: its title is not a NEEDS-INPUT
-		// marker (otherwise the ordinary 404, content::is_for_visitors), and
-		// neither is its nav label (otherwise nav::build leaves it out).
-		return std::ranges::any_of(content.published_pages_with_section("contact_form"), [](const page_entry& page) {
-			return content::is_for_visitors(page) && !content::is_needs_input(page.nav_label);
-		});
+		// A page a visitor can reach: its title is not a NEEDS-INPUT marker
+		// (otherwise the ordinary 404). A marker nav label only keeps it out
+		// of the nav; the page is still there by its address.
+		return std::ranges::any_of(content.published_pages_with_section("contact_form"),
+		                           [](const page_entry& page) { return content::is_for_visitors(page); });
 	}
 } // namespace contact

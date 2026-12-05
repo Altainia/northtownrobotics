@@ -27,10 +27,9 @@ namespace admin
 	{
 	public:
 		// `access` is the viewer's (access_of): the Content tab leads to
-		// content_landing for it, and is left out when there is none. Every
-		// screen passes its viewer's; the default, full, is for a test that
-		// builds a bare frame.
-		admin_shell(screen active, const std::string& title, admin_access access = admin_access::full);
+		// content_landing for it, and is left out when there is none. No
+		// default, so a screen that forgets its viewer does not compile.
+		admin_shell(screen active, const std::string& title, admin_access access);
 
 		// Where the screen's own content goes. The shell has already emitted
 		// the <h1>, so a screen's own headings start at <h2>.

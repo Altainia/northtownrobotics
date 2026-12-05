@@ -17,8 +17,9 @@ namespace contact
 	// pages holding a contact_form section (their titles only, no section
 	// body read).
 	//
-	// A published page whose title or nav label is a NEEDS-INPUT marker does
-	// not count: a visitor gets the ordinary 404 for the first
-	// (content::is_for_visitors) and finds no link to the second.
+	// A published page counts exactly when content::is_for_visitors holds: one
+	// titled with a NEEDS-INPUT marker is the ordinary 404 to a visitor and
+	// does not count. Only the title is asked: a marker nav label keeps the
+	// page out of the nav, but it is still reachable by its address.
 	bool contact_in_use(content_db& content, contact_db& contact);
 } // namespace contact

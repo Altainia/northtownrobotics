@@ -111,25 +111,16 @@ TEST_CASE("true with one handled message and no form", "[contact_in_use]")
 	}
 }
 
-TEST_CASE("false when the only live contact page is titled or labelled with a NEEDS-INPUT marker",
-          "[contact_in_use]")
+TEST_CASE("false when the only live contact page is titled with a NEEDS-INPUT marker", "[contact_in_use]")
 {
-	// Such a page is the ordinary 404 to a visitor (content::is_for_visitors)
-	// or missing from the nav, so nobody can reach its form.
+	// Such a page is the ordinary 404 to a visitor (content::is_for_visitors),
+	// so nobody can reach its form.
 	content_db content{":memory:"};
 	contact_db contact{":memory:"};
 
-	auto page = make_page("contact", true);
-
-	SECTION("the title")
-	{
-		page.title = "NEEDS-INPUT: the contact page's title";
-	}
-	SECTION("the nav label")
-	{
-		page.nav_label = "  NEEDS-INPUT nav label";
-	}
-	page.id = content.add_page(page);
+	auto page  = make_page("contact", true);
+	page.title = "NEEDS-INPUT: the contact page's title";
+	page.id    = content.add_page(page);
 	add_section(content, page.id, "contact_form");
 
 	CHECK_FALSE(contact::contact_in_use(content, contact));
@@ -151,6 +142,20 @@ TEST_CASE("a marker later in a real title still counts", "[contact_in_use]")
 	page.id    = content.add_page(page);
 	add_section(content, page.id, "contact_form");
 	// Two forms on the one page are still one page.
+	add_section(content, page.id, "contact_form");
+
+	CHECK(contact::contact_in_use(content, contact));
+}
+
+TEST_CASE("a marker nav label still counts: the page is reachable by its address", "[contact_in_use]")
+{
+	// nav::build leaves it out of the nav, but /contact still answers.
+	content_db content{":memory:"};
+	contact_db contact{":memory:"};
+
+	auto page      = make_page("contact", true);
+	page.nav_label = "NEEDS-INPUT nav label";
+	page.id        = content.add_page(page);
 	add_section(content, page.id, "contact_form");
 
 	CHECK(contact::contact_in_use(content, contact));

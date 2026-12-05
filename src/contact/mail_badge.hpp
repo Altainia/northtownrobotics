@@ -46,7 +46,8 @@ namespace contact
 	public:
 		using shown_source = std::function<bool()>;
 		// Moves the focus somewhere visible: called by refresh() only when
-		// the icon hides while its toggle holds the focus, which would
+		// the icon hides while the focus is inside it (its toggle, or a row or
+		// View inbox in its open panel), which would
 		// otherwise fall to <body>. northtown_app's sends it to the bell's
 		// toggle when the bell is shown, else the page's heading.
 		using focus_away_action = std::function<void()>;
@@ -62,8 +63,8 @@ namespace contact
 		// Asks `shown`; hidden, the icon is emptied and hidden, else the count
 		// and the newest rows are loaded again. Either way the panel collapses
 		// WITHOUT moving focus (header_panel::refresh()), except that an icon
-		// hiding while its toggle has the focus (as the browser last reported
-		// it) calls `focus_away`.
+		// hiding with the focus inside it (as the browser last reported it)
+		// calls `focus_away`.
 		void refresh() override;
 
 	private:

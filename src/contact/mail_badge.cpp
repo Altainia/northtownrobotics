@@ -1,6 +1,7 @@
 #include "mail_badge.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
 #include <Wt/WText.h>
 
 #include <algorithm>
@@ -77,8 +78,11 @@ namespace contact
 		// while the tab stays open.
 		const bool shown = m_shown && m_shown();
 		// Asked before anything is redrawn: the focus the browser reported
-		// with this event. Only a visible toggle can hold it.
-		const bool toggle_focused = !isHidden() && toggle()->hasFocus();
+		// with this event, anywhere in this widget (the toggle, or a row or
+		// View inbox in the open panel, all about to leave the page). Only a
+		// visible icon can hold it.
+		const auto focus_id = Wt::WApplication::instance()->focus();
+		const bool focused  = !isHidden() && !focus_id.empty() && findById(focus_id) != nullptr;
 		if(shown)
 		{
 			m_total  = m_db.new_count_for(m_viewer_id);
@@ -99,10 +103,10 @@ namespace contact
 			panel()->clear();
 		}
 		setHidden(!shown);
-		if(!shown && toggle_focused && m_focus_away)
+		if(!shown && focused && m_focus_away)
 		{
-			// The toggle is leaving the page under the focus; anything else
-			// focused stays where it is.
+			// The icon is leaving the page under the focus; anything focused
+			// outside it stays where it is.
 			m_focus_away();
 		}
 	}

@@ -7,6 +7,7 @@
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -379,6 +380,31 @@ TEST_CASE("the icon hiding under the focus calls focus_away; nothing else does",
 		CHECK(moved == 1);
 		// Already hidden: a later refresh moves nothing.
 		badge.refresh();
+		CHECK(moved == 1);
+	}
+	SECTION("hiding while a row or View inbox in the open panel has the focus moves it once")
+	{
+		toggle->clicked().emit(Wt::WMouseEvent{});
+		REQUIRE(badge.is_open());
+		const char* const id = GENERATE("mail-view-inbox", "row");
+		Wt::WWidget*      target = nullptr;
+		if(std::string{id} == "row")
+		{
+			std::vector<Wt::WAnchor*> anchors;
+			collect_anchors(find_by_id(&badge, "mail-panel"), anchors);
+			REQUIRE_FALSE(anchors.empty());
+			target = anchors.front(); // the first row's subject link
+		}
+		else
+		{
+			target = find_by_id(&badge, id);
+		}
+		REQUIRE(target != nullptr);
+		target->setFocus(true);
+		REQUIRE_FALSE(toggle->hasFocus());
+		shown = false;
+		badge.refresh();
+		CHECK(badge.isHidden());
 		CHECK(moved == 1);
 	}
 	SECTION("hiding while the focus is elsewhere moves nothing")

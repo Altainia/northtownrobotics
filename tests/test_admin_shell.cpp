@@ -57,7 +57,7 @@ TEST_CASE("the shell renders exactly one h1 and a nav landmark")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::pages, "Pages");
+	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::pages, "Pages", admin::admin_access::full);
 	const auto html  = render(*shell);
 
 	// One h1 per page is a site-wide rule and an axe rule; the admin frame
@@ -85,7 +85,7 @@ TEST_CASE("the active screen is marked with aria-current")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::events, "Events");
+	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::events, "Events", admin::admin_access::full);
 	const auto html  = render(*shell);
 
 	// Colour alone must never carry meaning. aria-current is what tells a
@@ -99,7 +99,7 @@ TEST_CASE("every declared screen appears in the sub-nav")
 	Wt::WApplication           app{env};
 
 	// A content screen, so the second row (Media among it) is drawn too.
-	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::pages, "Admin");
+	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::pages, "Admin", admin::admin_access::full);
 	const auto html  = render(*shell);
 
 	// The media screen shipped in this task, so `implemented` no longer

@@ -108,7 +108,7 @@ TEST_CASE("the tab bar reads Overview through Inbox, in the spec's order", "[adm
 
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
-	admin::admin_shell         shell{admin::screen::pages, "Pages"};
+	admin::admin_shell         shell{admin::screen::pages, "Pages", admin::admin_access::full};
 	// The top row, then the content row under it.
 	CHECK(tab_labels(render(shell)) == both_rows());
 }
@@ -117,7 +117,7 @@ TEST_CASE("every tab is a page link, so none carries a session id", "[admin_rout
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
-	admin::admin_shell         shell{admin::screen::people, "Staff and alumni"};
+	admin::admin_shell         shell{admin::screen::people, "Staff and alumni", admin::admin_access::full};
 	const auto                 html = render(shell);
 	CHECK(html.find("wtd=") == std::string::npos);
 	CHECK(html.find("href=\"attendance/terminals\"") != std::string::npos);

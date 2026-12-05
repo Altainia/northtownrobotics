@@ -481,7 +481,6 @@ namespace admin
 				std::exchange(m_tabs[i], nullptr)->removeFromParent();
 			}
 		}
-
 	}
 
 	// Every screen in the admin frame gets the Inbox tab's count from here.

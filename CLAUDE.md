@@ -397,8 +397,8 @@ Navigation and notifications (group 3, spec `2026-12-05-navigation-notifications
 complete. **The mail icon** (`src/contact/mail_badge.{hpp,cpp}`, on `ui::header_panel`: `#mail-toggle`,
 `#mail-panel`, `#mail-view-inbox`) sits immediately before the bell, only for a session holding
 `administer_site`, and only while **`contact::contact_in_use`** (`src/contact/contact_in_use.hpp`) is
-true: a live page a visitor can reach (its title and nav label not a NEEDS-INPUT marker) has a
-`contact_form` section, or any message exists, handled or not. Both are asked
+true: a live page a visitor can reach (`content::is_for_visitors`: its title not a NEEDS-INPUT marker)
+has a `contact_form` section, or any message exists, handled or not. Both are asked
 again on every refresh (every navigation, `refresh_notifications`, a page published or unpublished),
 and a no hides and blanks the icon, closing its panel. Its count is the viewer's own new messages
 (`new_count_for`), named "Contact messages" or "Contact messages: N new"; its panel the newest five
@@ -1143,7 +1143,8 @@ move focus. `tasks::notification_badge` is built on it (prefix
 `notification`, `ntNotifOutside`), and so is `contact::mail_badge` (prefix `mail`, `ntMailOutside`). A
 third header icon with a panel uses it, never a copy of the bell. The bell's `refresh()` loads nothing
 while `set_authorized(false)` holds (Wt's reload refresh never asks the host). The one exception to
-"never moves focus" is the mail icon hiding while its toggle has the focus: its `focus_away` (from
+"never moves focus" is the mail icon hiding with the focus inside it (its toggle, or a row or View
+inbox in its open panel): its `focus_away` (from
 `northtown_app`) sends it to the bell's toggle when the bell is shown, else to the page's `h1`
 (`ui::focus_heading_in_place("main-content")`, `page_link.hpp`), never `<body>`. Each badge loads in
 its constructor, so `handle_path` skips its own refresh in the event that rebuilt the member area
