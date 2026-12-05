@@ -391,7 +391,7 @@ namespace admin
 		};
 
 		media_editor_screen::media_editor_screen(const render_context& ctx):
-		  admin_shell{screen::media, "Media"}, m_ctx{ctx}, m_manifest{ctx.manifest}
+		  admin_shell{screen::media, "Media", access_of(ctx.session)}, m_ctx{ctx}, m_manifest{ctx.manifest}
 		{
 			// Loaded ONCE, here, for the initial render. Every mutation below
 			// goes through apply(), which reloads fresh rather than trusting

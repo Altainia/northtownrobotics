@@ -77,7 +77,7 @@ namespace admin
 		};
 
 		inbox_list_screen::inbox_list_screen(const render_context& ctx, bool show_handled):
-		  admin_shell{screen::inbox, "Contact submissions"},
+		  admin_shell{screen::inbox, "Contact submissions", access_of(ctx.session)},
 		  m_store{ctx.contact_store},
 		  m_content{ctx.content},
 		  m_viewer_id{ctx.session.user_id},
@@ -254,7 +254,7 @@ namespace admin
 		};
 
 		inbox_detail_screen::inbox_detail_screen(contact_submission_entry entry, const render_context& ctx):
-		  admin_shell{screen::inbox, "Contact submission"},
+		  admin_shell{screen::inbox, "Contact submission", access_of(ctx.session)},
 		  m_store{ctx.contact_store},
 		  m_users{ctx.users},
 		  m_on_signed_out{ctx.on_signed_out},

@@ -91,7 +91,7 @@ namespace admin
 		};
 
 		robot_list_screen::robot_list_screen(const render_context& ctx):
-		  admin_shell{screen::robots, "Robots"},
+		  admin_shell{screen::robots, "Robots", access_of(ctx.session)},
 		  m_content{ctx.content},
 		  m_drafts{ctx.drafts},
 		  m_users{ctx.users},

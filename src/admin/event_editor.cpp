@@ -96,7 +96,7 @@ namespace admin
 		};
 
 		event_list_screen::event_list_screen(const render_context& ctx):
-		  admin_shell{screen::events, "Events"},
+		  admin_shell{screen::events, "Events", access_of(ctx.session)},
 		  m_content{ctx.content},
 		  m_drafts{ctx.drafts},
 		  m_users{ctx.users},

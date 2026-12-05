@@ -100,7 +100,7 @@ namespace admin
 		};
 
 		photo_tray_screen::photo_tray_screen(const render_context& ctx):
-		  admin_shell{screen::photos, "Photos"},
+		  admin_shell{screen::photos, "Photos", access_of(ctx.session)},
 		  m_tray{ctx.tray},
 		  m_drafts{ctx.drafts},
 		  m_content{ctx.content},

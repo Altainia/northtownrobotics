@@ -168,7 +168,7 @@ namespace admin
 		};
 
 		attachment_review_screen::attachment_review_screen(const render_context& ctx):
-		  admin_shell{screen::media, "Task attachments"},
+		  admin_shell{screen::media, "Task attachments", access_of(ctx.session)},
 		  m_db{ctx.tasks_store},
 		  m_formats{ctx.formats},
 		  m_users{ctx.users},

@@ -82,7 +82,7 @@ namespace admin
 		}
 	} // namespace
 
-	admin_shell::admin_shell(screen active, const std::string& title)
+	admin_shell::admin_shell(screen active, const std::string& title, admin_access access)
 	{
 		setStyleClass("admin");
 
@@ -122,6 +122,11 @@ namespace admin
 
 		const bool            in_content   = group_of(active) == tab_group::content;
 		Wt::WContainerWidget* content_list = nullptr;
+		// Content is shown only to a viewer who may open a screen under it,
+		// and leads to the first of them: Pages, or Photos for someone who
+		// may only upload photos. Set here, once.
+		const auto content_link = content_landing(access);
+		bool       content_tab  = false;
 
 		// One tab: an <li> holding a page link, never an InternalPath one: a
 		// tab is something a person opens in a new tab, and an InternalPath
@@ -158,15 +163,12 @@ namespace admin
 			auto* list = top;
 			if(info.group == tab_group::content)
 			{
-				if(m_content_item == nullptr)
+				if(!content_tab && content_link.has_value())
 				{
 					// The Content tab takes the group's place in the top
-					// row. It leads to Pages until set_viewer points it at
-					// this viewer's first content screen (content_landing).
-					const auto landing = content_landing(admin_access::full).value_or(info.path);
-					const auto [li, link] = add_tab(top, landing, "Content");
-					m_content_item        = li;
-					m_content_link        = link;
+					// row, leading to this viewer's first content screen.
+					content_tab      = true;
+					auto* const link = add_tab(top, *content_link, "Content").second;
 					if(in_content)
 					{
 						// The current section rather than the current page:
@@ -480,23 +482,6 @@ namespace admin
 			}
 		}
 
-		// Content is shown only to a viewer who may open a screen under it,
-		// and leads to the first of them: Pages, or Photos for someone who
-		// may only upload photos.
-		if(m_content_item == nullptr)
-		{
-			return;
-		}
-		if(const auto landing = content_landing(access); landing.has_value())
-		{
-			m_content_link->setLink(ui::page_link(std::string{*landing}));
-			ui::in_session(m_content_link, std::string{*landing});
-		}
-		else
-		{
-			m_content_link = nullptr;
-			std::exchange(m_content_item, nullptr)->removeFromParent();
-		}
 	}
 
 	// Every screen in the admin frame gets the Inbox tab's count from here.

@@ -12,7 +12,7 @@ namespace admin
 {
 	template<typename Entry>
 	draft_item_editor<Entry>::draft_item_editor(long long id, const render_context& ctx, item_editor_words words):
-	  admin_shell{traits::list, words.shell_title},
+	  admin_shell{traits::list, words.shell_title, access_of(ctx.session)},
 	  m_content{ctx.content},
 	  m_revisions{ctx.revisions},
 	  m_drafts{ctx.drafts},

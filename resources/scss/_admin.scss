@@ -77,7 +77,7 @@
 
 // The Content row sits under the top row, set in from its edge so it reads
 // as the group the Content tab opened.
-.admin-nav-row + .admin-nav-row {
+.admin-nav-content {
   margin-top: v.$space-xs;
   padding-inline-start: v.$space-lg;
 }

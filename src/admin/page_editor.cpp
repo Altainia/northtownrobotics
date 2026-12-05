@@ -131,7 +131,7 @@ namespace admin
 		};
 
 		page_list_screen::page_list_screen(const render_context& ctx):
-		  admin_shell{screen::pages, "Pages"},
+		  admin_shell{screen::pages, "Pages", access_of(ctx.session)},
 		  m_content{ctx.content},
 		  m_drafts{ctx.drafts},
 		  m_revisions{ctx.revisions},
@@ -502,7 +502,7 @@ namespace admin
 		};
 
 		page_editor_screen::page_editor_screen(const page_entry& page, const render_context& ctx):
-		  admin_shell{screen::pages, "Edit page"},
+		  admin_shell{screen::pages, "Edit page", access_of(ctx.session)},
 		  m_content{ctx.content},
 		  m_revisions{ctx.revisions},
 		  m_drafts{ctx.drafts},

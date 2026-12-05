@@ -306,7 +306,8 @@ namespace admin
 		  // northtown_app sets alongside it. A worklist page is titled for
 		  // its list. Both sit under the Overview tab.
 		  admin_shell{screen::dashboard,
-		              page.has_value() ? std::string{worklist_for(*page).title} : std::string{"Site administration"}},
+		              page.has_value() ? std::string{worklist_for(*page).title} : std::string{"Site administration"},
+		              access_of(ctx.session)},
 		  m_page{page},
 		  m_drafts_only{is_limited(access_of(ctx.session))},
 		  m_content{ctx.content},

@@ -116,7 +116,7 @@ namespace admin
 		};
 
 		sponsor_list_screen::sponsor_list_screen(const render_context& ctx):
-		  admin_shell{screen::sponsors, "Sponsors"},
+		  admin_shell{screen::sponsors, "Sponsors", access_of(ctx.session)},
 		  m_content{ctx.content},
 		  m_drafts{ctx.drafts},
 		  m_users{ctx.users},

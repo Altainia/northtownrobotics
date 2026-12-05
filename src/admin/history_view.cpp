@@ -325,7 +325,7 @@ namespace admin
 		};
 
 		history_screen::history_screen(const render_context& ctx):
-		  admin_shell{screen::history, "History"},
+		  admin_shell{screen::history, "History", access_of(ctx.session)},
 		  m_content{ctx.content},
 		  m_revisions{ctx.revisions},
 		  m_users{ctx.users},

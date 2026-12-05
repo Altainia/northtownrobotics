@@ -13,6 +13,7 @@
 
 #include "admin/admin_routes.hpp"
 #include "admin/admin_shell.hpp"
+#include "attendance/attendance_db.hpp"
 #include "admin/dashboard_view.hpp"
 #include "admin_test_fixture.hpp"
 #include "png_fixtures.hpp"
@@ -2540,6 +2541,29 @@ TEST_CASE("on /admin/accounts there is no second row", "[admin_bar]")
 	CHECK(html.find("id=\"admin-tab-pages\"") == std::string::npos);
 	CHECK(anchor_tag(html, "admin-tab-accounts").find("aria-current=\"page\"") != std::string::npos);
 	CHECK(anchor_tag(html, "admin-tab-content").find("aria-current") == std::string::npos);
+}
+
+TEST_CASE("on /attendance/terminals there is no second row and Terminals is the current page", "[admin_bar]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"admin-bar-terminals"};
+	fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
+	attendance::attendance_db store{fixture.db_path.string()};
+	auto                      ctx = fixture.context();
+	ctx.attendance                = &store;
+
+	const auto screen = admin::render_terminals_screen(ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+	CHECK(bar_row(html, "admin-nav-top")
+	      == std::vector<std::string>{"Overview", "Content", "Accounts", "Terminals", "History", "Inbox"});
+	CHECK(html.find("id=\"admin-nav-content\"") == std::string::npos);
+	CHECK(html.find("id=\"admin-tab-pages\"") == std::string::npos);
+	CHECK(anchor_tag(html, "admin-tab-terminals").find("aria-current=\"page\"") != std::string::npos);
+	CHECK(anchor_tag(html, "admin-tab-content").find("aria-current") == std::string::npos);
+	CHECK(anchor_tag(html, "admin-tab-overview").find("aria-current") == std::string::npos);
 }
 
 TEST_CASE("the Inbox tab keeps its badge and its accessible name", "[admin_bar]")

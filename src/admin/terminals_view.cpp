@@ -128,7 +128,7 @@ namespace admin
 		};
 
 		terminals_screen::terminals_screen(const render_context& ctx):
-		  admin_shell{screen::terminals, "Attendance terminals"},
+		  admin_shell{screen::terminals, "Attendance terminals", access_of(ctx.session)},
 		  m_store{*ctx.attendance},
 		  m_users{ctx.users},
 		  m_session{ctx.session},

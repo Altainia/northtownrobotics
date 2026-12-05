@@ -127,7 +127,7 @@ namespace admin
 		{
 		public:
 			accounts_view(const render_context& ctx, account_filter filter):
-			  admin_shell{screen::accounts, "Accounts"},
+			  admin_shell{screen::accounts, "Accounts", access_of(ctx.session)},
 			  m_deps{deps_from(ctx)},
 			  m_filter{std::move(filter)}
 			{
@@ -621,7 +621,7 @@ namespace admin
 		// as pages too (a bookmark, a new tab).
 		if(rest == "/new")
 		{
-			auto shell = std::make_unique<admin_shell>(screen::accounts, "Accounts");
+			auto shell = std::make_unique<admin_shell>(screen::accounts, "Accounts", access_of(ctx.session));
 			shell->body()->addNew<account_create>(deps_from(ctx), account_mode::page);
 			return shell;
 		}
@@ -636,7 +636,7 @@ namespace admin
 			{
 				return nullptr;
 			}
-			auto        shell  = std::make_unique<admin_shell>(screen::accounts, "Accounts");
+			auto        shell  = std::make_unique<admin_shell>(screen::accounts, "Accounts", access_of(ctx.session));
 			auto* const manage = shell->body()->addNew<account_manage>(deps_from(ctx), *id, account_mode::page);
 			if(tail == "/delete" && manage->found())
 			{
