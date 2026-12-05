@@ -17,10 +17,12 @@
 // (mark_changed, mark_restored) stands; a clean or a settle ends both. Its Save button follows it (follow_dirty): disabled with its own
 // label, or "Saved ✓" straight after a save, while the form is clean, and
 // enabled with its own label once something is typed. After a successful save
-// the server says so (mark_saved, or mark_clean when the label stays); after a
-// change the browser did not type (an image picked in a popup) it marks the
-// form itself (mark_changed). Any other control whose words follow the form (a
-// status line, a second action) uses follow_dirty_label, and
+// the server says so (mark_saved, or mark_clean when the label stays); after it
+// writes a field itself (an image picked in a popup) it asks the browser to
+// judge the fields again (recheck_dirty), and after a change the fields cannot
+// show (a chip added) it marks the form itself (mark_changed). Any other
+// control whose words follow the form (a status line, a second action) uses
+// follow_dirty_label, and
 // disable_when_clean when it too has nothing to do on a clean form.
 //
 // The server renders the clean words and leaves every control enabled, which
@@ -198,7 +200,18 @@ namespace ui
 		detail::send_dirty_call("settle", form_id);
 	}
 
-	// A change the browser did not type (an image picked in a popup). Ends
+	// The server wrote a field's value, or heard of one typed (an image key:
+	// typed and left, or picked in a popup, which writes the key into the
+	// field): the form is judged by its fields as typing is, so a key put back
+	// to what it held is no change. Ends a restored form's "kept"
+	// (mark_restored) when a field now differs.
+	inline void recheck_dirty(const std::string& form_id)
+	{
+		detail::send_dirty_call("check", form_id);
+	}
+
+	// A change the fields cannot show (a chip added, a refused edit drawn
+	// again): dirty until a clean or settle, whatever the fields hold. Ends
 	// a restored form's "kept" (mark_restored): the change is new.
 	inline void mark_changed(const std::string& form_id)
 	{

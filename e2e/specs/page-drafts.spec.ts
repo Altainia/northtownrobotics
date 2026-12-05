@@ -332,6 +332,36 @@ test.describe('Page drafts', () => {
     }
   });
 
+  // The same for a section's image key, whose change the server hears of:
+  // typed, left and typed back, Save draft goes back to disabled.
+  test("a section's image key typed back is no change: Save draft is disabled again", async ({ browser }) => {
+    const context = await newContext(browser);
+    const page = await context.newPage();
+    try {
+      await signIn(page, drafter);
+      await openEditor(page);
+      const key = page.locator('input[id^="section-"][id$="-asset-key"]').first();
+      const loaded = await key.inputValue();
+      await expect(page.locator('#save-draft')).toBeDisabled();
+      await key.click();
+      await key.press('End');
+      await key.press('x');
+      await key.press('Tab');
+      await waitForDomQuiet(page);
+      await expect(page.locator('#save-draft')).toBeEnabled();
+      await key.click();
+      await key.press('End');
+      await key.press('Backspace');
+      await expect(key).toHaveValue(loaded);
+      await key.press('Tab');
+      await waitForDomQuiet(page);
+      await expect(page.locator('#save-draft')).toBeDisabled();
+      await expect(page.locator('#editor-bar-status')).toHaveText('No unsaved changes');
+    } finally {
+      await context.close();
+    }
+  });
+
   test('Add section keeps what was typed in another section', async ({ browser }) => {
     const context = await newContext(browser);
     const page = await context.newPage();

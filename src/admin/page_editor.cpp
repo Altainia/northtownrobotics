@@ -1084,8 +1084,9 @@ namespace admin
 						}
 						fields.asset_key.control->changed().connect(this, [this, id = section.id] { key_changed(id); });
 						// A picked image changes the field on the server, which
-						// the browser's own dirty marking never sees.
-						fields.asset_key.control->changed().connect(this, [this] { m_frame->mark_dirty(); });
+						// no browser event reports: the fields are judged again,
+						// so a key typed or picked back is no change.
+						fields.asset_key.control->changed().connect(this, [this] { m_frame->recheck_dirty(); });
 					}
 
 					// From the SAVED type, like every field here: a section

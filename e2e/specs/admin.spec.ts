@@ -4184,6 +4184,36 @@ test.describe('Save buttons follow the form', () => {
     }
   });
 
+  // The hero's key is a placed image field, whose change the server hears
+  // of: typed, left and typed back, Save draft goes back to disabled.
+  test("a robot's hero key typed back is no change: Save draft is disabled again", async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await openSeededRobotEditor(page);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const key = page.locator('#robot-hero-asset-key');
+      const save = page.locator('#save-draft');
+      const loaded = await key.inputValue();
+      await expect(save).toBeDisabled();
+      await key.click();
+      await key.press('End');
+      await key.press('x');
+      await key.press('Tab');
+      await waitForDomQuiet(page);
+      await expect(save).toBeEnabled();
+      await key.click();
+      await key.press('End');
+      await key.press('Backspace');
+      await expect(key).toHaveValue(loaded);
+      await key.press('Tab');
+      await waitForDomQuiet(page);
+      await expect(save).toBeDisabled();
+      await expect(page.locator('#editor-bar-status')).toHaveText('No unsaved changes');
+    } finally {
+      await context.close();
+    }
+  });
+
   test('a refused robot Save draft stays dirty', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
@@ -4294,6 +4324,36 @@ test.describe('Save buttons follow the form', () => {
       await gotoSettled(page, '/admin/media/people');
       await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
       await expectPickedImageEnablesSave(page, '#staff-asset-0-choose', '#staff-asset-0', '#staff-save-0');
+    } finally {
+      await context.close();
+    }
+  });
+
+  // A change undone is no change, for an image key too: typed, left (its
+  // change reaches the server) and typed back, the row has nothing to save.
+  test('a staff photo key typed back is no change: Save is disabled again', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/media/people');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const field = page.locator('#staff-asset-0');
+      const save = page.locator('#staff-save-0');
+      const loaded = await field.inputValue();
+      await expect(save).toBeDisabled();
+      await field.click();
+      await field.press('End');
+      await field.press('x');
+      await field.press('Tab');
+      await waitForDomQuiet(page);
+      await expect(save).toBeEnabled();
+      await field.click();
+      await field.press('End');
+      await field.press('Backspace');
+      await expect(field).toHaveValue(loaded);
+      await field.press('Tab');
+      await waitForDomQuiet(page);
+      await expect(save).toBeDisabled();
+      await expect(save).toHaveText('Save');
     } finally {
       await context.close();
     }

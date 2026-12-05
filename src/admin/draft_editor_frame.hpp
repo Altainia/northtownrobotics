@@ -201,9 +201,12 @@ namespace admin
 		void set_focus_target(Wt::WWidget* target);
 
 		// form_dirty.js: clean after a write (mark_saved when the last bar
-		// was built just_saved), and dirty after a change the browser did
-		// not type (a picked image).
+		// was built just_saved); judged by the fields again after the server
+		// wrote one or heard of one changed (an image key, typed or picked:
+		// put back, it is no change); and dirty whatever the fields hold
+		// (the preview's copy, after a refused leave).
 		void mark_clean();
+		void recheck_dirty();
 		void mark_dirty();
 		// Dirty, from the person's stored unsaved copy: leaving asks nothing
 		// until they type again (ui::mark_restored).

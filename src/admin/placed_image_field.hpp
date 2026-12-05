@@ -50,14 +50,15 @@ namespace admin
 		placed_image_field& operator=(const placed_image_field&) = delete;
 
 		// Under `key` (already holding the key): the Choose image… button and
-		// the placement fields. `mark_dirty` runs when the key changes on the
-		// server (a picked image), which the browser's dirty mark never sees.
+		// the placement fields. `on_key_changed` runs when the server hears the
+		// key changed (typed and left, or a picked image, which no browser
+		// event reports), for the editor to judge its form again.
 		void build(Wt::WContainerWidget*                   form,
 		           ui::modal_dialog&                       picker,
 		           const form_field&                       key,
 		           std::string                             title,
 		           std::function<void(const std::string&)> announce,
-		           std::function<void()>                   mark_dirty);
+		           std::function<void()>                   on_key_changed);
 		// Forgets the widgets, before the editor clears what build() made.
 		void reset();
 

@@ -38,7 +38,7 @@ namespace admin
 	                               const form_field&                       key,
 	                               std::string                             title,
 	                               std::function<void(const std::string&)> announce,
-	                               std::function<void()>                   mark_dirty)
+	                               std::function<void()>                   on_key_changed)
 	{
 		reset();
 		m_key            = key;
@@ -78,7 +78,7 @@ namespace admin
 			show(current, placed != m_placements.end() ? &*placed : nullptr);
 		}
 		m_key.control->changed().connect([this] { key_changed(); });
-		m_key.control->changed().connect([mark_dirty = std::move(mark_dirty)] { mark_dirty(); });
+		m_key.control->changed().connect([on_key_changed = std::move(on_key_changed)] { on_key_changed(); });
 	}
 
 	void placed_image_field::clear_error()

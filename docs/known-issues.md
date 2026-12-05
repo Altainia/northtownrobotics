@@ -4411,13 +4411,17 @@ pressed by a unit test and, for most, a `javaScriptEnabled: false` e2e test (the
 by the unit test only). The pages of their own (`/admin/accounts/<id>/claim-link`, `/delete`) are
 reached by a load, not a post, and are scanned.
 
-### A change undone is no change, with two exceptions
+### A change undone is no change, with one exception
 
-- **A field the server marks on change stays dirty when typed back**: People's photo key, a page
-  section's image key and `placed_image_field` call `mark_changed`, so Save stays enabled and leaving
-  asks until a save or a discard. It errs toward asking.
 - **A field edited before any touch** (a browser's autofill) has no baseline and counts as changed until
   the next clean.
+
+An image key field (People's photo key, a page section's image key, `placed_image_field`) is judged by
+its value like any other: its `changed()` calls `ui::recheck_dirty`, not `mark_changed`, so a key typed
+and typed back is clean. A picked image writes the key into the same field, and the press on Choose
+image… took the field's baseline first, so the pick is dirty when the key differs and clean when the
+same key was picked again. A picked image's placement (its alt text and credit) shows in fields under the
+key, so it is judged the same way.
 
 The value rule is one module, `resources/js/field_value.js`, for popups and editors alike, so a box
 ticked in a popup is work there as it is in an editor's form (no popup draws a checkbox with JavaScript

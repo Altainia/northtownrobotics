@@ -609,9 +609,10 @@ namespace admin
 
 				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "staff-save-" + index_text);
 				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
-				// A picked photo sets the field on the server, which the browser's
-				// own dirty marking never sees.
-				asset_field.control->changed().connect(this, [form_id] { ui::mark_changed(form_id); });
+				// A picked photo sets the field on the server, which no browser
+				// event reports: the fields are judged again, so a key typed or
+				// picked back to what it held is no change.
+				asset_field.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
 				auto* const role_control    = role_field.control;
 				auto* const email_control   = email_field.control;
 				auto* const ordinal_control = ordinal_field.control;
@@ -715,9 +716,10 @@ namespace admin
 
 				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "alumni-save-" + index_text);
 				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
-				// A picked photo sets the field on the server, which the browser's
-				// own dirty marking never sees.
-				asset_field.control->changed().connect(this, [form_id] { ui::mark_changed(form_id); });
+				// A picked photo sets the field on the server, which no browser
+				// event reports: the fields are judged again, so a key typed or
+				// picked back to what it held is no change.
+				asset_field.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
 				auto* const year_control  = year_field.control;
 				auto* const role_control  = role_field.control;
 				auto* const note_control  = note_field.control;

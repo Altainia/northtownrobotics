@@ -445,6 +445,11 @@ namespace admin
 		ui::mark_clean(m_form_id);
 	}
 
+	void draft_editor_frame::recheck_dirty()
+	{
+		ui::recheck_dirty(m_form_id);
+	}
+
 	void draft_editor_frame::mark_dirty()
 	{
 		ui::mark_changed(m_form_id);

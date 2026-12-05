@@ -355,7 +355,7 @@ type, the task attachments page's Remove, My account's Remove my email, Terminal
 change**: a field typed and erased, a select moved back or a box unticked leaves the form clean, in every
 editor and every popup, and the task page's status line agrees with its Save as one types. Leaving a dirty
 editor asks in the site's own `#leave-dialog` (`window.confirm` only as a fallback on a page without the
-site shell); `docs/known-issues.md` has the two exceptions to "a change undone is no change". The task attachments page opens a
+site shell); `docs/known-issues.md` has the one exception to "a change undone is no change". The task attachments page opens a
 live task's name in the quick look. The drafted editors' frame (Publish…, Discard draft…) and Archive
 task keep the popups they already had.
 
@@ -500,14 +500,16 @@ and the colour profile it needs; the re-encode keeps no metadata anyway.
 
 **`resources/js/form_dirty.js` guards a dirty editor form, and adds a history entry while it is
 dirty.** A form marked `data-dirty-form` is dirty when **the server marked it** (`.mark`, `.restore`,
-or `data-dirty="1"` as rendered: a change the fields cannot show, an image picked or a chip added) **or a
+or `data-dirty="1"` as rendered: a change the fields cannot show, a chip added or a restored copy) **or a
 field's value differs from its baseline**, and clean after the server's `window.ntrFormDirty.clean(id)`.
 A control's baseline is its value just before the person first touches the form (a focus, press, key or
 edit inside it; never a focus the browser moves while `dialog.js` opens or closes a popup), so a value the server writes into an untouched field is never a change, and is forgotten
 on every clean, settle and `mark_saved`; a field edited with no touch first (autofill) counts as changed
 until the next clean. **A change undone is no change**: typed and erased, a select moved back, a box
-unticked. Controls inside `data-dirty-ignore` and those of a nested form are not compared. A server-marked
-field (an image key field, `mark_changed` on change) stays dirty when typed back, until a save. Controls
+unticked, an image key typed or picked back. Controls inside `data-dirty-ignore` and those of a nested form
+are not compared. A value the server writes into a field (an image picked into its key field) is not a
+mark: the field's `changed()` calls `ui::recheck_dirty` (`.check(id)`), which judges the fields again, the
+press that opened the picker having taken the baseline. Controls
 naming the form in `data-dirty-for` take their label and disabled state from it (the server renders the clean words, enabled, which a browser without JavaScript
 keeps). While a form is dirty: a same-tab link is held in the capture phase (before `in_session.js` and
 Wt's own handlers) and "Discard what you've entered?" is asked in the site's own popup, `#leave-dialog`
@@ -534,7 +536,7 @@ but pushes no guard, raises no `beforeunload` and asks on no link: the popup ask
 A new editor that keeps unsaved typing uses it, never a second listener, and sets its attributes and
 calls through `src/widgets/dirty_form.hpp` (`ui::track_dirty`, `follow_dirty` for a Save button,
 `follow_dirty_label` / `disable_when_clean` for any other control, `mark_saved`, `mark_clean`,
-`mark_changed`, `settle_clean`, `mark_restored`, `keep_dirty`, `render_dirty`, `exempt_from_leave`), never
+`recheck_dirty`, `mark_changed`, `settle_clean`, `mark_restored`, `keep_dirty`, `render_dirty`, `exempt_from_leave`), never
 by hand. `clean(id)` is unconditional; `settle(id)` is ignored
 while the form holds an `input` since its last `change` (typing the server has not been sent), so a
 server that found nothing unsaved after one field's change cannot clean away a second field typed
@@ -1101,7 +1103,8 @@ button disabled while the form is clean; `follow_dirty_label` / `disable_when_cl
 `#task-unsaved` line follows the form this way, "Unsaved changes." / "No unsaved changes.", so it and Save
 never disagree; the server only names the fields, "Unsaved changes: Title and End.");
 `mark_saved` shows `saved_label` ("Saved ✓") until the next change, `mark_changed` and `mark_clean`
-set the state from the server. `settle_clean` is the clean for "a field's change left nothing unsaved"
+set the state from the server, and `recheck_dirty` asks the browser to judge the fields again after the
+server wrote one (an image key picked; never `mark_changed` for that, or the key typed back stays dirty). `settle_clean` is the clean for "a field's change left nothing unsaved"
 (the task page's revert): the browser ignores it while typing since the last change is unsent; after
 a save or a discard use `mark_saved` / `mark_clean`, which always clean. A field that must not count as typing (the task page's Status select,
 Blocked by, assignee search and comment composer) is `data-dirty-ignore`. **A new Save button goes
