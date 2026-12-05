@@ -153,10 +153,10 @@ namespace admin
 			// Delete).
 			ui::confirm_popup*    m_confirm{nullptr};
 			ui::modal_dialog*     m_task_dialog{nullptr};
-			// Each task name's link as last built, by attachment id, and the
+			// Each task name's link as last built, by attachment id: the name
+			// that row draws, and the task it opens. m_looked_from is the
 			// attachment whose task name was pressed last: a quick look's close
 			// returns focus there.
-			// By attachment id: the name that row draws, and the task it opens.
 			struct task_link_ref
 			{
 				long long    task_id{0};
@@ -209,6 +209,8 @@ namespace admin
 			    // It opens only a live task. This page lists archived tasks
 			    // too, so one archived since it was drawn is not "no longer on
 			    // the board": it says what happened to the task instead.
+			    // Never read here: the quick look uses `where` only when `gone`
+			    // is empty, and `gone` is set.
 			    .where  = "board",
 			    .gone   = "is archived or was deleted.",
 			    .redraw = [this] { build(); },

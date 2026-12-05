@@ -964,6 +964,10 @@ namespace admin
 		}
 		// The form checked this already; the handler checks again, so a
 		// delete never rests on what a form did with the field.
+		// Only a forged press that skips the popup's own check reaches this,
+		// and Manage's summary has no label beside it, so the instruction is
+		// the useful sentence here. The field's own error says "What you
+		// typed does not match."
 		if(!ui::typed_matches(typed, user->username))
 		{
 			m_status.report("Type " + user->username + " to confirm.");

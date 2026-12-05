@@ -339,8 +339,8 @@
     sync();
   }
 
-  // The leave question (site_shell.cpp's #leave-dialog, a ui::modal_dialog
-  // this script opens and closes alone; dialog.js gives it Escape, Close and
+  // The leave question (site_shell.cpp's #leave-dialog, a native dialog built by
+  // ui::add_scripted_question (confirm_popup.cpp), which this script opens and closes alone; dialog.js gives it Escape, Close and
   // the outside click, each of which closes it). `leaving` is what is waiting
   // on the answer: a link ({link, discard}) or a Back ({back: true}). Any
   // close that is not Discard is Keep editing.

@@ -1228,7 +1228,7 @@ pair ships a combination nobody measured in one of the two themes. The QR code i
 ## Testing
 
 `ctest --test-dir build` covers unit tests plus the compiled-CSS contrast gate.
-`cd e2e && npm test` runs Playwright, including axe-core with zero exclusions.
+`cd e2e && npm test` runs Playwright, including axe-core with zero exclusions (a `posted` state's snapshot leaves out only Wt's keep-alive `<meta http-equiv="refresh">`, a known issue, below).
 
 **The axe gate is two sweeps, and the second one is the one you have to maintain.**
 `e2e/specs/a11y.spec.ts` scans every published route. `e2e/specs/a11y-states.spec.ts` scans a

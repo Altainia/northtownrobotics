@@ -4710,10 +4710,6 @@ async function openFixtureQuickLook(page: Page) {
   await waitForDomQuiet(page);
 }
 
-// /admin/media/tasks with at least one live task's attachment on it: one is
-// attached to the fixture task (a text file, removed by nothing: the
-// attachment list is the board's own) the first time no row offers a quick
-// look.
 // Takes the attachment reachAttachmentsPage planted off the board again, the
 // way a coach does: Remove, then the confirmation's action. Rows are told
 // apart by the fixture's own file name, so another worker's files stay.
@@ -4729,6 +4725,10 @@ async function removeFixtureAttachment(page: Page) {
 
 const A11Y_STATE_ATTACHMENT = 'a11y-state-attachment.txt';
 
+// /admin/media/tasks with at least one live task's attachment on it: one is
+// attached to the fixture task (a text file; the two /admin/media/tasks
+// states' `undo` removes it again) the first time no row offers a quick
+// look.
 async function reachAttachmentsPage(page: Page) {
   await gotoSettled(page, '/admin/media/tasks');
   if ((await page.locator('a[data-in-place][id^="attachment-task-"]').count()) === 0) {
@@ -5030,6 +5030,10 @@ async function runState(state: PageState, page: Page, scheme: Scheme) {
     ).toBeVisible();
   }
 
+  expect(
+    !state.posted || state.scripted === false,
+    `${state.name}: posted: true only means something with scripted: false (the snapshot is what takes the keep-alive refresh out)`,
+  ).toBe(true);
   if (state.scripted === false) {
     await scanUnscripted(page, state, scheme);
     return;
