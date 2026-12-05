@@ -148,6 +148,7 @@ The Handled / Unhandled toggle is not shown in this state. The Inbox tab stays i
   - It is open to the same people as today (`use_task_board`), and is the ordinary 404 for anyone else.
 - **The old addresses** `/tasks/notifications` and `/tasks/notifications/before/<id>` lead to the new ones, for bookmarks and open tabs.
   - A document request gets a permanent redirect (301).
+  - **Built as 302, decided 2026-12-05:** Wt 4.15 hard-codes 302 for session redirects, so the old address answers 302, not 301 (see `docs/known-issues.md`).
   - An Ajax tab that reaches the old internal path is sent to the new one by the app's routing.
   - This is done in the app's routing, never as a resource mounted under `/tasks/`. A mounted resource would stop Wt's httpd handing a bare `/tasks` to the app, the trap CLAUDE.md records for `/attendance`.
 - **The bell's "View all notifications"** links to `/notifications`. The task digest mail is unchanged: it links to tasks and `/tasks`, never to the notifications page (builder check; my call).
@@ -161,4 +162,4 @@ The Handled / Unhandled toggle is not shown in this state. The Inbox tab stays i
 - How "a live page has a contact form" is queried, provided it reads only live content and stays cheap enough to run on every header refresh.
 - How many messages the mail panel lists. The bell's "newest few" rule is the default.
 - The exact tint and its contrast pairs, within the rules above.
-- Whether the redirect from `/tasks/notifications` is a mounted resource or handled in the app's routing, provided a no-JavaScript request gets a real 301.
+- Whether the redirect from `/tasks/notifications` is a mounted resource or handled in the app's routing, provided a no-JavaScript request gets a real 301. **Amended 2026-12-05: it answers 302**, because Wt 4.15 hard-codes 302 for session redirects (see `docs/known-issues.md`).

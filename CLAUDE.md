@@ -82,6 +82,15 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-03-confirmation-popups-design.md` — every "are you sure?" one popup
   (and in place without JavaScript), a question stacked over a popup, the typed-username account
   delete, a change undone being no change, Revert changes on the task page, and the leave popup
+- `docs/superpowers/specs/2026-12-02-content-drafts-part-b-design.md` — sub-project 14 Part B: drafts for
+  robots, sponsors and events, an addendum to the drafts design
+- `docs/superpowers/specs/2026-12-03-preview-unsaved-design.md` — Preview keeping what was typed as a
+  private unsaved copy, rather than a warning about discarding it
+- `docs/superpowers/specs/2026-12-03-quick-fixes-design.md` — group 1 of the 2026-12-03 list: the small
+  frictions with one sensible fix each
+- `docs/superpowers/specs/2026-12-05-navigation-notifications-design.md` — group 3: the admin bar's
+  Content row, the mail icon shown only when contact is in use, a handled message never New, and
+  notifications at `/notifications`
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -384,8 +393,8 @@ task attachments page opens a
 live task's name in the quick look. The drafted editors' frame (Publish…, Discard draft…) and Archive
 task keep the popups they already had.
 
-Navigation and notifications (group 3, spec `2026-12-05-navigation-notifications-design.md`) is in
-progress. **The mail icon** (`src/contact/mail_badge.{hpp,cpp}`, on `ui::header_panel`: `#mail-toggle`,
+Navigation and notifications (group 3, spec `2026-12-05-navigation-notifications-design.md`) is
+complete. **The mail icon** (`src/contact/mail_badge.{hpp,cpp}`, on `ui::header_panel`: `#mail-toggle`,
 `#mail-panel`, `#mail-view-inbox`) sits immediately before the bell, only for a session holding
 `administer_site`, and only while **`contact::contact_in_use`** (`src/contact/contact_in_use.hpp`) is
 true: a live page has a `contact_form` section, or any message exists, handled or not. Both are asked

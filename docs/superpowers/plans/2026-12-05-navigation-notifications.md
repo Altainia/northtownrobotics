@@ -46,6 +46,7 @@
 3. **Old notification links without JavaScript.** `GET /tasks/notifications/before/<id>` answers a 301 to `/notifications/before/<id>`. An Ajax tab whose internal path becomes `/tasks/notifications` lands on `/notifications` (Task 5).
 4. **A press on the mail icon after the sign-in ended in another tab.** It follows the sign-out path like the bell, with no panel opened and nothing after the return (Task 2).
 5. **A new message that is already handled.** It is tinted with full-strength text, tagged New and Handled, and muted once opened (Task 3).
+   Superseded 2026-12-05: a handled message is never New (see the spec).
 
 ---
 
@@ -138,6 +139,8 @@
 - [ ] **Step 6:** Commit `feat(contact): a mail icon beside the bell, shown when contact is in use`.
 
 ### Task 3: The inbox: new rows tinted, and "contact isn't set up"
+
+Superseded 2026-12-05: a handled message is never New (see the spec).
 
 **Files:**
 - Modify:

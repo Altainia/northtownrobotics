@@ -419,8 +419,8 @@ leads to Pages (Photos for someone who may only upload photos). `admin::admin_sc
 | Robots | `/admin/robots` | Robot entries and each robot's gallery, saved as a draft; Preview, Publish and Unpublish |
 | Sponsors | `/admin/sponsors` | Sponsor entries and tier, saved as a draft; Preview, Publish and Unpublish |
 | Events | `/admin/events` | Event entries, saved as a draft; Preview, Publish and Unpublish |
-| Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/tasks` for every file attached to a task |
 | Photos | `/admin/photos` | The photo tray: photos uploaded without alt text, waiting for a draft to use them |
+| Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/tasks` for every file attached to a task |
 | People | `/admin/media/people` | Staff and alumni, and a coach's photo |
 | Accounts | `/admin/accounts` | Every account: search, role filters, **+ Create account**, and **Manage** for the role, attendance number, the attendance editing grant and the two drafting grants, a new claim link and its QR (asking first for an account already set up, never on your own), and deleting the account. `manage_users` only (coaches and admins) |
 | Terminals | `/attendance/terminals` | The door terminals and their refused entries. Admins by role only |
