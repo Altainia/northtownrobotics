@@ -279,6 +279,10 @@ private:
 	bool try_verify_path(const std::string& path);
 	bool try_admin_path(const std::string& path);
 	bool try_tasks_path(const std::string& path);
+	// /notifications and its older pages, for use_task_board; anyone else
+	// gets the ordinary 404. The old /tasks/notifications addresses are
+	// try_tasks_path's redirect here.
+	bool try_notifications_path(const std::string& path);
 	// /account/password: a signed-in member's change-password page, the
 	// popup's no-JavaScript twin. Anyone else gets the ordinary 404.
 	bool try_account_path(const std::string& path);

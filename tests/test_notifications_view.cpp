@@ -213,7 +213,8 @@ TEST_CASE("a group's heading is its task's page link", "[notifications_view]")
 	REQUIRE(group != nullptr);
 	const auto html = render(*group);
 	INFO(html);
-	CHECK(html.find("<h3") != std::string::npos);
+	// One level under the page's h1, the view's own heading.
+	CHECK(html.find("<h2") != std::string::npos);
 	// Person-typed, so plain text.
 	CHECK(html.find("&lt;b&gt;Chassis&lt;/b&gt; mount") != std::string::npos);
 	std::vector<Wt::WAnchor*> anchors;
@@ -916,7 +917,7 @@ TEST_CASE("without JavaScript, Show older is a page link below the oldest row sh
 	REQUIRE(older != nullptr);
 	CHECK(older->link().type() == Wt::LinkType::Url);
 	CHECK(older->link().url() ==
-	      app.bookmarkUrl("/tasks/notifications/before/" + std::to_string(all[49].id)));
+	      app.bookmarkUrl("/notifications/before/" + std::to_string(all[49].id)));
 	// The toggle's own Save, for a browser that cannot save on change.
 	CHECK(find_by_id(&view, "notifications-show-read-save") != nullptr);
 }
@@ -1107,5 +1108,5 @@ TEST_CASE("before_id starts the page below that id", "[notifications_view]")
 	// A way back to the newest.
 	auto* const newest = dynamic_cast<Wt::WAnchor*>(find_by_id(&view, "notifications-newest"));
 	REQUIRE(newest != nullptr);
-	CHECK(newest->link().url() == app.bookmarkUrl("/tasks/notifications"));
+	CHECK(newest->link().url() == app.bookmarkUrl("/notifications"));
 }

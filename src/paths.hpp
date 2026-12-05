@@ -89,12 +89,18 @@ namespace paths
 	inline constexpr std::string_view account_prefix       = "/account/";
 	inline constexpr std::string_view change_password_path = "/account/password";
 
+	// The notifications page (tasks::notifications_root) and its older pages
+	// without JavaScript. Routed by northtown_app ahead of page lookup, for
+	// use_task_board, and the site's ordinary 404 for anyone else, as /tasks.
+	inline constexpr std::string_view notifications_path   = "/notifications";
+	inline constexpr std::string_view notifications_prefix = "/notifications/";
+
 	// Every path prefix something other than a content page answers on.
 	//
-	// Two sources, one list. The first eleven are mounted or routed by the
+	// Two sources, one list. The first twelve are mounted or routed by the
 	// application (the media resource, claim links, robot pages, the admin
 	// surface, tasks, task attachments, the theme switch, the unlisted-file
-	// preview, attendance, the account pages); the last four are served straight from the docroot
+	// preview, attendance, the account pages, notifications); the last four are served straight from the docroot
 	// allow-list README.md documents. Both kinds fail the same way: Wt's
 	// built-in httpd answers under a mounted resource's or a static
 	// directory's prefix before the request reaches the application, so a
@@ -106,18 +112,19 @@ namespace paths
 	// of sync twice — once with paths::media_prefix, once by omitting
 	// wt-resources until a final review caught it. Adding a static prefix or
 	// mounting a resource means adding one line here and nothing else.
-	inline constexpr std::array<std::string_view, 15> claimed_prefixes{
-	  media_prefix,      // "/asset/"
-	  claim_prefix,      // "/claim/"
-	  verify_prefix,     // "/verify/"
-	  robot_prefix,      // "/robots/"
-	  admin_prefix,      // "/admin/"
-	  tasks_prefix,      // "/tasks/"
-	  attachment_prefix, // "/attachment/"
-	  theme_prefix,      // "/theme/"
-	  unlisted_prefix,   // "/unlisted/"
-	  attendance_prefix, // "/attendance/"
-	  account_prefix,    // "/account/"
+	inline constexpr std::array<std::string_view, 16> claimed_prefixes{
+	  media_prefix,         // "/asset/"
+	  claim_prefix,         // "/claim/"
+	  verify_prefix,        // "/verify/"
+	  robot_prefix,         // "/robots/"
+	  admin_prefix,         // "/admin/"
+	  tasks_prefix,         // "/tasks/"
+	  attachment_prefix,    // "/attachment/"
+	  theme_prefix,         // "/theme/"
+	  unlisted_prefix,      // "/unlisted/"
+	  attendance_prefix,    // "/attendance/"
+	  account_prefix,       // "/account/"
+	  notifications_prefix, // "/notifications/"
 	  "/css/",
 	  "/js/",
 	  "/fonts/",
@@ -219,7 +226,7 @@ namespace paths
 	}
 
 	// Whether the page at `path` depends on who is signed in: the task board,
-	// the admin screens, attendance and the account pages answer a signed-out
+	// notifications, the admin screens, attendance and the account pages answer a signed-out
 	// visitor with the ordinary 404, and /members with the sign-in form. Whole
 	// segments only, so /tasksforce and /membership are not. The bare
 	// /attendance is not either: Wt never hands it to the application.
@@ -229,7 +236,8 @@ namespace paths
 			return path == exact || path.starts_with(prefix);
 		};
 		return at_or_under(tasks_path, tasks_prefix) || at_or_under(admin_path, admin_prefix) ||
-		       path.starts_with(attendance_prefix) || path.starts_with(account_prefix) || path == members_path;
+		       at_or_under(notifications_path, notifications_prefix) || path.starts_with(attendance_prefix) ||
+		       path.starts_with(account_prefix) || path == members_path;
 	}
 
 	// Whether a tab that found its sign-in ended may be sent back to `path`

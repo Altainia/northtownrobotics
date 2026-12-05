@@ -355,6 +355,30 @@ TEST_CASE("unlisted is reserved as a page slug")
 	CHECK(result.errors.front().find("unlisted") != std::string::npos);
 }
 
+TEST_CASE("a page seeded with the slug notifications fails at seed time")
+{
+	// /notifications is the notifications page, routed ahead of page lookup,
+	// so a page with this slug would be unreachable. A literal, not the
+	// table, so the prefix's removal from claimed_prefixes fails here.
+	const auto dir = make_content_dir("notificationsslug");
+	write_file(dir / "pages.json", R"({"pages":[{
+	  "slug": "notifications",
+	  "title": "Notifications",
+	  "nav_label": "Notifications",
+	  "nav_order": 1,
+	  "published": true,
+	  "meta_description": "",
+	  "sections": []
+	}]})");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	CHECK(result.pages == 0);
+	REQUIRE_FALSE(result.errors.empty());
+	CHECK(result.errors.front().find("notifications") != std::string::npos);
+}
+
 TEST_CASE("a page slugged with any claimed prefix is refused")
 {
 	// Wt's httpd claims a whole path prefix for a mounted resource or a

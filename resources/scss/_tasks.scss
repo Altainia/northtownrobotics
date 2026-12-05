@@ -19,7 +19,10 @@
 
 // ── The shell (tasks_shell.cpp) ─────────────────────────────────────────────
 
-.tasks-shell {
+// The notifications page (render_notifications_screen) is a page of its own,
+// outside the shell, but sits in the same frame.
+.tasks-shell,
+.notifications-page {
   padding: v.$space-lg;
   max-width: 72rem;
   margin: 0 auto;

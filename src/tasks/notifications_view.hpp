@@ -37,8 +37,8 @@ namespace tasks
 	// is "updated this task". Public so a test can hold it to that.
 	std::string verb_phrase(const std::string& kind);
 
-	// The notifications screen at /tasks/notifications (and, without
-	// JavaScript, its older pages at /tasks/notifications/before/<id>): the
+	// The notifications page at /notifications (and, without JavaScript, its
+	// older pages at /notifications/before/<id>): the
 	// viewer's stored notifications, newest first, grouped under their task
 	// (group_by_task). Each row has its own Mark read, or Mark unread on a
 	// read one; read rows are listed only when the member's "Show read
@@ -47,9 +47,9 @@ namespace tasks
 	// notifications".
 	//
 	// Writes only the viewer's own rows and that one preference. Like
-	// timeline_view, this takes no permissions object: render_tasks_screen
-	// only reaches this after the route-level use_task_board check, and
-	// requires_manage is false in tasks_screens — there is nothing here a
+	// timeline_view, this takes no permissions object:
+	// render_notifications_screen only reaches this after the route-level
+	// use_task_board check — there is nothing here a
 	// viewer could do that needs gating beyond "this is your own list,"
 	// which viewer_id itself scopes (task_db refuses another member's row).
 	//

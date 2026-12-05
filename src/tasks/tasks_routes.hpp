@@ -19,7 +19,6 @@ namespace tasks
 	{
 		board,
 		timeline,
-		notifications,
 		archive,
 		settings,
 	};
@@ -36,14 +35,12 @@ namespace tasks
 		bool             requires_manage;
 	};
 
-	inline constexpr std::array<screen_info, 5> tasks_screens{{
+	// Notifications are not here: they are a page of their own,
+	// /notifications (notifications_root below), whose unread count is the
+	// bell's alone.
+	inline constexpr std::array<screen_info, 4> tasks_screens{{
 	  {screen::board, "/tasks", "Board", false},
 	  {screen::timeline, "/tasks/timeline", "Timeline", false},
-	  // requires_manage is false: every board user has notifications. The
-	  // sub-nav link carries the unread count as real text, added by
-	  // tasks_shell.cpp, because a bare numeric badge says nothing to a
-	  // screen reader.
-	  {screen::notifications, "/tasks/notifications", "Notifications", false},
 	  // requires_manage is false: archiving is a coach's write, but LOOKING
 	  // at what was archived is not. A member who watched a card vanish from
 	  // the board needs somewhere to find it, exactly as the timeline and the
@@ -125,11 +122,12 @@ namespace tasks
 		return task_id_from_path(path.substr(0, path.size() - archive_suffix.size()));
 	}
 
-	// An older page of /tasks/notifications without JavaScript: the rows
-	// older than <id>, "/tasks/notifications/before/<id>". With JavaScript
-	// the list's "Show older notifications" appends in place instead.
-	inline constexpr std::string_view notifications_root          = "/tasks/notifications";
-	inline constexpr std::string_view notifications_before_prefix = "/tasks/notifications/before/";
+	// The notifications page, a page of its own outside the task board
+	// (paths::notifications_prefix is its claimed prefix). Its older pages
+	// without JavaScript are "/notifications/before/<id>", the rows older
+	// than <id>; with JavaScript "Show older notifications" appends in place.
+	inline constexpr std::string_view notifications_root          = "/notifications";
+	inline constexpr std::string_view notifications_before_prefix = "/notifications/before/";
 
 	inline std::string notifications_before_path(long long id)
 	{
@@ -150,6 +148,28 @@ namespace tasks
 			return std::nullopt;
 		}
 		return id;
+	}
+
+	// Where an old notifications address has moved: "/tasks/notifications"
+	// to "/notifications", and anything under "/tasks/notifications/" to the
+	// same under "/notifications/", or nullopt for any other path. Whatever
+	// follows is carried as it is, so the new address alone decides between
+	// a page and the 404. northtown_app answers it, in its own routing and
+	// never through a resource mounted under /tasks/ (which would stop Wt's
+	// httpd handing a bare /tasks to the app: the /attendance trap).
+	inline std::optional<std::string> moved_notifications_path(std::string_view path)
+	{
+		constexpr std::string_view old_root = "/tasks/notifications";
+		if(!path.starts_with(old_root))
+		{
+			return std::nullopt;
+		}
+		const auto rest = path.substr(old_root.size());
+		if(!rest.empty() && rest.front() != '/')
+		{
+			return std::nullopt;
+		}
+		return std::string{notifications_root} + std::string{rest};
 	}
 
 	// What the board shows: whose tasks, and of which type. Filters are path

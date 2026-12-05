@@ -527,6 +527,11 @@ void northtown_app::handle_path(const std::string& path)
 		return;
 	}
 
+	if(try_notifications_path(path))
+	{
+		return;
+	}
+
 	if(try_account_path(path))
 	{
 		return;
@@ -1077,6 +1082,21 @@ bool northtown_app::try_tasks_path(const std::string& path)
 		return true;
 	}
 
+	// Notifications moved to /notifications: an old address (a bookmark, an
+	// open tab, a history entry) is sent on to the new one. navigate_now, so
+	// a document request is answered with a redirect (Wt's, which is always
+	// a 302: WebRenderer.C writes the status itself) and an Ajax tab's
+	// address follows; handle_path renders the new path in this response
+	// either way. Here, in the app's routing, and never as a resource mounted
+	// under /tasks/: that would stop Wt's httpd handing a bare /tasks to the
+	// application, the /attendance trap. After the capability check, so
+	// anyone else still gets the 404 at the old address.
+	if(const auto moved = tasks::moved_notifications_path(path); moved.has_value())
+	{
+		navigate_now(*moved);
+		return true;
+	}
+
 	auto ctx = make_render_context();
 	if(auto screen = tasks::render_tasks_screen(path, ctx); screen)
 	{
@@ -1085,6 +1105,38 @@ bool northtown_app::try_tasks_path(const std::string& path)
 		// before signing in, and without this the board would render under
 		// show_not_found()'s "Page not found" title.
 		setTitle("Task board | Northtown Robotics");
+		setInternalPathValid(true);
+		m_shell->content()->addWidget(std::move(screen));
+		m_shell->set_active("");
+		return true;
+	}
+
+	show_not_found();
+	return true;
+}
+
+bool northtown_app::try_notifications_path(const std::string& path)
+{
+	if(path != paths::notifications_path && !path.starts_with(paths::notifications_prefix))
+	{
+		return false;
+	}
+
+	// The task board's own gate and answer: the site's ordinary 404, never a
+	// sign-in prompt or a 403, and true either way, so no page slugged
+	// "notifications" can answer (the prefix is in paths::claimed_prefixes).
+	if(!auth::can(m_session.capabilities, auth::capability::use_task_board))
+	{
+		show_not_found();
+		return true;
+	}
+
+	auto ctx = make_render_context();
+	if(auto screen = tasks::render_notifications_screen(path, ctx); screen)
+	{
+		// Load-bearing, as in try_tasks_path: the refusal above runs in this
+		// same session for anyone who opens the path before signing in.
+		setTitle("Notifications | Northtown Robotics");
 		setInternalPathValid(true);
 		m_shell->content()->addWidget(std::move(screen));
 		m_shell->set_active("");

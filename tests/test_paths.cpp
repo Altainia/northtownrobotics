@@ -103,7 +103,7 @@ TEST_CASE("the tasks prefix reserves its slug")
 	// The reservation is derived, not hand-written. If someone adds a prefix
 	// to claimed_prefixes and this count is not updated, that is the reminder
 	// that seed_loader's refusal list just changed.
-	CHECK(paths::claimed_prefixes.size() == 15);
+	CHECK(paths::claimed_prefixes.size() == 16);
 }
 
 TEST_CASE("the attachment prefix reserves its slug")
@@ -124,7 +124,7 @@ TEST_CASE("verify is a reserved prefix, so no page can take that slug")
 	// these, and /verify/<token> is dispatched before page lookup — so a page
 	// at that slug would be unreachable in a way nobody would diagnose
 	// quickly.
-	CHECK(paths::claimed_prefixes.size() == 15);
+	CHECK(paths::claimed_prefixes.size() == 16);
 	CHECK(paths::reserved_slugs().contains("verify"));
 }
 
@@ -172,19 +172,30 @@ TEST_CASE("account is a claimed prefix, so no page can take that slug")
 	CHECK(paths::change_password_path.starts_with(paths::account_prefix));
 }
 
+TEST_CASE("claimed_prefixes holds notifications (16 entries)")
+{
+	// /notifications is routed ahead of page lookup (the notifications page,
+	// moved out of /tasks): a page slugged "notifications" would be
+	// unreachable.
+	CHECK(paths::claimed_prefixes.size() == 16);
+	CHECK(paths::reserved_slugs().contains("notifications"));
+	CHECK(paths::notifications_prefix == "/notifications/");
+}
+
 TEST_CASE("is_signed_in_path names the paths whose page depends on who is signed in")
 {
 	// Each answers a signed-out visitor differently from a member: the 404
 	// (tasks, admin, attendance, account) or the sign-in form (members).
 	for(const auto* path: {"/tasks", "/tasks/42", "/tasks/timeline/mine", "/admin", "/admin/inbox", "/attendance/",
-	                       "/attendance/me", "/account/password", "/members"})
+	                       "/attendance/me", "/account/password", "/members", "/notifications",
+	                       "/notifications/before/42"})
 	{
 		CAPTURE(path);
 		CHECK(paths::is_signed_in_path(path));
 	}
 	// Public pages, single-use links and look-alikes are not.
 	for(const auto* path: {"/", "/schedule", "/robots/tim", "/claim/abc", "/verify/abc", "/tasksforce", "/administrivia",
-	                       "/membership", "/accounting", "/attendance", ""})
+	                       "/membership", "/accounting", "/attendance", "/notificationsx", ""})
 	{
 		CAPTURE(path);
 		CHECK_FALSE(paths::is_signed_in_path(path));

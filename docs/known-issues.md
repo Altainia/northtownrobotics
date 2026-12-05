@@ -976,9 +976,8 @@ each over `task_notification`, built from one `where` clause.
 `northtown_app::handle_path` runs it on every internal path change including the public home
 page and the contact form) calls `unread_for(viewer, 0)` exactly **once** and derives both the
 toggle's count and the panel's five-row preview from that single result, so the total and the
-preview can never disagree. `tasks_shell.cpp`'s own `unread_count` call for the sub-nav's
-"(N unread)" text is a **separate** call, made only on `/tasks/*` renders, over the same `where`
-clause.
+preview can never disagree. The task board's sub-nav no longer carries an "(N unread)" count
+(notifications moved to `/notifications`, a page of their own): the bell is the one count.
 
 ### Mentions
 
@@ -4043,11 +4042,11 @@ watermark; the three notes it closed are under [Notifications](#notifications) a
   watch. Each is read or unread on its own: a row's "Mark read" / "Mark unread" changes only it,
   "Mark all as read" every unread one, and viewing the task (its page, the board's quick look, the
   page without JavaScript) reads every row of the viewer's on it, a row marked unread by hand
-  included. The bell, its preview, the sub-nav's "(N unread)", the list and the digest are all
-  built from the one `where` clause in `task_db_collab.cpp`.
+  included. The bell, its preview, the list and the digest are all built from the one `where`
+  clause in `task_db_collab.cpp`.
 - **Read rows are kept forever.** There is no pruning, retention job or per-person cap, by the
   design's non-goals; "Show read notifications" (per member, off by default) shows them, fifty to a
-  page, then "Show older notifications" (appended in place, or `/tasks/notifications/before/<id>`
+  page, then "Show older notifications" (appended in place, or `/notifications/before/<id>`
   without JavaScript). The table grows by one row per watcher per event. Account deletion removes
   the departed member's own rows, with their watches and board preferences (so no later event
   writes a row for them); the rows they caused stay, naming "a removed member".
@@ -4502,3 +4501,23 @@ name is a plain page link there, not a quick look.
 message exists. A published page whose title is a NEEDS-INPUT marker still counts, though visitors get
 the ordinary 404 for it (`content::is_for_visitors`): the mail icon shows, and `/admin/inbox` shows the
 ordinary empty list rather than "Contact isn't set up yet.", while no visitor can reach the form.
+
+### The old notifications addresses redirect with a 302, not a 301
+
+`/tasks/notifications` and `/tasks/notifications/before/<id>` lead to `/notifications` and
+`/notifications/before/<id>` (`tasks::moved_notifications_path`), answered in `northtown_app`'s
+routing (`try_tasks_path`, through `navigate_now`) and never by a resource mounted under `/tasks/`,
+which would stop Wt's httpd handing a bare `/tasks` to the application (the `/attendance` trap
+above). The spec asked a document request for a permanent redirect, but **Wt has no way for the
+application to choose the status**: `WebRenderer.C` writes `302` itself for every redirect a session
+makes. So a bookmark or a browser without JavaScript gets a 302 to the new address, followed at
+once; a search engine would keep the old address, which matters nothing here (it was never public:
+a signed-out visitor got, and gets, the 404). A real 301 would need a mounted resource, which is the
+trap, or a `redir` in the `Caddyfile`, which the dev server and the e2e suite never pass through.
+
+The redirect runs after `use_task_board` is checked, so anyone else still gets the 404 at the old
+address. **An Ajax tab** that reaches the old internal path is moved to the new one with a pushed
+history entry, as every `navigate_now` is, so Back from there would land on the old entry and be
+sent forward again (Wt gives no replace-state for an internal path). Nothing on the site links to the
+old address any more, and a deploy restarts the server, so a tab from before the move reloads as a
+document request and gets the 302 instead.

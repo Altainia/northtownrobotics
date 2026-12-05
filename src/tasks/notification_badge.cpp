@@ -211,7 +211,7 @@ namespace tasks
 		}
 
 		// Newest first, capped at five here (rather than in the query): the
-		// panel is a preview, not the full /tasks/notifications screen,
+		// panel is a preview, not the full /notifications page,
 		// which is one click away from every row below. all_entries is
 		// already the uncapped, newest-first list total() also counted
 		// from, so capping is a plain slice rather than a second query.

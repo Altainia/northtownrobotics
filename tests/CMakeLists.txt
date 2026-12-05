@@ -1696,7 +1696,7 @@ target_include_directories(test_timeline_layout PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_timeline_layout PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_timeline_layout)
 
-# test_notifications_view — the /tasks/notifications screen: newest-first
+# test_notifications_view — the /notifications page: newest-first
 # ordering (unread_for's own contract), the empty-state sentence, Mark all
 # as read, each row's real <a> anchor to /tasks/<id>, and every notification
 # kind rendered as a sentence rather than its raw stored token.
@@ -1820,7 +1820,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_layout.cpp
-  # Task 10: the fourth screen, /tasks/notifications.
+  # Task 10: the notifications page, /notifications.
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   # The fifth screen, /tasks/archive.

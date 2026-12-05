@@ -306,7 +306,7 @@ test.describe.serial('no page scrolls sideways', () => {
     } finally {
       await notifier.close();
     }
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
     const assigned = page.locator('li.notification-row', { hasText: 'assigned you to this task' });
     await expect(assigned).toHaveCount(1);
     notificationId = ((await assigned.getAttribute('id')) ?? '').replace(/^notification-/, '');
@@ -328,9 +328,9 @@ test.describe.serial('no page scrolls sideways', () => {
     // Seven days with today in the last column: the "Today" label sits at
     // the row's right edge, where on a phone it may spill only inward.
     `/tasks/timeline/from/${daysBefore(chicagoDay(new Date()), 6)}/days/7`,
-    '/tasks/notifications',
+    '/notifications',
     // The page below a row: the same row again (before/<its id + 1>).
-    `/tasks/notifications/before/${Number(notificationId) + 1}`,
+    `/notifications/before/${Number(notificationId) + 1}`,
     '/tasks/archive',
     '/tasks/settings',
     '/tasks/settings/types/new',

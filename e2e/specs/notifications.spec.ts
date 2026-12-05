@@ -48,7 +48,6 @@ function unique(what: string): string {
 }
 
 const bell = (page: Page) => page.locator('#notification-toggle');
-const subNav = (page: Page) => page.locator('#tasks-tab-notifications');
 const live = (page: Page) => page.locator('#notifications-live');
 const row = (page: Page, id: string) => page.locator(`#notification-${id}`);
 const mark = (page: Page, id: string) => page.locator(`#notification-mark-${id}`);
@@ -90,9 +89,9 @@ interface Student {
 }
 
 // A student the admin creates, claimed and signed in in a context of its own.
-async function newStudent(browser: Browser, admin: Page, what: string): Promise<Student> {
+async function newStudent(browser: Browser, admin: Page, what: string, role = 'Student'): Promise<Student> {
   const username = `e2e-notif-${what}-${randomUUID().slice(0, 8)}`;
-  const claim = await createAccount(admin, username, username, 'Student');
+  const claim = await createAccount(admin, username, username, role);
   const context = await browser.newContext();
   const page = await context.newPage();
   await claimAccount(page, claim, STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
@@ -177,9 +176,8 @@ test.describe('notifications, one at a time', () => {
     });
     const page = student!.page;
 
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
     await expectUnread(page, 2);
-    await expect(subNav(page)).toHaveText('Notifications (2 unread)');
     const assigned = await rowId(page, 'assigned you to this task');
     const edited = await rowId(page, 'edited this task');
     await expect(row(page, assigned)).toHaveClass(/notification-unread/);
@@ -193,7 +191,6 @@ test.describe('notifications, one at a time', () => {
     await clickSettled(page, mark(page, assigned));
     await expect(live(page)).toHaveText('Marked read.');
     await expectUnread(page, 1);
-    await expect(subNav(page)).toHaveText('Notifications (1 unread)');
     // Read rows are hidden by default: the assignment went, the edit stayed.
     await expect(row(page, assigned)).toHaveCount(0);
     await expect(row(page, edited)).toHaveClass(/notification-unread/);
@@ -208,9 +205,8 @@ test.describe('notifications, one at a time', () => {
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.locator('.task-editor')).toBeVisible();
     await expectUnread(page, 0);
-    await expect(subNav(page)).toHaveText('Notifications (0 unread)');
 
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
     await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
     await expectUnread(page, 0);
   });
@@ -225,7 +221,7 @@ test.describe('notifications, one at a time', () => {
     });
     const page = student!.page;
 
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
     const assigned = await rowId(page, 'assigned you to this task');
     const edited = await rowId(page, 'edited this task');
     await clickSettled(page, mark(page, assigned));
@@ -252,7 +248,7 @@ test.describe('notifications, one at a time', () => {
     await clickSettled(page, page.getByRole('button', { name: 'Sign out' }));
     await expect(page.locator('#signin-username')).toBeVisible();
     await signIn(page, { username: student!.username, password: STUDENT_PASSWORD });
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
     await expect(page.locator('#notifications-show-read')).toBeChecked();
     await expect(row(page, assigned)).toHaveClass(/notification-read/);
   });
@@ -266,7 +262,7 @@ test.describe('notifications, one at a time', () => {
     });
     const page = student!.page;
 
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
     const assigned = await rowId(page, 'assigned you to this task');
     // Nothing on the page changes when an unread-only list starts showing
     // read rows too, so the save's own round trip is the sync point.
@@ -288,7 +284,6 @@ test.describe('notifications, one at a time', () => {
     await expect(mark(page, assigned)).toHaveText('Mark read');
     await expect(mark(page, assigned)).toBeFocused();
     await expectUnread(page, 1);
-    await expect(subNav(page)).toHaveText('Notifications (1 unread)');
   });
 
   test('the quick look marks its task read', async ({ browser }) => {
@@ -302,13 +297,11 @@ test.describe('notifications, one at a time', () => {
 
     await gotoSettled(page, '/tasks');
     await expectUnread(page, 1);
-    await expect(subNav(page)).toHaveText('Notifications (1 unread)');
     await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
     await expect(page.locator('#board-dialog')).toBeVisible();
     await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
-    // Opening it was the look: the bell and the sub-nav follow at once.
+    // Opening it was the look: the bell follows at once.
     await expectUnread(page, 0);
-    await expect(subNav(page)).toHaveText('Notifications (0 unread)');
 
     await waitForDomQuiet(page);
     await clickSettled(page, '#board-dialog-close');
@@ -316,7 +309,7 @@ test.describe('notifications, one at a time', () => {
     await expect(page).toHaveURL(/\/tasks$/);
     await expectUnread(page, 0);
 
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
     await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
   });
 });
@@ -354,11 +347,11 @@ test.describe('notifications without JavaScript', () => {
     const page = await context.newPage();
     student!.page = page;
 
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
     await expectUnread(page, 55);
     await expect(page.locator('li.notification-row')).toHaveCount(50);
     await expect(page.locator('li.notification-unread')).toHaveCount(50);
-    await expect(page.locator('#notifications-older')).toHaveAttribute('href', /\/tasks\/notifications\/before\/\d+$/);
+    await expect(page.locator('#notifications-older')).toHaveAttribute('href', /^(?!.*tasks\/)(.*\/)?notifications\/before\/\d+$/);
 
     const newest = ((await page.locator('li.notification-row').first().getAttribute('id')) ?? '').replace(
       /^notification-/,
@@ -379,7 +372,6 @@ test.describe('notifications without JavaScript', () => {
     await expect(page.locator('#notifications-show-read')).not.toBeChecked();
     await expect(row(page, newest)).toHaveCount(0);
     await expectUnread(page, 54);
-    await expect(subNav(page)).toHaveText('Notifications (54 unread)');
 
     // The toggle's own Save: said once, and the read row shown.
     await page.locator('#notifications-show-read').check();
@@ -391,7 +383,7 @@ test.describe('notifications without JavaScript', () => {
     await expect(row(page, newest)).toHaveClass(/notification-read/);
     await expect(mark(page, newest)).toHaveText('Mark unread');
     // Still saved after a fresh load.
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
     await expect(page.locator('#notifications-show-read')).toBeChecked();
 
     // Mark unread: back to unread, and counted again.
@@ -405,10 +397,10 @@ test.describe('notifications without JavaScript', () => {
     // The older page: the five rows below the first fifty, the assignment
     // the oldest of them, and a way back to the top.
     await page.locator('#notifications-older').click();
-    await expect(page).toHaveURL(/\/tasks\/notifications\/before\/\d+$/);
+    await expect(page).toHaveURL(/^(?!.*\/tasks\/).*\/notifications\/before\/\d+$/);
     await expect(page.locator('li.notification-row')).toHaveCount(5);
     await expect(page.locator('li.notification-row').last()).toContainText('assigned you to this task');
-    await expect(page.locator('#notifications-newest')).toHaveAttribute('href', /\/tasks\/notifications$/);
+    await expect(page.locator('#notifications-newest')).toHaveAttribute('href', /^(?!.*tasks\/)(.*\/)?notifications$/);
     await expect(page.locator('#notifications-older')).toHaveCount(0);
 
     // The task page reads every row on it.
@@ -416,11 +408,103 @@ test.describe('notifications without JavaScript', () => {
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.locator('.task-editor')).toBeVisible();
     await expectUnread(page, 0);
-    await expect(subNav(page)).toHaveText('Notifications (0 unread)');
 
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
     await expect(page.locator('li.notification-read')).toHaveCount(50);
     await expect(page.locator('li.notification-unread')).toHaveCount(0);
     await expect(page.locator('#notifications-mark-all')).toHaveCount(0);
+  });
+});
+
+// ── The page's own address ──────────────────────────────────────────────
+
+// Notifications moved out of the task board to /notifications (spec
+// 2026-12-05-navigation-notifications-design.md). The old addresses lead to
+// the new ones in the app's routing, never through a resource mounted under
+// /tasks/ (which would stop Wt's httpd handing a bare /tasks to the app, the
+// /attendance trap). Wt's own redirect status is 302, fixed in
+// WebRenderer.C, so that is what a document request gets.
+test.describe('notifications at /notifications', () => {
+  let student: Student | undefined;
+
+  test.afterEach(async ({ browser }) => {
+    await removeStudent(browser, student);
+    student = undefined;
+  });
+
+  test('the old addresses redirect without JavaScript, and an Ajax tab follows', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const title = unique('Moved address fixture');
+    await asAdmin(browser, async (admin) => {
+      student = await newStudent(browser, admin, 'moved');
+      await assignedTask(admin, title, student.username);
+    });
+    const page = student!.page;
+
+    // A document request, as a bookmark or a browser without scripts makes.
+    const bare = await page.request.get('/tasks/notifications', { maxRedirects: 0 });
+    expect(bare.status()).toBe(302);
+    expect(new URL(bare.headers()['location'] ?? '', 'http://x').pathname).toBe('/notifications');
+
+    const older = await page.request.get('/tasks/notifications/before/42', { maxRedirects: 0 });
+    expect(older.status()).toBe(302);
+    expect(new URL(older.headers()['location'] ?? '', 'http://x').pathname).toBe('/notifications/before/42');
+
+    // Followed, the page itself: its own h1 and no task board frame.
+    await gotoSettled(page, '/tasks/notifications');
+    await expect(page).toHaveURL(/^(?!.*\/tasks\/).*\/notifications$/);
+    await expect(page.locator('main h1')).toHaveText('Notifications');
+    await expect(page.locator('.tasks-nav')).toHaveCount(0);
+    await rowId(page, 'assigned you to this task');
+
+    // An Ajax tab whose internal path becomes the old one lands on the new.
+    await gotoSettled(page, '/tasks');
+    await expect(page.locator('#tasks-tab-board')).toHaveAttribute('aria-current', 'page');
+    await page.evaluate(() =>
+      (window as unknown as { ntrInSession: (p: string, f: string, b: string) => void }).ntrInSession(
+        '/tasks/notifications',
+        '',
+        '',
+      ),
+    );
+    await expect(page).toHaveURL(/^(?!.*\/tasks\/).*\/notifications$/);
+    await expect(page.locator('main h1')).toHaveText('Notifications');
+    await expect(page.locator('.tasks-nav')).toHaveCount(0);
+  });
+
+  test("the bell's View all notifications goes to /notifications", async ({ browser }) => {
+    test.setTimeout(90_000);
+    const title = unique('View all fixture');
+    await asAdmin(browser, async (admin) => {
+      student = await newStudent(browser, admin, 'viewall');
+      await assignedTask(admin, title, student.username);
+    });
+    const page = student!.page;
+
+    await gotoSettled(page, '/');
+    await expectUnread(page, 1);
+    const all = page.locator('#notifications-view-all');
+    await clickSettled(page, bell(page));
+    await expect(all).toBeVisible();
+    await expect(all).toHaveAttribute('href', /^(?!.*tasks\/)(.*\/)?notifications$/);
+    await clickSettled(page, all);
+    await expect(page).toHaveURL(/^(?!.*\/tasks\/).*\/notifications$/);
+    await expect(page.locator('main h1')).toHaveText('Notifications');
+    await rowId(page, 'assigned you to this task');
+  });
+
+  test('a parent signed in gets the ordinary 404 at /notifications', async ({ browser }) => {
+    test.setTimeout(90_000);
+    await asAdmin(browser, async (admin) => {
+      student = await newStudent(browser, admin, 'parent', 'Parent');
+    });
+    const page = student!.page;
+
+    const response = await page.goto('/notifications');
+    expect(response?.status()).toBe(404);
+    await expect(page.locator('main h1')).toHaveText('Page not found');
+    const older = await page.goto('/notifications/before/42');
+    expect(older?.status()).toBe(404);
+    await expect(page.locator('main h1')).toHaveText('Page not found');
   });
 });

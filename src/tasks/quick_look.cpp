@@ -64,7 +64,7 @@ namespace tasks
 		}
 
 		// Opening it is viewing the task, as its page is: the viewer's
-		// notifications on it are read, then the bell and the sub-nav follow.
+		// notifications on it are read, then the bell follows.
 		m_deps.db.mark_task_viewed(m_deps.viewer_id, task_id);
 		if(m_deps.on_viewed)
 		{

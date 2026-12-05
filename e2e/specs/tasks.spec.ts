@@ -1474,7 +1474,7 @@ test.describe('the board, signed in as a coach', () => {
       await claimAccount(parentPage, claim, parent.password);
       await signIn(parentPage, parent);
       expect(commentTaskPath, 'no task path captured by the beforeAll fixture').toMatch(/^\/tasks\/\d+$/);
-      for (const route of ['/tasks', '/tasks/timeline', '/tasks/notifications', commentTaskPath]) {
+      for (const route of ['/tasks', '/tasks/timeline', '/notifications', commentTaskPath]) {
         await gotoSettled(parentPage, route);
         await expect(parentPage.locator('h1').first(), route).toHaveText('Page not found');
       }
@@ -3186,7 +3186,7 @@ test.describe('a student', () => {
   test('the notifications screen has no accessibility violations, populated with several notification kinds', async ({
     page,
   }) => {
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
     await expect(page.locator('.notifications-view li')).not.toHaveCount(0);
 
     // verb_phrase's rendered SENTENCES, not the raw `kind` token — this is
@@ -3356,7 +3356,7 @@ test.describe('a student', () => {
       await coach.close();
     }
 
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
     const group = (title: string) => page.locator('.notification-group', { has: page.getByRole('heading', { name: title }) });
     await expect(group(first)).toHaveCount(1);
     await expect(group(second)).toHaveCount(1);
@@ -3419,7 +3419,7 @@ test.describe('an account with no unread notifications', () => {
   test.use({ storageState: tasksAdminStateFile });
 
   test('the badge reports zero as text, and the empty notifications screen is accessible', async ({ page }) => {
-    await gotoSettled(page, '/tasks/notifications');
+    await gotoSettled(page, '/notifications');
 
     // No task half: the exact zero-count sentence notification_badge.cpp's
     // notification_badge_name() produces — a real phrase, not "0" and not an

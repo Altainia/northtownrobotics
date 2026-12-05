@@ -612,7 +612,7 @@ async function plantNotifications(page: Page, username: string, comments: number
 async function onNotificationsAs(page: Page, username: string, claim: string) {
   await claimAccount(page, claim, A11Y_BELL_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
   await signIn(page, { username, password: A11Y_BELL_STUDENT_PASSWORD });
-  await gotoSettled(page, '/tasks/notifications');
+  await gotoSettled(page, '/notifications');
   await expect(page.locator('#notifications-heading')).toBeVisible();
 }
 
@@ -4169,7 +4169,7 @@ const states: PageState[] = [
     // (quieter, no dot, "Mark unread") and unread ones ("Unread:" in hidden
     // text, the dot, "Mark read") side by side. Off by default, and a read row
     // exists only after a mark, so no route visit has either.
-    name: '/tasks/notifications, Show read on with read and unread rows',
+    name: '/notifications, Show read on with read and unread rows',
     session: 'signed out',
     reach: async (page, scheme) => {
       test.setTimeout(120_000);
@@ -4195,7 +4195,7 @@ const states: PageState[] = [
   {
     // The list after "Show older notifications": fifty rows, then the press
     // appends the next page in place. The 51st row exists only after it.
-    name: '/tasks/notifications, after Show older notifications',
+    name: '/notifications, after Show older notifications',
     session: 'signed out',
     reach: async (page, scheme) => {
       test.setTimeout(240_000);

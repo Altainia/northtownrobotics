@@ -162,7 +162,9 @@ namespace tasks
 		// that a press makes, or its words go with it.
 		m_heading = addNew<Wt::WText>();
 		m_heading->setInline(false);
-		m_heading->setHtmlTagName("h2");
+		// The page's one <h1>: notifications are a page of their own
+		// (render_notifications_screen), with no frame drawing a heading.
+		m_heading->setHtmlTagName("h1");
 		m_heading->setId("notifications-heading");
 		// Focusable by script only, never in the tab order.
 		m_heading->setAttributeValue("tabindex", "-1");
@@ -316,7 +318,7 @@ namespace tasks
 			// board_view's cards follow — and, like theirs, a page link, so it
 			// carries no ?wtd= and opens in a new tab.
 			auto* const heading = item->addNew<Wt::WContainerWidget>();
-			heading->setHtmlTagName("h3");
+			heading->setHtmlTagName("h2");
 			heading->setStyleClass("notification-task-heading");
 			auto* const link = heading->addNew<Wt::WAnchor>(ui::page_link(task_path(group.task_id)));
 			// Format before text: a task title is person-typed.
@@ -376,7 +378,7 @@ namespace tasks
 		}
 
 		// More below the oldest row loaded: with JavaScript, appended in
-		// place; without, the next page, /tasks/notifications/before/<id>.
+		// place; without, the next page, /notifications/before/<id>.
 		if(m_floor != 0 && !m_db.notifications_for(m_viewer_id, m_show_read, m_floor, 1).empty())
 		{
 			const auto floor = m_floor;

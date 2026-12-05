@@ -180,7 +180,7 @@ async function reachBoard(page: Page, how: Arrival, path = '/tasks') {
     await gotoSettled(page, path);
     return;
   }
-  await gotoSettled(page, '/tasks/notifications');
+  await gotoSettled(page, '/tasks/archive');
   await clickSettled(page, '#tasks-tab-board');
   await expect(page).toHaveURL(/\/tasks$/);
   await expect(page.locator('.board[data-drag="on"]')).toBeVisible();
@@ -418,7 +418,7 @@ for (const how of ARRIVALS) {
       if (how === 'page load') {
         await page.goto('/tasks');
       } else {
-        await gotoSettled(page, '/tasks/notifications');
+        await gotoSettled(page, '/tasks/archive');
         await page.locator('#tasks-tab-board').click();
       }
       await expect(card(page, title)).toBeVisible();

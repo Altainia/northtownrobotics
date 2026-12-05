@@ -90,7 +90,7 @@ namespace tasks
 		// the viewer's notifications on that task read — even when there were
 		// none, so a count that drifted is put right. Not for an archived or
 		// vanished task, which does not open. The tasks screen hands it the
-		// bell's refresh and the sub-nav's count.
+		// bell's refresh.
 		std::function<void()>        on_viewed;
 	};
 

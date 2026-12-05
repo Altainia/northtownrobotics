@@ -57,7 +57,7 @@ namespace tasks
 	// handle_path, which already runs on every one) — this widget is built
 	// once per browser session but that session persists across many page
 	// views, and a member who marks their notifications read on
-	// /tasks/notifications must not keep seeing yesterday's count in the
+	// /notifications must not keep seeing yesterday's count in the
 	// header until they hard-reload.
 	class notification_badge: public ui::header_panel
 	{

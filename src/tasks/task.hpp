@@ -319,7 +319,7 @@ namespace tasks
 		// could reset their own password, and turning that into a daily mail
 		// they did not ask for is not ours to decide for them.
 		int       digest_at_minutes{-1};
-		// Whether /tasks/notifications lists read notifications as well as
+		// Whether /notifications lists read notifications as well as
 		// unread ones. Off by default: the list is a worklist first.
 		bool      show_read_notifications{false};
 

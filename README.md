@@ -405,8 +405,12 @@ It is gated on the `administer_site` capability, which `coach` and `admin` hold 
 they get the site's ordinary 404, the same answer the claim page gives an unknown token, so
 the surface does not announce itself.
 
-The tab bar has twelve tabs, one row that scrolls sideways on a phone (`admin::admin_screens` in
-`src/admin/admin_routes.hpp` is the single table routing and navigation both read):
+The tab bar is two rows, each one line that scrolls sideways on a phone in its own region: six
+top tabs, Overview · Content · Accounts · Terminals · History · Inbox, and, inside any content
+screen, the Content row, Pages · Robots · Sponsors · Events · Photos · Media · People. Content
+leads to Pages (Photos for someone who may only upload photos). `admin::admin_screens` in
+`src/admin/admin_routes.hpp` is the single table routing and navigation both read, each screen's
+`group` naming its row:
 
 | Tab | Path | What it does |
 |---|---|---|
@@ -583,16 +587,23 @@ capability, which `student`, `mentor`, `coach` and `admin` all hold and `parent`
 signed-out visitor gets the site's ordinary 404, so the surface does not announce itself.
 
 One shell (`tasks::tasks_shell`, `src/tasks/tasks_routes.hpp` is the single table routing and
-the sub-nav both read):
+the sub-nav both read). The sub-nav is Board · Timeline · Archive · Settings (Settings for
+`manage_tasks` only):
 
 | Screen | Path | What it does | Who reaches it |
 |---|---|---|---|
 | Board | `/tasks` | Four columns (To do, In progress, Review, Done); **+ New task** and each column's **+ Add**, in a popup (or `/tasks/new[/<status>]` without JavaScript); filters All / Mine / Unassigned and Type (`/tasks/mine`, `/tasks/unassigned`, `/tasks/type/<id>`, combined as `/tasks/mine/type/<id>`); click a card's title to open the task in a quick look over the board, or move a card with its **⋯** | Everyone with `use_task_board`; creating needs `manage_tasks` |
 | Timeline | `/tasks/timeline` | Dated tasks as a Gantt-style table, one row per task | Everyone with `use_task_board` |
-| Notifications | `/tasks/notifications` | Everything unread on a task you watch, with per-task and mark-all-read | Everyone with `use_task_board` |
 | Archive | `/tasks/archive` | The archived tasks, each linking to its own editor | Everyone with `use_task_board` |
 | Task | `/tasks/<id>` | Title, description (CommonMark) and the Activity feed (comments, history and attachments in time order) beside a panel of Status, type, dates, assignees, blockers and watchers; one **Save changes** bar; **Archive this task…** in the **⋯** menu (or `/tasks/<id>/archive`) | Everyone with `use_task_board` |
 | Settings | `/tasks/settings` | What members may do (five toggles), task types (add, rename, recolor, delete — in a popup, or `/tasks/settings/types/new`, `/tasks/settings/types/<id>` and `/tasks/settings/types/<id>/delete` without JavaScript), and the settings change log | `manage_tasks` only — coaches and admins |
+
+**Notifications are a page of their own, `/notifications`**, outside the task board's shell and
+its sub-nav, open to the same people (`use_task_board`, the ordinary 404 for anyone else): your
+notifications grouped by task, each with Mark read or Mark unread, Mark all as read, Show read
+notifications, and Show older notifications (`/notifications/before/<id>` without JavaScript). The
+bell's **View all notifications** leads there, and the bell holds the one unread count. The old
+`/tasks/notifications` addresses redirect to the new ones.
 
 **Archiving puts a task away and freezes it.** A coach archives from the task's own page
 (**Archive this task…** in its **⋯** menu, `manage_tasks` only), which removes it from the board and the timeline and lists
@@ -878,7 +889,8 @@ that is ever retired gets a line in `robots::legacy_redirects()`, the single tab
 its 301 redirects from (and the e2e suite checks every one).
 
 **Reserved slugs:** `asset`, `claim`, `verify`, `robots`, `admin`, `tasks`, `attachment`,
-`theme`, `unlisted`, `attendance`, `account`, `css`, `js`, `fonts` and `wt-resources`. Each
+`theme`, `unlisted`, `attendance`, `account`, `notifications`, `css`, `js`, `fonts` and
+`wt-resources`. Each
 is a path prefix that a mounted resource or static directory (claimed by Wt's httpd before a
 request ever reaches the app) or the app's own routing (dispatched before page lookup)
 answers first, so a page slugged e.g. `asset` would be permanently, silently unreachable

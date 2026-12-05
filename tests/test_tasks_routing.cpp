@@ -18,8 +18,9 @@ TEST_CASE("named screens resolve exactly")
 	REQUIRE(tasks::find_screen("/tasks/timeline") != nullptr);
 	CHECK(tasks::find_screen("/tasks/timeline")->id == tasks::screen::timeline);
 
-	REQUIRE(tasks::find_screen("/tasks/notifications") != nullptr);
-	CHECK(tasks::find_screen("/tasks/notifications")->id == tasks::screen::notifications);
+	// Notifications are a page of their own, /notifications, not a tasks
+	// screen: the old address is the app's redirect, never a screen.
+	CHECK(tasks::find_screen("/tasks/notifications") == nullptr);
 
 	REQUIRE(tasks::find_screen("/tasks/archive") != nullptr);
 	CHECK(tasks::find_screen("/tasks/archive")->id == tasks::screen::archive);
@@ -179,22 +180,37 @@ TEST_CASE("a task type's no-JavaScript pages: new, edit and delete, and nothing 
 
 TEST_CASE("the notifications list's older pages have one spelling")
 {
-	CHECK(tasks::notifications_before_path(42) == "/tasks/notifications/before/42");
-	CHECK(tasks::notifications_before_from("/tasks/notifications/before/42") == std::optional<long long>{42});
+	CHECK(tasks::notifications_root == "/notifications");
+	CHECK(tasks::notifications_before_path(42) == "/notifications/before/42");
+	CHECK(tasks::notifications_before_from("/notifications/before/42") == std::optional<long long>{42});
 	CHECK(tasks::notifications_before_from(tasks::notifications_before_path(7)) == std::optional<long long>{7});
 
-	for(const std::string path: {"/tasks/notifications/before/0", "/tasks/notifications/before/-1",
-	                             "/tasks/notifications/before/x", "/tasks/notifications/before/42/",
-	                             "/tasks/notifications/before/", "/tasks/notifications/before",
-	                             "/tasks/notifications", "/tasks/notifications/before/42x",
-	                             "/tasks/notifications/before//42"})
+	for(const std::string path: {"/notifications/before/0", "/notifications/before/-1", "/notifications/before/x",
+	                             "/notifications/before/42/", "/notifications/before/", "/notifications/before",
+	                             "/notifications", "/notifications/before/42x", "/notifications/before//42",
+	                             "/tasks/notifications/before/42"})
 	{
 		INFO(path);
 		CHECK_FALSE(tasks::notifications_before_from(path).has_value());
 	}
-	// Never mistaken for a task id or a named screen.
-	CHECK(tasks::task_id_from_path("/tasks/notifications/before/42") == 0);
-	CHECK(tasks::find_screen("/tasks/notifications/before/42") == nullptr);
+}
+
+TEST_CASE("the old notifications addresses lead to the new ones")
+{
+	CHECK(tasks::moved_notifications_path("/tasks/notifications") == std::optional<std::string>{"/notifications"});
+	CHECK(tasks::moved_notifications_path("/tasks/notifications/before/42") ==
+	      std::optional<std::string>{"/notifications/before/42"});
+	// Whatever follows is carried as it is: the new address decides whether
+	// it is a page or the 404, so the two can never disagree.
+	CHECK(tasks::moved_notifications_path("/tasks/notifications/before/x") ==
+	      std::optional<std::string>{"/notifications/before/x"});
+
+	for(const std::string path: {"/tasks", "/tasks/notificationsx", "/tasks/notification", "/notifications",
+	                             "/tasks/timeline", "/tasks/42", ""})
+	{
+		INFO(path);
+		CHECK_FALSE(tasks::moved_notifications_path(path).has_value());
+	}
 }
 
 TEST_CASE("timeline paths round-trip")

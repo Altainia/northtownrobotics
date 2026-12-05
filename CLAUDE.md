@@ -214,16 +214,29 @@ Notifications one at a time (spec `2026-11-29-notifications-design.md`) are comp
 to the task's watchers less the actor, with `assigned` / `unassigned` ("assigned you to this task",
 "removed you from this task") for whoever a save adds or removes, watching or not. **The per-task
 watermark is gone** (`task_read_mark`, `mark_read`, the watch seeding: tasks versions 5 and 6).
-The bell's panel always ends with "View all notifications" (`#notifications-view-all`).
-`/tasks/notifications` groups rows under their task, each with its own "Mark read" or "Mark unread"
+The bell's panel always ends with "View all notifications" (`#notifications-view-all`), a page link
+to `/notifications`. **Notifications are a page of their own** (since the navigation spec,
+`2026-12-05-navigation-notifications-design.md`): `/notifications`, rendered by
+`tasks::render_notifications_screen` (`tasks_shell.hpp`) outside `tasks_shell`, its one `h1` the
+view's "Notifications" (`#notifications-heading`) and each task's group an `h2`, routed by
+`northtown_app::try_notifications_path` for `use_task_board` and the ordinary 404 for anyone else
+(a parent included). It groups rows under their task, each with its own "Mark read" or "Mark unread"
 (`notification-mark-<id>`), "Mark all as read", "Show read notifications" (a `ui::form_checkbox` on
 `task_user_prefs.show_read_notifications`, off by default, saving as it changes with JavaScript and
 saying nothing, and with its own Save, which says "Saved.", without), and 50 rows a page with "Show
-older notifications" (appended in place,
-or `/tasks/notifications/before/<id>`). **Viewing a task reads every row of the viewer's on it**
+older notifications" (appended in place, or `/notifications/before/<id>`). **The old addresses,
+`/tasks/notifications` and `/tasks/notifications/before/<id>`, redirect** to the new ones
+(`tasks::moved_notifications_path`) in `try_tasks_path` after its `use_task_board` check, through
+`navigate_now`: a document request gets a **302** (Wt writes the status itself in `WebRenderer.C`;
+the spec's 301 is not available to the app) and an Ajax tab's address follows. **Never a resource
+mounted under `/tasks/`**: that would stop Wt's httpd handing a bare `/tasks` to the app, the
+`/attendance` trap (`docs/known-issues.md`). **The Tasks sub-nav is Board · Timeline · Archive ·
+Settings** (Settings for `manage_tasks` only), with no Notifications link and no "(N unread)": the
+bell holds the one unread count. **Viewing a task reads every row of the viewer's on it**
 (`mark_task_viewed`: the task page, with or without JavaScript, and the board's quick look), and the
-bell and the sub-nav's "(N unread)" (`tasks_shell::set_unread`) follow every mark; all of them, the
-list and the digest are built from one `where` clause. Read rows are kept forever.
+bell follows every mark (`render_context::refresh_notifications`); the bell, the list and the
+digest are built from one `where` clause. Read rows are kept forever. The task digest mail never
+linked to the notifications page and is unchanged.
 
 The timeline (spec `2026-11-29-timeline-design.md`) is complete. `/tasks/timeline[/mine | /unassigned |
 /person/<id>][/from/<YYYY-MM-DD>][/days/<7|14|30>]`: one spelling per view, a default omitted (everyone,
@@ -424,9 +437,13 @@ loudly at seed time. `paths::claimed_prefixes` is the single list; add a line th
 resource or adding a static prefix. `paths::reserved_slugs` also holds the retired GoDaddy robot
 paths (`paths::legacy_robot_paths`,
 each a 301 mounted at its own path, so a page slugged `tim-16` would be shadowed). `claimed_prefixes`
-currently holds fifteen entries: `asset`, `claim`, `verify`,
-`robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `account`, `css`, `js`, `fonts`
-and `wt-resources`. `account` is `/account/password`, the no-JavaScript change-password page,
+currently holds sixteen entries: `asset`, `claim`, `verify`,
+`robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `account`, `notifications`,
+`css`, `js`, `fonts` and `wt-resources`. `notifications` is `/notifications` and
+`/notifications/before/<id>`, the notifications page, dispatched before page lookup
+(`try_notifications_path`) and answering anyone without `use_task_board` with the ordinary 404; the
+bare `/notifications` reaches the app because nothing is mounted under it, and nothing may be.
+`account` is `/account/password`, the no-JavaScript change-password page,
 dispatched before page lookup and answering a signed-out visitor with the ordinary 404. `theme` is
 `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered
 by a stateless resource before page lookup. `claim` and `verify` are reserved for the same reason
