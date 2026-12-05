@@ -203,13 +203,19 @@ namespace admin
 	void build_placement_step(const picker_review& step, const render_context& ctx, const placement_hook& hook,
 	                          const std::string& key, bool album = false);
 
+	// "Choose image…" beside `field` (scripts only), and the key's preview
+	// under it. A pick writes the key into the field and emits its changed(),
+	// then calls `on_picked`, where the host marks its form dirty
+	// (ui::mark_changed): a pick is a change the server marks, never judged
+	// by the field's value alone.
 	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget*                   parent,
 	                                         ui::modal_dialog&                       dialog,
 	                                         const render_context&                   ctx,
 	                                         const form_field&                       field,
 	                                         std::string                             title,
 	                                         std::function<void(const std::string&)> announce,
-	                                         std::optional<placement_hook>           placements = std::nullopt);
+	                                         std::optional<placement_hook>           placements = std::nullopt,
+	                                         std::function<void()>                   on_picked  = {});
 
 	// The picker's content, with DOM id "image-picker". Declared here rather
 	// than hidden in the .cpp for one reason: receive_upload(), which is what

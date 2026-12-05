@@ -593,7 +593,8 @@ namespace admin
 				                                  std::make_unique<Wt::WLineEdit>(), false);
 				asset_field.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
 				add_choose_image_button(row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
-				                        [this](const std::string& message) { announce(message); });
+				                        [this](const std::string& message) { announce(message); }, std::nullopt,
+				                        [form_id] { ui::mark_changed(form_id); });
 
 				// Both photo boxes delete an image, so they are offered only
 				// where Delete is (see below).
@@ -609,9 +610,9 @@ namespace admin
 
 				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "staff-save-" + index_text);
 				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
-				// A picked photo sets the field on the server, which no browser
-				// event reports: the fields are judged again, so a key typed or
-				// picked back to what it held is no change.
+				// A key typed and left is judged by the fields, so one typed
+				// back is no change; a picked photo is marked by the picker
+				// itself (above), and stays a change until a save.
 				asset_field.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
 				auto* const role_control    = role_field.control;
 				auto* const email_control   = email_field.control;
@@ -702,7 +703,8 @@ namespace admin
 				                                  std::make_unique<Wt::WLineEdit>(), false);
 				asset_field.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
 				add_choose_image_button(row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
-				                        [this](const std::string& message) { announce(message); });
+				                        [this](const std::string& message) { announce(message); }, std::nullopt,
+				                        [form_id] { ui::mark_changed(form_id); });
 
 				const bool  may_delete = may_edit_content(m_session);
 				const auto  choice     = may_delete ? add_photo_choice(row, "alumni", index_text, row_label, person.asset_key)
@@ -716,9 +718,9 @@ namespace admin
 
 				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "alumni-save-" + index_text);
 				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
-				// A picked photo sets the field on the server, which no browser
-				// event reports: the fields are judged again, so a key typed or
-				// picked back to what it held is no change.
+				// A key typed and left is judged by the fields, so one typed
+				// back is no change; a picked photo is marked by the picker
+				// itself (above), and stays a change until a save.
 				asset_field.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
 				auto* const year_control  = year_field.control;
 				auto* const role_control  = role_field.control;

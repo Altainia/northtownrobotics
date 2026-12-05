@@ -4411,17 +4411,20 @@ pressed by a unit test and, for most, a `javaScriptEnabled: false` e2e test (the
 by the unit test only). The pages of their own (`/admin/accounts/<id>/claim-link`, `/delete`) are
 reached by a load, not a post, and are scanned.
 
-### A change undone is no change, with one exception
+### A change undone is no change, with two exceptions
 
+- **A picked image stays a change when its key is typed back**: the picker's completion
+  (`add_choose_image_button`'s `on_picked`) calls `mark_changed`, so Save stays enabled and leaving asks
+  until a save or a discard. A mark, not the field's value, because a button activated with no touch
+  the script sees (an assistive technology's bare click on an already focused button) gives the field
+  no baseline, and a pick judged by value alone would then be clean and silently lost. It errs toward
+  asking.
 - **A field edited before any touch** (a browser's autofill) has no baseline and counts as changed until
   the next clean.
 
-An image key field (People's photo key, a page section's image key, `placed_image_field`) is judged by
-its value like any other: its `changed()` calls `ui::recheck_dirty`, not `mark_changed`, so a key typed
-and typed back is clean. A picked image writes the key into the same field, and the press on Choose
-image… took the field's baseline first, so the pick is dirty when the key differs and clean when the
-same key was picked again. A picked image's placement (its alt text and credit) shows in fields under the
-key, so it is judged the same way.
+A key typed into an image key field (People's photo key, a page section's image key,
+`placed_image_field`) is judged by its value like any other: its `changed()` calls `ui::recheck_dirty`,
+not `mark_changed`, so a key typed, left and typed back is clean.
 
 The value rule is one module, `resources/js/field_value.js`, for popups and editors alike, so a box
 ticked in a popup is work there as it is in an editor's form (no popup draws a checkbox with JavaScript

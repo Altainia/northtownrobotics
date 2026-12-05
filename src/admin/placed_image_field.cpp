@@ -38,7 +38,8 @@ namespace admin
 	                               const form_field&                       key,
 	                               std::string                             title,
 	                               std::function<void(const std::string&)> announce,
-	                               std::function<void()>                   on_key_changed)
+	                               std::function<void()>                   on_key_changed,
+	                               std::function<void()>                   on_picked)
 	{
 		reset();
 		m_key            = key;
@@ -60,7 +61,8 @@ namespace admin
 			                 m_placements.push_back(made);
 			                 show(made.key, &made);
 			                 return true;
-		                 }});
+		                 }},
+		  std::move(on_picked));
 
 		m_box = form->addNew<Wt::WContainerWidget>();
 		m_box->setId(where + "-placement");

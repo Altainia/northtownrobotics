@@ -16,11 +16,12 @@
 //     baseline, never a change. Controls inside [data-dirty-ignore], and
 //     those of a form nested in this one, are not compared;
 //   * the server marked it (.mark, .restore, or data-dirty="1" as rendered):
-//     a change the browser cannot see in the fields (a chip added, an editor
-//     restored from a stored copy), which stays until a clean or settle. A
-//     value the server writes into a field (an image picked in a popup) is
-//     not a mark: .check(id) judges the fields again, so a key picked and
-//     then typed back to what it held is clean.
+//     a change the browser did not type (an image picked in a popup, a chip
+//     added, an editor restored from a stored copy), which stays until a
+//     clean or settle, so a picked key typed back stays dirty. A field whose
+//     change the server hears of (an image key typed and left) is not
+//     marked: .check(id) judges the fields again, so that key typed back is
+//     clean.
 // A control that follows a form names it by id in data-dirty-for and carries:
 //   data-dirty-label / data-clean-label   its text in each state;
 //   data-clean-disabled="1"              disabled while the form is clean;
@@ -68,8 +69,9 @@
 // for it would be left behind in the history when the popup closes.
 //
 // The server calls window.ntrFormDirty.clean(id) after a successful save,
-// .check(id) after it wrote a field (an image picked in a popup) and .mark(id)
-// after a change the fields cannot show (a chip added); .settle(id) is a
+// .check(id) after it heard of a field typed (an image key) and .mark(id)
+// after a change the browser did not type (an image picked in a popup, a chip
+// added); .settle(id) is a
 // clean that waits for typing the server has not yet been sent (see settle
 // below). A clean or settle drops the server's mark and
 // takes the fields as they now are as the new baselines.
@@ -228,10 +230,9 @@
     sync();
   }
 
-  // The server wrote a field, or heard of one changed (an image key typed and
-  // left, or picked in a popup): judged by the fields, as typing is, so a key
-  // put back is no change. The press that opened the popup was a touch, so
-  // the field's baseline is what it held before the pick.
+  // The server heard of a field changed (an image key typed and left):
+  // judged by the fields, as typing is, so a key put back is no change. A
+  // pick also comes here, and is then marked (.mark) on its own.
   function check(form) {
     if (!form) return;
     recompute(form);

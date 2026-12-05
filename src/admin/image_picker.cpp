@@ -1024,7 +1024,8 @@ namespace admin
 	                                         const form_field&                       field,
 	                                         std::string                             title,
 	                                         std::function<void(const std::string&)> announce,
-	                                         std::optional<placement_hook>           placements)
+	                                         std::optional<placement_hook>           placements,
+	                                         std::function<void()>                   on_picked)
 	{
 		auto* const control = field.control;
 
@@ -1064,7 +1065,7 @@ namespace admin
 		                           });
 
 		auto slot = std::make_unique<ui::scripted_slot>(
-		  [&dialog, ctx, control, title, announce, placements](Wt::WContainerWidget* const host)
+		  [&dialog, ctx, control, title, announce, placements, on_picked](Wt::WContainerWidget* const host)
 		  {
 			  auto* const button = ui::add_button(host, "Choose image…", ui::button_kind::secondary, control->id() + "-choose");
 			  button->addStyleClass("picker-open");
@@ -1073,7 +1074,7 @@ namespace admin
 			  // the four on a page of sections are told apart.
 			  button->setAttributeValue("aria-label", "Choose image: " + title);
 			  button->clicked().connect(
-			    [&dialog, ctx, control, title, announce, placements]
+			    [&dialog, ctx, control, title, announce, placements, on_picked]
 			    {
 				    // What an upload's or adopt's cleaner removed: set inside the
 				    // close just before chosen(), which says it with the key.
@@ -1090,7 +1091,7 @@ namespace admin
 					    { build_placement_step(step, ctx, hook, key); };
 				    }
 				    open_image_picker(dialog, ctx, options,
-				                      [&dialog, control, announce, removed](const std::string& key)
+				                      [&dialog, control, announce, removed, on_picked](const std::string& key)
 				                      {
 					                      // Either route put the image in the list, so one
 					                      // wording fits both an upload and an adopt.
@@ -1103,6 +1104,13 @@ namespace admin
 					                      // form is exactly as it was.
 					                      control->setValueText(Wt::WString::fromUTF8(key));
 					                      control->changed().emit();
+					                      // A pick is the host's server mark: it stays
+					                      // a change whatever the field then holds, so
+					                      // no press the browser missed can lose it.
+					                      if(on_picked)
+					                      {
+						                      on_picked();
+					                      }
 					                      dialog.return_focus_to(*control);
 				                      });
 			    });

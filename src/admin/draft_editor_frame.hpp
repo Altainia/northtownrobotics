@@ -202,9 +202,10 @@ namespace admin
 
 		// form_dirty.js: clean after a write (mark_saved when the last bar
 		// was built just_saved); judged by the fields again after the server
-		// wrote one or heard of one changed (an image key, typed or picked:
-		// put back, it is no change); and dirty whatever the fields hold
-		// (the preview's copy, after a refused leave).
+		// heard of one typed (an image key typed and left: put back, it is no
+		// change); and dirty whatever the fields hold after a change the
+		// browser did not type (a picked image, or the preview's copy after a
+		// refused leave).
 		void mark_clean();
 		void recheck_dirty();
 		void mark_dirty();

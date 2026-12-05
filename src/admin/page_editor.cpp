@@ -1056,7 +1056,10 @@ namespace admin
 							                 m_placements.push_back(made);
 							                 show_placement_fields(id, made.key, &made);
 							                 return true;
-						                 }});
+						                 }},
+						  // A pick is a change the server marks: it stays one
+						  // whatever the field then holds, until a save.
+						  [this] { m_frame->mark_dirty(); });
 
 						// The same words as plain fields under the key, so a
 						// photo from the tray can be described without
@@ -1083,9 +1086,8 @@ namespace admin
 							}
 						}
 						fields.asset_key.control->changed().connect(this, [this, id = section.id] { key_changed(id); });
-						// A picked image changes the field on the server, which
-						// no browser event reports: the fields are judged again,
-						// so a key typed or picked back is no change.
+						// A key typed and left is judged by the fields, so one
+						// typed back is no change (a pick is marked above).
 						fields.asset_key.control->changed().connect(this, [this] { m_frame->recheck_dirty(); });
 					}
 

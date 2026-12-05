@@ -4359,6 +4359,29 @@ test.describe('Save buttons follow the form', () => {
     }
   });
 
+  // A pick is a change the server marks, whatever the field then holds: the
+  // picked key typed back to what it was still leaves the row to save.
+  test('a picked staff photo typed back stays a change: Save stays enabled', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
+      const field = page.locator('#staff-asset-0');
+      const save = page.locator('#staff-save-0');
+      const loaded = await field.inputValue();
+      expect(loaded).not.toBe('fixture.svg');
+      await expectPickedImageEnablesSave(page, '#staff-asset-0-choose', '#staff-asset-0', '#staff-save-0');
+      await field.fill(loaded);
+      await field.press('Tab');
+      await waitForDomQuiet(page);
+      await expect(field).toHaveValue(loaded);
+      await expect(save).toBeEnabled();
+      await expect(save).toHaveText('Save');
+    } finally {
+      await context.close();
+    }
+  });
+
   // The event editor's bar is the drafts frame's too (event-drafts.spec.ts
   // drives its saves and publishes).
   test('event Save draft is disabled until something changes', async ({ browser }) => {

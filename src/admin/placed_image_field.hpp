@@ -51,14 +51,16 @@ namespace admin
 
 		// Under `key` (already holding the key): the Choose image… button and
 		// the placement fields. `on_key_changed` runs when the server hears the
-		// key changed (typed and left, or a picked image, which no browser
-		// event reports), for the editor to judge its form again.
+		// key changed (typed and left, or picked), for the editor to judge its
+		// form by its fields again; `on_picked` runs after a pick, for the
+		// editor to mark its form dirty whatever the field then holds.
 		void build(Wt::WContainerWidget*                   form,
 		           ui::modal_dialog&                       picker,
 		           const form_field&                       key,
 		           std::string                             title,
 		           std::function<void(const std::string&)> announce,
-		           std::function<void()>                   on_key_changed);
+		           std::function<void()>                   on_key_changed,
+		           std::function<void()>                   on_picked);
 		// Forgets the widgets, before the editor clears what build() made.
 		void reset();
 

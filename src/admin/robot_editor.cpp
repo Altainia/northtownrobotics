@@ -334,7 +334,8 @@ namespace admin
 
 			m_hero.build(form, *m_picker, m_hero_asset_key,
 			             "Hero image for " + robot.name + " (" + std::to_string(robot.year) + ")",
-			             [this](const std::string& message) { announce(message); }, [this] { m_frame->recheck_dirty(); });
+			             [this](const std::string& message) { announce(message); }, [this] { m_frame->recheck_dirty(); },
+			             [this] { m_frame->mark_dirty(); });
 
 			build_gallery(parent);
 		}
