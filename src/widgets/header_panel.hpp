@@ -2,7 +2,6 @@
 
 #include <Wt/WContainerWidget.h>
 #include <Wt/WPushButton.h>
-#include <Wt/WSignal.h>
 
 #include <cstddef>
 #include <functional>

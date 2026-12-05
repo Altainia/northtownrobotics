@@ -272,6 +272,7 @@ void northtown_app::notify(const Wt::WEvent& event)
 	// response: no handler of an earlier event is on the stack here, so the
 	// screens retired during it can go.
 	m_retired.clear();
+	m_member_area_freshness.event_started();
 	Wt::WApplication::notify(event);
 }
 
@@ -488,20 +489,27 @@ void northtown_app::handle_path(const std::string& path)
 	// that ever changed m_session without rebuilding would hide the badge
 	// here rather than keep refreshing the previous member's count under
 	// someone else's login. See set_authorized's header comment.
-	if(m_notification_badge)
-	{
-		const bool authorized = tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
-		                        m_session.user_id == m_notification_badge_owner_id;
-		m_notification_badge->set_authorized(authorized);
-	}
-	// The mail icon asks its own question on every refresh -- still this
-	// member, still administer_site, and contact in use -- and goes away
-	// (its panel closed) when the answer turns no: a contact page
-	// unpublished, or the last message deleted, in another tab.
-	if(m_mail_badge)
-	{
-		m_mail_badge->refresh();
-	}
+	//
+	// Not when populate_member_area built the badges in this same event (the
+	// session's start, a sign-in that navigates, the demotion above): each
+	// loaded in its constructor, for this session, a moment ago.
+	m_member_area_freshness.refresh_unless_fresh([this] {
+		if(m_notification_badge)
+		{
+			const bool authorized =
+			  tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
+			  m_session.user_id == m_notification_badge_owner_id;
+			m_notification_badge->set_authorized(authorized);
+		}
+		// The mail icon asks its own question on every refresh -- still this
+		// member, still administer_site, and contact in use -- and goes away
+		// (its panel closed) when the answer turns no: a contact page
+		// unpublished, or the last message deleted, in another tab.
+		if(m_mail_badge)
+		{
+			m_mail_badge->refresh();
+		}
+	});
 
 	// Retired, not destroyed: this may be running inside a handler of a widget
 	// on the screen being replaced. See m_retired.
@@ -738,9 +746,22 @@ void northtown_app::populate_member_area()
 			       auth::can(m_session.capabilities, auth::capability::administer_site) &&
 			       contact::contact_in_use(*m_content, *m_contact);
 		};
+		// Where the focus goes when the icon hides under it: the bell beside
+		// it when that is shown, else the page's own heading, never <body>.
+		// Read when it runs, so the bell is whatever this area holds then.
+		auto focus_away = [this] {
+			if(m_notification_badge != nullptr && !m_notification_badge->isHidden())
+			{
+				ui::focus_in_place({"notification-toggle"});
+			}
+			else
+			{
+				ui::focus_heading_in_place("main-content");
+			}
+		};
 		m_mail_badge = area->addNew<contact::mail_badge>(
 		  *m_contact, owner_id, m_formats, ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }),
-		  std::move(shown));
+		  std::move(shown), std::move(focus_away));
 	}
 
 	// session_wants_notification_badge names the exact guard -- signed in AND
@@ -770,6 +791,9 @@ void northtown_app::populate_member_area()
 	}
 
 	m_shell->show_member_area(area->count() > 0);
+	// Each badge above has just loaded: handle_path's refresh in this event
+	// would load the same again.
+	m_member_area_freshness.built();
 
 	// The main nav's link to the members page reads "My account" while
 	// signed in, whatever its admin-edited label, and its own label signed
@@ -1091,8 +1115,23 @@ bool northtown_app::try_tasks_path(const std::string& path)
 	// under /tasks/: that would stop Wt's httpd handing a bare /tasks to the
 	// application, the /attendance trap. After the capability check, so
 	// anyone else still gets the 404 at the old address.
+	//
+	// A running tab that is AT the old address (Back to an entry from before
+	// the move) has its entry replaced rather than a new one pushed, or Back
+	// from /notifications would land on the old entry and be sent forward
+	// again. Wt pushes every internal path it sets, so history_path.js turns
+	// that one push into a replaceState: the request below is sent before
+	// Wt's push in the same response (WebRenderer streams doJavaScript ahead
+	// of setHash), and the script acts only when the address bar holds the
+	// old path, so a tab moved here from another page (an in-session link)
+	// still gets its push. Without scripts there is no history to keep.
 	if(const auto moved = tasks::moved_notifications_path(path); moved.has_value())
 	{
+		if(environment().ajax())
+		{
+			doJavaScript("window.ntrReplacePush={from:" + Wt::WWebWidget::jsStringLiteral(path) +
+			             ",to:" + Wt::WWebWidget::jsStringLiteral(*moved) + "};");
+		}
 		navigate_now(*moved);
 		return true;
 	}

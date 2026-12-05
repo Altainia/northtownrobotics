@@ -41,12 +41,14 @@ namespace contact
 	                       long long                   viewer_id,
 	                       const display::date_format& formats,
 	                       ui::actor_check             check,
-	                       shown_source                shown):
+	                       shown_source                shown,
+	                       focus_away_action           focus_away):
 	  ui::header_panel{config_for(this, std::move(check))},
 	  m_db{db},
 	  m_viewer_id{viewer_id},
 	  m_formats{formats},
-	  m_shown{std::move(shown)}
+	  m_shown{std::move(shown)},
+	  m_focus_away{std::move(focus_away)}
 	{
 		// header_panel asks nothing in its constructor: the first draw is
 		// here, once the members above are in place.
@@ -74,6 +76,9 @@ namespace contact
 		// whether this session may still read the inbox, can both change
 		// while the tab stays open.
 		const bool shown = m_shown && m_shown();
+		// Asked before anything is redrawn: the focus the browser reported
+		// with this event. Only a visible toggle can hold it.
+		const bool toggle_focused = !isHidden() && toggle()->hasFocus();
 		if(shown)
 		{
 			m_total  = m_db.new_count_for(m_viewer_id);
@@ -94,6 +99,12 @@ namespace contact
 			panel()->clear();
 		}
 		setHidden(!shown);
+		if(!shown && toggle_focused && m_focus_away)
+		{
+			// The toggle is leaving the page under the focus; anything else
+			// focused stays where it is.
+			m_focus_away();
+		}
 	}
 
 	void mail_badge::build_panel(Wt::WContainerWidget* panel)

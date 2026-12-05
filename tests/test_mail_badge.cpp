@@ -14,6 +14,7 @@
 #include "contact/contact_db.hpp"
 #include "contact/contact_in_use.hpp"
 #include "contact/mail_badge.hpp"
+#include "widgets/member_area_freshness.hpp"
 #include "content/content_db.hpp"
 #include "display/date_format.hpp"
 #include "zone_scope.hpp"
@@ -352,4 +353,86 @@ TEST_CASE("a press on the mail icon after the sign-in ended opens nothing", "[ma
 	CHECK(toggle->attributeValue("aria-expanded") == "false");
 	CHECK(find_by_id(&badge, "mail-panel")->isHidden());
 	CHECK_FALSE(badge.outside_listener_armed());
+}
+
+TEST_CASE("the icon hiding under the focus calls focus_away; nothing else does", "[mail_badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+	add_message(store, 1, "Hello");
+
+	bool shown = true;
+	int  moved = 0;
+	contact::mail_badge badge{store, viewer, default_formats, live_actor(), [&shown] { return shown; },
+	                          [&moved] { ++moved; }};
+	auto* const         toggle = toggle_of(badge);
+	REQUIRE(toggle != nullptr);
+
+	SECTION("hiding while the toggle has the focus moves it once")
+	{
+		toggle->setFocus(true);
+		REQUIRE(toggle->hasFocus());
+		shown = false;
+		badge.refresh();
+		CHECK(badge.isHidden());
+		CHECK(moved == 1);
+		// Already hidden: a later refresh moves nothing.
+		badge.refresh();
+		CHECK(moved == 1);
+	}
+	SECTION("hiding while the focus is elsewhere moves nothing")
+	{
+		Wt::WPushButton elsewhere{"Elsewhere"};
+		elsewhere.setFocus(true);
+		REQUIRE_FALSE(toggle->hasFocus());
+		shown = false;
+		badge.refresh();
+		CHECK(badge.isHidden());
+		CHECK(moved == 0);
+	}
+	SECTION("a refresh that keeps the icon moves nothing, focused or not")
+	{
+		toggle->setFocus(true);
+		badge.refresh();
+		CHECK_FALSE(badge.isHidden());
+		CHECK(moved == 0);
+	}
+}
+
+TEST_CASE("a rebuild's badges are not refreshed again in the same event", "[mail_badge][member_area]")
+{
+	// northtown_app::populate_member_area builds the badges (each loads in its
+	// constructor) and handle_path then refreshes them; ui::member_area_freshness
+	// is what spares that second load. Counted through `shown`, which every
+	// load asks once.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+
+	int                       loads = 0;
+	ui::member_area_freshness freshness;
+
+	// populate_member_area: the badge built, then marked.
+	contact::mail_badge badge{store, viewer, default_formats, live_actor(), [&loads] {
+		                          ++loads;
+		                          return true;
+	                          }};
+	freshness.built();
+	REQUIRE(loads == 1);
+
+	// handle_path, in the same event: no second load.
+	freshness.refresh_unless_fresh([&] { badge.refresh(); });
+	CHECK(loads == 1);
+	// A second ask in the same event (none happens today) loads.
+	freshness.refresh_unless_fresh([&] { badge.refresh(); });
+	CHECK(loads == 2);
+
+	SECTION("a rebuild with no navigation does not spare the next event's refresh")
+	{
+		freshness.built(); // a sign-in on /members: rebuilt, no handle_path
+		freshness.event_started();
+		freshness.refresh_unless_fresh([&] { badge.refresh(); });
+		CHECK(loads == 3);
+	}
 }

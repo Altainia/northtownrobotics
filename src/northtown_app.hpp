@@ -20,6 +20,7 @@
 #include "media/tray_db.hpp"
 #include "tasks/task_db.hpp"
 #include "theme.hpp"
+#include "widgets/member_area_freshness.hpp"
 #include "widgets/render_context.hpp"
 #include "widgets/site_shell.hpp"
 
@@ -121,6 +122,10 @@ private:
 	// session is still the member it was built for, holding
 	// administer_site) every time, and hides itself while the answer is no.
 	contact::mail_badge*                m_mail_badge{nullptr};
+	// Whether the badges above were built in this event, so handle_path's
+	// own refresh would load what their constructors just did: marked by
+	// populate_member_area, forgotten by notify at the next event.
+	ui::member_area_freshness           m_member_area_freshness;
 	// Whom the member area was last built for: the id and the capabilities.
 	// handle_path rebuilds the area when either differs from the session's,
 	// which is how a coach demoted mid-visit loses the "Admin" link at the

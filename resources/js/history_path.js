@@ -14,7 +14,8 @@
 // path as the history state ({state: path}), and where that path holds one of
 // the three, the gently encoded copy of it inside the address is swapped for
 // one with every segment fully encoded. The server decodes either spelling to
-// the same internal path. Every other push is left exactly as Wt made it.
+// the same internal path. Every other push is left exactly as Wt made it,
+// except the one push a redirect asks to be a replace (below).
 (function () {
   if (window.ntrHistoryPath) return;
   window.ntrHistoryPath = true;
@@ -38,8 +39,28 @@
     return url.slice(0, at) + encoded(path) + url.slice(at + written.length);
   }
 
+  // A redirect from an address the tab is on (the server's
+  // window.ntrReplacePush, {from, to}: /tasks/notifications to
+  // /notifications) replaces the entry rather than pushing one, so Back from
+  // the new address does not land on the old one and get sent forward again.
+  // Only for the push of `to`, and only while the address bar holds `from`:
+  // a tab moved there from another page keeps that page's entry. Taken by
+  // the first push after it is set, whatever that push is.
+  function replacing(state) {
+    var pending = window.ntrReplacePush;
+    if (!pending) return false;
+    window.ntrReplacePush = null;
+    if (!state || state.state !== pending.to) return false;
+    // `from` starts with '/'; a deployment under a prefix puts it after one.
+    return window.location.pathname.endsWith(gentle(pending.from));
+  }
+
   var push = window.history.pushState;
+  var replace = window.history.replaceState;
   window.history.pushState = function (state, title, url) {
+    if (replacing(state)) {
+      return replace.call(window.history, state, title, address(state, url));
+    }
     return push.call(window.history, state, title, address(state, url));
   };
 })();

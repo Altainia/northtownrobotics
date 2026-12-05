@@ -4508,8 +4508,4 @@ a signed-out visitor got, and gets, the 404). A real 301 would need a mounted re
 trap, or a `redir` in the `Caddyfile`, which the dev server and the e2e suite never pass through.
 
 The redirect runs after `use_task_board` is checked, so anyone else still gets the 404 at the old
-address. **An Ajax tab** that reaches the old internal path is moved to the new one with a pushed
-history entry, as every `navigate_now` is, so Back from there would land on the old entry and be
-sent forward again (Wt gives no replace-state for an internal path). Nothing on the site links to the
-old address any more, and a deploy restarts the server, so a tab from before the move reloads as a
-document request and gets the 302 instead.
+address.

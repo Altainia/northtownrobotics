@@ -121,6 +121,22 @@ namespace ui
 		  "e.focus({preventScroll:true});return;}})();");
 	}
 
+	// focus_in_place's rule for a page's own heading, when the control that
+	// held the focus has gone and no control stands in for it (the mail icon
+	// hiding with no bell beside it): the first <h1> inside the element
+	// `container_id` names (the site's <main>, "main-content"), or that
+	// element itself when it holds none, made focusable with tabindex -1.
+	// Never <body>. Looked up in the browser, after the update has drawn the
+	// screen, so it finds the heading of the page this response shows.
+	inline void focus_heading_in_place(std::string_view container_id)
+	{
+		Wt::WApplication::instance()->doJavaScript(
+		  "(function(){var c=document.getElementById(" + Wt::WWebWidget::jsStringLiteral(std::string{container_id}) +
+		  ");if(!c){return;}var e=c.querySelector('h1')||c;"
+		  "if(!e.matches('a[href],button,input,select,textarea,[tabindex]')){e.setAttribute('tabindex','-1');}"
+		  "e.focus({preventScroll:true});})();");
+	}
+
 	// Marks a link whose plain click a server handler answers in place (the
 	// attendance table's sort headers): in_session.js prevents only that
 	// click's default, so a Ctrl-, Cmd-, Shift- or Alt-click still follows

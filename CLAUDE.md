@@ -512,7 +512,11 @@ any Wt upgrade, re-check both**: `gentleURIEncode`'s exact output and the `{stat
 either changes the wrapper silently stops matching and the bug is back (pages still work);
 `accounts.spec.ts`'s search test, which reloads and opens a copied link, is what notices.
 `theme::safe_return` encodes a returned path's segments the same way for the no-JavaScript theme
-switch.
+switch. The wrapper also turns one push into a `replaceState` when the server asked for it
+(`window.ntrReplacePush = {from, to}`, set by `try_tasks_path`'s redirect from `/tasks/notifications`
+and sent ahead of Wt's push in the same response) and the address bar is still at `from`, so Back
+from `/notifications` leaves rather than looping; `notifications.spec.ts`'s Back test notices if it
+stops.
 
 **A handler that re-checks the actor returns at once on "signed out".** `admin::refresh_actor` and
 `ui::actor_check` (`src/widgets/actor_check.hpp`) answer nullopt when the sign-in has ended or the
@@ -1137,7 +1141,13 @@ calls `refresh()` once its sources are ready. `refresh()` overrides `Wt::WWidget
 itself calls on a page reload of a live session or a locale change, so it must stay cheap and must not
 move focus. `tasks::notification_badge` is built on it (prefix
 `notification`, `ntNotifOutside`), and so is `contact::mail_badge` (prefix `mail`, `ntMailOutside`). A
-third header icon with a panel uses it, never a copy of the bell.
+third header icon with a panel uses it, never a copy of the bell. The bell's `refresh()` loads nothing
+while `set_authorized(false)` holds (Wt's reload refresh never asks the host). The one exception to
+"never moves focus" is the mail icon hiding while its toggle has the focus: its `focus_away` (from
+`northtown_app`) sends it to the bell's toggle when the bell is shown, else to the page's `h1`
+(`ui::focus_heading_in_place("main-content")`, `page_link.hpp`), never `<body>`. Each badge loads in
+its constructor, so `handle_path` skips its own refresh in the event that rebuilt the member area
+(`ui::member_area_freshness`, `src/widgets/member_area_freshness.hpp`).
 
 **`src/widgets/scroll_region.hpp` — wide content that scrolls sideways.** `ui::add_scroll_region(parent,
 labelled_by, style)` and `ui::add_scrolling_table(...)` (add_table's two forms, in a region named

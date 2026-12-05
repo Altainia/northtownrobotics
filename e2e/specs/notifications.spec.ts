@@ -470,6 +470,41 @@ test.describe('notifications at /notifications', () => {
     await expect(page).toHaveURL(/^(?!.*\/tasks\/).*\/notifications$/);
     await expect(page.locator('main h1')).toHaveText('Notifications');
     await expect(page.locator('.tasks-nav')).toHaveCount(0);
+    // Moved here from /tasks, not from the old address: the move was a push,
+    // so Back returns to the board.
+    await waitForDomQuiet(page);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/tasks$/);
+  });
+
+  test('Back from /notifications, reached by the old internal path, leaves the page', async ({ browser }) => {
+    test.setTimeout(90_000);
+    await asAdmin(browser, async (admin) => {
+      student = await newStudent(browser, admin, 'back');
+    });
+    const page = student!.page;
+
+    // A tab whose history still holds the old address, as one open across the
+    // move would: /tasks, then a stale /tasks/notifications entry, then /tasks
+    // again. Pushed without telling Wt, which still thinks it is on /tasks.
+    await gotoSettled(page, '/tasks');
+    await expect(page.locator('#tasks-tab-board')).toHaveAttribute('aria-current', 'page');
+    await page.evaluate(() => {
+      window.history.pushState({ state: '/tasks/notifications' }, '', '/tasks/notifications');
+      window.history.pushState({ state: '/tasks' }, '', '/tasks');
+    });
+
+    // Back to the stale entry: Wt sees the old internal path and moves on.
+    await page.goBack();
+    await expect(page).toHaveURL(/^(?!.*\/tasks\/).*\/notifications$/);
+    await expect(page.locator('main h1')).toHaveText('Notifications');
+    await waitForDomQuiet(page);
+
+    // Back again leaves /notifications for the page before it, rather than
+    // landing on the old address and being sent forward again.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(page.locator('#tasks-tab-board')).toHaveAttribute('aria-current', 'page');
   });
 
   test("the bell's View all notifications goes to /notifications", async ({ browser }) => {
