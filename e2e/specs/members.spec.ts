@@ -476,13 +476,17 @@ test.describe('member accounts', () => {
     await expect(memberArea(page).getByRole('link', { name: 'Tasks', exact: true })).toBeVisible();
     await expect(memberArea(page).getByRole('link', { name: 'Admin', exact: true })).toBeVisible();
     await expect(page.locator('#notification-toggle')).toHaveAccessibleName(
-      /^(No unread notifications|Notifications: (\d+ unread|\d+ new contact messages?|\d+ unread, \d+ new contact messages?))$/,
+      /^(No unread notifications|Notifications: \d+ unread)$/,
     );
+    // An admin may open the inbox, and the suite publishes /contact: the
+    // mail icon is beside the bell.
+    await expect(page.locator('#mail-toggle')).toBeVisible();
 
     await clickSettled(page, page.getByRole('button', { name: 'Sign out' }));
     await expect(page.locator('#signin-username')).toBeVisible();
     // Genuinely gone, on the SAME page, with no reload in between.
     await expect(page.locator('#notification-toggle')).toHaveCount(0);
+    await expect(page.locator('#mail-toggle')).toHaveCount(0);
     await expect(memberArea(page)).toHaveCount(0);
     // The heading and the main nav's item are the page's own again.
     await expect(page.locator('h1')).toHaveText('Members');

@@ -73,3 +73,16 @@ struct contact_read_record
 		Wt::Dbo::field(a, read_at, "read_at");
 	}
 };
+
+// One new contact message as the mail icon's panel shows it: who sent it, its
+// subject and when it arrived, never its body or address. The panel sits in
+// the site header on every page an administrator opens, so it carries only
+// what a row needs (contact_db::newest_new_for selects these four columns).
+struct contact_notice
+{
+	long long     id{0};
+	std::string   sender;
+	std::string   subject;
+	// UTC, as contact_submission.received_at is stored.
+	Wt::WDateTime received_at;
+};

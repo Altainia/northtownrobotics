@@ -1731,6 +1731,36 @@ target_link_libraries(test_header_panel PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_header_panel)
 
+# test_contact_in_use — whether contact is set up: a live page with a contact
+# form, or any message at all. The mail icon and the inbox both ask it.
+add_executable(test_contact_in_use test_contact_in_use.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_in_use.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_contact_in_use PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_contact_in_use PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_contact_in_use)
+
+# test_mail_badge — the mail icon beside the bell (contact::mail_badge, on
+# ui::header_panel): its name and count, its panel of the newest new messages
+# each linking to the inbox, "View inbox", and the icon going away at a
+# refresh once contact is no longer in use.
+add_executable(test_mail_badge test_mail_badge.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/mail_badge.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_in_use.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/header_panel.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_mail_badge PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_mail_badge PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+catch_discover_tests(test_mail_badge)
+
 # test_notification_badge — Task 11's header control: the accessible name
 # carrying the unread count as words, the disclosure (collapsed until
 # pressed, aria-expanded tracking, Escape closing the panel and restoring
@@ -1743,6 +1773,7 @@ catch_discover_tests(test_header_panel)
 # "a removed member" fallback are exercised through a REAL user_db.
 add_executable(test_notification_badge test_notification_badge.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notification_badge.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/header_panel.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp

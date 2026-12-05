@@ -487,6 +487,41 @@ test.describe('sign out elsewhere', () => {
     }
   });
 
+  // The mail icon is a header_panel like the bell: its press re-checks the
+  // sign-in first and, ended, opens nothing (Review Focus 4). An Admin, so it
+  // may open the inbox; the suite publishes /contact, so contact is in use.
+  test('an in-place press signs the tab out: opening the mail icon', async ({ browser }) => {
+    const member = await freshMember(browser, 'mail', 'Admin');
+    const a = await newContext(browser);
+    try {
+      const page = await a.newPage();
+      const scriptErrors: string[] = [];
+      page.on('pageerror', (error) => scriptErrors.push(error.message));
+      await signIn(page, member);
+      await expect(page.locator('.account-panel')).toBeVisible();
+      await gotoSettled(page, '/tasks');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect(page.locator('#mail-toggle')).toBeVisible();
+
+      await claimElsewhere(browser, member.username, SECOND_PASSWORD);
+
+      await clickSettled(page, '#mail-toggle');
+      await expectSignedOutNotice(page);
+      // The icon went with the sign-in, its panel never opened.
+      await expect(page.locator('#mail-toggle')).toHaveCount(0);
+      await expect(page.locator('#mail-panel')).toHaveCount(0);
+
+      await signInHere(page, { username: member.username, password: SECOND_PASSWORD });
+      await expect(page).toHaveURL(/\/tasks$/);
+      // A working mail icon again, for the new sign-in.
+      await clickSettled(page, '#mail-toggle');
+      await expect(page.locator('#mail-panel')).toBeVisible();
+      expect(scriptErrors).toEqual([]);
+    } finally {
+      await a.close();
+    }
+  });
+
   test("an in-place press signs the tab out: an admin screen's Register", async ({ browser }) => {
     const member = await freshMember(browser, 'admin', 'Admin');
     const terminal = `${PREFIX}terminal-${Date.now().toString(36)}`;

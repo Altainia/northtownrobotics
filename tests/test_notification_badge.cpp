@@ -19,17 +19,10 @@
 #include "tasks/tasks_routes.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/attendance_notice.hpp"
-#include "display/date_format.hpp"
-#include "widgets/contact_notice.hpp"
-#include "zone_scope.hpp"
+#include "contact/contact.hpp"
+#include "contact/contact_db.hpp"
 #include "tasks_test_fixture.hpp"
 #include "actor_check_fixture.hpp"
-
-namespace
-{
-	// The signed-out default a context with no member's choice holds.
-	const display::date_format default_formats{};
-}
 
 namespace
 {
@@ -121,7 +114,7 @@ TEST_CASE("the badge names its count in words", "[badge]")
 	REQUIRE(db.post_comment(id, actor->user_id, "three", {}) != 0);
 	REQUIRE(db.unread_count(99) == 3);
 
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+	tasks::notification_badge badge{db, 99, users, live_actor()};
 
 	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	REQUIRE(toggle != nullptr);
@@ -144,7 +137,7 @@ TEST_CASE("the toggle is a bell icon, with the count as a numeral beside it only
 	REQUIRE(actor.has_value());
 
 	// Nothing unread yet: a bell, the sentence as its hidden name, no numeral.
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+	tasks::notification_badge badge{db, 99, users, live_actor()};
 	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	REQUIRE(toggle != nullptr);
 
@@ -194,7 +187,7 @@ TEST_CASE("the panel is collapsed until pressed, and aria-expanded tracks it", "
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+	tasks::notification_badge badge{db, 99, users, live_actor()};
 
 	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	auto* const panel  = dynamic_cast<Wt::WContainerWidget*>(find_by_id(&badge, "notification-panel"));
@@ -225,7 +218,7 @@ TEST_CASE("Escape closes the panel and restores focus to the button", "[badge]")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+	tasks::notification_badge badge{db, 99, users, live_actor()};
 
 	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	auto* const panel  = dynamic_cast<Wt::WContainerWidget*>(find_by_id(&badge, "notification-panel"));
@@ -279,7 +272,7 @@ TEST_CASE("the panel lists at most five, newest first", "[badge]")
 	}
 	REQUIRE(db.unread_count(99) == 6);
 
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+	tasks::notification_badge badge{db, 99, users, live_actor()};
 
 	// The panel's content is not shipped to the client until it is shown —
 	// exactly the lazy-load Wt gives any hidden subtree — so pressing the
@@ -325,7 +318,7 @@ TEST_CASE("with nothing unread the button still renders and says so", "[badge]")
 
 	REQUIRE(db.unread_count(99) == 0);
 
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+	tasks::notification_badge badge{db, 99, users, live_actor()};
 
 	// The control itself is present, not omitted — a control that appears
 	// and disappears is worse than one that says "no unread notifications."
@@ -356,7 +349,7 @@ TEST_CASE("the panel ends with a link to every notification, empty or not", "[ba
 	};
 
 	{
-		tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+		tasks::notification_badge badge{db, 99, users, live_actor()};
 		dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"))->clicked().emit(Wt::WMouseEvent{});
 		check_link(badge);
 	}
@@ -369,7 +362,7 @@ TEST_CASE("the panel ends with a link to every notification, empty or not", "[ba
 	REQUIRE(db.post_comment(id, actor->user_id, "hello", {}) != 0);
 	REQUIRE(db.unread_count(99) > 0);
 	{
-		tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+		tasks::notification_badge badge{db, 99, users, live_actor()};
 		dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"))->clicked().emit(Wt::WMouseEvent{});
 		check_link(badge);
 	}
@@ -393,7 +386,7 @@ TEST_CASE("refresh() reflects notifications marked read elsewhere, and collapses
 	REQUIRE(db.post_comment(id, actor->user_id, "status update", {}) != 0);
 	REQUIRE(db.unread_count(99) == 1);
 
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+	tasks::notification_badge badge{db, 99, users, live_actor()};
 
 	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	auto* const panel  = dynamic_cast<Wt::WContainerWidget*>(find_by_id(&badge, "notification-panel"));
@@ -457,7 +450,7 @@ TEST_CASE("set_authorized(false) hides the badge and blanks its content, not jus
 	REQUIRE(db.post_comment(id, actor->user_id, "status update", {}) != 0);
 	REQUIRE(db.unread_count(99) == 1);
 
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+	tasks::notification_badge badge{db, 99, users, live_actor()};
 	REQUIRE_FALSE(badge.isHidden());
 
 	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
@@ -533,7 +526,7 @@ TEST_CASE("the outside-click listener is armed exactly while the panel is open, 
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor()};
+	tasks::notification_badge badge{db, 99, users, live_actor()};
 
 	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	auto* const panel  = dynamic_cast<Wt::WContainerWidget*>(find_by_id(&badge, "notification-panel"));
@@ -580,7 +573,7 @@ TEST_CASE("the outside-click listener is armed exactly while the panel is open, 
 	CHECK_FALSE(badge.outside_listener_armed());
 }
 
-// ── The contact group (sub-project 11, Task 3) ──────────────────────────────
+// ── Contact messages are the mail icon's, never the bell's ─────────────────
 
 namespace
 {
@@ -599,22 +592,6 @@ namespace
 		}
 	}
 
-	// Newest first, the order contact_db::newest_new_for returns. Every
-	// notice is in `newest`, uncapped, so the badge's own cap is exercised;
-	// the real source passes at most five.
-	contact_notices notices(int how_many)
-	{
-		contact_notices out;
-		out.total = static_cast<std::size_t>(how_many);
-		const auto                  base = Wt::WDateTime{Wt::WDate{2026, 11, 20}, Wt::WTime{9, 0}};
-		for(int i = how_many; i >= 1; --i)
-		{
-			out.newest.push_back(contact_notice{
-			  .id = 100 + i, .subject = "Contact subject " + std::to_string(i), .received_at = base.addSecs(i * 60)});
-		}
-		return out;
-	}
-
 	void comment_unread(tasks::task_db& db, long long actor, long long viewer, int how_many)
 	{
 		const auto id = db.create_task(minimal_task("Chassis mount"), actor);
@@ -628,141 +605,7 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("the bell's name names both halves", "[badge][contact]")
-{
-	CHECK(tasks::notification_badge_name(3, 1) == "Notifications: 3 unread, 1 new contact message");
-	CHECK(tasks::notification_badge_name(3, 0) == "Notifications: 3 unread");
-	CHECK(tasks::notification_badge_name(0, 1) == "Notifications: 1 new contact message");
-	CHECK(tasks::notification_badge_name(0, 2) == "Notifications: 2 new contact messages");
-	CHECK(tasks::notification_badge_name(1, 4) == "Notifications: 1 unread, 4 new contact messages");
-	CHECK(tasks::notification_badge_name(0, 0) == "No unread notifications");
-}
-
-TEST_CASE("the visible count is task unread plus contact new", "[badge][contact]")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	temp_db        file{"badge-contact-count"};
-	tasks::task_db db{file.path()};
-	auth::user_db  users{file.path()};
-
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
-	REQUIRE(actor.has_value());
-	comment_unread(db, actor->user_id, 99, 1);
-
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor(), [] { return notices(2); }};
-
-	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
-	REQUIRE(toggle != nullptr);
-	CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 2 new contact messages");
-	CHECK(toggle->text().toUTF8().find(R"(<span class="notification-count" aria-hidden="true">3</span>)") !=
-	      std::string::npos);
-}
-
-// The source hands over the uncapped total and only the newest five rows:
-// the number beside the bell, and its name, are the total, not the rows.
-TEST_CASE("the bell's contact count is the source's total, not its row count", "[badge][contact]")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	temp_db        file{"badge-contact-total"};
-	tasks::task_db db{file.path()};
-	auth::user_db  users{file.path()};
-
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
-	REQUIRE(actor.has_value());
-	comment_unread(db, actor->user_id, 99, 1);
-
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor(), [] {
-		                                auto list  = notices(5);
-		                                list.total = 40;
-		                                return list;
-	                                }};
-
-	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
-	REQUIRE(toggle != nullptr);
-	CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 40 new contact messages");
-	CHECK(toggle->text().toUTF8().find(R"(<span class="notification-count" aria-hidden="true">41</span>)") !=
-	      std::string::npos);
-	toggle->clicked().emit(Wt::WMouseEvent{});
-	std::vector<Wt::WAnchor*> anchors;
-	collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
-	// Five contact rows, Open the inbox, the one task row.
-	CHECK(anchors.size() == 8);  // the rows, then View all notifications
-}
-
-TEST_CASE("the panel shows a Contact messages group first, up to five rows, then Open the inbox",
-          "[badge][contact]")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	temp_db        file{"badge-contact-panel"};
-	tasks::task_db db{file.path()};
-	auth::user_db  users{file.path()};
-
-	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
-	REQUIRE(actor.has_value());
-	comment_unread(db, actor->user_id, 99, 1);
-
-	auto source = [] {
-		auto list              = notices(6);
-		list.newest[1].subject = ""; // the second newest has no subject
-		list.newest[0].subject = "<b>Sponsorship</b> question";
-		list.newest[3].subject = std::string(300, 'w'); // the long-subject case: kept whole
-		return list;
-	};
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor(), source};
-
-	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
-	REQUIRE(toggle != nullptr);
-	CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 6 new contact messages");
-	toggle->clicked().emit(Wt::WMouseEvent{});
-
-	std::vector<Wt::WAnchor*> anchors;
-	collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
-
-	// Five contact rows, newest first, each to its own message; then Open
-	// the inbox; then the task row.
-	REQUIRE(anchors.size() == 8);  // the rows, then View all notifications
-	CHECK(anchors[0]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox/106"));
-	CHECK(anchors[1]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox/105"));
-	CHECK(anchors[4]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox/102"));
-	CHECK(anchors[5]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox"));
-	CHECK(anchors[5]->text().toUTF8() == "Open the inbox");
-	CHECK(anchors[6]->link().url().rfind(Wt::WApplication::instance()->bookmarkUrl("/tasks/"), 0) == 0);
-
-	// Subject as plain text, "(no subject)" for an empty one.
-	CHECK(anchors[0]->text().toUTF8() == "<b>Sponsorship</b> question");
-	CHECK(anchors[0]->textFormat() == Wt::TextFormat::Plain);
-	CHECK(anchors[1]->text().toUTF8() == "(no subject)");
-
-	const auto html = render(badge);
-	const auto heading = html.find("Contact messages");
-	REQUIRE(heading != std::string::npos);
-	REQUIRE(html.find("Contact subject 4") != std::string::npos);
-	CHECK(heading < html.find("Contact subject 4"));
-	// A 300-character subject is rendered whole, never truncated in the
-	// markup: the ellipsis is CSS's, and a screen reader reads all of it.
-	CHECK(html.find(std::string(300, 'w')) != std::string::npos);
-	CHECK(anchors[3]->text().toUTF8() == std::string(300, 'w'));
-	CHECK(html.find("Chassis mount") > html.find("Open the inbox"));
-	CHECK(html.find("Contact subject 1") == std::string::npos); // the sixth, beyond the cap
-	CHECK(html.find("&lt;b&gt;Sponsorship") != std::string::npos);
-	// When it arrived, shown beside the subject (notices(6)'s newest: 09:06).
-	// In the reader's format; the test sets no team zone, so UTC.
-	CHECK(html.find("Nov 20") != std::string::npos);
-	CHECK(html.find("9:06 am") != std::string::npos);
-	CHECK(html.find("2026-11-20 09:06") == std::string::npos);
-	// UTC, as received_at is, and said so.
-	CHECK(html.find("datetime=\"2026-11-20T09:06:00Z\"") != std::string::npos);
-	// No title attribute: the full subject stays in the DOM instead.
-	CHECK(html.find(" title=") == std::string::npos);
-}
-
-TEST_CASE("no contact group when the source returns nothing", "[badge][contact]")
+TEST_CASE("a new contact message adds nothing to the bell's count or panel", "[badge][contact]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -770,55 +613,44 @@ TEST_CASE("no contact group when the source returns nothing", "[badge][contact]"
 	temp_db        file{"badge-contact-none"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
+	contact_db     contact{file.path()};
 
-	SECTION("an empty function")
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(actor.has_value());
+	comment_unread(db, actor->user_id, 99, 1);
+
+	tasks::notification_badge badge{db, 99, users, live_actor()};
+	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	REQUIRE(toggle != nullptr);
+	const auto before = toggle->text().toUTF8();
+
+	// A message arrives, new to this viewer (who would hold administer_site).
+	contact_submission_entry entry;
+	entry.name        = "A. Parent";
+	entry.subject     = "Sponsorship question";
+	entry.received_at = Wt::WDateTime::currentDateTime();
+	REQUIRE(contact.record(entry) > 0);
+	REQUIRE(contact.new_count_for(99) == 1);
+
+	badge.refresh();
+	CHECK(toggle->text().toUTF8() == before);
+	CHECK(hidden_name(*toggle) == "Notifications: 1 unread");
+	CHECK(toggle->text().toUTF8().find(R"(<span class="notification-count" aria-hidden="true">1</span>)") !=
+	      std::string::npos);
+
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	std::vector<Wt::WAnchor*> anchors;
+	collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
+	// The task row, then View all notifications: nothing of the inbox.
+	REQUIRE(anchors.size() == 2);
+	for(const auto* anchor: anchors)
 	{
-		tasks::notification_badge badge{db, 99, users, default_formats, live_actor(), {}};
-		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
-		REQUIRE(toggle != nullptr);
-		CHECK(hidden_name(*toggle) == "No unread notifications");
-		toggle->clicked().emit(Wt::WMouseEvent{});
-		const auto html = render(badge);
-		CHECK(html.find("Contact messages") == std::string::npos);
-		CHECK(html.find("Open the inbox") == std::string::npos);
-		CHECK(html.find("You have no unread notifications.") != std::string::npos);
+		CHECK(anchor->link().url().find("/admin/inbox") == std::string::npos);
 	}
-
-	SECTION("a source that stops returning anything, re-asked on refresh")
-	{
-		bool permitted = true;
-		tasks::notification_badge badge{db, 99, users, default_formats, live_actor(), [&permitted] {
-			                                return permitted ? notices(2) : contact_notices{};
-		                                }};
-		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
-		REQUIRE(toggle != nullptr);
-		CHECK(hidden_name(*toggle) == "Notifications: 2 new contact messages");
-		toggle->clicked().emit(Wt::WMouseEvent{});
-		CHECK(render(badge).find("Contact messages") != std::string::npos);
-		// Contacts but no task rows: not the empty sentence.
-		CHECK(render(badge).find("You have no unread notifications.") == std::string::npos);
-
-		permitted = false;
-		badge.refresh();
-		CHECK(hidden_name(*toggle) == "No unread notifications");
-		toggle->clicked().emit(Wt::WMouseEvent{});
-		const auto html = render(badge);
-		CHECK(html.find("Contact messages") == std::string::npos);
-		CHECK(html.find("Open the inbox") == std::string::npos);
-		CHECK(html.find("You have no unread notifications.") != std::string::npos);
-	}
-
-	SECTION("set_authorized(false) blanks the contact group too")
-	{
-		tasks::notification_badge badge{db, 99, users, default_formats, live_actor(), [] { return notices(2); }};
-		badge.set_authorized(false);
-		badge.show();
-		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
-		REQUIRE(toggle != nullptr);
-		CHECK(hidden_name(*toggle) == "No unread notifications");
-		toggle->clicked().emit(Wt::WMouseEvent{});
-		CHECK(render(badge).find("Contact subject") == std::string::npos);
-	}
+	const auto html = render(badge);
+	CHECK(html.find("Contact messages") == std::string::npos);
+	CHECK(html.find("Sponsorship question") == std::string::npos);
+	CHECK(html.find("contact message") == std::string::npos);
 }
 
 // ── The Attendance group (attendance spec §6) ───────────────────────────────
@@ -843,14 +675,11 @@ namespace
 
 TEST_CASE("the bell's count and spoken name include attendance notices", "[badge][attendance]")
 {
-	CHECK(tasks::notification_badge_name(0, 0, 1) == "Notifications: 1 attendance notice");
-	CHECK(tasks::notification_badge_name(0, 0, 2) == "Notifications: 2 attendance notices");
-	CHECK(tasks::notification_badge_name(3, 0, 1) == "Notifications: 3 unread, 1 attendance notice");
-	CHECK(tasks::notification_badge_name(0, 1, 2) == "Notifications: 1 new contact message, 2 attendance notices");
-	CHECK(tasks::notification_badge_name(3, 2, 1) ==
-	      "Notifications: 3 unread, 2 new contact messages, 1 attendance notice");
-	CHECK(tasks::notification_badge_name(3, 2, 0) == "Notifications: 3 unread, 2 new contact messages");
-	CHECK(tasks::notification_badge_name(0, 0, 0) == "No unread notifications");
+	CHECK(tasks::notification_badge_name(0, 1) == "Notifications: 1 attendance notice");
+	CHECK(tasks::notification_badge_name(0, 2) == "Notifications: 2 attendance notices");
+	CHECK(tasks::notification_badge_name(3, 1) == "Notifications: 3 unread, 1 attendance notice");
+	CHECK(tasks::notification_badge_name(3, 0) == "Notifications: 3 unread");
+	CHECK(tasks::notification_badge_name(0, 0) == "No unread notifications");
 
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -863,11 +692,11 @@ TEST_CASE("the bell's count and spoken name include attendance notices", "[badge
 	REQUIRE(actor.has_value());
 	comment_unread(db, actor->user_id, 99, 1);
 
-	tasks::notification_badge badge{db, 99, users, default_formats, live_actor(), [] { return notices(2); }, [] { return forgotten(3); }};
+	tasks::notification_badge badge{db, 99, users, live_actor(), [] { return forgotten(3); }};
 	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	REQUIRE(toggle != nullptr);
-	CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 2 new contact messages, 3 attendance notices");
-	CHECK(toggle->text().toUTF8().find(R"(<span class="notification-count" aria-hidden="true">6</span>)") !=
+	CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 3 attendance notices");
+	CHECK(toggle->text().toUTF8().find(R"(<span class="notification-count" aria-hidden="true">4</span>)") !=
 	      std::string::npos);
 }
 
@@ -882,7 +711,7 @@ TEST_CASE("the panel shows an Attendance group: each notice's sentence, linking 
 
 	SECTION("one notice, alone")
 	{
-		tasks::notification_badge badge{db, 99, users, default_formats, live_actor(), {}, [] {
+		tasks::notification_badge badge{db, 99, users, live_actor(), [] {
 			                                return std::vector<attendance_notice>{attendance_notice{
 			                                  .date_iso = "2026-11-25",
 			                                  .sentence = "You didn't sign out on Wednesday 25 November. Ask a coach "
@@ -915,32 +744,31 @@ TEST_CASE("the panel shows an Attendance group: each notice's sentence, linking 
 		CHECK(html.find("You have no unread notifications.") == std::string::npos);
 	}
 
-	SECTION("after the contact group and before the task rows, at most five")
+	SECTION("before the task rows, at most five")
 	{
 		const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
 		REQUIRE(actor.has_value());
 		comment_unread(db, actor->user_id, 99, 1);
-		tasks::notification_badge badge{db, 99, users, default_formats, live_actor(), [] { return notices(1); }, [] { return forgotten(7); }};
+		tasks::notification_badge badge{db, 99, users, live_actor(), [] { return forgotten(7); }};
 		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 		REQUIRE(toggle != nullptr);
-		CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 1 new contact message, 7 attendance notices");
+		CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 7 attendance notices");
 		toggle->clicked().emit(Wt::WMouseEvent{});
 
 		std::vector<Wt::WAnchor*> anchors;
 		collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
-		// One contact row, Open the inbox, five attendance rows, one task.
-		REQUIRE(anchors.size() == 9);  // the rows, then View all notifications
-		CHECK(anchors[1]->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/inbox"));
-		CHECK(anchors[2]->link().url() == "/attendance/student/7#day-2026-11-07");
-		CHECK(anchors[6]->link().url() == "/attendance/student/7#day-2026-11-03");
-		CHECK(anchors[7]->link().url().rfind(Wt::WApplication::instance()->bookmarkUrl("/tasks/"), 0) == 0);
+		// Five attendance rows, one task.
+		REQUIRE(anchors.size() == 7);  // the rows, then View all notifications
+		CHECK(anchors[0]->link().url() == "/attendance/student/7#day-2026-11-07");
+		CHECK(anchors[4]->link().url() == "/attendance/student/7#day-2026-11-03");
+		CHECK(anchors[5]->link().url().rfind(Wt::WApplication::instance()->bookmarkUrl("/tasks/"), 0) == 0);
 		CHECK(render(badge).find("day 2.") == std::string::npos);
 	}
 
 	SECTION("a source that stops returning anything, re-asked on refresh, and set_authorized(false)")
 	{
 		bool pending = true;
-		tasks::notification_badge badge{db, 99, users, default_formats, live_actor(), {}, [&pending] {
+		tasks::notification_badge badge{db, 99, users, live_actor(), [&pending] {
 			                                return pending ? forgotten(1) : std::vector<attendance_notice>{};
 		                                }};
 		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
@@ -964,48 +792,6 @@ TEST_CASE("the panel shows an Attendance group: each notice's sentence, linking 
 	}
 }
 
-TEST_CASE("a contact message's time follows the reader's setting and the team's zone", "[badge][contact]")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	team_zone_in_scope         zone{"America/Chicago"};
-
-	temp_db        file{"badge-contact-format"};
-	tasks::task_db db{file.path()};
-	auth::user_db  users{file.path()};
-
-	// 01:30 UTC on the 20th is 7:30 pm on the 19th in Chicago.
-	auto source = [] {
-		contact_notices list;
-		list.total = 1;
-		list.newest.push_back(contact_notice{
-		  .id = 7, .subject = "Evening", .received_at = Wt::WDateTime{Wt::WDate{2026, 11, 20}, Wt::WTime{1, 30}}});
-		return list;
-	};
-	// What northtown_app's m_formats is: one value the badge refers to,
-	// changed in place when the member saves a new setting.
-	display::date_format      live{display::date_order::day_first, true};
-	tasks::notification_badge badge{db, 99, users, live, live_actor(), source};
-	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
-	REQUIRE(toggle != nullptr);
-	toggle->clicked().emit(Wt::WMouseEvent{});
-
-	const auto before = render(badge);
-	CHECK(before.find("19 Nov") != std::string::npos);
-	CHECK(before.find("19:30") != std::string::npos);
-	// The machine-readable form stays UTC.
-	CHECK(before.find("datetime=\"2026-11-20T01:30:00Z\"") != std::string::npos);
-
-	live = display::date_format{display::date_order::month_first, false};
-	badge.refresh();
-	// refresh() collapses the panel; open it again, as the member would.
-	toggle->clicked().emit(Wt::WMouseEvent{});
-	const auto after = render(badge);
-	CHECK(after.find("Nov 19") != std::string::npos);
-	CHECK(after.find("7:30 pm") != std::string::npos);
-	CHECK(after.find("19:30") == std::string::npos);
-}
-
 TEST_CASE("opening the panel after the sign-in ended leaves it closed and touches nothing", "[badge]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -1015,7 +801,7 @@ TEST_CASE("opening the panel after the sign-in ended leaves it closed and touche
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	tasks::notification_badge badge{db, 99, users, default_formats, signed_out_actor()};
+	tasks::notification_badge badge{db, 99, users, signed_out_actor()};
 	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	REQUIRE(toggle != nullptr);
 	toggle->clicked().emit(Wt::WMouseEvent{});

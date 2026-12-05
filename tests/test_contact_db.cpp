@@ -292,7 +292,7 @@ TEST_CASE("newest_new_for is newest first, with each row's subject and arrival t
 	CHECK(list[0].received_at == Wt::WDateTime{Wt::WDate{2026, 5, 20}, Wt::WTime{9, 0}});
 }
 
-// The bell asks on every page: it takes the newest few, never every new
+// The mail icon asks on every page: it takes the newest few, never every new
 // message, and never a body (contact_notice has no field for one). The count
 // beside it stays the uncapped new_count_for.
 TEST_CASE("newest_new_for returns at most the limit, the newest ones, unread and unhandled only",

@@ -11,8 +11,9 @@ import { clickSettled, gotoSettled } from '../wt-helpers';
 // project after every test in `main` has finished (dependencies: ['main']),
 // so nothing else is filing, opening or handling anything while it runs.
 //
-// The empty Inbox ("There are no unhandled messages.") is one: it is the
-// absence of an unhandled message anywhere, which contact.spec.ts,
+// The empty Inbox ("There are no unhandled messages.") is one, and the mail
+// panel with none new is another: each is the absence of an unhandled
+// message anywhere, which contact.spec.ts,
 // routes.spec.ts, admin.spec.ts and a11y-states.spec.ts all change.
 //
 // Its setup deletes every remaining unhandled message the suite filed —
@@ -72,4 +73,27 @@ test('the empty inbox has no accessibility violations', async ({ page }) => {
   await gotoSettled(page, '/admin/inbox');
 
   await scanBothSchemes(page, 'the empty inbox has no accessibility violations');
+});
+
+// The mail icon's panel with none new: "No new messages." then "View inbox".
+// Global for the same reason the empty inbox is: any unhandled message is new
+// to this coach until they open it. The suite publishes /contact, so contact
+// is in use and the icon is there even with nothing new.
+test('the mail panel, open, with none new, has no accessibility violations', async ({ page }) => {
+  test.setTimeout(180_000);
+  const notOurs = await deleteRemainingE2eMessages(page);
+  expect(notOurs, 'unhandled messages not filed by the suite; refusing to delete them').toEqual([]);
+
+  await gotoSettled(page, '/');
+  const toggle = page.locator('#mail-toggle');
+  await expect(toggle).toHaveAccessibleName('Contact messages');
+  await expect(toggle.locator('.notification-count')).toHaveCount(0);
+  await clickSettled(page, toggle);
+  await expect(page.locator('#mail-panel')).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#mail-panel .mail-empty')).toHaveText('No new messages.');
+  await expect(page.locator('#mail-panel .mail-row')).toHaveCount(0);
+  await expect(page.locator('#mail-view-inbox')).toBeVisible();
+
+  await scanBothSchemes(page, 'the mail panel, open, with none new');
 });

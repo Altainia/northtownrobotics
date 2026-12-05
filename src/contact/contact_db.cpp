@@ -143,7 +143,9 @@ std::optional<contact_submission_entry> contact_db::find(long long id)
 std::size_t contact_db::submission_count()
 {
 	Wt::Dbo::Transaction t{m_dbo};
-	return static_cast<std::size_t>(m_dbo.find<contact_submission_record>().resultList().size());
+	const auto n = m_dbo.query<long long>("select count(*) from contact_submission").resultValue();
+	t.commit();
+	return static_cast<std::size_t>(n);
 }
 
 std::vector<contact_submission_entry> contact_db::list_submissions(bool unhandled_only)
@@ -229,16 +231,17 @@ std::size_t contact_db::new_count_for(long long user_id)
 
 std::vector<contact_notice> contact_db::newest_new_for(long long user_id, std::size_t limit)
 {
-	using row = std::tuple<long long, std::string, Wt::WDateTime>;
+	using row = std::tuple<long long, std::string, std::string, Wt::WDateTime>;
 	Wt::Dbo::Transaction transaction{m_dbo};
-	auto                 query = m_dbo.query<row>("select id, subject, received_at from contact_submission")
+	auto                 query = m_dbo.query<row>("select id, name, subject, received_at from contact_submission")
 	                .where(new_for_condition)
 	                .bind(false)
 	                .bind(user_id)
 	                .orderBy("received_at desc, id desc")
 	                .limit(static_cast<int>(limit));
 	return db::collect(query.resultList(), [](const row& r) {
-		return contact_notice{.id = std::get<0>(r), .subject = std::get<1>(r), .received_at = std::get<2>(r)};
+		return contact_notice{
+		  .id = std::get<0>(r), .sender = std::get<1>(r), .subject = std::get<2>(r), .received_at = std::get<3>(r)};
 	});
 }
 

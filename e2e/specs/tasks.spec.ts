@@ -3423,12 +3423,9 @@ test.describe('an account with no unread notifications', () => {
 
     // No task half: the exact zero-count sentence notification_badge.cpp's
     // notification_badge_name() produces — a real phrase, not "0" and not an
-    // absent badge. This account is an admin, so it reads the inbox, and its
-    // bell also counts whatever contact messages other workers have filed
-    // and not yet deleted; only that half may appear, never "N unread".
-    await expect(page.locator('#notification-toggle')).toHaveAccessibleName(
-      /^Notifications(, no unread notifications|: \d+ new contact messages?)$|^No unread notifications$/,
-    );
+    // absent badge. This account is an admin, so it reads the inbox, but
+    // contact messages are the mail icon's and never the bell's.
+    await expect(page.locator('#notification-toggle')).toHaveAccessibleName('No unread notifications');
     await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
     await expect(page.locator('.notifications-view li')).toHaveCount(0);
 
@@ -3584,24 +3581,25 @@ test.describe('blocking a task, as a coach', () => {
   });
 });
 
-// ── 7. Contact messages in the bell (sub-project 11) ─────────────────────
+// ── 7. Contact messages: the mail icon beside the bell ───────────────────
 //
 // Two inbox readers: the task coach (A) and the tasks admin (B). Both hold
-// administer_site, so both bells carry the contact group. Every message is
-// filed through submitContactMessage (an @example.invalid sender) and
-// deleted in a finally. Other workers file messages too, so nothing here
-// asserts a total: each check looks for THIS message's own row.
-async function openBell(page: Page) {
-  const toggle = page.locator('#notification-toggle');
+// administer_site, so both have the mail icon (the suite publishes /contact,
+// so contact is in use). Every message is filed through submitContactMessage
+// (an @example.invalid sender) and deleted in a finally. Other workers file
+// messages too, so nothing here asserts a total: each check looks for THIS
+// message's own row.
+async function openMail(page: Page) {
+  const toggle = page.locator('#mail-toggle');
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
     await clickSettled(page, toggle);
   }
-  await expect(page.locator('#notification-panel')).toBeVisible();
+  await expect(page.locator('#mail-panel')).toBeVisible();
 }
 
-function bellRow(page: Page, subject: string) {
+function mailRow(page: Page, subject: string) {
   return page
-    .locator('#notification-panel .notification-contact-row')
+    .locator('#mail-panel .mail-row')
     .filter({ has: page.getByRole('link', { name: subject, exact: true }) });
 }
 
@@ -3610,59 +3608,111 @@ async function readerPage(browser: Browser, storageState: string) {
   return { context, page: await context.newPage() };
 }
 
-test.describe('contact messages in the bell', () => {
+test.describe('the mail icon beside the bell', () => {
   test.describe.configure({ retries: 0 });
 
-  test("a new message is in every reader's bell until each reads it, and handling it drops it for all", async ({
+  test('a coach has the mail icon; its panel lists the message, closes on Escape, and View inbox reaches the inbox', async ({
+    browser,
+  }) => {
+    const a = await readerPage(browser, taskCoachStateFile);
+    const stamp = Date.now();
+    const name = `E2E Mail Panel ${stamp}`;
+    const subject = `Mail check ${stamp}`;
+    try {
+      await submitContactMessage(a.page, {
+        name,
+        email: 'mail-panel@example.invalid',
+        subject,
+        body: 'Listed in the mail panel.',
+      });
+      await gotoSettled(a.page, '/');
+      const toggle = a.page.locator('#mail-toggle');
+      await expect(toggle).toBeVisible();
+      await expect(toggle).toHaveAccessibleName(/^Contact messages: \d+ new$/);
+      // Immediately beside the bell, in the member area.
+      await expect(a.page.locator('.member-area .mail-badge + .notification-badge')).toHaveCount(1);
+
+      await openMail(a.page);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const row = mailRow(a.page, subject);
+      await expect(row).toHaveCount(1);
+      await expect(row.locator('.mail-sender')).toHaveText(name);
+      await expect(row.locator('time.mail-time')).toBeVisible();
+      expect(await row.getByRole('link').getAttribute('href')).toMatch(/\/admin\/inbox\/\d+$/);
+      // "View inbox" is last.
+      await expect(a.page.locator('#mail-panel > :last-child')).toHaveId('mail-view-inbox');
+
+      // Escape closes it and puts focus back on the icon.
+      await a.page.keyboard.press('Escape');
+      await expect(a.page.locator('#mail-panel')).toBeHidden();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(toggle).toBeFocused();
+
+      // View inbox reaches /admin/inbox.
+      await openMail(a.page);
+      await clickSettled(a.page, '#mail-view-inbox');
+      await expect(a.page).toHaveURL(/\/admin\/inbox$/);
+      await expect(a.page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first()).toBeVisible();
+
+      // A row opens its own message, which then is no longer new to A.
+      await openMail(a.page);
+      await clickSettled(a.page, mailRow(a.page, subject).getByRole('link'));
+      await expect(a.page.locator('#inbox-name')).toHaveText(name);
+      await openMail(a.page);
+      await expect(mailRow(a.page, subject)).toHaveCount(0);
+    } finally {
+      await deleteContactMessages(a.page, name);
+      await a.context.close();
+    }
+  });
+
+  test("a new message is in every reader's mail panel until each reads it, and handling it drops it for all", async ({
     browser,
   }) => {
     const a = await readerPage(browser, taskCoachStateFile);
     const b = await readerPage(browser, tasksAdminStateFile);
     const stamp = Date.now();
-    const name = `E2E Bell Reader ${stamp}`;
-    const subject = `Bell check ${stamp}`;
+    const name = `E2E Mail Reader ${stamp}`;
+    const subject = `Mail reader check ${stamp}`;
     try {
       await submitContactMessage(a.page, {
         name,
-        email: 'bell-reader@example.invalid',
+        email: 'mail-reader@example.invalid',
         subject,
-        body: 'Counted in every inbox reader\'s bell.',
+        body: "Counted in every inbox reader's mail icon.",
       });
 
-      // Both bells count it.
       for (const reader of [a.page, b.page]) {
         await gotoSettled(reader, '/');
-        await expect(reader.locator('#notification-toggle')).toHaveAccessibleName(/\d+ new contact messages?$/);
-        await openBell(reader);
-        await expect(bellRow(reader, subject)).toHaveCount(1);
+        await expect(reader.locator('#mail-toggle')).toHaveAccessibleName(/^Contact messages: \d+ new$/);
+        await openMail(reader);
+        await expect(mailRow(reader, subject)).toHaveCount(1);
       }
-      const href = await bellRow(a.page, subject).getByRole('link').getAttribute('href');
-      expect(href).toMatch(/\/admin\/inbox\/\d+$/);
 
       // A opens it, by an in-app link and not a reload: the detail screen's
-      // own refresh, after mark_read, is what drops it from A's bell on that
+      // own refresh, after mark_read, is what drops it from A's panel on that
       // same page.
       await gotoSettled(a.page, '/admin/inbox');
       await clickSettled(a.page, a.page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
       await expect(a.page.locator('#inbox-name')).toHaveText(name);
-      await openBell(a.page);
-      await expect(bellRow(a.page, subject)).toHaveCount(0);
+      await openMail(a.page);
+      await expect(mailRow(a.page, subject)).toHaveCount(0);
 
       // B never opened it: still there.
       await gotoSettled(b.page, '/');
-      await openBell(b.page);
-      await expect(bellRow(b.page, subject)).toHaveCount(1);
+      await openMail(b.page);
+      await expect(mailRow(b.page, subject)).toHaveCount(1);
 
-      // A marks it handled. Neither bell counts it: A's on that same page,
+      // A marks it handled. Neither panel lists it: A's on that same page,
       // B's at B's next page.
       await clickSettled(a.page, '#inbox-mark-handled');
       await expect(a.page.locator('#inbox-status')).toHaveText('Handled');
-      await openBell(a.page);
-      await expect(bellRow(a.page, subject)).toHaveCount(0);
+      await openMail(a.page);
+      await expect(mailRow(a.page, subject)).toHaveCount(0);
 
       await gotoSettled(b.page, '/');
-      await openBell(b.page);
-      await expect(bellRow(b.page, subject)).toHaveCount(0);
+      await openMail(b.page);
+      await expect(mailRow(b.page, subject)).toHaveCount(0);
     } finally {
       await deleteContactMessages(a.page, name);
       await a.context.close();
@@ -3670,54 +3720,112 @@ test.describe('contact messages in the bell', () => {
     }
   });
 
+  // Counted once, by the mail icon: the tasks admin carries no task
+  // notifications for the whole run, so its bell's name is fixed.
+  test("a new message leaves the bell's count and panel alone", async ({ browser }) => {
+    const b = await readerPage(browser, tasksAdminStateFile);
+    const stamp = Date.now();
+    const name = `E2E Mail Not Bell ${stamp}`;
+    const subject = `Not in the bell ${stamp}`;
+    try {
+      await gotoSettled(b.page, '/');
+      const bell = b.page.locator('#notification-toggle');
+      await expect(bell).toHaveAccessibleName('No unread notifications');
+      await expect(bell.locator('.notification-count')).toHaveCount(0);
+
+      await submitContactMessage(b.page, {
+        name,
+        email: 'mail-not-bell@example.invalid',
+        subject,
+        body: 'Never in the bell.',
+      });
+      await gotoSettled(b.page, '/');
+      await openMail(b.page);
+      await expect(mailRow(b.page, subject)).toHaveCount(1);
+      await b.page.keyboard.press('Escape');
+
+      await expect(bell).toHaveAccessibleName('No unread notifications');
+      await expect(bell.locator('.notification-count')).toHaveCount(0);
+      await clickSettled(b.page, bell);
+      await expect(b.page.locator('#notification-panel')).toBeVisible();
+      await expect(b.page.locator('#notification-panel')).not.toContainText(subject);
+      await expect(b.page.locator('#notification-panel')).not.toContainText('Contact messages');
+      await expect(b.page.locator('#notification-panel a[href*="/admin/inbox"]')).toHaveCount(0);
+    } finally {
+      await deleteContactMessages(b.page, name);
+      await b.context.close();
+    }
+  });
+
+  test('a student never has the mail icon', async ({ browser }) => {
+    const a = await readerPage(browser, taskCoachStateFile);
+    const s = await readerPage(browser, studentStateFile);
+    const name = `E2E Mail Student ${Date.now()}`;
+    try {
+      await submitContactMessage(a.page, {
+        name,
+        email: 'mail-student@example.invalid',
+        body: 'A student cannot open the inbox.',
+      });
+      for (const path of ['/', '/tasks', '/members']) {
+        await gotoSettled(s.page, path);
+        await expect(s.page.locator('#notification-toggle')).toBeVisible();
+        await expect(s.page.locator('#mail-toggle')).toHaveCount(0);
+        await expect(s.page.locator('#mail-panel')).toHaveCount(0);
+      }
+    } finally {
+      await deleteContactMessages(a.page, name);
+      await a.context.close();
+      await s.context.close();
+    }
+  });
+
   // The partner's request. The contact form caps a subject at 200
   // characters (contact_guard's max_subject), so 200 is the longest a real
   // message can carry; it is still many times the panel's width.
-  test('a long subject stays on one line, ends in an ellipsis, keeps the time visible and does not widen the panel', async ({
+  test('a long subject stays on one line, ends in an ellipsis, keeps the sender and time visible and does not widen the panel', async ({
     browser,
   }) => {
     const a = await readerPage(browser, taskCoachStateFile);
     const stamp = Date.now();
-    const shortName = `E2E Bell Short ${stamp}`;
-    const longName = `E2E Bell Long ${stamp}`;
+    const shortName = `E2E Mail Short ${stamp}`;
+    const longName = `E2E Mail Long ${stamp}`;
     const shortSubject = `Short ${stamp}`;
     const longSubject = `Long ${stamp} ` + 'about the robot and the sponsorship and the schedule '.repeat(4);
     const longSubjectTrimmed = longSubject.slice(0, 200).trimEnd();
     try {
       await submitContactMessage(a.page, {
         name: shortName,
-        email: 'bell-short@example.invalid',
+        email: 'mail-short@example.invalid',
         subject: shortSubject,
         body: 'A one-line subject.',
       });
       await gotoSettled(a.page, '/');
-      await openBell(a.page);
-      const panel = a.page.locator('#notification-panel');
-      await expect(bellRow(a.page, shortSubject)).toHaveCount(1);
+      await openMail(a.page);
+      const panel = a.page.locator('#mail-panel');
+      await expect(mailRow(a.page, shortSubject)).toHaveCount(1);
       const shortWidth = (await panel.boundingBox())!.width;
 
       await submitContactMessage(a.page, {
         name: longName,
-        email: 'bell-long@example.invalid',
+        email: 'mail-long@example.invalid',
         subject: longSubjectTrimmed,
         body: 'A subject far wider than the panel.',
       });
       await gotoSettled(a.page, '/');
-      await openBell(a.page);
+      await openMail(a.page);
 
-      const shortRow = bellRow(a.page, shortSubject);
-      const longRow = bellRow(a.page, longSubjectTrimmed);
+      const shortRow = mailRow(a.page, shortSubject);
+      const longRow = mailRow(a.page, longSubjectTrimmed);
       await expect(longRow).toHaveCount(1);
 
-      // One line: the same height as a one-line row. clientHeight, not the
-      // bounding box: every row but the last has a 1px divider below it,
-      // and which of the two is last depends on what else is in the panel.
-      const shortHeight = await shortRow.evaluate((el) => el.clientHeight);
-      const longHeight = await longRow.evaluate((el) => el.clientHeight);
+      // The same height as a short row: the subject is one line.
+      const shortHeight = await shortRow.locator('.mail-subject').evaluate((el) => el.clientHeight);
+      const longHeight = await longRow.locator('.mail-subject').evaluate((el) => el.clientHeight);
       expect(longHeight).toBe(shortHeight);
 
       // Clipped, with the ellipsis, and the whole subject still in the DOM.
-      const subject = longRow.locator('.notification-contact-subject');
+      const subject = longRow.locator('.mail-subject');
       const overflow = await subject.evaluate((el) => ({
         scroll: el.scrollWidth,
         client: el.clientWidth,
@@ -3730,8 +3838,8 @@ test.describe('contact messages in the bell', () => {
       expect(overflow.text).toBe(longSubjectTrimmed);
       expect(overflow.title).toBeNull();
 
-      // The time beside it is on screen, inside the row.
-      const time = longRow.locator('.notification-contact-time');
+      // The time under it is on screen, inside the row.
+      const time = longRow.locator('.mail-time');
       await expect(time).toBeVisible();
       const timeBox = (await time.boundingBox())!;
       const rowBox = (await longRow.boundingBox())!;

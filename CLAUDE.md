@@ -119,7 +119,7 @@ Sub-project 11 (admin navigation and the inbox) is complete: the Inbox tab at th
 listing unhandled messages by default (labelled "Inbox (N unhandled)" then; "Inbox" and a badge
 since the layout overhaul, below); per-person read marks
 (contact migration version 2) driving each person's "New" and a "Contact messages" group in the
-bell; and an "At a glance" that shows only rows with work in them, rebuilt as the worklists
+bell (the mail icon's since group 3, below); and an "At a glance" that shows only rows with work in them, rebuilt as the worklists
 change, with "Nothing needs attention right now." when none has any (tiles since the layout
 overhaul, below).
 Sub-project 12 (person photos) is complete: a coach's photo on `/admin/media/people` and their
@@ -133,7 +133,7 @@ Sub-project 13 (attendance) is complete: attendance numbers (on `/members` then;
 endpoint `POST /attendance/terminal` and the admin's `/attendance/terminals`, the coach table, Team
 by day and each student's record with logged corrections (`src/attendance/`), and a forgotten
 sign-out notice in the student's bell (`widgets/attendance_notice.hpp`, injected into
-`notification_badge` like the contact group). `docs/attendance-terminal-protocol.md` is the
+`notification_badge` as an attendance source). `docs/attendance-terminal-protocol.md` is the
 contract for the separate Pi terminal project.
 Its display follow-up (spec `2026-11-26-attendance-display-design.md`) is complete: every date and
 time the attendance screens print goes through `src/display/date_format.hpp`, in the order and
@@ -363,6 +363,19 @@ site shell); `docs/known-issues.md` has the two exceptions to "a change undone i
 task attachments page opens a
 live task's name in the quick look. The drafted editors' frame (Publish…, Discard draft…) and Archive
 task keep the popups they already had.
+
+Navigation and notifications (group 3, spec `2026-12-05-navigation-notifications-design.md`) is in
+progress. **The mail icon** (`src/contact/mail_badge.{hpp,cpp}`, on `ui::header_panel`: `#mail-toggle`,
+`#mail-panel`, `#mail-view-inbox`) sits immediately before the bell, only for a session holding
+`administer_site`, and only while **`contact::contact_in_use`** (`src/contact/contact_in_use.hpp`) is
+true: a live page has a `contact_form` section, or any message exists, handled or not. Both are asked
+again on every refresh (every navigation, `refresh_notifications`, a page published or unpublished),
+and a no hides and blanks the icon, closing its panel. Its count is the viewer's own new messages
+(`new_count_for`), named "Contact messages" or "Contact messages: N new"; its panel the newest five
+(sender, subject linking to `/admin/inbox/<id>`, time) or "No new messages.", then "View inbox".
+**Contact messages left the bell**: its count, name and panel are task notifications and attendance
+notices only, and `widgets/contact_notice.hpp` is gone (`contact_notice`, with its sender, is in
+`contact/contact.hpp`).
 
 ## Project-specific hazards
 
@@ -893,6 +906,7 @@ them. A question only a script opens and answers (`#leave-dialog`) is built by
 route and by its destructor; a press inside `inside` is ignored, any other removes the listener and
 emits `pressed()` (a `JSignal`, so the server keeps the open/closed state) once. Focus stays where
 the press put it. One `window_key` per kind of thing that opens: the bell (`ntNotifOutside`), the
+mail icon (`ntMailOutside`), the
 board's move menus (`ntMoveOutside`, one open at a time) and the task page's "⋯" menu
 (`ntTaskMoreOutside`, the quick look's included). The site's phone menu is the exception: its state
 lives only in `resources/js/nav.js`, so its outside-press close is there. A hand-written copy is the one that
@@ -1082,7 +1096,8 @@ The constructor asks the host nothing (a subclass's members are what the callbac
 calls `refresh()` once its sources are ready. `refresh()` overrides `Wt::WWidget::refresh()`, which Wt
 itself calls on a page reload of a live session or a locale change, so it must stay cheap and must not
 move focus. `tasks::notification_badge` is built on it (prefix
-`notification`, `ntNotifOutside`). A second header icon with a panel uses it, never a copy of the bell.
+`notification`, `ntNotifOutside`), and so is `contact::mail_badge` (prefix `mail`, `ntMailOutside`). A
+third header icon with a panel uses it, never a copy of the bell.
 
 **`src/widgets/scroll_region.hpp` — wide content that scrolls sideways.** `ui::add_scroll_region(parent,
 labelled_by, style)` and `ui::add_scrolling_table(...)` (add_table's two forms, in a region named

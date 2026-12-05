@@ -4527,33 +4527,36 @@ const states: PageState[] = [
     undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('delete question in place', scheme)),
   },
   {
-    // The bell's panel with its Contact messages group: the group, its rows
-    // (a one-line, ellipsised subject beside a <time>) and "Open the inbox"
-    // exist only while this reader has an unread, unhandled message, and
-    // only once the bell is pressed.
-    name: 'bell panel with a contact group',
+    // The mail icon's panel with new messages: the Contact messages group,
+    // its rows (a one-line, ellipsised subject over the sender and a <time>)
+    // and "View inbox" exist only while this reader has an unread, unhandled
+    // message, and only once the icon is pressed. The panel with none new is
+    // a global state (no unhandled message anywhere), scanned in
+    // serial-after-all/empty-inbox.spec.ts.
+    name: 'the mail panel, open, with new messages',
     session: 'coach',
     reach: async (page, scheme) => {
-      const name = inboxFixtureName('bell group', scheme);
+      const name = inboxFixtureName('mail panel', scheme);
       await submitContactMessage(page, {
         name,
-        email: 'a11y-bell-group@example.invalid',
-        subject: `A11y bell group ${scheme} ` + 'with a subject long enough to be cut short '.repeat(3),
-        body: 'Unopened, so it is in this coach\'s bell.',
+        email: 'a11y-mail-panel@example.invalid',
+        subject: `A11y mail panel ${scheme} ` + 'with a subject long enough to be cut short '.repeat(3),
+        body: "Unopened, so it is in this coach's mail panel.",
       });
       await gotoSettled(page, '/');
-      await clickSettled(page, '#notification-toggle');
-      await expect(page.locator('#notification-panel')).toBeVisible();
+      await clickSettled(page, '#mail-toggle');
+      await expect(page.locator('#mail-panel')).toBeVisible();
     },
     present: [
-      '#notification-toggle[aria-expanded="true"]',
-      '#notification-panel .notification-contact-group[role="group"][aria-labelledby="notification-contact-heading"]',
-      '#notification-contact-heading',
-      '#notification-panel .notification-contact-row a.notification-contact-subject',
-      '#notification-panel .notification-contact-row time.notification-contact-time',
-      '#notification-open-inbox',
+      '#mail-toggle[aria-expanded="true"]',
+      '#mail-panel .mail-group[role="group"][aria-labelledby="mail-heading"]',
+      '#mail-heading',
+      '#mail-panel .mail-row a.mail-subject',
+      '#mail-panel .mail-row .mail-sender',
+      '#mail-panel .mail-row time.mail-time',
+      '#mail-view-inbox',
     ],
-    undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('bell group', scheme)),
+    undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('mail panel', scheme)),
   },
   {
     // /admin/inbox/all, with a handled message on it: the Handled status and

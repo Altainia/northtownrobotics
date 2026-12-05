@@ -10,8 +10,6 @@
 #include <cstddef>
 #include <utility>
 
-#include "attendance/team_clock.hpp"
-#include "widgets/date_text.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
 #include "tasks/tasks_routes.hpp"
@@ -21,8 +19,8 @@ namespace tasks
 {
 	namespace
 	{
-		// The contact rows the panel previews; the rest are one click away
-		// on /admin/inbox, the same cap the task rows use.
+		// The rows of each kind the panel previews; the rest are one click
+		// away on the full list.
 		constexpr std::size_t panel_cap = 5;
 	} // namespace
 
@@ -31,9 +29,9 @@ namespace tasks
 	// zero-count wording borrows notifications_view's "You have no unread
 	// notifications." rather than inventing a second phrase for the same
 	// fact.
-	std::string notification_badge_name(std::size_t task_unread, std::size_t contact_new, std::size_t attendance)
+	std::string notification_badge_name(std::size_t task_unread, std::size_t attendance)
 	{
-		if(task_unread == 0 && contact_new == 0 && attendance == 0)
+		if(task_unread == 0 && attendance == 0)
 		{
 			return "No unread notifications";
 		}
@@ -48,7 +46,6 @@ namespace tasks
 			first = false;
 		};
 		part(task_unread, " unread", " unread");
-		part(contact_new, " new contact message", " new contact messages");
 		part(attendance, " attendance notice", " attendance notices");
 		return name;
 	}
@@ -56,16 +53,12 @@ namespace tasks
 	notification_badge::notification_badge(task_db&          db,
 	                                       long long         viewer_id,
 	                                       auth::user_db&    users,
-	                                       const display::date_format& formats,
 	                                       ui::actor_check   check,
-	                                       contact_source    contacts,
 	                                       attendance_source attendance):
 	  ui::header_panel{config_for(this, std::move(check))},
 	  m_db{db},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
-	  m_formats{formats},
-	  m_contacts{std::move(contacts)},
 	  m_attendance{std::move(attendance)}
 	{
 		// header_panel asks nothing in its constructor, so the first draw is
@@ -87,8 +80,7 @@ namespace tasks
 		  // The spoken name says which part is which; the numeral is the
 		  // parts added, one thing to look at.
 		  .name_for = [self](std::size_t) {
-			  return notification_badge_name(self->m_entries.size(), self->m_contact_notices.total,
-			                                 self->m_attendance_notices.size());
+			  return notification_badge_name(self->m_entries.size(), self->m_attendance_notices.size());
 		  },
 		  .fill  = [self](Wt::WContainerWidget* panel) { self->build_panel(panel); },
 		  .count = [self] { return self->total(); },
@@ -101,7 +93,7 @@ namespace tasks
 		// m_entries.size(), not a separate unread_count() call: unread_for(0)
 		// IS the uncapped total, the same number task_db::unread_count would
 		// recompute from scratch.
-		return m_entries.size() + m_contact_notices.total + m_attendance_notices.size();
+		return m_entries.size() + m_attendance_notices.size();
 	}
 
 	void notification_badge::refresh()
@@ -124,10 +116,9 @@ namespace tasks
 
 	void notification_badge::reload()
 	{
-		// The contact source is asked every time, never cached: it is the
-		// one that re-checks whether this session may still read the inbox.
+		// The attendance source is asked every time, never cached: it is the
+		// one that re-checks whether this session is still a student's.
 		m_entries            = m_db.unread_for(m_viewer_id, 0);
-		m_contact_notices    = m_contacts ? m_contacts() : contact_notices{};
 		m_attendance_notices = m_attendance ? m_attendance() : std::vector<attendance_notice>{};
 	}
 
@@ -144,7 +135,6 @@ namespace tasks
 			// a member with nothing unread, so there is nothing new to
 			// reason about on the render side.
 			m_entries.clear();
-			m_contact_notices    = contact_notices{};
 			m_attendance_notices.clear();
 			ui::header_panel::refresh();
 			hide();
@@ -161,63 +151,12 @@ namespace tasks
 		return auth::display_name_for(m_users, actor_id);
 	}
 
-	void notification_badge::build_contact_group(Wt::WContainerWidget* panel, const std::vector<contact_notice>& contacts)
-	{
-		const auto* const zone = attendance::team_zone().value_or(nullptr);
-		// A labelled group rather than a heading: the panel sits in the site
-		// header, before the page's own <h1>, and a heading here would start
-		// every page's outline with the bell.
-		auto* const group = panel->addNew<Wt::WContainerWidget>();
-		group->setStyleClass("notification-contact-group");
-		group->setAttributeValue("role", "group");
-		group->setAttributeValue("aria-labelledby", "notification-contact-heading");
-
-		auto* const heading = ui::add_block(group, "Contact messages", "notification-group-heading");
-		heading->setId("notification-contact-heading");
-
-		auto* const list = group->addNew<Wt::WContainerWidget>();
-		list->setHtmlTagName("ul");
-
-		const auto shown = std::min(panel_cap, contacts.size());
-		for(std::size_t i = 0; i < shown; ++i)
-		{
-			const auto& notice = contacts[i];
-
-			auto* const item = list->addNew<Wt::WContainerWidget>();
-			item->setHtmlTagName("li");
-			item->setStyleClass("notification-contact-row");
-
-			// One line however long the subject (_tasks.scss): the link
-			// shrinks and ends in an ellipsis, the time beside it never does.
-			// The whole subject stays in the DOM for a screen reader, and no
-			// title attribute — the message itself is one click away.
-			auto* const link = item->addNew<Wt::WAnchor>(
-			  ui::page_link("/admin/inbox/" + std::to_string(notice.id)));
-			link->setStyleClass("notification-contact-subject");
-			// A subject is typed by a stranger on the public form: Plain
-			// before setText, through the helper.
-			ui::set_plain_text(link, notice.subject.empty() ? std::string{"(no subject)"} : notice.subject);
-
-			auto* const when = ui::add_text(item,
-			                                ui::short_when(notice.received_at, m_formats,
-			                                               zone),
-			                                "notification-contact-time");
-			when->setHtmlTagName("time");
-			// received_at is UTC, so the machine-readable form says so.
-			when->setAttributeValue("datetime", notice.received_at.toString("yyyy-MM-ddTHH:mm:ss").toUTF8() + "Z");
-		}
-
-		auto* const open = group->addNew<Wt::WAnchor>(ui::page_link("/admin/inbox"));
-		open->setId("notification-open-inbox");
-		open->setStyleClass("notification-open-inbox");
-		ui::set_plain_text(open, "Open the inbox");
-	}
-
 	void notification_badge::build_attendance_group(Wt::WContainerWidget*                 panel,
 	                                                const std::vector<attendance_notice>& attendance)
 	{
-		// The contact group's shape: a labelled group, not a heading (the
-		// panel sits before the page's <h1>).
+		// A labelled group, not a heading: the panel sits in the site header,
+		// before the page's own <h1>, and a heading here would start every
+		// page's outline with the bell.
 		auto* const group = panel->addNew<Wt::WContainerWidget>();
 		group->setStyleClass("notification-attendance-group");
 		group->setAttributeValue("role", "group");
@@ -265,12 +204,7 @@ namespace tasks
 	void notification_badge::build_rows(Wt::WContainerWidget* panel)
 	{
 		const auto& all_entries = m_entries;
-		const auto& contacts    = m_contact_notices;
 		const auto& attendance  = m_attendance_notices;
-		if(!contacts.newest.empty())
-		{
-			build_contact_group(panel, contacts.newest);
-		}
 		if(!attendance.empty())
 		{
 			build_attendance_group(panel, attendance);
@@ -286,10 +220,9 @@ namespace tasks
 
 		if(entries.empty())
 		{
-			// Only when every part is empty: a panel holding contact or
-			// attendance rows and no task rows is not "no unread
-			// notifications".
-			if(!contacts.newest.empty() || !attendance.empty())
+			// Only when every part is empty: a panel holding attendance rows
+			// and no task rows is not "no unread notifications".
+			if(!attendance.empty())
 			{
 				return;
 			}

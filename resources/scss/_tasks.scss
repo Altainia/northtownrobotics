@@ -1924,8 +1924,9 @@ html:has(.task-save-bar) {
   justify-content: flex-end;
 }
 
-// ── The notification badge (notification_badge.cpp), in site_shell's
-// member area ───────────────────────────────────────────────────────────
+// ── The notification badge (notification_badge.cpp) and the mail icon
+// beside it (contact/mail_badge.cpp), in site_shell's member area. Both are
+// ui::header_panel, and every rule below is written once for the two.
 
 // position: static, on the badge AND on its icon button, so that both the
 // panel and the bell's tooltip are positioned against the member area
@@ -1936,11 +1937,14 @@ html:has(.task-save-bar) {
 // out than the area itself, which is inside the viewport wherever the
 // header's wrapping happens to put it.
 .notification-badge,
-#notification-toggle {
+.mail-badge,
+#notification-toggle,
+#mail-toggle {
   position: static;
 }
 
-.notification-badge .icon-tooltip {
+.notification-badge .icon-tooltip,
+.mail-badge .icon-tooltip {
   left: 0;
   right: 0;
   transform: none;
@@ -1971,7 +1975,8 @@ html:has(.task-save-bar) {
   }
 }
 
-.notification-panel {
+.notification-panel,
+.mail-panel {
   position: absolute;
   z-index: 20;
   top: 100%;
@@ -1990,38 +1995,42 @@ html:has(.task-save-bar) {
   box-shadow: 0 2px 8px v.role(shadow);
 }
 
-.notification-panel ul {
+.notification-panel ul,
+.mail-panel ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.notification-panel li {
+.notification-panel li,
+.mail-panel li {
   padding: v.$space-xs 0;
   border-bottom: 1px solid v.role(divider);
 }
 
-.notification-panel li:last-child {
+.notification-panel li:last-child,
+.mail-panel li:last-child {
   border-bottom: none;
 }
 
-.notification-panel a {
+.notification-panel a,
+.mail-panel a {
   color: v.role(link);
 }
 
-// The contact group (sub-project 11): first in the panel, a label, up to five
-// rows, then "Open the inbox". The Attendance group (sub-project 13) follows
-// it in the same shape: a label and up to five sentences, each a link that
-// wraps rather than ending in an ellipsis, because the sentence is the notice.
-.notification-contact-group,
-.notification-attendance-group {
+// A labelled group: the bell's Attendance group (sub-project 13), a label and
+// up to five sentences, each a link that wraps rather than ending in an
+// ellipsis, because the sentence is the notice; and the mail panel's Contact
+// messages, a label and up to five messages or "No new messages.".
+.notification-attendance-group,
+.mail-group {
   margin-bottom: v.$space-sm;
   padding-bottom: v.$space-sm;
   border-bottom: 1px solid v.role(divider);
 }
 
-.notification-contact-group:last-child,
-.notification-attendance-group:last-child {
+.notification-attendance-group:last-child,
+.mail-group:last-child {
   margin-bottom: 0;
   padding-bottom: 0;
   border-bottom: none;
@@ -2029,15 +2038,16 @@ html:has(.task-save-bar) {
 
 // The panel's last line, set apart from the rows above it; a group already
 // ends in its own rule, so the link draws none after one.
-.notifications-view-all {
+.notifications-view-all,
+.mail-view-inbox {
   display: block;
   margin-top: v.$space-sm;
   padding-top: v.$space-sm;
   border-top: 1px solid v.role(divider);
 }
 
-.notification-contact-group + .notifications-view-all,
-.notification-attendance-group + .notifications-view-all {
+.notification-attendance-group + .notifications-view-all,
+.mail-group + .mail-view-inbox {
   margin-top: 0;
   padding-top: 0;
   border-top: none;
@@ -2047,17 +2057,25 @@ html:has(.task-save-bar) {
   font-weight: 700;
 }
 
-// One line per message, however long the subject. The subject is the flex
-// child that shrinks (min-width: 0, or it would refuse to go below its text's
-// width) and ends in an ellipsis; the time keeps its own width and is never
-// pushed out. The whole subject stays in the DOM for a screen reader.
-.notification-contact-row {
+// One message per row: its subject on one line however long (the link shrinks
+// and ends in an ellipsis; the whole subject stays in the DOM for a screen
+// reader), then who sent it and when, smaller, on the line under it.
+.mail-subject {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mail-meta {
   display: flex;
   align-items: baseline;
   gap: v.$space-sm;
+  font-size: 0.875rem;
 }
 
-.notification-contact-subject {
+// The sender shrinks and ends in an ellipsis; the time keeps its own width.
+.mail-sender {
   flex: 1 1 auto;
   min-width: 0;
   white-space: nowrap;
@@ -2065,14 +2083,12 @@ html:has(.task-save-bar) {
   text-overflow: ellipsis;
 }
 
-.notification-contact-time {
+.mail-time {
   flex: 0 0 auto;
   white-space: nowrap;
-  font-size: 0.875rem;
 }
 
-.notification-open-inbox {
-  display: inline-block;
+.mail-empty {
   margin-top: v.$space-xs;
 }
 

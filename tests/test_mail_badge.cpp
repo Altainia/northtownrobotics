@@ -1,0 +1,355 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WEvent.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WWidget.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "contact/contact_db.hpp"
+#include "contact/contact_in_use.hpp"
+#include "contact/mail_badge.hpp"
+#include "content/content_db.hpp"
+#include "display/date_format.hpp"
+#include "zone_scope.hpp"
+#include "actor_check_fixture.hpp"
+
+// contact::mail_badge: the mail icon beside the bell. Its count is the
+// viewer's own new contact messages, its panel their newest few, each opening
+// that message in the inbox, then "View inbox".
+
+namespace
+{
+	const display::date_format default_formats{};
+	constexpr long long        viewer = 7;
+
+	std::string render(Wt::WWidget& widget)
+	{
+		std::stringstream out;
+		widget.htmlText(out);
+		return out.str();
+	}
+
+	Wt::WWidget* find_by_id(Wt::WWidget* widget, const std::string& id)
+	{
+		if(widget->id() == id)
+		{
+			return widget;
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				if(auto* const found = find_by_id(container->widget(i), id))
+				{
+					return found;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	void collect_anchors(Wt::WWidget* widget, std::vector<Wt::WAnchor*>& out)
+	{
+		if(auto* const anchor = dynamic_cast<Wt::WAnchor*>(widget))
+		{
+			out.push_back(anchor);
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				collect_anchors(container->widget(i), out);
+			}
+		}
+	}
+
+	std::string span_text(const Wt::WPushButton& toggle, const std::string& css_class)
+	{
+		const auto        markup = toggle.text().toUTF8();
+		const std::string open   = "<span class=\"" + css_class + "\"";
+		const auto        start  = markup.find(open);
+		if(start == std::string::npos)
+		{
+			return "(no " + css_class + " span)";
+		}
+		const auto body = markup.find('>', start) + 1;
+		return markup.substr(body, markup.find("</span>", body) - body);
+	}
+
+	std::string hidden_name(const Wt::WPushButton& toggle)
+	{
+		return span_text(toggle, "visually-hidden");
+	}
+
+	Wt::WPushButton* toggle_of(contact::mail_badge& badge)
+	{
+		return dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "mail-toggle"));
+	}
+
+	// One message, arriving `minute` minutes after 09:00 UTC on 20 November.
+	long long add_message(contact_db& store, int minute, const std::string& subject,
+	                      const std::string& sender = "A. Parent")
+	{
+		contact_submission_entry entry;
+		entry.name        = sender;
+		entry.email       = "parent@example.invalid";
+		entry.subject     = subject;
+		entry.body        = "The body is never in the panel.";
+		entry.received_at = Wt::WDateTime{Wt::WDate{2026, 11, 20}, Wt::WTime{9, 0}}.addSecs(minute * 60);
+		entry.source_ip   = "203.0.113.10";
+		return store.record(entry);
+	}
+
+	contact::mail_badge::shown_source always()
+	{
+		return [] { return true; };
+	}
+} // namespace
+
+TEST_CASE("the mail icon's name says how many are new", "[mail_badge]")
+{
+	CHECK(contact::mail_badge_name(0) == "Contact messages");
+	CHECK(contact::mail_badge_name(1) == "Contact messages: 1 new");
+	CHECK(contact::mail_badge_name(2) == "Contact messages: 2 new");
+}
+
+TEST_CASE("named 'Contact messages' at 0", "[mail_badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+
+	// A handled message is never new.
+	REQUIRE(store.set_handled(add_message(store, 1, "Old news"), true));
+
+	contact::mail_badge badge{store, viewer, default_formats, live_actor(), always()};
+	auto* const         toggle = toggle_of(badge);
+	REQUIRE(toggle != nullptr);
+	CHECK(hidden_name(*toggle) == "Contact messages");
+	CHECK(span_text(*toggle, "icon-tooltip") == "Contact messages");
+	CHECK(toggle->text().toUTF8().find("notification-count") == std::string::npos);
+	CHECK_FALSE(badge.isHidden());
+}
+
+TEST_CASE("'Contact messages: 2 new' at 2", "[mail_badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+
+	add_message(store, 1, "First");
+	add_message(store, 2, "Second");
+	// Read by this viewer: no longer new to them, still new to anyone else.
+	const auto read = add_message(store, 3, "Already read");
+	store.mark_read(read, viewer);
+
+	contact::mail_badge badge{store, viewer, default_formats, live_actor(), always()};
+	auto* const         toggle = toggle_of(badge);
+	REQUIRE(toggle != nullptr);
+	CHECK(hidden_name(*toggle) == "Contact messages: 2 new");
+	CHECK(span_text(*toggle, "icon-tooltip") == "Contact messages: 2 new");
+	CHECK(toggle->text().toUTF8().find(R"(<span class="notification-count" aria-hidden="true">2</span>)") !=
+	      std::string::npos);
+}
+
+TEST_CASE("the panel lists the newest new messages, each linking to its message in the inbox, then 'View inbox'",
+          "[mail_badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+
+	// Seven new messages, the newest last; the panel shows five. The three
+	// newest have awkward subjects.
+	std::vector<long long> ids;
+	for(int i = 1; i <= 4; ++i)
+	{
+		ids.push_back(add_message(store, i, "Contact subject " + std::to_string(i), "Sender " + std::to_string(i)));
+	}
+	ids.push_back(add_message(store, 5, std::string(300, 'w')));
+	ids.push_back(add_message(store, 6, ""));
+	ids.push_back(add_message(store, 7, "<b>Sponsorship</b> question", "<i>Pat</i>"));
+
+	contact::mail_badge badge{store, viewer, default_formats, live_actor(), always()};
+	auto* const         toggle = toggle_of(badge);
+	REQUIRE(toggle != nullptr);
+	// The count is every new message, not the rows the panel shows.
+	CHECK(hidden_name(*toggle) == "Contact messages: 7 new");
+
+	CHECK(find_by_id(&badge, "mail-panel")->isHidden());
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	CHECK_FALSE(find_by_id(&badge, "mail-panel")->isHidden());
+	CHECK(toggle->attributeValue("aria-expanded") == "true");
+
+	std::vector<Wt::WAnchor*> anchors;
+	collect_anchors(find_by_id(&badge, "mail-panel"), anchors);
+
+	// Five rows, newest first, each to its own message; then View inbox.
+	REQUIRE(anchors.size() == 6);
+	const auto url = [](const std::string& path) { return Wt::WApplication::instance()->bookmarkUrl(path); };
+	CHECK(anchors[0]->link().url() == url("/admin/inbox/" + std::to_string(ids[6])));
+	CHECK(anchors[1]->link().url() == url("/admin/inbox/" + std::to_string(ids[5])));
+	CHECK(anchors[2]->link().url() == url("/admin/inbox/" + std::to_string(ids[4])));
+	CHECK(anchors[4]->link().url() == url("/admin/inbox/" + std::to_string(ids[2])));
+	CHECK(anchors[5]->link().url() == url("/admin/inbox"));
+	CHECK(anchors[5]->id() == "mail-view-inbox");
+	CHECK(anchors[5]->text().toUTF8() == "View inbox");
+
+	// The subject as plain text, "(no subject)" for an empty one, a long one
+	// kept whole (the ellipsis is CSS's).
+	CHECK(anchors[0]->text().toUTF8() == "<b>Sponsorship</b> question");
+	CHECK(anchors[0]->textFormat() == Wt::TextFormat::Plain);
+	CHECK(anchors[1]->text().toUTF8() == "(no subject)");
+	CHECK(anchors[2]->text().toUTF8() == std::string(300, 'w'));
+
+	const auto html = render(badge);
+	// The group's label, then the rows: sender and arrival time beside each.
+	const auto heading = html.find("Contact messages");
+	REQUIRE(heading != std::string::npos);
+	CHECK(heading < html.find("Sponsorship"));
+	CHECK(html.find("&lt;b&gt;Sponsorship") != std::string::npos);
+	CHECK(html.find("&lt;i&gt;Pat&lt;/i&gt;") != std::string::npos);
+	CHECK(html.find("Sender 4") != std::string::npos);
+	CHECK(html.find("Contact subject 2") == std::string::npos); // beyond the cap
+	CHECK(html.find("Sender 1") == std::string::npos);
+	// The newest arrived at 09:07 UTC; no team zone is set, so UTC.
+	CHECK(html.find("Nov 20") != std::string::npos);
+	CHECK(html.find("9:07 am") != std::string::npos);
+	CHECK(html.find("datetime=\"2026-11-20T09:07:00Z\"") != std::string::npos);
+	// Never a message body, and no title attribute.
+	CHECK(html.find("The body is never") == std::string::npos);
+	CHECK(html.find(" title=") == std::string::npos);
+	CHECK(html.find("No new messages.") == std::string::npos);
+}
+
+TEST_CASE("with none new: 'No new messages.' then 'View inbox'", "[mail_badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+
+	const auto read = add_message(store, 1, "Read already");
+	store.mark_read(read, viewer);
+
+	contact::mail_badge badge{store, viewer, default_formats, live_actor(), always()};
+	auto* const         toggle = toggle_of(badge);
+	REQUIRE(toggle != nullptr);
+	toggle->clicked().emit(Wt::WMouseEvent{});
+
+	std::vector<Wt::WAnchor*> anchors;
+	collect_anchors(find_by_id(&badge, "mail-panel"), anchors);
+	REQUIRE(anchors.size() == 1);
+	CHECK(anchors[0]->id() == "mail-view-inbox");
+
+	const auto html = render(badge);
+	REQUIRE(html.find("No new messages.") != std::string::npos);
+	CHECK(html.find("No new messages.") < html.find("View inbox"));
+	CHECK(html.find("Read already") == std::string::npos);
+}
+
+TEST_CASE("a message's time follows the reader's setting and the team's zone", "[mail_badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	team_zone_in_scope         zone{"America/Chicago"};
+	contact_db                 store{":memory:"};
+
+	// 01:30 UTC on the 20th is 7:30 pm on the 19th in Chicago.
+	contact_submission_entry entry;
+	entry.name        = "Evening sender";
+	entry.subject     = "Evening";
+	entry.received_at = Wt::WDateTime{Wt::WDate{2026, 11, 20}, Wt::WTime{1, 30}};
+	store.record(entry);
+
+	display::date_format live{display::date_order::day_first, true};
+	contact::mail_badge  badge{store, viewer, live, live_actor(), always()};
+	auto* const          toggle = toggle_of(badge);
+	REQUIRE(toggle != nullptr);
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	const auto before = render(badge);
+	CHECK(before.find("19 Nov") != std::string::npos);
+	CHECK(before.find("19:30") != std::string::npos);
+	CHECK(before.find("datetime=\"2026-11-20T01:30:00Z\"") != std::string::npos);
+
+	live = display::date_format{display::date_order::month_first, false};
+	badge.refresh();
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	const auto after = render(badge);
+	CHECK(after.find("Nov 19") != std::string::npos);
+	CHECK(after.find("7:30 pm") != std::string::npos);
+}
+
+TEST_CASE("a refresh after contact_in_use turns false removes the icon and closes its panel", "[mail_badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	content_db                 content{":memory:"};
+	contact_db                 store{":memory:"};
+
+	page_entry page;
+	page.slug      = "contact";
+	page.title     = "Contact us";
+	page.nav_label = "Contact";
+	page.nav_order = 1;
+	page.published = true;
+	page.id        = content.add_page(page);
+	section_entry form;
+	form.page_id = page.id;
+	form.ordinal = 1;
+	form.type    = "contact_form";
+	content.add_section(form);
+
+	contact::mail_badge badge{store, viewer, default_formats, live_actor(),
+	                          [&] { return contact::contact_in_use(content, store); }};
+	auto* const         toggle = toggle_of(badge);
+	REQUIRE(toggle != nullptr);
+	CHECK_FALSE(badge.isHidden());
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(badge.is_open());
+	REQUIRE(badge.outside_listener_armed());
+
+	// The contact page is unpublished in another tab; no message exists.
+	page.published = false;
+	REQUIRE(content.update_page(page));
+	badge.refresh();
+
+	CHECK(badge.isHidden());
+	CHECK_FALSE(badge.is_open());
+	CHECK_FALSE(badge.outside_listener_armed());
+	CHECK(toggle->attributeValue("aria-expanded") == "false");
+	// Nothing left to read in the DOM: no rows, no link.
+	std::vector<Wt::WAnchor*> anchors;
+	collect_anchors(find_by_id(&badge, "mail-panel"), anchors);
+	CHECK(anchors.empty());
+
+	SECTION("and comes back at the next refresh once a message arrives")
+	{
+		add_message(store, 1, "Hello");
+		badge.refresh();
+		CHECK_FALSE(badge.isHidden());
+		CHECK(hidden_name(*toggle) == "Contact messages: 1 new");
+	}
+}
+
+TEST_CASE("a press on the mail icon after the sign-in ended opens nothing", "[mail_badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+	add_message(store, 1, "Hello");
+
+	contact::mail_badge badge{store, viewer, default_formats, signed_out_actor(), always()};
+	auto* const         toggle = toggle_of(badge);
+	REQUIRE(toggle != nullptr);
+	toggle->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(toggle->attributeValue("aria-expanded") == "false");
+	CHECK(find_by_id(&badge, "mail-panel")->isHidden());
+	CHECK_FALSE(badge.outside_listener_armed());
+}

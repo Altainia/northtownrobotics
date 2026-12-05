@@ -197,8 +197,8 @@ namespace admin
 			// pressed by an account that has since been REMOVED must end the
 			// session rather than merely refuse the press — see revocation.hpp.
 			std::function<void()>    m_on_signed_out;
-			// The header bell's refresh, copied by value for the same reason:
-			// a mark or a delete changes what the bell counts, for this
+			// The header's refresh, copied by value for the same reason: a
+			// mark or a delete changes what the mail icon counts, for this
 			// viewer as for everyone, and handle_path's own refresh ran
 			// before the press.
 			std::function<void()>    m_refresh_notifications;
@@ -229,7 +229,7 @@ namespace admin
 			// Read on open, for the viewer only, BEFORE anything renders. The
 			// header's badge already refreshed for this request before this
 			// screen was dispatched, so it is asked to refresh again now —
-			// otherwise the opener's own bell goes on counting the message
+			// otherwise the opener's own mail icon goes on counting the message
 			// they are reading until their next navigation.
 			if(m_session.logged_in)
 			{
@@ -259,7 +259,7 @@ namespace admin
 			// the whole page sideways.
 			m_host->setStyleClass("inbox-detail");
 			// The subject is optional on the form, and an empty <h2> is a
-			// heading with nothing to announce: the bell's wording stands in.
+			// heading with nothing to announce: the mail panel's wording stands in.
 			add_heading(m_host, "h2", m_entry.subject.empty() ? std::string{"(no subject)"} : m_entry.subject);
 
 			auto* const facts = add_table(m_host, "Who sent this and when", {"Field", "Value"});
@@ -410,7 +410,7 @@ namespace admin
 			m_entry.handled = handled;
 			announce(handled ? "Marked as handled." : "Marked as unhandled.");
 			// The tab's count follows the press, not only the next navigation,
-			// and so does the bell.
+			// and so does the mail icon.
 			set_inbox_unhandled(m_store.unhandled_count());
 			if(m_refresh_notifications)
 			{

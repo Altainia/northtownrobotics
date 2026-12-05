@@ -28,6 +28,11 @@ namespace tasks
 	class notification_badge;
 }
 
+namespace contact
+{
+	class mail_badge;
+}
+
 class northtown_app: public Wt::WApplication
 {
 public:
@@ -109,6 +114,13 @@ private:
 	// data under someone else's login — see
 	// notification_badge::set_authorized's header comment.
 	long long                           m_notification_badge_owner_id{0};
+	// The mail icon beside the bell (contact::mail_badge), non-owning like
+	// the bell's pointer and reset with it by populate_member_area. nullptr
+	// for a session without administer_site. Built whether or not contact
+	// is in use: its refresh() asks contact::contact_in_use (and that the
+	// session is still the member it was built for, holding
+	// administer_site) every time, and hides itself while the answer is no.
+	contact::mail_badge*                m_mail_badge{nullptr};
 	// Whom the member area was last built for: the id and the capabilities.
 	// handle_path rebuilds the area when either differs from the session's,
 	// which is how a coach demoted mid-visit loses the "Admin" link at the
@@ -235,9 +247,9 @@ private:
 	// the 12-hour clock.
 	void recompute_formats();
 
-	// Redraws the header's notification badge now, when this session still
-	// owns it. One body for render_context::refresh_notifications and the
-	// Dates and times save.
+	// Redraws the header's notification badge and mail icon now, when this
+	// session still owns them. One body for
+	// render_context::refresh_notifications and the Dates and times save.
 	void refresh_badge();
 
 	void handle_path(const std::string& path);

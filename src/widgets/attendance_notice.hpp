@@ -6,8 +6,7 @@
 // §6): a day the student arrived and never signed out, still unresolved and
 // not yet seen. Built by attendance::bell_notices; carried to
 // the bell as plain text and a link, so src/tasks/notification_badge can take
-// a source of these without depending on src/attendance (the same reason
-// contact_notice.hpp is its own header).
+// a source of these without depending on src/attendance.
 struct attendance_notice
 {
 	// The local day, "YYYY-MM-DD": the suffix of the row's link id,

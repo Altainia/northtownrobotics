@@ -30,11 +30,12 @@
 #include "pages/robot_page.hpp"
 #include "paths.hpp"
 #include "tasks/notification_badge.hpp"
+#include "contact/contact_in_use.hpp"
+#include "contact/mail_badge.hpp"
 #include "widgets/actor_check.hpp"
 #include "widgets/page_link.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
-#include "widgets/contact_notice.hpp"
 #include "widgets/members_section.hpp"
 #include "widgets/nav_model.hpp"
 
@@ -493,6 +494,14 @@ void northtown_app::handle_path(const std::string& path)
 		                        m_session.user_id == m_notification_badge_owner_id;
 		m_notification_badge->set_authorized(authorized);
 	}
+	// The mail icon asks its own question on every refresh -- still this
+	// member, still administer_site, and contact in use -- and goes away
+	// (its panel closed) when the answer turns no: a contact page
+	// unpublished, or the last message deleted, in another tab.
+	if(m_mail_badge)
+	{
+		m_mail_badge->refresh();
+	}
 
 	// Retired, not destroyed: this may be running inside a handler of a widget
 	// on the screen being replaced. See m_retired.
@@ -663,6 +672,11 @@ void northtown_app::refresh_badge()
 	{
 		m_notification_badge->refresh();
 	}
+	// Its own re-check is inside refresh() (populate_member_area's shown).
+	if(m_mail_badge)
+	{
+		m_mail_badge->refresh();
+	}
 }
 
 void northtown_app::populate_member_area()
@@ -671,6 +685,7 @@ void northtown_app::populate_member_area()
 	// and handle_path dereferences it on every navigation.
 	m_notification_badge          = nullptr;
 	m_notification_badge_owner_id = 0;
+	m_mail_badge                  = nullptr;
 	m_member_area_user_id         = m_session.user_id;
 	m_member_area_capabilities    = m_session.capabilities;
 
@@ -705,28 +720,31 @@ void northtown_app::populate_member_area()
 		area->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path}}, "Admin");
 	}
 
+	// The mail icon, immediately before the bell: only for a session that
+	// may open the inbox (administer_site, try_admin_path's check for
+	// /admin/inbox), and shown only while contact is in use. Both halves are
+	// asked again on every refresh, so a lost administer_site or a contact
+	// page taken off the site hides it at the next navigation.
+	if(m_session.logged_in && auth::can(m_session.capabilities, auth::capability::administer_site))
+	{
+		const auto owner_id = m_session.user_id;
+		auto       shown    = [this, owner_id] {
+			return m_session.logged_in && m_session.user_id == owner_id &&
+			       auth::can(m_session.capabilities, auth::capability::administer_site) &&
+			       contact::contact_in_use(*m_content, *m_contact);
+		};
+		m_mail_badge = area->addNew<contact::mail_badge>(
+		  *m_contact, owner_id, m_formats, ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }),
+		  std::move(shown));
+	}
+
 	// session_wants_notification_badge names the exact guard -- signed in AND
 	// holding use_task_board -- so a test can pin it without a real
 	// WApplication; task_db::unread_count/unread_for are never called for a
 	// signed-out visitor or a parent account (which holds no capabilities).
 	if(tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities))
 	{
-		// The contact group's source: this member's new contact messages,
-		// only while the session still belongs to them and still holds
-		// administer_site — asked again on every refresh, as the task half's
-		// authorisation is (sub-project 11, spec §3).
 		const auto owner_id = m_session.user_id;
-		auto       contacts = [this, owner_id] {
-			if(!m_session.logged_in || m_session.user_id != owner_id ||
-			   !auth::can(m_session.capabilities, auth::capability::administer_site))
-			{
-				return contact_notices{};
-			}
-			// The uncapped count, and only the five rows the panel shows:
-			// two small queries on every page, never every new message.
-			return contact_notices{.total  = m_contact->new_count_for(owner_id),
-			                       .newest = m_contact->newest_new_for(owner_id, 5)};
-		};
 		// The Attendance group's source: this student's forgotten sign-outs
 		// this school year, unseen and unresolved (attendance spec §6).
 		// bell_notices re-checks, every refresh, that the session is still
@@ -741,9 +759,8 @@ void northtown_app::populate_member_area()
 			                                m_formats);
 		};
 		m_notification_badge = area->addNew<tasks::notification_badge>(
-		  *m_tasks, m_session.user_id, *m_users, m_formats,
-		  ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }), std::move(contacts),
-		  std::move(attendance));
+		  *m_tasks, m_session.user_id, *m_users,
+		  ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }), std::move(attendance));
 		m_notification_badge_owner_id = m_session.user_id;
 	}
 
@@ -854,7 +871,15 @@ render_context northtown_app::make_render_context()
 	                      // A page published, unpublished or deleted: this
 	                      // tab's public nav follows at once (drafts spec §8);
 	                      // other sessions on their next page load.
-	                      .on_nav_changed = [this] { m_shell->set_items(nav::build(m_content->load_pages(false))); }};
+	                      // The mail icon follows too: a contact page published
+	                      // or unpublished can turn contact on or off.
+	                      .on_nav_changed = [this] {
+		                      m_shell->set_items(nav::build(m_content->load_pages(false)));
+		                      if(m_mail_badge)
+		                      {
+			                      m_mail_badge->refresh();
+		                      }
+	                      }};
 }
 
 void northtown_app::show_not_found()
