@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "admin/admin_routes.hpp"
@@ -70,8 +71,20 @@ namespace
 		}
 	}
 
-	const std::vector<std::string> every_tab{"Overview", "Pages",    "Robots",    "Sponsors", "Events", "Media",
-	                                         "Photos",   "People",   "Accounts", "Terminals", "History",  "Inbox"};
+	// The table's order: the top row's screens with the content group, in its
+	// row's order, where the Content tab stands.
+	const std::vector<std::string> every_tab{"Overview", "Pages",    "Robots",    "Sponsors", "Events", "Photos",
+	                                         "Media",    "People",   "Accounts", "Terminals", "History",  "Inbox"};
+	// The top row an admin sees, and the content row under it.
+	const std::vector<std::string> top_row{"Overview", "Content", "Accounts", "Terminals", "History", "Inbox"};
+	const std::vector<std::string> content_tabs{"Pages", "Robots", "Sponsors", "Events", "Photos", "Media", "People"};
+
+	std::vector<std::string> both_rows()
+	{
+		auto labels = top_row;
+		labels.insert(labels.end(), content_tabs.begin(), content_tabs.end());
+		return labels;
+	}
 } // namespace
 
 TEST_CASE("the tab bar reads Overview through Inbox, in the spec's order", "[admin_routes]")
@@ -83,17 +96,28 @@ TEST_CASE("the tab bar reads Overview through Inbox, in the spec's order", "[adm
 	}
 	CHECK(labels == every_tab);
 
+	std::vector<std::string> content;
+	for(const auto& info: admin::admin_screens)
+	{
+		if(info.group == admin::tab_group::content)
+		{
+			content.emplace_back(info.label);
+		}
+	}
+	CHECK(content == content_tabs);
+
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	admin::admin_shell         shell{admin::screen::pages, "Pages"};
-	CHECK(tab_labels(render(shell)) == every_tab);
+	// The top row, then the content row under it.
+	CHECK(tab_labels(render(shell)) == both_rows());
 }
 
 TEST_CASE("every tab is a page link, so none carries a session id", "[admin_routes]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
-	admin::admin_shell         shell{admin::screen::dashboard, "Site administration"};
+	admin::admin_shell         shell{admin::screen::people, "Staff and alumni"};
 	const auto                 html = render(shell);
 	CHECK(html.find("wtd=") == std::string::npos);
 	CHECK(html.find("href=\"attendance/terminals\"") != std::string::npos);
@@ -104,7 +128,7 @@ TEST_CASE("every tab is a page link, so none carries a session id", "[admin_rout
 	// href here, and gains ?wtd= in a session without cookies.
 	std::vector<Wt::WAnchor*> anchors;
 	collect_anchors(shell, anchors);
-	REQUIRE(anchors.size() == every_tab.size());
+	REQUIRE(anchors.size() == both_rows().size());
 	for(auto* const anchor: anchors)
 	{
 		CHECK(anchor->link().type() == Wt::LinkType::Url);
@@ -184,7 +208,7 @@ TEST_CASE("a coach is not offered the Terminals tab, which would 404 for them", 
 
 	const auto screen = admin::render_admin_screen("/admin", ctx);
 	REQUIRE(screen != nullptr);
-	auto expected = every_tab;
+	auto expected = top_row;
 	std::erase(expected, "Terminals");
 	CHECK(tab_labels(render(*screen)) == expected);
 }
@@ -200,7 +224,10 @@ TEST_CASE("an admin is offered every tab", "[admin_routes]")
 
 	const auto screen = admin::render_admin_screen("/admin", ctx);
 	REQUIRE(screen != nullptr);
-	CHECK(tab_labels(render(*screen)) == every_tab);
+	CHECK(tab_labels(render(*screen)) == top_row);
+	const auto robots = admin::render_admin_screen("/admin/robots", ctx);
+	REQUIRE(robots != nullptr);
+	CHECK(tab_labels(render(*robots)) == both_rows());
 }
 
 TEST_CASE("the worklist pages answer on their exact paths and nowhere else", "[admin_routes]")
@@ -336,7 +363,8 @@ TEST_CASE("the write refusals follow the grants", "[admin_routes]")
 	CHECK(admin::upload_refusal(s, "uploaded").empty());
 }
 
-TEST_CASE("a drafter's tab bar shows Pages, Robots, Sponsors, Events and Photos", "[admin_routes]")
+TEST_CASE("a drafter's tab bar shows Overview and Content, and Pages, Robots, Sponsors, Events and Photos inside it",
+          "[admin_routes]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -354,16 +382,19 @@ TEST_CASE("a drafter's tab bar shows Pages, Robots, Sponsors, Events and Photos"
 		INFO(path);
 		const auto screen = admin::render_admin_screen(path, ctx);
 		REQUIRE(screen != nullptr);
-		const auto html = render(*screen);
+		const auto html          = render(*screen);
+		const bool content_shown = std::string_view{path} != "/admin" && std::string_view{path} != "/admin/worklists/drafts";
 		CHECK(tab_labels(html)
-		      == std::vector<std::string>{"Overview", "Pages", "Robots", "Sponsors", "Events", "Photos"});
+		      == (content_shown ? std::vector<std::string>{"Overview", "Content", "Pages", "Robots", "Sponsors", "Events",
+		                                                   "Photos"}
+		                        : std::vector<std::string>{"Overview", "Content"}));
 		CHECK(html.find("admin-nav-count") == std::string::npos);
 	}
 	const auto overview = admin::render_admin_screen("/admin", ctx);
 	CHECK(render(*overview).find("No drafts are waiting for review.") != std::string::npos);
 }
 
-TEST_CASE("an uploader's tab bar is Photos", "[admin_routes]")
+TEST_CASE("an uploader's tab bar is Content, and Photos under it", "[admin_routes]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -376,12 +407,12 @@ TEST_CASE("an uploader's tab bar is Photos", "[admin_routes]")
 	const auto screen = admin::render_admin_screen("/admin/photos", ctx);
 	REQUIRE(screen != nullptr);
 	const auto html = render(*screen);
-	CHECK(tab_labels(html) == std::vector<std::string>{"Photos"});
+	CHECK(tab_labels(html) == std::vector<std::string>{"Content", "Photos"});
 	CHECK(current_tab(html) == "Photos");
 	CHECK(html.find(">Photos</h1>") != std::string::npos);
 }
 
-TEST_CASE("a coach's tab bar gains Photos after Media", "[admin_routes]")
+TEST_CASE("a coach's content row has Photos between Events and Media", "[admin_routes]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -389,11 +420,12 @@ TEST_CASE("a coach's tab bar gains Photos after Media", "[admin_routes]")
 	editor_fixture fixture{"admin-routes-coach-photos"};
 	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen("/admin", ctx);
+	const auto screen = admin::render_admin_screen("/admin/media", ctx);
 	REQUIRE(screen != nullptr);
 	const auto labels = tab_labels(render(*screen));
-	const auto media  = std::ranges::find(labels, "Media");
-	REQUIRE(media != labels.end());
-	REQUIRE(media + 1 != labels.end());
-	CHECK(*(media + 1) == "Photos");
+	const auto photos = std::ranges::find(labels, "Photos");
+	REQUIRE(photos != labels.end());
+	REQUIRE(photos + 1 != labels.end());
+	CHECK(*(photos - 1) == "Events");
+	CHECK(*(photos + 1) == "Media");
 }

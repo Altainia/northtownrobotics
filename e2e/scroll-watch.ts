@@ -59,8 +59,10 @@ export async function letScrollSettle(page: Page) {
 // A tab press from a scrolled page, as a reader makes it: `tab` placed 24 px
 // below the top of the window, the scroll left to settle, then pressed. The
 // page must not have moved at any moment, its address must be `url`, the
-// pressed tab (its successor, same id) marked current and focused.
-export async function expectTabKeepsPlace(page: Page, tab: string, url: RegExp) {
+// pressed tab (its successor, same id) marked current and focused: `current`
+// is its aria-current, "page", or "true" for a tab naming a section (the
+// admin bar's Content).
+export async function expectTabKeepsPlace(page: Page, tab: string, url: RegExp, current: 'page' | 'true' = 'page') {
   const y = await page.evaluate((selector) => {
     const element = document.querySelector(selector)!;
     window.scrollTo(0, window.scrollY + element.getBoundingClientRect().top - 24);
@@ -71,7 +73,7 @@ export async function expectTabKeepsPlace(page: Page, tab: string, url: RegExp) 
   await watchScroll(page);
   await clickSettled(page, tab);
   await expect(page).toHaveURL(url);
-  await expect(page.locator(tab)).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator(tab)).toHaveAttribute('aria-current', current);
   await waitForDomQuiet(page);
   expect(await furthestScroll(page), `furthest the page moved for ${tab}`).toBeLessThanOrEqual(4);
   expect(Math.abs((await page.evaluate(() => window.scrollY)) - y), `scroll after ${tab}`).toBeLessThanOrEqual(4);

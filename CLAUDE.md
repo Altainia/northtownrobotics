@@ -169,10 +169,17 @@ already set up, and never offered on one's own: `mint_claim_token` refuses it as
 admin overview** is tiles under "Needs attention", one per worklist with work in it, each a link
 to its own page, `/admin/worklists/missing`, `unlisted`, `unused`, `needs-input` and `problems`
 (the review popups and actions unchanged; "Needs input" lists every NEEDS-INPUT marker with a link
-to its editor), then Recent changes and the export. The tab bar is Overview · Pages · Robots ·
-Sponsors · Events · Media · People · Accounts · Terminals · History · Inbox, one row that scrolls
-sideways on a phone, every tab a page link; the Inbox tab is "Inbox" with a count badge, its
-accessible name "Inbox N unhandled", plain "Inbox" at zero; the dashboard's terminals section is
+to its editor), then Recent changes and the export. The tab bar (since the navigation
+spec, `2026-12-05-navigation-notifications-design.md`) is six top tabs, Overview · Content ·
+Accounts · Terminals · History · Inbox, and, inside any content screen, a second row: Pages · Robots ·
+Sponsors · Events · Photos · Media · People, the current one `aria-current="page"` and Content
+`aria-current="true"`. Each row is one line that scrolls sideways on a phone in its own
+`ui::add_scroll_region` (`#admin-nav-top`, named "Site admin"; `#admin-nav-content`, named by the
+Content tab), every tab a page link with `ui::in_session`. Both rows come from `admin_screens`
+(`screen_info::group`, `admin::tab_group`) through `may_open`: a top tab shows when the viewer may
+open a screen under it, and Content leads to `admin::content_landing(access)` (Pages for a coach or
+a drafter, Photos for an uploader, whose top row is Content alone); the Inbox tab is "Inbox" with a
+count badge, its accessible name "Inbox N unhandled", plain "Inbox" at zero; the dashboard's terminals section is
 the Terminals tab (`/attendance/terminals`). **Public pages** are one centered column: the page
 title in the sections' container, text at a 35rem reading width, a section with body text and its
 own one image side by side from 64rem, coach photos in one 4:5 frame, and "Our robots" a compact

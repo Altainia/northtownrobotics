@@ -52,8 +52,11 @@ namespace admin
 
 		// Drops the tabs this viewer could not open: Terminals for anyone
 		// who is not an admin by role (a coach following it gets the site's
-		// 404), and Accounts without manage_users. Called by the render_*
-		// entry points below; a shell nobody calls it on shows every tab.
+		// 404), Accounts without manage_users, every screen may_open refuses
+		// a drafter or an uploader, and Content when no content screen is
+		// left; points Content at content_landing for this viewer. Called by
+		// the render_* entry points below; a shell nobody calls it on shows
+		// every tab, with Content leading to Pages.
 		void set_viewer(const auth::session_data& viewer);
 
 		// A container beside the <h1>, opposite it at the end of the row,
@@ -85,10 +88,12 @@ namespace admin
 		Wt::WContainerWidget* m_body{nullptr};
 		Wt::WText*            m_heading{nullptr};
 		Wt::WContainerWidget* m_heading_actions{nullptr};
-		Wt::WContainerWidget* m_tab_list{nullptr};
 		// Each tab's <li>, in admin_screens order, so set_viewer can take
-		// one out.
+		// one out; null for a content tab when the second row is not drawn.
 		std::array<Wt::WContainerWidget*, admin_screens.size()> m_tabs{};
+		// The top row's Content tab, its <li> and its link.
+		Wt::WContainerWidget* m_content_item{nullptr};
+		Wt::WAnchor*          m_content_link{nullptr};
 		Wt::WAnchor*          m_inbox_link{nullptr};
 		status_region         m_status;
 	};

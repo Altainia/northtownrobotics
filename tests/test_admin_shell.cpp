@@ -5,8 +5,11 @@
 #include <iostream>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "admin/admin_routes.hpp"
 #include "admin/admin_shell.hpp"
@@ -94,7 +97,8 @@ TEST_CASE("every declared screen appears in the sub-nav")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::dashboard, "Admin");
+	// A content screen, so the second row (Media among it) is drawn too.
+	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::pages, "Admin");
 	const auto html  = render(*shell);
 
 	// The media screen shipped in this task, so `implemented` no longer
@@ -2315,4 +2319,257 @@ TEST_CASE("an adopt that creates the first unused image brings the table back wi
 	const auto glance = section_html(*screen, "dashboard-glance");
 	CHECK(glance.find("Unused images") != std::string::npos);
 	CHECK(glance.find("admin-tiles") != std::string::npos);
+}
+
+// ── The admin bar: six tabs and a Content row (navigation spec) ────────────
+
+namespace
+{
+	// The labels of one row of the admin bar, in order: the tabs inside the
+	// element whose id is `row_id`, up to that row's </ul>. Empty when the
+	// row is not drawn.
+	std::vector<std::string> bar_row(const std::string& html, const std::string& row_id)
+	{
+		std::vector<std::string> labels;
+		const auto               start = html.find("id=\"" + row_id + "\"");
+		if(start == std::string::npos)
+		{
+			return labels;
+		}
+		const auto        end    = html.find("</ul>", start);
+		const std::string marker = "class=\"admin-tab-label\"";
+		for(auto at = html.find(marker, start); at != std::string::npos && at < end;
+		    at = html.find(marker, at + marker.size()))
+		{
+			const auto open  = html.find('>', at) + 1;
+			const auto close = html.find('<', open);
+			labels.push_back(html.substr(open, close - open));
+		}
+		return labels;
+	}
+
+	// The opening tag of the anchor whose id is `id`, or "" when absent.
+	std::string anchor_tag(const std::string& html, const std::string& id)
+	{
+		const auto at = html.find("id=\"" + id + "\"");
+		if(at == std::string::npos)
+		{
+			return {};
+		}
+		const auto open = html.rfind("<a", at);
+		return html.substr(open, html.find('>', at) - open + 1);
+	}
+
+	const std::vector<std::string> content_row{"Pages", "Robots", "Sponsors", "Events", "Photos", "Media", "People"};
+} // namespace
+
+TEST_CASE("the top row is Overview, Content, Accounts, Terminals, History, Inbox for an admin", "[admin_bar]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"admin-bar-top"};
+	fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
+	auto ctx = fixture.context();
+
+	const auto screen = admin::render_admin_screen("/admin", ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+	CHECK(bar_row(html, "admin-nav-top")
+	      == std::vector<std::string>{"Overview", "Content", "Accounts", "Terminals", "History", "Inbox"});
+	// Outside Content, no second row at all.
+	CHECK(html.find("id=\"admin-nav-content\"") == std::string::npos);
+	// The top row scrolls inside its own region, named "Site admin".
+	CHECK(html.find("aria-labelledby=\"admin-nav-top-name\"") != std::string::npos);
+	CHECK(html.find("id=\"admin-nav-top-name\"") != std::string::npos);
+	CHECK(html.find(">Site admin<") != std::string::npos);
+	// Content leads to Pages, as a page link that moves the session in place.
+	const auto content = anchor_tag(html, "admin-tab-content");
+	CHECK(content.find("href=\"admin/pages\"") != std::string::npos);
+	CHECK(content.find("data-in-session=\"/admin/pages\"") != std::string::npos);
+	CHECK(content.find("aria-current") == std::string::npos);
+}
+
+TEST_CASE("on /admin/robots the Content tab is current and the second row shows Robots current", "[admin_bar]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"admin-bar-robots"};
+	fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
+	auto ctx = fixture.context();
+
+	const auto screen = admin::render_admin_screen("/admin/robots", ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+	CHECK(bar_row(html, "admin-nav-content") == content_row);
+	// The second row scrolls in its own region, named by the Content tab.
+	CHECK(html.find("aria-labelledby=\"admin-tab-content\"") != std::string::npos);
+	// Content is the current section; Robots the current page.
+	const auto content = anchor_tag(html, "admin-tab-content");
+	CHECK(content.find("aria-current=\"true\"") != std::string::npos);
+	CHECK(content.find("is-active") != std::string::npos);
+	const auto robots = anchor_tag(html, "admin-tab-robots");
+	CHECK(robots.find("aria-current=\"page\"") != std::string::npos);
+	CHECK(robots.find("is-active") != std::string::npos);
+	CHECK(robots.find("data-in-session=\"/admin/robots\"") != std::string::npos);
+	CHECK(anchor_tag(html, "admin-tab-pages").find("aria-current") == std::string::npos);
+	CHECK(anchor_tag(html, "admin-tab-overview").find("aria-current") == std::string::npos);
+}
+
+TEST_CASE("on a robot's editor Content and Robots are current", "[admin_bar]")
+{
+	// The spec names "each item's editor, its previews": a preview
+	// (/admin/robots/<id>/preview) is the public renderer's own page and
+	// carries no admin bar at all, so the editor is where this is asked.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"admin-bar-robot-editor"};
+	fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
+	robot_entry robot;
+	robot.year          = 2020;
+	robot.name          = "Tim";
+	robot.slug          = "tim-2020";
+	const auto robot_id = fixture.content.add_robot(robot);
+	auto       ctx      = fixture.context();
+
+	const auto screen = admin::render_admin_screen("/admin/robots/" + std::to_string(robot_id), ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+	CHECK(anchor_tag(html, "admin-tab-content").find("aria-current=\"true\"") != std::string::npos);
+	CHECK(anchor_tag(html, "admin-tab-robots").find("aria-current=\"page\"") != std::string::npos);
+
+	const auto preview = admin::render_admin_screen("/admin/robots/" + std::to_string(robot_id) + "/preview", ctx);
+	REQUIRE(preview != nullptr);
+	CHECK(render(*preview).find("Admin sections") == std::string::npos);
+}
+
+TEST_CASE("on /admin/media/people People is current", "[admin_bar]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"admin-bar-people"};
+	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
+	auto ctx = fixture.context();
+
+	const auto screen = admin::render_admin_screen("/admin/media/people", ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+	CHECK(bar_row(html, "admin-nav-content") == content_row);
+	CHECK(anchor_tag(html, "admin-tab-content").find("aria-current=\"true\"") != std::string::npos);
+	CHECK(anchor_tag(html, "admin-tab-people").find("aria-current=\"page\"") != std::string::npos);
+	CHECK(anchor_tag(html, "admin-tab-media").find("aria-current") == std::string::npos);
+
+	// The Media sub-screen keeps Media current.
+	const auto tasks = admin::render_admin_screen("/admin/media/tasks", ctx);
+	REQUIRE(tasks != nullptr);
+	const auto tasks_html = render(*tasks);
+	CHECK(anchor_tag(tasks_html, "admin-tab-media").find("aria-current=\"page\"") != std::string::npos);
+	CHECK(anchor_tag(tasks_html, "admin-tab-content").find("aria-current=\"true\"") != std::string::npos);
+}
+
+TEST_CASE("an uploader's top row is Content alone, and Content links to /admin/photos", "[admin_bar]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"admin-bar-uploader"};
+	fixture.sign_in_as(auth::role::student, "uploader", "Uploader");
+	fixture.session.capabilities = auth::to_set(auth::capability::upload_photos);
+	auto ctx                     = fixture.context();
+
+	CHECK(admin::content_landing(admin::admin_access::uploader) == std::optional<std::string_view>{"/admin/photos"});
+
+	const auto screen = admin::render_admin_screen("/admin/photos", ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+	CHECK(bar_row(html, "admin-nav-top") == std::vector<std::string>{"Content"});
+	CHECK(bar_row(html, "admin-nav-content") == std::vector<std::string>{"Photos"});
+	const auto content = anchor_tag(html, "admin-tab-content");
+	CHECK(content.find("href=\"admin/photos\"") != std::string::npos);
+	CHECK(content.find("data-in-session=\"/admin/photos\"") != std::string::npos);
+	CHECK(anchor_tag(html, "admin-tab-photos").find("aria-current=\"page\"") != std::string::npos);
+}
+
+TEST_CASE("a drafter's Content links to /admin/pages and its row has no Media or People", "[admin_bar]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"admin-bar-drafter"};
+	fixture.sign_in_as(auth::role::student, "drafter", "Drafter");
+	fixture.session.capabilities = auth::to_set(auth::capability::draft_content)
+	                             | auth::to_set(auth::capability::upload_photos);
+	auto ctx = fixture.context();
+
+	CHECK(admin::content_landing(admin::admin_access::drafter) == std::optional<std::string_view>{"/admin/pages"});
+	CHECK(admin::content_landing(admin::admin_access::full) == std::optional<std::string_view>{"/admin/pages"});
+	CHECK_FALSE(admin::content_landing(admin::admin_access::none).has_value());
+
+	const auto overview = admin::render_admin_screen("/admin", ctx);
+	REQUIRE(overview != nullptr);
+	const auto overview_html = render(*overview);
+	CHECK(bar_row(overview_html, "admin-nav-top") == std::vector<std::string>{"Overview", "Content"});
+	CHECK(anchor_tag(overview_html, "admin-tab-content").find("href=\"admin/pages\"") != std::string::npos);
+
+	const auto screen = admin::render_admin_screen("/admin/events", ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+	CHECK(bar_row(html, "admin-nav-top") == std::vector<std::string>{"Overview", "Content"});
+	CHECK(bar_row(html, "admin-nav-content")
+	      == std::vector<std::string>{"Pages", "Robots", "Sponsors", "Events", "Photos"});
+	CHECK(html.find("id=\"admin-tab-media\"") == std::string::npos);
+	CHECK(html.find("id=\"admin-tab-people\"") == std::string::npos);
+}
+
+TEST_CASE("on /admin/accounts there is no second row", "[admin_bar]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"admin-bar-accounts"};
+	fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
+	auto ctx = fixture.context();
+
+	const auto screen = admin::render_accounts_screen(std::string{paths::accounts_path}, ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+	CHECK(html.find("id=\"admin-nav-content\"") == std::string::npos);
+	CHECK(html.find("id=\"admin-tab-pages\"") == std::string::npos);
+	CHECK(anchor_tag(html, "admin-tab-accounts").find("aria-current=\"page\"") != std::string::npos);
+	CHECK(anchor_tag(html, "admin-tab-content").find("aria-current") == std::string::npos);
+}
+
+TEST_CASE("the Inbox tab keeps its badge and its accessible name", "[admin_bar]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"admin-bar-inbox"};
+	fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
+	add_inbox_message(fixture.contact_store, "One", false);
+	add_inbox_message(fixture.contact_store, "Two", false);
+	auto ctx = fixture.context();
+
+	for(const auto* path: {"/admin", "/admin/robots"})
+	{
+		INFO(path);
+		const auto screen = admin::render_admin_screen(path, ctx);
+		REQUIRE(screen != nullptr);
+		const auto html = render(*screen);
+		// In the top row, last, set apart, and named "Inbox 2 unhandled".
+		const auto top = bar_row(html, "admin-nav-top");
+		REQUIRE_FALSE(top.empty());
+		CHECK(top.back() == "Inbox");
+		const auto at = html.find("id=\"admin-tab-inbox\"");
+		REQUIRE(at != std::string::npos);
+		const auto li = html.rfind("<li", at);
+		CHECK(html.substr(li, at - li).find("admin-nav-inbox") != std::string::npos);
+		const auto tab = html.substr(at, html.find("</a>", at) - at);
+		CHECK(tab.find(">Inbox</span>") != std::string::npos);
+		CHECK(tab.find("class=\"admin-nav-count\">2<") != std::string::npos);
+		CHECK(tab.find("class=\"visually-hidden\"> unhandled<") != std::string::npos);
+	}
 }

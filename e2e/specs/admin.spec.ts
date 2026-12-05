@@ -1059,31 +1059,44 @@ test.describe('the editing cycle', () => {
     await coach.close();
   });
 
-  test('the admin tab bar: its order, each screen marking its own tab, and one row that scrolls at 390px', async ({
+  test('the admin tab bar: six top tabs, a Content row inside Content, each screen marking its own tab, and rows that scroll at 390px', async ({
     browser,
   }) => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
-      const tabs = page.locator('nav[aria-label="Admin sections"] .admin-tab-label');
+      const top = page.locator('#admin-nav-top .admin-tab-label');
+      const content = page.locator('#admin-nav-content .admin-tab-label');
+      const contentTab = page.locator('#admin-tab-content');
       // A coach is not offered Terminals, which is an admin's alone by role.
-      const expected = ['Overview', 'Pages', 'Robots', 'Sponsors', 'Events', 'Media', 'Photos', 'People', 'Accounts', 'History', 'Inbox'];
-      for (const [path, current] of [
-        ['/admin', 'Overview'],
-        ['/admin/worklists/needs-input', 'Overview'],
-        ['/admin/pages/frc', 'Pages'],
-        ['/admin/media', 'Media'],
-        ['/admin/media/people', 'People'],
-        ['/admin/accounts', 'Accounts'],
-        ['/admin/accounts/new', 'Accounts'],
-        ['/admin/history', 'History'],
-        ['/admin/inbox', 'Inbox'],
+      const expectedTop = ['Overview', 'Content', 'Accounts', 'History', 'Inbox'];
+      const expectedContent = ['Pages', 'Robots', 'Sponsors', 'Events', 'Photos', 'Media', 'People'];
+      for (const [path, current, inContent] of [
+        ['/admin', 'Overview', false],
+        ['/admin/worklists/needs-input', 'Overview', false],
+        ['/admin/pages/frc', 'Pages', true],
+        ['/admin/media', 'Media', true],
+        ['/admin/media/people', 'People', true],
+        ['/admin/accounts', 'Accounts', false],
+        ['/admin/accounts/new', 'Accounts', false],
+        ['/admin/history', 'History', false],
+        ['/admin/inbox', 'Inbox', false],
       ] as const) {
         await gotoSettled(page, path);
-        await expect(tabs, path).toHaveText(expected);
+        await expect(top, path).toHaveText(expectedTop);
+        // The second row only inside Content, with Content the current section.
+        if (inContent) {
+          await expect(content, path).toHaveText(expectedContent);
+          await expect(contentTab, path).toHaveAttribute('aria-current', 'true');
+        } else {
+          await expect(page.locator('#admin-nav-content'), path).toHaveCount(0);
+          await expect(contentTab, path).not.toHaveAttribute('aria-current', /.*/);
+        }
         const marked = page.locator('nav[aria-label="Admin sections"] a[aria-current="page"]');
         await expect(marked, path).toHaveCount(1);
         await expect(marked.locator('.admin-tab-label'), path).toHaveText(current);
       }
+      // Pressing Content goes to Pages.
+      await expect(contentTab).toHaveAttribute('href', /\/admin\/pages$/);
       // Each tab is a page link: no session id rides along into a new tab.
       for (const href of await page.locator('nav[aria-label="Admin sections"] a').evaluateAll((as) =>
         as.map((a) => a.getAttribute('href') ?? ''),
@@ -1091,20 +1104,39 @@ test.describe('the editing cycle', () => {
         expect(href).not.toContain('wtd=');
       }
 
-      // At 390px the bar is one row that scrolls sideways; the page does not.
+      // At 1280px neither row scrolls sideways.
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await gotoSettled(page, '/admin/media/people');
+      for (const row of ['#admin-nav-top', '#admin-nav-content']) {
+        expect(await page.locator(row).evaluate((el) => el.scrollWidth > el.clientWidth), row).toBe(false);
+      }
+
+      // At 390px each row is one line that scrolls sideways inside its own
+      // named region; the page does not.
       await page.setViewportSize({ width: 390, height: 800 });
-      await gotoSettled(page, '/admin');
-      const bar = page.locator('nav[aria-label="Admin sections"] ul');
-      const rows = await page
-        .locator('nav[aria-label="Admin sections"] li')
-        .evaluateAll((items) => new Set(items.map((li) => Math.round(li.getBoundingClientRect().top))).size);
-      expect(rows).toBe(1);
-      expect(await bar.evaluate((ul) => ul.scrollWidth > ul.clientWidth)).toBe(true);
+      await gotoSettled(page, '/admin/media/people');
+      for (const [row, name] of [
+        ['#admin-nav-top', 'Site admin'],
+        ['#admin-nav-content', 'Content'],
+      ] as const) {
+        const region = page.locator(row);
+        await expect(region).toHaveAttribute('role', 'region');
+        await expect(region).toHaveAttribute('tabindex', '0');
+        await expect(page.getByRole('region', { name, exact: true })).toHaveCount(1);
+        const lines = await region
+          .locator('li')
+          .evaluateAll((items) => new Set(items.map((li) => Math.round(li.getBoundingClientRect().top))).size);
+        expect(lines, row).toBe(1);
+      }
+      // Seven content tabs are wider than a phone: that row scrolls.
+      expect(await page.locator('#admin-nav-content').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-      // The last tab can be scrolled to, and the page still does not move.
-      await page.locator('.admin-nav-inbox a').scrollIntoViewIfNeeded();
-      await expect(page.locator('.admin-nav-inbox a')).toBeInViewport();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      // The last tab of each row can be scrolled to, and the page still does not move.
+      for (const last of ['.admin-nav-inbox a', '#admin-tab-people']) {
+        await page.locator(last).scrollIntoViewIfNeeded();
+        await expect(page.locator(last)).toBeInViewport();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      }
     } finally {
       await coach.close();
     }
@@ -1121,16 +1153,19 @@ test.describe('the editing cycle', () => {
       await gotoSettled(page, '/');
       await clickSettled(page, 'nav.member-area a[href="/admin"]');
       await expect(page.locator('#admin-tab-overview')).toHaveAttribute('aria-current', 'page');
-      for (const [tab, url] of [
-        ['#admin-tab-pages', /\/admin\/pages$/],
-        ['#admin-tab-history', /\/admin\/history$/],
-        ['#admin-tab-overview', /\/admin$/],
+      // Content, then a tab in its row, then back out to the top row.
+      for (const [tab, url, current] of [
+        ['#admin-tab-content', /\/admin\/pages$/, 'true'],
+        ['#admin-tab-robots', /\/admin\/robots$/, 'page'],
+        ['#admin-tab-history', /\/admin\/history$/, 'page'],
+        ['#admin-tab-overview', /\/admin$/, 'page'],
       ] as const) {
-        await expectTabKeepsPlace(page, tab, url);
+        await expectTabKeepsPlace(page, tab, url, current);
       }
 
       // A Ctrl-click is the browser's: a new tab at the tab's address, no
       // session id in it, and this tab as it was.
+      await expectTabKeepsPlace(page, '#admin-tab-content', /\/admin\/pages$/, 'true');
       const here = page.url();
       const [opened] = await Promise.all([
         coach.waitForEvent('page'),
@@ -1149,9 +1184,13 @@ test.describe('the editing cycle', () => {
     const { context: plain, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     try {
       await gotoSettled(page, '/admin');
-      await page.locator('#admin-tab-pages').click();
+      await page.locator('#admin-tab-content').click();
       await expect(page).toHaveURL(/\/admin\/pages$/);
       await expect(page.locator('#admin-tab-pages')).toHaveAttribute('aria-current', 'page');
+      await expect(page.locator('#admin-tab-content')).toHaveAttribute('aria-current', 'true');
+      await page.locator('#admin-tab-robots').click();
+      await expect(page).toHaveURL(/\/admin\/robots$/);
+      await expect(page.locator('#admin-tab-robots')).toHaveAttribute('aria-current', 'page');
     } finally {
       await plain.close();
     }

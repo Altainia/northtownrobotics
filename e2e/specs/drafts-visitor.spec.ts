@@ -451,21 +451,26 @@ test.describe('Drafts and visitors', () => {
     }
   });
 
-  test("a drafter's tab bar shows Pages, Robots, Sponsors, Events and Photos", async ({ browser }) => {
+  test("a drafter's tab bar is Overview and Content, with Pages, Robots, Sponsors, Events and Photos under Content", async ({ browser }) => {
     test.setTimeout(60_000);
     const drafter = await as(browser, 'drafter');
     try {
       for (const path of ['/admin', '/admin/robots', '/admin/sponsors', '/admin/events']) {
         const response = await gotoSettled(drafter.page, path);
         expect(response?.status(), path).toBe(200);
-        await expect(drafter.page.locator('.admin-nav li'), path).toHaveText([
-          'Overview',
-          'Pages',
-          'Robots',
-          'Sponsors',
-          'Events',
-          'Photos',
-        ]);
+        await expect(drafter.page.locator('#admin-nav-top li'), path).toHaveText(['Overview', 'Content']);
+        await expect(drafter.page.locator('#admin-tab-content'), path).toHaveAttribute('href', /\/admin\/pages$/);
+        if (path === '/admin') {
+          await expect(drafter.page.locator('#admin-nav-content'), path).toHaveCount(0);
+        } else {
+          await expect(drafter.page.locator('#admin-nav-content li'), path).toHaveText([
+            'Pages',
+            'Robots',
+            'Sponsors',
+            'Events',
+            'Photos',
+          ]);
+        }
       }
     } finally {
       await drafter.context.close();

@@ -3370,6 +3370,23 @@ const states: PageState[] = [
     undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('tab bar', scheme)),
   },
   {
+    // The admin bar inside Content: the top row with Content marked as the
+    // current section (aria-current="true"), and the second row, Pages to
+    // People, each in its own named region, with People the current page.
+    // No route outside Content draws the second row.
+    name: 'the admin bar inside Content',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#admin-tab-content')).toHaveAttribute('aria-current', 'true');
+    },
+    present: [
+      '#admin-nav-top[role="region"] #admin-tab-content.is-active',
+      '#admin-nav-content[role="region"] #admin-tab-people[aria-current="page"]',
+      '#admin-nav-content #admin-tab-pages',
+    ],
+  },
+  {
     // The review popup for an unlisted image file, open (admin/media_review.cpp).
     // A native <dialog> shown modally by dialog.js, so no route scan has ever
     // seen it: it is display:none until a Review button is pressed.

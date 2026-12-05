@@ -31,6 +31,7 @@
 #include "auth/role.hpp"
 #include "text.hpp"
 #include "widgets/page_link.hpp"
+#include "widgets/scroll_region.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
@@ -103,9 +104,43 @@ namespace admin
 		// apart. site_shell's is labelled "Main".
 		navigation->setAttributeValue("aria-label", "Admin sections");
 
-		auto* const list = navigation->addNew<Wt::WContainerWidget>();
-		list->setHtmlTagName("ul");
-		m_tab_list = list;
+		// Two rows, each one line that scrolls sideways inside its own named
+		// region on a phone (ui::add_scroll_region), never the page: the top
+		// row, Overview, Content, Accounts, Terminals, History and Inbox, and
+		// inside any content screen a second row of the seven content tabs.
+		// A drop-down "Content" menu was rejected: it hides which screen is
+		// current and needs a <details> no Ajax update can build.
+		//
+		// The top row has no visible heading to be named by, so its name is
+		// hidden text beside it, outside the scrolling box.
+		auto* const top_name = ui::add_text(navigation, "Site admin", "visually-hidden");
+		top_name->setId("admin-nav-top-name");
+		auto* const top_region = ui::add_scroll_region(navigation, "admin-nav-top-name", "admin-nav-row");
+		top_region->setId("admin-nav-top");
+		auto* const top = top_region->addNew<Wt::WContainerWidget>();
+		top->setHtmlTagName("ul");
+
+		const bool            in_content   = group_of(active) == tab_group::content;
+		Wt::WContainerWidget* content_list = nullptr;
+
+		// One tab: an <li> holding a page link, never an InternalPath one: a
+		// tab is something a person opens in a new tab, and an InternalPath
+		// link carries this tab's ?wtd= in a session without cookies
+		// (widgets/page_link.hpp). A plain click changes the screen in this
+		// session, in place, keeping the page's scroll and focus on this tab
+		// (its id is stable, so the rebuilt bar's copy is the one focused); a
+		// modified click and a visitor without JavaScript follow the href
+		// (ui::in_session).
+		const auto add_tab = [](Wt::WContainerWidget* list, std::string_view path, std::string_view label)
+		{
+			auto* const li = list->addNew<Wt::WContainerWidget>();
+			li->setHtmlTagName("li");
+			auto* const link = li->addNew<Wt::WAnchor>(ui::page_link(std::string{path}));
+			link->setId("admin-tab-" + text::to_lower(label));
+			ui::in_session(link, std::string{path});
+			add_tab_label(link, std::string{label});
+			return std::pair{li, link};
+		};
 
 		for(std::size_t i = 0; i < admin_screens.size(); ++i)
 		{
@@ -120,27 +155,50 @@ namespace admin
 				continue;
 			}
 
-			auto* const li = list->addNew<Wt::WContainerWidget>();
-			li->setHtmlTagName("li");
-			m_tabs[i] = li;
+			auto* list = top;
+			if(info.group == tab_group::content)
+			{
+				if(m_content_item == nullptr)
+				{
+					// The Content tab takes the group's place in the top
+					// row. It leads to Pages until set_viewer points it at
+					// this viewer's first content screen (content_landing).
+					const auto landing = content_landing(admin_access::full).value_or(info.path);
+					const auto [li, link] = add_tab(top, landing, "Content");
+					m_content_item        = li;
+					m_content_link        = link;
+					if(in_content)
+					{
+						// The current section rather than the current page:
+						// the page is the second row's tab. "true", the
+						// value for the current item of a set.
+						link->setAttributeValue("aria-current", "true");
+						link->addStyleClass("is-active");
+					}
+				}
+				if(!in_content)
+				{
+					continue;
+				}
+				if(content_list == nullptr)
+				{
+					// Named by the Content tab's own visible word.
+					auto* const region = ui::add_scroll_region(navigation, "admin-tab-content",
+					                                           "admin-nav-row admin-nav-content");
+					region->setId("admin-nav-content");
+					content_list = region->addNew<Wt::WContainerWidget>();
+					content_list->setHtmlTagName("ul");
+				}
+				list = content_list;
+			}
 
-			// A page link, never an InternalPath one: a tab is something a
-			// person opens in a new tab, and an InternalPath link carries this
-			// tab's ?wtd= in a session without cookies (widgets/page_link.hpp).
-			auto* const link = li->addNew<Wt::WAnchor>(ui::page_link(std::string{info.path}));
-			// A plain click changes the screen in this session, in place,
-			// keeping the page's scroll and focus on this tab (its id is
-			// stable, so the rebuilt bar's copy is the one focused);
-			// a modified click and a visitor without JavaScript follow the
-			// href (ui::in_session).
-			link->setId("admin-tab-" + text::to_lower(info.label));
-			ui::in_session(link, std::string{info.path});
-			add_tab_label(link, std::string{info.label});
+			const auto [li, link] = add_tab(list, info.path, info.label);
+			m_tabs[i]             = li;
 
 			if(info.id == screen::inbox)
 			{
 				// Answering people, not maintaining the site: the one tab
-				// set apart at the far end of the bar. Same list, so the
+				// set apart at the far end of the top row. Same list, so the
 				// keyboard order and what a screen reader lists are
 				// unchanged — the separation is visual only.
 				li->setStyleClass("admin-nav-inbox");
@@ -418,8 +476,26 @@ namespace admin
 					// must not reach it afterwards.
 					m_inbox_link = nullptr;
 				}
-				m_tab_list->removeWidget(std::exchange(m_tabs[i], nullptr));
+				std::exchange(m_tabs[i], nullptr)->removeFromParent();
 			}
+		}
+
+		// Content is shown only to a viewer who may open a screen under it,
+		// and leads to the first of them: Pages, or Photos for someone who
+		// may only upload photos.
+		if(m_content_item == nullptr)
+		{
+			return;
+		}
+		if(const auto landing = content_landing(access); landing.has_value())
+		{
+			m_content_link->setLink(ui::page_link(std::string{*landing}));
+			ui::in_session(m_content_link, std::string{*landing});
+		}
+		else
+		{
+			m_content_link = nullptr;
+			std::exchange(m_content_item, nullptr)->removeFromParent();
 		}
 	}
 

@@ -31,6 +31,8 @@
 // One row that scrolls sideways on a phone rather than wrapping into a
 // block of tabs (layout overhaul spec §7). The row scrolls, never the page:
 // every tab is a link, so the scrolled region is reachable from the keyboard.
+// The attendance frame's two tabs use this rule as it stands; the admin bar's
+// rows scroll in their own named regions (.admin-nav-row, below).
 .admin-nav ul {
   display: flex;
   flex-wrap: nowrap;
@@ -48,6 +50,36 @@
   // is the page's, they sit at the tab's unscrolled position (x = 825 for an
   // admin at 390px), and the whole document scrolls sideways to reach them.
   position: relative;
+}
+
+// The admin bar: the top row (Overview, Content, Accounts, Terminals,
+// History, Inbox) and, inside a content screen, the Content row under it.
+// Each row is a .scroll-region (ui::add_scroll_region), which scrolls and is
+// the containing block of the hidden spans inside; its list grows to its
+// tabs' width on a phone and fills the row on a desktop, so the Inbox can
+// still stand at the far end.
+.admin-nav {
+  position: relative;
+  margin-bottom: v.$space-lg;
+}
+
+.admin-nav-row {
+  padding: 0;
+}
+
+.admin-nav-row ul {
+  margin: 0;
+  overflow-x: visible;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+
+// The Content row sits under the top row, set in from its edge so it reads
+// as the group the Content tab opened.
+.admin-nav-row + .admin-nav-row {
+  margin-top: v.$space-xs;
+  padding-inline-start: v.$space-lg;
 }
 
 .admin-nav li {

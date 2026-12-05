@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string_view>
 
 #include "auth/capability.hpp"
@@ -26,6 +27,17 @@ namespace admin
 		inbox,
 	};
 
+	// Which row of the admin bar a screen's tab sits in. The top row is
+	// Overview, Content, Accounts, Terminals, History and Inbox; Content is
+	// not a screen but the group of the seven content screens, whose tabs
+	// make a second row drawn only inside one of them (navigation spec, "The
+	// admin bar: six tabs and a Content row").
+	enum class tab_group
+	{
+		top,
+		content,
+	};
+
 	struct screen_info
 	{
 		screen           id;
@@ -36,34 +48,44 @@ namespace admin
 		// sub-nav link to a screen that 404s is worse than no link, so the
 		// shell filters on this.
 		bool             implemented;
+		tab_group        group;
 	};
 
-	// The tab bar's order (layout overhaul spec §7): Overview, the four
-	// content screens, Media and People, then Accounts and Terminals, then
-	// History, and Inbox last, set apart at the end of the bar.
+	// The tab bar's order: Overview, then the content group in its row's
+	// order (Pages, Robots, Sponsors, Events, Photos, Media, People), whose
+	// place in the top row the Content tab takes, then Accounts and
+	// Terminals, then History, and Inbox last, set apart at the end of the
+	// top row.
 	inline constexpr std::array<screen_info, 12> admin_screens{{
-	  {screen::dashboard, "/admin", "Overview", true},
-	  {screen::pages, "/admin/pages", "Pages", true},
-	  {screen::robots, "/admin/robots", "Robots", true},
-	  {screen::sponsors, "/admin/sponsors", "Sponsors", true},
-	  {screen::events, "/admin/events", "Events", true},
-	  {screen::media, "/admin/media", "Media", true},
+	  {screen::dashboard, "/admin", "Overview", true, tab_group::top},
+	  {screen::pages, "/admin/pages", "Pages", true, tab_group::content},
+	  {screen::robots, "/admin/robots", "Robots", true, tab_group::content},
+	  {screen::sponsors, "/admin/sponsors", "Sponsors", true, tab_group::content},
+	  {screen::events, "/admin/events", "Events", true, tab_group::content},
 	  // The photo tray (drafts spec §1): open to anyone who may upload photos.
-	  {screen::photos, "/admin/photos", "Photos", true},
+	  {screen::photos, "/admin/photos", "Photos", true, tab_group::content},
+	  {screen::media, "/admin/media", "Media", true, tab_group::content},
 	  // Under /admin/media in the URL, its own tab in the bar.
-	  {screen::people, "/admin/media/people", "People", true},
+	  {screen::people, "/admin/media/people", "People", true, tab_group::content},
 	  // Gated on manage_users rather than administer_site, and routed by
 	  // northtown_app ahead of render_admin_screen (admin/accounts_view.cpp);
 	  // every role that reaches the admin frame holds both.
-	  {screen::accounts, paths::accounts_path, "Accounts", true},
+	  {screen::accounts, paths::accounts_path, "Accounts", true, tab_group::top},
 	  // Not under /admin at all: admin-only by ROLE and routed by
 	  // northtown_app's attendance branch. The shell drops the tab for a
 	  // viewer who is not an admin (admin_shell::set_viewer), since a coach
 	  // following it would get the site's 404.
-	  {screen::terminals, paths::attendance_terminals_path, "Terminals", true},
-	  {screen::history, "/admin/history", "History", true},
-	  {screen::inbox, "/admin/inbox", "Inbox", true},
+	  {screen::terminals, paths::attendance_terminals_path, "Terminals", true, tab_group::top},
+	  {screen::history, "/admin/history", "History", true, tab_group::top},
+	  {screen::inbox, "/admin/inbox", "Inbox", true, tab_group::top},
 	}};
+
+	// The group a screen's tab sits in.
+	constexpr tab_group group_of(screen id)
+	{
+		const auto found = std::ranges::find(admin_screens, id, &screen_info::id);
+		return found == admin_screens.end() ? tab_group::top : found->group;
+	}
 
 	// A screen's own path, from the one table that declares it.
 	//
@@ -234,5 +256,21 @@ namespace admin
 			}
 		}
 		return false;
+	}
+
+	// Where the Content tab leads this viewer: the first content screen, in
+	// the table's order, they may open. Pages for a coach or a drafter,
+	// Photos for someone who may only upload photos, and none for a viewer
+	// who may open no content screen (who then has no Content tab).
+	constexpr std::optional<std::string_view> content_landing(admin_access access)
+	{
+		for(const auto& info: admin_screens)
+		{
+			if(info.group == tab_group::content && info.implemented && may_open(access, info.path))
+			{
+				return info.path;
+			}
+		}
+		return std::nullopt;
 	}
 } // namespace admin
