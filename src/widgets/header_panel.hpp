@@ -1,0 +1,113 @@
+#pragma once
+
+#include <Wt/WContainerWidget.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WSignal.h>
+
+#include <cstddef>
+#include <functional>
+#include <string>
+
+#include "widgets/actor_check.hpp"
+#include "widgets/icons.hpp"
+#include "widgets/outside_press.hpp"
+
+namespace ui
+{
+	// What a header_panel is: its ids, its icon, and the three questions it
+	// asks its host on every refresh().
+	struct header_panel_config
+	{
+		// The toggle is "<id_prefix>-toggle" and the panel "<id_prefix>-panel";
+		// the widget's class is "<id_prefix>-badge" and the panel's
+		// "<id_prefix>-panel". The bell's prefix is "notification", which is
+		// what keeps #notification-toggle and #notification-panel unchanged.
+		std::string id_prefix;
+		// The drawing on the toggle (ui::icon::bell, ui::icon::envelope).
+		icon glyph{icon::bell};
+		// ui::outside_press's window_key, letters only, one per kind of panel
+		// (the bell's "ntNotifOutside").
+		std::string outside_key;
+		// The toggle's visually-hidden name and its tooltip, for the count
+		// count() just answered. A host whose name has more parts than one
+		// total (the bell's) reads them from what it loaded and may ignore the
+		// argument.
+		std::function<std::string(std::size_t)> name_for;
+		// Draws the panel's rows into an emptied panel. Called by refresh(),
+		// never by a press, so the rows and the count come from the same load.
+		std::function<void(Wt::WContainerWidget*)> fill;
+		// The number beside the icon; 0 draws no number.
+		std::function<std::size_t()> count;
+		// The sign-in re-check a press that opens the panel runs first
+		// (ui::actor_check's call-site rule: the open sends the panel's rows).
+		actor_check check;
+	};
+
+	// An icon button in the site header with a count beside it and a panel
+	// that opens under it: the bell, and the mail icon beside it. One copy of
+	// the disclosure, close and focus rules, so the two never drift apart.
+	//
+	// The button carries aria-expanded; its name is a visually-hidden span and
+	// its tooltip (ui::set_icon_button), the count an aria-hidden numeral.
+	// A press re-checks the sign-in and, signed out, does nothing more (the
+	// tab is already on its way to /members and this widget was retired with
+	// the member area). Closing:
+	//   - the button again, or an outside press (ui::outside_press): the panel
+	//     hides and focus stays where the press put it;
+	//   - Escape, bound on this container (the ancestor of both the button and
+	//     the panel, so the keypress right after the opening click, while focus
+	//     is still on the button, is caught) or close(): the panel hides and
+	//     focus returns to the button;
+	//   - refresh(): the panel hides WITHOUT moving focus, because the host
+	//     refreshes on every navigation and must not pull focus to the header.
+	// Every close route disarms the outside-press listener, and so does the
+	// destructor.
+	//
+	// The constructor builds the empty button and panel and asks the host
+	// nothing, so a subclass's own members can be what the callbacks read:
+	// the host calls refresh() once its sources are ready, and the button has
+	// no name until then.
+	class header_panel: public Wt::WContainerWidget
+	{
+	public:
+		explicit header_panel(header_panel_config config);
+		~header_panel() override;
+
+		header_panel(const header_panel&)            = delete;
+		header_panel& operator=(const header_panel&) = delete;
+
+		// Closes the panel without moving focus, then asks count(), name_for()
+		// and fill() again: the numeral, the name and the rows are redrawn
+		// together.
+		void refresh();
+
+		// Closes the panel and returns focus to the button (Escape's close).
+		void close();
+
+		bool is_open() const;
+
+		Wt::WPushButton*      toggle() const { return m_toggle; }
+		Wt::WContainerWidget* panel() const { return m_panel; }
+
+		// True while the document-level outside-press listener is installed in
+		// the browser: exactly while the panel is open. For tests, which cannot
+		// see the JavaScript that was queued.
+		bool outside_listener_armed() const { return m_outside.armed(); }
+
+		// Emitted by the browser when a press lands outside this widget while
+		// the panel is open. Public so a test can stand in for the browser.
+		Wt::JSignal<>& outside_click() { return m_outside.pressed(); }
+
+	private:
+		header_panel_config m_config;
+
+		Wt::WPushButton*      m_toggle{nullptr};
+		Wt::WContainerWidget* m_panel{nullptr};
+
+		ui::outside_press m_outside;
+
+		// Hides the panel, sets aria-expanded="false" and disarms the
+		// listener, without touching focus: every close route's shared half.
+		void collapse();
+	};
+} // namespace ui

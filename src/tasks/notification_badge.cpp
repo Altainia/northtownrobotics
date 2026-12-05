@@ -60,100 +60,53 @@ namespace tasks
 	                                       ui::actor_check   check,
 	                                       contact_source    contacts,
 	                                       attendance_source attendance):
+	  ui::header_panel{config_for(std::move(check))},
 	  m_db{db},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
 	  m_formats{formats},
-	  m_check{std::move(check)},
 	  m_contacts{std::move(contacts)},
 	  m_attendance{std::move(attendance)}
 	{
-		setStyleClass("notification-badge");
-
-		// A bell, through the icon system rather than a hand-placed <svg>: the
-		// sentence below is its visually-hidden name and its tooltip, and the
-		// unread count, when there is one, is an aria-hidden numeral beside
-		// the bell. apply_unread() rebuilds all three together.
-		m_toggle = ui::add_icon_button(this, ui::icon::bell, notification_badge_name(0, 0));
-		m_toggle->setId("notification-toggle");
-		m_toggle->setAttributeValue("aria-expanded", "false");
-
-		m_panel = addNew<Wt::WContainerWidget>();
-		m_panel->setId("notification-panel");
-		m_panel->setStyleClass("notification-panel");
-		m_panel->hide();
-
-		// One uncapped, newest-first pass feeds both the toggle's count and
-		// the panel's rows — see apply_unread's header comment for why this
-		// replaced a separate unread_count() plus unread_for(id, 5).
-		reload();
-
-		m_toggle->clicked().connect([this] {
-			const bool opening = m_panel->isHidden();
-			if(opening)
-			{
-				// Opening sends the list from the server (a hidden panel's
-				// content is sent when it is shown), so the sign-in first
-				// (ui::actor_check's call-site rule). Signed out, the tab is
-				// already on /members, and this badge was retired with the
-				// member area it sat in: nothing after the return.
-				const auto held = m_check();
-				if(!held)
-				{
-					return;
-				}
-				m_panel->show();
-				m_toggle->setAttributeValue("aria-expanded", "true");
-				m_outside.arm(*this);
-			}
-			else
-			{
-				collapse();
-			}
-		});
-
-		// A click outside closes the panel WITHOUT moving focus: the person
-		// clicked somewhere else on purpose and focus belongs there.
-		m_outside.pressed().connect([this] { collapse(); });
-
-		// Escape closes the panel and returns focus to the toggle button
-		// that opened it. Bound on `this` — the container that is the
-		// common ancestor of both m_toggle and m_panel — matching
-		// board_view.cpp's build_card exactly: right after the click that
-		// opens the panel, focus is still on the toggle itself (a sibling of
-		// m_panel, not a descendant), so a listener on m_panel alone would
-		// miss that keypress. Guarded on the panel actually being open so
-		// this does nothing while it is closed.
-		keyWentDown().connect([this](const Wt::WKeyEvent& event) {
-			if(event.key() == Wt::Key::Escape && !m_panel->isHidden())
-			{
-				close_panel();
-			}
-		});
+		// header_panel asks nothing in its constructor, so the first draw is
+		// here, once the sources above are in place.
+		refresh();
 	}
 
-	// The outside-press listener is removed by m_outside's own destructor:
-	// populate_member_area destroys and rebuilds this widget, and a listener
-	// outliving it must not fire into a dead widget.
 	notification_badge::~notification_badge() = default;
 
-	void notification_badge::collapse()
+	ui::header_panel_config notification_badge::config_for(ui::actor_check check)
 	{
-		m_outside.disarm();
-		m_panel->hide();
-		m_toggle->setAttributeValue("aria-expanded", "false");
+		// Called before this class's members are constructed: the callbacks
+		// only capture `this`, and header_panel calls none of them until the
+		// constructor body's refresh().
+		return ui::header_panel_config{
+		  .id_prefix   = "notification",
+		  .glyph       = ui::icon::bell,
+		  .outside_key = "ntNotifOutside",
+		  // The spoken name says which part is which; the numeral is the
+		  // parts added, one thing to look at.
+		  .name_for = [this](std::size_t) {
+			  return notification_badge_name(m_entries.size(), m_contact_notices.total, m_attendance_notices.size());
+		  },
+		  .fill  = [this](Wt::WContainerWidget* panel) { build_panel(panel); },
+		  .count = [this] { return total(); },
+		  .check = std::move(check),
+		};
 	}
 
-	void notification_badge::close_panel()
+	std::size_t notification_badge::total() const
 	{
-		collapse();
-		m_toggle->setFocus(true);
+		// m_entries.size(), not a separate unread_count() call: unread_for(0)
+		// IS the uncapped total, the same number task_db::unread_count would
+		// recompute from scratch.
+		return m_entries.size() + m_contact_notices.total + m_attendance_notices.size();
 	}
 
 	void notification_badge::refresh()
 	{
-		// Collapses the panel rather than rebuilding it open — via collapse(),
-		// NOT close_panel(): close_panel()'s setFocus(true) is right for
+		// header_panel::refresh() collapses the panel rather than leaving it
+		// open, WITHOUT close()'s focus: close()'s setFocus(true) is right for
 		// Escape, where the member's focus is known to be on the panel they
 		// are dismissing, but wrong here. handle_path calls refresh() on
 		// EVERY internal path change, including plain navigation to an
@@ -161,25 +114,20 @@ namespace tasks
 		// focus onto the toggle button on every such navigation would be a
 		// worse bug than the staleness this method fixes. Rebuilding the
 		// panel in place while it stayed open would carry its own focus
-		// hazard anyway: build_panel() below clears and repopulates the
-		// panel's own children, so a row the member had focused inside it
-		// would be destroyed out from under them mid-navigation. Collapsing
-		// first keeps aria-expanded and the hidden panel consistent with
-		// each other without touching focus at all.
-		collapse();
-
-		// One uncapped, newest-first pass feeds both halves — see
-		// apply_unread's header comment.
+		// hazard anyway: the redraw clears and repopulates the panel's own
+		// children, so a row the member had focused inside it would be
+		// destroyed out from under them mid-navigation.
 		reload();
+		ui::header_panel::refresh();
 	}
 
 	void notification_badge::reload()
 	{
 		// The contact source is asked every time, never cached: it is the
 		// one that re-checks whether this session may still read the inbox.
-		apply_unread(m_db.unread_for(m_viewer_id, 0),
-		             m_contacts ? m_contacts() : contact_notices{},
-		             m_attendance ? m_attendance() : std::vector<attendance_notice>{});
+		m_entries            = m_db.unread_for(m_viewer_id, 0);
+		m_contact_notices    = m_contacts ? m_contacts() : contact_notices{};
+		m_attendance_notices = m_attendance ? m_attendance() : std::vector<attendance_notice>{};
 	}
 
 	void notification_badge::set_authorized(bool authorized)
@@ -190,46 +138,19 @@ namespace tasks
 			// hide() alone would leave the previous member's task titles
 			// sitting in the DOM, readable by anyone who inspects it or by
 			// any later CSS override, until this widget happens to
-			// rebuild. apply_unread({}) drives it back to the exact
+			// rebuild. Emptying the last load drives it back to the exact
 			// zero-unread state the empty-panel branch already renders for
 			// a member with nothing unread, so there is nothing new to
 			// reason about on the render side.
-			collapse();
-			apply_unread({}, {}, {});
+			m_entries.clear();
+			m_contact_notices    = contact_notices{};
+			m_attendance_notices.clear();
+			ui::header_panel::refresh();
 			hide();
 			return;
 		}
 		show();
 		refresh();
-	}
-
-	void notification_badge::apply_unread(const std::vector<notification_entry>& entries,
-	                                      const contact_notices&                  contacts,
-	                                      const std::vector<attendance_notice>&   attendance)
-	{
-		// entries.size(), not a separate unread_count() call: unread_for(0)
-		// IS the uncapped total, so counting the vector this loop already
-		// has in hand is the same number task_db::unread_count would
-		// recompute from scratch — without recomputing it. The panel below
-		// takes its first five from this same list, so the toggle and the
-		// panel are reading the identical query result rather than two
-		// independent ones that happen to agree.
-		//
-		// The numeral is only drawn for a non-zero count: a "0" beside the
-		// bell would read as something to look at when there is nothing.
-		//
-		// The numeral is the two halves added: one thing to look at, and the
-		// spoken name says which is which. The contact half is the source's
-		// uncapped total, never the number of rows it handed over.
-		const auto unread = entries.size();
-		const auto total  = unread + contacts.total + attendance.size();
-		ui::set_icon_button(m_toggle,
-		                    ui::icon::bell,
-		                    notification_badge_name(unread, contacts.total, attendance.size()),
-		                    total == 0 ? std::string{} : std::to_string(total));
-
-		m_panel->clear();
-		build_panel(entries, contacts, attendance);
 	}
 
 	std::string notification_badge::resolve_name(long long actor_id) const
@@ -239,13 +160,13 @@ namespace tasks
 		return auth::display_name_for(m_users, actor_id);
 	}
 
-	void notification_badge::build_contact_group(const std::vector<contact_notice>& contacts)
+	void notification_badge::build_contact_group(Wt::WContainerWidget* panel, const std::vector<contact_notice>& contacts)
 	{
 		const auto* const zone = attendance::team_zone().value_or(nullptr);
 		// A labelled group rather than a heading: the panel sits in the site
 		// header, before the page's own <h1>, and a heading here would start
 		// every page's outline with the bell.
-		auto* const group = m_panel->addNew<Wt::WContainerWidget>();
+		auto* const group = panel->addNew<Wt::WContainerWidget>();
 		group->setStyleClass("notification-contact-group");
 		group->setAttributeValue("role", "group");
 		group->setAttributeValue("aria-labelledby", "notification-contact-heading");
@@ -291,11 +212,12 @@ namespace tasks
 		ui::set_plain_text(open, "Open the inbox");
 	}
 
-	void notification_badge::build_attendance_group(const std::vector<attendance_notice>& attendance)
+	void notification_badge::build_attendance_group(Wt::WContainerWidget*                 panel,
+	                                                const std::vector<attendance_notice>& attendance)
 	{
 		// The contact group's shape: a labelled group, not a heading (the
 		// panel sits before the page's <h1>).
-		auto* const group = m_panel->addNew<Wt::WContainerWidget>();
+		auto* const group = panel->addNew<Wt::WContainerWidget>();
 		group->setStyleClass("notification-attendance-group");
 		group->setAttributeValue("role", "group");
 		group->setAttributeValue("aria-labelledby", "notification-attendance-heading");
@@ -327,37 +249,36 @@ namespace tasks
 		}
 	}
 
-	void notification_badge::build_panel(const std::vector<notification_entry>& entries,
-	                                     const contact_notices&                  contacts,
-	                                     const std::vector<attendance_notice>&   attendance)
+	void notification_badge::build_panel(Wt::WContainerWidget* panel)
 	{
-		build_rows(entries, contacts, attendance);
+		build_rows(panel);
 
 		// Always last, whatever the panel holds: the full list is a page of
 		// its own, and the panel is only its newest few.
-		auto* const all = m_panel->addNew<Wt::WAnchor>(ui::page_link(std::string{notifications_root}));
+		auto* const all = panel->addNew<Wt::WAnchor>(ui::page_link(std::string{notifications_root}));
 		all->setId("notifications-view-all");
 		all->setStyleClass("notifications-view-all");
 		ui::set_plain_text(all, "View all notifications");
 	}
 
-	void notification_badge::build_rows(const std::vector<notification_entry>& all_entries,
-	                                     const contact_notices&                  contacts,
-	                                     const std::vector<attendance_notice>&   attendance)
+	void notification_badge::build_rows(Wt::WContainerWidget* panel)
 	{
+		const auto& all_entries = m_entries;
+		const auto& contacts    = m_contact_notices;
+		const auto& attendance  = m_attendance_notices;
 		if(!contacts.newest.empty())
 		{
-			build_contact_group(contacts.newest);
+			build_contact_group(panel, contacts.newest);
 		}
 		if(!attendance.empty())
 		{
-			build_attendance_group(attendance);
+			build_attendance_group(panel, attendance);
 		}
 
 		// Newest first, capped at five here (rather than in the query): the
 		// panel is a preview, not the full /tasks/notifications screen,
 		// which is one click away from every row below. all_entries is
-		// already the uncapped, newest-first list apply_unread also counted
+		// already the uncapped, newest-first list total() also counted
 		// from, so capping is a plain slice rather than a second query.
 		const std::vector<notification_entry> entries{
 		  all_entries.begin(), all_entries.begin() + static_cast<std::ptrdiff_t>(std::min(panel_cap, all_entries.size()))};
@@ -371,7 +292,7 @@ namespace tasks
 			{
 				return;
 			}
-			auto* const empty = m_panel->addNew<Wt::WText>();
+			auto* const empty = panel->addNew<Wt::WText>();
 			empty->setInline(false);
 			// Plain before setText: WText defaults to XHTML. Fixed English
 			// text here, but the same ordering discipline applies uniformly
@@ -380,7 +301,7 @@ namespace tasks
 			return;
 		}
 
-		auto* const list = m_panel->addNew<Wt::WContainerWidget>();
+		auto* const list = panel->addNew<Wt::WContainerWidget>();
 		list->setHtmlTagName("ul");
 
 		for(const auto& entry: entries)

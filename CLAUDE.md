@@ -676,7 +676,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Thirty-nine headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Forty headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -710,7 +710,8 @@ naming the worklists, Needs input and the Photos tab each did. The thirty-eighth
 with previewing unsaved changes, so that the editor's Save draft and the preview's Save draft and
 Publish ask one question per kind of item. The thirty-ninth, `confirm_popup`, came with confirmations
 as popups, when about a dozen screens each asked "are you sure?" in a box of their own, some below the
-fold. Adding another copy of any of these is the specific mistake
+fold. The fortieth, `header_panel`, was factored out of the notification bell when a mail icon
+beside it needed the same button, panel, closes and focus. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
@@ -1067,6 +1068,19 @@ only: each `assignee_option::may_change` comes from its host's permission rules,
 re-checks them at the press**, because a forged post can tick a disabled box. A removed member is
 kept as `auth::removed_member_name` so a save cannot drop them silently. A second assignee field
 is the copy that asks the question differently.
+
+**`src/widgets/header_panel.hpp` — an icon in the site header with a count and a panel under it.**
+`ui::header_panel` is a container holding an icon button (`<id_prefix>-toggle`, `aria-expanded`, its
+visually-hidden name and tooltip, an `aria-hidden` numeral when the count is not 0) and a panel
+(`<id_prefix>-panel`) opened under it, configured by a `ui::header_panel_config` (`id_prefix`, `glyph`,
+`outside_key`, `name_for(count)`, `fill(panel)`, `count()`, `check`). A press re-checks the sign-in
+(`check`, an `actor_check`) and opens nothing when it has ended; the button again or an outside press
+(`ui::outside_press` under `outside_key`) closes it where the press left focus; Escape and `close()`
+close it and return focus to the button; `refresh()` closes it **without** moving focus, then asks
+`count()`, `name_for()` and `fill()` again, so the numeral, the name and the rows come from one load.
+The constructor asks the host nothing (a subclass's members are what the callbacks read), so the host
+calls `refresh()` once its sources are ready. `tasks::notification_badge` is built on it (prefix
+`notification`, `ntNotifOutside`). A second header icon with a panel uses it, never a copy of the bell.
 
 **`src/widgets/scroll_region.hpp` — wide content that scrolls sideways.** `ui::add_scroll_region(parent,
 labelled_by, style)` and `ui::add_scrolling_table(...)` (add_table's two forms, in a region named

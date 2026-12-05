@@ -1720,6 +1720,17 @@ target_link_libraries(test_notifications_view PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_notifications_view)
 
+# test_header_panel — the header's icon-and-panel control the bell is built on:
+# the count as a numeral and the name in words, a press opening the panel the
+# host filled, close() / Escape returning focus to the button, a refresh
+# closing without moving focus, and a signed-out press opening nothing.
+add_executable(test_header_panel test_header_panel.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/header_panel.cpp)
+target_include_directories(test_header_panel PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_header_panel PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_header_panel)
+
 # test_notification_badge — Task 11's header control: the accessible name
 # carrying the unread count as words, the disclosure (collapsed until
 # pressed, aria-expanded tracking, Escape closing the panel and restoring
@@ -1732,6 +1743,7 @@ catch_discover_tests(test_notifications_view)
 # "a removed member" fallback are exercised through a REAL user_db.
 add_executable(test_notification_badge test_notification_badge.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notification_badge.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/header_panel.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${NTR_TASK_DB_SRC}
