@@ -260,6 +260,23 @@ TEST_CASE("put_unsaved twice keeps one row (upsert)", "[draft_db][unsaved]")
 	CHECK(db.find_unsaved(7, admin::entity_kind::page, 3)->payload.snapshot_json == "two");
 }
 
+// saved_at is how an editor tells the copy it loaded from a newer one another
+// tab stored (discard_unsaved). The database keeps milliseconds, so two stores
+// inside one millisecond must still read back as different times.
+TEST_CASE("each put_unsaved reads back a later saved_at than the one before", "[draft_db][unsaved]")
+{
+	auto db = make_db();
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::robot, 3, payload("0"), 1));
+	auto previous = db.find_unsaved(7, admin::entity_kind::robot, 3)->saved_at;
+	for(int i = 1; i <= 50; ++i)
+	{
+		REQUIRE(db.put_unsaved(7, admin::entity_kind::robot, 3, payload(std::to_string(i)), 1));
+		const auto now = db.find_unsaved(7, admin::entity_kind::robot, 3)->saved_at;
+		REQUIRE(previous < now);
+		previous = now;
+	}
+}
+
 TEST_CASE("two owners keep separate copies", "[draft_db][unsaved]")
 {
 	auto db = make_db();

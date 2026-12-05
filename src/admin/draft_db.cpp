@@ -436,6 +436,16 @@ namespace admin
 			             .where("entity_id = ?")
 			             .bind(entity_id)
 			             .resultValue();
+			// saved_at is how an editor tells the copy it loaded from a newer one
+			// (discard_unsaved compares it), and the database keeps only whole
+			// milliseconds. So the stamp is whole milliseconds, and always later
+			// than the copy it replaces, even for two stores in one millisecond.
+			auto stamp = Wt::WDateTime{std::chrono::time_point_cast<std::chrono::milliseconds>(
+			  Wt::WDateTime::currentDateTime().toTimePoint())};
+			if(row && stamp <= row->saved_at)
+			{
+				stamp = row->saved_at.addMSecs(1);
+			}
 			const auto fill = [&](unsaved_copy_record& r)
 			{
 				r.snapshot_json      = payload.snapshot_json;
@@ -446,7 +456,7 @@ namespace admin
 				// Only with no draft base: a draft version says it all.
 				r.has_base_revision  = !base_version.has_value() && base_revision.has_value();
 				r.base_revision      = r.has_base_revision ? *base_revision : 0;
-				r.saved_at           = Wt::WDateTime::currentDateTime();
+				r.saved_at           = stamp;
 				r.photo_removed      = false;
 			};
 			if(row)
