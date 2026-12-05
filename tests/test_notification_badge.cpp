@@ -494,6 +494,58 @@ TEST_CASE("set_authorized(false) hides the badge and blanks its content, not jus
 	CHECK(hidden_name(*toggle) == "Notifications: 1 unread");
 }
 
+TEST_CASE("a refresh() from Wt while unauthorized loads nothing", "[badge]")
+{
+	// Wt calls refresh() itself on a page reload of a live session and on
+	// setLocale, with no word from northtown_app: a badge set_authorized(false)
+	// blanked must stay blank until set_authorized(true), never reload the
+	// member's rows behind the host's back.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-refresh-unauthorized"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(actor.has_value());
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
+	db.set_watching(99, id, true);
+	cross_a_second();
+	REQUIRE(db.post_comment(id, actor->user_id, "status update", {}) != 0);
+	REQUIRE(db.unread_count(99) == 1);
+
+	int asked = 0;
+	tasks::notification_badge badge{db, 99, users, live_actor(), [&asked] {
+		                                ++asked;
+		                                return std::vector<attendance_notice>{};
+	                                }};
+	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	REQUIRE(toggle != nullptr);
+	REQUIRE(hidden_name(*toggle) == "Notifications: 1 unread");
+
+	badge.set_authorized(false);
+	const int asked_before = asked;
+
+	// What WApplication::refresh() does to every widget on a reload.
+	badge.refresh();
+
+	CHECK(badge.isHidden());
+	CHECK(hidden_name(*toggle) == "No unread notifications");
+	CHECK(asked == asked_before);
+	badge.show(); // only so the harness renders the panel's DOM
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	CHECK(render(badge).find("Chassis mount") == std::string::npos);
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	badge.hide();
+
+	// Authorized again, a refresh loads as before.
+	badge.set_authorized(true);
+	badge.refresh();
+	CHECK(hidden_name(*toggle) == "Notifications: 1 unread");
+}
+
 TEST_CASE("a viewer without use_task_board gets no badge at all", "[badge]")
 {
 	// Asserted at northtown_app's own decision point, not inside the widget

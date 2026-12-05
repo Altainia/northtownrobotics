@@ -110,6 +110,15 @@ namespace tasks
 		// hazard anyway: the redraw clears and repopulates the panel's own
 		// children, so a row the member had focused inside it would be
 		// destroyed out from under them mid-navigation.
+		if(!m_authorized)
+		{
+			// Wt calls refresh() itself on a reload of a live session and on
+			// setLocale, without asking northtown_app. A badge
+			// set_authorized(false) blanked stays blank: its last load was
+			// emptied there, so this only redraws that empty state.
+			ui::header_panel::refresh();
+			return;
+		}
 		reload();
 		ui::header_panel::refresh();
 	}
@@ -124,6 +133,7 @@ namespace tasks
 
 	void notification_badge::set_authorized(bool authorized)
 	{
+		m_authorized = authorized;
 		if(!authorized)
 		{
 			// Blank first, then hide -- see the header comment on why both:

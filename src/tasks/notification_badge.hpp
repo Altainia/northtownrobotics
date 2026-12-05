@@ -79,8 +79,9 @@ namespace tasks
 		// and the count, name and rows are redrawn from that one load.
 		// Overrides header_panel::refresh(), itself an override of
 		// Wt::WWidget::refresh(), which Wt calls on a reload of a live
-		// session and on setLocale. outside_listener_armed() and
-		// outside_click() are header_panel's.
+		// session and on setLocale. While set_authorized(false) holds, it
+		// loads nothing and redraws the blank state. outside_listener_armed()
+		// and outside_click() are header_panel's.
 		void refresh() override;
 
 		// This widget is bound to one member's id for its whole life.
@@ -114,6 +115,10 @@ namespace tasks
 	private:
 		task_db&       m_db;
 		long long      m_viewer_id{0};
+		// The last set_authorized verdict (true until one says otherwise).
+		// refresh() loads nothing while it is false: Wt calls refresh() on a
+		// page reload without asking northtown_app.
+		bool           m_authorized{true};
 		auth::user_db& m_users;
 		attendance_source m_attendance;
 
