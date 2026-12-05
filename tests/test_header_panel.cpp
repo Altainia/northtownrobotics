@@ -130,7 +130,7 @@ TEST_CASE("a press opens the panel and fills it", "[header_panel]")
 	CHECK_FALSE(panel.panel()->isHidden());
 	CHECK(panel.toggle()->attributeValue("aria-expanded") == "true");
 	CHECK(panel.outside_listener_armed());
-	CHECK(host.fills >= 1);
+	CHECK(host.fills == 1);
 	CHECK(render(panel).find("Row count 2") != std::string::npos);
 
 	// The button again closes it.

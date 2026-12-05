@@ -87,10 +87,12 @@ namespace tasks
 
 		// Reloads the unread list and both groups, then header_panel::refresh():
 		// the panel collapses WITHOUT moving focus (unlike Escape's close()),
-		// and the count, name and rows are redrawn from that one load. Hides
-		// header_panel::refresh() on purpose; outside_listener_armed() and
+		// and the count, name and rows are redrawn from that one load.
+		// Overrides header_panel::refresh(), itself an override of
+		// Wt::WWidget::refresh(), which Wt calls on a reload of a live
+		// session and on setLocale. outside_listener_armed() and
 		// outside_click() are header_panel's.
-		void refresh();
+		void refresh() override;
 
 		// This widget is bound to one member's id for its whole life.
 		// northtown_app::populate_member_area destroys it and builds a new one
@@ -143,8 +145,12 @@ namespace tasks
 		contact_notices                 m_contact_notices;
 		std::vector<attendance_notice>  m_attendance_notices;
 
-		// The header_panel configuration: callbacks reading the last load.
-		ui::header_panel_config config_for(ui::actor_check check);
+		// The header_panel configuration: callbacks reading `self`'s last load.
+		// Static, because it runs in the base initializer, before `self` is
+		// constructed: calling a member function then is undefined behavior
+		// ([class.base.init]). The callbacks only capture the pointer, and
+		// none runs until the constructor body's refresh().
+		static ui::header_panel_config config_for(notification_badge* self, ui::actor_check check);
 
 		// Asks every source once and keeps the result.
 		void reload();

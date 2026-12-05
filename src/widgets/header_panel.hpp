@@ -78,8 +78,10 @@ namespace ui
 
 		// Closes the panel without moving focus, then asks count(), name_for()
 		// and fill() again: the numeral, the name and the rows are redrawn
-		// together.
-		void refresh();
+		// together. Overrides Wt::WWidget::refresh(): Wt itself calls it on a
+		// reload of a live session and on setLocale, so it stays cheap and
+		// never moves focus.
+		void refresh() override;
 
 		// Closes the panel and returns focus to the button (Escape's close).
 		void close();

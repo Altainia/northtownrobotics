@@ -60,7 +60,7 @@ namespace tasks
 	                                       ui::actor_check   check,
 	                                       contact_source    contacts,
 	                                       attendance_source attendance):
-	  ui::header_panel{config_for(std::move(check))},
+	  ui::header_panel{config_for(this, std::move(check))},
 	  m_db{db},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
@@ -75,22 +75,23 @@ namespace tasks
 
 	notification_badge::~notification_badge() = default;
 
-	ui::header_panel_config notification_badge::config_for(ui::actor_check check)
+	ui::header_panel_config notification_badge::config_for(notification_badge* self, ui::actor_check check)
 	{
-		// Called before this class's members are constructed: the callbacks
-		// only capture `this`, and header_panel calls none of them until the
-		// constructor body's refresh().
+		// Called before `self` is constructed (see the header): the callbacks
+		// only capture the pointer, and header_panel calls none of them until
+		// the constructor body's refresh().
 		return ui::header_panel_config{
 		  .id_prefix   = "notification",
 		  .glyph       = ui::icon::bell,
 		  .outside_key = "ntNotifOutside",
 		  // The spoken name says which part is which; the numeral is the
 		  // parts added, one thing to look at.
-		  .name_for = [this](std::size_t) {
-			  return notification_badge_name(m_entries.size(), m_contact_notices.total, m_attendance_notices.size());
+		  .name_for = [self](std::size_t) {
+			  return notification_badge_name(self->m_entries.size(), self->m_contact_notices.total,
+			                                 self->m_attendance_notices.size());
 		  },
-		  .fill  = [this](Wt::WContainerWidget* panel) { build_panel(panel); },
-		  .count = [this] { return total(); },
+		  .fill  = [self](Wt::WContainerWidget* panel) { self->build_panel(panel); },
+		  .count = [self] { return self->total(); },
 		  .check = std::move(check),
 		};
 	}

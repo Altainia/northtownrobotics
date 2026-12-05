@@ -1079,7 +1079,9 @@ visually-hidden name and tooltip, an `aria-hidden` numeral when the count is not
 close it and return focus to the button; `refresh()` closes it **without** moving focus, then asks
 `count()`, `name_for()` and `fill()` again, so the numeral, the name and the rows come from one load.
 The constructor asks the host nothing (a subclass's members are what the callbacks read), so the host
-calls `refresh()` once its sources are ready. `tasks::notification_badge` is built on it (prefix
+calls `refresh()` once its sources are ready. `refresh()` overrides `Wt::WWidget::refresh()`, which Wt
+itself calls on a page reload of a live session or a locale change, so it must stay cheap and must not
+move focus. `tasks::notification_badge` is built on it (prefix
 `notification`, `ntNotifOutside`). A second header icon with a panel uses it, never a copy of the bell.
 
 **`src/widgets/scroll_region.hpp` — wide content that scrolls sideways.** `ui::add_scroll_region(parent,
