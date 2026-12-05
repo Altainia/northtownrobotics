@@ -60,6 +60,11 @@ test('the empty inbox has no accessibility violations', async ({ page }) => {
   expect(notOurs, 'unhandled messages not filed by the suite; refusing to delete them').toEqual([]);
 
   await gotoSettled(page, '/admin/inbox');
+  // The suite publishes /contact, a page with a contact form, so contact is
+  // in use with no messages left: the ordinary empty list, never the "Contact
+  // isn't set up yet." explanation (glance-empty.spec.ts's own server scans
+  // that one).
+  await expect(page.locator('#inbox-not-set-up')).toHaveCount(0);
   await expect(page.locator('#inbox-empty')).toHaveText('There are no unhandled messages.');
   await expect(page.locator('#inbox-view-toggle')).toHaveText('Show handled messages too');
   await expect(page.locator('table.admin-table')).toHaveCount(0);

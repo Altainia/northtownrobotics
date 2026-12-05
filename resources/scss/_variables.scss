@@ -43,6 +43,9 @@ $pill-draft-ink:  #7a4300;
 $pill-draft-tint: #fde6c6;
 $timeline-today-tint: #f3effa; // the timeline's column for today, top to bottom; its
                                // header and the task names over it are timeline-ink
+$inbox-new-tint: #f1ecfb; // an inbox row the viewer has not opened (_admin.scss); its text
+                          // is full-strength, never muted, so the tint pairs only with
+                          // text, the row's link, the focus ring and the tags' outlines
 
 // ── Dark palette ──────────────────────────────────────────────────────────
 // The same jobs on a dark ground. Every value below is measured, and the
@@ -148,6 +151,7 @@ $dark-pill-off-tint:   #34313d;
 $dark-pill-draft-ink:  #f3c98a;
 $dark-pill-draft-tint: #42300f;
 $dark-timeline-today-tint: #272137;
+$dark-inbox-new-tint:      #2c2540;
 $dark-focus:        #cbb9f5;
 
 // The sponsor-logo plaque (_sections.scss). ONE fill in both palettes: a logo
@@ -272,6 +276,19 @@ $pair-pill-draft:     contrast.ensure-contrast($size-body, false, $pill-draft-in
 // the same darker ink everywhere on the timeline, which only gains on the page.
 $pair-timeline-today:       contrast.ensure-contrast($size-body, false, $brand-ink, $timeline-today-tint);
 $pair-focus-timeline-today: contrast.ensure-contrast($size-large, false, $ink, $timeline-today-tint);
+// An inbox row the viewer has not opened (_admin.scss .inbox-row-new), on its
+// tint: the row's text and bold subject, and the New tag's word and outline
+// (body-inbox-new); "Read the message from …" (link-inbox-new, darkened from
+// the brand ink as the timeline's is); the focus ring; and the Unhandled and
+// Handled tags' outlines, which there separate each tag's own pale fill from
+// the tint (ui-inbox-new-*: their words stay on their own fills, as pairs
+// warning and pill-off). No muted text is drawn here: a handled row is muted
+// only once opened, when it is no longer tinted.
+$pair-body-inbox-new:         contrast.ensure-contrast($size-body, false, $ink, $inbox-new-tint);
+$pair-link-inbox-new:         contrast.ensure-contrast($size-body, false, $brand-ink, $inbox-new-tint);
+$pair-focus-inbox-new:        contrast.ensure-contrast($size-large, false, $ink, $inbox-new-tint);
+$pair-ui-inbox-new-unhandled: contrast.ensure-contrast($size-large, false, $warning-ink, $inbox-new-tint);
+$pair-ui-inbox-new-handled:   contrast.ensure-contrast($size-large, false, $pill-off-ink, $inbox-new-tint);
 // Non-text (WCAG 1.4.11, 3:1), so computed at $size-large, which is what
 // selects the 3:1 target in ensure-contrast. The gate knows them by the words
 // "focus" and "ui" in their names.
@@ -355,6 +372,11 @@ $pair-dark-pill-off:       contrast.ensure-contrast($size-body, false, $dark-pil
 $pair-dark-pill-draft:     contrast.ensure-contrast($size-body, false, $dark-pill-draft-ink, $dark-pill-draft-tint);
 $pair-dark-timeline-today:       contrast.ensure-contrast($size-body, false, $dark-link, $dark-timeline-today-tint);
 $pair-dark-focus-timeline-today: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-timeline-today-tint);
+$pair-dark-body-inbox-new:         contrast.ensure-contrast($size-body, false, $dark-text, $dark-inbox-new-tint);
+$pair-dark-link-inbox-new:         contrast.ensure-contrast($size-body, false, $dark-link, $dark-inbox-new-tint);
+$pair-dark-focus-inbox-new:        contrast.ensure-contrast($size-large, false, $dark-focus, $dark-inbox-new-tint);
+$pair-dark-ui-inbox-new-unhandled: contrast.ensure-contrast($size-large, false, $dark-warning-text, $dark-inbox-new-tint);
+$pair-dark-ui-inbox-new-handled:   contrast.ensure-contrast($size-large, false, $dark-pill-off-ink, $dark-inbox-new-tint);
 $pair-dark-focus:         contrast.ensure-contrast($size-large, false, $dark-focus, $dark-page);
 $pair-dark-focus-surface: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-surface);
 $pair-dark-ui-border:     contrast.ensure-contrast($size-large, false, $dark-border, $dark-page);
@@ -419,7 +441,7 @@ $color-ui-border:   shared-fg('border', $pair-ui-border, $pair-ui-border-surface
 // (tests/js/test_no_raw_colour.mjs enforces it). Each key is a job, not a hue.
 $roles-light: (
   'page-bg':      $bg-body,            // the page itself
-  'text':         shared-fg('text', $pair-body, $pair-body-surface, $pair-body-raised, $pair-body-pale), // body text on page-bg, surface, raised and pale
+  'text':         shared-fg('text', $pair-body, $pair-body-surface, $pair-body-raised, $pair-body-pale, $pair-body-inbox-new), // body text on page-bg, surface, raised, pale and inbox-new
   'text-muted':   shared-fg('text-muted', $pair-muted, $pair-muted-raised, $pair-muted-surface), // secondary text on page-bg, raised and surface
   'link':         shared-fg('link', $pair-link, $pair-link-raised), // links on page-bg or raised
   'link-surface': $text-link-surface,  // links on surface
@@ -442,21 +464,23 @@ $roles-light: (
   'footer-edge':  list.nth($pair-ui-footer-edge, 1), // the footer's top rule (the fill itself in light)
   'warning-ink':  $warning-ink,        // warning borders
   'warning-tint': $bg-warning,         // warning surface
-  'warning-text': $text-warning,       // text on warning-tint
+  'warning-text': shared-fg('warning-text', $pair-warning, $pair-ui-inbox-new-unhandled), // text on warning-tint; the Unhandled tag's outline on inbox-new
   'danger':       shared-fg('danger', $pair-danger, $pair-danger-surface, $pair-danger-raised), // destructive text and border; overdue
   'holding-up':      list.nth($pair-holding-up, 1), // the holding-up badge's text and border
   'holding-up-tint': list.nth($pair-holding-up, 2), // ...and its ground
   'pill-live':       list.nth($pair-pill-live, 1),  // the "Live" pill's text
   'pill-live-tint':  list.nth($pair-pill-live, 2),  // ...and its fill
-  'pill-off':        list.nth($pair-pill-off, 1),   // the "Not on site" pill's text
+  'pill-off':        shared-fg('pill-off', $pair-pill-off, $pair-ui-inbox-new-handled), // the "Not on site" pill's and the Handled tag's text; that tag's outline on inbox-new
   'pill-off-tint':   list.nth($pair-pill-off, 2),   // ...and its fill
   'pill-draft':      list.nth($pair-pill-draft, 1), // the "Draft" pill's text
   'pill-draft-tint': list.nth($pair-pill-draft, 2), // ...and its fill
-  'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member, $pair-focus-timeline-today), // focus ring
+  'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member, $pair-focus-timeline-today, $pair-focus-inbox-new), // focus ring
   'shadow':       rgba(0, 0, 0, 0.2),  // drop shadow of menus and popovers
   'grid-line':    rgba(0, 0, 0, 0.08), // timeline column rules
   'timeline-today': list.nth($pair-timeline-today, 2), // the timeline's column for today
   'timeline-ink':   list.nth($pair-timeline-today, 1), // its "Today" header, and every task name on the timeline
+  'inbox-new':      list.nth($pair-body-inbox-new, 2), // an inbox row the viewer has not opened
+  'inbox-new-link': list.nth($pair-link-inbox-new, 1), // the links on that row
   'plaque':       $plaque,             // sponsor-logo ground: the same in BOTH palettes
   'plaque-edge':  $plaque-edge-light,  // the plaque's hairline
   'plaque-glow':  $plaque-glow-light,  // the soft halo it fades out through
@@ -486,7 +510,7 @@ $roles-light: (
 // where one exists, exactly as the light ones do.
 $roles-dark: (
   'page-bg':      list.nth($pair-dark-body, 2),
-  'text':         shared-fg('dark text', $pair-dark-body, $pair-dark-body-surface, $pair-dark-body-raised, $pair-dark-body-pale),
+  'text':         shared-fg('dark text', $pair-dark-body, $pair-dark-body-surface, $pair-dark-body-raised, $pair-dark-body-pale, $pair-dark-body-inbox-new),
   'text-muted':   shared-fg('dark text-muted', $pair-dark-muted, $pair-dark-muted-raised, $pair-dark-muted-surface),
   'link':         shared-fg('dark link', $pair-dark-link, $pair-dark-link-raised),
   'link-surface': list.nth($pair-dark-link-surface, 1),
@@ -509,21 +533,23 @@ $roles-dark: (
   'footer-edge':  list.nth($pair-dark-ui-footer-edge, 1),
   'warning-ink':  $dark-warning-ink,
   'warning-tint': list.nth($pair-dark-warning, 2),
-  'warning-text': list.nth($pair-dark-warning, 1),
+  'warning-text': shared-fg('dark warning-text', $pair-dark-warning, $pair-dark-ui-inbox-new-unhandled),
   'danger':       shared-fg('dark danger', $pair-dark-danger, $pair-dark-danger-surface, $pair-dark-danger-raised),
   'holding-up':      list.nth($pair-dark-holding-up, 1),
   'holding-up-tint': list.nth($pair-dark-holding-up, 2),
   'pill-live':       list.nth($pair-dark-pill-live, 1),
   'pill-live-tint':  list.nth($pair-dark-pill-live, 2),
-  'pill-off':        list.nth($pair-dark-pill-off, 1),
+  'pill-off':        shared-fg('dark pill-off', $pair-dark-pill-off, $pair-dark-ui-inbox-new-handled),
   'pill-off-tint':   list.nth($pair-dark-pill-off, 2),
   'pill-draft':      list.nth($pair-dark-pill-draft, 1),
   'pill-draft-tint': list.nth($pair-dark-pill-draft, 2),
-  'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member, $pair-dark-focus-timeline-today),
+  'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member, $pair-dark-focus-timeline-today, $pair-dark-focus-inbox-new),
   'shadow':       transparent,
   'grid-line':    rgba(255, 255, 255, 0.08),
   'timeline-today': list.nth($pair-dark-timeline-today, 2),
   'timeline-ink':   list.nth($pair-dark-timeline-today, 1),
+  'inbox-new':      list.nth($pair-dark-body-inbox-new, 2),
+  'inbox-new-link': list.nth($pair-dark-link-inbox-new, 1),
   'plaque':       $plaque,
   'plaque-edge':  $plaque-edge-dark,
   'plaque-glow':  $plaque-glow-dark,
@@ -611,6 +637,11 @@ $contrast-pairs: (
   'pill-draft':        $pair-pill-draft,
   'timeline-today':    $pair-timeline-today,
   'focus-timeline-today': $pair-focus-timeline-today,
+  'body-inbox-new':    $pair-body-inbox-new,
+  'link-inbox-new':    $pair-link-inbox-new,
+  'focus-inbox-new':   $pair-focus-inbox-new,
+  'ui-inbox-new-unhandled': $pair-ui-inbox-new-unhandled,
+  'ui-inbox-new-handled': $pair-ui-inbox-new-handled,
   'focus':             $pair-focus,
   'focus-surface':     $pair-focus-surface,
   'ui-border':         $pair-ui-border,
@@ -661,6 +692,11 @@ $contrast-pairs: (
   'dark-pill-draft':   $pair-dark-pill-draft,
   'dark-timeline-today': $pair-dark-timeline-today,
   'dark-focus-timeline-today': $pair-dark-focus-timeline-today,
+  'dark-body-inbox-new': $pair-dark-body-inbox-new,
+  'dark-link-inbox-new': $pair-dark-link-inbox-new,
+  'dark-focus-inbox-new': $pair-dark-focus-inbox-new,
+  'dark-ui-inbox-new-unhandled': $pair-dark-ui-inbox-new-unhandled,
+  'dark-ui-inbox-new-handled': $pair-dark-ui-inbox-new-handled,
   'dark-focus':        $pair-dark-focus,
   'dark-focus-surface': $pair-dark-focus-surface,
   'dark-ui-border':    $pair-dark-ui-border,

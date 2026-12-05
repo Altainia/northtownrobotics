@@ -242,9 +242,20 @@
   font-weight: 600;
 }
 
-// "New" on a row this viewer has not opened: weight as well as the word, never
-// colour alone.
-.inbox-new {
+// A row this viewer has not opened, handled or not: tinted, its text at full
+// strength and its subject bold. Never muted: a handled row is muted only once
+// opened (.inbox-row-handled), so no muted text is ever drawn on the tint. Its
+// pairs are body-, link- and focus-inbox-new, and the tags' outlines below.
+.inbox-row-new {
+  background: v.role(inbox-new);
+  color: v.role(text);
+}
+
+.inbox-row-new a {
+  color: v.role(inbox-new-link);
+}
+
+.inbox-row-new .inbox-subject {
   font-weight: 700;
 }
 
@@ -255,13 +266,28 @@
   color: v.role(text-muted);
 }
 
-.inbox-status {
+// The tags in the Status cell. Each has a 1px border, transparent except on a
+// new row, where it outlines the tag's pale fill against the tint in the tag's
+// own ink (ui-inbox-new-unhandled, ui-inbox-new-handled).
+.inbox-status,
+.inbox-new {
   display: inline-block;
   padding: 0 v.$space-sm;
+  border: 1px solid transparent;
   border-radius: 999px;
   font-size: 0.875rem;
   font-weight: 700;
   line-height: 1.5;
+}
+
+.inbox-row-new .inbox-status {
+  border-color: currentColor;
+}
+
+// "New", before the Handled / Unhandled tag: a word, never a dot, and only on a
+// new row. Its word and outline are the row's text on the tint (body-inbox-new).
+.inbox-new {
+  border-color: currentColor;
 }
 
 .inbox-status-unhandled {

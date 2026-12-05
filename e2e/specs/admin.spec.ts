@@ -1626,6 +1626,59 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  test('a new message is tinted with New in its Status cell, and a new handled one is muted only once opened', async ({ browser }) => {
+    const name = 'E2E Inbox New Handled';
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    await submitContactMessage(visitor, { name, email: 'inbox-new-handled@example.invalid', body: 'Handled by someone else.' });
+    await visitorContext.close();
+
+    const { context: coach, page } = await coachBrowser(browser);
+    const rowFor = page
+      .locator('table.admin-table tbody tr')
+      .filter({ has: page.getByRole('link', { name: `Read the message from ${name}`, exact: true }) })
+      .first();
+    try {
+      // Unopened by this coach: tinted, the subject bold, and New a tag in the
+      // Status cell before Unhandled, never in the Subject cell.
+      await gotoSettled(page, '/admin/inbox');
+      await expect(rowFor).toHaveClass(/inbox-row-new/);
+      await expect(rowFor.locator('td').nth(2).locator('.inbox-new')).toHaveCount(0);
+      await expect(rowFor.locator('td').nth(3)).toHaveText('New Unhandled');
+      await expect(rowFor.locator('td').nth(2)).toHaveCSS('font-weight', '700');
+      expect(await rowFor.evaluate((row) => getComputedStyle(row).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+
+      // Handled by another account, which reads it for that account only.
+      const adminContext = await browser.newContext();
+      const admin = await adminContext.newPage();
+      try {
+        await signIn(admin, cmsAdminCredentials);
+        await gotoSettled(admin, '/admin/inbox');
+        await clickSettled(admin, admin.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+        await clickSettled(admin, '#inbox-mark-handled');
+        await expect(admin.locator('#inbox-status')).toHaveText('Handled');
+      } finally {
+        await adminContext.close();
+      }
+
+      // Still new to this coach: tinted at full strength, tagged New and Handled.
+      await gotoSettled(page, '/admin/inbox/all');
+      await expect(rowFor).toHaveClass(/inbox-row-new/);
+      await expect(rowFor).not.toHaveClass(/inbox-row-handled/);
+      await expect(rowFor.locator('td').nth(3)).toHaveText('New Handled');
+
+      // Opened, it recedes: muted, no New.
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await gotoSettled(page, '/admin/inbox/all');
+      await expect(rowFor).toHaveClass(/inbox-row-handled/);
+      await expect(rowFor).not.toHaveClass(/inbox-row-new/);
+      await expect(rowFor.locator('td').nth(3)).toHaveText('Handled');
+    } finally {
+      await deleteContactMessages(page, name);
+      await coach.close();
+    }
+  });
+
   test('the inbox view toggle keeps the scroll', async ({ browser }) => {
     const name = 'E2E Inbox Toggle Scroll';
     const visitorContext = await browser.newContext();

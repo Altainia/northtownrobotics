@@ -1,4 +1,5 @@
 #include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -443,4 +444,142 @@ TEST_CASE("a submission's time is in the reader's format and the team's zone", "
 	REQUIRE(detail != nullptr);
 	const auto detail_html = render(*detail);
 	CHECK(detail_html.find(">19 November 2026, 19:30<") != std::string::npos);
+}
+
+// ── New rows, and contact not set up ──────────────────────────────────────────
+
+namespace
+{
+	// The <tr> that holds `name`, as rendered.
+	std::string row_html(const std::string& html, const std::string& name)
+	{
+		const auto at = html.find("Read the message from " + name);
+		REQUIRE(at != std::string::npos);
+		const auto start = html.rfind("<tr", at);
+		const auto end   = html.find("</tr>", at);
+		REQUIRE(start != std::string::npos);
+		REQUIRE(end != std::string::npos);
+		return html.substr(start, end - start);
+	}
+
+	// The <td> of `row` whose opening tag carries `cls`.
+	std::string cell_html(const std::string& row, const std::string& cls)
+	{
+		const auto at = row.find(cls);
+		REQUIRE(at != std::string::npos);
+		const auto start = row.rfind("<td", at);
+		const auto end   = row.find("</td>", at);
+		REQUIRE(start != std::string::npos);
+		REQUIRE(end != std::string::npos);
+		return row.substr(start, end - start);
+	}
+
+	std::string opening_tag(const std::string& row)
+	{
+		return row.substr(0, row.find('>'));
+	}
+} // namespace
+
+TEST_CASE("a row the viewer has not opened is tinted, its subject bold, and New is a tag in the Status cell", "[inbox]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"inbox-new-row"};
+	const auto     viewer = fixture.sign_in_as(auth::role::admin);
+	add_submission(fixture.contact_store, "Fresh Sender", "unopened", false);
+	const auto opened = add_submission(fixture.contact_store, "Opened Sender", "read already", false);
+	fixture.contact_store.mark_read(opened, viewer);
+
+	auto       ctx    = fixture.context();
+	auto       widget = admin::make_inbox_list(ctx, false);
+	const auto html   = render(*widget);
+
+	const auto fresh = row_html(html, "Fresh Sender");
+	CHECK(opening_tag(fresh).find("inbox-row-new") != std::string::npos);
+	const auto subject = cell_html(fresh, "inbox-subject");
+	CHECK(subject.find("Subject for Fresh Sender") != std::string::npos);
+	CHECK(subject.find(">New<") == std::string::npos);
+	const auto status = cell_html(fresh, "inbox-status-cell");
+	const auto tag    = status.find(">New<");
+	REQUIRE(tag != std::string::npos);
+	CHECK(status.find("inbox-new") != std::string::npos);
+	// Before the Handled / Unhandled tag.
+	CHECK(tag < status.find(">Unhandled<"));
+
+	const auto read = row_html(html, "Opened Sender");
+	CHECK(opening_tag(read).find("inbox-row-new") == std::string::npos);
+	CHECK(read.find(">New<") == std::string::npos);
+}
+
+TEST_CASE("a new handled row is tinted and not muted until the viewer opens it", "[inbox]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"inbox-new-handled"};
+	const auto     viewer = fixture.sign_in_as(auth::role::admin);
+	const auto     id     = add_submission(fixture.contact_store, "Handled Sender", "dealt with", true);
+
+	{
+		auto       ctx    = fixture.context();
+		auto       widget = admin::make_inbox_list(ctx, true);
+		const auto row    = row_html(render(*widget), "Handled Sender");
+		CHECK(opening_tag(row).find("inbox-row-new") != std::string::npos);
+		CHECK(opening_tag(row).find("inbox-row-handled") == std::string::npos);
+		const auto status = cell_html(row, "inbox-status-cell");
+		CHECK(status.find(">New<") != std::string::npos);
+		CHECK(status.find(">Handled<") != std::string::npos);
+	}
+
+	fixture.contact_store.mark_read(id, viewer);
+	auto       ctx    = fixture.context();
+	auto       widget = admin::make_inbox_list(ctx, true);
+	const auto row    = row_html(render(*widget), "Handled Sender");
+	CHECK(opening_tag(row).find("inbox-row-handled") != std::string::npos);
+	CHECK(opening_tag(row).find("inbox-row-new") == std::string::npos);
+	CHECK(row.find(">New<") == std::string::npos);
+}
+
+TEST_CASE("with contact not in use the inbox explains itself and links to Pages, with no toggle", "[inbox]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"inbox-not-set-up"};
+	fixture.sign_in_as(auth::role::admin);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_inbox_list(ctx, false);
+
+	auto* const explanation = find_by_id<Wt::WWidget>(*widget, "inbox-not-set-up");
+	REQUIRE(explanation != nullptr);
+	const auto text = render(*explanation);
+	CHECK(text.find("Contact isn't set up yet. Visitors can't send messages because no page on the site has a contact "
+	                "form.") != std::string::npos);
+	CHECK(text.find("and publish it, and messages will appear here.") != std::string::npos);
+	auto* const link = find_by_id<Wt::WAnchor>(*widget, "inbox-set-up-link");
+	REQUIRE(link != nullptr);
+	CHECK(link->text().toUTF8() == "Add a contact form section to a page");
+	CHECK(link->link().url().ends_with("admin/pages"));
+
+	CHECK(find_by_id<Wt::WWidget>(*widget, "inbox-view-toggle") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "inbox-empty") == nullptr);
+}
+
+TEST_CASE("with a live contact form and no messages the inbox is the ordinary empty list", "[inbox]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"inbox-set-up-empty"};
+	fixture.sign_in_as(auth::role::admin);
+	const auto page = fixture.add_page("contact", true);
+	fixture.add_section(page, 1, "contact_form");
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_inbox_list(ctx, false);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "inbox-not-set-up") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "inbox-view-toggle") != nullptr);
+	CHECK(text_of(*widget, "inbox-empty") == "There are no unhandled messages.");
 }

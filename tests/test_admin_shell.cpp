@@ -1942,10 +1942,11 @@ TEST_CASE("/admin/inbox/all lists handled ones too, and links back", "[inbox]")
 	CHECK(html.find("Waiting Sender") != std::string::npos);
 	CHECK(row_containing(html, "Subject for Handled Sender").find(">Handled<") != std::string::npos);
 	CHECK(row_containing(html, "Subject for Waiting Sender").find(">Unhandled<") != std::string::npos);
-	// A handled message is new to nobody, read or not — nobody here has
-	// opened either of them.
+	// New is the viewer's own and says nothing of Handled: nobody here has
+	// opened either of them, so both are New (a handled row is muted only
+	// once opened; test_inbox_view.cpp).
 	CHECK(row_containing(html, "Subject for Waiting Sender").find(">New<") != std::string::npos);
-	CHECK(row_containing(html, "Subject for Handled Sender").find(">New<") == std::string::npos);
+	CHECK(row_containing(html, "Subject for Handled Sender").find(">New<") != std::string::npos);
 	CHECK(html.find("Show only unhandled messages") != std::string::npos);
 	CHECK(html.find("Show handled messages too") == std::string::npos);
 	// Still the Inbox tab, marked current.

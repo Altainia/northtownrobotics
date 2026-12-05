@@ -4492,3 +4492,13 @@ name is a plain page link there, not a quick look.
   question adds an `h2` the same way.
 - **`<dialog> .button-destructive` also finds the close question's Discard**, which is destructive.
   Select an action by its id.
+
+## Navigation and notifications (group 3)
+
+### "Contact in use" counts a published page visitors cannot open
+
+`contact::contact_in_use` asks only whether a page whose `published` flag is set holds a
+`contact_form` section (one count in SQL, `content_db::published_section_count`), or whether any
+message exists. A published page whose title is a NEEDS-INPUT marker still counts, though visitors get
+the ordinary 404 for it (`content::is_for_visitors`): the mail icon shows, and `/admin/inbox` shows the
+ordinary empty list rather than "Contact isn't set up yet.", while no visitor can reach the form.

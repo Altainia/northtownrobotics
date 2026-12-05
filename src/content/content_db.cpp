@@ -221,6 +221,18 @@ std::size_t content_db::page_count()
 	return static_cast<std::size_t>(m_dbo.find<page_record>().resultList().size());
 }
 
+std::size_t content_db::published_section_count(const std::string& type)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           n = m_dbo
+	                 .query<long long>("select count(*) from section s join page p on s.page_id = p.id "
+	                                   "where p.published = 1 and s.type = ?")
+	                 .bind(type)
+	                 .resultValue();
+	t.commit();
+	return static_cast<std::size_t>(n);
+}
+
 long long content_db::add_robot(const robot_entry& e)
 {
 	Wt::Dbo::Transaction t{m_dbo};

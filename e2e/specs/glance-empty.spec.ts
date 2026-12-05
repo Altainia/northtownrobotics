@@ -5,7 +5,7 @@ import { join as joinPath, resolve as resolvePath } from 'node:path';
 
 import { scanBothSchemes } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
-import { gotoSettled, submitForm } from '../wt-helpers';
+import { clickSettled, gotoSettled, submitForm } from '../wt-helpers';
 
 // The overview's tiles with nothing to show: "Nothing needs attention right
 // now." (layout overhaul spec §7 keeps today's sentence).
@@ -19,6 +19,8 @@ import { gotoSettled, submitForm } from '../wt-helpers';
 // scans the empty glance there. It is the a11y-states registry's "At a
 // glance empty" entry, kept here for the reason the empty Inbox is kept in
 // serial-after-all: the registry's states all run against the shared server.
+// The inbox with contact not set up is scanned here for the same reason: this
+// server has no contact form and no messages.
 
 const PROJECT_ROOT = resolvePath(__dirname, '..', '..');
 const BINARY = joinPath(PROJECT_ROOT, 'build', 'northtown');
@@ -212,6 +214,38 @@ test('At a glance empty has no accessibility violations', async ({ page }) => {
     await expect(page.locator(empty), path).toBeVisible();
   }
   await scanBothSchemes(page, 'Image list problems, with none');
+});
+
+// The inbox with contact not set up: no page has a contact form and nobody has
+// written, which the shared server never is (the suite publishes /contact and
+// files messages). This server's one page is the members gate, so it is here,
+// before the tests below break the image list, which the inbox never reads.
+test('the inbox with contact not set up explains itself, with no accessibility violations', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signInAdmin(page);
+
+  await gotoSettled(page, '/admin/inbox');
+  const explanation = page.locator('#inbox-not-set-up');
+  await expect(explanation).toBeVisible();
+  await expect(explanation).toHaveText(
+    "Contact isn't set up yet. Visitors can't send messages because no page on the site has a contact form. " +
+      'Add a contact form section to a page and publish it, and messages will appear here.',
+  );
+  const link = explanation.getByRole('link', { name: 'Add a contact form section to a page' });
+  await expect(link).toHaveAttribute('href', /admin\/pages$/);
+  // Nothing to toggle, and no empty list beside the explanation.
+  await expect(page.locator('#inbox-view-toggle')).toHaveCount(0);
+  await expect(page.locator('#inbox-empty')).toHaveCount(0);
+  await expect(page.locator('table.admin-table')).toHaveCount(0);
+  // The Inbox tab stays; the mail icon does not appear.
+  await expect(page.locator('.admin-nav-inbox a')).toHaveText('Inbox');
+  // (The mail icon is built for an administrator and kept hidden.)
+  await expect(page.locator('#mail-toggle')).toBeHidden();
+
+  await scanBothSchemes(page, 'the inbox with contact not set up');
+
+  await clickSettled(page, link);
+  await expect(page).toHaveURL(/\/admin\/pages$/);
 });
 
 // The tile an unreadable image list gets in place of its three counts: a link

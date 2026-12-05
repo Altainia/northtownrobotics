@@ -13,6 +13,7 @@
 #include "admin/editor_widgets.hpp"
 #include "admin/revocation.hpp"
 #include "attendance/team_clock.hpp"
+#include "contact/contact_in_use.hpp"
 #include "contact/reply_mailto.hpp"
 #include "display/date_format.hpp"
 #include "paths.hpp"
@@ -62,6 +63,8 @@ namespace admin
 			void build();
 
 			contact_db&           m_store;
+			// Asked whether contact is set up at all (contact::contact_in_use).
+			content_db&           m_content;
 			// Whose "New" tags these are. Read marks are per person, and only
 			// ever drive the viewer's own markers — no screen says who else
 			// has read a message.
@@ -76,6 +79,7 @@ namespace admin
 		inbox_list_screen::inbox_list_screen(const render_context& ctx, bool show_handled):
 		  admin_shell{screen::inbox, "Contact submissions"},
 		  m_store{ctx.contact_store},
+		  m_content{ctx.content},
 		  m_viewer_id{ctx.session.user_id},
 		  m_formats{ctx.formats},
 		  m_show_handled{show_handled}
@@ -87,6 +91,25 @@ namespace admin
 		void inbox_list_screen::build()
 		{
 			m_rows_host->clear();
+
+			// No page on the site has a contact form and nobody has ever
+			// written: one explanation in place of an empty list, and no
+			// Handled / Unhandled toggle, since there is nothing to toggle.
+			if(!contact::contact_in_use(m_content, m_store))
+			{
+				auto* const explanation = m_rows_host->addNew<Wt::WContainerWidget>();
+				explanation->setHtmlTagName("p");
+				explanation->setId("inbox-not-set-up");
+				ui::add_text(explanation,
+				             "Contact isn't set up yet. Visitors can't send messages because no page on the site has a "
+				             "contact form. ");
+				auto* const pages =
+				  explanation->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::admin_path} + "/pages"));
+				pages->setId("inbox-set-up-link");
+				set_plain_text(pages, "Add a contact form section to a page");
+				ui::add_text(explanation, " and publish it, and messages will appear here.");
+				return;
+			}
 
 			// Every unhandled message, read or not, for everyone: a read mark
 			// never takes a message off this list, so no state can make an
@@ -134,7 +157,16 @@ namespace admin
 			{
 				auto* const row = rows->addNew<Wt::WContainerWidget>();
 				row->setHtmlTagName("tr");
-				if(submission.handled)
+				// New is the viewer's own: a message they have not opened,
+				// handled or not. A new row is tinted with full-strength text,
+				// so a handled one is muted only once it has been opened, and
+				// no muted text is ever drawn on the tint.
+				const bool is_new = !m_store.is_read_by(submission.id, m_viewer_id);
+				if(is_new)
+				{
+					row->addStyleClass("inbox-row-new");
+				}
+				else if(submission.handled)
 				{
 					row->addStyleClass("inbox-row-handled");
 				}
@@ -145,22 +177,18 @@ namespace admin
 				// bypass it.
 				add_cell(row, submission.name);
 
-				auto* const subject = ui::add_data_cell(row);
-				// Only an unhandled message is ever new: once someone has dealt
-				// with it, it is new to nobody, read or not.
-				if(!submission.handled && !m_store.is_read_by(submission.id, m_viewer_id))
-				{
-					// A word, not a dot: "New" is what a screen reader reads
-					// before the subject, and what a sighted coach sees.
-					ui::add_text(subject, "New", "inbox-new");
-					ui::add_text(subject, " ");
-				}
-				ui::add_text(subject, submission.subject);
+				// The subject alone: bold on a new row (_admin.scss).
+				ui::add_text(ui::add_data_cell(row, "inbox-subject"), submission.subject);
 
-				// A word, not a colour. Colour alone must never be what carries
-				// the meaning, and "Handled"/"Unhandled" is also what a screen
-				// reader announces.
-				auto* const status = ui::add_data_cell(row);
+				// Words, not a colour. Colour alone must never be what carries
+				// the meaning: "New" (never a dot) and "Handled"/"Unhandled"
+				// are what a screen reader announces and a sighted coach reads.
+				auto* const status = ui::add_data_cell(row, "inbox-status-cell");
+				if(is_new)
+				{
+					ui::add_text(status, "New", "inbox-new");
+					ui::add_text(status, " ");
+				}
 				ui::add_text(status, status_word(submission.handled),
 				             submission.handled ? "inbox-status inbox-status-handled"
 				                                : "inbox-status inbox-status-unhandled");
