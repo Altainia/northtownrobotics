@@ -21,7 +21,6 @@
 //     unknown(control) edited with no touch seen first (a browser's
 //                      autofill): what it held is not known, so it counts as
 //                      changed until forgotten. Never replaces a baseline.
-//     has(control)
 //     forget(controls) the next touch takes them again.
 //     differs(controls) any control whose baseline is unknown or differs
 //                      from what it holds now (one never touched does not).
@@ -78,9 +77,6 @@
       },
       unknown: function (control) {
         if (!(key in control)) control[key] = UNKNOWN;
-      },
-      has: function (control) {
-        return key in control;
       },
       forget: function (controls) {
         for (var i = 0; i < controls.length; i++) delete controls[i][key];

@@ -499,48 +499,51 @@ reads the uploaded bytes, not `strip_metadata`'s output, because stripping drops
 and the colour profile it needs; the re-encode keeps no metadata anyway.
 
 **`resources/js/form_dirty.js` guards a dirty editor form, and adds a history entry while it is
-dirty.** A form marked `data-dirty-form` is dirty when **the server marked it** (`.mark`, `.restore`,
-or `data-dirty="1"` as rendered: a change the browser did not type, an image picked, a chip added or a restored copy) **or a
-field's value differs from its baseline**, and clean after the server's `window.ntrFormDirty.clean(id)`.
-A control's baseline is its value just before the person first touches the form (a focus, press, key or
-edit inside it; never a focus the browser moves while `dialog.js` opens or closes a popup), so a value the server writes into an untouched field is never a change, and is forgotten
-on every clean, settle and `mark_saved`; a field edited with no touch first (autofill) counts as changed
-until the next clean. **A change undone is no change**: typed and erased, a select moved back, a box
-unticked, an image key typed back. Controls inside `data-dirty-ignore` and those of a nested form are not
-compared. An image key field's `changed()` calls `ui::recheck_dirty` (`.check(id)`), which judges the fields
-again, so a typed key put back is clean; a pick is marked (`add_choose_image_button`'s `on_picked`, which
-calls `mark_changed`), so a picked key typed back stays dirty until a save. Controls
-naming the form in `data-dirty-for` take their label and disabled state from it (the server renders the clean words, enabled, which a browser without JavaScript
-keeps). While a form is dirty: a same-tab link is held in the capture phase (before `in_session.js` and
-Wt's own handlers) and "Discard what you've entered?" is asked in the site's own popup, `#leave-dialog`
-(built by `site_shell` on every page through `ui::add_scripted_question`, a `confirm_popup` question's own
-structure and double-click guard under the script's ids, and opened only by the script; `window.confirm` only as a fallback on a
-page without the site shell: `leave-keep` focused, and Escape, Close or a click outside count as Keep
-editing; `leave-discard`, which clicks the link again and lets that click through, or loads its address
-when Wt redrew the link while the question was open), `beforeunload` asks the browser's own question,
-and **a guard copy of the page's history entry** is pushed with the native `pushState` (past
-`history_path.js`'s wrapper), so Back lands on the page's own entry and asks in the same popup before
-Wt sees it (Keep editing pushes the guard again, Discard steps back). It
-is made for one step back; Forward, a multi-step jump and the extra entry left after typing are
-`docs/known-issues.md`'s. A form is marked
-`data-dirty-kept` when its typing is already stored, and then pushes no guard and raises no
-`beforeunload`. Two kinds: the preview of an unsaved copy (`ui::keep_dirty(form, "ntrUnsavedLeave")`,
-which also names its **`data-dirty-discard`** function, and `ui::render_dirty` for its rendered mark),
-where a same-tab link still asks and a confirmed one calls `window.ntrUnsavedLeave(href)` (a `JSignal`,
-never a `JSlot`) in place of following it, so the server discards the copy and goes there itself; and
-an editor just restored from that copy (`ui::mark_restored`, `data-dirty-kept="restored"`), dirty but
-asking nothing on any way out until the first new typing or `mark_changed` (leaving loses nothing),
-then an ordinary dirty form. A kept form with no discard function never asks on a link. A link marked
-`data-dirty-exempt` (`ui::exempt_from_leave`, the preview's "Back to editing") never asks. A form inside a `<dialog>` is marked, cleaned and followed like any other
-but pushes no guard, raises no `beforeunload` and asks on no link: the popup asks its own question.
-A new editor that keeps unsaved typing uses it, never a second listener, and sets its attributes and
-calls through `src/widgets/dirty_form.hpp` (`ui::track_dirty`, `follow_dirty` for a Save button,
-`follow_dirty_label` / `disable_when_clean` for any other control, `mark_saved`, `mark_clean`,
-`recheck_dirty`, `mark_changed`, `settle_clean`, `mark_restored`, `keep_dirty`, `render_dirty`, `exempt_from_leave`), never
-by hand. `clean(id)` is unconditional; `settle(id)` is ignored
-while the form holds an `input` since its last `change` (typing the server has not been sent), so a
-server that found nothing unsaved after one field's change cannot clean away a second field typed
-during that round trip.
+dirty.** A form marked `data-dirty-form` is dirty when **the server marked it** (`.mark`,
+`.restore`, or `data-dirty="1"` as rendered: a change the browser did not type, an image picked, a
+chip added or a restored copy) **or a field's value differs from its baseline**, and clean after the
+server's `window.ntrFormDirty.clean(id)`. A control's baseline is its value just before the person
+first touches the form (a focus, press, key or edit inside it; never a focus the browser moves while
+`dialog.js` opens or closes a popup), so a value the server writes into an untouched field is never
+a change, and is forgotten on every clean, settle and `mark_saved`; a field edited with no touch
+first (autofill) counts as changed until the next clean. **A change undone is no change**: typed and
+erased, a select moved back, a box unticked, an image key typed back. Controls inside
+`data-dirty-ignore` and those of a nested form are not compared. An image key field's `changed()`
+calls `ui::recheck_dirty` (`.check(id)`), which judges the fields again, so a typed key put back is
+clean; a pick is marked (`add_choose_image_button`'s `on_picked`, which calls `mark_changed`), so a
+picked key typed back stays dirty until a save. Controls naming the form in `data-dirty-for` take
+their label and disabled state from it (the server renders the clean words, enabled, which a browser
+without JavaScript keeps). While a form is dirty: a same-tab link is held in the capture phase
+(before `in_session.js` and Wt's own handlers) and "Discard what you've entered?" is asked in the
+site's own popup, `#leave-dialog` (built by `site_shell` on every page through
+`ui::add_scripted_question`, a `confirm_popup` question's own structure and double-click guard under
+the script's ids, and opened only by the script; `window.confirm` only as a fallback on a page
+without the site shell: `leave-keep` focused, and Escape, Close or a click outside count as Keep
+editing; `leave-discard`, which clicks the link again and lets that click through, or loads its
+address when Wt redrew the link while the question was open), `beforeunload` asks the browser's own
+question, and **a guard copy of the page's history entry** is pushed with the native `pushState`
+(past `history_path.js`'s wrapper), so Back lands on the page's own entry and asks in the same popup
+before Wt sees it (Keep editing pushes the guard again, Discard steps back). It is made for one step
+back; Forward, a multi-step jump and the extra entry left after typing are `docs/known-issues.md`'s.
+A form is marked `data-dirty-kept` when its typing is already stored, and then pushes no guard and
+raises no `beforeunload`. Two kinds: the preview of an unsaved copy (`ui::keep_dirty(form,
+"ntrUnsavedLeave")`, which also names its **`data-dirty-discard`** function, and `ui::render_dirty`
+for its rendered mark), where a same-tab link still asks and a confirmed one calls
+`window.ntrUnsavedLeave(href)` (a `JSignal`, never a `JSlot`) in place of following it, so the
+server discards the copy and goes there itself; and an editor just restored from that copy
+(`ui::mark_restored`, `data-dirty-kept="restored"`), dirty but asking nothing on any way out until
+the first new typing or `mark_changed` (leaving loses nothing), then an ordinary dirty form. A kept
+form with no discard function never asks on a link. A link marked `data-dirty-exempt`
+(`ui::exempt_from_leave`, the preview's "Back to editing") never asks. A form inside a `<dialog>` is
+marked, cleaned and followed like any other but pushes no guard, raises no `beforeunload` and asks
+on no link: the popup asks its own question. A new editor that keeps unsaved typing uses it, never a
+second listener, and sets its attributes and calls through `src/widgets/dirty_form.hpp`
+(`ui::track_dirty`, `follow_dirty` for a Save button, `follow_dirty_label` / `disable_when_clean`
+for any other control, `mark_saved`, `mark_clean`, `recheck_dirty`, `mark_changed`, `settle_clean`,
+`mark_restored`, `keep_dirty`, `render_dirty`, `exempt_from_leave`), never by hand. `clean(id)` is
+unconditional; `settle(id)` is ignored while the form holds an `input` since its last `change`
+(typing the server has not been sent), so a server that found nothing unsaved after one field's
+change cannot clean away a second field typed during that round trip.
 
 **Unsaved copies: Preview keeps what was typed** (spec `2026-12-03-preview-unsaved-design.md`). Pressing
 Preview in a page, robot, sponsor or event editor with unsaved typing stores it as an **unsaved copy**:
@@ -764,15 +767,15 @@ marked with `ui::mark_new_tab(anchor, text)` (any link) or `ui::render_markdown(
 (`links::is_own_page` then counts the site's own pages as well as other sites')**; never a
 hand-set `target`.
 
-**`src/text.hpp` — strings, no Wt, no project headers.** `trim` (view in, view out; a
-temporary gets an owning copy, a literal gets a view), `trim_copy`, `is_blank`, `to_lower`,
-`iequals`, `istarts_with`, `join`, `join_with`, `join_and` ("A, B and C", no serial comma), `slugify`, `read_file`. All ASCII and
-locale-independent on purpose — the nine call sites this replaced went through
-locale-dependent `std::tolower`/`std::isspace` while every one of them was asking an ASCII
-question. `paths::slugify` forwards here, and so does `media::filename_for`, which used to
-carry its own copy under a comment claiming the rule was "narrower" when the two loops were
-character-for-character identical. **`read_file` returns `std::optional`** so a caller can
-tell a missing file from an empty one; five of the six copies it replaced could not.
+**`src/text.hpp` — strings, no Wt, no project headers.** `trim` (view in, view out; a temporary gets
+an owning copy, a literal gets a view), `trim_copy`, `is_blank`, `to_lower`, `iequals`,
+`istarts_with`, `join`, `join_with`, `join_and` ("A, B and C", no serial comma), `slugify`,
+`read_file`. All ASCII and locale-independent on purpose — the nine call sites this replaced went
+through locale-dependent `std::tolower`/`std::isspace` while every one of them was asking an ASCII
+question. `paths::slugify` forwards here, and so does `media::filename_for`, which used to carry its
+own copy under a comment claiming the rule was "narrower" when the two loops were
+character-for-character identical. **`read_file` returns `std::optional`** so a caller can tell a
+missing file from an empty one; five of the six copies it replaced could not.
 
 **`src/auth/display_name.hpp` — `auth::removed_member_name`.** One spelling of "this id no
 longer resolves". Seven widgets each had their own `user.has_value() ? user->display_name :
@@ -1227,8 +1230,9 @@ pair ships a combination nobody measured in one of the two themes. The QR code i
 
 ## Testing
 
-`ctest --test-dir build` covers unit tests plus the compiled-CSS contrast gate.
-`cd e2e && npm test` runs Playwright, including axe-core with zero exclusions (a `posted` state's snapshot leaves out only Wt's keep-alive `<meta http-equiv="refresh">`, a known issue, below).
+`ctest --test-dir build` covers unit tests plus the compiled-CSS contrast gate. `cd e2e && npm test`
+runs Playwright, including axe-core with zero exclusions (a `posted` state's snapshot leaves out
+only Wt's keep-alive `<meta http-equiv="refresh">`, a known issue, below).
 
 **The axe gate is two sweeps, and the second one is the one you have to maintain.**
 `e2e/specs/a11y.spec.ts` scans every published route. `e2e/specs/a11y-states.spec.ts` scans a

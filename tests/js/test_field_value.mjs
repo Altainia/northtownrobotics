@@ -99,7 +99,6 @@ check('a baseline is taken once, until forgotten', () => {
   base.take([title]);
   assert.equal(base.differs([title]), true, 'a second take keeps the first baseline');
   base.forget([title]);
-  assert.equal(base.has(title), false);
   assert.equal(base.differs([title]), false);
   base.take([title]);
   assert.equal(base.differs([title]), false, 'after a forget, what it holds now is the baseline');
@@ -132,7 +131,7 @@ check('each caller keeps its own baselines', () => {
   assert.equal(popup.differs([title]), true);
   assert.equal(editor.differs([title]), false);
   editor.forget([title]);
-  assert.equal(popup.has(title), true, "one caller's forget leaves the other's baseline");
+  assert.equal(popup.differs([title]), true, "one caller's forget leaves the other's baseline");
 });
 
 check('a focus the browser moves while a popup opens or closes is not a touch', () => {

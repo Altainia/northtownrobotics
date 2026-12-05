@@ -378,11 +378,42 @@ test.describe('the quick look, as a coach', () => {
 
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    // The blur must not have closed the question: the Escape below is what does.
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
     await page.keyboard.press('Escape');
 
     await expect(page.locator('#board-dialog-confirm')).toBeHidden();
     expect(await isOpen(page, 'board-dialog')).toBe(true);
     await expect(page.locator('#task-editor-description')).toHaveValue('Half a thought');
+  });
+
+  // A dirty inner popup: the first body Escape asks on it, the second closes
+  // only that question, and neither popup closes.
+  test('with focus on the page, Escape in a dirty inner popup closes only its question', async ({ page }) => {
+    const title = uniqueTitle('body escape dirty nested');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+
+    await openTaskMenu(page);
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('#archive-dialog')).toBeVisible();
+    await page.locator('#archive-reason').focus();
+    await page.locator('#archive-reason').pressSequentially('Done elsewhere');
+
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#archive-dialog-confirm')).toBeVisible();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#archive-dialog-confirm')).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    expect(await isOpen(page, 'archive-dialog')).toBe(true);
+    expect(await isOpen(page, 'board-dialog')).toBe(true);
+    await expect(page.locator('#archive-reason')).toHaveValue('Done elsewhere');
   });
 
   test('with focus on the page, Escape closes only the inner popup', async ({ page }) => {
@@ -539,6 +570,7 @@ test.describe('the quick look, as a coach', () => {
       const clean = dialogs.clean;
       dialogs.clean = function (id: string) {
         dialogs.clean = clean;
+        (window as unknown as { ntrCleanWrapped: boolean }).ntrCleanWrapped = true;
         setTimeout(() => {
           const input = document.querySelector<HTMLInputElement>('#board-dialog #task-editor-title')!;
           input.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
@@ -551,6 +583,8 @@ test.describe('the quick look, as a coach', () => {
       };
     });
     await clickSettled(page, '#task-revert-action');
+    // The patched clean ran (a rename of ntrDialog.clean would leave this unset).
+    await page.waitForFunction(() => (window as unknown as { ntrCleanWrapped?: boolean }).ntrCleanWrapped === true);
     await page.waitForFunction(() => (window as unknown as { ntrTypedAtOnce?: boolean }).ntrTypedAtOnce === true);
     await expect(field).toHaveValue(`${title}x`);
     await expect(page.locator('#board-dialog #save-task')).toBeEnabled();

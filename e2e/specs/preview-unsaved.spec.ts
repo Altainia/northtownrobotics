@@ -79,6 +79,32 @@ function recordQuestions(page: Page) {
   return { asked };
 }
 
+// Whether the site's own leave question ever opened in this tab, on any page it
+// has shown. A check made after a navigation has finished reads the next
+// document and cannot fail, so this records from the first document on, into
+// sessionStorage (which survives the navigation) and is read afterwards.
+async function watchLeaveDialog(page: Page) {
+  await page.addInitScript(() => {
+    const note = () => {
+      try {
+        sessionStorage.setItem('e2eLeaveOpened', '1');
+      } catch {
+        /* storage unavailable: the check below then reads null and the test fails loudly */
+      }
+    };
+    new MutationObserver((records) => {
+      for (const record of records) {
+        const target = record.target as Element;
+        if (target.id === 'leave-dialog' && target.hasAttribute('open')) note();
+      }
+    }).observe(document, { attributes: true, attributeFilter: ['open'], subtree: true });
+  });
+}
+
+async function leaveDialogEverOpened(page: Page): Promise<boolean> {
+  return page.evaluate(() => sessionStorage.getItem('e2eLeaveOpened') === '1');
+}
+
 // As the coach: a new robot, saved as a draft (Not on site). Returns its
 // editor's path.
 async function newRobot(page: Page, name: string, slug: string) {
@@ -164,6 +190,7 @@ test.describe('Preview unsaved changes', () => {
     const coachSide = await as(browser, 'coach');
     const { context, page } = await as(browser, 'drafter');
     const questions = recordQuestions(page);
+    await watchLeaveDialog(page);
     let path = '';
     try {
       path = await newRobot(coachSide.page, `E2E Preview Robot ${stamp}`, `e2e-pvu-show-${stamp}`);
@@ -205,7 +232,7 @@ test.describe('Preview unsaved changes', () => {
       await expect(page).toHaveURL(new RegExp(`${path}$`));
       await expect(page.locator('#robot-season')).toHaveValue(typed);
       expect(questions.asked).toEqual([]);
-      await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
+      expect(await leaveDialogEverOpened(page), 'the leave question opened').toBe(false);
 
       // Another person opening the address sees no copy of theirs.
       const other = await coachSide.context.newPage();
@@ -285,6 +312,7 @@ test.describe('Preview unsaved changes', () => {
     const coachSide = await as(browser, 'coach');
     const { context, page } = await as(browser, 'drafter');
     const questions = recordQuestions(page);
+    await watchLeaveDialog(page);
     let path = '';
     try {
       path = await newRobot(coachSide.page, name, `e2e-pvu-save-${stamp}`);
@@ -301,7 +329,7 @@ test.describe('Preview unsaved changes', () => {
       await page.locator('a.site-brand').click();
       await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
       expect(questions.asked).toEqual([]);
-      await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
+      expect(await leaveDialogEverOpened(page), 'the leave question opened').toBe(false);
 
       await gotoSettled(page, '/admin/worklists/drafts');
       await expect(page.locator(`main a[href$="${path}"]`)).toHaveCount(1);
@@ -410,6 +438,7 @@ test.describe('Preview unsaved changes', () => {
     const coachSide = await as(browser, 'coach');
     const { context, page } = await as(browser, 'drafter');
     const questions = recordQuestions(page);
+    await watchLeaveDialog(page);
     let path = '';
     try {
       path = await newRobot(coachSide.page, `E2E Restored Robot ${stamp}`, `e2e-pvu-restored-${stamp}`);
@@ -426,7 +455,7 @@ test.describe('Preview unsaved changes', () => {
       await page.locator('a.site-brand').click();
       await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
       expect(questions.asked).toEqual([]);
-      await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
+      expect(await leaveDialogEverOpened(page), 'the leave question opened').toBe(false);
 
       // The copy is still there; typing something new makes leaving ask.
       await openEditor(page, path);

@@ -29,6 +29,7 @@ import { claimAccount } from '../claim-flow';
 import { removeUnusedImage } from '../media-cleanup';
 import { deleteRobotAt, openSeededRobotEditor, publishRobot } from '../robot-editor';
 import { archiveTask, openNewTaskPopup } from '../task-board';
+import { placementWords, restorePlacementWords } from '../placement-words';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
@@ -4517,6 +4518,97 @@ test.describe('Save buttons follow the form', () => {
       await expect(field).toHaveValue(loaded);
       await expect(save).toBeEnabled();
       await expect(save).toHaveText('Save');
+    } finally {
+      await context.close();
+    }
+  });
+
+  // The same rule for the other pickers that mark the form: a robot's hero,
+  // a sponsor's logo and an alumnus's photo.
+  test("a picked robot hero typed back stays a change: Save draft stays enabled", async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await openSeededRobotEditor(page);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const key = page.locator('#robot-hero-asset-key');
+      const save = page.locator('#save-draft');
+      const loaded = await key.inputValue();
+      expect(loaded).not.toBe('fixture.svg');
+      const words = await placementWords(page, '#robot-hero-placement');
+      await expect(save).toBeDisabled();
+      await clickSettled(page, '#robot-hero-asset-key-choose');
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await page.locator('#picker-search').fill('fixture.svg');
+      await waitForDomQuiet(page);
+      await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
+      await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+      await clickSettled(page, '#placement-done');
+      await expect(dialog).toHaveCount(0);
+      await expect(key).toHaveValue('fixture.svg');
+      await expect(save).toBeEnabled();
+      await restorePlacementWords(page, '#robot-hero-placement', words);
+      await key.fill(loaded);
+      await key.press('Tab');
+      await waitForDomQuiet(page);
+      await expect(key).toHaveValue(loaded);
+      await expect(save).toBeEnabled();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a picked sponsor logo typed back stays a change: Save draft stays enabled", async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/sponsors');
+      const href = await page.locator('main a[href*="/admin/sponsors/"]').first().getAttribute('href');
+      expect(href, 'no sponsor to edit').toBeTruthy();
+      await gotoSettled(page, new URL(href!, page.url()).pathname);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const key = page.locator('#sponsor-logo-asset-key');
+      const save = page.locator('#save-draft');
+      const loaded = await key.inputValue();
+      expect(loaded).not.toBe('fixture.svg');
+      const words = await placementWords(page, '#sponsor-logo-placement');
+      await expect(save).toBeDisabled();
+      await clickSettled(page, '#sponsor-logo-asset-key-choose');
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await page.locator('#picker-search').fill('fixture.svg');
+      await waitForDomQuiet(page);
+      await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
+      await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+      await clickSettled(page, '#placement-done');
+      await expect(dialog).toHaveCount(0);
+      await expect(key).toHaveValue('fixture.svg');
+      await expect(save).toBeEnabled();
+      await restorePlacementWords(page, '#sponsor-logo-placement', words);
+      await key.fill(loaded);
+      await key.press('Tab');
+      await waitForDomQuiet(page);
+      await expect(key).toHaveValue(loaded);
+      await expect(save).toBeEnabled();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a picked alumni photo typed back stays a change: Save stays enabled', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#alumni-name-0')).toBeVisible();
+      const field = page.locator('#alumni-asset-0');
+      const save = page.locator('#alumni-save-0');
+      const loaded = await field.inputValue();
+      expect(loaded).not.toBe('fixture.svg');
+      await expectPickedImageEnablesSave(page, '#alumni-asset-0-choose', '#alumni-asset-0', '#alumni-save-0');
+      await field.fill(loaded);
+      await field.press('Tab');
+      await waitForDomQuiet(page);
+      await expect(field).toHaveValue(loaded);
+      await expect(save).toBeEnabled();
     } finally {
       await context.close();
     }

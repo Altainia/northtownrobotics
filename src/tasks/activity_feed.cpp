@@ -63,12 +63,6 @@ namespace tasks
 			return ids;
 		}
 
-		// "a", "a and b", "a, b and c".
-		std::string and_list(const std::vector<std::string>& parts)
-		{
-			return text::join_and(parts);
-		}
-
 		// Clauses of one edit: "a", "a, and b", "a, b, and c" — the comma
 		// before the last because a clause may hold an "and" of its own.
 		std::string clause_list(const std::vector<std::string>& clauses)
@@ -119,7 +113,7 @@ namespace tasks
 			{
 				out.push_back(name_of(id));
 			}
-			return and_list(out);
+			return text::join_and(out);
 		}
 
 		std::string status_words(const std::string& stored)

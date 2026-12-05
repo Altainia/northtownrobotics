@@ -22,6 +22,7 @@ import {
 } from '../wt-helpers';
 import { newestTrayPhotoOf } from '../draft-fixtures';
 import { removeUnusedImage } from '../media-cleanup';
+import { placementWords, restorePlacementWords } from '../placement-words';
 import { scanBothSchemes } from '../axe-scan';
 
 // A 16 x 16 JPEG, for the tray.
@@ -357,6 +358,47 @@ test.describe('Page drafts', () => {
       await waitForDomQuiet(page);
       await expect(page.locator('#save-draft')).toBeDisabled();
       await expect(page.locator('#editor-bar-status')).toHaveText('No unsaved changes');
+    } finally {
+      await context.close();
+    }
+  });
+
+  // A pick is a change the server marks: the picked key typed back to what
+  // it was still leaves the draft to save.
+  test("a picked section image typed back stays a change: Save draft stays enabled", async ({ browser }) => {
+    // Its own account: `coach` is already near the sign-in cap of 10 an hour.
+    test.setTimeout(120_000);
+    const own = await members.create(browser, 'picker', 'Coach');
+    const context = await newContext(browser);
+    const page = await context.newPage();
+    try {
+      await signIn(page, own);
+      await openEditor(page);
+      const key = page.locator('input[id^="section-"][id$="-asset-key"]').first();
+      const keyId = await key.getAttribute('id');
+      const save = page.locator('#save-draft');
+      const loaded = await key.inputValue();
+      expect(loaded).not.toBe('fixture.svg');
+      const box = `#${keyId!.replace(/-asset-key$/, '')}-placement`;
+      const words = await placementWords(page, box);
+      await expect(save).toBeDisabled();
+      await clickSettled(page, `#${keyId}-choose`);
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await page.locator('#picker-search').fill('fixture.svg');
+      await waitForDomQuiet(page);
+      await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
+      await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+      await clickSettled(page, '#placement-done');
+      await expect(dialog).toHaveCount(0);
+      await expect(key).toHaveValue('fixture.svg');
+      await expect(save).toBeEnabled();
+      await restorePlacementWords(page, box, words);
+      await key.fill(loaded);
+      await key.press('Tab');
+      await waitForDomQuiet(page);
+      await expect(key).toHaveValue(loaded);
+      await expect(save).toBeEnabled();
     } finally {
       await context.close();
     }
