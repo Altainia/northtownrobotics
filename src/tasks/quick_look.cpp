@@ -49,7 +49,8 @@ namespace tasks
 			}
 			const auto title = task.has_value() ? task->title : known.value_or("That task");
 			m_host.redraw();
-			m_host.announce(title + " is no longer on the " + std::string{m_host.where} + ".");
+			m_host.announce(m_host.gone.empty() ? title + " is no longer on the " + std::string{m_host.where} + "."
+			                                    : title + " " + std::string{m_host.gone});
 			// The name pressed went with the redraw: focus goes where an
 			// archive's close sends it, in this update (no dialog closes to
 			// carry it).

@@ -1085,3 +1085,26 @@ TEST_CASE("a live task's name opens it in the quick look; an archived one's is a
 	CHECK(dialog->title() == "Rebuild the intake");
 	CHECK(find_by_id<Wt::WWidget>(*dialog, "save-task") != nullptr);
 }
+
+TEST_CASE("a task archived since the page was drawn says so in words that fit this page",
+          "[attachment_review][quick_look]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     attachment = f.attach("live.jpg", "");
+
+	auto widget = f.open();
+	auto* const link = find_by_id<Wt::WAnchor>(*widget, "attachment-task-" + std::to_string(attachment));
+	REQUIRE(link != nullptr);
+
+	// Archived after the page was drawn: the page still offers the link.
+	f.archive(f.task_a);
+	link->clicked().emit(Wt::WMouseEvent{});
+
+	// This page lists archived tasks, so "no longer on the board" is wrong here.
+	const auto said = text_of(*widget, "attachment-review-live");
+	CHECK(said == "Rebuild the intake is archived or was deleted.");
+	CHECK(said.find("board") == std::string::npos);
+}

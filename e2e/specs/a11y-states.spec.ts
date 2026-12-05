@@ -2545,6 +2545,7 @@ const states: PageState[] = [
       await waitForDomQuiet(page);
     },
     present: ['#attachments-task-dialog[open] .task-editor', '#attachments-task-dialog-title'],
+    undo: async (page) => removeFixtureAttachment(page),
   },
   {
     // /admin/media/tasks with Remove pressed: the screen's popup, with the
@@ -2562,6 +2563,7 @@ const states: PageState[] = [
       '#attachment-review-confirm button[id^="attachment-remove-confirm-"][id$="-safe"]',
       '#attachment-review-confirm button[id^="attachment-remove-confirm-"][id$="-action"]',
     ],
+    undo: async (page) => removeFixtureAttachment(page),
   },
   {
     // /admin/photos with a photo in the tray (admin/photo_tray_view.cpp): the
@@ -4626,18 +4628,33 @@ async function openFixtureQuickLook(page: Page) {
 // attached to the fixture task (a text file, removed by nothing: the
 // attachment list is the board's own) the first time no row offers a quick
 // look.
+// Takes the attachment reachAttachmentsPage planted off the board again, the
+// way a coach does: Remove, then the confirmation's action. Rows are told
+// apart by the fixture's own file name, so another worker's files stay.
+async function removeFixtureAttachment(page: Page) {
+  await gotoSettled(page, '/admin/media/tasks');
+  const row = page.locator('.attachment-review-row', { hasText: A11Y_STATE_ATTACHMENT });
+  for (let left = await row.count(); left > 0; left--) {
+    await clickSettled(page, row.first().locator('button[id^="attachment-remove-"]'));
+    await clickSettled(page, '#attachment-review-confirm button[id$="-action"]');
+    await expect(row).toHaveCount(left - 1);
+  }
+}
+
+const A11Y_STATE_ATTACHMENT = 'a11y-state-attachment.txt';
+
 async function reachAttachmentsPage(page: Page) {
   await gotoSettled(page, '/admin/media/tasks');
   if ((await page.locator('a[data-in-place][id^="attachment-task-"]').count()) === 0) {
     await gotoSettled(page, await fixtureTaskPath(page));
     await readyToComment(page);
     await page.locator('.attachment-form input[type="file"]').setInputFiles({
-      name: 'a11y-state-attachment.txt',
+      name: A11Y_STATE_ATTACHMENT,
       mimeType: 'text/plain',
       buffer: Buffer.from('An a11y state fixture.', 'utf8'),
     });
     await clickSettled(page, '#attachment-submit');
-    await expect(page.locator('.attachment', { hasText: 'a11y-state-attachment.txt' })).toBeVisible({
+    await expect(page.locator('.attachment', { hasText: A11Y_STATE_ATTACHMENT })).toBeVisible({
       timeout: 20_000,
     });
     await gotoSettled(page, '/admin/media/tasks');

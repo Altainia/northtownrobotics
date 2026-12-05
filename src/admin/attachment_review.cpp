@@ -156,7 +156,13 @@ namespace admin
 			// Each task name's link as last built, by attachment id, and the
 			// attachment whose task name was pressed last: a quick look's close
 			// returns focus there.
-			std::map<long long, Wt::WAnchor*> m_task_links;
+			// By attachment id: the name that row draws, and the task it opens.
+			struct task_link_ref
+			{
+				long long    task_id{0};
+				Wt::WAnchor* anchor{nullptr};
+			};
+			std::map<long long, task_link_ref> m_task_links;
 			long long                         m_looked_from{0};
 			std::unique_ptr<tasks::quick_look> m_quick_look;
 		};
@@ -200,22 +206,24 @@ namespace admin
 			                         .on_viewed = ctx.refresh_notifications,
 			                         .confirm   = m_confirm},
 			  tasks::quick_look_host{
-			    // It opens only a live task: one archived since this page was
-			    // drawn "is no longer on the board".
+			    // It opens only a live task. This page lists archived tasks
+			    // too, so one archived since it was drawn is not "no longer on
+			    // the board": it says what happened to the task instead.
 			    .where  = "board",
+			    .gone   = "is archived or was deleted.",
 			    .redraw = [this] { build(); },
 			    .link_for =
 			      [this](long long task_id) -> Wt::WWidget* {
 				      // The name that was pressed, else any row's for that task.
 				      if(const auto pressed = m_task_links.find(m_looked_from); pressed != m_task_links.end())
 				      {
-					      return pressed->second;
+					      return pressed->second.anchor;
 				      }
-				      for(const auto& [attachment, link]: m_task_links)
+				      for(const auto& [attachment, ref]: m_task_links)
 				      {
-					      if(link->link().url().ends_with("/" + std::to_string(task_id)))
+					      if(ref.task_id == task_id)
 					      {
-						      return link;
+						      return ref.anchor;
 					      }
 				      }
 				      return nullptr;
@@ -578,7 +586,7 @@ namespace admin
 			task_link->setText(Wt::WString::fromUTF8(
 			  entry.task_title.empty() ? "task " + std::to_string(entry.task_id) + " (no longer on the board)"
 			                           : entry.task_title));
-			m_task_links[entry.id] = task_link;
+			m_task_links[entry.id] = {entry.task_id, task_link};
 
 			// A live task opens in the quick look on a plain click, as a card's
 			// title does on the board; the href stays the task page, for a

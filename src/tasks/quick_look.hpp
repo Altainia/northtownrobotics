@@ -57,9 +57,11 @@ namespace tasks
 	struct quick_look_host
 	{
 		// "board" | "timeline", for "<title> is no longer on the <where>."
-		// (The attachments page says "board": it lists archived tasks, but the
-		// quick look opens only a live one.)
 		std::string_view where;
+		// Optional: the words after the title in place of "is no longer on the
+		// <where>." (the attachments page lists archived tasks, so it says
+		// "is archived or was deleted."). Empty: the board's and timeline's.
+		std::string_view gone{};
 		// After a close, and when the task pressed has vanished: the page is
 		// redrawn from the database.
 		std::function<void()> redraw;
