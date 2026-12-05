@@ -49,10 +49,13 @@ export async function unarchiveTask(page: Page) {
 // timeline's setup failed (2 full runs in 5). A person cannot type that soon
 // after a popup appears; the helper could.
 //
-// Scrolled into view first, as a person would have to: `fill` does not scroll,
-// and WebKit's focus does not either (Chromium's does), so on the task page
-// the field stayed below the fold and assignee_picker.js hid its matches, as
-// it does for a field out of sight.
+// Scrolled into view first, because `fill` does not scroll its field into
+// view in WebKit (it does in Chromium): on the task page the field stayed
+// below the fold and assignee_picker.js hid its matches, as it does for a
+// field out of sight. Real typing does scroll in WebKit (Tab, a click, and a
+// key pressed in a focused field scrolled away all bring it into view), so
+// this is the helper's gap, not a person's (docs/known-issues.md, "Popups in
+// WebKit and Firefox").
 export async function addAssignee(page: Page, name: string, picker = '#task-editor-assignees') {
   const search = page.locator(`${picker}-search`);
   const match = page.locator(`${picker}-matches`).getByRole('button', { name: `Add ${name}`, exact: true });

@@ -3867,9 +3867,15 @@ Spec `docs/superpowers/specs/2026-11-28-task-quick-look-design.md`.
   `for e in webkit firefox; do NORTHTOWN_E2E_ENGINES=$e npx playwright test || break; done`.
   Putting them in the default run would need a bootstrap admin and coach per engine in both specs,
   as `webkit-iphone` has for board drag. WebKit needs `webkitEnv` too (Board drag and drop, below).
-  One WebKit difference in the helpers: a focused field is not scrolled into view, so
-  `addAssignee` scrolls the picker's field into view first, or `assignee_picker.js` hides the
-  matches of a field below the fold.
+  One WebKit difference in the helpers, and only there: Playwright's `fill` does not scroll its
+  field into view in WebKit (it does in Chromium), so a picker field below the fold stayed out of
+  sight and `assignee_picker.js` hid its matches, as it does for any field out of view.
+  `addAssignee` scrolls the field into view before `fill` for that reason. **A person does not hit
+  this**: checked 2026-12-05 in WebKit 26.5 with real key presses, on the task page and in the New
+  task popup, the field came into view when focused by Tab or a click (at 1280×800, 1280×420 and
+  390×844), and a key typed into a focused field scrolled out of view brought it back (at 1280×420,
+  390×844 and 390×500), with its matches shown every time. So the picker needs no scroll of its
+  own on input.
 - **A focus target created in the same update.** Wt writes a widget's script with the widget's own
   update and not in tree order, so the dialog's "focus the card" could run before the redrawn card
   existed (focus ended on `<body>`). `focusById` retries once on a `setTimeout(0)`; a target that
