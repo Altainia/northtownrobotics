@@ -48,11 +48,17 @@ export async function unarchiveTask(page: Page) {
 // name went in, the field came back empty, no match ever showed, and the
 // timeline's setup failed (2 full runs in 5). A person cannot type that soon
 // after a popup appears; the helper could.
+//
+// Scrolled into view first, as a person would have to: `fill` does not scroll,
+// and WebKit's focus does not either (Chromium's does), so on the task page
+// the field stayed below the fold and assignee_picker.js hid its matches, as
+// it does for a field out of sight.
 export async function addAssignee(page: Page, name: string, picker = '#task-editor-assignees') {
   const search = page.locator(`${picker}-search`);
   const match = page.locator(`${picker}-matches`).getByRole('button', { name: `Add ${name}`, exact: true });
   await expect(async () => {
     await waitForDomQuiet(page);
+    await search.scrollIntoViewIfNeeded();
     await search.fill(name);
     await expect(match).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 20_000 });

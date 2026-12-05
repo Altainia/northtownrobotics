@@ -3852,6 +3852,21 @@ Spec `docs/superpowers/specs/2026-11-28-task-quick-look-design.md`.
   popup inside a popup, and `dialog.js` decides whose an event is by the innermost `<dialog>` that
   contains its target (`mine()`). A control outside any dialog's markup, or a third nesting level
   with a different structure, is not covered by the tests (only one level is).
+- **Popups in WebKit and Firefox: checked by hand before a release, not in `npm test`.** Escape with
+  focus on the page (`task-quick-look.spec.ts`: the close question, a dirty inner popup's question,
+  the inner popup) and Revert changes… putting focus back where a keystroke typed at once still
+  counts (the quick look's "a keystroke at once…" and `tasks.spec.ts`'s) pass in WebKit 26.5 and
+  Firefox 153 as in Chromium, with no change to `dialog.js` or `field_value.js` (checked
+  2026-12-04). The opt-in projects `webkit-dialogs` and `firefox-dialogs`
+  (`playwright.config.ts`, under `NORTHTOWN_E2E_ENGINES=1`) run them with their specs' fixtures, about
+  a minute and a half each; they share those specs' single-use bootstrap admins, so each runs alone,
+  never with `main` or the other:
+  `for p in webkit-dialogs firefox-dialogs; do NORTHTOWN_E2E_ENGINES=1 npx playwright test --project=$p || break; done`.
+  Putting them in the default run would need a bootstrap admin and coach per engine in both specs,
+  as `webkit-iphone` has for board drag. WebKit needs `webkitEnv` too (Board drag and drop, below).
+  One WebKit difference in the helpers: a focused field is not scrolled into view, so
+  `addAssignee` scrolls the picker's field into view first, or `assignee_picker.js` hides the
+  matches of a field below the fold.
 - **A focus target created in the same update.** Wt writes a widget's script with the widget's own
   update and not in tree order, so the dialog's "focus the card" could run before the redrawn card
   existed (focus ended on `<body>`). `focusById` retries once on a `setTimeout(0)`; a target that

@@ -1267,6 +1267,9 @@ A third project, `webkit-iphone`, runs `board-drag.spec.ts` alone again in WebKi
 engine), with its own bootstrap admin and coach, touch synthesised in the page (the spec's
 `finger`), and WebKit launched without a snap VS Code's GTK/GIO paths (`webkitEnv`); see
 `docs/known-issues.md`, Board drag and drop. It needs `npx playwright install webkit`.
+Two more, `webkit-dialogs` and `firefox-dialogs`, exist only under `NORTHTOWN_E2E_ENGINES=1` and are
+run by hand before a release, one per invocation: the popup Escape and Revert-focus tests in WebKit
+and Firefox (`docs/known-issues.md`, "Popups in WebKit and Firefox", has the command).
 
 The suite runs **mail-configured** (`playwright.config.ts`'s `webServer.env` sets
 `NORTHTOWN_SMTP_HOST`), which is what makes the mail-gated controls exist for it at all. It also

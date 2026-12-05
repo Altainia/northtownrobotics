@@ -244,6 +244,34 @@ function webkitEnv(): { [key: string]: string } {
   }
   return env;
 }
+// The popup Escape and Revert-focus tests again, in WebKit and Firefox: by hand
+// before a release, never in the default run (docs/known-issues.md, "Popups in
+// WebKit and Firefox"). They reuse their specs' own bootstrap admins, whose
+// claim links are single-use, so each project runs alone, without `main` or
+// the other engine (each invocation starts a fresh server):
+//   for p in webkit-dialogs firefox-dialogs; do NORTHTOWN_E2E_ENGINES=1 npx playwright test --project=$p || break; done
+const DIALOG_ENGINE_TESTS = new RegExp(
+  [
+    // The specs' own fixtures, which the tests below need.
+    'a coach to drive the board as',
+    'provisions a task-board coach and a student',
+    // task-quick-look.spec.ts
+    'with focus on the page, Escape',
+    'a keystroke at once after Revert changes',
+  ].join('|'),
+);
+function dialogEngineProjects() {
+  if (!process.env.NORTHTOWN_E2E_ENGINES) return [];
+  const shared = {
+    testDir: './specs',
+    testMatch: /(task-quick-look|tasks)\.spec\.ts$/,
+    grep: DIALOG_ENGINE_TESTS,
+  };
+  return [
+    { ...shared, name: 'webkit-dialogs', use: { browserName: 'webkit' as const, launchOptions: { env: webkitEnv() } } },
+    { ...shared, name: 'firefox-dialogs', use: { browserName: 'firefox' as const } },
+  ];
+}
 // The same file run again in WebKit (the `webkit-iphone` project) needs its own
 // bootstrap admin and coach: the Chromium run claims the ones above, and the
 // two projects run at the same time against the one server.
@@ -417,6 +445,7 @@ export default defineConfig({
       testMatch: /board-drag\.spec\.ts$/,
       use: { browserName: 'webkit', launchOptions: { env: webkitEnv() } },
     },
+    ...dialogEngineProjects(),
   ],
   reporter: [['list'], ['html', { open: 'never' }]],
   webServer: {
