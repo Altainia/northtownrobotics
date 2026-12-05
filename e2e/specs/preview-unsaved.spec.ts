@@ -205,6 +205,7 @@ test.describe('Preview unsaved changes', () => {
       await expect(page).toHaveURL(new RegExp(`${path}$`));
       await expect(page.locator('#robot-season')).toHaveValue(typed);
       expect(questions.asked).toEqual([]);
+      await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
 
       // Another person opening the address sees no copy of theirs.
       const other = await coachSide.context.newPage();
@@ -300,6 +301,7 @@ test.describe('Preview unsaved changes', () => {
       await page.locator('a.site-brand').click();
       await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
       expect(questions.asked).toEqual([]);
+      await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
 
       await gotoSettled(page, '/admin/worklists/drafts');
       await expect(page.locator(`main a[href$="${path}"]`)).toHaveCount(1);
@@ -424,6 +426,7 @@ test.describe('Preview unsaved changes', () => {
       await page.locator('a.site-brand').click();
       await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
       expect(questions.asked).toEqual([]);
+      await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
 
       // The copy is still there; typing something new makes leaving ask.
       await openEditor(page, path);

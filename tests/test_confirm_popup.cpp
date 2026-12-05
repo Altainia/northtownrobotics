@@ -11,6 +11,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 
 #include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -504,4 +505,74 @@ TEST_CASE("an in-place question focuses its safe button when asked to, and nothi
 	host->clear();
 	ui::add_inline_confirmation(host, delete_bob(r), ui::inline_focus::safe);
 	CHECK(find<Wt::WPushButton>(*host, "delete-bob-safe")->hasFocus());
+}
+
+// A question the browser asks alone (site_shell's #leave-dialog, which
+// form_dirty.js opens and answers): built by the same code as a
+// confirm_popup's question, so the two cannot drift apart, with the answer
+// ids its script names. Built closed, once, on the full render.
+TEST_CASE("a scripted question has a popup question's structure, under its own answer ids", "[confirm_popup]")
+{
+	fixture f;
+	record  r;
+	auto* const host    = f.root.addNew<Wt::WContainerWidget>();
+	const auto  answers = ui::add_scripted_question(host, "leave-dialog",
+	                                                ui::scripted_question{
+	                                                  .question     = "Discard what you've entered?",
+	                                                  .safe_label   = "Keep editing",
+	                                                  .safe_id      = "leave-keep",
+	                                                  .action_label = "Discard",
+	                                                  .action_id    = "leave-discard",
+	                                                });
+	REQUIRE(answers.safe != nullptr);
+	REQUIRE(answers.action != nullptr);
+	CHECK(answers.safe->id() == "leave-keep");
+	CHECK(answers.action->id() == "leave-discard");
+
+	auto* const dialog = dialog_in(*host);
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->id() == "leave-dialog");
+	CHECK_FALSE(dialog->is_open());
+	CHECK(dialog->title() == "Discard what you've entered?");
+
+	// The popup's question, asked, for comparison.
+	f.popup->ask(delete_bob(r), *f.opener);
+	auto* const asked = dialog_in(*f.popup);
+	REQUIRE(asked != nullptr);
+
+	// Each answer as a confirm_popup draws it: the same kinds, the safe one
+	// autofocused, both marked for confirm.js's double-click guard.
+	const auto html = render(*host);
+	const auto tag_of = [&html](const std::string& id) {
+		const auto at    = html.find("id=\"" + id + "\"");
+		const auto start = html.rfind('<', at);
+		return html.substr(start, html.find('>', at) - start);
+	};
+	const auto popup_html = render(*f.popup);
+	const auto popup_tag  = [&popup_html](const std::string& id) {
+		const auto at    = popup_html.find("id=\"" + id + "\"");
+		const auto start = popup_html.rfind('<', at);
+		return popup_html.substr(start, popup_html.find('>', at) - start);
+	};
+	for(const auto& [tag, theirs]: {std::pair{tag_of("leave-keep"), popup_tag("delete-bob-safe")},
+	                                std::pair{tag_of("leave-discard"), popup_tag("delete-bob-action")}})
+	{
+		INFO(tag << "\n" << theirs);
+		for(const auto* const marker: {"button-secondary", "button-destructive", "autofocus", "data-confirm-safe",
+		                               "data-confirm-action"})
+		{
+			CHECK((tag.find(marker) != std::string::npos) == (theirs.find(marker) != std::string::npos));
+		}
+	}
+	CHECK(html.find("id=\"leave-keep\"") < html.find("id=\"leave-discard\""));
+
+	// The same containers around them: .confirm-dialog > .confirm-body
+	// [data-confirm] > .confirm-actions.
+	CHECK(dialog->hasStyleClass("confirm-dialog"));
+	CHECK(asked->hasStyleClass("confirm-dialog"));
+	auto* const body = answers.safe->parent()->parent();
+	REQUIRE(body != nullptr);
+	CHECK(answers.safe->parent()->hasStyleClass("confirm-actions"));
+	CHECK(body->hasStyleClass("confirm-body"));
+	CHECK(html.find("data-confirm=\"\"") != std::string::npos);
 }

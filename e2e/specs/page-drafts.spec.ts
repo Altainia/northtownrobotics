@@ -473,6 +473,93 @@ test.describe('Page drafts', () => {
     }
   });
 
+  test('the Back question: Escape, Close or a click outside keep editing; Back during a link question keeps the guard', async ({
+    browser,
+  }) => {
+    // An account of its own: the coach's sign-ins are near the per-username
+    // cap of ten an hour already.
+    const leaver = await members.create(browser, 'coach', 'Coach');
+    const context = await newContext(browser);
+    // Counts popstate events ahead of form_dirty.js's own listener (which
+    // stops the event), so a test knows a Back has been handled.
+    await context.addInitScript(() => {
+      window.addEventListener(
+        'popstate',
+        () => {
+          (window as unknown as { e2ePops: number }).e2ePops =
+            ((window as unknown as { e2ePops?: number }).e2ePops ?? 0) + 1;
+        },
+        true,
+      );
+    });
+    const page = await context.newPage();
+    const typed = 'Typed, then the Back question dismissed';
+    const open = page.locator('dialog#leave-dialog[open]');
+    async function back() {
+      const before = await page.evaluate(() => (window as unknown as { e2ePops?: number }).e2ePops ?? 0);
+      await page.evaluate(() => window.history.back());
+      await page.waitForFunction((n) => ((window as unknown as { e2ePops?: number }).e2ePops ?? 0) > n, before);
+    }
+    // The guard entry is put back by the popup's close event, which the
+    // browser dispatches a task after the close: a Back pressed before it
+    // would find no guard (no person is that fast).
+    async function guardBack() {
+      await page.waitForFunction(() => {
+        const state = window.history.state as { ntrDirtyGuard?: boolean } | null;
+        return !!state && state.ntrDirtyGuard === true;
+      });
+    }
+    try {
+      await signIn(page, leaver);
+      await gotoSettled(page, '/admin');
+      await openEditor(page);
+      await setForm(page, [['#page-meta-description', typed]]);
+      const asked = nativeDialogs(page);
+
+      // Each way of closing the Back question other than Discard is Keep
+      // editing: still here, still typed, and the next Back asks again.
+      for (const [how, dismiss] of [
+        ['Escape', () => page.keyboard.press('Escape')],
+        ['Close', () => page.locator('#leave-dialog-close').click()],
+        ['a click outside', () => page.mouse.click(4, 4)],
+      ] as const) {
+        await back();
+        await expect(open, how).toBeVisible();
+        await expect(page.locator('#leave-keep'), how).toBeFocused();
+        await dismiss();
+        await expect(open, how).toHaveCount(0);
+        await guardBack();
+        await expect(page, how).toHaveURL(/\/admin\/pages\/frc$/);
+        await expect(page.locator('#page-meta-description'), how).toHaveValue(typed);
+        await expect(page.locator('#editor-bar-status'), how).toHaveText('Unsaved changes');
+      }
+
+      // Back while a link's question is open: the question stays the link's,
+      // and Keep editing leaves the history guard in place, so the next Back
+      // still asks rather than leaving the page.
+      await page.locator('#site-nav a[data-slug="frc"]').click();
+      await expect(open).toBeVisible();
+      await back();
+      await expect(open).toBeVisible();
+      await answerLeave(page, 'keep');
+      await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
+      await guardBack();
+      await back();
+      await answerLeave(page, 'keep');
+      await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
+      await expect(page.locator('#page-meta-description')).toHaveValue(typed);
+
+      // And Discard from there goes back.
+      await guardBack();
+      await back();
+      await answerLeave(page, 'discard');
+      await expect(page).toHaveURL(/\/admin$/);
+      expect(asked).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
   test("a coach publishes a drafter's new page with a tray photo; the nav follows Publish and Unpublish", async ({
     browser,
   }) => {

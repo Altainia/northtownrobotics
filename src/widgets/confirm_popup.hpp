@@ -14,6 +14,7 @@
 namespace Wt
 {
 	class WLineEdit;
+	class WPushButton;
 	class WText;
 } // namespace Wt
 
@@ -129,6 +130,35 @@ namespace ui
 		// action, or a caller's own) is not read as a cancel.
 		bool                                  m_server_closing{false};
 	};
+
+	// A question the browser asks and answers alone, with no server half: the
+	// leave question (site_shell's #leave-dialog), which
+	// resources/js/form_dirty.js opens over a held link or Back. Its answer
+	// ids are the script's own, not <id>-safe and <id>-action.
+	struct scripted_question
+	{
+		std::string question;     // the popup's heading
+		std::string safe_label;   // "Keep editing"
+		std::string safe_id;      // "leave-keep"
+		std::string action_label; // "Discard"
+		std::string action_id;    // "leave-discard"
+		button_kind action_kind{button_kind::destructive};
+	};
+
+	struct scripted_answers
+	{
+		Wt::WPushButton* safe{nullptr};
+		Wt::WPushButton* action{nullptr};
+	};
+
+	// The <dialog> a confirm_popup asks in, filled once with a question as
+	// ask() fills it (the same containers, the safe button first and
+	// autofocused, both answers under confirm.js's double-click guard) and
+	// left closed. The script opens it; the server never does, and the
+	// buttons have no server half: the caller marks them for the script.
+	// BUILD IT ON THE FULL RENDER, like a confirm_popup.
+	scripted_answers add_scripted_question(Wt::WContainerWidget* parent, const std::string& dialog_id,
+	                                       const scripted_question& q);
 
 	// Where the focus goes when an in-place question is drawn.
 	enum class inline_focus

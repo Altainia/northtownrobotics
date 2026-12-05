@@ -260,4 +260,10 @@ TEST_CASE("every page carries the leave question, Keep editing first", "[site_sh
 	CHECK(discard_tag.find("data-leave-action=\"discard\"") != std::string::npos);
 	CHECK(discard_tag.find("button-destructive") != std::string::npos);
 	CHECK(html.find(">Discard<", discard) != std::string::npos);
+
+	// Built by ui::add_scripted_question, a confirm_popup question's own
+	// structure: each answer marked for confirm.js's double-click guard.
+	CHECK(keep_tag.find("data-confirm-safe") != std::string::npos);
+	CHECK(discard_tag.find("data-confirm-action") != std::string::npos);
+	CHECK(html.find("data-confirm=\"\"", dialog) < keep);
 }

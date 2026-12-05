@@ -472,8 +472,14 @@
       // Leaving the guard for the page's own entry: nothing has moved yet.
       event.stopImmediatePropagation();
       // Already asking: a second step back while the question is open is not
-      // answered (docs/known-issues.md, a multi-step jump).
-      if (leaving) return;
+      // answered (docs/known-issues.md, a multi-step jump). While it asks
+      // about a link, this Back used up the guard and nothing would put it
+      // back (Keep editing does so only for a Back's question): put it back
+      // now, so the Back after a Keep editing still asks.
+      if (leaving) {
+        if (!leaving.back) pushGuard();
+        return;
+      }
       if (ask({ back: true })) return;
       leaving = { back: true };
       answer(window.confirm(QUESTION));

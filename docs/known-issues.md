@@ -4216,7 +4216,9 @@ so the first Back lands on the page's own entry, which Wt cannot tell from stayi
   so unlike `window.confirm` it does not stop the browser while it is open. A second Back pressed
   while it is showing moves the history again and is not answered (the popup still asks about the
   first); Keep editing then pushes the guard on the entry the browser is now at, with the same
-  address-bar mismatch as a jump. Its close event is dispatched some time after the close and can
+  address-bar mismatch as a jump. A Back pressed while it asks about a **link** is not answered
+  either (the question stays the link's), but its guard is pushed again at once, so after Keep
+  editing the next Back still asks. Its close event is dispatched some time after the close and can
   arrive after the next question has opened, so `form_dirty.js` reads a close that finds the popup
   open as an earlier one's.
 - **The guard stays after a save.** Typing pushes it, and saving cleans the form without taking

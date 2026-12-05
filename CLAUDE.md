@@ -511,7 +511,8 @@ field (an image key field, `mark_changed` on change) stays dirty when typed back
 naming the form in `data-dirty-for` take their label and disabled state from it (the server renders the clean words, enabled, which a browser without JavaScript
 keeps). While a form is dirty: a same-tab link is held in the capture phase (before `in_session.js` and
 Wt's own handlers) and "Discard what you've entered?" is asked in the site's own popup, `#leave-dialog`
-(built by `site_shell` on every page and opened only by the script; `window.confirm` only as a fallback on a
+(built by `site_shell` on every page through `ui::add_scripted_question`, a `confirm_popup` question's own
+structure and double-click guard under the script's ids, and opened only by the script; `window.confirm` only as a fallback on a
 page without the site shell: `leave-keep` focused, and Escape, Close or a click outside count as Keep
 editing; `leave-discard`, which clicks the link again and lets that click through, or loads its address
 when Wt redrew the link while the question was open), `beforeunload` asks the browser's own question,
@@ -858,7 +859,8 @@ removes it once answered, and `ui::inline_focus::safe` focuses its safe button a
 **`ui::typed_matches`** (surrounding ASCII whitespace ignored, else exact) on the press regardless,
 refusing with "Type <text> to confirm.". **A screen that confirms any other way is the copy**: the
 drafted editors' frame and Archive task keep the popups they had (spec non-goal); nothing new joins
-them.
+them. A question only a script opens and answers (`#leave-dialog`) is built by
+**`ui::add_scripted_question`**, the same dialog, body and buttons under the script's own answer ids.
 
 **`src/widgets/outside_press.hpp` — a press outside an open panel or menu closes it.**
 `ui::outside_press` is one capture-phase `pointerdown` listener on the document, sent with

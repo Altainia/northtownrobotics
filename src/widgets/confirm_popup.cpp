@@ -47,6 +47,16 @@ namespace ui
 			int& m_count;
 		};
 
+		// The two answers' ids: <id>-safe and <id>-action, unless a scripted
+		// question names its own.
+		struct answer_ids
+		{
+			std::string safe;
+			std::string action;
+		};
+
+		answer_ids ids_of(const confirmation& c) { return {c.id + "-safe", c.id + "-action"}; }
+
 		// What both forms hold below the question.
 		struct parts
 		{
@@ -61,7 +71,7 @@ namespace ui
 		// something must be typed, for confirm.js to enable — never in place,
 		// where no script may be running to enable it (confirm.js disables it
 		// there itself, when it runs).
-		parts add_body(Wt::WContainerWidget* box, const confirmation& c, bool in_popup)
+		parts add_body(Wt::WContainerWidget* box, const confirmation& c, bool in_popup, const answer_ids& ids)
 		{
 			parts out;
 			// confirm.js looks for the action inside the nearest of these.
@@ -106,8 +116,8 @@ namespace ui
 
 			auto* const actions = box->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("confirm-actions");
-			out.safe   = add_button(actions, c.safe_label, button_kind::secondary, c.id + "-safe");
-			out.action = add_button(actions, c.action_label, c.action_kind, c.id + "-action");
+			out.safe   = add_button(actions, c.safe_label, button_kind::secondary, ids.safe);
+			out.action = add_button(actions, c.action_label, c.action_kind, ids.action);
 			out.action->setAttributeValue("data-confirm-action", "");
 			// Both answers: confirm.js drops a double click's second click on
 			// either, so the click that asked never answers too.
@@ -119,6 +129,38 @@ namespace ui
 				// the browser alone.
 				out.action->setAttributeValue("disabled", "disabled");
 			}
+			return out;
+		}
+
+		// The <dialog> a question is asked in, built on the full render.
+		modal_dialog* add_question_dialog(Wt::WContainerWidget* parent, const std::string& dialog_id)
+		{
+			auto* const dialog = parent->addNew<modal_dialog>(dialog_id, "");
+			dialog->addStyleClass("confirm-dialog");
+			return dialog;
+		}
+
+		struct filled
+		{
+			Wt::WContainerWidget* fill{nullptr};
+			parts                 body;
+		};
+
+		// The question in the popup: its heading, what describes it, and its
+		// body in a .confirm-body that a refill takes out whole.
+		filled fill_question(modal_dialog* dialog, const confirmation& c, const answer_ids& ids)
+		{
+			dialog->set_title(c.question);
+			// Heard with the question. Emptied for one with no explanation: Wt
+			// cannot remove an attribute, and an empty list names nothing.
+			dialog->setAttributeValue("aria-describedby", c.explanation.empty() ? std::string{} : explanation_id(c));
+			filled out;
+			out.fill = dialog->content()->addNew<Wt::WContainerWidget>();
+			out.fill->setStyleClass("confirm-body");
+			out.body = add_body(out.fill, c, true, ids);
+			// The safe button is what showModal() focuses, so Enter, or a
+			// second click landing where the opener was, never confirms.
+			out.body.safe->setAttributeValue("autofocus", "autofocus");
 			return out;
 		}
 
@@ -155,8 +197,7 @@ namespace ui
 	confirm_popup::confirm_popup(const std::string& dialog_id)
 	{
 		setStyleClass("confirm-popup");
-		m_dialog = addNew<modal_dialog>(dialog_id, "");
-		m_dialog->addStyleClass("confirm-dialog");
+		m_dialog = add_question_dialog(this, dialog_id);
 		m_dialog->closed().connect(this, &confirm_popup::dialog_closed);
 		require_confirm_script();
 	}
@@ -168,20 +209,10 @@ namespace ui
 		// Refill, never rebuild: the <dialog> was made on the full render.
 		retire_fill();
 		m_current = std::move(c);
-		m_dialog->set_title(m_current.question);
-		// Heard with the question. Emptied for one with no explanation: Wt
-		// cannot remove an attribute, and an empty list names nothing.
-		m_dialog->setAttributeValue("aria-describedby",
-		                            m_current.explanation.empty() ? std::string{} : explanation_id(m_current));
-		m_fill = m_dialog->content()->addNew<Wt::WContainerWidget>();
-		m_fill->setStyleClass("confirm-body");
-
-		const auto built = add_body(m_fill, m_current, true);
-		m_typed          = built.typed;
-		m_typed_error    = built.typed_error;
-		// The safe button is what showModal() focuses, so Enter, or a second
-		// click landing where the opener was, never confirms.
-		built.safe->setAttributeValue("autofocus", "autofocus");
+		const auto [fill, built] = fill_question(m_dialog, m_current, ids_of(m_current));
+		m_fill        = fill;
+		m_typed       = built.typed;
+		m_typed_error = built.typed_error;
 		built.safe->clicked().connect([this] {
 			const handling running{m_handling};
 			const auto     serial  = m_dialog->open_serial();
@@ -296,6 +327,23 @@ namespace ui
 		}
 	}
 
+	scripted_answers add_scripted_question(Wt::WContainerWidget* parent, const std::string& dialog_id,
+	                                       const scripted_question& q)
+	{
+		auto* const dialog = add_question_dialog(parent, dialog_id);
+		const confirmation c{
+		  .question     = q.question,
+		  .safe_label   = q.safe_label,
+		  .action_label = q.action_label,
+		  .action_kind  = q.action_kind,
+		  .id           = dialog_id,
+		};
+		const auto built = fill_question(dialog, c, answer_ids{q.safe_id, q.action_id}).body;
+		// The double-click guard on its answers.
+		require_confirm_script();
+		return {built.safe, built.action};
+	}
+
 	Wt::WContainerWidget* add_inline_confirmation(Wt::WContainerWidget* parent, confirmation c, inline_focus focus)
 	{
 		auto* const box = parent->addNew<Wt::WContainerWidget>();
@@ -309,7 +357,7 @@ namespace ui
 		auto* const question = add_paragraph(box, c.question, "confirm-question");
 		question->setId(c.id + "-question");
 
-		const auto built   = add_body(box, c, false);
+		const auto built   = add_body(box, c, false, ids_of(c));
 		const auto current = std::make_shared<confirmation>(std::move(c));
 		auto* const typed  = built.typed;
 		auto* const error  = built.typed_error;

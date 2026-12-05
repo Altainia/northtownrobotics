@@ -396,6 +396,9 @@ add_executable(test_site_shell test_site_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
+  # The leave question is built by ui::add_scripted_question.
+  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/theme_switch.cpp)
 target_include_directories(test_site_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_site_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
@@ -409,7 +412,10 @@ add_executable(test_theme_switch test_theme_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/theme_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp)
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
+  # The leave question is built by ui::add_scripted_question.
+  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp)
 target_include_directories(test_theme_switch PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_theme_switch PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
 catch_discover_tests(test_theme_switch)

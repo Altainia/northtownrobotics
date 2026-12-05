@@ -18,6 +18,7 @@ import {
   clickSettled,
   gotoSettled,
   markUnscripted,
+  nativeDialogs,
   setForm,
   submitForm,
   waitForDomQuiet,
@@ -2395,6 +2396,28 @@ test.describe('the board, signed in as a coach', () => {
     await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Task board' }).click();
     await answerLeave(page, 'keep');
     await expect(page.locator('#task-editor-title')).toHaveValue('Task page save button fixture, edited again');
+  });
+
+  // The breadcrumb is a plain page link (ui::page_link, no data-in-session):
+  // Discard lets the held click through and the browser loads the board,
+  // with no Leave page? prompt after it (the marks are cleared first).
+  test('Discard on a plain page link loads its address, asking nothing more', async ({ page }) => {
+    const path = await freshTask(page, 'Task page leave by breadcrumb fixture');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const asked = nativeDialogs(page);
+    await page.locator('#task-editor-title').fill('Task page leave by breadcrumb fixture, never saved');
+    await expect(page.locator('#task-form')).toHaveAttribute('data-dirty', '1');
+
+    const crumb = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Task board' });
+    await expect(crumb).not.toHaveAttribute('data-in-session', /.*/);
+    await crumb.click();
+    await answerLeave(page, 'discard');
+    await page.waitForURL(/\/tasks\/?$/);
+    await expect(page.locator('#task-editor-title')).toHaveCount(0);
+    expect(asked).toEqual([]);
+
+    await gotoSettled(page, path);
+    await expect(page.locator('#task-editor-title')).toHaveValue('Task page leave by breadcrumb fixture');
   });
 
   test('a field typed and put back leaves Save changes disabled', async ({ page }) => {
