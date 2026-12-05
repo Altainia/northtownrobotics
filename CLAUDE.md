@@ -1292,8 +1292,8 @@ engine), with its own bootstrap admin and coach, touch synthesised in the page (
 Two more, `webkit-dialogs` and `firefox-dialogs`, exist only under `NORTHTOWN_E2E_ENGINES=webkit` or
 `=firefox`, which defines that engine's project alone (never `main` or the others; any other value
 is an error), and are run by hand before a release, one per invocation: the popup Escape and
-Revert-focus tests in WebKit
-and Firefox (`docs/known-issues.md`, "Popups in WebKit and Firefox", has the command).
+Revert-focus tests in WebKit and Firefox (`docs/known-issues.md`, "Popups in WebKit and Firefox",
+has the command).
 
 The suite runs **mail-configured** (`playwright.config.ts`'s `webServer.env` sets
 `NORTHTOWN_SMTP_HOST`), which is what makes the mail-gated controls exist for it at all. It also
