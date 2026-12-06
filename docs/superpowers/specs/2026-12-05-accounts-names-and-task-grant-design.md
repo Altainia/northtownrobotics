@@ -70,7 +70,7 @@ In conversation the user decided four things:
 
 ### The name rules
 
-One pure function, `auth::normalize_display_name(text)`, defines a name, and one, `auth::display_name_refusal(normalized)`, says what is wrong with it. Every path that sets a display name goes through both: self-service, the coach's override, account creation, `--create-admin` and the seed. Claiming an account does not ask for a name; the person can change it from My account afterwards (builder check; my call).
+One pure function, `auth::normalize_display_name(text)`, defines a name, and one, `auth::display_name_refusal(normalized)`, says what is wrong with it. Every path that sets a display name goes through both: self-service, the coach's override, account creation, `--create-admin` and the seed. Claiming an account offers a choice of name (below).
 
 - **Normalizing:**
   - Leading and trailing whitespace is removed.
@@ -94,6 +94,19 @@ One pure function, `auth::normalize_display_name(text)`, defines a name, and one
   - A refusal keeps what was typed and says why.
   - A success updates the header's name, My account's header card and the badge initials, and records a history row with the actor being the account itself.
 - **Without the permission,** the card shows the name with "Your name can be changed by a coach." and no button. The page answers the same sentence and no form.
+
+### Choosing a name when claiming an account
+
+The user's decision: the claim page (`/claim/<token>`) offers the person a choice of display name. It is optional.
+
+- **Holding the name permission** (the default): below the password fields, a "Display name" field is pre-filled with the account's current name, with the rules' hint. Left as it is, or blanked, the name is kept. Changed, it is normalized and checked by the same rules.
+- **Not holding the permission:** no field. The page says "Your name on the site: <name>." so the person still sees what they will be called.
+- **One step:** the new name is applied in the same step as the password.
+  - A refused name refuses the whole claim with the name's sentence, keeping the token unspent and what was typed (the password fields excepted, as today).
+  - A name equal to another account's gets "That name is already in use. Choose another."
+- **The history:** a changed name records a history row with the account as its own actor.
+- **Without JavaScript:** it works the same, since the claim page is already a plain form.
+- **Tests:** a new a11y state for the claim page with the name field, and one for the page without the permission.
 
 ### The coach's override
 
