@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
+#include <utility>
 
 #include "auth/display_name_rules.hpp"
 
@@ -104,4 +105,74 @@ TEST_CASE("the key folds ASCII letters to lower case and nothing else", "[displa
 TEST_CASE("the taken-name sentence never names the other account", "[display-name]")
 {
 	CHECK(auth::display_name_taken_sentence == "That name is already in use. Choose another.");
+}
+
+namespace
+{
+	// One code point as UTF-8, so a test can walk a whole range.
+	std::string utf8(char32_t c)
+	{
+		std::string out;
+		if(c < 0x80)
+		{
+			out.push_back(static_cast<char>(c));
+		}
+		else if(c < 0x800)
+		{
+			out.push_back(static_cast<char>(0xC0 | (c >> 6)));
+			out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+		}
+		else if(c < 0x10000)
+		{
+			out.push_back(static_cast<char>(0xE0 | (c >> 12)));
+			out.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
+			out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+		}
+		else
+		{
+			out.push_back(static_cast<char>(0xF0 | (c >> 18)));
+			out.push_back(static_cast<char>(0x80 | ((c >> 12) & 0x3F)));
+			out.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
+			out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+		}
+		return out;
+	}
+} // namespace
+
+TEST_CASE("a name of only a Hangul filler is refused", "[display-name]")
+{
+	// U+3164 HANGUL FILLER is a letter (Lo) that draws nothing.
+	CHECK(auth::display_name_refusal(utf8(0x3164)).has_value());
+}
+
+TEST_CASE("a name with a tag-character suffix is refused", "[display-name]")
+{
+	// "Sam" followed by TAG LATIN SMALL LETTER X and CANCEL TAG: it draws as "Sam".
+	CHECK(auth::display_name_refusal("Sam" + utf8(0xE0078) + utf8(0xE007F)).has_value());
+}
+
+TEST_CASE("a name with a variation selector is refused", "[display-name]")
+{
+	CHECK(auth::display_name_refusal("Sam" + utf8(0xFE0F)).has_value());
+}
+
+TEST_CASE("every character that draws nothing is refused, in each range", "[display-name]")
+{
+	const std::pair<char32_t, char32_t> ranges[] = {
+	    {0xE0001, 0xE0001}, {0xE0020, 0xE007F}, {0x1D173, 0x1D17A}, {0x1BCA0, 0x1BCA3}, {0x13430, 0x1343F},
+	    {0xFE00, 0xFE0F},   {0xE0100, 0xE01EF}, {0x034F, 0x034F},   {0x180B, 0x180D},   {0x180F, 0x180F},
+	    {0x17B4, 0x17B5},   {0x115F, 0x1160},   {0x3164, 0x3164},   {0xFFA0, 0xFFA0},   {0x2800, 0x2800},
+	};
+	for(const auto& [first, last] : ranges)
+	{
+		for(char32_t c = first; c <= last; ++c)
+		{
+			INFO("U+" << std::hex << static_cast<unsigned>(c));
+			CHECK(auth::display_name_refusal("Sam" + utf8(c)).has_value());
+		}
+	}
+	// Their neighbours draw something and are left alone.
+	CHECK_FALSE(auth::display_name_refusal("Sam" + utf8(0x1161)).has_value()); // HANGUL JUNGSEONG A
+	CHECK_FALSE(auth::display_name_refusal("Sam" + utf8(0x2801)).has_value()); // BRAILLE PATTERN DOTS-1
+	CHECK_FALSE(auth::display_name_refusal("Sam" + utf8(0x17B6)).has_value()); // KHMER VOWEL SIGN AA
 }

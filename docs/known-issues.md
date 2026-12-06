@@ -4515,8 +4515,15 @@ address.
 ### Two names can still look alike
 
 The name rules (`src/auth/display_name_rules.hpp`) tidy whitespace, fold ASCII case into the key, and
-refuse `@`, control characters and the invisible format characters in their own table, so two names
-cannot differ only by something nobody can see. They do not normalize Unicode composition (NFC) and
+refuse `@`, control characters and every character their own table (`draws_nothing` in
+`display_name_rules.cpp`) lists as drawing nothing: the invisible format characters (Cf) and the tag
+characters, the variation selectors (an emoji's presentation selector included, so "Sam❤️" is refused while
+"Sam❤" is not), the combining grapheme joiner, the Mongolian free variation selectors, the Khmer inherent
+vowels, the Hangul fillers and the blank Braille pattern. So two names cannot differ only by one of those,
+and no name is made of them alone. The table is ours and checked against Unicode by hand, not generated
+from its database: a character that draws nothing and is missing from it, or one a future Unicode version
+adds, would still pass, and how a character draws is finally up to the reader's font. They do not
+normalize Unicode composition (NFC) and
 know nothing of lookalike letters: a composed and a decomposed "Zoë", a Latin "a" and a Cyrillic "а",
 or an "É" and an "é" (only ASCII letters are folded) are different keys. There is no ICU in this tree;
 the spec accepts the gap. A Cf character outside the table (one that draws something, such as an

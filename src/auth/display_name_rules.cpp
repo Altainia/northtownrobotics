@@ -22,19 +22,34 @@ namespace auth
 		// Unicode Cc: C0, DEL and C1.
 		constexpr bool is_control(char32_t c) { return c <= 0x1F || (c >= 0x7F && c <= 0x9F); }
 
-		// The Unicode Cf characters that draw nothing or reorder what is drawn:
-		// the soft hyphen, the Arabic letter mark, the Mongolian vowel
-		// separator, the zero-width space, non-joiner and joiner and the
-		// directional marks, the embeddings and overrides, the invisible
-		// operators, the isolates and the deprecated format characters, the
-		// byte order mark, and the interlinear annotation characters. Our own
-		// table, since there is no ICU here; a Cf character outside it (an
-		// Arabic number sign, say) draws something and is left alone.
-		constexpr bool is_invisible_format(char32_t c)
+		// Every character that draws nothing, whatever its category, so that two
+		// names cannot differ only by one of them, and no name is made of them
+		// alone. Our own table, since there is no ICU here:
+		// - Cf that draws nothing or reorders what is drawn: the soft hyphen,
+		//   the Arabic letter mark, the Mongolian vowel separator, the zero-width
+		//   space, non-joiner and joiner and the directional marks, the
+		//   embeddings and overrides, the invisible operators, the isolates and
+		//   the deprecated format characters, the byte order mark, the
+		//   interlinear annotation characters, the Egyptian hieroglyph format
+		//   controls, the shorthand format controls, the musical symbol
+		//   beam and phrase controls, and the tag characters;
+		// - Mn that draws nothing: the combining grapheme joiner, the Mongolian
+		//   free variation selectors, the Khmer inherent vowels and both blocks
+		//   of variation selectors (so an emoji's presentation selector is
+		//   refused too: a name with one and a name without look the same);
+		// - letters and symbols that draw nothing: the four Hangul fillers and
+		//   the blank Braille pattern.
+		// A Cf character outside it (an Arabic number sign, say) draws
+		// something and is left alone.
+		constexpr bool draws_nothing(char32_t c)
 		{
-			return c == 0x00AD || c == 0x061C || c == 0x180E || (c >= 0x200B && c <= 0x200F) ||
+			return c == 0x00AD || c == 0x034F || c == 0x061C || c == 0x115F || c == 0x1160 ||
+			       (c >= 0x17B4 && c <= 0x17B5) || (c >= 0x180B && c <= 0x180F) || (c >= 0x200B && c <= 0x200F) ||
 			       (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x2064) || (c >= 0x2066 && c <= 0x206F) ||
-			       c == 0xFEFF || (c >= 0xFFF9 && c <= 0xFFFB);
+			       c == 0x2800 || c == 0x3164 || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || c == 0xFFA0 ||
+			       (c >= 0xFFF9 && c <= 0xFFFB) || (c >= 0x13430 && c <= 0x1343F) || (c >= 0x1BCA0 && c <= 0x1BCA3) ||
+			       (c >= 0x1D173 && c <= 0x1D17A) || c == 0xE0001 || (c >= 0xE0020 && c <= 0xE007F) ||
+			       (c >= 0xE0100 && c <= 0xE01EF);
 		}
 	} // namespace
 
@@ -81,7 +96,7 @@ namespace auth
 				return "That name could not be read as text. Type it again.";
 			}
 			has_at     = has_at || unit.code == '@';
-			has_unseen = has_unseen || is_control(unit.code) || is_invisible_format(unit.code);
+			has_unseen = has_unseen || is_control(unit.code) || draws_nothing(unit.code);
 			++length;
 			at += unit.length;
 		}

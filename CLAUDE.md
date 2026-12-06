@@ -420,7 +420,9 @@ Display names and the task grant (group 4, spec `2026-12-05-accounts-names-and-t
 is complete (auth migration version 7). **What a display name is** is
 `src/auth/display_name_rules.{hpp,cpp}`: `normalize_display_name` (ends trimmed, every whitespace run,
 the Unicode spaces included, one space), `display_name_refusal` (empty, `@`, over 40 code points, a Cc
-or invisible Cf character from our own table, or not valid UTF-8) and `display_name_key` (ASCII
+character or one that draws nothing, of any category, from our own table `draws_nothing`: invisible Cf
+and the tag characters, the variation selectors, the Hangul fillers, the blank Braille pattern and the
+rest; or not valid UTF-8) and `display_name_key` (ASCII
 letters lower-cased), stored as `auth_user.display_name_key` under the unique index
 `idx_auth_user_display_name_key`, which **is** the taken-name check: `create_user` and
 `user_db::set_display_name` let the insert or update fail and turn that one constraint

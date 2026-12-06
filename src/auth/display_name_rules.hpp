@@ -34,8 +34,8 @@ namespace auth
 
 	// What is wrong with a normalized name, as a sentence to show, or nullopt
 	// for a name that may be stored: refused when empty, not valid UTF-8,
-	// containing @, containing a control (Cc) or invisible format (Cf)
-	// character, or longer than display_name_max_length code points.
+	// containing @, containing a control (Cc) character or one that draws
+	// nothing (whatever its category), or longer than display_name_max_length code points.
 	std::optional<std::string> display_name_refusal(std::string_view normalized);
 
 	// The normalized name with ASCII letters folded to lower case, and
