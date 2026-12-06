@@ -138,6 +138,10 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	app->require("/js/form_dirty.js?v=" BUILD_VERSION);
 	// Dragging a task board card between columns (board_view's ntrBoardDrop).
 	app->require("/js/board_drag.js?v=" BUILD_VERSION);
+	// An optional part's box clearing its fields (the event editor's All
+	// day, Has an end time and Ends on a later day), with the page for the
+	// same reason.
+	app->require("/js/part_toggle.js?v=" BUILD_VERSION);
 }
 
 void site_shell::build_links()

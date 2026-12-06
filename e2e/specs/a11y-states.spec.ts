@@ -3335,6 +3335,51 @@ const states: PageState[] = [
     },
   },
   {
+    // The event editor with All day ticked (saved, and opened on a page
+    // load): the start and end time fields hidden, the date and the boxes
+    // shown.
+    name: 'event editor, all day',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const title = a11yEventTitle('all day', scheme);
+      await createA11yEvent(page, title);
+      await setForm(page, [['#event-all-day', { checked: true }]]);
+      await page.locator('#save-draft').click();
+      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await openA11yEvent(page, title);
+      await expect(page.locator('#event-start-time')).toBeHidden();
+    },
+    present: ['#event-date', '#event-all-day', '#event-ends-later-day'],
+    undo: async (page, scheme) => {
+      await deleteA11yEvent(page, a11yEventTitle('all day', scheme));
+    },
+  },
+  {
+    // The event editor with an end time on a later day: every picker and
+    // every box shown.
+    name: 'event editor with end time and later day',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const title = a11yEventTitle('end time', scheme);
+      await createA11yEvent(page, title);
+      await setForm(page, [
+        ['#event-has-end-time', { checked: true }],
+        ['#event-ends-later-day', { checked: true }],
+      ]);
+      await setForm(page, [
+        ['#event-end-time', '17:00'],
+        ['#event-end-date', '2099-04-20'],
+      ]);
+      await page.locator('#save-draft').click();
+      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await openA11yEvent(page, title);
+    },
+    present: ['#event-start-time', '#event-has-end-time', '#event-end-time', '#event-end-date'],
+    undo: async (page, scheme) => {
+      await deleteA11yEvent(page, a11yEventTitle('end time', scheme));
+    },
+  },
+  {
     // Publish…'s question for an event's draft, with its summary and the
     // NEEDS-INPUT list (a marker in the description). Answered Keep editing;
     // the event is deleted.
@@ -3387,7 +3432,7 @@ const states: PageState[] = [
     reach: async (page, scheme) => {
       const title = a11yEventTitle('unpublish', scheme);
       await createA11yEvent(page, title);
-      await setForm(page, [['#event-starts-at', '2001-03-12T08:30']]);
+      await setForm(page, [['#event-date', '2001-03-12'], ['#event-start-time', '08:30']]);
       await clickSettled(page, '#publish-event');
       await clickSettled(page, page.locator('dialog#editor-dialog[open] #publish-confirm'));
       await expect(page.locator('#event-editor-live')).toContainText('Published.');

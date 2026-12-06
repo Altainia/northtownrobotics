@@ -218,6 +218,9 @@ TEST_CASE("every field the seed loader reads survives the round trip")
 	e.description = "Event description";
 	e.season      = 2026;
 	e.kind        = "outreach";
+	// Not what derive_event_flags would work out from the times (it would
+	// set has_end_time), so a round trip proves the flags are carried.
+	e.has_end_date = true;
 	original.add_event(e);
 
 	REQUIRE(admin::export_content(original, dir).errors.empty());
@@ -272,6 +275,9 @@ TEST_CASE("every field the seed loader reads survives the round trip")
 	CHECK(events[0].description == "Event description");
 	CHECK(events[0].season == 2026);
 	CHECK(events[0].kind == "outreach");
+	CHECK_FALSE(events[0].all_day);
+	CHECK_FALSE(events[0].has_end_time);
+	CHECK(events[0].has_end_date);
 }
 
 TEST_CASE("seed_loader reads published and export writes it")

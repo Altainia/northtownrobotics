@@ -42,10 +42,11 @@ namespace admin
 	// The same format seed_loader.cpp reads, so a snapshot and an exported
 	// fixture are the same text.
 	inline constexpr const char* datetime_format = "yyyy-MM-ddTHH:mm";
-	// The shape an event's two date fields ask for, quoted in the editor's
-	// help text and in every refusal, so the message names the thing the
-	// coach has to type.
-	inline const std::string datetime_example = "2026-03-12T08:30";
+	// The shapes an event's date and time pickers take (and a browser with
+	// no picker asks to be typed), quoted in every refusal, so the message
+	// names the thing the coach has to type.
+	inline const std::string date_example = "2026-03-12";
+	inline const std::string time_example = "18:30";
 
 	std::string to_json(const page_snapshot& snap);
 	std::string to_json(const robot_entry& e);

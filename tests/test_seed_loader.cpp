@@ -110,6 +110,40 @@ TEST_CASE("seeding loads robots, sponsors, and events")
 	REQUIRE(db.load_events_by_season().size() == 1);
 }
 
+TEST_CASE("seed_loader reads an event's flags, and works them out when a fixture has none")
+{
+	const auto dir = make_content_dir("event-flags");
+	write_file(dir / "pages.json", R"({"pages":[]})");
+	write_file(dir / "robots.json", R"({"robots":[]})");
+	write_file(dir / "sponsors.json", R"({"sponsors":[]})");
+	write_file(dir / "events.json", R"({"events": [
+	  {"title":"Regional","starts_at":"2099-04-03T16:00","ends_at":"2099-04-05T14:00","season":2099},
+	  {"title":"Open house","starts_at":"2099-05-01T00:00","season":2099,
+	   "all_day":true,"has_end_time":false,"has_end_date":false}]})");
+
+	content_db db{":memory:"};
+	REQUIRE(content::seed_from_directory(db, dir).errors.empty());
+	const auto events = db.load_events_all();
+	REQUIRE(events.size() == 2);
+	for(const auto& event: events)
+	{
+		INFO(event.title);
+		if(event.title == "Regional")
+		{
+			// An old export: an end on a later day keeps its date and time.
+			CHECK_FALSE(event.all_day);
+			CHECK(event.has_end_time);
+			CHECK(event.has_end_date);
+		}
+		else
+		{
+			CHECK(event.all_day);
+			CHECK_FALSE(event.has_end_time);
+			CHECK_FALSE(event.has_end_date);
+		}
+	}
+}
+
 TEST_CASE("seed_loader reads published, and a fixture without it reads as published")
 {
 	// Every fixture in content/ predates the column and lists items that are

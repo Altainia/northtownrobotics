@@ -719,8 +719,8 @@ refused with `stale_draft_sentence` and kept, when the draft it was based on was
 discarded since, or, made with no draft, when a draft was saved since or the live item gained a revision
 (published, unpublished or reverted: `unsaved_copy::base_revision`, checked by `draft_db::save`'s
 `expected_revision`); it must be discarded before it can be saved. An event's Preview is refused while a
-time does not parse (`draft_item_editor::previewable`): a copy holds the entry, which cannot hold the
-text. The `unsaved_copy` discards never throw: they follow a write that succeeded, log a failure and
+date or time picker whose part is on does not read (`draft_item_editor::previewable`): a copy holds the
+entry, which cannot hold the text. The `unsaved_copy` discards never throw: they follow a write that succeeded, log a failure and
 answer false.
 
 **`media/tasks/` holds task attachment files, outside git like the rest of `media/`.** A second
@@ -788,9 +788,16 @@ refusal stops the boot rather than every request); `contact` has one (version 2,
 `contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
 4 is); `media` has one (version 2, `staff.asset_key`, a coach's photo, guarded on
 `pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,
-never rebuilt); `content` has one (version 2, "Robots, sponsors and events: published": a
+never rebuilt); `content` has two (version 2, "Robots, sponsors and events: published": a
 `published` column on `robot`, `sponsor` and `event`, default 1 so every existing row stays on the
-site, guarded on `pragma_table_info` per table, `content_migrations()` in `content_db.cpp`). The
+site, guarded on `pragma_table_info` per table, `content_migrations()` in `content_db.cpp`; version 3,
+an event's `all_day`, `has_end_time` and `has_end_date`, each guarded on `pragma_table_info`, the
+existing rows' flags worked out from their times by `content::derive_event_flags` (`event.hpp`) when a
+column was added). **Event JSON without the three keys** (a draft, unsaved copy or History snapshot from
+before, an old export or fixture) **gets its flags from `derive_event_flags` too**, never false, so an
+end on a later day keeps its date and time through a publish or a revert: `entity_snapshot.cpp` and
+`seed_loader.cpp` each call it, and a new reader of event JSON must. `content::event_end` is when an
+event ends (its end time; else the end of its last day). The
 `published` flag is Live / Not on site: every public read filters on it (`find_robot`,
 `load_sponsors_by_tier`, `load_upcoming_events`, `load_events_by_season`, each with
 `published_only = true` as the one form; an admin or preview read passes false), a new item starts
@@ -1149,8 +1156,13 @@ a person reads: attendance, the task board's cards, the task page, board setting
 notifications and the bell, My account, the admin screens, the public schedule (an event's
 `starts_at` is the wall time its editor typed: its date as is, no zone) and both mail digests.
 **One deliberate exception:** the admin Events list's Starts and Ends columns
-(`event_editor.cpp`'s `format_datetime`) print `2026-03-12T08:30`, the same text the editor's
-Starts and Ends fields take, so what is listed can be typed back as is. A mail has no browser: the task digest uses its
+(`event_editor.cpp`'s `list_start` / `list_end`) print `2026-03-12 08:30`, `2026-03-12, all day` or
+`17:00` (an end on the start's day), the same text the editor's date and time pickers take, so what is
+listed can be typed back as is. The editor is native `<input type="date">` / `type="time"` pickers with
+three `ui::form_checkbox`es (All day, Has an end time, Ends on a later day); a box that turns its part off
+hides it by CSS (`html[data-scripted]` and `:has(:checked)`, `_admin.scss`) and clears its fields through
+`resources/js/part_toggle.js` (`data-part-clears`); without JavaScript every field shows and an unticked
+box's field is ignored. A mail has no browser: the task digest uses its
 recipient's saved setting (`user_db::display_prefs_of`, carried as `task_digest_recipient::formats`)
 and the contact digest, sent to a team address rather than one account, the default
 (`display::date_format{}`, month first, 12-hour). Machine-readable values stay ISO: `datetime`

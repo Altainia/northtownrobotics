@@ -58,6 +58,22 @@ namespace
 		return Wt::WDateTime::fromString(text, admin::datetime_format);
 	}
 
+	// An event's three flags, read after its times. JSON written before
+	// they existed (a draft, unsaved copy or History snapshot, an old
+	// export) has none of the keys, and its flags are worked out from the
+	// times (content::derive_event_flags), never defaulted to false.
+	void read_event_flags(const Wt::Json::Object& obj, event_entry& e)
+	{
+		if(!obj.contains("all_day") || !obj.contains("has_end_time") || !obj.contains("has_end_date"))
+		{
+			content::derive_event_flags(e);
+			return;
+		}
+		e.all_day      = get_bool(obj, "all_day");
+		e.has_end_time = get_bool(obj, "has_end_time");
+		e.has_end_date = get_bool(obj, "has_end_date");
+	}
+
 	std::string put_datetime(const Wt::WDateTime& value)
 	{
 		return value.isValid() ? value.toString(admin::datetime_format).toUTF8() : std::string{};
@@ -249,6 +265,9 @@ namespace admin
 		obj["season"]      = e.season;
 		obj["kind"]        = put_string(e.kind);
 		obj["published"]   = e.published;
+		obj["all_day"]      = e.all_day;
+		obj["has_end_time"] = e.has_end_time;
+		obj["has_end_date"] = e.has_end_date;
 		return Wt::Json::serialize(obj);
 	}
 
@@ -343,6 +362,7 @@ namespace admin
 		e.season      = get_int(*root, "season");
 		e.kind        = get_string(*root, "kind");
 		e.published   = get_published(*root);
+		read_event_flags(*root, e);
 		return e;
 	}
 } // namespace admin

@@ -28,7 +28,8 @@ const PASSWORD = 'northtown-event-drafts-secret';
 const members = freshMembers({ prefix: 'e2e-edraft-', adminStateFile: eventDraftsAdminStateFile, password: PASSWORD });
 
 // Upcoming, whatever day the suite runs on.
-const UPCOMING = '2099-04-18T09:00';
+const UPCOMING_DATE = '2099-04-18';
+const UPCOMING_TIME = '09:00';
 
 type Account = { username: string; password: string };
 
@@ -168,7 +169,7 @@ test.describe('Event drafts', () => {
       await expect(page.locator('#picker-dialog')).toHaveCount(0);
       await setForm(page, [
         ['#event-title', title],
-        ['#event-starts-at', UPCOMING],
+        ['#event-date', UPCOMING_DATE], ['#event-start-time', UPCOMING_TIME],
         ['#event-location', 'Northtown build space'],
       ]);
       await clickSettled(page, '#save-draft');
@@ -179,8 +180,8 @@ test.describe('Event drafts', () => {
       await gotoSettled(page, '/admin/events');
       const row = page.locator('main tr').filter({ has: page.locator(`a[href$="${path}"]`) });
       await expect(row).toContainText('Not on site, with a draft');
-      // The list's Starts keeps the form the editor takes (the live row's).
-      await expect(row.locator('.event-row-starts')).toHaveText(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+      // The list's Starts keeps the forms the editor takes (the live row's).
+      await expect(row.locator('.event-row-starts')).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
 
       await visitorSees(browser, title, false);
 
@@ -212,6 +213,83 @@ test.describe('Event drafts', () => {
     }
   });
 
+  test('the date and time pickers: a box hides and clears its part with scripts, and every field shows without', async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000);
+    const title = `E2E Event Times ${Date.now().toString(36)}`;
+    const { context, page } = await as(browser, 'coach');
+    let path = '';
+    try {
+      path = await newEvent(page);
+      await expect(page.locator('#event-date')).toHaveAttribute('type', 'date');
+      await expect(page.locator('#event-start-time')).toHaveAttribute('type', 'time');
+      // Nothing ends yet: Ends at and End date are hidden behind their boxes.
+      await expect(page.locator('#event-end-time')).toBeHidden();
+      await expect(page.locator('#event-end-date')).toBeHidden();
+
+      await setForm(page, [
+        ['#event-title', title],
+        ['#event-date', UPCOMING_DATE],
+        ['#event-start-time', UPCOMING_TIME],
+        ['#event-has-end-time', { checked: true }],
+      ]);
+      await expect(page.locator('#event-end-time')).toBeVisible();
+      await setForm(page, [
+        ['#event-end-time', '17:00'],
+        ['#event-ends-later-day', { checked: true }],
+      ]);
+      await expect(page.locator('#event-end-date')).toBeVisible();
+      await setForm(page, [['#event-end-date', '2099-04-20']]);
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+
+      // Unticking a box hides its field and clears it.
+      await setForm(page, [['#event-has-end-time', { checked: false }]]);
+      await expect(page.locator('#event-end-time')).toBeHidden();
+      await expect(page.locator('#event-end-time')).toHaveValue('');
+
+      // All day hides both times, and clears them.
+      await setForm(page, [['#event-all-day', { checked: true }]]);
+      await expect(page.locator('#event-start-time')).toBeHidden();
+      await expect(page.locator('#event-has-end-time')).toBeHidden();
+      await expect(page.locator('#event-start-time')).toHaveValue('');
+      await expect(page.locator('#save-draft')).toBeEnabled();
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+
+      // The list shows the stored values as the editor takes them.
+      await gotoSettled(page, '/admin/events');
+      const row = page.locator('main tr').filter({ has: page.locator(`a[href$="${path}"]`) });
+      await expect(row).toContainText('Not on site, with a draft');
+
+      // Reopened, the draft's All day and end date are what the form holds.
+      await gotoSettled(page, path);
+      await scripted(page);
+      await expect(page.locator('#event-all-day')).toBeChecked();
+      await expect(page.locator('#event-ends-later-day')).toBeChecked();
+      await expect(page.locator('#event-end-date')).toHaveValue('2099-04-20');
+      await expect(page.locator('#event-start-time')).toBeHidden();
+
+      // Without JavaScript every field shows, whatever its box says.
+      const plain = await as(browser, 'coach', false);
+      try {
+        await gotoSettled(plain.page, path);
+        for (const id of ['#event-date', '#event-start-time', '#event-end-time', '#event-end-date']) {
+          await expect(plain.page.locator(id)).toBeVisible();
+        }
+      } finally {
+        await plain.context.close();
+      }
+    } finally {
+      try {
+        if (path) await deleteEventAt(page, path);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
   test('a drafter drafts an upcoming event; visitors see it only once a coach publishes', async ({ browser }) => {
     test.setTimeout(150_000);
     const title = `E2E Drafted Event ${Date.now().toString(36)}`;
@@ -225,7 +303,7 @@ test.describe('Event drafts', () => {
       await expect(page.locator('#delete-event')).toHaveCount(0);
       await setForm(page, [
         ['#event-title', title],
-        ['#event-starts-at', UPCOMING],
+        ['#event-date', UPCOMING_DATE], ['#event-start-time', UPCOMING_TIME],
       ]);
       await clickSettled(page, '#save-draft');
       await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
@@ -322,7 +400,7 @@ test.describe('Event drafts', () => {
         page,
         [
           ['#event-title', title],
-          ['#event-starts-at', UPCOMING],
+          ['#event-date', UPCOMING_DATE], ['#event-start-time', UPCOMING_TIME],
         ],
         '#save-draft',
       );

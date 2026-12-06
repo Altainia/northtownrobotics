@@ -7,8 +7,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "content/content_db.hpp"
 #include "db/migrator.hpp"
@@ -301,6 +303,20 @@ namespace
 		event->starts_at = far_future(1);
 		event->season    = 2099;
 		s.add(std::move(event));
+		// One ending the same day, and one ending two days on: what content
+		// migration version 3 works the end flags out from.
+		auto same_day       = std::make_unique<event_record_v1>();
+		same_day->title     = "Build day";
+		same_day->starts_at = far_future(2);
+		same_day->ends_at   = Wt::WDateTime{far_future(2).date(), Wt::WTime{17, 0}};
+		same_day->season    = 2099;
+		s.add(std::move(same_day));
+		auto later_day       = std::make_unique<event_record_v1>();
+		later_day->title     = "Regional";
+		later_day->starts_at = far_future(3);
+		later_day->ends_at   = Wt::WDateTime{far_future(3).date().addDays(2), Wt::WTime{14, 0}};
+		later_day->season    = 2099;
+		s.add(std::move(later_day));
 		t.commit();
 	}
 
@@ -330,9 +346,22 @@ namespace
 		                     " + (select count(*) from pragma_table_info('sponsor') where name = 'published')"
 		                     " + (select count(*) from pragma_table_info('event') where name = 'published')");
 	}
+
+	int event_flag_columns(const std::string& path)
+	{
+		return raw_int(path, "select count(*) from pragma_table_info('event') where name in "
+		                     "('all_day', 'has_end_time', 'has_end_date')");
+	}
+
+	const event_entry& event_titled(const std::vector<event_entry>& events, const std::string& title)
+	{
+		const auto found = std::ranges::find(events, title, &event_entry::title);
+		REQUIRE(found != events.end());
+		return *found;
+	}
 } // namespace
 
-TEST_CASE("content_db: a database without published columns migrates to version 2 with every row published",
+TEST_CASE("content_db: a database without published columns migrates through version 2 with every row published",
           "[content_db][migration]")
 {
 	const auto path = test_support::unique_temp_path("content-migrate-1-2").string();
@@ -349,10 +378,10 @@ TEST_CASE("content_db: a database without published columns migrates to version 
 		REQUIRE(sponsors.size() == 1);
 		CHECK(sponsors[0].published);
 		const auto events = db.load_events_all();
-		REQUIRE(events.size() == 1);
+		REQUIRE(events.size() == 3);
 		CHECK(events[0].published);
 	}
-	CHECK(content_version(path) == 2);
+	CHECK(content_version(path) == 3);
 	CHECK(published_columns(path) == 3);
 
 	// A second open alters nothing and throws nothing.
@@ -360,12 +389,46 @@ TEST_CASE("content_db: a database without published columns migrates to version 
 		content_db db{path};
 		CHECK(db.find_robot("tim-2016").has_value());
 	}
-	CHECK(content_version(path) == 2);
+	CHECK(content_version(path) == 3);
 	CHECK(published_columns(path) == 3);
 	CHECK(raw_int(path, "select count(*) from robot") == 1);
 }
 
-TEST_CASE("content_db: the version 2 migration is a no-op on tables that already have published",
+TEST_CASE("content_db: version 3 adds the three event columns and derives flags for existing rows",
+          "[content_db][migration]")
+{
+	const auto path = test_support::unique_temp_path("content-migrate-event-flags").string();
+	build_version_1_database(path);
+	REQUIRE(event_flag_columns(path) == 0);
+
+	{
+		content_db db{path};
+		const auto events = db.load_events_all();
+		REQUIRE(events.size() == 3);
+
+		// Worked out from what is stored, never defaulted to false: an end on
+		// a later day keeps its date AND its time.
+		const auto& none = event_titled(events, "Kickoff");
+		CHECK_FALSE(none.all_day);
+		CHECK_FALSE(none.has_end_time);
+		CHECK_FALSE(none.has_end_date);
+
+		const auto& same_day = event_titled(events, "Build day");
+		CHECK_FALSE(same_day.all_day);
+		CHECK(same_day.has_end_time);
+		CHECK_FALSE(same_day.has_end_date);
+
+		const auto& later_day = event_titled(events, "Regional");
+		CHECK_FALSE(later_day.all_day);
+		CHECK(later_day.has_end_time);
+		CHECK(later_day.has_end_date);
+		CHECK(later_day.ends_at == Wt::WDateTime{far_future(3).date().addDays(2), Wt::WTime{14, 0}});
+	}
+	CHECK(content_version(path) == 3);
+	CHECK(event_flag_columns(path) == 3);
+}
+
+TEST_CASE("content_db: a re-run of versions 2 and 3 is a no-op on tables that already have their columns",
           "[content_db][migration]")
 {
 	// Stamped at version 1 with today's records: the migration must find
@@ -383,21 +446,172 @@ TEST_CASE("content_db: the version 2 migration is a no-op on tables that already
 	}
 	REQUIRE(content_version(path) == 1);
 	REQUIRE(published_columns(path) == 3);
+	REQUIRE(event_flag_columns(path) == 3);
+	// A row whose flags are already set: version 3 finds its columns and
+	// leaves them, rather than working the flags out again over a choice.
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		s.mapClass<event_record>("event");
+		Wt::Dbo::Transaction t{s};
+		auto                 event = std::make_unique<event_record>();
+		event->title               = "Open house";
+		event->starts_at           = Wt::WDateTime{far_future(4).date(), Wt::WTime{0, 0}};
+		event->all_day             = true;
+		event->season              = 2099;
+		s.add(std::move(event));
+		t.commit();
+	}
 	{
 		content_db db{path};
+		const auto events = db.load_events_all();
+		REQUIRE(events.size() == 1);
+		CHECK(events[0].all_day);
 	}
-	CHECK(content_version(path) == 2);
+	CHECK(content_version(path) == 3);
 	CHECK(published_columns(path) == 3);
+	CHECK(event_flag_columns(path) == 3);
 }
 
-TEST_CASE("content_db: a fresh database is created at version 2", "[content_db][migration]")
+TEST_CASE("content_db: a fresh database is created at version 3", "[content_db][migration]")
 {
-	const auto path = test_support::unique_temp_path("content-fresh-v2").string();
+	const auto path = test_support::unique_temp_path("content-fresh-v3").string();
 	{
 		content_db db{path};
 	}
-	CHECK(content_version(path) == 2);
+	CHECK(content_version(path) == 3);
 	CHECK(published_columns(path) == 3);
+	CHECK(event_flag_columns(path) == 3);
+}
+
+TEST_CASE("content_db: an event's three flags are stored and read back", "[content_db]")
+{
+	content_db  db{":memory:"};
+	event_entry e;
+	e.title        = "Regional";
+	e.starts_at    = Wt::WDateTime{Wt::WDate{2026, 4, 3}, Wt::WTime{0, 0}};
+	e.ends_at      = Wt::WDateTime{Wt::WDate{2026, 4, 5}, Wt::WTime{0, 0}};
+	e.all_day      = true;
+	e.has_end_date = true;
+	e.season       = 2026;
+	e.id           = db.add_event(e);
+
+	auto stored = db.find_event_by_id(e.id);
+	REQUIRE(stored.has_value());
+	CHECK(stored->all_day);
+	CHECK_FALSE(stored->has_end_time);
+	CHECK(stored->has_end_date);
+
+	stored->all_day      = false;
+	stored->has_end_time = true;
+	REQUIRE(db.update_event(*stored));
+	const auto updated = db.find_event_by_id(e.id);
+	CHECK_FALSE(updated->all_day);
+	CHECK(updated->has_end_time);
+	CHECK(updated->has_end_date);
+
+	REQUIRE(db.delete_event(e.id));
+	REQUIRE(db.restore_event(*updated, e.id));
+	const auto restored = db.find_event_by_id(e.id);
+	REQUIRE(restored.has_value());
+	CHECK(restored->has_end_time);
+	CHECK(restored->has_end_date);
+}
+
+// ── An event's flags and when it ends ─────────────────────────────────────────
+
+namespace
+{
+	Wt::WDateTime at(int day, int hour, int minute = 0)
+	{
+		return Wt::WDateTime{Wt::WDate{2026, 3, day}, Wt::WTime{hour, minute}};
+	}
+} // namespace
+
+TEST_CASE("derive_event_flags: no end", "[event_flags]")
+{
+	event_entry e;
+	e.starts_at    = at(14, 18);
+	e.all_day      = true;
+	e.has_end_time = true;
+	e.has_end_date = true;
+	content::derive_event_flags(e);
+	CHECK_FALSE(e.all_day);
+	CHECK_FALSE(e.has_end_time);
+	CHECK_FALSE(e.has_end_date);
+}
+
+TEST_CASE("derive_event_flags: an end on the same day", "[event_flags]")
+{
+	event_entry e;
+	e.starts_at = at(14, 9);
+	e.ends_at   = at(14, 15);
+	content::derive_event_flags(e);
+	CHECK_FALSE(e.all_day);
+	CHECK(e.has_end_time);
+	CHECK_FALSE(e.has_end_date);
+}
+
+TEST_CASE("derive_event_flags: an end on a later day", "[event_flags]")
+{
+	event_entry e;
+	e.starts_at = at(3, 16);
+	e.ends_at   = at(5, 14);
+	content::derive_event_flags(e);
+	CHECK_FALSE(e.all_day);
+	CHECK(e.has_end_time);
+	CHECK(e.has_end_date);
+}
+
+TEST_CASE("event_end: with an end time, that time", "[event_flags]")
+{
+	event_entry e;
+	e.starts_at    = at(14, 9);
+	e.ends_at      = at(14, 15);
+	e.has_end_time = true;
+	CHECK(content::event_end(e) == at(14, 15));
+
+	// And on a later day, that day's time.
+	e.ends_at      = at(16, 14);
+	e.has_end_date = true;
+	CHECK(content::event_end(e) == at(16, 14));
+}
+
+TEST_CASE("event_end: all day, the end of the last day", "[event_flags]")
+{
+	event_entry e;
+	e.starts_at = at(14, 0);
+	e.all_day   = true;
+	CHECK(content::event_end(e) == at(15, 0));
+
+	e.ends_at      = at(16, 0);
+	e.has_end_date = true;
+	CHECK(content::event_end(e) == at(17, 0));
+}
+
+TEST_CASE("event_end: an end date and no end time, the end of that day", "[event_flags]")
+{
+	event_entry e;
+	e.starts_at    = at(3, 16);
+	e.ends_at      = at(5, 0);
+	e.has_end_date = true;
+	CHECK(content::event_end(e) == at(6, 0));
+}
+
+TEST_CASE("event_end: only a start time, the end of the start day", "[event_flags]")
+{
+	event_entry e;
+	e.starts_at = at(14, 18);
+	CHECK(content::event_end(e) == at(15, 0));
+	// Across a month's end, as WDate::addDays has it.
+	e.starts_at = at(31, 18);
+	CHECK(content::event_end(e) == Wt::WDateTime{Wt::WDate{2026, 4, 1}, Wt::WTime{0, 0}});
+}
+
+TEST_CASE("event_end: none for an event with no valid start", "[event_flags]")
+{
+	event_entry e;
+	CHECK_FALSE(content::event_end(e).has_value());
 }
 
 TEST_CASE("find_robot does not return an unpublished robot")

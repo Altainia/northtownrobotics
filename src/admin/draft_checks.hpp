@@ -24,8 +24,10 @@ namespace admin
 		title,
 		name,
 		url,
+		// An event's date (its starts_at), its end time and its end date.
 		starts_at,
 		ends_at,
+		end_date,
 		// The item's image key, or (for a page) section `section_id`'s.
 		image,
 	};

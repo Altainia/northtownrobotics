@@ -4405,9 +4405,13 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   reverted since), Save draft refuses, as any stale save does, and the owner must discard the copy and
   retype over what is saved now. A copy stored before draft migration version 4 has no live revision
   recorded and is not checked against one.
-- **An event's Preview is refused while a time does not parse.** A copy holds the event as an entry,
-  which cannot hold a mistyped date, so Preview says what the editor's Save draft would and keeps the
-  typing.
+- **An event's Preview is refused while a picker does not read.** A copy holds the event as an entry,
+  which cannot hold a mistyped date or time (a browser with no picker sends what was typed), so Preview
+  says what the editor's Save draft would and keeps the typing. A field whose box is unticked is
+  ignored, and is not checked.
+- **An event's optional parts hide through CSS `:has()`.** In a browser without `:has()` (before Firefox
+  121) the boxes still clear their fields with JavaScript, but every field stays shown, as without
+  JavaScript; an unticked box's field is ignored either way.
 - **The no-JavaScript confirmations of unsaved copies are not axe-scanned**: the editor's in-page
   "Discard them" question (`#editor-confirm #discard-unsaved-confirm`) and Publish…'s question in the
   preview's bar (`#unsaved-bar #editor-confirm #publish-confirm`). Each appears only after a press, and

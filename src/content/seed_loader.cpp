@@ -39,6 +39,22 @@ namespace
 	}
 
 	// Fixtures use "YYYY-MM-DDTHH:MM" so they stay readable in a diff.
+	// An event's three flags, read after its times. JSON written before
+	// they existed (a draft, unsaved copy or History snapshot, an old
+	// export) has none of the keys, and its flags are worked out from the
+	// times (content::derive_event_flags), never defaulted to false.
+	void read_event_flags(const Wt::Json::Object& obj, event_entry& e)
+	{
+		if(!obj.contains("all_day") || !obj.contains("has_end_time") || !obj.contains("has_end_date"))
+		{
+			content::derive_event_flags(e);
+			return;
+		}
+		e.all_day      = get_bool(obj, "all_day");
+		e.has_end_time = get_bool(obj, "has_end_time");
+		e.has_end_date = get_bool(obj, "has_end_date");
+	}
+
 	Wt::WDateTime get_datetime(const Wt::Json::Object& obj, const char* name)
 	{
 		const auto text = get_string(obj, name);
@@ -269,6 +285,7 @@ namespace content
 					event.season      = get_int(obj, "season");
 					event.kind        = get_string(obj, "kind");
 					event.published   = get_published(obj);
+					read_event_flags(obj, event);
 
 					if(event.title.empty())
 					{

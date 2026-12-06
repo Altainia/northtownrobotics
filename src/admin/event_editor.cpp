@@ -2,15 +2,18 @@
 
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
+#include <Wt/WDate.h>
 #include <Wt/WDateTime.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 #include <Wt/WTextArea.h>
+#include <Wt/WTime.h>
 
 #include <chrono>
 #include <format>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -23,9 +26,11 @@
 #include "admin/revision_db.hpp"
 #include "admin/revocation.hpp"
 #include "attendance/team_clock.hpp"
+#include "build_version.hpp"
 #include "paths.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/form_checkbox.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
 #include "widgets/page_link.hpp"
@@ -58,21 +63,68 @@ namespace admin
 			return std::format("{}/{}", path_for(screen::events), id);
 		}
 
-		// An empty string for an invalid WDateTime, NEVER a formatted one.
-		//
-		// Wt formats a default-constructed WDateTime as the literal "Null", and
-		// a value round-tripped through the epoch formats as 1970-01-01T00:00.
-		// Both are wrong in the same way: an event with no end time is the
-		// ordinary case — content/events.json is empty, so the first real event
-		// is typed by hand and is very likely a weekly build session that just
-		// stops — and a field pre-filled with either string invites a coach to
-		// save it as though it were a real time.
-		//
-		// Same rule and same spelling as entity_snapshot.cpp's put_datetime, so
-		// the form and the snapshot cannot disagree about what "no time" is.
-		std::string format_datetime(const Wt::WDateTime& value)
+		// The editor's own input formats: what a native date and time picker
+		// send, and what a browser without one is asked to type.
+		constexpr const char* date_format = "yyyy-MM-dd";
+		constexpr const char* time_format = "HH:mm";
+
+		// Empty for an invalid value, NEVER a formatted one: Wt formats a
+		// default-constructed WDateTime as the literal "Null", and a field
+		// pre-filled with it invites a coach to save it as a real time.
+		std::string date_text(const Wt::WDateTime& value)
 		{
-			return value.isValid() ? value.toString(datetime_format).toUTF8() : std::string{};
+			return value.isValid() ? value.date().toString(date_format).toUTF8() : std::string{};
+		}
+
+		std::string time_text(const Wt::WDateTime& value)
+		{
+			return value.isValid() ? value.time().toString(time_format).toUTF8() : std::string{};
+		}
+
+		std::optional<Wt::WDate> parse_date(const std::string& text)
+		{
+			const auto date = Wt::WDate::fromString(Wt::WString::fromUTF8(text), date_format);
+			return date.isValid() ? std::optional{date} : std::nullopt;
+		}
+
+		// "18:30", or "18:30:00" from a picker whose step allows seconds.
+		std::optional<Wt::WTime> parse_time(const std::string& text)
+		{
+			for(const auto* const format: {"HH:mm", "HH:mm:ss"})
+			{
+				const auto time = Wt::WTime::fromString(Wt::WString::fromUTF8(text), format);
+				if(time.isValid())
+				{
+					return Wt::WTime{time.hour(), time.minute()};
+				}
+			}
+			return std::nullopt;
+		}
+
+		// The list's Starts and Ends: what the editor's fields take, with
+		// "all day" where there is no time (CLAUDE.md's one exception to
+		// display::, so what is listed can be typed back as it is).
+		std::string list_start(const event_entry& e)
+		{
+			if(!e.starts_at.isValid())
+			{
+				return {};
+			}
+			return date_text(e.starts_at) + (e.all_day ? ", all day" : " " + time_text(e.starts_at));
+		}
+
+		std::string list_end(const event_entry& e)
+		{
+			if(!e.ends_at.isValid())
+			{
+				return {};
+			}
+			const bool timed = e.has_end_time && !e.all_day;
+			if(e.has_end_date)
+			{
+				return date_text(e.ends_at) + (timed ? " " + time_text(e.ends_at) : ", all day");
+			}
+			return timed ? time_text(e.ends_at) : std::string{};
 		}
 
 		// ── The events list ───────────────────────────────────────────────────
@@ -127,8 +179,8 @@ namespace admin
 			}
 			event_entry created;
 			created.title = "Untitled event";
-			// Truncated to the minute, which is the precision the form's two date
-			// fields carry. Seeding seconds would mean the very first save
+			// Truncated to the minute, which is the precision the form's time
+			// pickers carry. Seeding seconds would mean the very first save
 			// silently "changed" the start time, and the history would say so.
 			// The team's wall clock, never UTC's: starts_at is the time an
 			// editor types, with no zone, and in Chicago UTC's evening is
@@ -187,9 +239,9 @@ namespace admin
 				// 2.5.3 requires.
 				link->setAttributeValue("aria-label", Wt::WString::fromUTF8("Edit " + event.title));
 
-				add_cell(row, format_datetime(event.starts_at), "event-row-starts");
-				// Empty, not "Null" and not 1970. See format_datetime.
-				add_cell(row, format_datetime(event.ends_at), "event-row-ends");
+				add_cell(row, list_start(event), "event-row-starts");
+				// Empty, not "Null" and not 1970, for an event with no end.
+				add_cell(row, list_end(event), "event-row-ends");
 				add_cell(row, std::to_string(event.season), "event-row-season");
 				add_cell(row, event.kind, "event-row-kind");
 				// In words, never a colour: Live or Not on site, and whether a
@@ -218,14 +270,30 @@ namespace admin
 			std::vector<placement> form_placements(const event_entry& state) const override;
 			bool valid(event_entry& state, const std::string& refused) override;
 			bool previewable(const event_entry& state) override;
-			bool form_differs(const event_entry& state, const std::vector<placement>& placements) const override;
 
-			std::string starts_text() const { return trim(m_starts_at.control->valueText().toUTF8()); }
-			std::string ends_text() const { return trim(m_ends_at.control->valueText().toUTF8()); }
+			// Whether every picker whose part is on reads: the entry cannot
+			// hold a value that does not, so this is the form's own question,
+			// asked before Save draft's (marking the field, reporting
+			// `refused` and the sentence). False: something did not read.
+			bool fields_read(const std::string& refused);
+			void clear_time_errors();
 
-			form_field m_title;
-			form_field m_starts_at;
-			form_field m_ends_at;
+			static std::string text_of(const form_field& field) { return trim(field.control->valueText().toUTF8()); }
+			bool all_day() const { return m_all_day->isChecked(); }
+			// A part whose box is unticked is ignored, whatever its field
+			// holds: without JavaScript every field shows, and nothing clears
+			// one when its box is unticked.
+			bool end_time_on() const { return !all_day() && m_has_end_time->isChecked(); }
+			bool end_date_on() const { return m_ends_later_day->isChecked(); }
+
+			form_field         m_title;
+			form_field         m_date;
+			ui::form_checkbox* m_all_day{nullptr};
+			form_field         m_start_time;
+			ui::form_checkbox* m_has_end_time{nullptr};
+			form_field         m_end_time;
+			ui::form_checkbox* m_ends_later_day{nullptr};
+			form_field         m_end_date;
 			form_field m_location;
 			form_field m_description;
 			form_field m_season;
@@ -242,7 +310,9 @@ namespace admin
 
 		void event_editor_screen::reset_fields()
 		{
-			m_title = m_starts_at = m_ends_at = m_location = m_description = m_season = m_kind = {};
+			m_title = m_date = m_start_time = m_end_time = m_end_date = m_location = m_description = m_season = m_kind =
+			  {};
+			m_all_day = m_has_end_time = m_ends_later_day = nullptr;
 		}
 
 		void event_editor_screen::build_fields(Wt::WContainerWidget* parent)
@@ -261,42 +331,66 @@ namespace admin
 			m_title = add_form_field(form, "event-title", "Title", std::make_unique<Wt::WLineEdit>(), true);
 			m_title.control->setValueText(Wt::WString::fromUTF8(event.title));
 
-			// Two text fields rather than a date widget: the format is the one
-			// admin::datetime_format names, which is also what a snapshot and an
-			// exported fixture carry, and a JavaScript date picker would leave a
-			// coach with no way to type a date at all when scripting is off.
-			m_starts_at = add_form_field(form, "event-starts-at", "Starts", std::make_unique<Wt::WLineEdit>(), true);
-			m_starts_at.control->setValueText(Wt::WString::fromUTF8(format_datetime(event.starts_at)));
+			// When: native date and time pickers, each optional part behind a
+			// box. With JavaScript, a part whose box turns it off is hidden
+			// (_admin.scss, on :has(:checked)) and its fields cleared
+			// (part_toggle.js, from the data-part-clears marks); without, every
+			// field shows and form_state() ignores the ones whose box is off.
+			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+			{
+				app->require("/js/part_toggle.js?v=" BUILD_VERSION);
+			}
+			auto* const when = form->addNew<Wt::WContainerWidget>();
+			when->setStyleClass("event-when");
 
-			// Through add_paragraph rather than a hand-rolled WText:
-			// setInline(false) alone emits a bare <div>, which is not what a
-			// screen reader's "next paragraph" command moves to. See
-			// editor_widgets.hpp.
-			auto* const starts_help =
-			  add_paragraph(form,
-			                "Use the form " + datetime_example + " — year, month, day, T, hour, minute.",
-			                "field-help");
-			starts_help->setId("event-starts-at-help");
-			// add_form_field already pointed aria-describedby at the error
-			// element; both ids have to be listed or naming the help text
-			// silently unnames the error.
-			m_starts_at.control->setAttributeValue("aria-describedby",
-			                                       "event-starts-at-help event-starts-at-error");
+			const auto add_picker = [](Wt::WContainerWidget* parent, const std::string& id, const std::string& label,
+			                           const char* type, bool required, const std::string& value) {
+				auto field = add_form_field(parent, id, label, std::make_unique<Wt::WLineEdit>(), required);
+				// A native attribute, so a browser without JavaScript still
+				// offers its picker; one with no picker shows a text box, and
+				// the refusal names the form to type.
+				field.control->setAttributeValue("type", type);
+				field.control->setValueText(Wt::WString::fromUTF8(value));
+				return field;
+			};
+			const auto add_box = [](Wt::WContainerWidget* parent, const std::string& id, const std::string& label,
+			                        bool checked, const std::string& clears, bool off_when_checked) {
+				auto* const row = parent->addNew<Wt::WContainerWidget>();
+				row->setStyleClass("field field-checkbox event-part-box " + id + "-box");
+				row->setAttributeValue("data-part-clears", Wt::WString::fromUTF8(clears));
+				if(off_when_checked)
+				{
+					row->setAttributeValue("data-part-clears-when", "checked");
+				}
+				auto* const box = row->addNew<ui::form_checkbox>(Wt::WString::fromUTF8(label));
+				box->setId(id);
+				box->setChecked(checked);
+				return box;
+			};
 
-			m_ends_at = add_form_field(form, "event-ends-at", "Ends", std::make_unique<Wt::WLineEdit>(), false);
-			// Empty stays empty. An invalid WDateTime formats as the literal
-			// "Null" and an epoch value formats as 1970 — either one, pre-filled
-			// into the field, invites a coach to save it as a real end time. See
-			// format_datetime.
-			m_ends_at.control->setValueText(Wt::WString::fromUTF8(format_datetime(event.ends_at)));
+			const bool has_end_time = event.has_end_time && !event.all_day && event.ends_at.isValid();
+			const bool has_end_date = event.has_end_date && event.ends_at.isValid();
 
-			auto* const ends_help =
-			  add_paragraph(form,
-			                "The same form, " + datetime_example +
-			                  ". Leave it empty for an event with no end time, such as a weekly build session.",
-			                "field-help");
-			ends_help->setId("event-ends-at-help");
-			m_ends_at.control->setAttributeValue("aria-describedby", "event-ends-at-help event-ends-at-error");
+			m_date = add_picker(when, "event-date", "Date", "date", true, date_text(event.starts_at));
+			m_all_day = add_box(when, "event-all-day", "All day", event.all_day,
+			                    "event-start-time event-has-end-time event-end-time", true);
+
+			auto* const times = when->addNew<Wt::WContainerWidget>();
+			times->setStyleClass("event-part event-times");
+			m_start_time =
+			  add_picker(times, "event-start-time", "Starts at", "time", false, event.all_day ? "" : time_text(event.starts_at));
+			m_has_end_time = add_box(times, "event-has-end-time", "Has an end time", has_end_time, "event-end-time", false);
+			auto* const end_time_part = times->addNew<Wt::WContainerWidget>();
+			end_time_part->setStyleClass("event-part event-end-time-part");
+			m_end_time = add_picker(end_time_part, "event-end-time", "Ends at", "time", false,
+			                        has_end_time ? time_text(event.ends_at) : "");
+
+			m_ends_later_day =
+			  add_box(when, "event-ends-later-day", "Ends on a later day", has_end_date, "event-end-date", false);
+			auto* const end_date_part = when->addNew<Wt::WContainerWidget>();
+			end_date_part->setStyleClass("event-part event-end-date-part");
+			m_end_date = add_picker(end_date_part, "event-end-date", "End date", "date", false,
+			                        has_end_date ? date_text(event.ends_at) : "");
 
 			m_location = add_form_field(form, "event-location", "Location", std::make_unique<Wt::WLineEdit>(), false);
 			m_location.control->setValueText(Wt::WString::fromUTF8(event.location));
@@ -323,11 +417,21 @@ namespace admin
 				return state;
 			}
 			state.title = trim(m_title.control->valueText().toUTF8());
-			// A time that does not parse is an invalid WDateTime here, and
-			// valid() refuses it by its text, which says which mistake it is.
-			state.starts_at = Wt::WDateTime::fromString(starts_text(), datetime_format);
-			const auto ends = ends_text();
-			state.ends_at   = ends.empty() ? Wt::WDateTime{} : Wt::WDateTime::fromString(ends, datetime_format);
+			// A picker that does not read leaves an invalid WDateTime here,
+			// and fields_read() refuses it by its field, which says which
+			// mistake it is.
+			state.all_day      = all_day();
+			state.has_end_time = end_time_on();
+			state.has_end_date = end_date_on();
+			const auto date    = parse_date(text_of(m_date));
+			const auto start   = state.all_day ? std::optional{Wt::WTime{0, 0}} : parse_time(text_of(m_start_time));
+			state.starts_at    = date && start ? Wt::WDateTime{*date, *start} : Wt::WDateTime{};
+			// ends_at holds whichever end parts are on (event.hpp).
+			const auto end_day = state.has_end_date ? parse_date(text_of(m_end_date)) : date;
+			const auto end_at  = state.has_end_time ? parse_time(text_of(m_end_time)) : std::optional{Wt::WTime{0, 0}};
+			state.ends_at      = (state.has_end_date || state.has_end_time) && end_day && end_at
+			                       ? Wt::WDateTime{*end_day, *end_at}
+			                       : Wt::WDateTime{};
 			state.location  = trim(m_location.control->valueText().toUTF8());
 			// Prose, so leading whitespace may be deliberate and NEEDS-INPUT
 			// markers stay verbatim.
@@ -342,28 +446,59 @@ namespace admin
 			return {};
 		}
 
-		bool event_editor_screen::form_differs(const event_entry& state, const std::vector<placement>& placements) const
+		void event_editor_screen::clear_time_errors()
 		{
-			// An end time typed wrongly parses to "no end time", which an event
-			// with none already has: compared as entries the form would look
-			// unchanged, and Publish would put the draft live without it.
-			// Typed text that is not a time is a change, for valid() to refuse.
-			if(m_title.control != nullptr)
+			clear_field_error(m_date);
+			clear_field_error(m_start_time);
+			clear_field_error(m_end_time);
+			clear_field_error(m_end_date);
+		}
+
+		bool event_editor_screen::fields_read(const std::string& refused)
+		{
+			const auto refuse = [&](const form_field& field, const std::string& message, const std::string& sentence) {
+				set_field_error(field, message);
+				report(refused + ": " + sentence);
+				return false;
+			};
+			// The sentences are Save draft's (draft_checks.cpp) where the
+			// entry can say the same; a start time is the form's alone.
+			if(!parse_date(text_of(m_date)))
 			{
-				const auto ends = ends_text();
-				if(!ends.empty() && !Wt::WDateTime::fromString(ends, datetime_format).isValid())
-				{
-					return true;
-				}
+				return refuse(m_date, "Use the form " + date_example + ".",
+				              "the date must read like " + date_example + ".");
 			}
-			return draft_item_editor::form_differs(state, placements);
+			if(!all_day() && !parse_time(text_of(m_start_time)))
+			{
+				return refuse(m_start_time, "Use the form " + time_example + ", or tick All day.",
+				              "the start time must read like " + time_example + ".");
+			}
+			if(end_time_on() && !parse_time(text_of(m_end_time)))
+			{
+				return refuse(m_end_time, "Use the form " + time_example + ", or untick Has an end time.",
+				              "the end time must read like " + time_example + ".");
+			}
+			if(end_date_on() && !parse_date(text_of(m_end_date)))
+			{
+				return refuse(m_end_date, "Use the form " + date_example + ", or untick Ends on a later day.",
+				              "the end date must read like " + date_example + ".");
+			}
+			return true;
 		}
 
 		bool event_editor_screen::valid(event_entry& state, const std::string& refused)
 		{
 			clear_field_error(m_title);
-			clear_field_error(m_starts_at);
-			clear_field_error(m_ends_at);
+			clear_time_errors();
+
+			// A picker that does not read is refused by its own field before
+			// anything else: the entry cannot tell "not typed" from "typed
+			// wrongly", and a coach must not have a mistyped time quietly
+			// discarded or blamed on an ordering problem they do not have.
+			if(!fields_read(refused))
+			{
+				return false;
+			}
 
 			// Save draft's checks are item_draft_refusal's; this marks the
 			// field each answer is about.
@@ -378,10 +513,13 @@ namespace admin
 						set_field_error(m_title, mark.message);
 						break;
 					case draft_field::starts_at:
-						set_field_error(m_starts_at, mark.message);
+						set_field_error(m_date, mark.message);
 						break;
 					case draft_field::ends_at:
-						set_field_error(m_ends_at, mark.message);
+						set_field_error(m_end_time, mark.message);
+						break;
+					case draft_field::end_date:
+						set_field_error(m_end_date, mark.message);
 						break;
 					default:
 						break;
@@ -390,45 +528,17 @@ namespace admin
 				report(refusal.led(refused));
 				return false;
 			}
-
-			// An empty end field means no end time. Only a NON-empty field that
-			// fails to parse is a mistake, and it is refused rather than quietly
-			// stored as "no end time" — a coach who typed a date wrongly must
-			// not have it silently discarded. The entry cannot tell the two
-			// apart, so this one is the form's, asked after the title and the
-			// start time (an end that does not parse never ends before the
-			// start, the entry's last question).
-			if(!ends_text().empty() && !state.ends_at.isValid())
-			{
-				set_field_error(m_ends_at, "Use the form " + datetime_example + ", or leave it empty.");
-				report(refused + ": the end time must read like " + datetime_example + ", or be left empty.");
-				return false;
-			}
 			return true;
 		}
-		bool event_editor_screen::previewable(const event_entry& state)
+
+		bool event_editor_screen::previewable(const event_entry&)
 		{
-			// A copy holds the entry, and the entry cannot hold a time that
-			// does not parse: previewed, it would show the event without it,
+			// A copy holds the entry, and the entry cannot hold a picker that
+			// does not read: previewed, it would show the event without it,
 			// and Save draft from the preview would save it so. The same
-			// fields and sentences as Save draft's (valid()); the typing is
-			// kept.
-			clear_field_error(m_starts_at);
-			clear_field_error(m_ends_at);
-			const std::string lead = "Nothing was previewed";
-			if(!state.starts_at.isValid())
-			{
-				set_field_error(m_starts_at, "Use the form " + datetime_example + ".");
-				report(lead + ": the start time must read like " + datetime_example + ".");
-				return false;
-			}
-			if(!ends_text().empty() && !state.ends_at.isValid())
-			{
-				set_field_error(m_ends_at, "Use the form " + datetime_example + ", or leave it empty.");
-				report(lead + ": the end time must read like " + datetime_example + ", or be left empty.");
-				return false;
-			}
-			return true;
+			// fields and sentences as Save draft's; the typing is kept.
+			clear_time_errors();
+			return fields_read("Nothing was previewed");
 		}
 	} // namespace
 
@@ -438,13 +548,34 @@ namespace admin
 		std::vector<std::string> changed;
 
 		note_if_changed(changed, before.title, after.title, "title");
-		note_if_changed(changed, before.starts_at, after.starts_at, "start time");
-		if(before.ends_at != after.ends_at)
+		if(before.all_day != after.all_day)
 		{
-			// Named in words when it is cleared, because "end time" alone would
-			// not say which direction it moved — and removing an end time is the
-			// edit a coach is most likely to want back.
-			changed.emplace_back(after.ends_at.isValid() ? "end time" : "end time (now none)");
+			changed.emplace_back(after.all_day ? "all day" : "start time (no longer all day)");
+			if(before.starts_at.date() != after.starts_at.date())
+			{
+				changed.emplace_back("date");
+			}
+		}
+		else if(before.starts_at != after.starts_at)
+		{
+			changed.emplace_back(after.all_day ? "date" : "start time");
+		}
+		// Each end part named in words when it is cleared, because "end time"
+		// alone would not say which direction it moved — and removing one is
+		// the edit a coach is most likely to want back.
+		const auto end_time_of = [](const event_entry& e) {
+			return e.has_end_time && !e.all_day && e.ends_at.isValid() ? std::optional{e.ends_at.time()} : std::nullopt;
+		};
+		const auto end_date_of = [](const event_entry& e) {
+			return e.has_end_date && e.ends_at.isValid() ? std::optional{e.ends_at.date()} : std::nullopt;
+		};
+		if(end_time_of(before) != end_time_of(after))
+		{
+			changed.emplace_back(end_time_of(after) ? "end time" : "end time (now none)");
+		}
+		if(end_date_of(before) != end_date_of(after))
+		{
+			changed.emplace_back(end_date_of(after) ? "end date" : "end date (now none)");
 		}
 		note_if_changed(changed, before.location, after.location, "location");
 		note_if_changed(changed, before.description, after.description, "description");

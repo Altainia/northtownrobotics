@@ -4,6 +4,7 @@
 #include <string>
 
 #include <Wt/WAnchor.h>
+#include <Wt/WCheckBox.h>
 
 #include "admin/admin_shell.hpp"
 #include "admin/draft_checks.hpp"
@@ -16,6 +17,7 @@
 #include "admin_test_fixture.hpp"
 #include "attendance/team_clock.hpp"
 #include "widgets/date_text.hpp"
+#include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "content/section_types.hpp"
 #include "media/manifest_document.hpp"
@@ -104,6 +106,21 @@ namespace
 	{
 		click(editor, "delete-event");
 		click(editor, "delete-event-confirm");
+	}
+
+	// Ticks or unticks a box, as a post carrying the visitor's choice does.
+	void tick(Wt::WWidget& root, const std::string& id, bool checked)
+	{
+		auto* const box = find_by_id<Wt::WCheckBox>(root, id);
+		REQUIRE(box != nullptr);
+		box->setChecked(checked);
+	}
+
+	bool ticked(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const box = find_by_id<Wt::WCheckBox>(root, id);
+		REQUIRE(box != nullptr);
+		return box->isChecked();
 	}
 } // namespace
 
@@ -215,7 +232,7 @@ TEST_CASE("the event editor accepts an event with no end time")
 	// hand — very likely a weekly build session with no end time. An empty
 	// end field must render empty, not as a 1970 date.
 	CHECK(html.find("1970") == std::string::npos);
-	CHECK(html.find("Ends") != std::string::npos);
+	CHECK(html.find("Ends at") != std::string::npos);
 
 	// The two checks above are the brief's, and neither is sufficient on its
 	// own: Wt formats an INVALID WDateTime as the literal "Null" rather than as
@@ -223,8 +240,95 @@ TEST_CASE("the event editor accepts an event with no end time")
 	// and still passes both. This is the assertion that fails when the guard
 	// goes, and the start field beside it proves an empty Ends is not simply an
 	// editor that renders no values at all.
-	CHECK(value_of(*ed, "event-ends-at").empty());
-	CHECK(value_of(*ed, "event-starts-at") == "2026-09-01T18:00");
+	CHECK(value_of(*ed, "event-end-time").empty());
+	CHECK(value_of(*ed, "event-date") == "2026-09-01");
+	CHECK(value_of(*ed, "event-start-time") == "18:00");
+	CHECK_FALSE(ticked(*ed, "event-all-day"));
+	CHECK_FALSE(ticked(*ed, "event-has-end-time"));
+	CHECK_FALSE(ticked(*ed, "event-ends-later-day"));
+}
+
+TEST_CASE("the event editor's pickers are native date and time inputs, and its boxes form_checkboxes")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	event_entry    e;
+	e.title     = "Build session";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 9, 1}, Wt::WTime{18, 0}};
+	e.season    = 2027;
+	e.id        = fx.content.add_event(e);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(e.id, ctx);
+	REQUIRE(ed != nullptr);
+	const auto html = render(*ed);
+	CHECK(count_of(html, "type=\"date\"") == 2);
+	CHECK(count_of(html, "type=\"time\"") == 2);
+	// Without JavaScript an unticked Wt box could never be unticked.
+	for(const auto* const id: {"event-all-day", "event-has-end-time", "event-ends-later-day"})
+	{
+		INFO(id);
+		CHECK(dynamic_cast<ui::form_checkbox*>(find_by_id<Wt::WCheckBox>(*ed, id)) != nullptr);
+	}
+	// The script's hooks: which fields each box clears.
+	CHECK(html.find("data-part-clears=\"event-start-time event-has-end-time event-end-time\"") != std::string::npos);
+	CHECK(html.find("data-part-clears=\"event-end-time\"") != std::string::npos);
+	CHECK(html.find("data-part-clears=\"event-end-date\"") != std::string::npos);
+}
+
+TEST_CASE("the event editor shows an all-day event over several days as dates only")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	event_entry    e;
+	e.title        = "Regional";
+	e.starts_at    = Wt::WDateTime{Wt::WDate{2026, 4, 3}, Wt::WTime{0, 0}};
+	e.ends_at      = Wt::WDateTime{Wt::WDate{2026, 4, 5}, Wt::WTime{0, 0}};
+	e.all_day      = true;
+	e.has_end_date = true;
+	e.season       = 2026;
+	e.id           = fx.content.add_event(e);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(e.id, ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(ticked(*ed, "event-all-day"));
+	CHECK(value_of(*ed, "event-date") == "2026-04-03");
+	CHECK(value_of(*ed, "event-start-time").empty());
+	CHECK_FALSE(ticked(*ed, "event-has-end-time"));
+	CHECK(value_of(*ed, "event-end-time").empty());
+	CHECK(ticked(*ed, "event-ends-later-day"));
+	CHECK(value_of(*ed, "event-end-date") == "2026-04-05");
+
+	// The list shows what the editor takes, with "all day" where there is
+	// no time.
+	const auto listed = render(*admin::make_event_list(ctx));
+	CHECK(listed.find(">2026-04-03, all day<") != std::string::npos);
+	CHECK(listed.find(">2026-04-05, all day<") != std::string::npos);
+}
+
+TEST_CASE("the event list shows a timed event's start and end in the editor's formats")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	event_entry    e;
+	e.title        = "Build";
+	e.starts_at    = Wt::WDateTime{Wt::WDate{2026, 4, 3}, Wt::WTime{16, 0}};
+	e.ends_at      = Wt::WDateTime{Wt::WDate{2026, 4, 3}, Wt::WTime{18, 30}};
+	e.has_end_time = true;
+	e.season       = 2026;
+	fx.content.add_event(e);
+
+	auto       ctx    = fx.context();
+	const auto listed = render(*admin::make_event_list(ctx));
+	CHECK(listed.find(">2026-04-03 16:00<") != std::string::npos);
+	CHECK(listed.find(">18:30<") != std::string::npos);
 }
 
 TEST_CASE("the event list retains past events")
@@ -924,38 +1028,43 @@ TEST_CASE("an unparseable or backwards event time is refused")
 	auto ed  = admin::make_event_editor(e.id, ctx);
 	REQUIRE(ed != nullptr);
 
-	// A start that does not parse must not be stored: an invalid starts_at
+	// A date that does not parse must not be stored: an invalid starts_at
 	// drops the event out of /upcoming-events and out of its season on
-	// /schedule at once, visibly gone with nothing saying why.
-	type_into(*ed, "event-starts-at", "10 January 2026");
+	// /schedule at once, visibly gone with nothing saying why. (A browser
+	// with no date picker sends what was typed.)
+	type_into(*ed, "event-date", "10 January 2026");
 	click(*ed, "save-draft");
 	CHECK(fx.content.find_event_by_id(e.id)->starts_at == e.starts_at);
-	CHECK_FALSE(text_of(*ed, "event-starts-at-error").empty());
+	CHECK(text_of(*ed, "event-date-error") == "Use the form " + admin::date_example + ".");
+
+	// So must a start time, unless the event is all day.
+	type_into(*ed, "event-date", "2026-01-10");
+	type_into(*ed, "event-start-time", "nine");
+	click(*ed, "save-draft");
+	CHECK(text_of(*ed, "event-start-time-error") == "Use the form " + admin::time_example + ", or tick All day.");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::event, e.id).has_value());
 
 	// A non-empty end that does not parse is refused rather than quietly
-	// stored as "no end time" — a coach who mistyped a date must not have it
-	// silently discarded.
-	type_into(*ed, "event-starts-at", "2026-01-10T09:00");
-	type_into(*ed, "event-ends-at", "half past four");
+	// stored as "no end time" — a coach who mistyped a time must not have it
+	// silently discarded. The MESSAGE, not merely some message: an invalid
+	// end time must not fall through to the ends-before-starts check below.
+	type_into(*ed, "event-start-time", "09:00");
+	tick(*ed, "event-has-end-time", true);
+	type_into(*ed, "event-end-time", "half past four");
 	click(*ed, "save-draft");
 	CHECK_FALSE(fx.content.find_event_by_id(e.id)->ends_at.isValid());
-	// The MESSAGE, not merely some message. Dropping this guard leaves the
-	// invalid end time to fall through to the ends-before-starts check below —
-	// Wt orders an invalid WDateTime before a valid one — which refuses the
-	// save for a reason that is not true and tells the coach to fix an ordering
-	// problem they do not have. A bare "an error was shown" assertion cannot
-	// tell the two apart, and did not.
-	CHECK(text_of(*ed, "event-ends-at-error").find("Use the form") != std::string::npos);
+	CHECK(text_of(*ed, "event-end-time-error") ==
+	      "Use the form " + admin::time_example + ", or untick Has an end time.");
 
-	// An end before the start is published exactly as typed: schedule_section
-	// renders both times as written and nothing downstream checks them.
-	type_into(*ed, "event-ends-at", "2026-01-10T08:00");
+	// An end time before the start on one day.
+	type_into(*ed, "event-end-time", "08:00");
 	click(*ed, "save-draft");
-	CHECK_FALSE(fx.content.find_event_by_id(e.id)->ends_at.isValid());
-	CHECK(text_of(*ed, "event-ends-at-error").find("before it starts") != std::string::npos);
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::event, e.id).has_value());
+	CHECK(text_of(*ed, "event-end-time-error") == "An event cannot end before it starts.");
+	CHECK(text_of(*ed, "event-editor-summary") == "The draft was not saved: it would end before it starts.");
 
 	// An empty title is refused on its own field.
-	type_into(*ed, "event-ends-at", "");
+	tick(*ed, "event-has-end-time", false);
 	type_into(*ed, "event-title", "  ");
 	click(*ed, "save-draft");
 	CHECK(fx.content.find_event_by_id(e.id)->title == "Kickoff");
@@ -965,6 +1074,202 @@ TEST_CASE("an unparseable or backwards event time is refused")
 	// of them may have recorded a revision claiming otherwise.
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::event, e.id).has_value());
 	CHECK(fx.revisions.history_for(admin::entity_kind::event, e.id).empty());
+}
+
+TEST_CASE("All day ticked saves all_day with no times")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	event_entry e;
+	e.title     = "Open house";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 5, 2}, Wt::WTime{9, 0}};
+	e.season    = 2026;
+	e.id        = fx.content.add_event(e);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(e.id, ctx);
+	REQUIRE(ed != nullptr);
+	tick(*ed, "event-all-day", true);
+	// What the time fields still hold is ignored: an all-day event has none.
+	tick(*ed, "event-has-end-time", true);
+	type_into(*ed, "event-end-time", "17:00");
+	click(*ed, "save-draft");
+
+	const auto draft = fx.drafts.find(admin::entity_kind::event, e.id);
+	REQUIRE(draft.has_value());
+	const auto drafted = admin::event_from_json(draft->payload.snapshot_json);
+	REQUIRE(drafted.has_value());
+	CHECK(drafted->all_day);
+	CHECK(drafted->starts_at == Wt::WDateTime{Wt::WDate{2026, 5, 2}, Wt::WTime{0, 0}});
+	CHECK_FALSE(drafted->has_end_time);
+	CHECK_FALSE(drafted->has_end_date);
+	CHECK_FALSE(drafted->ends_at.isValid());
+}
+
+TEST_CASE("Has an end time unticked clears ends_at's time")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	event_entry e;
+	e.title        = "Regional";
+	e.starts_at    = Wt::WDateTime{Wt::WDate{2026, 4, 3}, Wt::WTime{16, 0}};
+	e.ends_at      = Wt::WDateTime{Wt::WDate{2026, 4, 5}, Wt::WTime{14, 0}};
+	e.has_end_time = true;
+	e.has_end_date = true;
+	e.season       = 2026;
+	e.id           = fx.content.add_event(e);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(e.id, ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(value_of(*ed, "event-end-time") == "14:00");
+	CHECK(value_of(*ed, "event-end-date") == "2026-04-05");
+	tick(*ed, "event-has-end-time", false);
+	click(*ed, "save-draft");
+
+	const auto drafted =
+	  admin::event_from_json(fx.drafts.find(admin::entity_kind::event, e.id)->payload.snapshot_json);
+	REQUIRE(drafted.has_value());
+	CHECK_FALSE(drafted->has_end_time);
+	CHECK(drafted->has_end_date);
+	// The end date stays; its time is gone.
+	CHECK(drafted->ends_at == Wt::WDateTime{Wt::WDate{2026, 4, 5}, Wt::WTime{0, 0}});
+
+	// And with no later day either, there is no end at all.
+	auto again = admin::make_event_editor(e.id, ctx);
+	tick(*again, "event-ends-later-day", false);
+	click(*again, "save-draft");
+	const auto none =
+	  admin::event_from_json(fx.drafts.find(admin::entity_kind::event, e.id)->payload.snapshot_json);
+	REQUIRE(none.has_value());
+	CHECK_FALSE(none->has_end_date);
+	CHECK_FALSE(none->ends_at.isValid());
+}
+
+TEST_CASE("an end date before the start is refused, naming End date")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	event_entry e;
+	e.title     = "Regional";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 4, 3}, Wt::WTime{16, 0}};
+	e.season    = 2026;
+	e.id        = fx.content.add_event(e);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(e.id, ctx);
+	REQUIRE(ed != nullptr);
+	tick(*ed, "event-ends-later-day", true);
+	type_into(*ed, "event-end-date", "2026-04-02");
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::event, e.id).has_value());
+	CHECK(text_of(*ed, "event-end-date-error") == "The end date must be after the start date.");
+	CHECK(text_of(*ed, "event-editor-summary") ==
+	      "The draft was not saved: the end date must be after the start date.");
+
+	// The same day is not a later day either.
+	type_into(*ed, "event-end-date", "2026-04-03");
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::event, e.id).has_value());
+	CHECK(text_of(*ed, "event-end-date-error") == "The end date must be after the start date.");
+
+	// Ticked and left empty.
+	type_into(*ed, "event-end-date", "");
+	click(*ed, "save-draft");
+	CHECK(text_of(*ed, "event-end-date-error") ==
+	      "Use the form " + admin::date_example + ", or untick Ends on a later day.");
+
+	type_into(*ed, "event-end-date", "2026-04-05");
+	click(*ed, "save-draft");
+	const auto drafted =
+	  admin::event_from_json(fx.drafts.find(admin::entity_kind::event, e.id)->payload.snapshot_json);
+	REQUIRE(drafted.has_value());
+	CHECK(drafted->has_end_date);
+	CHECK(drafted->ends_at.date() == Wt::WDate{2026, 4, 5});
+}
+
+TEST_CASE("an end time before the start on one day is refused, and on a later day is not")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	event_entry e;
+	e.title     = "Regional";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 4, 3}, Wt::WTime{16, 0}};
+	e.season    = 2026;
+	e.id        = fx.content.add_event(e);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(e.id, ctx);
+	REQUIRE(ed != nullptr);
+	tick(*ed, "event-has-end-time", true);
+	type_into(*ed, "event-end-time", "14:00");
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::event, e.id).has_value());
+	CHECK(text_of(*ed, "event-end-time-error") == "An event cannot end before it starts.");
+
+	// 2:00 pm two days on is after 4:00 pm today.
+	tick(*ed, "event-ends-later-day", true);
+	type_into(*ed, "event-end-date", "2026-04-05");
+	click(*ed, "save-draft");
+	const auto drafted =
+	  admin::event_from_json(fx.drafts.find(admin::entity_kind::event, e.id)->payload.snapshot_json);
+	REQUIRE(drafted.has_value());
+	CHECK(drafted->ends_at == Wt::WDateTime{Wt::WDate{2026, 4, 5}, Wt::WTime{14, 0}});
+	CHECK(drafted->has_end_time);
+	CHECK(drafted->has_end_date);
+}
+
+TEST_CASE("without JavaScript, an unticked box's field is ignored")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::admin);
+	event_entry e;
+	e.title     = "Regional";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 4, 3}, Wt::WTime{16, 0}};
+	e.season    = 2026;
+	e.id        = fx.content.add_event(e);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(e.id, ctx);
+	REQUIRE(ed != nullptr);
+	// Every field shows: nothing hides it without a script.
+	for(const auto* const id: {"event-start-time", "event-end-time", "event-end-date"})
+	{
+		INFO(id);
+		auto* const field = find_by_id<Wt::WFormWidget>(*ed, id);
+		REQUIRE(field != nullptr);
+		CHECK_FALSE(field->isHidden());
+	}
+	// Filled in, but the boxes left unticked: a value nobody chose to keep.
+	type_into(*ed, "event-end-time", "18:00");
+	type_into(*ed, "event-end-date", "2026-04-05");
+	type_into(*ed, "event-location", "The gym");
+	click(*ed, "save-draft");
+
+	const auto drafted =
+	  admin::event_from_json(fx.drafts.find(admin::entity_kind::event, e.id)->payload.snapshot_json);
+	REQUIRE(drafted.has_value());
+	CHECK(drafted->location == "The gym");
+	CHECK_FALSE(drafted->has_end_time);
+	CHECK_FALSE(drafted->has_end_date);
+	CHECK_FALSE(drafted->ends_at.isValid());
+	CHECK(drafted->starts_at == e.starts_at);
 }
 
 TEST_CASE("an event save records the state it replaced")
@@ -985,8 +1290,10 @@ TEST_CASE("an event save records the state it replaced")
 	auto ed  = admin::make_event_editor(e.id, ctx);
 	REQUIRE(ed != nullptr);
 
-	type_into(*ed, "event-starts-at", "2026-01-17T09:00");
-	type_into(*ed, "event-ends-at", "2026-01-17T17:00");
+	type_into(*ed, "event-date", "2026-01-17");
+	type_into(*ed, "event-start-time", "09:00");
+	tick(*ed, "event-has-end-time", true);
+	type_into(*ed, "event-end-time", "17:00");
 	// Save & publish: the typing goes into the draft, then live.
 	publish_event(*ed);
 
@@ -1081,9 +1388,11 @@ TEST_CASE("each change summary names what actually changed")
 
 	event_entry event_before;
 	event_before.title   = "Kickoff";
-	event_before.ends_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{17, 0}};
-	event_entry event_after = event_before;
-	event_after.ends_at     = Wt::WDateTime{};
+	event_before.ends_at      = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{17, 0}};
+	event_before.has_end_time = true;
+	event_entry event_after   = event_before;
+	event_after.ends_at       = Wt::WDateTime{};
+	event_after.has_end_time  = false;
 
 	// Clearing an end time says so in words. "end time" alone would not say
 	// which direction it moved, and it is the edit most likely to be wanted
@@ -1993,7 +2302,8 @@ TEST_CASE("a drafter's event editor saves in a draft, with Preview but no Publis
 	// An event shows no image: its editor carries no picker to open.
 	CHECK(html.find("picker-dialog") == std::string::npos);
 
-	type_into(*ed, "event-starts-at", "2026-01-17T10:00");
+	type_into(*ed, "event-date", "2026-01-17");
+	type_into(*ed, "event-start-time", "10:00");
 	type_into(*ed, "event-location", "The cafeteria");
 	click(*ed, "save-draft");
 	const auto draft = fx.drafts.find(admin::entity_kind::event, event);
@@ -2009,7 +2319,8 @@ TEST_CASE("a drafter's event editor saves in a draft, with Preview but no Publis
 	// Reopened, the form is the draft's.
 	auto reopened = admin::make_event_editor(event, ctx);
 	CHECK(value_of(*reopened, "event-location") == "The cafeteria");
-	CHECK(value_of(*reopened, "event-starts-at") == "2026-01-17T10:00");
+	CHECK(value_of(*reopened, "event-date") == "2026-01-17");
+	CHECK(value_of(*reopened, "event-start-time") == "10:00");
 }
 
 TEST_CASE("a drafter may create an event from the list, and it starts Not on site with no draft")
@@ -2074,12 +2385,14 @@ TEST_CASE("an event's Publish… with an end time that is not a time refuses rat
 
 	// The event has no end time, and garbage parses to none: the form must
 	// still count as changed, so the refusal says what is wrong.
-	type_into(*ed, "event-ends-at", "half past four");
+	tick(*ed, "event-has-end-time", true);
+	type_into(*ed, "event-end-time", "half past four");
 	click(*ed, "publish-event");
-	CHECK(text_of(*ed, "event-editor-summary").starts_with("Nothing was published: the end time must read like"));
+	CHECK(text_of(*ed, "event-editor-summary") ==
+	      "Nothing was published: the end time must read like " + admin::time_example + ".");
 	CHECK(find_by_id<Wt::WPushButton>(*ed, "publish-confirm") == nullptr);
 	CHECK(fx.content.find_event_by_id(event)->location == "The gym");
-	CHECK(value_of(*ed, "event-ends-at") == "half past four");
+	CHECK(value_of(*ed, "event-end-time") == "half past four");
 }
 
 TEST_CASE("without JavaScript a coach's event Publish asks in the page, and Unpublish takes it off")
@@ -2160,15 +2473,20 @@ namespace
 		         : text_of(*ed, "sponsor-editor-summary");
 	}
 
-	std::string event_editor_refusal(editor_fixture& fx, const event_entry& state, const std::string& starts,
-	                                 const std::string& ends)
+	std::string event_editor_refusal(editor_fixture& fx, const event_entry& state, const std::string& date,
+	                                 const std::string& start, const std::string& end_time,
+	                                 const std::string& end_date)
 	{
 		auto ctx = fx.context();
 		auto ed  = admin::make_event_editor(state.id, ctx);
 		REQUIRE(ed != nullptr);
 		type_into(*ed, "event-title", state.title);
-		type_into(*ed, "event-starts-at", starts);
-		type_into(*ed, "event-ends-at", ends);
+		type_into(*ed, "event-date", date);
+		type_into(*ed, "event-start-time", start);
+		tick(*ed, "event-has-end-time", !end_time.empty());
+		type_into(*ed, "event-end-time", end_time);
+		tick(*ed, "event-ends-later-day", !end_date.empty());
+		type_into(*ed, "event-end-date", end_date);
 		click(*ed, "save-draft");
 		return fx.drafts.find(admin::entity_kind::event, state.id).has_value() ? std::string{}
 		                                                                      : text_of(*ed, "event-editor-summary");
@@ -2313,21 +2631,30 @@ TEST_CASE("item_draft_refusal refuses an event as Save draft does, in the same w
 	struct typed
 	{
 		std::string        title;
-		std::string        starts;
-		std::string        ends;
+		std::string        date;
+		std::string        start;
+		std::string        end_time;
+		std::string        end_date;
 		std::string        sentence;
 		admin::draft_field field;
 	};
-	const auto t = GENERATE(typed{"", "2026-01-10T09:00", "", "the event needs a title.", admin::draft_field::title},
-	                        typed{"Kickoff", "10 January 2026", "", "the start time must read like 2026-03-12T08:30.",
-	                              admin::draft_field::starts_at},
-	                        typed{"Kickoff", "2026-01-10T09:00", "2026-01-10T08:00", "it would end before it starts.",
-	                              admin::draft_field::ends_at});
+	const auto t = GENERATE(
+	  typed{"", "2026-01-10", "09:00", "", "", "the event needs a title.", admin::draft_field::title},
+	  typed{"Kickoff", "10 January 2026", "09:00", "", "", "the date must read like 2026-03-12.",
+	        admin::draft_field::starts_at},
+	  typed{"Kickoff", "2026-01-10", "09:00", "08:00", "", "it would end before it starts.",
+	        admin::draft_field::ends_at},
+	  typed{"Kickoff", "2026-01-10", "09:00", "", "2026-01-09", "the end date must be after the start date.",
+	        admin::draft_field::end_date});
 
 	auto state      = *fx.content.find_event_by_id(event);
 	state.title     = t.title;
-	state.starts_at = Wt::WDateTime::fromString(t.starts, admin::datetime_format);
-	state.ends_at   = t.ends.empty() ? Wt::WDateTime{} : Wt::WDateTime::fromString(t.ends, admin::datetime_format);
+	state.starts_at = Wt::WDateTime::fromString(t.date + "T" + t.start, admin::datetime_format);
+	state.has_end_time = !t.end_time.empty();
+	state.has_end_date = !t.end_date.empty();
+	state.ends_at      = state.has_end_date ? Wt::WDateTime::fromString(t.end_date + "T00:00", admin::datetime_format)
+	                     : state.has_end_time ? Wt::WDateTime::fromString(t.date + "T" + t.end_time, admin::datetime_format)
+	                                          : Wt::WDateTime{};
 	auto       ctx  = fx.context();
 	const auto base = admin::item_draft_base_of<event_entry>(ctx, event, std::nullopt);
 	REQUIRE(base.has_value());
@@ -2335,7 +2662,8 @@ TEST_CASE("item_draft_refusal refuses an event as Save draft does, in the same w
 	CHECK(refusal.sentence == t.sentence);
 	REQUIRE(refusal.marks.size() == 1);
 	CHECK(refusal.marks.front().field == t.field);
-	CHECK(event_editor_refusal(fx, state, t.starts, t.ends) == refusal.led("The draft was not saved"));
+	CHECK(event_editor_refusal(fx, state, t.date, t.start, t.end_time, t.end_date) ==
+	      refusal.led("The draft was not saved"));
 }
 
 // ── Unsaved copies (preview-unsaved spec): Preview keeps the typing ──────────
@@ -2808,26 +3136,28 @@ TEST_CASE("an event's Preview is refused while a time does not parse, with the e
 	const auto path = app.internalPath();
 
 	type_into(*ed, "event-location", "The gym");
-	type_into(*ed, "event-ends-at", "half past four");
+	tick(*ed, "event-has-end-time", true);
+	type_into(*ed, "event-end-time", "half past four");
 	click(*ed, "preview-draft");
 	CHECK(text_of(*ed, "event-editor-summary") ==
-	      "Nothing was previewed: the end time must read like " + admin::datetime_example + ", or be left empty.");
-	CHECK(text_of(*ed, "event-ends-at-error") == "Use the form " + admin::datetime_example + ", or leave it empty.");
+	      "Nothing was previewed: the end time must read like " + admin::time_example + ".");
+	CHECK(text_of(*ed, "event-end-time-error") ==
+	      "Use the form " + admin::time_example + ", or untick Has an end time.");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::event, e.id).has_value());
-	CHECK(value_of(*ed, "event-ends-at") == "half past four");
+	CHECK(value_of(*ed, "event-end-time") == "half past four");
 	CHECK(value_of(*ed, "event-location") == "The gym");
 	CHECK(app.internalPath() == path);
 
-	type_into(*ed, "event-ends-at", "");
-	type_into(*ed, "event-starts-at", "10 January");
+	tick(*ed, "event-has-end-time", false);
+	type_into(*ed, "event-date", "10 January");
 	click(*ed, "preview-draft");
 	CHECK(text_of(*ed, "event-editor-summary") ==
-	      "Nothing was previewed: the start time must read like " + admin::datetime_example + ".");
-	CHECK(text_of(*ed, "event-starts-at-error") == "Use the form " + admin::datetime_example + ".");
+	      "Nothing was previewed: the date must read like " + admin::date_example + ".");
+	CHECK(text_of(*ed, "event-date-error") == "Use the form " + admin::date_example + ".");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::event, e.id).has_value());
 
-	// Both times read: the copy is kept, with the location typed.
-	type_into(*ed, "event-starts-at", "2026-01-10T09:00");
+	// Every field reads: the copy is kept, with the location typed.
+	type_into(*ed, "event-date", "2026-01-10");
 	click(*ed, "preview-draft");
 	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::event, e.id);
 	REQUIRE(copy.has_value());

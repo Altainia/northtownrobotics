@@ -183,6 +183,17 @@
   margin-bottom: v.$space-lg;
 }
 
+// The event editor's optional parts (event_editor.cpp). With JavaScript, a
+// part whose box turns it off is hidden here and its fields cleared by
+// part_toggle.js; without it every field shows and the server ignores an
+// unticked box's field. CSS rather than the script, so a form Wt rebuilds
+// is drawn right with nothing re-run.
+html[data-scripted] .event-when:has(.event-all-day-box input:checked) .event-times,
+html[data-scripted] .event-times:has(.event-has-end-time-box input:not(:checked)) .event-end-time-part,
+html[data-scripted] .event-when:has(.event-ends-later-day-box input:not(:checked)) .event-end-date-part {
+  display: none;
+}
+
 .admin-entity-title {
   margin-bottom: v.$space-md;
 }

@@ -1728,19 +1728,30 @@ TEST_CASE("publish_event_draft refuses a blank title, no start, or an end before
 	sign_in(fx, coach);
 	auto ctx = fx.context();
 
-	auto snap    = *fx.content.find_event_by_id(event);
-	snap.ends_at = Wt::WDateTime{Wt::WDate{2099, 1, 10}, Wt::WTime{8, 0}};
+	auto snap         = *fx.content.find_event_by_id(event);
+	snap.ends_at      = Wt::WDateTime{Wt::WDate{2099, 1, 10}, Wt::WTime{8, 0}};
+	snap.has_end_time = true;
 	save_event_draft(fx, snap, coach);
 	auto result = admin::publish_event_draft(ctx, event);
 	CHECK(result.outcome == admin::publish_outcome::refused);
 	CHECK(result.message == "The draft was not published: the event would end before it starts.");
 
-	snap.ends_at   = Wt::WDateTime{};
-	snap.starts_at = Wt::WDateTime{};
+	// An end date that is not after the start date.
+	snap.ends_at      = Wt::WDateTime{Wt::WDate{2099, 1, 10}, Wt::WTime{0, 0}};
+	snap.has_end_time = false;
+	snap.has_end_date = true;
 	save_event_draft(fx, snap, coach);
 	result = admin::publish_event_draft(ctx, event);
 	CHECK(result.outcome == admin::publish_outcome::refused);
-	CHECK(result.message == "The draft was not published: the event needs a start time.");
+	CHECK(result.message == "The draft was not published: the end date is not after the start date.");
+
+	snap.ends_at      = Wt::WDateTime{};
+	snap.has_end_date = false;
+	snap.starts_at    = Wt::WDateTime{};
+	save_event_draft(fx, snap, coach);
+	result = admin::publish_event_draft(ctx, event);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message == "The draft was not published: the event needs a date.");
 
 	snap.starts_at = Wt::WDateTime{Wt::WDate{2099, 1, 10}, Wt::WTime{9, 0}};
 	snap.title     = "   ";
@@ -1752,6 +1763,36 @@ TEST_CASE("publish_event_draft refuses a blank title, no start, or an end before
 	CHECK(fx.content.find_event_by_id(event)->title == "Kickoff");
 	CHECK(fx.revisions.history_for(admin::entity_kind::event, event).empty());
 	CHECK(fx.drafts.find(admin::entity_kind::event, event).has_value());
+}
+
+TEST_CASE("publishing an event draft written before the end flags keeps its ends_at")
+{
+	// Review Focus 1: a draft saved before content migration version 3 has
+	// no flags, and its end is on a later day with a time. Publishing it
+	// keeps both the end date and the end time.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"event-publish-old-draft"};
+	const auto                 event = add_event(fx);
+	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	sign_in(fx, coach);
+	auto ctx = fx.context();
+
+	admin::draft_payload payload;
+	payload.snapshot_json =
+	  R"({"entity_kind":"event","title":"Kickoff","starts_at":"2099-01-10T09:00","ends_at":"2099-01-12T17:00",)"
+	  R"("location":"The gym","description":"","season":2099,"kind":"","published":true})";
+	REQUIRE(fx.drafts.save(admin::entity_kind::event, event, payload, std::nullopt, coach, 0) ==
+	        admin::draft_save::saved);
+
+	const auto result = admin::publish_event_draft(ctx, event);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	const auto live = fx.content.find_event_by_id(event);
+	REQUIRE(live.has_value());
+	CHECK(live->ends_at == Wt::WDateTime{Wt::WDate{2099, 1, 12}, Wt::WTime{17, 0}});
+	CHECK(live->has_end_time);
+	CHECK(live->has_end_date);
+	CHECK_FALSE(live->all_day);
 }
 
 TEST_CASE("publish_event_draft refuses a stale expected_version and keeps the newer draft")

@@ -366,8 +366,9 @@ namespace admin
 		}
 
 		// The event editor's own refusals, re-run at Publish: a title, a
-		// start time (an invalid one drops the event out of both public
-		// views at once), and an end that is not before the start.
+		// date (an invalid one drops the event out of both public views at
+		// once), an end date after the start's, and a same-day end time not
+		// before the start.
 		std::string event_field_refusal(const event_entry& snap)
 		{
 			if(text::is_blank(snap.title))
@@ -376,9 +377,17 @@ namespace admin
 			}
 			if(!snap.starts_at.isValid())
 			{
-				return "The draft was not published: the event needs a start time.";
+				return "The draft was not published: the event needs a date.";
 			}
-			if(snap.ends_at.isValid() && snap.ends_at < snap.starts_at)
+			if(snap.has_end_date)
+			{
+				if(!snap.ends_at.isValid() || snap.ends_at.date() <= snap.starts_at.date())
+				{
+					return "The draft was not published: the end date is not after the start date.";
+				}
+			}
+			else if(snap.has_end_time && !snap.all_day &&
+			        (!snap.ends_at.isValid() || snap.ends_at < snap.starts_at))
 			{
 				return "The draft was not published: the event would end before it starts.";
 			}

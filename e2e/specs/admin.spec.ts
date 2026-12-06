@@ -471,7 +471,7 @@ async function createEvent(page: Page, title: string) {
     page,
     [
       ['#event-title', title],
-      ['#event-starts-at', '2020-03-12T08:30'],
+      ['#event-date', '2020-03-12'], ['#event-start-time', '08:30'],
       ['#event-location', 'Northtown build space'],
     ],
     '#save-draft',
@@ -4254,7 +4254,7 @@ test.describe('accessibility across the admin surface', () => {
       await gotoSettled(page, '/admin/events');
       await clickSettled(page, page.getByRole('link', { name: 'E2E A11y Fixture Event' }).first());
       await expect(page.locator('main h1')).toHaveCount(1);
-      await expect(page.locator('#event-starts-at')).toBeVisible();
+      await expect(page.locator('#event-date')).toBeVisible();
       await scanBothSchemes(page, 'an event editor');
 
       await gotoSettled(page, '/admin/inbox/all');

@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 #include "content/section_types.hpp"
 #include "db/collect.hpp"
@@ -85,6 +87,9 @@ namespace
 		e.season      = r->season;
 		e.kind        = r->kind;
 		e.published   = r->published;
+		e.all_day      = r->all_day;
+		e.has_end_time = r->has_end_time;
+		e.has_end_date = r->has_end_date;
 		return e;
 	}
 
@@ -132,6 +137,55 @@ namespace
 					  session.execute(std::string{"alter table \""} + table +
 					                  "\" add column \"published\" boolean not null default 1");
 				  }
+			  }
+		  }},
+		  // An event's three flags (event.hpp). Each column guarded on
+		  // pragma_table_info as version 2's are. The flags of the rows already
+		  // there are worked out from their times by derive_event_flags, never
+		  // left false, which would drop an end on a later day; only when a
+		  // column was added here, so a table that already had them keeps
+		  // what it holds.
+		  db::migrator::migration{3, "Events: all day, end time and end date", [](Wt::Dbo::Session& session) {
+			  bool added = false;
+			  for(const char* column: {"all_day", "has_end_time", "has_end_date"})
+			  {
+				  const auto already =
+				    session
+				      .query<int>(std::string{"select count(*) from pragma_table_info('event') where name = '"} +
+				                  column + "'")
+				      .resultValue();
+				  if(already == 0)
+				  {
+					  session.execute(std::string{"alter table \"event\" add column \""} + column +
+					                  "\" boolean not null default 0");
+					  added = true;
+				  }
+			  }
+			  if(!added)
+			  {
+				  return;
+			  }
+			  using row = std::tuple<long long, Wt::WDateTime, Wt::WDateTime>;
+			  const auto rows =
+			    session.query<row>("select id, starts_at, ends_at from event").resultList();
+			  std::vector<std::pair<long long, event_entry>> derived;
+			  for(const auto& [id, starts_at, ends_at]: rows)
+			  {
+				  event_entry e;
+				  e.starts_at = starts_at;
+				  e.ends_at   = ends_at;
+				  content::derive_event_flags(e);
+				  derived.emplace_back(id, e);
+			  }
+			  // An UPDATE, not a Dbo modify: the rows' versions stay as they
+			  // are, so no open editor's next save is refused by the upgrade.
+			  for(const auto& [id, e]: derived)
+			  {
+				  session.execute("update event set all_day = ?, has_end_time = ?, has_end_date = ? where id = ?")
+				    .bind(e.all_day)
+				    .bind(e.has_end_time)
+				    .bind(e.has_end_date)
+				    .bind(id);
 			  }
 		  }}};
 	}
@@ -300,6 +354,9 @@ long long content_db::add_event(const event_entry& e)
 	r->season              = e.season;
 	r->kind                = e.kind;
 	r->published           = e.published;
+	r->all_day             = e.all_day;
+	r->has_end_time        = e.has_end_time;
+	r->has_end_date        = e.has_end_date;
 	const auto p           = m_dbo.add(std::move(r));
 	// Session::flush() runs the pending INSERT so the auto-generated id is
 	// populated on p. Without it, id() returns the unset sentinel: Dbo only
@@ -487,6 +544,9 @@ bool content_db::update_event(const event_entry& e)
 	row.modify()->season      = e.season;
 	row.modify()->kind        = e.kind;
 	row.modify()->published   = e.published;
+	row.modify()->all_day      = e.all_day;
+	row.modify()->has_end_time = e.has_end_time;
+	row.modify()->has_end_date = e.has_end_date;
 
 	t.commit();
 	return true;
@@ -847,7 +907,8 @@ bool content_db::restore_event(const event_entry& e, long long id)
 	}
 
 	m_dbo.execute("insert into event (id, version, title, starts_at, ends_at, location, description, "
-	              "season, kind, published) values (?, 0, ?, ?, ?, ?, ?, ?, ?, ?)")
+	              "season, kind, published, all_day, has_end_time, has_end_date) "
+	              "values (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 	  .bind(id)
 	  .bind(e.title)
 	  .bind(e.starts_at)
@@ -856,7 +917,10 @@ bool content_db::restore_event(const event_entry& e, long long id)
 	  .bind(e.description)
 	  .bind(e.season)
 	  .bind(e.kind)
-	  .bind(e.published);
+	  .bind(e.published)
+	  .bind(e.all_day)
+	  .bind(e.has_end_time)
+	  .bind(e.has_end_date);
 
 	t.commit();
 	return true;

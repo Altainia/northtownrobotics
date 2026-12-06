@@ -208,25 +208,46 @@ namespace admin
 			{
 				return refused(draft_field::title, "An event needs a title.", "the event needs a title.");
 			}
-			// A start time is required and must parse. Storing an invalid one
-			// would drop the event out of /upcoming-events and out of its season
-			// on /schedule at once — visibly gone from the site, with nothing
-			// anywhere saying why.
+			// A date is required and must parse. Storing an invalid one would
+			// drop the event out of /upcoming-events and out of its season on
+			// /schedule at once — visibly gone from the site, with nothing
+			// anywhere saying why. (A start time that does not parse is the
+			// editor's to refuse: the entry holds no start then either.)
 			if(!state.starts_at.isValid())
 			{
-				return refused(draft_field::starts_at, "Use the form " + datetime_example + ".",
-				               "the start time must read like " + datetime_example + ".");
+				return refused(draft_field::starts_at, "Use the form " + date_example + ".",
+				               "the date must read like " + date_example + ".");
 			}
-			// An end field typed but not a time is the editor's to refuse:
-			// the entry cannot tell it from no end time.
-			if(state.ends_at.isValid() && state.ends_at < state.starts_at)
+			// schedule_section renders the times as written, so an event that
+			// ends before it starts would be published exactly as typed: there
+			// is no downstream check.
+			if(state.has_end_date)
 			{
-				// schedule_section renders both times as written, so an event
-				// that ends before it starts is published exactly as typed —
-				// there is no downstream check, and the only reading a visitor
-				// gets is that the team cannot tell the time.
-				return refused(draft_field::ends_at, "An event cannot end before it starts.",
-				               "it would end before it starts.");
+				if(!state.ends_at.isValid())
+				{
+					return refused(draft_field::end_date,
+					               "Use the form " + date_example + ", or untick Ends on a later day.",
+					               "the end date must read like " + date_example + ".");
+				}
+				if(state.ends_at.date() <= state.starts_at.date())
+				{
+					return refused(draft_field::end_date, "The end date must be after the start date.",
+					               "the end date must be after the start date.");
+				}
+			}
+			else if(state.has_end_time && !state.all_day)
+			{
+				if(!state.ends_at.isValid())
+				{
+					return refused(draft_field::ends_at,
+					               "Use the form " + time_example + ", or untick Has an end time.",
+					               "the end time must read like " + time_example + ".");
+				}
+				if(state.ends_at < state.starts_at)
+				{
+					return refused(draft_field::ends_at, "An event cannot end before it starts.",
+					               "it would end before it starts.");
+				}
 			}
 			return {};
 		}

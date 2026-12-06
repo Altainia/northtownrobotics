@@ -515,7 +515,7 @@ test.describe('Drafts and visitors', () => {
       await draftNew('sponsor', sponsor, [['#sponsor-name', sponsor]]);
       await draftNew('event', event, [
         ['#event-title', event],
-        ['#event-starts-at', '2099-04-18T09:00'],
+        ['#event-date', '2099-04-18'], ['#event-start-time', '09:00'],
       ]);
 
       for (const who of [drafter, coach]) {
