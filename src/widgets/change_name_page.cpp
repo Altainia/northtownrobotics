@@ -50,7 +50,8 @@ namespace ui
 		  },
 		  .stored = [&users, &session]() -> std::optional<std::string> {
 			  const auto now = users.find_user_by_id(session.user_id);
-			  return now.has_value() ? std::optional{auth::name_or_username(now->display_name, now->username)} : std::nullopt;
+			  return now.has_value() ? std::optional{auth::name_or_username(now->display_name, now->username)}
+			                         : std::nullopt;
 		  },
 		  .signed_in   = [check = std::move(check)] { return check().has_value(); },
 		  .cancel      = name_form_cancel::link,

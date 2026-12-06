@@ -1184,9 +1184,6 @@ test.describe('changing your own name', () => {
     }
   });
 
-  // Review Focus 3: mentions are resolved when written and stored by id, so a
-  // rename changes no past mention, the new name reaches the person, and the
-  // old one no longer does.
   test('leaving /account/name right after the "changed since" redraw asks no question', async ({ browser }) => {
     test.setTimeout(90_000);
     const tail = stamp();
@@ -1222,6 +1219,9 @@ test.describe('changing your own name', () => {
     }
   });
 
+  // Review Focus 3: mentions are resolved when written and stored by id, so a
+  // rename changes no past mention, the new name reaches the person, and the
+  // old one no longer does.
   test('after Sam renames to Samwise, old mentions still reach them, "@Samwise" does, and "@Sam" does not', async ({
     browser,
   }) => {
