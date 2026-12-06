@@ -132,7 +132,7 @@ namespace admin
 
 	std::string account_name(const auth::user_entry& user)
 	{
-		return text::is_blank(user.display_name) ? user.username : user.display_name;
+		return auth::name_or_username(user.display_name, user.username);
 	}
 
 	std::string set_up_text(auth::user_db& users, const auth::user_entry& user,

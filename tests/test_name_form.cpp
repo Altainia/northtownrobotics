@@ -367,3 +367,27 @@ TEST_CASE("a Save holding the name the form was drawn with changes nothing")
 	f.press();
 	CHECK(f.submitted == std::vector<std::string>{"Samwise", "Sam"});
 }
+
+TEST_CASE("with no stored callback, the drawn name stands in for the stored one")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	std::vector<std::string>   submitted;
+	ui::name_form              form{ui::name_form_options{
+	               .id      = "change-name",
+	               .current = "Sam",
+	               .submit  = [&submitted](std::string typed) -> std::expected<std::string, std::string> {
+        submitted.push_back(typed);
+        return typed;
+      }}};
+	auto* const field = dynamic_cast<Wt::WLineEdit*>(form.findById("change-name-field"));
+	REQUIRE(field != nullptr);
+	field->setText("  Sam ");
+	form.submit();
+	CHECK(submitted.empty());
+	CHECK(form.status().live()->text().toUTF8() == "Nothing changed.");
+
+	field->setText("Samwise");
+	form.submit();
+	CHECK(submitted == std::vector<std::string>{"Samwise"});
+}

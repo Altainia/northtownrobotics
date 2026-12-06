@@ -5,6 +5,7 @@
 #include <string>
 
 #include "auth/capability.hpp"
+#include "auth/display_name.hpp"
 #include "auth/display_name_rules.hpp"
 #include "paths.hpp"
 #include "widgets/name_form.hpp"
@@ -43,13 +44,13 @@ namespace ui
 
 		name_form_options options{
 		  .id      = "change-name",
-		  .current = session.display_name,
+		  .current = auth::name_or_username(session.display_name, session.username),
 		  .submit  = [&users, &session](std::string typed) {
 			  return users.set_display_name(auth::actor::user(session.user_id), session.user_id, typed);
 		  },
 		  .stored = [&users, &session]() -> std::optional<std::string> {
 			  const auto now = users.find_user_by_id(session.user_id);
-			  return now.has_value() ? std::optional{now->display_name} : std::nullopt;
+			  return now.has_value() ? std::optional{auth::name_or_username(now->display_name, now->username)} : std::nullopt;
 		  },
 		  .signed_in   = [check = std::move(check)] { return check().has_value(); },
 		  .cancel      = name_form_cancel::link,

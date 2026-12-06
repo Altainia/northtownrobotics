@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "admin/admin_routes.hpp"
+#include "auth/display_name.hpp"
 #include "auth/display_name_rules.hpp"
 #include "display/date_format.hpp"
 #include "form_field.hpp"
@@ -734,7 +735,7 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 	auto* const card = panel->addNew<Wt::WContainerWidget>();
 	card->setStyleClass("account-header");
 
-	const auto& name = m_session.display_name.empty() ? m_session.username : m_session.display_name;
+	const auto name = auth::name_or_username(m_session.display_name, m_session.username);
 
 	auto* const who = card->addNew<Wt::WContainerWidget>();
 	who->setStyleClass("account-who");
@@ -840,7 +841,7 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	auto* const name_line = name_row->addNew<Wt::WContainerWidget>();
 	ui::add_text(name_line, "Display name: ");
 	m_signin_name = ui::add_text(
-	  name_line, m_session.display_name.empty() ? m_session.username : m_session.display_name);
+	  name_line, auth::name_or_username(m_session.display_name, m_session.username));
 	m_signin_name->setId("signin-name");
 	if(auth::can(m_session.capabilities, auth::capability::change_own_name))
 	{
@@ -954,13 +955,13 @@ void members_section::open_change_name()
 	auto* const holder = content->addNew<Wt::WContainerWidget>();
 	ui::name_form_options options{
 	  .id      = "change-name",
-	  .current = m_session.display_name.empty() ? m_session.username : m_session.display_name,
+	  .current = auth::name_or_username(m_session.display_name, m_session.username),
 	  .submit  = [this](std::string typed) {
 		  return m_users.set_display_name(auth::actor::user(m_session.user_id), m_session.user_id, typed);
 	  },
 	  .stored = [this]() -> std::optional<std::string> {
 		  const auto now = m_users.find_user_by_id(m_session.user_id);
-		  return now.has_value() ? std::optional{now->display_name.empty() ? now->username : now->display_name}
+		  return now.has_value() ? std::optional{auth::name_or_username(now->display_name, now->username)}
 		                         : std::nullopt;
 	  },
 	  .signed_in = [this] { return m_check().has_value(); },

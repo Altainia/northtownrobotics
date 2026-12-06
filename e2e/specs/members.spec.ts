@@ -1187,6 +1187,41 @@ test.describe('changing your own name', () => {
   // Review Focus 3: mentions are resolved when written and stored by id, so a
   // rename changes no past mention, the new name reaches the person, and the
   // old one no longer does.
+  test('leaving /account/name right after the "changed since" redraw asks no question', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const tail = stamp();
+    const sam = `Sam ${tail}`;
+    const samwise = `Samwise ${tail}`;
+    let username: string | undefined;
+    const context = await browser.newContext();
+    try {
+      username = await asAdmin(browser, (admin) => newMember(browser, admin, 'leave', sam));
+      const page = await context.newPage();
+      await signInAs(page, username, NAME_PASSWORD);
+      await gotoSettled(page, '/account/name');
+      await expect(page.locator('#change-name-field')).toHaveValue(sam);
+
+      // Renamed meanwhile, in another tab.
+      const other = await context.newPage();
+      await gotoSettled(other, '/account/name');
+      await submitForm(other, [['#change-name-field', samwise]], '#change-name-save');
+      await expect(other.getByText('Name changed.')).toBeVisible();
+
+      await page.locator('#change-name-field').press('Enter');
+      await expect(page.locator('#change-name-summary')).toHaveText(
+        `This name was changed to ${samwise} since you opened the form.`,
+      );
+      await expect(page.locator('#change-name-field')).toHaveValue(samwise);
+
+      await page.locator('#change-name-cancel').click();
+      await expect(page).toHaveURL(/\/members$/);
+      await expect(page.locator('#leave-dialog[open]')).toHaveCount(0);
+    } finally {
+      await context.close();
+      await removeMember(browser, username);
+    }
+  });
+
   test('after Sam renames to Samwise, old mentions still reach them, "@Samwise" does, and "@Sam" does not', async ({
     browser,
   }) => {

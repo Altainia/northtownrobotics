@@ -484,14 +484,16 @@ carries the name's sentence too when it was refused (a taken key read for it onl
 never runs), and the page marks both fields and says both in its summary; every refused claim clears the
 password. **The drawn name is no choice**: the claim page compares the typed name, normalized, with the one
 it was drawn with, and an equal one sends no name. Every `ui::name_form` (My account, `/account/name`,
-Manage's Change…) reads the stored name at the press (`name_form_options::stored`): the stored name typed
-says "Nothing changed."; the drawn name (or last stored) typed when the stored one has changed since writes
-nothing, shows the stored name in the field, says "This name was changed to <stored> since you opened the
-form." and marks the form changed, so Save stays enabled and the old name typed again is a choice and
-saves (a coach putting back a member's rename); neither calls submit or writes history. So a page left
-open cannot put back a name changed since without being told first. Account creation with Display name blank names the account after its username, and a
-refusal of that says so: "The display name was left blank, so the username was used: <sentence>", on
-the Display name field. `e2e/claim-flow.ts`'s `claimAccount` takes a `name`.
+Manage's Change…) reads the stored name at the press (`name_form_options::stored`): the stored name
+typed says "Nothing changed."; the drawn name (or last stored) typed when the stored one has changed
+since writes nothing, shows the stored name in the field, says "This name was changed to <stored> since
+you opened the form." and marks the form clean (the field holds what is stored, so leaving loses
+nothing and asks nothing; `form_dirty.js` takes its baseline again at the next touch, so the old name
+typed again is a change and Save saves it: a coach putting back a member's rename); neither calls
+submit or writes history. So a page left open cannot put back a name changed since without being told
+first. Account creation with Display name blank names the account after its username, and a refusal of
+that says so: "The display name was left blank, so the username was used: <sentence>", on the Display
+name field. `e2e/claim-flow.ts`'s `claimAccount` takes a `name`.
 
 ## Project-specific hazards
 
@@ -873,8 +875,9 @@ the name as stored now at every press (the drawn-name rule above; nullopt, the a
 the typing and reports the sentence on the field and in the summary, and **`saved()` carries the
 normalized name `submit` answered and is emitted last**, so a receiver may close the popup holding the
 form; **`refused()` likewise carries a refusal's sentence, emitted last** once the form has shown it
-(Manage, finding the account gone, closes `#account-name-dialog` from its `on_next_close` and hands the
-account on as `account_vanished`, with the screen's `gone` hook sending that popup's focus to the status).
+(Manage, finding the account gone, closes `#account-name-dialog` and hands the account on as
+`account_vanished`, both inside that close, which runs after `refused()` has been emitted last, with the
+screen's `gone` hook sending that popup's focus to the status).
 Cancel is `close_dialog` (a `data-dialog-action` close request, asking before discarding typing) or `link`
 (to `cancel_path`). `signed_in` is the press's
 re-check, run first. Ids are prefixed by the caller: `change-name`, `manage-name`, `claim-name`. A second

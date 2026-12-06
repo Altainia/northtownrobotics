@@ -35,7 +35,8 @@
 // form was drawn with (or last stored): that would put back what someone else
 // saved meanwhile, so the form shows the stored name instead, says "This name
 // was changed to <stored> since you opened the form.", and from then on is
-// drawn with it, so the same name typed again is a choice and saves. A success shows the stored name submit answered in the field,
+// drawn with it, so the same name typed again is a choice and saves. A
+// success shows the stored name submit answered in the field,
 // marks the form saved and emits saved() LAST, so a receiver may close the
 // popup holding this form, destroying it. A refusal, likewise, emits
 // refused() last, once the form has said why (Manage closes its popup there

@@ -107,15 +107,16 @@ namespace ui
 			// The drawn name is not a choice (without JavaScript Save is
 			// always enabled, pressed on an untouched field too), and
 			// sending it would put back what someone else saved since. The
-			// stored name is drawn instead, and the form marked changed, so
-			// Save stays enabled for the drawn name typed again, which then
-			// is a choice.
+			// stored name is drawn instead, and the form marked clean (the
+			// field holds exactly what is stored, so nothing is lost by
+			// leaving). form_dirty.js takes its baseline at the next touch,
+			// so the drawn name typed again is a change, and Save saves it.
 			m_drawn = auth::normalize_display_name(*stored_now);
 			if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_field.control))
 			{
 				edit->setText(Wt::WString::fromUTF8(*stored_now));
 			}
-			mark_changed(m_form_id);
+			mark_clean(m_form_id);
 			m_status.report(name_changed_since_message(*stored_now));
 			return;
 		}

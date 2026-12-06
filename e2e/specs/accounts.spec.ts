@@ -1031,7 +1031,8 @@ test.describe('accounts', () => {
 
   // A Manage name form opened before the member was renamed: sending back the
   // name it was drawn with is refused once, showing the new name, and Save
-  // stays enabled so the same name typed again is a choice and saves.
+  // is clean (it holds what is stored) until the same name is typed again,
+  // which is a choice and saves.
   test('putting back a name changed since the form opened is told once, then saved', async ({ browser }) => {
     test.setTimeout(120_000);
     const student = `${PREFIX}putback`;
@@ -1060,7 +1061,8 @@ test.describe('accounts', () => {
         `This name was changed to ${bob} since you opened the form.`,
       );
       await expect(field).toHaveValue(bob);
-      await expect(save).toBeEnabled();
+      // The field holds what is stored: nothing to save until a name is typed.
+      await expect(save).toBeDisabled();
       await field.fill(alice);
       await expect(save).toBeEnabled();
       await clickSettled(page, save);
@@ -1073,6 +1075,37 @@ test.describe('accounts', () => {
     } finally {
       await plain.context.close();
       await deleteAccountIfPresent(page, student);
+      await context.close();
+    }
+  });
+
+  // A name form's Save finding the account deleted meanwhile closes the name
+  // popup, has Manage say the account is gone, and puts focus on the status.
+  test('saving a name for an account deleted meanwhile closes the popups and focuses the summary', async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const username = `${PREFIX}name-gone`;
+    const { context, page } = await adminContext(browser);
+    const other = await adminContext(browser);
+    try {
+      await createAccount(page, username, 'Name Gone', 'Student');
+      await openManagePopup(page, username);
+      await clickSettled(page, `${ACCOUNT_DIALOG} [id^="manage-name-open-"]`);
+      await expect(page.locator('dialog#account-name-dialog[open]')).toBeVisible();
+      await page.locator('#manage-name-field').fill('Name Went');
+
+      await deleteAccountIfPresent(other.page, username);
+
+      await clickSettled(page, '#manage-name-save');
+      await expect(page.locator('dialog#account-name-dialog[open]')).toHaveCount(0);
+      await expect(page.locator(ACCOUNT_DIALOG)).toHaveCount(0);
+      await expect(page.locator('#accounts-summary')).toHaveText('That account no longer exists.');
+      await expect(accountRow(page, username)).toHaveCount(0);
+      await expect(page.locator('#accounts-summary')).toBeFocused();
+    } finally {
+      await deleteAccountIfPresent(page, username);
+      await other.context.close();
       await context.close();
     }
   });
