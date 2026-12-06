@@ -456,6 +456,10 @@ namespace admin
 		  .submit = [this](std::string typed) {
 			  return m_deps.users.set_display_name(auth::actor::user(m_deps.session.user_id), m_user_id, typed);
 		  },
+		  .stored = [this]() -> std::optional<std::string> {
+			  const auto now = m_deps.users.find_user_by_id(m_user_id);
+			  return now.has_value() ? std::optional{account_name(*now)} : std::nullopt;
+		  },
 		  .signed_in = [this] {
 			  return refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) != actor_state::signed_out;
 		  },

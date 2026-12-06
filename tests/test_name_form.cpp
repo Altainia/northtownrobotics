@@ -29,6 +29,9 @@ namespace
 		// What submit answers; unset, the typed text as it came.
 		std::optional<std::expected<std::string, std::string>> answer;
 		bool                             signed_in{true};
+		// The name as stored, which the form reads at a press: a save stores
+		// what submit answered, and a test sets it to rename meanwhile.
+		std::string                      stored{"Sam"};
 		std::vector<std::string>         saved;
 		std::vector<std::string>         refused;
 		// The field's error as it read when refused() fired.
@@ -43,8 +46,14 @@ namespace
 			  .current = "Sam",
 			  .submit  = [this](std::string typed) -> std::expected<std::string, std::string> {
           submitted.push_back(typed);
-          return answer.value_or(std::expected<std::string, std::string>{typed});
+          auto result = answer.value_or(std::expected<std::string, std::string>{typed});
+          if(result)
+          {
+	          stored = *result;
+          }
+          return result;
 			  },
+			  .stored      = [this] { return std::optional<std::string>{stored}; },
 			  .cancel      = cancel,
 			  .cancel_path = "/members",
 			};
@@ -184,6 +193,62 @@ TEST_CASE("refused() carries the sentence, emitted once the form has said it")
 	f.type("Samwise");
 	f.press();
 	CHECK(f.owned == nullptr);
+}
+
+TEST_CASE("the drawn name sent back after someone renamed meanwhile shows the new name, and typed again saves")
+{
+	// A coach's form drawn with Sam; the member renames themselves Bob; the
+	// coach types Sam to put it back.
+	fixture f;
+	f.stored = "Bob";
+	f.type("Sam");
+	f.press();
+	CHECK(f.submitted.empty());
+	CHECK(f.saved.empty());
+	CHECK(f.field()->text().toUTF8() == "Bob");
+	CHECK(f.summary_shown());
+	CHECK(f.summary() == "This name was changed to Bob since you opened the form.");
+
+	// Now drawn with Bob, Sam is a choice.
+	f.type("Sam");
+	f.press();
+	CHECK(f.submitted == std::vector<std::string>{"Sam"});
+	CHECK(f.saved == std::vector<std::string>{"Sam"});
+	CHECK_FALSE(f.summary_shown());
+}
+
+TEST_CASE("the stored name typed is no change, whatever the form was drawn with")
+{
+	fixture f;
+	f.stored = "Bob";
+	f.type(" Bob ");
+	f.press();
+	CHECK(f.submitted.empty());
+	CHECK_FALSE(f.summary_shown());
+	CHECK(f.form->status().live()->text().toUTF8() == "Nothing changed.");
+
+	// A third name saves.
+	f.type("Samwise");
+	f.press();
+	CHECK(f.submitted == std::vector<std::string>{"Samwise"});
+}
+
+TEST_CASE("with no stored name to read, the press goes to submit, which answers")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	std::vector<std::string>   submitted;
+	ui::name_form              form{ui::name_form_options{
+	               .id      = "manage-name",
+	               .current = "Sam",
+	               .submit  = [&submitted](std::string typed) -> std::expected<std::string, std::string> {
+        submitted.push_back(typed);
+        return std::unexpected{std::string{"That account no longer exists."}};
+      },
+	               .stored = [] { return std::optional<std::string>{}; }}};
+	form.submit();
+	CHECK(submitted == std::vector<std::string>{"Sam"});
+	CHECK(form.status().summary()->text().toUTF8() == "That account no longer exists.");
 }
 
 TEST_CASE("Enter in the field saves, as Save does")

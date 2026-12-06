@@ -958,6 +958,11 @@ void members_section::open_change_name()
 	  .submit  = [this](std::string typed) {
 		  return m_users.set_display_name(auth::actor::user(m_session.user_id), m_session.user_id, typed);
 	  },
+	  .stored = [this]() -> std::optional<std::string> {
+		  const auto now = m_users.find_user_by_id(m_session.user_id);
+		  return now.has_value() ? std::optional{now->display_name.empty() ? now->username : now->display_name}
+		                         : std::nullopt;
+	  },
 	  .signed_in = [this] { return m_check().has_value(); },
 	  .cancel    = ui::name_form_cancel::close_dialog,
 	};

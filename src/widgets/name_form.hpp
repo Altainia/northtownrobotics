@@ -7,6 +7,7 @@
 
 #include <expected>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -27,10 +28,14 @@
 // It holds no rule of its own and knows nothing of whose name it is: the
 // host's submit callback saves (user_db::set_display_name, which normalizes,
 // checks, writes the history, and answers the stored name or a sentence on a
-// refusal). A refusal keeps what was typed and says why, on the field and in
-// the summary; a Save holding the name the form was drawn with (or last
-// stored), once normalized, calls no submit and says "Nothing changed.";
-// a success shows the stored name submit answered in the field,
+// refusal), and its stored callback reads the name as stored now. A refusal
+// keeps what was typed and says why, on the field and in the summary. A Save,
+// the typed name normalized, calls no submit when it holds the stored name
+// ("Nothing changed.") or, the stored name having changed since, the name the
+// form was drawn with (or last stored): that would put back what someone else
+// saved meanwhile, so the form shows the stored name instead, says "This name
+// was changed to <stored> since you opened the form.", and from then on is
+// drawn with it, so the same name typed again is a choice and saves. A success shows the stored name submit answered in the field,
 // marks the form saved and emits saved() LAST, so a receiver may close the
 // popup holding this form, destroying it. A refusal, likewise, emits
 // refused() last, once the form has said why (Manage closes its popup there
@@ -46,6 +51,9 @@ namespace ui
 	inline constexpr std::string_view name_field_hint  = "Up to 40 characters. No @.";
 	// What the form says to a Save holding the name it was drawn with.
 	inline constexpr std::string_view name_unchanged_message = "Nothing changed.";
+	// What the form says, and shows, when the name was changed since it was
+	// drawn and a Save sent the drawn one back.
+	std::string name_changed_since_message(const std::string& stored);
 
 	// The hint then the labelled field, appended to `parent`, ids prefixed by
 	// `id_prefix` (see the header). Not required: the server's sentences
@@ -72,6 +80,10 @@ namespace ui
 		// Saves the typed text, answering the name as stored, or the
 		// refusal's sentence.
 		std::function<std::expected<std::string, std::string>(std::string)> submit;
+		// The name as stored now, read at every press; nullopt when there is
+		// none to read (the account has gone), and the press then goes to
+		// submit, which says so. Empty: the drawn name stands for it.
+		std::function<std::optional<std::string>()> stored = {};
 		// Run first at every press (ui::actor_check's call-site rule): false
 		// when the sign-in has ended, and the press then does nothing at all,
 		// because the screen has been retired. Empty: no re-check.

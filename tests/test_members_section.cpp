@@ -4419,6 +4419,36 @@ TEST_CASE("/account/name: Save on the drawn name keeps a coach's rename made sin
 	CHECK(f.db.find_user_by_id(f.user_id)->display_name == "Alice Moss");
 	CHECK(f.db.name_history(f.user_id).size() == before);
 	CHECK(find_by_id(page.get(), "change-name-done-back") == nullptr);
+	// The page says so and now holds the stored name.
+	CHECK(summary_of(page.get(), "change-name-summary") == "This name was changed to Alice Moss since you opened the form.");
+	auto* const field = dynamic_cast<Wt::WLineEdit*>(find_by_id(page.get(), "change-name-field"));
+	REQUIRE(field != nullptr);
+	CHECK(field->text().toUTF8() == "Alice Moss");
+}
+
+TEST_CASE("Change name's Save on the drawn name after a coach's rename shows the new name, and saves when sent again")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+	const auto                 widget = f.render();
+
+	click(widget.get(), "change-name-open");
+	const auto coach = make_signed_up_user(f.db, "coach", auth::role::coach, "a-steady-river-phrase");
+	REQUIRE(f.db.set_display_name(auth::actor::user(coach), f.user_id, "Alice Moss").has_value());
+
+	type_into(widget.get(), "change-name-field", "alice");
+	click(widget.get(), "change-name-save");
+	CHECK(f.db.find_user_by_id(f.user_id)->display_name == "Alice Moss");
+	CHECK(summary_of(widget.get(), "change-name-summary") == "This name was changed to Alice Moss since you opened the form.");
+	auto* const field = dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "change-name-field"));
+	REQUIRE(field != nullptr);
+	CHECK(field->text().toUTF8() == "Alice Moss");
+
+	type_into(widget.get(), "change-name-field", "alice");
+	click(widget.get(), "change-name-save");
+	CHECK(f.db.find_user_by_id(f.user_id)->display_name == "alice");
+	CHECK(f.db.name_history(f.user_id).front().actor_id == f.user_id);
 }
 
 TEST_CASE("/account/name without change_own_name says so and holds no form")

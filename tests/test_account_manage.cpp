@@ -1869,6 +1869,41 @@ TEST_CASE("a coach's change records the coach as actor")
 	CHECK(f.history() == std::vector<std::string>{"“Sam” → “Samwise”, by Coach Rivera, Dec 5, 2025, 3:12 pm"});
 }
 
+TEST_CASE("a coach puts back a name the member changed since the form opened: told once, then saved")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach_id), f.student_id, "Alice").has_value());
+	f.view(f.coach_id, f.student_id);
+	click(*f.widget, "manage-name-open-" + f.id());
+	auto* const field = find_by_id<Wt::WLineEdit>(*f.name_dialog, "manage-name-field");
+	REQUIRE(field != nullptr);
+	REQUIRE(field->text().toUTF8() == "Alice");
+
+	// The member renames themselves meanwhile.
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.student_id), f.student_id, "Bob").has_value());
+
+	field->setText("Alice");
+	click(*f.name_dialog, "manage-name-save");
+	CHECK(f.name_dialog->is_open());
+	CHECK(f.db.find_user_by_id(f.student_id)->display_name == "Bob");
+	CHECK(summary_of(*f.name_dialog, "manage-name-summary") == "This name was changed to Bob since you opened the form.");
+	CHECK(find_by_id<Wt::WLineEdit>(*f.name_dialog, "manage-name-field")->text().toUTF8() == "Bob");
+
+	find_by_id<Wt::WLineEdit>(*f.name_dialog, "manage-name-field")->setText("Alice");
+	click(*f.name_dialog, "manage-name-save");
+	CHECK_FALSE(f.name_dialog->is_open());
+	CHECK(f.db.find_user_by_id(f.student_id)->display_name == "Alice");
+	const auto history = f.db.name_history(f.student_id);
+	REQUIRE(history.size() == 3);
+	CHECK(history[0].old_name == "Bob");
+	CHECK(history[0].new_name == "Alice");
+	CHECK(history[0].actor_id == f.coach_id);
+	f.stamp("Bob", dec4);
+	f.stamp("Alice", dec5);
+	f.view(f.coach_id, f.student_id);
+	CHECK(f.history().front() == "“Bob” → “Alice”, by Coach Rivera, Dec 5, 2025, 3:12 pm");
+}
+
 TEST_CASE("a name already in use is refused in the popup, keeping the typing")
 {
 	name_fixture f;

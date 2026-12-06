@@ -1029,6 +1029,54 @@ test.describe('accounts', () => {
     }
   });
 
+  // A Manage name form opened before the member was renamed: sending back the
+  // name it was drawn with is refused once, showing the new name, and Save
+  // stays enabled so the same name typed again is a choice and saves.
+  test('putting back a name changed since the form opened is told once, then saved', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const student = `${PREFIX}putback`;
+    const alice = `Alice ${PREFIX}putback`;
+    const bob = `Bob ${PREFIX}putback`;
+    const { context, page } = await adminContext(browser);
+    const plain = await adminContext(browser, false);
+    try {
+      await createAccount(page, student, alice, 'Student');
+      await openManagePopup(page, student);
+      await clickSettled(page, `${ACCOUNT_DIALOG} [id^="manage-name-open-"]`);
+      const field = page.locator('#manage-name-field');
+      const save = page.locator('#manage-name-save');
+      await expect(field).toHaveValue(alice);
+
+      // Renamed meanwhile, elsewhere.
+      const id = await openManagePage(plain.page, student);
+      await gotoSettled(plain.page, `/admin/accounts/${id}/name`);
+      await setForm(plain.page, [['#manage-name-field', bob]]);
+      await clickSettled(plain.page, '#manage-name-save');
+      await expect(manageStatus(plain.page)).toContainText(`to ${bob}.`);
+
+      // The field still says Alice: Enter sends it.
+      await field.press('Enter');
+      await expect(page.locator('#manage-name-summary')).toHaveText(
+        `This name was changed to ${bob} since you opened the form.`,
+      );
+      await expect(field).toHaveValue(bob);
+      await expect(save).toBeEnabled();
+      await field.fill(alice);
+      await expect(save).toBeEnabled();
+      await clickSettled(page, save);
+
+      await expect(page.locator('dialog#account-name-dialog[open]')).toHaveCount(0);
+      await expect(page.locator(`#manage-name-value-${id}`)).toHaveText(alice);
+      await expect(page.locator('#manage-name-history-list li').first()).toHaveText(
+        new RegExp(`^“${bob}” → “${alice}”, by ${accountsAdminCredentials.username}, .+`),
+      );
+    } finally {
+      await plain.context.close();
+      await deleteAccountIfPresent(page, student);
+      await context.close();
+    }
+  });
+
   // Review Focus 1: two coaches' tabs save the same new name for two accounts
   // at once. The unique index answers inside the write, so exactly one wins
   // and the other is told, in its own popup, with its typing kept.

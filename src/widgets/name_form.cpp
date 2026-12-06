@@ -30,6 +30,11 @@ namespace ui
 		return field;
 	}
 
+	std::string name_changed_since_message(const std::string& stored)
+	{
+		return "This name was changed to " + stored + " since you opened the form.";
+	}
+
 	name_form::name_form(name_form_options options):
 	  m_options{std::move(options)},
 	  m_drawn{auth::normalize_display_name(m_options.current)},
@@ -87,14 +92,31 @@ namespace ui
 		clear_field_error(m_field);
 		m_status.clear();
 
-		const auto typed = m_field.control->valueText().toUTF8();
-		if(auth::normalize_display_name(typed) == m_drawn)
+		const auto typed      = m_field.control->valueText().toUTF8();
+		const auto normalized = auth::normalize_display_name(typed);
+		const auto stored_now = m_options.stored ? m_options.stored() : std::optional<std::string>{m_drawn};
+		if(stored_now.has_value() && normalized == auth::normalize_display_name(*stored_now))
 		{
-			// Without JavaScript Save is always enabled: the name drawn is
-			// not a choice, and sending it would put back whatever it
-			// replaced since.
+			m_drawn = normalized;
 			mark_clean(m_form_id);
 			m_status.announce(name_unchanged_message);
+			return;
+		}
+		if(stored_now.has_value() && normalized == m_drawn)
+		{
+			// The drawn name is not a choice (without JavaScript Save is
+			// always enabled, pressed on an untouched field too), and
+			// sending it would put back what someone else saved since. The
+			// stored name is drawn instead, and the form marked changed, so
+			// Save stays enabled for the drawn name typed again, which then
+			// is a choice.
+			m_drawn = auth::normalize_display_name(*stored_now);
+			if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_field.control))
+			{
+				edit->setText(Wt::WString::fromUTF8(*stored_now));
+			}
+			mark_changed(m_form_id);
+			m_status.report(name_changed_since_message(*stored_now));
 			return;
 		}
 		const auto result = m_options.submit(typed);

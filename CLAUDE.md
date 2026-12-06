@@ -482,11 +482,14 @@ unique index, or no `change_own_name`, which only a forged post reaches) refuses
 name kept and marked, the password cleared. A weak password is judged with the name: `weak_password`
 carries the name's sentence too when it was refused (a taken key read for it only then, since the write
 never runs), and the page marks both fields and says both in its summary; every refused claim clears the
-password. **The drawn name is no choice**: the claim page, and every `ui::name_form` (My account, `/account/name`,
-Manage's Change…), compare the typed name, normalized, with the one they were drawn with (for the form, the
-last stored one), and an equal one changes nothing and writes no history (the claim sends no name; the
-form says "Nothing changed." and calls no submit), so a page left open cannot put back a name a coach
-changed since. Account creation with Display name blank names the account after its username, and a
+password. **The drawn name is no choice**: the claim page compares the typed name, normalized, with the one
+it was drawn with, and an equal one sends no name. Every `ui::name_form` (My account, `/account/name`,
+Manage's Change…) reads the stored name at the press (`name_form_options::stored`): the stored name typed
+says "Nothing changed."; the drawn name (or last stored) typed when the stored one has changed since writes
+nothing, shows the stored name in the field, says "This name was changed to <stored> since you opened the
+form." and marks the form changed, so Save stays enabled and the old name typed again is a choice and
+saves (a coach putting back a member's rename); neither calls submit or writes history. So a page left
+open cannot put back a name changed since without being told first. Account creation with Display name blank names the account after its username, and a
 refusal of that says so: "The display name was left blank, so the username was used: <sentence>", on
 the Display name field. `e2e/claim-flow.ts`'s `claimAccount` takes a `name`.
 
@@ -864,7 +867,9 @@ control (`<id>-field`, autocomplete and spellcheck off, no `required` or `maxlen
 `aria-describedby` naming the hint and `<id>-field-error`; the claim page puts it in its own form, which
 posts the password and the name together. `ui::name_form` is that field as a form of its own
 (`<id>-form`, tracked by `dirty_form.hpp`, `<id>-summary`, `<id>-save`, `<id>-cancel`): **`submit` owns the
-rules** (`user_db::set_display_name`, answering the stored name or a refusal's sentence), a refusal keeps
+rules** (`user_db::set_display_name`, answering the stored name or a refusal's sentence), `stored` reads
+the name as stored now at every press (the drawn-name rule above; nullopt, the account gone, goes to
+`submit`), a refusal keeps
 the typing and reports the sentence on the field and in the summary, and **`saved()` carries the
 normalized name `submit` answered and is emitted last**, so a receiver may close the popup holding the
 form; **`refused()` likewise carries a refusal's sentence, emitted last** once the form has shown it

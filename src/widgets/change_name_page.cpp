@@ -47,6 +47,10 @@ namespace ui
 		  .submit  = [&users, &session](std::string typed) {
 			  return users.set_display_name(auth::actor::user(session.user_id), session.user_id, typed);
 		  },
+		  .stored = [&users, &session]() -> std::optional<std::string> {
+			  const auto now = users.find_user_by_id(session.user_id);
+			  return now.has_value() ? std::optional{now->display_name} : std::nullopt;
+		  },
 		  .signed_in   = [check = std::move(check)] { return check().has_value(); },
 		  .cancel      = name_form_cancel::link,
 		  .cancel_path = std::string{paths::members_path},
