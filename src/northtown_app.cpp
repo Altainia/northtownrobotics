@@ -23,6 +23,7 @@
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "pages/claim_page.hpp"
+#include "widgets/change_name_page.hpp"
 #include "widgets/change_password_form.hpp"
 #include "pages/verify_page.hpp"
 #include "pages/content_page.hpp"
@@ -1221,15 +1222,22 @@ bool northtown_app::try_account_path(const std::string& path)
 
 	// Signed out, the ordinary 404: never a sign-in prompt, the rule /tasks
 	// and /admin follow. True either way, so no page can answer here.
-	if(!m_session.logged_in || path != paths::change_password_path)
+	if(!m_session.logged_in || (path != paths::change_password_path && path != paths::change_name_path))
 	{
 		show_not_found();
 		return true;
 	}
 
-	setTitle("Change password | Northtown Robotics");
 	setInternalPathValid(true);
 	m_shell->set_active("");
+	if(path == paths::change_name_path)
+	{
+		// The page itself says when the account may not change its name.
+		setTitle("Change name | Northtown Robotics");
+		m_shell->content()->addWidget(ui::make_change_name_page(make_render_context()));
+		return true;
+	}
+	setTitle("Change password | Northtown Robotics");
 	m_shell->content()->addWidget(ui::make_change_password_page(make_render_context()));
 	return true;
 }

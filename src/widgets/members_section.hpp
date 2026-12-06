@@ -91,8 +91,8 @@ private:
 	// The header card: initials, name, "username · Role · password set ·
 	// address", Site admin or Manage accounts, Sign out.
 	void build_header_card(Wt::WContainerWidget* panel);
-	// "Signing in": whether a password is set, Change password…, then the
-	// email controls.
+	// "Signing in": the display name and Change name…, whether a password
+	// is set, Change password…, then the email controls.
 	void build_signin_card(Wt::WContainerWidget* panel);
 	// "Remove my email"'s question, Keep it and Remove email: asked in
 	// m_confirm with JavaScript, and without it drawn in the button's place
@@ -115,6 +115,13 @@ private:
 
 	// Refills m_password_dialog with a change_password_form and opens it.
 	void open_change_password();
+	// Refills m_name_dialog with a ui::name_form and opens it.
+	void open_change_name();
+	// After a name change: the session's display name, the header card's name
+	// and badge, and the Signing in card's name, all at once.
+	void show_name(const std::string& stored);
+	// The header card's badge: the name's initials, or the person icon.
+	void fill_badge(const std::string& name);
 	void update_page_heading();
 	// Whether this widget is still in the application's page, rather than
 	// retired by a navigation that ran inside one of its own handlers. The
@@ -224,6 +231,16 @@ private:
 	// the account panel (see build_account_panel for why that is safe in an
 	// Ajax update) and reset by every rebuild, which destroys it.
 	ui::modal_dialog*                       m_password_dialog{nullptr};
+	// Change name's popup, built in the constructor and outside m_body, as
+	// m_confirm is, so no rebuild ever creates a <dialog> in an Ajax update.
+	// Emptied on every close, and closed by a rebuild.
+	ui::modal_dialog*                       m_name_dialog{nullptr};
+	// What a saved name rewrites in place, so the opener keeps its focus: the
+	// header card's heading and badge and the Signing in card's name. Reset
+	// by every rebuild, which destroys them.
+	Wt::WText*                              m_identity{nullptr};
+	Wt::WContainerWidget*                   m_badge{nullptr};
+	Wt::WText*                              m_signin_name{nullptr};
 	// My account's confirmation popup (Remove my email), built with the
 	// section and outside m_body, so a rebuild never destroys it: the
 	// removal rebuilds the card from inside the popup's own action.

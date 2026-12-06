@@ -186,6 +186,38 @@
   margin-top: v.$space-md;
 }
 
+// The display name row on the Signing in card: "Display name: …" and Change
+// name… beside it (or who can change it), wrapping on a narrow card.
+.signin-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-sm;
+  margin-bottom: v.$space-sm;
+}
+
+.signin-name-row .field-help {
+  margin-bottom: 0;
+}
+
+// ui::name_form: My account's Change name popup and /account/name (and
+// Manage's and the claim page's name field).
+.name-form {
+  max-width: 36rem;
+}
+
+.name-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+  margin-top: v.$space-md;
+}
+
+.change-name-page .name-form {
+  margin-top: v.$space-md;
+}
+
 .claim-page .members-form {
   margin-top: v.$space-md;
 }

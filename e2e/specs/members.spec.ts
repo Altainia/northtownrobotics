@@ -1,5 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import * as path from 'node:path';
 
 import { scanBothSchemes } from '../axe-scan';
 
@@ -13,7 +14,8 @@ import {
   submitForm,
   waitForDomQuiet,
 } from '../wt-helpers';
-import { createAccount } from '../accounts';
+import { createAccount, deleteAccountIfPresent } from '../accounts';
+import { openNewTaskPopup } from '../task-board';
 import { claimAccount } from '../claim-flow';
 
 // Every navigation and every form submission here goes through the shared Wt
@@ -40,6 +42,10 @@ function memberArea(page: Page) {
 // A student account of this file's own, created in "signing out and in as
 // another member" and reused by the student test after it. Its own username,
 // because spec files run in parallel workers against one shared server.
+// The admin's sign-in, kept by the first test that signs in with scripts and
+// reused by "changing your own name".
+const membersAdminStateFile = path.join(path.dirname(claimLinkFile), 'members-admin-storage-state.json');
+
 const memberStudentCredentials = { username: 'e2e-members-student', password: 'northtown-members-student' };
 
 function readClaimPath(): string {
@@ -259,6 +265,10 @@ test.describe('member accounts', () => {
       ],
       '.button-primary',
     );
+    // Kept for "changing your own name" below: the per-username limiter
+    // allows the admin 10 sign-ins an hour, and this file spends them all.
+    await expect(page.locator('.account-panel')).toBeVisible();
+    await page.context().storageState({ path: membersAdminStateFile });
 
     await expect(page.locator('.account-panel')).toBeVisible();
     await expect(page.locator('h1')).toHaveCount(1);
@@ -965,5 +975,218 @@ test.describe('member accounts', () => {
     // attempt that happened to reach the server with blank credentials.
     await expect(page.locator('.account-panel')).toHaveCount(0);
     await context.close();
+  });
+});
+
+// Changing your own name (accounts-names spec, "Changing your own name" and
+// "Mentions"). Each test makes its own member as the admin this file claimed,
+// with a display name of its own: names are unique, and a rename here must not
+// touch an account another test reads.
+test.describe('changing your own name', () => {
+  const NAME_PASSWORD = 'northtown-members-renamed';
+
+  function stamp(): string {
+    return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  }
+
+  async function signInAs(page: Page, username: string, password: string) {
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', username],
+        ['#signin-password', password],
+      ],
+      '.button-primary',
+    );
+    await expect(page.locator('.account-panel')).toBeVisible();
+  }
+
+  // The admin, in a context of its own, on the sign-in "signing in shows My
+  // account" kept: the per-username limiter allows 10 sign-ins an hour, and
+  // the tests above spend all of the admin's.
+  async function adminContext(browser: Browser) {
+    return browser.newContext({ storageState: membersAdminStateFile });
+  }
+
+  async function asAdmin<T>(browser: Browser, work: (admin: Page) => Promise<T>): Promise<T> {
+    const context = await adminContext(browser);
+    try {
+      return await work(await context.newPage());
+    } finally {
+      await context.close();
+    }
+  }
+
+  // A student named `displayName`, claimed in a context of its own.
+  async function newMember(browser: Browser, admin: Page, what: string, displayName: string) {
+    const username = `e2e-name-${what}-${stamp()}`;
+    const claim = await createAccount(admin, username, displayName, 'Student');
+    const claimer = await browser.newContext();
+    try {
+      await claimAccount(await claimer.newPage(), claim, NAME_PASSWORD);
+    } finally {
+      await claimer.close();
+    }
+    return username;
+  }
+
+  async function removeMember(browser: Browser, username: string | undefined) {
+    if (!username) return;
+    await asAdmin(browser, (admin) => deleteAccountIfPresent(admin, username));
+  }
+
+  test('a member changes their name in the popup and sees it on My account', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const tail = stamp();
+    const before = `Sam ${tail}`;
+    const after = `Samwise ${tail}`;
+    let username: string | undefined;
+    const context = await browser.newContext();
+    try {
+      username = await asAdmin(browser, (admin) => newMember(browser, admin, 'popup', before));
+      const page = await context.newPage();
+      await signInAs(page, username, NAME_PASSWORD);
+      await expect(page.locator('.account-identity')).toHaveText(before);
+      await expect(page.locator('#signin-name')).toHaveText(before);
+
+      const open = page.locator('#change-name-open');
+      const dialog = page.locator('dialog#change-name-dialog');
+      await clickSettled(page, open);
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('#change-name-dialog-title')).toHaveText('Change name');
+      await expect(page.locator('#change-name-field')).toHaveValue(before);
+      await expect(page.locator('#change-name-hint')).toHaveText('Up to 40 characters. No @.');
+
+      // A refusal keeps the typing and says why.
+      await page.locator('#change-name-field').fill(`${after}@example.org`);
+      await clickSettled(page, '#change-name-save');
+      await expect(page.locator('#change-name-summary')).toHaveText('A name cannot contain @.');
+      await expect(page.locator('#change-name-field')).toHaveValue(`${after}@example.org`);
+      await expect(dialog).toBeVisible();
+
+      await page.locator('#change-name-field').fill(`  Samwise   ${tail} `);
+      await clickSettled(page, '#change-name-save');
+      await expect(dialog).toBeHidden();
+      await expect(open).toBeFocused();
+      await expect(page.locator('#signin-card-status')).toHaveText('Name changed.');
+      await expect(page.locator('.account-identity')).toHaveText(after);
+      await expect(page.locator('#signin-name')).toHaveText(after);
+      await expect(page.locator('.account-initials')).toHaveText(/^S/);
+
+      await reloadSettled(page);
+      await expect(page.locator('.account-identity')).toHaveText(after);
+    } finally {
+      await context.close();
+      await removeMember(browser, username);
+    }
+  });
+
+  test('without JavaScript, /account/name changes the name, and a signed-out visitor gets the 404', async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const tail = stamp();
+    const after = `Renamed ${tail}`;
+    let username: string | undefined;
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    markUnscripted(context);
+    try {
+      username = await asAdmin(browser, (admin) => newMember(browser, admin, 'plain', `Plain ${tail}`));
+      const page = await context.newPage();
+
+      const response = await gotoSettled(page, '/account/name');
+      expect(response?.status()).toBe(404);
+      await expect(page.locator('#change-name-field')).toHaveCount(0);
+
+      await signInAs(page, username, NAME_PASSWORD);
+      await expect(page.locator('#change-name-open')).toHaveCount(0);
+      await Promise.all([page.waitForURL(/\/account\/name(\?|$)/), page.locator('#change-name-link').click()]);
+      await expect(page.locator('h1')).toHaveText('Change name');
+      await expect(page.locator('#change-name-field')).toHaveValue(`Plain ${tail}`);
+
+      await submitForm(page, [['#change-name-field', 'not@allowed']], '#change-name-save');
+      await expect(page.locator('#change-name-summary')).toHaveText('A name cannot contain @.');
+      await expect(page.locator('#change-name-field')).toHaveValue('not@allowed');
+
+      await submitForm(page, [['#change-name-field', after]], '#change-name-save');
+      await expect(page.getByText('Name changed.')).toBeVisible();
+      await Promise.all([page.waitForURL(/\/members(\?|$)/), page.locator('#change-name-done-back').click()]);
+      await expect(page.locator('.account-identity')).toHaveText(after);
+    } finally {
+      await context.close();
+      await removeMember(browser, username);
+    }
+  });
+
+  // Review Focus 3: mentions are resolved when written and stored by id, so a
+  // rename changes no past mention, the new name reaches the person, and the
+  // old one no longer does.
+  test('after Sam renames to Samwise, old mentions still reach them, "@Samwise" does, and "@Sam" does not', async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000);
+    const tail = stamp();
+    const sam = `Sam ${tail}`;
+    const samwise = `Samwise ${tail}`;
+    let username: string | undefined;
+    const samContext = await browser.newContext();
+    const adminTab = await adminContext(browser);
+    try {
+      const admin = await adminTab.newPage();
+      username = await newMember(browser, admin, 'mention', sam);
+      const samPage = await samContext.newPage();
+      await signInAs(samPage, username, NAME_PASSWORD);
+
+      // The admin's task, and a comment mentioning Sam by the old name.
+      await gotoSettled(admin, '/tasks');
+      await openNewTaskPopup(admin);
+      await submitForm(admin, [['#task-title', `Rename and mentions ${tail}`]], '#task-create-open');
+      await waitForDomQuiet(admin);
+      await expect(admin.locator('.task-editor')).toBeVisible();
+      const taskPath = new URL(admin.url()).pathname;
+      expect(taskPath).toMatch(/^\/tasks\/\d+$/);
+
+      const comment = (words: string) => admin.locator('.activity-comment', { hasText: words });
+      const post = async (body: string, words: string) => {
+        await gotoSettled(admin, taskPath);
+        await expect(admin.locator('#comment-body')).toBeVisible();
+        await waitForDomQuiet(admin);
+        await submitForm(admin, [['#comment-body', body]], '#comment-post');
+        await expect(comment(words)).toBeVisible();
+      };
+      const mentionRows = (page: Page) => page.locator('li.notification-row', { hasText: 'mentioned you on this task' });
+
+      await post(`@${sam} before the rename`, 'before the rename');
+      await expect(comment('before the rename').locator('.comment-mentions')).toHaveText(`Mentioned: ${sam}`);
+
+      // Sam renames themselves.
+      await gotoSettled(samPage, '/account/name');
+      await submitForm(samPage, [['#change-name-field', samwise]], '#change-name-save');
+      await expect(samPage.getByText('Name changed.')).toBeVisible();
+
+      // The earlier comment still mentions the same person, under the name
+      // they have now, and its notification is still theirs.
+      await gotoSettled(admin, taskPath);
+      await expect(comment('before the rename').locator('.comment-mentions')).toHaveText(`Mentioned: ${samwise}`);
+      await gotoSettled(samPage, '/notifications');
+      await expect(mentionRows(samPage)).toHaveCount(1);
+
+      // The new name reaches them.
+      await post(`@${samwise} after the rename`, 'after the rename');
+      await expect(comment('after the rename').locator('.comment-mentions')).toHaveText(`Mentioned: ${samwise}`);
+      await gotoSettled(samPage, '/notifications');
+      await expect(mentionRows(samPage)).toHaveCount(2);
+
+      // The old name reaches nobody: no Mentioned line, no new mention row.
+      await post(`@${sam} with the old name`, 'with the old name');
+      await expect(comment('with the old name').locator('.comment-mentions')).toHaveCount(0);
+      await gotoSettled(samPage, '/notifications');
+      await expect(mentionRows(samPage)).toHaveCount(2);
+    } finally {
+      await samContext.close();
+      await adminTab.close();
+      await removeMember(browser, username);
+    }
   });
 });

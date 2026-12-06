@@ -1,0 +1,231 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WEvent.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <expected>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "widgets/name_form.hpp"
+
+// ui::name_form: the one display-name form My account, Manage and the claim
+// page build. Everything here is the form's own behavior; whose name it is and
+// what the rules are belong to the host's submit callback (user_db).
+namespace
+{
+	struct fixture
+	{
+		Wt::Test::WTestEnvironment env;
+		Wt::WApplication           app{env};
+
+		std::vector<std::string>         submitted;
+		std::expected<void, std::string> answer{};
+		bool                             signed_in{true};
+		std::vector<std::string>         saved;
+		int                              cancelled{0};
+		std::unique_ptr<ui::name_form>   owned;
+		ui::name_form*                   form{nullptr};
+
+		explicit fixture(ui::name_form_cancel cancel = ui::name_form_cancel::signal, bool with_check = true)
+		{
+			ui::name_form_options options{
+			  .id      = "change-name",
+			  .current = "Sam",
+			  .submit  = [this](std::string typed) -> std::expected<void, std::string> {
+          submitted.push_back(typed);
+          return answer;
+			  },
+			  .cancel      = cancel,
+			  .cancel_path = "/members",
+			};
+			if(with_check)
+			{
+				options.signed_in = [this] { return signed_in; };
+			}
+			owned = std::make_unique<ui::name_form>(std::move(options));
+			form  = owned.get();
+			form->saved().connect([this](const std::string& name) { saved.push_back(name); });
+			form->cancelled().connect([this] { ++cancelled; });
+		}
+
+		Wt::WLineEdit* field()
+		{
+			auto* const found = dynamic_cast<Wt::WLineEdit*>(form->findById("change-name-field"));
+			REQUIRE(found != nullptr);
+			return found;
+		}
+
+		void type(const std::string& text)
+		{
+			field()->setText(Wt::WString::fromUTF8(text));
+		}
+
+		void press(const std::string& id = "change-name-save")
+		{
+			auto* const button = dynamic_cast<Wt::WPushButton*>(form->findById(id));
+			REQUIRE(button != nullptr);
+			button->clicked().emit(Wt::WMouseEvent{});
+		}
+
+		std::string error() const
+		{
+			auto* const found = dynamic_cast<Wt::WText*>(form->findById("change-name-field-error"));
+			REQUIRE(found != nullptr);
+			return found->text().toUTF8();
+		}
+
+		std::string summary()
+		{
+			return form->status().summary()->text().toUTF8();
+		}
+		bool summary_shown()
+		{
+			return !form->status().summary()->isHidden();
+		}
+	};
+} // namespace
+
+TEST_CASE("the name form holds the current name under a Display name label, with the hint, Save and Cancel")
+{
+	fixture f;
+	CHECK(f.form->id() == "change-name-form");
+	CHECK(f.form->attributeValue("data-dirty-form") == "1");
+	CHECK(f.field()->text().toUTF8() == "Sam");
+
+	auto* const hint = dynamic_cast<Wt::WText*>(f.form->findById("change-name-hint"));
+	REQUIRE(hint != nullptr);
+	CHECK(hint->text().toUTF8() == "Up to 40 characters. No @.");
+	CHECK(hint->textFormat() == Wt::TextFormat::Plain);
+	// The hint and the field's error are both read with the field.
+	CHECK(f.field()->attributeValue("aria-describedby") == "change-name-hint change-name-field-error");
+
+	auto* const save = dynamic_cast<Wt::WPushButton*>(f.form->findById("change-name-save"));
+	REQUIRE(save != nullptr);
+	CHECK(save->text().toUTF8() == "Save");
+	CHECK(save->hasStyleClass("button-primary"));
+	// Save follows the form (dirty_form.hpp): disabled in the browser while
+	// nothing is typed.
+	CHECK(save->attributeValue("data-dirty-for") == "change-name-form");
+	auto* const cancel = dynamic_cast<Wt::WPushButton*>(f.form->findById("change-name-cancel"));
+	REQUIRE(cancel != nullptr);
+	CHECK(cancel->text().toUTF8() == "Cancel");
+	CHECK(f.form->findById("change-name-summary") != nullptr);
+}
+
+TEST_CASE("a saved name is the stored one: the field shows it normalized and saved() carries it")
+{
+	fixture f;
+	f.type("  Samwise   Gamgee ");
+	f.press();
+
+	REQUIRE(f.submitted.size() == 1);
+	CHECK(f.submitted.front() == "  Samwise   Gamgee ");
+	REQUIRE(f.saved.size() == 1);
+	CHECK(f.saved.front() == "Samwise Gamgee");
+	CHECK(f.field()->text().toUTF8() == "Samwise Gamgee");
+	CHECK_FALSE(f.summary_shown());
+	CHECK(f.error().empty());
+}
+
+TEST_CASE("a refused name keeps the typing and says why, on the field and in the summary")
+{
+	fixture f;
+	f.answer = std::unexpected{std::string{"A name cannot contain @."}};
+	f.type("sam@example.org");
+	f.press();
+
+	CHECK(f.submitted.size() == 1);
+	CHECK(f.saved.empty());
+	CHECK(f.field()->text().toUTF8() == "sam@example.org");
+	CHECK(f.summary() == "A name cannot contain @.");
+	CHECK(f.summary_shown());
+	CHECK(f.error() == "A name cannot contain @.");
+	CHECK(f.field()->attributeValue("aria-invalid") == "true");
+
+	// The next press clears the refusal before it answers.
+	f.answer = {};
+	f.type("Samwise");
+	f.press();
+	CHECK(f.error().empty());
+	CHECK_FALSE(f.summary_shown());
+	REQUIRE(f.saved.size() == 1);
+	CHECK(f.saved.front() == "Samwise");
+}
+
+TEST_CASE("Enter in the field saves, as Save does")
+{
+	fixture f;
+	f.type("Samwise");
+	f.field()->enterPressed().emit();
+	CHECK(f.submitted == std::vector<std::string>{"Samwise"});
+	CHECK(f.saved == std::vector<std::string>{"Samwise"});
+}
+
+TEST_CASE("a press whose sign-in has ended does nothing at all")
+{
+	fixture f;
+	f.signed_in = false;
+	f.type("Samwise");
+	f.press();
+	CHECK(f.submitted.empty());
+	CHECK(f.saved.empty());
+	CHECK_FALSE(f.summary_shown());
+}
+
+TEST_CASE("with no re-check given, a press saves")
+{
+	fixture f{ui::name_form_cancel::signal, false};
+	f.type("Samwise");
+	f.press();
+	CHECK(f.saved == std::vector<std::string>{"Samwise"});
+}
+
+TEST_CASE("Cancel: a signal, a close request to the popup, or a link to its page")
+{
+	SECTION("signal")
+	{
+		fixture f{ui::name_form_cancel::signal};
+		f.type("Typed but not saved");
+		f.press("change-name-cancel");
+		CHECK(f.cancelled == 1);
+		CHECK(f.submitted.empty());
+	}
+	SECTION("close_dialog")
+	{
+		fixture     f{ui::name_form_cancel::close_dialog};
+		auto* const cancel = dynamic_cast<Wt::WPushButton*>(f.form->findById("change-name-cancel"));
+		REQUIRE(cancel != nullptr);
+		CHECK(cancel->attributeValue("data-dialog-action") == "request-close");
+		CHECK(cancel->attributeValue("type") == "button");
+	}
+	SECTION("link")
+	{
+		fixture     f{ui::name_form_cancel::link};
+		auto* const cancel = dynamic_cast<Wt::WAnchor*>(f.form->findById("change-name-cancel"));
+		REQUIRE(cancel != nullptr);
+		CHECK(cancel->text().toUTF8() == "Cancel");
+		CHECK(cancel->link().url().find("members") != std::string::npos);
+		CHECK(cancel->link().url().find("wtd=") == std::string::npos);
+	}
+}
+
+TEST_CASE("the ids follow the caller's prefix")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	ui::name_form              form{ui::name_form_options{
+	               .id = "manage-name", .current = "Ada", .submit = [](std::string) -> std::expected<void, std::string> {
+      return {};
+    }}};
+	CHECK(form.id() == "manage-name-form");
+	CHECK(form.findById("manage-name-field") != nullptr);
+	CHECK(form.findById("manage-name-save") != nullptr);
+	CHECK(form.findById("manage-name-cancel") != nullptr);
+	CHECK(form.findById("manage-name-hint") != nullptr);
+}

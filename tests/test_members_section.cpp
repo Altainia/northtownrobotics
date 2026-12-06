@@ -33,9 +33,11 @@
 #include "mail/mail_queue.hpp"
 #include "mail/mail_service.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/change_name_page.hpp"
 #include "widgets/change_password_form.hpp"
 #include "widgets/members_section.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/name_form.hpp"
 
 namespace
 {
@@ -4176,6 +4178,245 @@ TEST_CASE("with JavaScript, Change password opens the popup, and a change is con
 	CHECK(f.db.authenticate("alice", "another-fine-passphrase", check));
 	CHECK(f.db.verify_session_token(f.raw_token, check));
 	CHECK_FALSE(f.db.verify_session_token(other, check));
+}
+
+namespace
+{
+	// The text of the plain WText carrying `id`.
+	std::string text_of_id(Wt::WWidget* root, const std::string& id)
+	{
+		auto* const text = dynamic_cast<Wt::WText*>(find_by_id(root, id));
+		REQUIRE(text != nullptr);
+		return text->text().toUTF8();
+	}
+
+	// The letters drawn in the header card's badge.
+	std::string badge_letters(Wt::WWidget* root)
+	{
+		auto* const badge = find_by_style_class(root, "account-initials");
+		REQUIRE(badge != nullptr);
+		return render(*badge);
+	}
+
+	// A coach takes alice's name permission away, and alice's session is read
+	// again, as her next page load would.
+	void remove_name_permission(board_member_fixture& f)
+	{
+		const auto coach = make_signed_up_user(f.db, "coach", auth::role::coach, "a-steady-river-phrase");
+		REQUIRE(f.db.set_name_self_service(auth::actor::user(coach), f.user_id, false));
+		REQUIRE(f.db.verify_session_token(f.raw_token, f.session));
+		REQUIRE_FALSE(auth::can(f.session.capabilities, auth::capability::change_own_name));
+	}
+} // namespace
+
+TEST_CASE("Signing in shows the name and 'Change name…'")
+{
+	SECTION("with JavaScript, a button that opens the popup")
+	{
+		Wt::Test::WTestEnvironment env;
+		Wt::WApplication           app{env};
+		board_member_fixture       f;
+		const auto                 widget = f.render();
+
+		CHECK(text_of_id(widget.get(), "signin-name") == "alice");
+		auto* const open = dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "change-name-open"));
+		REQUIRE(open != nullptr);
+		CHECK(open->text().toUTF8() == "Change name…");
+		CHECK(find_by_id(widget.get(), "change-name-link") == nullptr);
+		CHECK(find_by_id(widget.get(), "change-name-coach-note") == nullptr);
+		// The popup is there, closed and empty.
+		auto* const dialog = dynamic_cast<ui::modal_dialog*>(find_by_id(widget.get(), "change-name-dialog"));
+		REQUIRE(dialog != nullptr);
+		CHECK_FALSE(dialog->is_open());
+		CHECK(dialog->title() == "Change name");
+		CHECK(find_by_id(widget.get(), "change-name-field") == nullptr);
+	}
+	SECTION("without JavaScript, a link to /account/name")
+	{
+		Wt::Test::WTestEnvironment env;
+		env.setAjax(false);
+		Wt::WApplication     app{env};
+		board_member_fixture f;
+		const auto           widget = f.render();
+
+		CHECK(text_of_id(widget.get(), "signin-name") == "alice");
+		CHECK(find_by_id(widget.get(), "change-name-open") == nullptr);
+		auto* const link = dynamic_cast<Wt::WAnchor*>(find_by_id(widget.get(), "change-name-link"));
+		REQUIRE(link != nullptr);
+		CHECK(link->text().toUTF8() == "Change name…");
+		CHECK(link->link().url().find("account/name") != std::string::npos);
+	}
+}
+
+TEST_CASE("without change_own_name the card says 'Your name can be changed by a coach.' and has no button")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+	remove_name_permission(f);
+	const auto widget = f.render();
+
+	CHECK(text_of_id(widget.get(), "signin-name") == "alice");
+	CHECK(text_of_id(widget.get(), "change-name-coach-note") == "Your name can be changed by a coach.");
+	CHECK(find_by_id(widget.get(), "change-name-open") == nullptr);
+	CHECK(find_by_id(widget.get(), "change-name-link") == nullptr);
+}
+
+TEST_CASE("a refused name keeps the typing and shows the sentence")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+	const auto                 widget = f.render();
+
+	click(widget.get(), "change-name-open");
+	auto* const dialog = dynamic_cast<ui::modal_dialog*>(find_by_id(widget.get(), "change-name-dialog"));
+	REQUIRE(dialog != nullptr);
+	REQUIRE(dialog->is_open());
+	auto* const field = dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "change-name-field"));
+	REQUIRE(field != nullptr);
+	CHECK(field->text().toUTF8() == "alice");
+
+	type_into(widget.get(), "change-name-field", "alice@example.org");
+	click(widget.get(), "change-name-save");
+
+	CHECK(dialog->is_open());
+	CHECK(field->text().toUTF8() == "alice@example.org");
+	CHECK(summary_of(widget.get(), "change-name-summary") == "A name cannot contain @.");
+	CHECK(f.db.find_user_by_id(f.user_id)->display_name == "alice");
+	CHECK(f.session.display_name == "alice");
+	CHECK(text_of_id(widget.get(), "signin-name") == "alice");
+
+	SECTION("a name another account holds gets the taken sentence, naming nobody")
+	{
+		make_signed_up_user(f.db, "samwise", auth::role::student, "a-third-passphrase");
+		type_into(widget.get(), "change-name-field", "SAMWISE");
+		click(widget.get(), "change-name-save");
+		CHECK(dialog->is_open());
+		CHECK(field->text().toUTF8() == "SAMWISE");
+		CHECK(summary_of(widget.get(), "change-name-summary") == "That name is already in use. Choose another.");
+	}
+}
+
+TEST_CASE("a saved name updates the header card's name and initials")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+	const auto                 widget = f.render();
+	CHECK(badge_letters(widget.get()).find(">A<") != std::string::npos);
+
+	click(widget.get(), "change-name-open");
+	type_into(widget.get(), "change-name-field", "  Samwise   Gamgee ");
+	click(widget.get(), "change-name-save");
+
+	auto* const dialog = dynamic_cast<ui::modal_dialog*>(find_by_id(widget.get(), "change-name-dialog"));
+	REQUIRE(dialog != nullptr);
+	CHECK_FALSE(dialog->is_open());
+	// Emptied on close.
+	CHECK(find_by_id(widget.get(), "change-name-field") == nullptr);
+
+	CHECK(f.db.find_user_by_id(f.user_id)->display_name == "Samwise Gamgee");
+	CHECK(f.session.display_name == "Samwise Gamgee");
+	auto* const who = dynamic_cast<Wt::WText*>(find_by_style_class(widget.get(), "account-identity"));
+	REQUIRE(who != nullptr);
+	CHECK(who->text().toUTF8() == "Samwise Gamgee");
+	CHECK(badge_letters(widget.get()).find(">SG<") != std::string::npos);
+	CHECK(text_of_id(widget.get(), "signin-name") == "Samwise Gamgee");
+	CHECK(text_of_id(widget.get(), "signin-card-status") == "Name changed.");
+
+	// One history row, by the account itself.
+	const auto history = f.db.name_history(f.user_id);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().old_name == "alice");
+	CHECK(history.front().new_name == "Samwise Gamgee");
+
+	// Opened again, it holds the new name.
+	click(widget.get(), "change-name-open");
+	auto* const field = dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "change-name-field"));
+	REQUIRE(field != nullptr);
+	CHECK(field->text().toUTF8() == "Samwise Gamgee");
+}
+
+TEST_CASE("Change name's Save re-checks the sign-in first, and saves nothing once it has ended")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+	int                        signed_out_calls = 0;
+	const auto                 widget           = f.render({}, [&] { ++signed_out_calls; });
+
+	click(widget.get(), "change-name-open");
+	type_into(widget.get(), "change-name-field", "Samwise");
+	f.db.delete_session_token(f.raw_token);
+	click(widget.get(), "change-name-save");
+
+	CHECK(signed_out_calls == 1);
+	CHECK(f.db.find_user_by_id(f.user_id)->display_name == "alice");
+}
+
+TEST_CASE("Change name's Save after a coach removed the permission is refused with the coach sentence")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+	const auto                 widget = f.render();
+
+	click(widget.get(), "change-name-open");
+	type_into(widget.get(), "change-name-field", "Samwise");
+	const auto coach = make_signed_up_user(f.db, "coach", auth::role::coach, "a-steady-river-phrase");
+	REQUIRE(f.db.set_name_self_service(auth::actor::user(coach), f.user_id, false));
+	click(widget.get(), "change-name-save");
+
+	CHECK(summary_of(widget.get(), "change-name-summary") == "Your name can be changed by a coach.");
+	CHECK(f.db.find_user_by_id(f.user_id)->display_name == "alice");
+}
+
+TEST_CASE("/account/name: the form, and once saved, Name changed. and a way back")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication     app{env};
+	board_member_fixture f;
+	const auto           page = ui::make_change_name_page(f.db, f.session, ui::make_actor_check(f.db, f.session, [] {}));
+
+	auto* const heading = dynamic_cast<Wt::WText*>(find_by_style_class(page.get(), "page-title"));
+	REQUIRE(heading != nullptr);
+	CHECK(heading->text().toUTF8() == "Change name");
+	auto* const cancel = dynamic_cast<Wt::WAnchor*>(find_by_id(page.get(), "change-name-cancel"));
+	REQUIRE(cancel != nullptr);
+	CHECK(cancel->link().url().find("members") != std::string::npos);
+	CHECK(find_by_id(page.get(), "change-name-done-back") == nullptr);
+
+	type_into(page.get(), "change-name-field", "Samwise");
+	click(page.get(), "change-name-save");
+
+	CHECK(f.db.find_user_by_id(f.user_id)->display_name == "Samwise");
+	CHECK(f.session.display_name == "Samwise");
+	auto* const live = dynamic_cast<ui::name_form*>(find_by_id(page.get(), "change-name-form"));
+	REQUIRE(live != nullptr);
+	CHECK(live->status().live()->text().toUTF8() == "Name changed.");
+	auto* const back = dynamic_cast<Wt::WAnchor*>(find_by_id(page.get(), "change-name-done-back"));
+	REQUIRE(back != nullptr);
+	CHECK(back->text().toUTF8() == "Back to My account");
+}
+
+TEST_CASE("/account/name without change_own_name says so and holds no form")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication     app{env};
+	board_member_fixture f;
+	remove_name_permission(f);
+	const auto page = ui::make_change_name_page(f.db, f.session, ui::make_actor_check(f.db, f.session, [] {}));
+
+	auto* const heading = dynamic_cast<Wt::WText*>(find_by_style_class(page.get(), "page-title"));
+	REQUIRE(heading != nullptr);
+	CHECK(heading->text().toUTF8() == "Change name");
+	CHECK(text_of_id(page.get(), "change-name-coach-note") == "Your name can be changed by a coach.");
+	CHECK(find_by_id(page.get(), "change-name-field") == nullptr);
+	CHECK(find_by_id(page.get(), "change-name-save") == nullptr);
+	CHECK(find_by_id(page.get(), "change-name-done-back") != nullptr);
 }
 
 TEST_CASE("a drafter and an uploader get Site admin, linking to /admin")

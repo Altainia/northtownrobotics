@@ -442,7 +442,20 @@ that no longer holds `use_task_board` (`comment_thread::may_use_board`). **In Ma
 "Changing their own name" (any account but one's own; `#name-self-service-<id>`, "Allow changing their
 own name" / "Remove …") and "Creating, assigning and archiving tasks" (a student or mentor;
 `#task-creator-<id>`, "Allow creating, assigning and archiving tasks"), each Yes / No with Allow /
-Remove, without JavaScript too.
+Remove, without JavaScript too. **Changing your own name**: My account's Signing in card shows "Display
+name: <name>" (`#signin-name`) and "Change name…", a popup (`#change-name-dialog`, built in
+`members_section`'s constructor beside `m_confirm`) or `/account/name` without JavaScript
+(`src/widgets/change_name_page.{hpp,cpp}`, routed with `/account/password` by `try_account_path`, the
+404 signed out); without `change_own_name` the card and the page say "Your name can be changed by a
+coach." and offer no form. A save goes through `user_db::set_display_name` as the account itself,
+re-checking the sign-in first; it updates `session_data::display_name`, the header card's name and
+initials and the card's name in place ("Name changed."), and other tabs read it at their next press.
+**`ui::name_form`** (`src/widgets/name_form.{hpp,cpp}`) is the one form for a name (the field, "Up to 40
+characters. No @.", Save following `dirty_form.hpp`, Cancel as a signal, a popup close request or a
+link, ids prefixed by its caller: `change-name`, `manage-name`, `claim-name`); a refusal keeps the
+typing and says why, and `saved()` carries the stored (normalized) name, emitted last. Mentions need no
+change: they resolve at write time against a fresh roster and store ids, so a renamed person keeps
+every past mention, the new name reaches them, and the old one reaches nobody (`members.spec.ts`).
 
 ## Project-specific hazards
 
@@ -484,8 +497,8 @@ currently holds sixteen entries: `asset`, `claim`, `verify`,
 `/notifications/before/<id>`, the notifications page, dispatched before page lookup
 (`try_notifications_path`) and answering anyone without `use_task_board` with the ordinary 404; the
 bare `/notifications` reaches the app because nothing is mounted under it, and nothing may be.
-`account` is `/account/password`, the no-JavaScript change-password page,
-dispatched before page lookup and answering a signed-out visitor with the ordinary 404. `theme` is
+`account` is `/account/password` and `/account/name`, the no-JavaScript change-password and
+change-name pages, dispatched before page lookup and answering a signed-out visitor with the ordinary 404. `theme` is
 `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered
 by a stateless resource before page lookup. `claim` and `verify` are reserved for the same reason
 `robots` is: `/claim/<token>` and `/verify/<token>` are each dispatched before page lookup. `tasks`

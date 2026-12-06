@@ -557,6 +557,25 @@ const CHANGE_PASSWORD_DIALOG =
 const CHANGE_PASSWORD_DONE =
   "Password changed. You've been signed out everywhere else; tabs in this browser stay signed in.";
 
+// My account's Change name popup, opened from the Signing in card. The
+// button is built on the Ajax upgrade, so it is what to wait for. Nothing is
+// ever saved: the coach's name stays as it is.
+async function openChangeName(page: Page) {
+  if (!page.url().endsWith('/members')) {
+    await gotoSettled(page, '/members');
+  }
+  await expect(page.locator('#change-name-open')).toBeVisible();
+  await clickSettled(page, '#change-name-open');
+  await expect(page.locator('dialog#change-name-dialog[open]')).toBeVisible();
+}
+
+const CHANGE_NAME_DIALOG = 'dialog#change-name-dialog[open][aria-labelledby="change-name-dialog-title"]';
+
+// The student whose name permission the admin removed, one per scheme.
+function noNameStudent(scheme: Scheme): string {
+  return `e2e-a11y-noname-${scheme}`;
+}
+
 function changePasswordStudent(what: string, scheme: Scheme): string {
   return `e2e-a11y-cpw-${what}-${scheme}`;
 }
@@ -1836,6 +1855,74 @@ const states: PageState[] = [
       await expect(page.locator('#change-password-summary')).toHaveText("The new passwords don't match.");
     },
     present: ['#change-password-summary', '#change-password-again[aria-invalid="true"]', '#change-password-again-error'],
+  },
+  // Changing your own name (accounts-names spec): the popup exists only after
+  // its button is pressed, its refusal only after a refused Save, the page
+  // without JavaScript only through the card's link, and the coach sentence
+  // only for an account whose permission was removed.
+  {
+    name: "/members, My account's Change name popup",
+    session: 'coach',
+    reach: async (page) => {
+      await openChangeName(page);
+    },
+    present: [
+      CHANGE_NAME_DIALOG,
+      '#change-name-dialog-title',
+      'label[for="change-name-field"]',
+      '#change-name-field[aria-describedby="change-name-hint change-name-field-error"]',
+      '#change-name-hint',
+      '#change-name-save',
+      '#change-name-cancel',
+    ],
+  },
+  {
+    name: '/members, the Change name popup refusing a name with @',
+    session: 'coach',
+    reach: async (page) => {
+      await openChangeName(page);
+      await page.locator('#change-name-field').fill('coach@example.org');
+      await clickSettled(page, '#change-name-save');
+      await expect(page.locator('#change-name-summary')).toHaveText('A name cannot contain @.');
+    },
+    present: [CHANGE_NAME_DIALOG, '#change-name-summary', '#change-name-field[aria-invalid="true"]', '#change-name-field-error'],
+  },
+  {
+    // Without JavaScript the card links to /account/name instead.
+    name: '/account/name without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+      await page.locator('#change-name-link').click();
+      await expect(page).toHaveURL(/\/account\/name$/);
+      await expect(page.locator('h1')).toHaveText('Change name');
+    },
+    present: ['.change-name-page h1', 'label[for="change-name-field"]', '#change-name-hint', '#change-name-save', '#change-name-cancel'],
+  },
+  {
+    // A student of its own, whose "Allow changing their own name" the admin
+    // removed before the claim: the page answers the sentence and no form.
+    name: '/account/name without the permission',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = noNameStudent(scheme);
+      const claim = await asAdmin(page, async (admin) => {
+        await deleteAccountIfPresent(admin, username);
+        const link = await createAccount(admin, username, username, 'Student');
+        const id = await openManagePage(admin, username);
+        await clickSettled(admin, `#name-self-service-${id}`);
+        await expect(admin.locator(`#name-self-service-state-${id}`)).toHaveText('No');
+        return link;
+      });
+      await claimAccount(page, claim, A11Y_BELL_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
+      await signIn(page, { username, password: A11Y_BELL_STUDENT_PASSWORD });
+      await expect(page.locator('#change-name-coach-note')).toHaveText('Your name can be changed by a coach.');
+      await gotoSettled(page, '/account/name');
+      await expect(page.locator('h1')).toHaveText('Change name');
+    },
+    present: ['.change-name-page h1', '#change-name-coach-note', '#change-name-done-back'],
+    undo: async (page, scheme) => asAdmin(page, (admin) => deleteAccountIfPresent(admin, noNameStudent(scheme))),
   },
   {
     // BLIND SPOT 3 of the five, and the first hidden by state rather than by

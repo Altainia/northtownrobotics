@@ -88,6 +88,7 @@ namespace paths
 	// site's ordinary 404, as /tasks.
 	inline constexpr std::string_view account_prefix       = "/account/";
 	inline constexpr std::string_view change_password_path = "/account/password";
+	inline constexpr std::string_view change_name_path     = "/account/name";
 
 	// The notifications page (tasks::notifications_root) and its older pages
 	// without JavaScript. Routed by northtown_app ahead of page lookup, for

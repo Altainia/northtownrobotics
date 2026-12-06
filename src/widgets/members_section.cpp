@@ -26,11 +26,13 @@
 #include "mail/reset_mail.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
+#include "widgets/change_name_page.hpp"
 #include "widgets/change_password_form.hpp"
 #include "widgets/focus.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/initials.hpp"
+#include "widgets/name_form.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
@@ -205,6 +207,10 @@ members_section::members_section(const section_entry&                    section
 
 	m_body    = addNew<Wt::WContainerWidget>();
 	m_confirm = addNew<ui::confirm_popup>("account-page-confirm");
+	// However it closes, nothing typed stays in the closed <dialog>'s markup,
+	// and the next open starts from the name as it is.
+	m_name_dialog = addNew<ui::modal_dialog>("change-name-dialog", "Change name");
+	m_name_dialog->closed().connect([this] { m_name_dialog->content()->clear(); });
 	rebuild();
 }
 
@@ -294,6 +300,15 @@ void members_section::rebuild()
 	m_password_dialog     = nullptr;
 	m_email_input         = nullptr;
 	m_email_remove_button = nullptr;
+	m_identity            = nullptr;
+	m_badge               = nullptr;
+	m_signin_name         = nullptr;
+	// Its opener is about to go, and a sign-out or another account's
+	// sign-in must not leave the last one's name open.
+	if(m_name_dialog != nullptr && m_name_dialog->is_open())
+	{
+		m_name_dialog->close();
+	}
 	// Signed out (or another account signed in) with a question open: it
 	// was not this session's, and its opener is about to go.
 	if(m_confirm != nullptr && m_confirm->is_open() &&
@@ -725,23 +740,16 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 
 	// For the eye only: the name is the heading beside it. A name with no
 	// letter to draw gets the person icon rather than an empty circle.
-	auto* const badge = who->addNew<Wt::WContainerWidget>();
-	badge->setStyleClass("account-initials");
-	badge->setAttributeValue("aria-hidden", "true");
-	if(const auto letters = ui::initials_of(name); letters.empty())
-	{
-		ui::add_icon(badge, ui::icon::person);
-	}
-	else
-	{
-		ui::add_text(badge, letters);
-	}
+	m_badge = who->addNew<Wt::WContainerWidget>();
+	m_badge->setStyleClass("account-initials");
+	m_badge->setAttributeValue("aria-hidden", "true");
+	fill_badge(name);
 
 	auto* const words = who->addNew<Wt::WContainerWidget>();
 	words->setStyleClass("account-words");
 	// Plain text, never XHTML: a display name is the one string here that a
 	// person typed, and add_heading sets the format before the text.
-	ui::add_heading(words, "h2", name, "account-identity");
+	m_identity = ui::add_heading(words, "h2", name, "account-identity");
 	ui::add_paragraph(words,
 	                  account_summary(m_session, m_users.has_usable_credential(m_session.user_id),
 	                                  m_users.email_for(m_session.user_id)),
@@ -796,6 +804,19 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 	});
 }
 
+void members_section::fill_badge(const std::string& name)
+{
+	m_badge->clear();
+	if(const auto letters = ui::initials_of(name); letters.empty())
+	{
+		ui::add_icon(m_badge, ui::icon::person);
+	}
+	else
+	{
+		ui::add_text(m_badge, letters);
+	}
+}
+
 void members_section::build_signin_card(Wt::WContainerWidget* panel)
 {
 	auto* const card = panel->addNew<Wt::WContainerWidget>();
@@ -810,6 +831,37 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	// where the button that opened the popup is.
 	m_signin_status.attach(card, "signin-card-summary");
 	m_signin_status.live()->setId("signin-card-status");
+
+	// The display name, and the way to change it: the popup with JavaScript,
+	// /account/name without. Without the permission, who can.
+	auto* const name_row = card->addNew<Wt::WContainerWidget>();
+	name_row->setStyleClass("signin-name-row");
+	auto* const name_line = name_row->addNew<Wt::WContainerWidget>();
+	ui::add_text(name_line, "Display name: ");
+	m_signin_name = ui::add_text(
+	  name_line, m_session.display_name.empty() ? m_session.username : m_session.display_name);
+	m_signin_name->setId("signin-name");
+	if(auth::can(m_session.capabilities, auth::capability::change_own_name))
+	{
+		name_row->addNew<ui::scripted_slot>(
+		          [this](Wt::WContainerWidget* slot) {
+			          auto* const open =
+			            ui::add_button(slot, "Change name…", ui::button_kind::secondary, "change-name-open");
+			          open->clicked().connect(this, &members_section::open_change_name);
+		          },
+		          [](Wt::WContainerWidget* slot) {
+			          auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::change_name_path}));
+			          ui::set_plain_text(link, "Change name…");
+			          link->setId("change-name-link");
+			          ui::style_as_button(link, ui::button_kind::secondary);
+			          link->addStyleClass("script-needed");
+		          })
+		  ->setStyleClass("change-name-slot");
+	}
+	else
+	{
+		ui::add_paragraph(name_row, ui::name_by_coach_message, "field-help")->setId("change-name-coach-note");
+	}
 
 	// A list of exactly one row today. It is a list because that is where
 	// "Remove password" and "Link Google account" go later -- so that work adds
@@ -887,6 +939,57 @@ void members_section::open_change_password()
 	if(auto* const first = holder->findById("change-password-current"))
 	{
 		first->setFocus();
+	}
+}
+
+void members_section::open_change_name()
+{
+	// Opening fills the field from this session and fetches nothing, so it
+	// does not re-check the sign-in; the form's Save does.
+	m_signin_status.clear();
+	auto* const content = m_name_dialog->content();
+	content->clear();
+	// One new div, so everything below it is written as HTML.
+	auto* const holder = content->addNew<Wt::WContainerWidget>();
+	ui::name_form_options options{
+	  .id      = "change-name",
+	  .current = m_session.display_name.empty() ? m_session.username : m_session.display_name,
+	  .submit  = [this](std::string typed) {
+		  return m_users.set_display_name(auth::actor::user(m_session.user_id), m_session.user_id, typed);
+	  },
+	  .signed_in = [this] { return m_check().has_value(); },
+	  .cancel    = ui::name_form_cancel::close_dialog,
+	};
+	auto* const form = holder->addNew<ui::name_form>(std::move(options));
+	form->saved().connect([this](const std::string& stored) {
+		show_name(stored);
+		// The form's press is still running: close() empties the content
+		// (the constructor's closed()), so this is the press's last act.
+		// Focus goes back to Change name…, beside the confirmation.
+		m_name_dialog->close();
+		m_signin_status.announce(ui::name_changed_message);
+	});
+	m_name_dialog->open();
+	form->field()->setFocus();
+}
+
+void members_section::show_name(const std::string& stored)
+{
+	// The session first: every screen built after this, and the next press's
+	// re-check (which reads the row again), agree with it.
+	m_session.display_name = stored;
+	const auto& name       = stored.empty() ? m_session.username : stored;
+	if(m_identity != nullptr)
+	{
+		ui::set_plain_text(m_identity, name);
+	}
+	if(m_badge != nullptr)
+	{
+		fill_badge(name);
+	}
+	if(m_signin_name != nullptr)
+	{
+		ui::set_plain_text(m_signin_name, name);
 	}
 }
 

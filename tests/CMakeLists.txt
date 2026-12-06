@@ -260,6 +260,7 @@ set(NTR_PUBLIC_RENDER_SRC
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
@@ -767,6 +768,9 @@ add_executable(test_members_section test_members_section.cpp
   # The Signing in card's Change password popup and its form, and the notice
   # the form queues.
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  # Its Change name popup, and /account/name.
+  ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/change_name_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   # Remove my email asks in a ui::confirm_popup.
   ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
@@ -2120,6 +2124,18 @@ add_executable(test_change_password_form test_change_password_form.cpp
 target_include_directories(test_change_password_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_change_password_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_change_password_form)
+
+# test_name_form — the one display-name form (My account, Manage, the claim
+# page): a refusal keeps the typing and says why, a save shows the stored name
+# and says so last, and Cancel is what its host asks for.
+add_executable(test_name_form test_name_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/display_name_rules.cpp)
+target_include_directories(test_name_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_name_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_name_form)
 
 # test_password_changed_mail — the notice after a password change: when, what
 # to do if it was not them, and no secret in it.

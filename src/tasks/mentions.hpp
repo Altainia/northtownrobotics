@@ -38,10 +38,15 @@ namespace tasks
 	//     character. "@Alex Smith" does not match the prefix in "@Alex Smithsonian's";
 	//     "@Alice Nguyen's" and "@Ben Okoro, thanks" both resolve correctly.
 	//
-	// Two hazards are accepted rather than defended against, both bounded by
-	// display names being set by a manage_users holder and not self-chosen:
-	// a superstring name wins wherever both apply, and a display name
-	// containing '@' or leading punctuation may match unintendedly.
+	// Display names are self-chosen (My account's Change name), so the bound
+	// on what a name can do to a mention is the name rules
+	// (auth::display_name_refusal), not who sets names: no name contains '@',
+	// so none can start a second mention inside another, and no two names
+	// share a key (case-folded ASCII, whitespace collapsed), so rule 2's
+	// shared name can only be a database edited by hand. One hazard is still
+	// accepted rather than defended against: a superstring name ("Alex
+	// Smithers" over "Alex Smith") wins wherever both apply, by rule 1, and
+	// a name with leading punctuation may match unintendedly.
 	//
 	// Resolution happens at WRITE time and the ids are stored, so a later
 	// rename does not rewrite history and no query ever re-parses text.

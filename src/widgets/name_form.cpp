@@ -1,0 +1,106 @@
+#include "name_form.hpp"
+
+#include <Wt/WAnchor.h>
+#include <Wt/WLineEdit.h>
+
+#include <memory>
+#include <utility>
+
+#include "auth/display_name_rules.hpp"
+#include "widgets/button.hpp"
+#include "widgets/dirty_form.hpp"
+#include "widgets/page_link.hpp"
+#include "widgets/ui_text.hpp"
+
+namespace ui
+{
+	name_form::name_form(name_form_options options):
+	  m_options{std::move(options)}, m_form_id{m_options.id + "-form"}
+	{
+		setStyleClass("name-form");
+		// Not a <form> element: Wt's progressive-bootstrap fallback already
+		// wraps the page body in one (see contact_form_section.cpp).
+		track_dirty(this, m_form_id);
+		m_status.attach(this, m_options.id + "-summary");
+
+		// The rules' hint before the control, as .field-help is everywhere
+		// (change password's guidance), and read with it.
+		auto* const help = add_paragraph(this, hint, "field-help");
+		help->setId(m_options.id + "-hint");
+		const auto field_id = m_options.id + "-field";
+		auto       edit     = std::make_unique<Wt::WLineEdit>(Wt::WString::fromUTF8(m_options.current));
+		// A name is not a credential or an address the browser should offer.
+		edit->setAttributeValue("autocomplete", "off");
+		edit->setAttributeValue("spellcheck", "false");
+		m_field = add_form_field(this, field_id, std::string{label}, std::move(edit), false);
+		m_field.control->setAttributeValue("aria-describedby", m_options.id + "-hint " + field_id + "-error");
+
+		auto* const actions = addNew<Wt::WContainerWidget>();
+		actions->setStyleClass("name-form-actions");
+
+		m_save = add_button(actions, "Save", button_kind::primary, m_options.id + "-save");
+		// Without JavaScript the press is a native submit of the page-wide Wt
+		// form; nothing here is `required`, but this keeps the browser out of
+		// it should that change: the server answers every refusal.
+		m_save->setAttributeValue("formnovalidate", "formnovalidate");
+		follow_dirty(m_save, m_form_id, "Save", field_id);
+		m_save->clicked().connect(this, &name_form::submit);
+
+		switch(m_options.cancel)
+		{
+		case name_form_cancel::close_dialog: {
+			// A close request, as the dialog's own Close is: with a name typed
+			// it asks "Discard what you've entered?" first (dialog.js).
+			auto* const cancel = add_button(actions, "Cancel", button_kind::secondary, m_options.id + "-cancel");
+			cancel->setAttributeValue("type", "button");
+			cancel->setAttributeValue("data-dialog-action", "request-close");
+			break;
+		}
+		case name_form_cancel::link: {
+			auto* const back = actions->addNew<Wt::WAnchor>(page_link(m_options.cancel_path));
+			set_plain_text(back, "Cancel");
+			back->setId(m_options.id + "-cancel");
+			style_as_button(back, button_kind::secondary);
+			break;
+		}
+		case name_form_cancel::signal: {
+			auto* const cancel = add_button(actions, "Cancel", button_kind::secondary, m_options.id + "-cancel");
+			cancel->clicked().connect([this] { m_cancelled.emit(); });
+			break;
+		}
+		}
+
+		m_field.control->enterPressed().connect(this, &name_form::submit);
+	}
+
+	void name_form::submit()
+	{
+		if(m_options.signed_in && !m_options.signed_in())
+		{
+			return;
+		}
+
+		clear_field_error(m_field);
+		m_status.clear();
+
+		const auto typed  = m_field.control->valueText().toUTF8();
+		const auto result = m_options.submit(typed);
+		if(!result)
+		{
+			set_field_error(m_field, result.error());
+			m_status.report(result.error());
+			return;
+		}
+
+		// What user_db stored: the same normalizing, so the field and every
+		// host show the name as it now is.
+		const auto stored = auth::normalize_display_name(typed);
+		if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_field.control))
+		{
+			edit->setText(Wt::WString::fromUTF8(stored));
+		}
+		mark_saved(m_save, m_form_id);
+		// Last: a receiver may close the popup holding this form.
+		m_saved.emit(stored);
+	}
+} // namespace ui
