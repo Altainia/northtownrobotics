@@ -58,6 +58,9 @@ namespace tasks
 
 	// "Allowed" / "Not allowed" for a stored "1" / "0"; anything else as stored.
 	std::string setting_value_label(std::string_view stored);
+	// The same, for the setting `key`: the attachment limit's stored number
+	// is itself ("1" MB, never "Allowed").
+	std::string setting_value_label(std::string_view key, std::string_view stored);
 
 	// "Members may remove themselves from a task: Allowed → Not allowed".
 	std::string setting_change_text(const task_db::settings_event_entry& event);
@@ -181,6 +184,11 @@ namespace tasks
 		std::string summary_for_test() const;
 		// Opens Add, fills it and saves: the old add form's seam.
 		void        add_type_for_test(const std::string& name, const std::string& color);
+		// The Attachments card's field, as typed, its error line, and its Save.
+		std::string attachment_limit_for_test() const;
+		std::string attachment_limit_error_for_test() const;
+		void        set_attachment_limit_for_test(const std::string& typed);
+		void        save_attachment_limit_for_test() { save_attachment_limit(); }
 
 	private:
 		task_db&                      m_db;
@@ -196,6 +204,11 @@ namespace tasks
 		// baseline a save compares each box with, so only this screen's own
 		// changes are written (task_db::update_settings' `seen`).
 		settings_entry   m_shown;
+		// The Attachments card: the board's limit for files that are not
+		// images, saved by its own button (a field, not a box, so not
+		// Save permissions').
+		form_field       m_limit;
+		Wt::WPushButton* m_limit_save{nullptr};
 
 		Wt::WContainerWidget*           m_type_rows{nullptr};
 		Wt::WWidget*                    m_add_button{nullptr};
@@ -214,6 +227,8 @@ namespace tasks
 		Wt::WContainerWidget* m_log{nullptr};
 
 		void build_permissions(const settings_entry& current);
+		void build_attachments();
+		void save_attachment_limit();
 		void build_types();
 		void rebuild_type_rows();
 		void rebuild_log();

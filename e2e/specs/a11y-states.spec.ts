@@ -2522,6 +2522,29 @@ const states: PageState[] = [
     present: ['#type-confirm[open] .confirm-explanation', '#type-delete-safe', '#type-delete-action'],
   },
   {
+    // Board settings with the attachment limit: the Attachments card's
+    // field, its ceiling beside it, refusing a limit out of range (nothing
+    // is saved, so the shared board's limit is left as it was).
+    name: 'Board settings with the attachment limit',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/settings');
+      await expect(page.locator('#tasks-settings-max-attachment-help')).toContainText("this server's limit");
+      await submitForm(page, [['#tasks-settings-max-attachment', '0']], '#tasks-settings-attachments-save');
+      await expect(page.locator('#tasks-settings-max-attachment-error')).toHaveText(
+        /^Enter a whole number of MB from 1 to \d+\.$/,
+      );
+    },
+    present: [
+      '#tasks-settings-attachments .settings-card-note',
+      'label[for="tasks-settings-max-attachment"]',
+      '#tasks-settings-max-attachment[type="number"][aria-invalid="true"]',
+      '#tasks-settings-max-attachment-help',
+      '#tasks-settings-max-attachment-error:not(:empty)',
+      '#tasks-settings-attachments-save',
+    ],
+  },
+  {
     // The change log opened, with at least one change in it.
     name: '/tasks/settings with the change log open',
     session: 'coach',

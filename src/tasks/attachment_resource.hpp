@@ -48,10 +48,11 @@ public:
 	static std::string stored_name_for(long long id, std::string_view kind);
 
 	// The closed set of `kind` values this store can ever hold, because
-	// nothing writes anything else into it: the two image kinds
-	// attachment_guard sniffs, plus its document allow-list.
-	static constexpr std::array<std::string_view, 8> allowed_kinds{
-	  "jpeg", "png", "pdf", "csv", "txt", "step", "stl", "f3d",
+	// nothing writes anything else into it: the four image kinds
+	// attachment_guard sniffs (the site's own: JPEG, PNG, WebP, SVG), plus
+	// its document allow-list.
+	static constexpr std::array<std::string_view, 10> allowed_kinds{
+	  "jpeg", "png", "webp", "svg", "pdf", "csv", "txt", "step", "stl", "f3d",
 	};
 
 	static bool is_allowed_kind(std::string_view kind);
@@ -73,8 +74,11 @@ public:
 	static std::optional<std::filesystem::path> safe_resolve(const std::filesystem::path& root,
 	                                                          const std::string&           request_path);
 
-	// True for the two image kinds -- these render inline. Everything else
-	// downloads; see disposition_for_kind.
+	// True for the image kinds (tasks::is_image_attachment_kind) -- these
+	// render inline. Everything else downloads; see disposition_for_kind. An
+	// SVG renders inline too, and is inert for the reason every media
+	// response's SVG is: hardened_headers' CSP (no script, a sandboxed
+	// unique origin) on every response, the one /asset/ and /unlisted/ send.
 	static bool is_image_kind(std::string_view kind);
 
 	// Content-Type for `kind`, never for a filename. Images map to their

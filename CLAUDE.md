@@ -726,7 +726,14 @@ answer false.
 **`media/tasks/` holds task attachment files, outside git like the rest of `media/`.** A second
 directory alongside `media/img/` and `media/manifest.json`, created on first upload rather than
 provisioned up front — a `media/` tree copied from elsewhere without it works until the first
-attachment is added. **`/admin/media/tasks` is the only screen that removes one**
+attachment is added. **An image attachment goes through the site's image path**: anything that
+sniffs as JPEG, PNG, WebP or SVG is `media::prepare_upload`'s (40 MB received, shrunk, 8 MB stored,
+an SVG rebuilt by `clean_svg`, its notes said through `media::notes_sentence` on the new row), never
+a copy of it in `src/tasks`, and is served under the media CSP; anything else is the allow-list (STEP,
+STL, F3D, PDF, CSV, TXT) up to Board settings' "Largest task attachment (MB)"
+(`task_settings.max_attachment_mb`, 1 to `tasks::attachment_ceiling_mb()`, which is the running
+server's `max-request-size` less 2 MB, `src/tasks/attachment_limits.hpp`), refused with "This file is
+larger than the board's limit of N MB.". Alt text stays optional. **`/admin/media/tasks` is the only screen that removes one**
 (`src/admin/attachment_review.cpp`, reached from `/admin/media`, not from the sub-nav): it lists
 every attachment on the board newest first, archived tasks included, and a confirmed Remove takes
 the row and the file together with no undo, recording the removal on the task's timeline. Nothing
@@ -750,7 +757,7 @@ through), every entry the terminal sent and every correction to them, which forg
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Seven domains carry real migrations; `tasks` is at version 6 and `auth` at version 7.** Two newer
+**Seven domains carry real migrations; `tasks` is at version 7 and `auth` at version 7.** Two newer
 domains, `draft` (`content_draft`, `unsaved_copy`, `admin::draft_db`) and `tray` (`photo_tray`,
 `media::tray_db`), come from `createTables()` at their baseline. `tray` has no migration yet; the first
 column added to it needs the `pragma_table_info` guard. **`draft` is at version 4**: version 2 is the
@@ -770,7 +777,9 @@ tables, six since `task_read_mark` left `part_b_creation_sql`), version 3
 one stored notification per recipient, guarded on `sqlite_master`, and
 `task_user_prefs.show_read_notifications`, guarded on `pragma_table_info`) and version 6 (each
 member's unread set under the old per-task watermark backfilled into `task_notification`, then
-`task_read_mark` dropped, guarded on that table existing); `auth` has
+`task_read_mark` dropped, guarded on that table existing) and version 7
+(`task_settings.max_attachment_mb`, Board settings' "Largest task attachment (MB)", default 40,
+guarded on `pragma_table_info`); `auth` has
 six (version 2, the account email columns and the verification-token table; version 3,
 `auth_user.attendance_editor`, the per-person `edit_attendance` grant, guarded on
 `pragma_table_info`; version 4, `auth_user.clock_24h` and `auth_user.date_order`, a member's
@@ -1108,7 +1117,7 @@ picker's Add tab are the same fields, copy and `accept_upload` rules (JPEG, PNG,
 `add_upload_rules` / `add_upload_form` /
 `submit_upload`. Two upload forms are two places for those rules to drift apart in. What an SVG
 lost to the cleaner reaches every success announcement through `notes_out` and
-`admin::notes_sentence` ("Removed from the SVG: an embedded picture.") — an upload or adoption
+`media::notes_sentence` ("Removed from the SVG: an embedded picture."; `admin::notes_sentence` names it too, and a task attachment uses it) — an upload or adoption
 that announces without it is the silent loss the cleaner's notes exist to prevent. The preview of
 chosen files is `add_upload_preview` (one item per file, drawn by `resources/js/upload_preview.js`)
 and `clear_upload_preview`; the Photos tab is its third caller, and a fourth upload control uses it

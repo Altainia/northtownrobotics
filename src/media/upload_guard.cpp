@@ -68,6 +68,15 @@ namespace media
 		return std::nullopt;
 	}
 
+	std::string notes_sentence(const std::vector<std::string>& notes)
+	{
+		if(notes.empty())
+		{
+			return {};
+		}
+		return "Removed from the SVG: " + text::join(notes, "; ") + ".";
+	}
+
 	std::string extension_for(image_kind kind)
 	{
 		switch(kind)

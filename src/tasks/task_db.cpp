@@ -361,7 +361,28 @@ namespace tasks
 			          }},
 			        db::migrator::migration{
 			          6, "Notifications: the watermark retired",
-			          [](Wt::Dbo::Session& session) { retire_read_marks(session); }}};
+			          [](Wt::Dbo::Session& session) { retire_read_marks(session); }},
+			        db::migrator::migration{
+			          7, "Board settings: the largest task attachment",
+			          [](Wt::Dbo::Session& session) {
+				          // A column on a Part A record, so a fresh database's
+				          // createTables() already carries it, and so does every
+				          // test builder that maps task_settings from today's
+				          // persist(): pragma_table_info, as version 3. The
+				          // DEFAULT is what an existing row reads: 40 MB, the
+				          // setting's default.
+				          const auto already =
+				            session
+				              .query<int>("select count(*) from pragma_table_info('task_settings') "
+				                          "where name = 'max_attachment_mb'")
+				              .resultValue();
+				          if(already == 0)
+				          {
+					          session.execute(
+					            "alter table \"task_settings\" add column "
+					            "\"max_attachment_mb\" integer not null default 40");
+				          }
+			          }}};
 		}
 	} // namespace
 
@@ -1784,7 +1805,8 @@ namespace tasks
 			                      .allow_self_assign_unassigned = row.allow_self_assign_unassigned,
 			                      .allow_self_assign_assigned   = row.allow_self_assign_assigned,
 			                      .allow_abandon                = row.allow_abandon,
-			                      .allow_member_edit_details    = row.allow_member_edit_details};
+			                      .allow_member_edit_details    = row.allow_member_edit_details,
+			                      .max_attachment_mb            = row.max_attachment_mb};
 		}
 	} // namespace
 
@@ -1862,6 +1884,10 @@ namespace tasks
 					next.*member = stored.*member;
 				}
 			}
+			if(requested.max_attachment_mb == seen->max_attachment_mb)
+			{
+				next.max_attachment_mb = stored.max_attachment_mb;
+			}
 		}
 
 		std::size_t changed = 0;
@@ -1875,15 +1901,18 @@ namespace tasks
 		// and re-dirty the row after its own transaction has already
 		// closed, so the next query on this session silently re-runs the
 		// write outside any caller's knowledge.
-		const auto record = [&](const char* name, bool was, bool wanted) {
+		const auto record_text = [&](const char* name, std::string was, std::string wanted) {
 			auto event         = std::make_unique<task_settings_event_record>();
 			event->actor_id    = actor_id;
 			event->field_name  = name;
-			event->old_value   = bool_text(was);
-			event->new_value   = bool_text(wanted);
+			event->old_value   = std::move(was);
+			event->new_value   = std::move(wanted);
 			event->occurred_at = Wt::WDateTime::currentDateTime();
 			m_dbo.add(std::move(event));
 			++changed;
+		};
+		const auto record = [&](const char* name, bool was, bool wanted) {
+			record_text(name, bool_text(was), bool_text(wanted));
 		};
 
 		if(row->allow_member_move_columns != next.allow_member_move_columns)
@@ -1912,6 +1941,12 @@ namespace tasks
 		{
 			record("allow_member_edit_details", row->allow_member_edit_details, next.allow_member_edit_details);
 			row.modify()->allow_member_edit_details = next.allow_member_edit_details;
+		}
+		if(row->max_attachment_mb != next.max_attachment_mb)
+		{
+			record_text("max_attachment_mb", std::to_string(row->max_attachment_mb),
+			            std::to_string(next.max_attachment_mb));
+			row.modify()->max_attachment_mb = next.max_attachment_mb;
 		}
 
 		guard->commit();

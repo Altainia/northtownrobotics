@@ -21,6 +21,7 @@
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
 #include "png_fixtures.hpp"
+#include "vips_fixtures.hpp"
 #include "tasks/activity_feed.hpp"
 #include "tasks/attachment_guard.hpp"
 #include "tasks/comment_thread.hpp"
@@ -123,14 +124,7 @@ namespace
 	// magic bytes, not by filename: the upload-form tests that must exercise
 	// a REAL image (as opposed to seeding a row directly through
 	// task_db::add_attachment) need bytes that actually pass that sniff.
-	std::string valid_png()
-	{
-		png_builder builder;
-		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
-		builder.chunk("IDAT", "compressed image data");
-		builder.chunk("IEND", "");
-		return builder.bytes;
-	}
+	std::string valid_png() { return vips_fixtures::make_png(2, 2); }
 
 	std::string render(Wt::WWidget& widget)
 	{
@@ -1693,6 +1687,106 @@ TEST_CASE("a refused upload explains which rule it broke", "[comment_thread][att
 
 	// Nothing was attached: the refusal is visible, not silent.
 	CHECK(db.attachments_for(task_id).size() == before);
+}
+
+TEST_CASE("the refusal reads 'This file is larger than the board's limit of N MB.'",
+          "[comment_thread][attachment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+
+	temp_db        file{"comment-thread-attachment-board-limit"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	temp_media_dir media{"upload-board-limit"};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	auto settings              = db.settings();
+	settings.max_attachment_mb = 2;
+	REQUIRE(db.update_settings(settings, 1).has_value());
+
+	tasks::comment_thread thread{db, task_id,
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, media.path()};
+
+	// The form says the limits before anything is chosen.
+	const auto form = render(thread);
+	CHECK(form.find("Images (JPEG, PNG, WebP or SVG) up to 40 MB") != std::string::npos);
+	CHECK(form.find("Other files (STEP, STL, F3D, PDF, CSV or TXT) up to 2 MB.") != std::string::npos);
+
+	const std::size_t two_mb = 2u * 1024u * 1024u;
+	CHECK(thread.upload_attachment_for_test("bracket.step", std::string(two_mb + 1, 's'), "") ==
+	      "This file is larger than the board's limit of 2 MB.");
+	CHECK(db.attachments_for(task_id).empty());
+
+	// At the limit, it goes.
+	CHECK(thread.upload_attachment_for_test("bracket.step", std::string(two_mb, 's'), "").empty());
+	CHECK(db.attachments_for(task_id).size() == 1);
+
+	// The setting is read again at each upload.
+	settings                   = db.settings();
+	settings.max_attachment_mb = 1;
+	REQUIRE(db.update_settings(settings, 1).has_value());
+	CHECK(thread.upload_attachment_for_test("bracket.step", std::string(two_mb, 's'), "") ==
+	      "This file is larger than the board's limit of 1 MB.");
+}
+
+TEST_CASE("the board's limit is never more than the server's ceiling", "[comment_thread][attachment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	// A server whose max-request-size was lowered after the board's limit was set.
+	tasks::set_max_request_bytes(5120LL * 1024);
+
+	temp_db        file{"comment-thread-attachment-ceiling"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	temp_media_dir media{"upload-ceiling"};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	tasks::comment_thread thread{db, task_id,
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, media.path()};
+	CHECK(thread.upload_attachment_for_test("bracket.step", std::string(3u * 1024u * 1024u + 1, 's'), "") ==
+	      "This file is larger than the board's limit of 3 MB.");
+	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+}
+
+TEST_CASE("an SVG attachment says what the cleaner removed, as the site's uploads do",
+          "[comment_thread][attachment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-attachment-svg-notes"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	temp_media_dir media{"upload-svg-notes"};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	tasks::comment_thread thread{db, task_id,
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, media.path()};
+
+	const std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" "
+	                        "width=\"10\" height=\"10\">"
+	                        "<image width=\"1\" height=\"1\" xlink:href=\"data:image/png;base64,AAAA\"/>"
+	                        "<rect width=\"1\" height=\"1\"/></svg>";
+	CHECK(thread.upload_attachment_for_test("layout.svg", svg, "").empty());
+	const auto attachments = db.attachments_for(task_id);
+	REQUIRE(attachments.size() == 1);
+	CHECK(attachments.front().kind == "svg");
+	CHECK(attachments.front().is_image());
+	const auto html = render(thread);
+	CHECK(html.find("Removed from the SVG: an embedded picture.") != std::string::npos);
+	CHECK(html.find("/attachment/" + std::to_string(attachments.front().id) + ".svg") != std::string::npos);
 }
 
 // ── An archived task's thread is read-only ────────────────────────────────

@@ -275,6 +275,9 @@ namespace tasks
 		// The id of the row the last successful store_attachment() added, so
 		// the rebuild after an upload can move focus to it. 0 before any.
 		long long m_stored_attachment_id{0};
+		// media::notes_sentence of the last successful store, for that row
+		// alone ("" when the cleaner removed nothing a person would see).
+		std::string m_attachment_notice;
 
 		void post();
 		// Re-fetches the comment fresh from the database and re-derives

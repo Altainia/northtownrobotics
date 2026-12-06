@@ -188,6 +188,9 @@ namespace tasks
 		bool allow_self_assign_assigned{true};
 		bool allow_abandon{true};
 		bool allow_member_edit_details{true};
+		// Tasks version 7. The largest task attachment that is not an image,
+		// in MB (attachment_limits.hpp); images have the site's own limits.
+		int  max_attachment_mb{40};
 
 		template<class Action>
 		void persist(Action& a)
@@ -197,6 +200,7 @@ namespace tasks
 			Wt::Dbo::field(a, allow_self_assign_assigned, "allow_self_assign_assigned");
 			Wt::Dbo::field(a, allow_abandon, "allow_abandon");
 			Wt::Dbo::field(a, allow_member_edit_details, "allow_member_edit_details");
+			Wt::Dbo::field(a, max_attachment_mb, "max_attachment_mb");
 		}
 	};
 
@@ -350,7 +354,7 @@ namespace tasks
 		std::string   stored_name;
 		std::string   display_name;
 		long long     byte_size{0};
-		std::string   kind; // "jpeg" | "png" | the allow-listed extension
+		std::string   kind; // "jpeg" | "png" | "webp" | "svg" | the allow-listed extension
 		std::string   alt_text;
 		Wt::WDateTime created_at;
 
@@ -549,6 +553,9 @@ namespace tasks
 		bool allow_self_assign_assigned{true};
 		bool allow_abandon{true};
 		bool allow_member_edit_details{true};
+		// Not a permission: the board's limit for an attachment that is not
+		// an image, in MB, 1 to attachment_ceiling_mb().
+		int  max_attachment_mb{40};
 	};
 
 	// THE definition of "this blocker is out of the way", and the only place
@@ -674,6 +681,15 @@ namespace tasks
 		bool          read{false};
 	};
 
+	// The attachment kinds that are images, shown inline as <img> and served
+	// without Content-Disposition: what attachment_guard sniffed and stored
+	// through the site's image pipeline. The one rule; attachment_resource's
+	// is_image_kind and both entries' is_image() ask it.
+	constexpr bool is_image_attachment_kind(std::string_view kind)
+	{
+		return kind == "jpeg" || kind == "png" || kind == "webp" || kind == "svg";
+	}
+
 	struct attachment_entry
 	{
 		long long     id{0};
@@ -686,7 +702,7 @@ namespace tasks
 		std::string   alt_text; // may be empty, by design
 		Wt::WDateTime created_at;
 
-		bool is_image() const { return kind == "jpeg" || kind == "png"; }
+		bool is_image() const { return is_image_attachment_kind(kind); }
 	};
 
 	// One row per attachment, board-wide -- what task_db::all_attachments()
@@ -710,7 +726,7 @@ namespace tasks
 		std::string   alt_text; // may be empty, by design
 		Wt::WDateTime created_at;
 
-		bool is_image() const { return kind == "jpeg" || kind == "png"; }
+		bool is_image() const { return is_image_attachment_kind(kind); }
 	};
 
 	// What task_db::remove_attachment -- the TAKEDOWN -- reports back.

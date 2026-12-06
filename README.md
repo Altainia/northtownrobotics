@@ -608,7 +608,7 @@ the sub-nav both read). The sub-nav is Board · Timeline · Archive · Settings 
 | Timeline | `/tasks/timeline` | Dated tasks as a Gantt-style table, one row per task | Everyone with `use_task_board` |
 | Archive | `/tasks/archive` | The archived tasks, each linking to its own editor | Everyone with `use_task_board` |
 | Task | `/tasks/<id>` | Title, description (CommonMark) and the Activity feed (comments, history and attachments in time order) beside a panel of Status, type, dates, assignees, blockers and watchers; one **Save changes** bar; **Archive this task…** in the **⋯** menu (or `/tasks/<id>/archive`) | Everyone with `use_task_board` |
-| Settings | `/tasks/settings` | What members may do (five toggles), task types (add, rename, recolor, delete — in a popup, or `/tasks/settings/types/new`, `/tasks/settings/types/<id>` and `/tasks/settings/types/<id>/delete` without JavaScript), and the settings change log | `manage_tasks` only — coaches and admins |
+| Settings | `/tasks/settings` | What members may do (five toggles), the largest task attachment (MB), task types (add, rename, recolor, delete — in a popup, or `/tasks/settings/types/new`, `/tasks/settings/types/<id>` and `/tasks/settings/types/<id>/delete` without JavaScript), and the settings change log | `manage_tasks` only — coaches and admins |
 
 **Notifications are a page of their own, `/notifications`**, outside the task board's shell and
 its sub-nav, open to the same people (`use_task_board`, the ordinary 404 for anyone else): your
@@ -723,7 +723,26 @@ exist.
 same reason — see [Uploading an image](#uploading-an-image) above. Attachments land in
 `media/tasks/`, a second directory alongside `media/img/` and `media/manifest.json` — outside
 git, like the rest of `media/`, and provisioned the same way: nothing creates it until the first
-attachment is uploaded. Unlike an uploaded site image, **alt text on a task attachment is
+attachment is uploaded.
+
+**What may be attached.** An image — JPEG, PNG, WebP or SVG, decided by its bytes, never its
+name — is handled exactly as a site image upload is, by the same code: up to 40 MB received,
+every camera detail stripped, a photo shrunk and stored at no more than 8 MB, and an SVG rebuilt
+by the site's allow-list (what that removed is said on the new attachment's row, "Removed from the
+SVG: …"). Any other file must be STEP, STL, F3D, PDF, CSV or TXT, and is stored as it is, up to
+**Largest task attachment (MB)** in Board settings' Attachments card (`/tasks/settings`, default
+40). That setting runs from 1 to this server's ceiling, shown beside the field: `max-request-size`
+in `wt_config.xml` (51200 KB, 50 MB, in `wt_config.template.xml`) less 2 MB for the request's other
+parts, so 48 MB. A larger file is refused with "This file is larger than the board's limit of N MB."
+
+**To raise the ceiling**, raise `<max-request-size>` (in KB) in the data volume's
+`wt_config.xml` and restart: the site reads the running server's value, so Board settings then
+offers the higher limit. The `Caddyfile` sets no body limit on the requests an upload is posted in (its only
+`request_body` cap is the door terminal's), so nothing else needs changing there; a proxy in front
+of Caddy with its own body limit (nginx's `client_max_body_size`, say) must be raised too, or it
+refuses the upload before the site can say why.
+
+Unlike an uploaded site image, **alt text on a task attachment is
 optional**: a task attachment is a working file between teammates, not public-facing content,
 so it does not go through the accessibility gate that refuses to start the server over an
 empty-alt manifest asset. A member who can't see an attached photograph gets its filename,

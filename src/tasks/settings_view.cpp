@@ -8,12 +8,15 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <optional>
 #include <memory>
 #include <string_view>
 #include <utility>
 
 #include "paths.hpp"
 #include "tasks/activity_feed.hpp"
+#include "tasks/attachment_limits.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "text.hpp"
@@ -33,6 +36,34 @@ namespace tasks
 	{
 		// The permission card's id, and the form form_dirty.js tracks.
 		constexpr std::string_view permissions_form_id = "tasks-settings-permissions";
+		// The attachment card's id, and its own tracked form.
+		constexpr std::string_view attachments_form_id = "tasks-settings-attachments";
+		constexpr std::string_view max_attachment_field = "max_attachment_mb";
+		constexpr std::string_view max_attachment_label = "Largest task attachment (MB)";
+
+		std::string limit_refusal(std::size_t ceiling)
+		{
+			return "Enter a whole number of MB from 1 to " + std::to_string(ceiling) + ".";
+		}
+
+		// A whole number from 1 to `ceiling`, as typed (surrounding blanks
+		// ignored): digits only, so "2.5", "1e3" and "-1" are refused rather
+		// than read as something else.
+		std::optional<int> parse_limit(const std::string& typed, std::size_t ceiling)
+		{
+			const auto text = text::trim_copy(typed);
+			if(text.empty() || text.size() > 6 ||
+			   !std::ranges::all_of(text, [](unsigned char c) { return std::isdigit(c) != 0; }))
+			{
+				return std::nullopt;
+			}
+			const auto value = std::stoi(text);
+			if(value < 1 || static_cast<std::size_t>(value) > ceiling)
+			{
+				return std::nullopt;
+			}
+			return value;
+		}
 
 		// One entry per toggle: the settings field (also its checkbox's
 		// objectName, the test seam), the label and the line under it a
@@ -233,6 +264,10 @@ namespace tasks
 
 	std::string setting_label(std::string_view key)
 	{
+		if(key == max_attachment_field)
+		{
+			return std::string{max_attachment_label};
+		}
 		const auto found = std::ranges::find(toggle_specs, key, &toggle_spec::field_name);
 		return found == toggle_specs.end() ? std::string{key} : std::string{found->log_label};
 	}
@@ -250,10 +285,16 @@ namespace tasks
 		return std::string{stored};
 	}
 
+	std::string setting_value_label(std::string_view key, std::string_view stored)
+	{
+		// A number of MB, not a permission: "1" is one MB, never "Allowed".
+		return key == max_attachment_field ? std::string{stored} : setting_value_label(stored);
+	}
+
 	std::string setting_change_text(const task_db::settings_event_entry& event)
 	{
-		return setting_label(event.field_name) + ": " + setting_value_label(event.old_value) + " → " +
-		       setting_value_label(event.new_value);
+		return setting_label(event.field_name) + ": " + setting_value_label(event.field_name, event.old_value) +
+		       " → " + setting_value_label(event.field_name, event.new_value);
 	}
 
 	std::map<long long, type_usage> type_usage_counts(task_db& db)
@@ -538,6 +579,7 @@ namespace tasks
 		m_status.attach(this, "tasks-settings-summary");
 
 		build_permissions(m_db.settings());
+		build_attachments();
 		build_types();
 
 		m_log = addNew<Wt::WContainerWidget>();
@@ -590,6 +632,94 @@ namespace tasks
 		ui::follow_dirty(m_save, std::string{permissions_form_id}, "Save permissions",
 		                 std::string{permissions_form_id} + "-heading");
 		m_save->clicked().connect(this, &settings_view::save);
+	}
+
+	void settings_view::build_attachments()
+	{
+		const auto ceiling = attachment_ceiling_mb();
+		const auto id      = std::string{attachments_form_id};
+		const auto card    = add_card(this, id, "Attachments");
+		ui::track_dirty(card.section, id);
+		ui::add_paragraph(card.head, "Images (JPEG, PNG, WebP or SVG) may be up to 40 MB and are resized and stored at "
+		                             "no more than 8 MB. This limit is for every other file.")
+		  ->setStyleClass("settings-card-note");
+
+		auto edit = std::make_unique<Wt::WLineEdit>();
+		edit->setAttributeValue("type", "number");
+		edit->setAttributeValue("inputmode", "numeric");
+		edit->setAttributeValue("min", "1");
+		edit->setAttributeValue("max", std::to_string(ceiling));
+		edit->setAttributeValue("step", "1");
+		m_limit = add_form_field(card.body, "tasks-settings-max-attachment", std::string{max_attachment_label},
+		                         std::move(edit), true);
+		m_limit.control->setValueText(Wt::WString::fromUTF8(std::to_string(m_shown.max_attachment_mb)));
+		// The server's ceiling, beside the field: why the number stops there.
+		ui::add_block(dynamic_cast<Wt::WContainerWidget*>(m_limit.control->parent()),
+		              "From 1 to " + std::to_string(ceiling) + " MB, this server's limit.", "field-help")
+		  ->setId("tasks-settings-max-attachment-help");
+		m_limit.control->setAttributeValue("aria-describedby",
+		                                   "tasks-settings-max-attachment-help tasks-settings-max-attachment-error");
+
+		auto* const foot = add_div(card.section, "settings-card-foot");
+		m_limit_save     = ui::add_button(foot, "Save limit", ui::button_kind::primary, "tasks-settings-attachments-save");
+		// The server says what is wrong in the site's words, not the
+		// browser's own range check.
+		m_limit_save->setAttributeValue("formnovalidate", "formnovalidate");
+		ui::follow_dirty(m_limit_save, id, "Save limit", id + "-heading");
+		m_limit_save->clicked().connect(this, &settings_view::save_attachment_limit);
+	}
+
+	void settings_view::save_attachment_limit()
+	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_status.clear();
+		clear_field_error(m_limit);
+
+		if(!may_manage_board(m_db, *held))
+		{
+			m_status.report("You are no longer permitted to change task settings.");
+			return;
+		}
+
+		// The ceiling as it is now, not as the screen was drawn.
+		const auto ceiling = attachment_ceiling_mb();
+		const auto value   = parse_limit(m_limit.control->valueText().toUTF8(), ceiling);
+		if(!value)
+		{
+			set_field_error(m_limit, limit_refusal(ceiling));
+			m_status.report("The attachment limit was not saved. Check the field marked below.");
+			return;
+		}
+
+		// Only this field: the permission boxes are written as stored.
+		settings_entry next    = m_shown;
+		next.max_attachment_mb = *value;
+		const auto result      = m_db.update_settings(next, m_actor_id, m_shown);
+		if(!result)
+		{
+			m_status.report("The attachment limit could not be saved.");
+			return;
+		}
+
+		m_shown = m_db.settings();
+		m_limit.control->setValueText(Wt::WString::fromUTF8(std::to_string(m_shown.max_attachment_mb)));
+		rebuild_log();
+		ui::mark_saved(m_limit_save, std::string{attachments_form_id});
+		m_status.announce(*result == 0 ? "Nothing changed." : "Attachment limit saved.");
+	}
+
+	std::string settings_view::attachment_limit_for_test() const { return m_limit.control->valueText().toUTF8(); }
+
+	std::string settings_view::attachment_limit_error_for_test() const { return m_limit.error->text().toUTF8(); }
+
+	void settings_view::set_attachment_limit_for_test(const std::string& typed)
+	{
+		m_limit.control->setValueText(Wt::WString::fromUTF8(typed));
 	}
 
 	void settings_view::build_types()
@@ -729,7 +859,8 @@ namespace tasks
 			ui::add_text(change, setting_label(it->field_name) + ": ");
 			auto* const values = change->addNew<Wt::WText>();
 			values->setHtmlTagName("strong");
-			ui::set_plain_text(values, setting_value_label(it->old_value) + " → " + setting_value_label(it->new_value));
+			ui::set_plain_text(values, setting_value_label(it->field_name, it->old_value) + " → " +
+			                             setting_value_label(it->field_name, it->new_value));
 		}
 	}
 
@@ -799,7 +930,9 @@ namespace tasks
 			return;
 		}
 
-		settings_entry next;
+		// From what this screen showed, so the attachment limit (not a box)
+		// compares equal to `seen` and is written as stored.
+		settings_entry next = m_shown;
 		for(const auto& spec: toggle_specs)
 		{
 			const auto* const box = dynamic_cast<Wt::WCheckBox*>(find(std::string{spec.field_name}));

@@ -1422,15 +1422,6 @@ namespace admin
 		return error;
 	}
 
-	std::string notes_sentence(const std::vector<std::string>& notes)
-	{
-		if(notes.empty())
-		{
-			return {};
-		}
-		return "Removed from the SVG: " + text::join(notes, "; ") + ".";
-	}
-
 	std::string delete_asset_and_file(const render_context& ctx, const std::string& key)
 	{
 		return delete_asset_entry(ctx, key).error;

@@ -1019,6 +1019,29 @@ attachments are member-to-member working files, not the public-facing content th
 protects), and it is recorded here explicitly so it is **not** read as precedent for loosening
 the media manifest's own gate, which stays absolute.
 
+**An image attachment is the site's image pipeline; the board's limit is for everything else.**
+`tasks::accept_attachment` sends anything that sniffs as JPEG, PNG, WebP or SVG through
+`media::prepare_upload`, the function `/admin/media` and the photo tray call, so an attachment
+photo is shrunk, stripped and held to 8 MB stored, and an SVG is rebuilt by `clean_svg` and
+served under the same CSP every media response carries (`attachment_resource::hardened_headers`).
+What that does not cover:
+- **The board's limit never applies to an image.** A 30 MB phone photo is accepted under a 1 MB
+  board limit, because it is stored at no more than 8 MB; the 40 MB received limit is the site's,
+  not the setting's.
+- **The ceiling is read per session, not once.** `tasks::attachment_ceiling_mb()` follows
+  `WApplication::maximumRequestSize()`, noted by every `northtown_app` constructor; until the first
+  session it is the template's 51200 KB (`template_max_request_kb`, which
+  `test_attachment_guard` checks against `wt_config.template.xml`). A test binary that builds a
+  `northtown_app` under `WTestEnvironment` notes Wt's default 128 KB, a 1 MB ceiling, for the rest
+  of that process; a test that asserts on the ceiling sets it itself.
+- **Lowering `max-request-size` does not rewrite the stored setting.** A board limit saved above
+  a later, lower ceiling is held to the ceiling at each upload (`effective_attachment_limit_mb`)
+  and in the form's help text, but Board settings still shows the stored number until a coach
+  saves a new one.
+- **An upload over `max-request-size` is refused by Wt with no reason**; the form's
+  `fileTooLarge` handler then says the board's limit sentence, which is true but cannot name the
+  file's size.
+
 **`media/tasks/` is a second directory outside git, alongside `media/` itself.** Attachment
 bytes land at `<media-dir>/tasks/<id>.<kind>` (`comment_thread.cpp`, `attachment_resource.cpp`);
 `task_db` stores only the row, never the bytes, matching `media_editor_screen::delete_asset`'s

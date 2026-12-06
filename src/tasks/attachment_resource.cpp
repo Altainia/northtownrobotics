@@ -13,6 +13,7 @@
 #include "auth/session_cookie.hpp"
 #include "auth/user_db.hpp"
 #include "media/resolve_within.hpp"
+#include "tasks/task.hpp"
 
 attachment_resource::attachment_resource(std::filesystem::path media_dir, std::string db_path):
   m_media_dir{std::move(media_dir)}, m_db_path{std::move(db_path)}
@@ -112,7 +113,7 @@ std::optional<std::filesystem::path> attachment_resource::safe_resolve(const std
 
 bool attachment_resource::is_image_kind(std::string_view kind)
 {
-	return kind == "jpeg" || kind == "png";
+	return tasks::is_image_attachment_kind(kind);
 }
 
 std::string attachment_resource::mime_for_kind(std::string_view kind)
@@ -124,6 +125,14 @@ std::string attachment_resource::mime_for_kind(std::string_view kind)
 	if(kind == "png")
 	{
 		return "image/png";
+	}
+	if(kind == "webp")
+	{
+		return "image/webp";
+	}
+	if(kind == "svg")
+	{
+		return "image/svg+xml";
 	}
 	if(kind == "pdf")
 	{

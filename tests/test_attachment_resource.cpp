@@ -94,7 +94,7 @@ TEST_CASE("an unknown id is a 404, not a directory listing", "[attachment_resour
 
 // ── parse_attachment_kind / is_allowed_kind ─────────────────────────────────
 
-TEST_CASE("is_allowed_kind checks against the closed eight-value set", "[attachment_resource]")
+TEST_CASE("is_allowed_kind checks against the closed ten-value set", "[attachment_resource]")
 {
 	for(const auto kind: attachment_resource::allowed_kinds)
 	{
@@ -111,6 +111,8 @@ TEST_CASE("parse_attachment_kind accepts \"<digits>.<allowed kind>\", with or wi
 	CHECK(attachment_resource::parse_attachment_kind("42.jpeg") == "jpeg");
 	CHECK(attachment_resource::parse_attachment_kind("/42.jpeg") == "jpeg");
 	CHECK(attachment_resource::parse_attachment_kind("17.step") == "step");
+	CHECK(attachment_resource::parse_attachment_kind("8.webp") == "webp");
+	CHECK(attachment_resource::parse_attachment_kind("9.svg") == "svg");
 }
 
 TEST_CASE("parse_attachment_kind refuses a kind outside the closed allow-list", "[attachment_resource]")
@@ -199,6 +201,23 @@ TEST_CASE("an image is served inline with its sniffed content type", "[attachmen
 	// Inline means no Content-Disposition header at all.
 	CHECK_FALSE(attachment_resource::disposition_for_kind("jpeg").has_value());
 	CHECK_FALSE(attachment_resource::disposition_for_kind("png").has_value());
+}
+
+TEST_CASE("a WebP and an SVG are images, served inline with their own content types", "[attachment_resource]")
+{
+	CHECK(attachment_resource::is_image_kind("webp"));
+	CHECK(attachment_resource::is_image_kind("svg"));
+	CHECK(attachment_resource::mime_for_kind("webp") == "image/webp");
+	CHECK(attachment_resource::mime_for_kind("svg") == "image/svg+xml");
+	CHECK_FALSE(attachment_resource::disposition_for_kind("webp").has_value());
+	CHECK_FALSE(attachment_resource::disposition_for_kind("svg").has_value());
+	// Under the media CSP every attachment response carries, the one
+	// /asset/ and /unlisted/ serve an SVG under: no script, a unique origin.
+	const auto headers = attachment_resource::hardened_headers();
+	CHECK(std::ranges::contains(headers, std::pair<std::string, std::string>{
+	                                       "Content-Security-Policy",
+	                                       "default-src 'none'; style-src 'unsafe-inline'; sandbox"}));
+	CHECK(std::ranges::contains(headers, std::pair<std::string, std::string>{"X-Content-Type-Options", "nosniff"}));
 }
 
 TEST_CASE("mime_for_kind maps the document allow-list, and falls back for CAD formats", "[attachment_resource]")

@@ -150,6 +150,21 @@ TEST_CASE("a store whose files and rows agree reports nothing", "[attachment_orp
 	CHECK(f.files_on_disk() == 2);
 }
 
+TEST_CASE("a WebP and an SVG attachment, with their files, are in agreement", "[attachment_orphans]")
+{
+	// The kinds the site's image types brought: a scan that did not know them
+	// would call each file unrecognised and each row missing its file.
+	orphan_fixture f;
+	f.attach("photo.webp", "webp");
+	f.attach("layout.svg", "svg");
+
+	const auto report = f.scan();
+
+	CHECK(report.in_agreement());
+	CHECK(report.unrecognised_files.empty());
+	CHECK(f.files_on_disk() == 2);
+}
+
 TEST_CASE("a file whose row was hand-deleted is found, and left alone", "[attachment_orphans]")
 {
 	// The severe direction. attachment_resource resolves

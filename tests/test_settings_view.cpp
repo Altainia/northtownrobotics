@@ -14,6 +14,7 @@
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
 #include "tasks/activity_feed.hpp"
+#include "tasks/attachment_guard.hpp"
 #include "tasks/settings_view.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "actor_check_fixture.hpp"
@@ -787,4 +788,81 @@ TEST_CASE("Save permissions applies only the boxes this screen changed, never a 
 	CHECK(std::ranges::count_if(events, [](const auto& e) { return e.actor_id == 1; }) == 1);
 	// And the screen now shows what is stored, B's change included.
 	CHECK_FALSE(view.toggle_checked("allow_member_move_columns"));
+}
+
+// ── The attachment limit ───────────────────────────────────────────────────
+
+TEST_CASE("Board settings shows 'Largest task attachment (MB)' at 40, with the server's ceiling")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+
+	temp_db        file{"settings-attachment-limit-render"};
+	tasks::task_db db{file.path()};
+
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+	CHECK(view.attachment_limit_for_test() == "40");
+	const auto html = render(view);
+	CHECK(html.find("Largest task attachment (MB)") != std::string::npos);
+	CHECK(html.find("From 1 to 48 MB, this server's limit.") != std::string::npos);
+	CHECK(has(button_texts(view), "Save limit"));
+}
+
+TEST_CASE("the attachment limit saves 1 to the ceiling and refuses 0 and the ceiling + 1")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+	REQUIRE(tasks::attachment_ceiling_mb() == 48);
+
+	temp_db        file{"settings-attachment-limit-save"};
+	tasks::task_db db{file.path()};
+
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+
+	view.set_attachment_limit_for_test("1");
+	view.save_attachment_limit_for_test();
+	CHECK(db.settings().max_attachment_mb == 1);
+	CHECK(view.live_message_for_test() == "Attachment limit saved.");
+
+	view.set_attachment_limit_for_test("48");
+	view.save_attachment_limit_for_test();
+	CHECK(db.settings().max_attachment_mb == 48);
+	CHECK(view.attachment_limit_error_for_test().empty());
+
+	for(const auto* refused: {"0", "49", "", "ten", "2.5"})
+	{
+		view.set_attachment_limit_for_test(refused);
+		view.save_attachment_limit_for_test();
+		CHECK(db.settings().max_attachment_mb == 48);
+		CHECK(view.attachment_limit_error_for_test() == "Enter a whole number of MB from 1 to 48.");
+	}
+
+	// In the change log, in words, and the permissions untouched by it.
+	const auto html = render(view);
+	CHECK(html.find("Largest task attachment (MB): ") != std::string::npos);
+	CHECK(html.find("40 → 1") != std::string::npos);
+	CHECK(db.settings().allow_member_move_columns);
+}
+
+TEST_CASE("Save permissions leaves the attachment limit as it is stored")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"settings-attachment-limit-permissions"};
+	tasks::task_db db{file.path()};
+
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+
+	// Another coach changed it after this screen was drawn.
+	auto other              = db.settings();
+	other.max_attachment_mb = 12;
+	REQUIRE(db.update_settings(other, 2).has_value());
+
+	view.set_toggle_for_test("allow_abandon", false);
+	view.save_for_test();
+	CHECK(db.settings().max_attachment_mb == 12);
+	CHECK_FALSE(db.settings().allow_abandon);
 }

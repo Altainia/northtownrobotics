@@ -1894,6 +1894,9 @@ add_executable(test_attachment_guard test_attachment_guard.cpp
   ${NTR_IMAGE_GUARD_SRC})
 target_include_directories(test_attachment_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attachment_guard PRIVATE Catch2::Catch2WithMain LibXml2::LibXml2 PkgConfig::VIPS)
+# The ceiling's default is wt_config.template.xml's max-request-size, read
+# from the source tree so the test fails when the two stop agreeing.
+target_compile_definitions(test_attachment_guard PRIVATE NTR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 catch_discover_tests(test_attachment_guard)
 
 # test_attachment_resource — Task 14's containment rule and membership gate.

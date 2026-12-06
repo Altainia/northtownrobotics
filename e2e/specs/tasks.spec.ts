@@ -65,6 +65,13 @@ const FIXTURE_PNG = Buffer.from(
   'base64',
 );
 
+// A 4x4 WebP from libvips (VP8 with an EXIF block, which the upload strips):
+// real WebP bytes, which media::sniff and shrink_image need.
+const FIXTURE_WEBP = Buffer.from(
+  'UklGRvgAAABXRUJQVlA4WAoAAAAIAAAAAwAAAwAAVlA4IBgAAAAwAQCdASoEAAQAAUAmJaQAA3AA/twQAABFWElGugAAAEV4aWYAAElJKgAIAAAABgASAQMAAQAAAAEAAAAaAQUAAQAAAFYAAAAbAQUAAQAAAF4AAAAoAQMAAQAAAAIAAAATAgMAAQAAAAEAAABphwQAAQAAAGYAAAAAAAAAOGMAAOgDAAA4YwAA6AMAAAYAAJAHAAQAAAAwMjEwAZEHAAQAAAABAgMAAKAHAAQAAAAwMTAwAaADAAEAAAD//wAAAqAEAAEAAAAEAAAAA6AEAAEAAAAEAAAAAAAAAA==',
+  'base64',
+);
+
 type Credentials = { username: string; password: string };
 
 // Someone to mention: created with the other two but never claimed or signed
@@ -1318,6 +1325,65 @@ test.describe('the board, signed in as a coach', () => {
     const row = page.locator('.activity-list > li', { hasText: filename });
     await expect(row).toBeVisible({ timeout: 20_000 });
     await expect(row).toBeFocused();
+  });
+
+  // The site's image types: a WebP and an SVG attach as images, shown inline
+  // and served as what they are under the media CSP, and the SVG's row says
+  // what the cleaner removed, as /admin/media's upload does.
+  test('a WebP and an SVG attach as images, and both appear', async ({ page }) => {
+    await openTaskByTitle(page, 'Comment and notification fixture');
+    await expect(page.locator('.attachment-limits')).toContainText(
+      'Images (JPEG, PNG, WebP or SVG) up to 40 MB',
+    );
+
+    const stamp = Date.now();
+    const attach = async (name: string, mimeType: string, buffer: Buffer) => {
+      await page.locator('.attachment-form input[type="file"]').setInputFiles({ name, mimeType, buffer });
+      await clickSettled(page, '#attachment-submit');
+      const row = page.locator('.activity-list > li', { hasText: name });
+      await expect(row).toBeVisible({ timeout: 20_000 });
+      return row;
+    };
+
+    const webpRow = await attach(`shop-${stamp}.webp`, 'image/webp', FIXTURE_WEBP);
+    const webpSrc = await webpRow.locator('img').getAttribute('src');
+    expect(webpSrc).toMatch(/^\/attachment\/\d+\.webp$/);
+
+    const svg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10">' +
+        '<image width="1" height="1" xlink:href="data:image/png;base64,AAAA"/>' +
+        '<rect width="10" height="10" fill="#36c"/></svg>',
+      'utf8',
+    );
+    const svgRow = await attach(`layout-${stamp}.svg`, 'image/svg+xml', svg);
+    const svgSrc = await svgRow.locator('img').getAttribute('src');
+    expect(svgSrc).toMatch(/^\/attachment\/\d+\.svg$/);
+    await expect(svgRow.locator('.attachment-notice')).toHaveText('Removed from the SVG: an embedded picture.');
+
+    for (const [src, type] of [
+      [webpSrc!, 'image/webp'],
+      [svgSrc!, 'image/svg+xml'],
+    ]) {
+      const response = await page.request.get(src);
+      expect(response.status()).toBe(200);
+      expect(response.headers()['content-type']).toBe(type);
+      expect(response.headers()['content-disposition']).toBeUndefined();
+      expect(response.headers()['content-security-policy']).toBe(
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      );
+      expect(response.headers()['x-content-type-options']).toBe('nosniff');
+    }
+    // The stored SVG is the cleaner's rebuild, not what was sent.
+    const stored = await (await page.request.get(svgSrc!)).text();
+    expect(stored).not.toContain('<image');
+    expect(stored).toContain('<rect');
+
+    // Both draw: a decoded image has a natural width.
+    for (const row of [webpRow, svgRow]) {
+      await expect
+        .poll(() => row.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
+        .toBeGreaterThan(0);
+    }
   });
 
   // The regression gate for comment_thread.cpp's own <form>-tag fix

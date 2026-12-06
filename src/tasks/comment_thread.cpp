@@ -15,7 +15,10 @@
 #include <system_error>
 #include <utility>
 
+#include "media/upload_guard.hpp"
 #include "tasks/activity_feed.hpp"
+#include "tasks/attachment_guard.hpp"
+#include "tasks/attachment_limits.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
@@ -30,31 +33,47 @@ namespace tasks
 	{
 		// Names the rule a refusal broke — "a refused upload explains which
 		// rule it broke" is one of this task's own requirements, not merely
-		// a nicety. Mirrors attachment_guard::attachment_error's own doc
-		// comments closely enough that a change to one should prompt a look
-		// at the other.
-		std::string attachment_error_message(attachment_error error)
+		// a nicety. A refusal the site's image pipeline wrote keeps its own
+		// sentence (the SVG cleaner's rule, an image over 40 MB, a photo
+		// still over 8 MB after resizing), so an image attachment is refused
+		// in the words /admin/media uses. `limit_mb` is the board's limit
+		// the upload was checked against.
+		std::string board_limit_sentence(std::size_t limit_mb)
 		{
-			switch(error)
+			return "This file is larger than the board's limit of " + std::to_string(limit_mb) + " MB.";
+		}
+
+		std::string attachment_error_message(const attachment_error& error, std::size_t limit_mb)
+		{
+			if(!error.sentence.empty())
+			{
+				return error.sentence;
+			}
+			switch(error.why)
 			{
 			case attachment_error::empty:
 				return "That file is empty. Nothing was attached.";
 			case attachment_error::too_large:
-				return "That file is larger than the server accepts (8 MB). Nothing was attached.";
+				return board_limit_sentence(limit_mb);
 			case attachment_error::not_an_image:
-				return "That file's name says JPEG or PNG, but its contents don't match (or the image is "
-				       "malformed). Nothing was attached.";
+				return "That file's name says it is an image (JPEG, PNG, WebP or SVG), but its contents are not one. "
+				       "Nothing was attached.";
 			case attachment_error::disallowed_type:
 				return "That file's type isn't on the allow-list for task attachments (STEP, STL, F3D, PDF, CSV, "
-				       "TXT, JPEG, PNG). Nothing was attached.";
+				       "TXT, JPEG, PNG, WebP, SVG). Nothing was attached.";
 			case attachment_error::bad_name:
 				return "That file's name has no usable extension, so its type can't be determined. Nothing was "
 				       "attached.";
-			case attachment_error::none:
+			case attachment_error::image_refused:
 				break;
 			}
 			return "That file could not be attached.";
 		}
+
+		// The board's limit right now: Board settings' value, held to what
+		// this server can receive (attachment_limits.hpp). Read at each
+		// upload and each build, never kept.
+		std::size_t board_limit_mb(task_db& db) { return effective_attachment_limit_mb(db.settings().max_attachment_mb); }
 	} // namespace
 
 	namespace
@@ -647,6 +666,12 @@ namespace tasks
 		// member-supplied.
 		ui::set_plain_text(caption, std::format("{} \u00B7 {}", a.display_name,
 		                                        text::human_size(static_cast<std::uintmax_t>(a.byte_size))));
+
+		// Only on the row just added, and only until the next rebuild.
+		if(a.id == m_stored_attachment_id && !m_attachment_notice.empty())
+		{
+			ui::add_paragraph(item, m_attachment_notice)->setStyleClass("attachment-notice");
+		}
 	}
 
 	void comment_thread::build_attachment_form(Wt::WContainerWidget* parent)
@@ -693,6 +718,12 @@ namespace tasks
 		form->setHtmlTagName("fieldset");
 		form->setStyleClass("attachment-form comment-attach");
 		ui::add_tagged(form, "legend", "Attach a file");
+		// What may be attached, and how large, before anything is chosen.
+		ui::add_paragraph(form,
+		                  "Images (JPEG, PNG, WebP or SVG) up to 40 MB, resized and stripped of camera details. "
+		                  "Other files (STEP, STL, F3D, PDF, CSV or TXT) up to " +
+		                    std::to_string(board_limit_mb(m_db)) + " MB.")
+		  ->setStyleClass("field-help attachment-limits");
 
 		m_attachment_error = add_error_summary(form, "attachment-error");
 
@@ -783,8 +814,10 @@ namespace tasks
 		m_attachment_upload->fileTooLarge().connect(
 		  [this](::int64_t)
 		  {
-			  m_attachment_error->setText(
-			    "That file is larger than the server accepts. Nothing was attached.");
+			  // Over max-request-size: Wt refused the request before any
+			  // of it reached the guard. The ceiling sits below that, so the
+			  // board's limit is the honest sentence.
+			  m_attachment_error->setText(board_limit_sentence(board_limit_mb(m_db)));
 			  m_attachment_error->show();
 		  });
 	}
@@ -848,6 +881,8 @@ namespace tasks
 		// kept.
 		const auto draft = m_body_input != nullptr ? m_body_input->text() : Wt::WString{};
 		rebuild_focusing("attachment-" + std::to_string(m_stored_attachment_id));
+		// Drawn on that row by the rebuild just now; no later rebuild repeats it.
+		m_attachment_notice.clear();
 		if(m_body_input != nullptr)
 		{
 			m_body_input->setText(draft);
@@ -859,10 +894,13 @@ namespace tasks
 	std::string comment_thread::store_attachment(const std::string& client_filename, const std::string& bytes,
 	                                             const std::string& alt_text)
 	{
-		const auto accepted = accept_attachment(client_filename, bytes);
+		// Checked again at each upload: a coach may have changed it since
+		// this form was drawn.
+		const auto limit_mb = board_limit_mb(m_db);
+		const auto accepted = accept_attachment(client_filename, bytes, limit_mb * 1024u * 1024u);
 		if(!accepted.has_value())
 		{
-			return attachment_error_message(accepted.error());
+			return attachment_error_message(accepted.error(), limit_mb);
 		}
 
 		// Whitespace-only alt text is trimmed to "" HERE, at the write path
@@ -924,6 +962,9 @@ namespace tasks
 		}
 
 		m_stored_attachment_id = id;
+		// What the SVG cleaner removed, said on the new attachment's row
+		// (where focus lands) as /admin/media says it after an upload.
+		m_attachment_notice = media::notes_sentence(accepted->notes);
 		return {};
 	}
 

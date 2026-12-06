@@ -102,4 +102,9 @@ namespace media
 	// deciding an image's type, and type is decided by magic bytes here and
 	// nowhere else.
 	strip_result strip_metadata(std::string_view input);
+
+	// "" for no notes, else "Removed from the SVG: an embedded picture; a
+	// font." — the sentence every announcement after an upload, an adoption or
+	// a task attachment appends, so nothing the cleaner removed goes unsaid.
+	std::string notes_sentence(const std::vector<std::string>& notes);
 } // namespace media

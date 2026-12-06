@@ -10,6 +10,7 @@
 
 #include "media/manifest_document.hpp"
 #include "media/media_db.hpp"
+#include "media/upload_guard.hpp"
 #include "widgets/render_context.hpp"
 
 namespace admin
@@ -64,10 +65,9 @@ namespace admin
 	                          existing_key              on_existing = existing_key::replace,
 	                          std::vector<std::string>* notes_out   = nullptr);
 
-	// "" for no notes, else "Removed from the SVG: an embedded picture; a
-	// font." — the sentence every announcement after an upload or an adoption
-	// appends, so nothing the cleaner removed goes unsaid.
-	std::string notes_sentence(const std::vector<std::string>& notes);
+	// media::notes_sentence (upload_guard.hpp), which a task attachment's
+	// announcement uses too.
+	using media::notes_sentence;
 
 	// Deletes the asset `key` from the image list, with the gallery entries
 	// that use it, and then deletes the file it named. Returns an error

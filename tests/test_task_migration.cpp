@@ -411,7 +411,7 @@ TEST_CASE("a Part A database gains Part B's tables", "[migration]")
 	// current version, not just to Part B's.
 	{
 		tasks::task_db db{file.path()};
-		CHECK(db.schema_version() == 6);
+		CHECK(db.schema_version() == 7);
 	}
 
 	const auto after = schema_of(file.path());
@@ -442,11 +442,11 @@ TEST_CASE("a migrated database and a fresh one have identical schemas", "[migrat
 	build_part_a_database(upgraded.path());
 	{
 		tasks::task_db db{upgraded.path()};
-		REQUIRE(db.schema_version() == 6);
+		REQUIRE(db.schema_version() == 7);
 	}
 	{
 		tasks::task_db db{fresh.path()};
-		REQUIRE(db.schema_version() == 6);
+		REQUIRE(db.schema_version() == 7);
 	}
 
 	require_same_schema(upgraded.path(), fresh.path());
@@ -468,21 +468,21 @@ TEST_CASE("a database migrated from version 2 matches a freshly created one", "[
 	build_version_2_database(upgraded.path());
 	{
 		tasks::task_db db{upgraded.path()};
-		REQUIRE(db.schema_version() == 6);
+		REQUIRE(db.schema_version() == 7);
 	}
 	{
 		tasks::task_db db{fresh.path()};
-		REQUIRE(db.schema_version() == 6);
+		REQUIRE(db.schema_version() == 7);
 	}
 
 	require_same_schema(upgraded.path(), fresh.path());
 }
 
-TEST_CASE("the tasks domain is at version 6", "[migration]")
+TEST_CASE("the tasks domain is at version 7", "[migration]")
 {
 	temp_db file{"tasks-migrate-current-version"};
 	tasks::task_db db{file.path()};
-	CHECK(db.schema_version() == 6);
+	CHECK(db.schema_version() == 7);
 }
 
 TEST_CASE("migrating twice is a no-op", "[migration]")
@@ -491,7 +491,7 @@ TEST_CASE("migrating twice is a no-op", "[migration]")
 	build_part_a_database(file.path());
 	{
 		tasks::task_db db{file.path()};
-		REQUIRE(db.schema_version() == 6);
+		REQUIRE(db.schema_version() == 7);
 	}
 	// Reopening must not attempt the CREATE TABLEs again — they would throw
 	// "table already exists" and take the whole constructor with them.
@@ -513,7 +513,7 @@ TEST_CASE("a stamp stuck behind its already-created tables recovers instead of t
 	build_part_a_database(file.path());
 	{
 		tasks::task_db db{file.path()};
-		REQUIRE(db.schema_version() == 6);
+		REQUIRE(db.schema_version() == 7);
 	}
 
 	// Force the database back into that state by hand: tables all present,
@@ -529,7 +529,7 @@ TEST_CASE("a stamp stuck behind its already-created tables recovers instead of t
 	// Reopening must recover -- not re-throw "table already exists" -- and
 	// land back on the correct version.
 	tasks::task_db db{file.path()};
-	CHECK(db.schema_version() == 6);
+	CHECK(db.schema_version() == 7);
 }
 
 TEST_CASE("a migration's delta and its version stamp commit as a single transaction", "[migration]")
@@ -597,11 +597,11 @@ TEST_CASE("a migration's delta and its version stamp commit as a single transact
 	CHECK(after - before == 3);
 }
 
-TEST_CASE("a fresh database is stamped at tasks version 6", "[migration]")
+TEST_CASE("a fresh database is stamped at tasks version 7", "[migration]")
 {
 	temp_db db{"task-migration-fresh-stamp"};
 	tasks::task_db store{db.path()};
-	REQUIRE(store.schema_version() == 6);
+	REQUIRE(store.schema_version() == 7);
 }
 
 TEST_CASE("the task_blocker table exists on a fresh database", "[migration]")
@@ -627,15 +627,15 @@ TEST_CASE("the tasks migration list is idempotent across reopens", "[migration]"
 	temp_db db{"task-migration-reopens"};
 	{
 		tasks::task_db first{db.path()};
-		REQUIRE(first.schema_version() == 6);
+		REQUIRE(first.schema_version() == 7);
 	}
 	{
 		tasks::task_db second{db.path()};
-		REQUIRE(second.schema_version() == 6);
+		REQUIRE(second.schema_version() == 7);
 	}
 	{
 		tasks::task_db third{db.path()};
-		REQUIRE(third.schema_version() == 6);
+		REQUIRE(third.schema_version() == 7);
 	}
 	// FOUR, not three: Wt::Dbo gives every mapped class a surrogate "id" and
 	// a "version" column of its own, as `select sql from sqlite_master where
@@ -649,13 +649,13 @@ TEST_CASE("the tasks migration list is idempotent across reopens", "[migration]"
 // The real upgrade path: a database stamped at version 1 with only Part A's
 // tables takes every delta in one run, so no version's CREATE TABLE or ADD
 // COLUMN may collide with anything an earlier one did.
-TEST_CASE("a version-1 database upgrades all the way to 6", "[migration]")
+TEST_CASE("a version-1 database upgrades all the way to 7", "[migration]")
 {
 	temp_db db{"task-migration-v1-to-current"};
 	build_part_a_database(db.path()); // existing helper in this file
 	{
 		tasks::task_db store{db.path()};
-		REQUIRE(store.schema_version() == 6);
+		REQUIRE(store.schema_version() == 7);
 	}
 	REQUIRE(columns_of(db.path(), "task_blocker").count("blocker_task_id bigint 1") == 1);
 }
@@ -700,7 +700,7 @@ TEST_CASE("the task_notification table and show_read_notifications exist on fres
 	// Reopening runs nothing again: a second CREATE TABLE or ADD COLUMN
 	// would throw out of the constructor.
 	tasks::task_db again{db.path()};
-	CHECK(again.schema_version() == 6);
+	CHECK(again.schema_version() == 7);
 }
 
 TEST_CASE("version 6 backfills exactly the old unread set", "[migration]")
@@ -711,7 +711,7 @@ TEST_CASE("version 6 backfills exactly the old unread set", "[migration]")
 
 	{
 		tasks::task_db db{file.path()};
-		REQUIRE(db.schema_version() == 6);
+		REQUIRE(db.schema_version() == 7);
 
 		// What the watermark's unread_for listed for 99: everything after
 		// the mark at +10 that 99 did not do, newest first, "mentioned"
@@ -773,7 +773,7 @@ TEST_CASE("version 6 backfills exactly the old unread set", "[migration]")
 	// Reopening changes nothing: the guard finds no table to read.
 	{
 		tasks::task_db again{file.path()};
-		CHECK(again.schema_version() == 6);
+		CHECK(again.schema_version() == 7);
 	}
 	CHECK(notification_rows(file.path()) == backfilled);
 }
@@ -845,7 +845,7 @@ TEST_CASE("a failure inside version 6 rolls it back whole, and a reopen complete
 	}
 	{
 		tasks::task_db db{file.path()};
-		CHECK(db.schema_version() == 6);
+		CHECK(db.schema_version() == 7);
 		CHECK(db.notifications_for(99, true, 0, 0).size() == 4);
 	}
 	CHECK(table_count(file.path(), "task_read_mark") == 0);
@@ -860,12 +860,50 @@ TEST_CASE("a database migrated from version 4 matches a freshly created one", "[
 	build_version_4_database(upgraded.path());
 	{
 		tasks::task_db db{upgraded.path()};
-		REQUIRE(db.schema_version() == 6);
+		REQUIRE(db.schema_version() == 7);
 	}
 	{
 		tasks::task_db db{fresh.path()};
-		REQUIRE(db.schema_version() == 6);
+		REQUIRE(db.schema_version() == 7);
 	}
 
+	require_same_schema(upgraded.path(), fresh.path());
+}
+
+TEST_CASE("version 7 adds the board's attachment limit, at 40 MB for an existing row", "[migration]")
+{
+	// A version-6 database: today's tables, with task_settings as it stood
+	// before the limit, holding a row a coach saved. Built from a fresh one
+	// so that version 7's ALTER TABLE is the only thing between it and the
+	// fresh schema (every other builder here generates task_settings from
+	// today's persist(), column included -- which is why the migration is
+	// guarded on pragma_table_info).
+	temp_db upgraded{"tasks-migrate-v6-to-v7-upgraded"};
+	temp_db fresh{"tasks-migrate-v6-to-v7-fresh"};
+	{
+		tasks::task_db db{upgraded.path()};
+	}
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(upgraded.path()));
+		Wt::Dbo::Transaction t{s};
+		s.execute("alter table \"task_settings\" drop column \"max_attachment_mb\"");
+		s.execute("insert into task_settings (version, allow_member_move_columns, allow_self_assign_unassigned, "
+		          "allow_self_assign_assigned, allow_abandon, allow_member_edit_details) values (0, 0, 1, 1, 1, 1)");
+		s.execute("update schema_version set version = 6 where domain = 'tasks'");
+		t.commit();
+	}
+	{
+		tasks::task_db db{upgraded.path()};
+		REQUIRE(db.schema_version() == 7);
+		const auto settings = db.settings();
+		CHECK(settings.max_attachment_mb == 40);
+		CHECK_FALSE(settings.allow_member_move_columns);
+	}
+	{
+		tasks::task_db db{fresh.path()};
+		REQUIRE(db.schema_version() == 7);
+		CHECK(db.settings().max_attachment_mb == 40);
+	}
 	require_same_schema(upgraded.path(), fresh.path());
 }
