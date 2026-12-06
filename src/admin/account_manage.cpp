@@ -16,6 +16,7 @@
 #include "admin/admin_routes.hpp"
 #include "admin/revocation.hpp"
 #include "attendance/attendance_db.hpp"
+#include "auth/display_name_rules.hpp"
 #include "attendance/attendance_routes.hpp"
 #include "paths.hpp"
 #include "qr/qr.hpp"
@@ -1145,14 +1146,19 @@ namespace admin
 			return;
 		}
 		clear_field_error(m_username);
+		clear_field_error(m_display_name);
 
 		const auto typed  = m_username.control->valueText().toUTF8();
+		// The display name is optional here, as it always was: left blank,
+		// the account is named after its username, as --create-admin names
+		// one. Either way create_user applies the name rules.
+		const auto typed_name = m_display_name.control->valueText().toUTF8();
+		const auto name       = text::is_blank(typed_name) ? typed : typed_name;
 		const auto index  = dynamic_cast<Wt::WComboBox*>(m_role.control)->currentIndex();
 		const auto chosen = role_at(index);
 
 		const auto created =
-		  m_deps.users.create_user(typed, m_display_name.control->valueText().toUTF8(), chosen,
-		                           auth::actor::user(m_deps.session.user_id));
+		  m_deps.users.create_user(typed, name, chosen, auth::actor::user(m_deps.session.user_id));
 
 		if(!created.has_value())
 		{
@@ -1182,6 +1188,20 @@ namespace admin
 				// actor no longer holds manage_users, or the chosen role
 				// carries a capability they do not hold.
 				m_status.report("You cannot create that account.");
+				break;
+			case auth::create_error::invalid_display_name:
+			{
+				// create_user refused it by this same rule, so this is its
+				// sentence.
+				const auto sentence =
+				  auth::display_name_refusal(auth::normalize_display_name(name)).value_or("Enter a name.");
+				set_field_error(m_display_name, sentence);
+				m_status.report(sentence);
+				break;
+			}
+			case auth::create_error::display_name_taken:
+				set_field_error(m_display_name, std::string{auth::display_name_taken_sentence});
+				m_status.report(std::string{auth::display_name_taken_sentence});
 				break;
 			case auth::create_error::none:
 				break;

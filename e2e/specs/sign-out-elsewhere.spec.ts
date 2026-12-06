@@ -225,7 +225,8 @@ test.describe('sign out elsewhere', () => {
   });
 
   test('redeeming a link in a browser signed in as someone else signs that tab out', async ({ browser }) => {
-    const username = `${PREFIX}other-${Date.now().toString(36)}`;
+    const stamp = Date.now().toString(36);
+    const username = `${PREFIX}other-${stamp}`;
     members.track(username);
     // Its own sign-in: the claim below ends it (an explicit Sign out), and the
     // file's shared admin state must survive.
@@ -234,7 +235,7 @@ test.describe('sign out elsewhere', () => {
     try {
       await signIn(admin.page, signOutAdminCredentials);
       await expect(admin.page.locator('.account-panel')).toBeVisible();
-      const claim = await createAccount(admin.page, username, 'Member other', 'Student');
+      const claim = await createAccount(admin.page, username, `Member other ${stamp}`, 'Student');
       await gotoSettled(admin.page, '/members');
       await expect(admin.page.locator('.account-panel')).toBeVisible();
 

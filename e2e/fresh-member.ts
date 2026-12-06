@@ -24,11 +24,17 @@ export function freshMembers(opts: { prefix: string; adminStateFile: string; pas
   }
 
   async function create(browser: Browser, name: string, role = 'Student') {
-    const username = `${opts.prefix}${name}-${Date.now().toString(36)}`;
+    const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+    const username = `${opts.prefix}${name}-${stamp}`;
+    // Display names are unique (one key per name), and several specs make a
+    // "coach" or an "ava" at once on the shared server, so the name carries
+    // the username's unique tail, short enough for the 40-character limit.
+    // "Member ava" still finds it as a substring.
+    const displayName = `Member ${name} ${stamp}`;
     created.push(username);
     const admin = await adminPage(browser);
     try {
-      const claim = await createAccount(admin.page, username, `Member ${name}`, role);
+      const claim = await createAccount(admin.page, username, displayName, role);
       const claimer = await newContext(browser);
       try {
         await claimAccount(await claimer.newPage(), claim, opts.password);

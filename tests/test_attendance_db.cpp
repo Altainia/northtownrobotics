@@ -100,7 +100,7 @@ namespace
 			store.set_clock([this] { return clock; });
 			admin   = users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
 			sam     = users.create_user("sam", "Sam Student", auth::role::student, auth::actor::system())->user_id;
-			ria     = users.create_user("ria", "", auth::role::student, auth::actor::system())->user_id;
+			ria     = users.create_user("ria", "Ria", auth::role::student, auth::actor::system())->user_id;
 			mentor  = users.create_user("mona", "Mona Mentor", auth::role::mentor, auth::actor::system())->user_id;
 		}
 
@@ -178,6 +178,15 @@ TEST_CASE("assign_number refuses everyone when no person lookup was given")
 TEST_CASE("a blank display name gives the terminal the username")
 {
 	fixture f{"ntr-test-attendance-username"};
+	// The name rules refuse a blank name at every write, so only a row
+	// edited by hand (or from before auth migration 7) holds one.
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(f.file.path()));
+		Wt::Dbo::Transaction t{session};
+		session.execute("update auth_user set display_name = '', display_name_key = '' where id = ?").bind(f.ria);
+		t.commit();
+	}
 	REQUIRE_FALSE(f.store.assign_number(f.ria, "77").has_value());
 	const auto page = f.store.roster_after(0);
 	REQUIRE(page.changes.size() == 1);

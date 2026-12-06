@@ -6,17 +6,23 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <cstddef>
+#include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <tuple>
+#include <vector>
 
+#include "auth/display_name_change.hpp"
+#include "auth/display_name_rules.hpp"
 #include "auth/verification_token.hpp"
 
 namespace auth
 {
 	namespace
 	{
-		// The CREATE TABLE statement(s) Wt::Dbo emits for
-		// verification_token_record, mapped as "auth_verification_token".
+		// The CREATE TABLE statement(s) Wt::Dbo emits for a record, such as
+		// verification_token_record mapped as "auth_verification_token".
 		// The throwaway session's in-memory connection exists only so Dbo
 		// knows the dialect; it never touches the real file — same
 		// technique as tasks::part_b_creation_sql() in
@@ -25,11 +31,15 @@ namespace auth
 		// what keeps the migration's DDL and a fresh database's
 		// createTables() output identical by construction: both come from
 		// mapping the exact same type.
-		std::string verification_token_creation_sql()
+		//
+		// A template since version 7 generates auth_display_name_change's
+		// the same way.
+		template<class Record>
+		std::string creation_sql(const char* table)
 		{
 			Wt::Dbo::Session scratch;
 			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
-			scratch.mapClass<verification_token_record>("auth_verification_token");
+			scratch.mapClass<Record>(table);
 			return scratch.tableCreationSql();
 		}
 
@@ -100,7 +110,7 @@ namespace auth
 			// user_db.cpp maps verification_token_record) and throw "no
 			// such table" on northtown.db, the one database CLAUDE.md
 			// forbids deleting to re-seed.
-			execute_statements(session, verification_token_creation_sql());
+			execute_statements(session, creation_sql<verification_token_record>("auth_verification_token"));
 		}
 
 		// auth_user gains the edit_attendance grant (attendance spec §1).
@@ -194,6 +204,116 @@ namespace auth
 				  "alter table \"auth_user\" add column \"content_drafter\" boolean not null default 0");
 			}
 		}
+
+		// auth_user gains the display name key and the two name and task
+		// grants, and auth gains the name history (accounts names and task
+		// grant spec). Each column is guarded on pragma_table_info and the
+		// table on sqlite_master, so a re-run, or a database stuck between one
+		// statement and the stamp, raises neither "duplicate column name" nor
+		// "already exists".
+		//
+		// Every stored name is then normalized in place and given its key,
+		// before the unique index is built over the keys. A name still refused
+		// after normalizing, or two names with one key, fails the migration
+		// loudly, naming every account involved: it never renames anyone, and
+		// the whole version rolls back, leaving the database at 6 for an
+		// operator to fix by hand.
+		void apply_version_7(Wt::Dbo::Session& session)
+		{
+			const auto has_column = [&session](const char* name) {
+				return session
+				         .query<int>("select count(*) from pragma_table_info('auth_user') where name = ?")
+				         .bind(std::string{name})
+				         .resultValue() != 0;
+			};
+			if(!has_column("display_name_key"))
+			{
+				session.execute("alter table \"auth_user\" add column \"display_name_key\" text not null default ''");
+			}
+			// Every existing account may change its own name, and none may
+			// create tasks without manage_tasks.
+			if(!has_column("name_self_service"))
+			{
+				session.execute(
+				  "alter table \"auth_user\" add column \"name_self_service\" boolean not null default 1");
+			}
+			if(!has_column("task_creator"))
+			{
+				session.execute("alter table \"auth_user\" add column \"task_creator\" boolean not null default 0");
+			}
+			const auto has_history =
+			  session
+			    .query<int>("select count(*) from sqlite_master where type = 'table' and name = 'auth_display_name_change'")
+			    .resultValue() != 0;
+			if(!has_history)
+			{
+				execute_statements(session, creation_sql<display_name_change_record>("auth_display_name_change"));
+			}
+
+			struct stored
+			{
+				long long   id{0};
+				std::string username;
+				std::string name;
+				std::string key;
+			};
+			std::vector<stored> rows;
+			for(const auto& [id, username, name]:
+			    session.query<std::tuple<long long, std::string, std::string>>(
+			             "select id, username, display_name from auth_user order by id")
+			      .resultList())
+			{
+				const auto normalized = normalize_display_name(name);
+				rows.push_back(stored{id, username, normalized, display_name_key(normalized)});
+			}
+
+			std::vector<std::string>                        problems;
+			std::map<std::string, std::vector<std::string>> by_key;
+			for(const auto& row: rows)
+			{
+				if(const auto refusal = display_name_refusal(row.name))
+				{
+					problems.push_back("account '" + row.username + "' (id " + std::to_string(row.id) + "): " +
+					                   *refusal);
+				}
+				else
+				{
+					by_key[row.key].push_back(row.username);
+				}
+			}
+			for(const auto& [key, usernames]: by_key)
+			{
+				if(usernames.size() > 1)
+				{
+					std::string named;
+					for(const auto& username: usernames)
+					{
+						named += (named.empty() ? "'" : ", '") + username + "'";
+					}
+					problems.push_back("accounts " + named + " share the display name key '" + key + "'");
+				}
+			}
+			if(!problems.empty())
+			{
+				std::string message =
+				  "auth migration 7 (display name rules) refused; rename these accounts by hand and restart:";
+				for(const auto& problem: problems)
+				{
+					message += "\n  " + problem;
+				}
+				throw std::runtime_error{message};
+			}
+
+			for(const auto& row: rows)
+			{
+				session.execute("update auth_user set display_name = ?, display_name_key = ? where id = ?")
+				  .bind(row.name)
+				  .bind(row.key)
+				  .bind(row.id);
+			}
+			session.execute(std::string{"create unique index if not exists "} + display_name_key_index +
+			                " on auth_user (display_name_key)");
+		}
 	} // namespace
 
 	std::vector<db::migrator::migration> part_b_migrations()
@@ -208,6 +328,10 @@ namespace auth
 		  db::migrator::migration{4, "auth_user gains date and time display preferences", &apply_version_4},
 		  db::migrator::migration{5, "auth_session_token gains the browser id", &apply_version_5},
 		  db::migrator::migration{6, "auth_user gains the per-person upload_photos and draft_content grants",
-		                          &apply_version_6}};
+		                          &apply_version_6},
+		  db::migrator::migration{7,
+		                          "auth_user gains the display name key and the change_own_name and create_tasks "
+		                          "grants; auth gains the name history",
+		                          &apply_version_7}};
 	}
 } // namespace auth

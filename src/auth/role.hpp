@@ -129,4 +129,10 @@ namespace auth
 	{
 		return r == role::student || r == role::mentor || r == role::parent;
 	}
+
+	// The roles create_tasks may be granted to: those that hold
+	// use_task_board without manage_tasks. change_role clears the grant when
+	// the role becomes anything else, and a stored grant on another role
+	// reads false. (change_own_name may be held by every role.)
+	constexpr bool may_hold_task_grant(role r) { return r == role::student || r == role::mentor; }
 } // namespace auth

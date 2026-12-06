@@ -5,6 +5,8 @@
 #include <string>
 #include <string_view>
 
+#include "text.hpp"
+
 // The letters drawn in a person's round badge: the board's cards and the
 // header card on My account. One copy, because a display name is whatever
 // whoever provisioned the account typed, and the rule for turning that into
@@ -21,71 +23,13 @@ namespace ui
 {
 	namespace initials_detail
 	{
-		// One decoded code point and how many bytes it took. Decoding is
-		// strict: an overlong form, a surrogate, anything above U+10FFFF, a
-		// bad continuation byte or a truncated sequence is `valid == false`
-		// over one byte. An invalid unit is never a letter and never joins a
+		// One decoded code point and how many bytes it took: text.hpp's strict
+		// decoder. An invalid unit is never a letter and never joins a
 		// cluster, so a broken name skips the bad byte and the badge is always
 		// valid UTF-8.
-		struct decoded
-		{
-			char32_t    code{0};
-			std::size_t length{1};
-			bool        valid{true};
-		};
+		using decoded = text::utf8_unit;
 
-		inline decoded decode(std::string_view text, std::size_t at)
-		{
-			constexpr decoded invalid{0xFFFD, 1, false};
-			const auto        lead = static_cast<unsigned char>(text[at]);
-			if(lead < 0x80)
-			{
-				return {lead, 1, true};
-			}
-			std::size_t length   = 0;
-			char32_t    code     = 0;
-			char32_t    smallest = 0;
-			if((lead >> 5) == 0x6)
-			{
-				length   = 2;
-				code     = lead & 0x1FU;
-				smallest = 0x80;
-			}
-			else if((lead >> 4) == 0xE)
-			{
-				length   = 3;
-				code     = lead & 0x0FU;
-				smallest = 0x800;
-			}
-			else if((lead >> 3) == 0x1E)
-			{
-				length   = 4;
-				code     = lead & 0x07U;
-				smallest = 0x10000;
-			}
-			else
-			{
-				return invalid;
-			}
-			if(at + length > text.size())
-			{
-				return invalid;
-			}
-			for(std::size_t i = 1; i < length; ++i)
-			{
-				const auto next = static_cast<unsigned char>(text[at + i]);
-				if((next >> 6) != 0x2)
-				{
-					return invalid;
-				}
-				code = (code << 6) | (next & 0x3FU);
-			}
-			if(code < smallest || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
-			{
-				return invalid;
-			}
-			return {code, length, true};
-		}
+		inline constexpr decoded decode(std::string_view name, std::size_t at) { return text::decode_utf8(name, at); }
 
 		inline bool is_space(char32_t c)
 		{

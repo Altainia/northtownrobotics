@@ -1,6 +1,7 @@
 #include "user_db.hpp"
 
 #include <Wt/Auth/HashFunction.h>
+#include <Wt/Dbo/Exception.h>
 #include <Wt/Dbo/Transaction.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/WException.h>
@@ -13,8 +14,12 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 
 #include "auth/auth_migrations.hpp"
+#include "auth/display_name_change.hpp"
+#include "auth/display_name_rules.hpp"
 #include "auth/password_hash.hpp"
 #include "auth/random_token.hpp"
 #include "auth/verification_token.hpp"
@@ -115,6 +120,17 @@ namespace
 		int               m_in_flight{std::uncaught_exceptions()};
 	};
 
+	// Whether a Dbo failure is the display name key's unique index refusing a
+	// second account the same key. The ONE place that question is asked:
+	// create_user and set_display_name turn a yes into the taken-name answer,
+	// and rethrow anything else. SQLite says "UNIQUE constraint failed:
+	// auth_user.display_name_key", inside Wt's "Sqlite3: <statement>: ...".
+	bool is_display_name_clash(const Wt::Dbo::Exception& e)
+	{
+		return std::string_view{e.what()}.find("UNIQUE constraint failed: auth_user.display_name_key") !=
+		       std::string_view::npos;
+	}
+
 	// Runs a hook list, and when a hook throws, flushes what it left queued
 	// before letting the exception go on to the transaction guard.
 	//
@@ -162,16 +178,19 @@ namespace
 			                       " answers from the role, and no role holds edit_attendance; ask "
 			                       "user_db::is_attendance_editor, or read the session's capabilities"};
 		}
-		if(cap == auth::capability::upload_photos || cap == auth::capability::draft_content)
+		if(cap == auth::capability::upload_photos || cap == auth::capability::draft_content ||
+		   cap == auth::capability::change_own_name || cap == auth::capability::create_tasks)
 		{
 			throw std::logic_error{std::string{"auth: "} + where +
-			                       " answers from the role, and no role holds upload_photos or "
-			                       "draft_content; read the session's capabilities"};
+			                       " answers from the role, and no role holds upload_photos, "
+			                       "draft_content, change_own_name or create_tasks; read the session's "
+			                       "capabilities"};
 		}
 	}
 
-	// What a session may do: the role's set, plus edit_attendance when the
-	// account holds that grant. The ONE place the two are combined, so
+	// What a session may do: the role's set, plus each per-person grant the
+	// account holds (edit_attendance, the content grants, change_own_name and
+	// create_tasks). The ONE place the two are combined, so
 	// sign-in, a restored cookie and refresh_session cannot disagree.
 	//
 	// Not used by actor_capabilities_locked, and that is the point: the
@@ -193,6 +212,14 @@ namespace
 		if(entry.photo_uploader)
 		{
 			caps |= auth::to_set(auth::capability::upload_photos);
+		}
+		if(entry.name_self_service)
+		{
+			caps |= auth::to_set(auth::capability::change_own_name);
+		}
+		if(entry.task_creator)
+		{
+			caps |= auth::to_set(auth::capability::create_tasks);
 		}
 		return caps;
 	}
@@ -313,6 +340,9 @@ namespace auth
 			  // here that the migration generates its DDL from keeps the two
 			  // shapes identical.
 			  session.mapClass<verification_token_record>("auth_verification_token");
+			  // The name history (auth migration version 7), mapped for the
+			  // same reason: a fresh database gets it from createTables().
+			  session.mapClass<display_name_change_record>("auth_display_name_change");
 		  },
 		  part_b_migrations());
 
@@ -325,6 +355,11 @@ namespace auth
 		{
 			Wt::Dbo::Transaction t{m_dbo};
 			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_user_username ON auth_user (username)");
+			// The display name key's index has no application-level check
+			// above it: it is the answer. Migration 7 builds it on an upgraded
+			// database; this builds it on a fresh one.
+			m_dbo.execute(std::string{"CREATE UNIQUE INDEX IF NOT EXISTS "} + display_name_key_index +
+			              " ON auth_user (display_name_key)");
 			t.commit();
 		}
 	}
@@ -391,6 +426,8 @@ namespace auth
 		entry.attendance_editor = r->attendance_editor && may_hold_attendance_grant(*parsed);
 		entry.photo_uploader    = r->photo_uploader && may_hold_content_grant(*parsed);
 		entry.content_drafter   = r->content_drafter && may_hold_content_grant(*parsed);
+		entry.name_self_service = r->name_self_service;
+		entry.task_creator      = r->task_creator && may_hold_task_grant(*parsed);
 		return entry;
 	}
 
@@ -413,8 +450,39 @@ namespace auth
 		{
 			return std::unexpected{create_error::invalid_username};
 		}
+		const auto name = normalize_display_name(display_name);
+		if(display_name_refusal(name).has_value())
+		{
+			return std::unexpected{create_error::invalid_display_name};
+		}
 
-		write_transaction t{*m_conn, m_dbo};
+		// The key's unique index refuses a taken name inside the insert. The
+		// attempt runs to the end of its transaction inside the try, so the
+		// rollback has happened (and discard_on_unwind has emptied the
+		// session) by the time the refusal is answered.
+		try
+		{
+			return create_user_attempt(username, name, user_role, by);
+		}
+		catch(const Wt::Dbo::Exception& e)
+		{
+			if(!is_display_name_clash(e))
+			{
+				throw;
+			}
+			return std::unexpected{create_error::display_name_taken};
+		}
+	}
+
+	std::expected<created_account, create_error> user_db::create_user_attempt(const std::string& username,
+	                                                                         const std::string& name,
+	                                                                         role               user_role,
+	                                                                         const actor&       by)
+	{
+		// Before the transaction, so it is destroyed after it: see
+		// discard_on_unwind.
+		const discard_on_unwind discard{m_dbo};
+		write_transaction       t{*m_conn, m_dbo};
 
 		// Authority first, before the username is even looked up: an actor
 		// who may not create accounts must not be able to use this call as an
@@ -459,12 +527,13 @@ namespace auth
 			return std::unexpected{create_error::username_taken};
 		}
 
-		auto u           = std::make_unique<user_record>();
-		u->username      = username;
-		u->display_name  = display_name;
-		u->password_hash = ""; // set on claim, not here
-		u->role_name     = std::string{to_string(user_role)};
-		u->created_at    = Wt::WDateTime::currentDateTime();
+		auto u              = std::make_unique<user_record>();
+		u->username         = username;
+		u->display_name     = name;
+		u->display_name_key = display_name_key(name);
+		u->password_hash    = ""; // set on claim, not here
+		u->role_name        = std::string{to_string(user_role)};
+		u->created_at       = Wt::WDateTime::currentDateTime();
 
 		const auto ptr = m_dbo.add(std::move(u));
 		// Flush so the auto-generated id is populated before the claim token
@@ -1742,6 +1811,12 @@ namespace auth
 			user.modify()->content_drafter = false;
 			record_event_locked(by, user_id, "content_drafter_revoked");
 		}
+		// And the task grant, for any role but student and mentor.
+		if(!may_hold_task_grant(new_role) && user->task_creator)
+		{
+			user.modify()->task_creator = false;
+			record_event_locked(by, user_id, "task_grant_removed");
+		}
 		record_event_locked(by, user_id, "role_changed");
 
 		// After the writes, so a hook reading the row on this session sees
@@ -1819,16 +1894,61 @@ namespace auth
 
 	namespace
 	{
-		bool may_set_content_grant(const std::optional<user_entry>& acting)
+		bool may_set_person_grant(const std::optional<user_entry>& acting)
 		{
 			return acting.has_value() && can(capabilities_for(acting->user_role), capability::manage_users);
 		}
+
+		bool any_role(role) { return true; }
+
+		// What each per-person grant set_person_grant writes is: its column,
+		// the roles that may hold it, whether an account may change it on
+		// itself, and the auth_event types for giving and removing it.
+		struct person_grant_rule
+		{
+			bool user_record::* field;
+			bool (*may_hold)(role);
+			bool        on_own_account;
+			const char* given;
+			const char* removed;
+		};
+
+		constexpr person_grant_rule photo_uploader_rule{&user_record::photo_uploader, &may_hold_content_grant, true,
+		                                                "photo_uploader_granted", "photo_uploader_revoked"};
+		constexpr person_grant_rule content_drafter_rule{&user_record::content_drafter, &may_hold_content_grant, true,
+		                                                 "content_drafter_granted", "content_drafter_revoked"};
+		// Never on one's own account: a coach who removed their own would
+		// need another coach to give it back, and one who gave it back to
+		// themselves would make the removal mean nothing.
+		constexpr person_grant_rule name_self_service_rule{&user_record::name_self_service, &any_role, false,
+		                                                   "name_permission_given", "name_permission_removed"};
+		constexpr person_grant_rule task_creator_rule{&user_record::task_creator, &may_hold_task_grant, true,
+		                                              "task_grant_given", "task_grant_removed"};
 	} // namespace
 
-	bool user_db::set_content_grant(const actor& by, long long user_id, bool granted, content_grant which)
+	bool user_db::set_person_grant(const actor& by, long long user_id, bool granted, person_grant which)
 	{
+		const auto& rule = [which]() -> const person_grant_rule& {
+			switch(which)
+			{
+			case person_grant::photo_uploader:
+				return photo_uploader_rule;
+			case person_grant::content_drafter:
+				return content_drafter_rule;
+			case person_grant::name_self_service:
+				return name_self_service_rule;
+			case person_grant::task_creator:
+				break;
+			}
+			return task_creator_rule;
+		}();
+
 		auto guard = db::begin_immediate(*m_conn, m_dbo);
-		if(!guard || !by.is_valid_user() || !may_set_content_grant(entry_from_id_locked(*by.user_id())))
+		if(!guard || !by.is_valid_user() || !may_set_person_grant(entry_from_id_locked(*by.user_id())))
+		{
+			return false;
+		}
+		if(!rule.on_own_account && by.user_id() == user_id)
 		{
 			return false;
 		}
@@ -1838,16 +1958,14 @@ namespace auth
 			return false;
 		}
 		const auto target_role = role_from_string(target->role_name);
-		if(!target_role.has_value() || !may_hold_content_grant(*target_role))
+		if(!target_role.has_value() || !rule.may_hold(*target_role))
 		{
 			return false;
 		}
-		const bool drafter = which == content_grant::content_drafter;
-		if((drafter ? target->content_drafter : target->photo_uploader) != granted)
+		if((*target).*rule.field != granted)
 		{
-			(drafter ? target.modify()->content_drafter : target.modify()->photo_uploader) = granted;
-			const std::string stem = drafter ? "content_drafter" : "photo_uploader";
-			record_event_locked(by, user_id, stem + (granted ? "_granted" : "_revoked"));
+			(*target.modify()).*rule.field = granted;
+			record_event_locked(by, user_id, granted ? rule.given : rule.removed);
 		}
 		guard->commit();
 		return true;
@@ -1855,12 +1973,113 @@ namespace auth
 
 	bool user_db::set_photo_uploader(const actor& by, long long user_id, bool granted)
 	{
-		return set_content_grant(by, user_id, granted, content_grant::photo_uploader);
+		return set_person_grant(by, user_id, granted, person_grant::photo_uploader);
 	}
 
 	bool user_db::set_content_drafter(const actor& by, long long user_id, bool granted)
 	{
-		return set_content_grant(by, user_id, granted, content_grant::content_drafter);
+		return set_person_grant(by, user_id, granted, person_grant::content_drafter);
+	}
+
+	bool user_db::set_name_self_service(const actor& by, long long user_id, bool granted)
+	{
+		return set_person_grant(by, user_id, granted, person_grant::name_self_service);
+	}
+
+	bool user_db::set_task_creator(const actor& by, long long user_id, bool granted)
+	{
+		return set_person_grant(by, user_id, granted, person_grant::task_creator);
+	}
+
+	std::expected<void, std::string> user_db::set_display_name(const actor& by, long long subject_id,
+	                                                           std::string_view name)
+	{
+		try
+		{
+			return set_display_name_attempt(by, subject_id, normalize_display_name(name));
+		}
+		catch(const Wt::Dbo::Exception& e)
+		{
+			if(!is_display_name_clash(e))
+			{
+				throw;
+			}
+			return std::unexpected{std::string{display_name_taken_sentence}};
+		}
+	}
+
+	std::expected<void, std::string> user_db::set_display_name_attempt(const actor&       by,
+	                                                                   long long          subject_id,
+	                                                                   const std::string& name)
+	{
+		// Before the guard, so it is destroyed after it: see discard_on_unwind.
+		const discard_on_unwind discard{m_dbo};
+		auto                    guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			return std::unexpected{std::string{"The name was not saved. Try again."}};
+		}
+
+		auto subject = m_dbo.find<user_record>().where("id = ?").bind(subject_id).resultValue();
+		if(!subject)
+		{
+			return std::unexpected{std::string{"That account no longer exists."}};
+		}
+		// Authority before the name is looked at, so a refusal says nothing
+		// about which names are taken to someone who may not set this one.
+		if(by.is_valid_user() && by.user_id() == subject_id)
+		{
+			if(!subject->name_self_service)
+			{
+				return std::unexpected{std::string{"Your name can be changed by a coach."}};
+			}
+		}
+		else if(!actor_holds_capability_locked(by, capability::manage_users))
+		{
+			return std::unexpected{std::string{"You cannot change that name."}};
+		}
+
+		if(auto refusal = display_name_refusal(name))
+		{
+			return std::unexpected{std::move(*refusal)};
+		}
+		if(subject->display_name == name)
+		{
+			return {};
+		}
+
+		const auto old_name                = subject->display_name;
+		subject.modify()->display_name     = name;
+		subject.modify()->display_name_key = display_name_key(name);
+		// Flushed before the history row exists: a taken key throws here,
+		// with nothing new in the session for the rollback to miss.
+		m_dbo.flush();
+
+		auto change        = std::make_unique<display_name_change_record>();
+		change->subject_id = subject_id;
+		change->actor_id   = by.stored_id();
+		change->old_name   = old_name;
+		change->new_name   = name;
+		change->changed_at = Wt::WDateTime::currentDateTime();
+		m_dbo.add(std::move(change));
+
+		guard->commit();
+		return {};
+	}
+
+	std::vector<name_change> user_db::name_history(long long subject_id)
+	{
+		Wt::Dbo::Transaction     t{m_dbo};
+		std::vector<name_change> out;
+		for(const auto& r: m_dbo.find<display_name_change_record>()
+		                     .where("subject_id = ?")
+		                     .bind(subject_id)
+		                     .orderBy("changed_at desc, id desc")
+		                     .resultList())
+		{
+			out.push_back(name_change{r->subject_id, r->actor_id, r->old_name, r->new_name, r->changed_at});
+		}
+		return out;
 	}
 
 	bool user_db::is_attendance_editor(long long user_id)
@@ -1957,6 +2176,14 @@ namespace auth
 		// README's "nothing of the person remains" promise rules out. Same
 		// purge as the two loops above, same table shape.
 		for(auto row: m_dbo.find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
+		// The account's name history holds its names, so it goes too. Rows
+		// where it was the actor are other accounts' history, and keep only
+		// its id.
+		for(auto row:
+		    m_dbo.find<display_name_change_record>().where("subject_id = ?").bind(user_id).resultList())
 		{
 			row.remove();
 		}

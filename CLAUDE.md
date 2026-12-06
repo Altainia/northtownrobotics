@@ -413,6 +413,27 @@ Unhandled; a handled message is never New (as the mail icon counts it), so its r
 (`#inbox-not-set-up`, linking to `/admin/pages`) with no view toggle; the shared e2e server cannot reach
 it (it publishes `/contact`), so `glance-empty.spec.ts`'s own server scans it.
 
+Display names and the task grant (group 4, spec `2026-12-05-accounts-names-and-task-grant-design.md`)
+is in progress; **its data layer is in** (auth migration version 7). **What a display name is** is
+`src/auth/display_name_rules.{hpp,cpp}`: `normalize_display_name` (ends trimmed, every whitespace run,
+the Unicode spaces included, one space), `display_name_refusal` (empty, `@`, over 40 code points, a Cc
+or invisible Cf character from our own table, or not valid UTF-8) and `display_name_key` (ASCII
+letters lower-cased), stored as `auth_user.display_name_key` under the unique index
+`idx_auth_user_display_name_key`, which **is** the taken-name check: `create_user` and
+`user_db::set_display_name` let the insert or update fail and turn that one constraint
+(`is_display_name_clash`) into "That name is already in use. Choose another." (`create_error::
+display_name_taken` for the former), which never names the other account. Every path that sets a
+name goes through `create_user` or `set_display_name`, `--create-admin` included. A change writes one
+`auth_display_name_change` row (subject, actor id, old and new name) in the same transaction;
+`name_history` lists them newest first, and `remove_user` deletes the subject's. **Two more per-person
+grants**, OR-ed into the session and never from `capabilities_for()`: `change_own_name`
+(`auth_user.name_self_service`, default 1 for every role, `set_name_self_service`, never on one's own
+account) and `create_tasks` (`auth_user.task_creator`, default 0, `set_task_creator`, a student or
+mentor only, `auth::may_hold_task_grant`, cleared by a role change to anything else). Their
+`auth_event` types are `name_permission_given` / `name_permission_removed` and `task_grant_given` /
+`task_grant_removed`. All four per-person grants are one body, `user_db::set_person_grant`, over a
+table of rules.
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
@@ -668,7 +689,7 @@ through), every entry the terminal sent and every correction to them, which forg
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Seven domains carry real migrations, and the `tasks` and `auth` ones are at version 6.** Two newer
+**Seven domains carry real migrations; `tasks` is at version 6 and `auth` at version 7.** Two newer
 domains, `draft` (`content_draft`, `unsaved_copy`, `admin::draft_db`) and `tray` (`photo_tray`,
 `media::tray_db`), come from `createTables()` at their baseline. `tray` has no migration yet; the first
 column added to it needs the `pragma_table_info` guard. **`draft` is at version 4**: version 2 is the
@@ -689,14 +710,19 @@ one stored notification per recipient, guarded on `sqlite_master`, and
 `task_user_prefs.show_read_notifications`, guarded on `pragma_table_info`) and version 6 (each
 member's unread set under the old per-task watermark backfilled into `task_notification`, then
 `task_read_mark` dropped, guarded on that table existing); `auth` has
-five (version 2, the account email columns and the verification-token table; version 3,
+six (version 2, the account email columns and the verification-token table; version 3,
 `auth_user.attendance_editor`, the per-person `edit_attendance` grant, guarded on
 `pragma_table_info`; version 4, `auth_user.clock_24h` and `auth_user.date_order`, a member's
 Dates and times setting, each guarded on `pragma_table_info`; version 5,
 `auth_session_token.browser_id`, the browser id cookie (`__Host-northtown_browser` over HTTPS)
 that groups one browser's sign-ins, guarded on `pragma_table_info`; version 6,
 `auth_user.photo_uploader` and `auth_user.content_drafter`, the two drafting grants, each guarded on
-`pragma_table_info`, default 0); `contact` has one (version 2,
+`pragma_table_info`, default 0; version 7, `auth_user.display_name_key`, `name_self_service` (default
+1) and `task_creator` (default 0), each guarded on `pragma_table_info`, and the
+`auth_display_name_change` table, guarded on `sqlite_master`, then every stored name normalized in place
+with its key and the unique key index built: **a name still refused after normalizing, or two names
+with one key, fails the migration loudly, naming the accounts**, and leaves the database at 6 for the
+names to be fixed by hand); `contact` has one (version 2,
 `contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
 4 is); `media` has one (version 2, `staff.asset_key`, a coach's photo, guarded on
 `pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,
@@ -843,7 +869,9 @@ hand-set `target`.
 **`src/text.hpp` — strings, no Wt, no project headers.** `trim` (view in, view out; a temporary gets
 an owning copy, a literal gets a view), `trim_copy`, `is_blank`, `to_lower`, `iequals`,
 `istarts_with`, `join`, `join_with`, `join_and` ("A, B and C", no serial comma), `slugify`,
-`read_file`. All ASCII and locale-independent on purpose — the nine call sites this replaced went
+`read_file`, and `decode_utf8` (one strict UTF-8 unit: an overlong form, a surrogate or a bad byte is
+`valid == false` over one byte; `ui::initials_of` and `auth::display_name_rules` both decode with it,
+and a third decoder is the copy that drifts). All ASCII and locale-independent on purpose — the nine call sites this replaced went
 through locale-dependent `std::tolower`/`std::isspace` while every one of them was asking an ASCII
 question. `paths::slugify` forwards here, and so does `media::filename_for`, which used to carry its
 own copy under a comment claiming the rule was "narrower" when the two loops were

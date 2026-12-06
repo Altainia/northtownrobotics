@@ -4509,3 +4509,31 @@ trap, or a `redir` in the `Caddyfile`, which the dev server and the e2e suite ne
 
 The redirect runs after `use_task_board` is checked, so anyone else still gets the 404 at the old
 address.
+
+## Display names and the task grant (group 4)
+
+### Two names can still look alike
+
+The name rules (`src/auth/display_name_rules.hpp`) tidy whitespace, fold ASCII case into the key, and
+refuse `@`, control characters and the invisible format characters in their own table, so two names
+cannot differ only by something nobody can see. They do not normalize Unicode composition (NFC) and
+know nothing of lookalike letters: a composed and a decomposed "Zoë", a Latin "a" and a Cyrillic "а",
+or an "É" and an "é" (only ASCII letters are folded) are different keys. There is no ICU in this tree;
+the spec accepts the gap. A Cf character outside the table (one that draws something, such as an
+Arabic number sign) is allowed.
+
+### Auth migration 7 refuses a database whose names break the rules
+
+Version 7 normalizes every stored display name in place and builds the unique key index. A name still
+refused after normalizing (empty, containing `@`, too long, or holding a refused character), or two
+accounts whose names share a key, **fails the migration and so the server's start**, with a message
+naming every account involved (`account 'x' (id n): <why>`, `accounts 'a', 'b' share the display name
+key 'k'`). Nothing is renamed and the database stays at version 6. The fix is by hand, in SQLite
+(`update auth_user set display_name = '…' where username = '…'`), then a restart. The site was not yet
+deployed when this was written, so no live database is expected to hit it.
+
+### `--create-admin` uses the username as the display name
+
+`--create-admin <username>` names the account after its username, through the same rules, so a
+username longer than 40 characters, or one equal (case aside) to another account's display name, is
+refused with the rule's sentence and no account is made. Choose another username.

@@ -14,6 +14,7 @@
 #include "media/image_shrink.hpp"
 #include "attendance/team_clock.hpp"
 #include "attendance/terminal_resource.hpp"
+#include "auth/display_name_rules.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_guard.hpp"
 #include "content/seed_loader.hpp"
@@ -252,6 +253,17 @@ int main(int argc, char** argv)
 					std::cerr << "--create-admin: '" << admin_username
 					          << "' is not a usable username. Use lowercase letters, digits, and "
 					             ". - _ only, at most 64 characters.\n";
+					break;
+				case auth::create_error::invalid_display_name:
+					std::cerr << "--create-admin: '" << admin_username << "' cannot be used as a display name: "
+					          << auth::display_name_refusal(auth::normalize_display_name(admin_username))
+					               .value_or("refused")
+					          << " Choose a shorter username.\n";
+					break;
+				case auth::create_error::display_name_taken:
+					std::cerr << "--create-admin: the display name '" << admin_username
+					          << "' is already another account's. " << auth::display_name_taken_sentence
+					          << " Choose another username.\n";
 					break;
 				case auth::create_error::not_permitted:
 					// Unreachable from here: --create-admin acts as

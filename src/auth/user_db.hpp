@@ -147,6 +147,10 @@ namespace auth
 		// same way (student, mentor or parent only).
 		bool        photo_uploader{false};
 		bool        content_drafter{false};
+		// Holds change_own_name (every role may; true unless removed).
+		bool        name_self_service{true};
+		// Holds create_tasks, filtered by role (student or mentor only).
+		bool        task_creator{false};
 	};
 
 	// What list_users_with_capability() returns — deliberately NOT
@@ -173,6 +177,12 @@ namespace auth
 		// role would carry a capability the actor lacks. One code for both,
 		// for the reason change_role's admin_error::not_permitted documents.
 		not_permitted,
+		// The display name is refused by auth::display_name_refusal; the
+		// sentence is that function's answer for the normalized name.
+		invalid_display_name,
+		// Another account holds the display name's key: say
+		// auth::display_name_taken_sentence.
+		display_name_taken,
 	};
 
 	struct created_account
@@ -227,6 +237,18 @@ namespace auth
 		Wt::WDateTime occurred_at;
 	};
 
+	// One change to a display name, as Manage's Name history lists it. The
+	// actor is an id (0 for the system); a removed actor resolves to
+	// auth::removed_member_name like any other.
+	struct name_change
+	{
+		long long     subject_id{0};
+		long long     actor_id{0};
+		std::string   old_name;
+		std::string   new_name;
+		Wt::WDateTime at;
+	};
+
 	// Selects the read-only constructor below. A distinctly-named tag,
 	// never a defaulted bool: a flag defaulting to "do the real setup" is
 	// one accidental omitted argument away from silently skipping it for a
@@ -264,6 +286,10 @@ namespace auth
 		// ── Provisioning ──────────────────────────────────────────────────────
 		// Creates an account with no password and mints a claim token for it.
 		// `by` is the acting user, or actor::system() for --create-admin.
+		//
+		// The display name goes through auth/display_name_rules.hpp, as every
+		// name does: stored normalized, refused as invalid_display_name, or as
+		// display_name_taken when another account holds its key.
 		//
 		// The actor must hold manage_users, re-read from their database row
 		// rather than taken from a session_data the caller hands over: a Wt
@@ -518,8 +544,9 @@ namespace auth
 		// ── Administration ────────────────────────────────────────────────────
 		admin_error change_role(long long user_id, role new_role, const actor& by);
 
-		// Hard delete: the user row, its session tokens, and its claim tokens,
-		// in one transaction. auth_event rows survive and reference ids only.
+		// Hard delete: the user row, its session tokens, its claim tokens and
+		// its name history, in one transaction. auth_event rows survive and
+		// reference ids only.
 		admin_error remove_user(long long user_id, const actor& by);
 
 		// Each hook is called, in the order added, with a user id AND this
@@ -604,6 +631,36 @@ namespace auth
 		bool set_photo_uploader(const actor& by, long long user_id, bool granted);
 		bool set_content_drafter(const actor& by, long long user_id, bool granted);
 
+		// ── Display names (accounts names and task grant spec) ────────────────
+		// Sets the account's display name through auth/display_name_rules.hpp:
+		// normalized, then refused with display_name_refusal's sentence, or
+		// with auth::display_name_taken_sentence when another account holds
+		// its key. The key's unique index is what answers the taken name,
+		// inside this write, so two people saving one name at once cannot both
+		// have it.
+		//
+		// `by` may change their own name only while holding change_own_name
+		// (name_self_service), and anyone else's only holding manage_users,
+		// re-read from their row; actor::system() may change any. Under the
+		// write lock, and refused inside a caller's transaction. A change
+		// writes one name_history row in the same transaction; a name that
+		// normalizes to the one stored writes nothing and succeeds.
+		std::expected<void, std::string> set_display_name(const actor& by, long long subject_id, std::string_view name);
+
+		// Every change to this account's name, newest first.
+		std::vector<name_change> name_history(long long subject_id);
+
+		// The change_own_name grant. The actor needs manage_users (re-read
+		// from their row), and may not give or remove it on their own account;
+		// the target may be any role. True when it took effect. Records
+		// name_permission_given / name_permission_removed.
+		bool set_name_self_service(const actor& by, long long user_id, bool granted);
+
+		// The create_tasks grant. The actor needs manage_users, and the target
+		// must be a student or mentor (auth::may_hold_task_grant). True when it
+		// took effect. Records task_grant_given / task_grant_removed.
+		bool set_task_creator(const actor& by, long long user_id, bool granted);
+
 		// The account's Dates and times setting. Written whole, under the
 		// write lock taken before the read. False for an unknown account. The
 		// caller updates its own session_data::prefs: this does not reach
@@ -685,13 +742,30 @@ namespace auth
 		std::size_t verification_token_count();
 
 	private:
-		enum class content_grant
+		enum class person_grant
 		{
 			photo_uploader,
-			content_drafter
+			content_drafter,
+			name_self_service,
+			task_creator,
 		};
-		// The one body of set_photo_uploader and set_content_drafter.
-		bool set_content_grant(const actor& by, long long user_id, bool granted, content_grant which);
+		// create_user's write, once the username and name have been checked:
+		// its own transaction, so a refusal from the key's unique index has
+		// rolled back before create_user answers it.
+		std::expected<created_account, create_error> create_user_attempt(const std::string& username,
+		                                                                 const std::string& name,
+		                                                                 role               user_role,
+		                                                                 const actor&       by);
+		// set_display_name's write, for the same reason.
+		std::expected<void, std::string> set_display_name_attempt(const actor&       by,
+		                                                          long long          subject_id,
+		                                                          const std::string& name);
+
+		// The one body of set_photo_uploader, set_content_drafter,
+		// set_name_self_service and set_task_creator: the actor holds
+		// manage_users, the target's role may hold the grant, and a change is
+		// recorded. Each grant's rule is a row in user_db.cpp's table.
+		bool set_person_grant(const actor& by, long long user_id, bool granted, person_grant which);
 
 		// After a correct sign-in, replaces a hash stored under the old
 		// shared salt (auth::has_shared_salt) with a fresh one, if it is

@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "auth/auth_event.hpp"
+#include "auth/display_name_rules.hpp"
 #include "auth/user.hpp"
 #include "auth/user_db.hpp"
 #include "admin/revocation.hpp"
@@ -1386,8 +1387,8 @@ TEST_CASE("only a manager may create an account")
 
 	// A manager may, and so may the system -- actor::system(), which
 	// --create-admin uses, with no user row behind it.
-	CHECK(db.create_user("newbie4", "Newbie", auth::role::student, auth::actor::user(admin_id)).has_value());
-	CHECK(db.create_user("newbie5", "Newbie", auth::role::admin, auth::actor::system()).has_value());
+	CHECK(db.create_user("newbie4", "Newbie Four", auth::role::student, auth::actor::user(admin_id)).has_value());
+	CHECK(db.create_user("newbie5", "Newbie Five", auth::role::admin, auth::actor::system()).has_value());
 }
 
 TEST_CASE("create_user refuses before it reveals whether a username is taken")
@@ -3562,4 +3563,295 @@ TEST_CASE("changing a student to a mentor keeps both grants")
 	REQUIRE(f.db.set_content_drafter(auth::actor::user(f.admin), f.student, true));
 	REQUIRE(f.db.change_role(f.student, auth::role::mentor, auth::actor::user(f.admin)) == auth::admin_error::none);
 	CHECK(f.db.find_user_by_id(f.student)->content_drafter);
+}
+
+// ── Display names and the two grants (accounts names and task grant spec) ──
+
+namespace
+{
+	struct name_fixture
+	{
+		auth::user_db db{":memory:"};
+		long long     admin{0};
+		long long     coach{0};
+		long long     sam{0};
+		long long     bob{0};
+		long long     mentor{0};
+		long long     parent{0};
+
+		name_fixture()
+		{
+			admin  = named_user("root", "Root Admin", auth::role::admin);
+			coach  = named_user("cass", "Coach Rivera", auth::role::coach);
+			sam    = named_user("sam", "Sam Lee", auth::role::student);
+			bob    = named_user("bob", "Bob Okafor", auth::role::student);
+			mentor = named_user("mona", "Mona Park", auth::role::mentor);
+			parent = named_user("pat", "Pat Lee", auth::role::parent);
+		}
+
+		long long named_user(const std::string& username, const std::string& name, auth::role r)
+		{
+			const auto created = db.create_user(username, name, r, auth::actor::system());
+			REQUIRE(created.has_value());
+			return created->user_id;
+		}
+
+		std::string name_of(long long id)
+		{
+			const auto entry = db.find_user_by_id(id);
+			REQUIRE(entry.has_value());
+			return entry->display_name;
+		}
+
+		auth::capability_set caps_of(long long id)
+		{
+			auth::session_data session;
+			REQUIRE(sign_in_for_test(db, id, session));
+			return session.capabilities;
+		}
+
+		std::vector<std::string> events_of(long long id)
+		{
+			std::vector<std::string> types;
+			for(const auto& e: db.events_for(id))
+			{
+				types.push_back(e.event_type);
+			}
+			return types;
+		}
+	};
+} // namespace
+
+TEST_CASE("two accounts cannot share a key")
+{
+	name_fixture f;
+	const auto   refused = f.db.set_display_name(auth::actor::user(f.coach), f.bob, "sam lee");
+	REQUIRE_FALSE(refused.has_value());
+	CHECK(refused.error() == "That name is already in use. Choose another.");
+	CHECK(f.name_of(f.bob) == "Bob Okafor");
+	CHECK(f.db.name_history(f.bob).empty());
+
+	// The refused write left nothing queued: the next change is the only one.
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach), f.bob, "Bobby").has_value());
+	CHECK(f.name_of(f.bob) == "Bobby");
+	CHECK(f.name_of(f.sam) == "Sam Lee");
+	const auto history = f.db.name_history(f.bob);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().new_name == "Bobby");
+}
+
+TEST_CASE("a self change to one's own name in another case is allowed")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.sam), f.sam, "sam lee").has_value());
+	CHECK(f.name_of(f.sam) == "sam lee");
+}
+
+TEST_CASE("create_user normalizes the name, refuses a bad one, and refuses a taken one")
+{
+	name_fixture f;
+	const auto   ada = f.db.create_user("ada", "  Ada \t Lovelace ", auth::role::student, auth::actor::system());
+	REQUIRE(ada.has_value());
+	CHECK(f.name_of(ada->user_id) == "Ada Lovelace");
+
+	const auto count = f.db.user_count();
+	const auto bad   = f.db.create_user("evil", "a@b", auth::role::student, auth::actor::system());
+	REQUIRE_FALSE(bad.has_value());
+	CHECK(bad.error() == auth::create_error::invalid_display_name);
+
+	const auto taken = f.db.create_user("sam2", "SAM LEE", auth::role::student, auth::actor::system());
+	REQUIRE_FALSE(taken.has_value());
+	CHECK(taken.error() == auth::create_error::display_name_taken);
+	CHECK(f.db.user_count() == count);
+	CHECK_FALSE(f.db.find_user("sam2").has_value());
+
+	// Nothing of the refused account is left queued for the next write.
+	REQUIRE(f.db.create_user("sam3", "Sam Three", auth::role::student, auth::actor::system()).has_value());
+	CHECK(f.db.user_count() == count + 1);
+	CHECK_FALSE(f.db.find_user("sam2").has_value());
+}
+
+TEST_CASE("a self change without the permission is refused")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_name_self_service(auth::actor::user(f.coach), f.sam, false));
+	const auto refused = f.db.set_display_name(auth::actor::user(f.sam), f.sam, "Samwise");
+	REQUIRE_FALSE(refused.has_value());
+	CHECK_FALSE(refused.error().empty());
+	CHECK(f.name_of(f.sam) == "Sam Lee");
+	CHECK(f.db.name_history(f.sam).empty());
+
+	// Given back, it works.
+	REQUIRE(f.db.set_name_self_service(auth::actor::user(f.coach), f.sam, true));
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.sam), f.sam, "Samwise").has_value());
+	CHECK(f.name_of(f.sam) == "Samwise");
+}
+
+TEST_CASE("a coach may change anyone's name, permission or not")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_name_self_service(auth::actor::user(f.coach), f.sam, false));
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach), f.sam, "Samwise").has_value());
+	CHECK(f.name_of(f.sam) == "Samwise");
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach), f.mentor, "Mona P.").has_value());
+	CHECK(f.name_of(f.mentor) == "Mona P.");
+
+	// Anyone without manage_users may not change someone else's.
+	CHECK_FALSE(f.db.set_display_name(auth::actor::user(f.bob), f.mentor, "Hacked").has_value());
+	CHECK_FALSE(f.db.set_display_name(auth::actor::user(f.mentor), f.bob, "Hacked").has_value());
+	CHECK(f.name_of(f.mentor) == "Mona P.");
+	CHECK(f.name_of(f.bob) == "Bob Okafor");
+
+	// An unknown account.
+	CHECK_FALSE(f.db.set_display_name(auth::actor::user(f.coach), 99999, "Nobody").has_value());
+}
+
+TEST_CASE("a refused name is refused with its sentence")
+{
+	name_fixture f;
+	const auto refused = f.db.set_display_name(auth::actor::user(f.sam), f.sam, "Sam​Lee");
+	REQUIRE_FALSE(refused.has_value());
+	CHECK(refused.error() == *auth::display_name_refusal("Sam​Lee"));
+	CHECK(f.name_of(f.sam) == "Sam Lee");
+}
+
+TEST_CASE("each change writes one history row with actor and old and new names")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.sam), f.sam, "  Samwise  ").has_value());
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach), f.sam, "Sam Gamgee").has_value());
+
+	const auto history = f.db.name_history(f.sam);
+	REQUIRE(history.size() == 2);
+	// Newest first.
+	CHECK(history[0].subject_id == f.sam);
+	CHECK(history[0].actor_id == f.coach);
+	CHECK(history[0].old_name == "Samwise");
+	CHECK(history[0].new_name == "Sam Gamgee");
+	CHECK(history[0].at.isValid());
+	CHECK(history[1].actor_id == f.sam);
+	CHECK(history[1].old_name == "Sam Lee");
+	CHECK(history[1].new_name == "Samwise");
+
+	CHECK(f.db.name_history(f.bob).empty());
+}
+
+TEST_CASE("an unchanged name writes no row")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.sam), f.sam, "Sam Lee").has_value());
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach), f.sam, "  Sam   Lee ").has_value());
+	CHECK(f.db.name_history(f.sam).empty());
+}
+
+TEST_CASE("the account deletion removes the subject's history rows")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.sam), f.sam, "Samwise").has_value());
+	// Sam as an actor on Bob's history: that row is Bob's, and stays.
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach), f.bob, "Bobby").has_value());
+	REQUIRE(f.db.name_history(f.sam).size() == 1);
+	REQUIRE(f.db.remove_user(f.sam, auth::actor::user(f.coach)) == auth::admin_error::none);
+	CHECK(f.db.name_history(f.sam).empty());
+	CHECK(f.db.name_history(f.bob).size() == 1);
+
+	// The freed name is free again.
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach), f.bob, "Samwise").has_value());
+}
+
+TEST_CASE("the name permission is refused on one's own account, and needs manage_users")
+{
+	name_fixture f;
+	CHECK_FALSE(f.db.set_name_self_service(auth::actor::user(f.coach), f.coach, false));
+	CHECK_FALSE(f.db.set_name_self_service(auth::actor::user(f.sam), f.bob, false));
+	CHECK_FALSE(f.db.set_name_self_service(auth::actor::user(f.coach), 99999, false));
+	CHECK(f.db.find_user_by_id(f.coach)->name_self_service);
+	CHECK(f.db.find_user_by_id(f.bob)->name_self_service);
+
+	// Any other role, coach and parent included.
+	CHECK(f.db.set_name_self_service(auth::actor::user(f.admin), f.coach, false));
+	CHECK(f.db.set_name_self_service(auth::actor::user(f.coach), f.parent, false));
+	CHECK_FALSE(f.db.find_user_by_id(f.coach)->name_self_service);
+	CHECK_FALSE(f.db.find_user_by_id(f.parent)->name_self_service);
+}
+
+TEST_CASE("task_creator cannot be granted to a parent or coach")
+{
+	name_fixture f;
+	CHECK_FALSE(f.db.set_task_creator(auth::actor::user(f.admin), f.parent, true));
+	CHECK_FALSE(f.db.set_task_creator(auth::actor::user(f.admin), f.coach, true));
+	CHECK_FALSE(f.db.set_task_creator(auth::actor::user(f.coach), f.admin, true));
+	CHECK_FALSE(f.db.find_user_by_id(f.parent)->task_creator);
+
+	// A student and a mentor may hold it, given by someone holding manage_users.
+	CHECK_FALSE(f.db.set_task_creator(auth::actor::user(f.bob), f.sam, true));
+	CHECK(f.db.set_task_creator(auth::actor::user(f.coach), f.sam, true));
+	CHECK(f.db.set_task_creator(auth::actor::user(f.coach), f.mentor, true));
+	CHECK(f.db.find_user_by_id(f.sam)->task_creator);
+	CHECK(f.db.find_user_by_id(f.mentor)->task_creator);
+}
+
+TEST_CASE("change_role to parent clears task_creator")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_task_creator(auth::actor::user(f.coach), f.sam, true));
+	REQUIRE(f.db.change_role(f.sam, auth::role::mentor, auth::actor::user(f.coach)) == auth::admin_error::none);
+	CHECK(f.db.find_user_by_id(f.sam)->task_creator);
+	REQUIRE(f.db.change_role(f.sam, auth::role::parent, auth::actor::user(f.coach)) == auth::admin_error::none);
+	CHECK_FALSE(f.db.find_user_by_id(f.sam)->task_creator);
+	// Removed, not hidden: back to student, it is not restored.
+	REQUIRE(f.db.change_role(f.sam, auth::role::student, auth::actor::user(f.coach)) == auth::admin_error::none);
+	CHECK_FALSE(f.db.find_user_by_id(f.sam)->task_creator);
+	CHECK(std::ranges::count(f.events_of(f.sam), std::string{"task_grant_removed"}) == 1);
+}
+
+TEST_CASE("the session holds change_own_name by default and create_tasks only when granted")
+{
+	name_fixture f;
+	for(const auto who: {f.admin, f.coach, f.sam, f.mentor, f.parent})
+	{
+		INFO("account " << who);
+		const auto caps = f.caps_of(who);
+		CHECK(auth::can(caps, auth::capability::change_own_name));
+		CHECK_FALSE(auth::can(caps, auth::capability::create_tasks));
+	}
+
+	REQUIRE(f.db.set_task_creator(auth::actor::user(f.coach), f.sam, true));
+	CHECK(auth::can(f.caps_of(f.sam), auth::capability::create_tasks));
+
+	REQUIRE(f.db.set_name_self_service(auth::actor::user(f.coach), f.sam, false));
+	CHECK_FALSE(auth::can(f.caps_of(f.sam), auth::capability::change_own_name));
+
+	// An open tab loses it at its next refresh.
+	auth::session_data open;
+	REQUIRE(sign_in_for_test(f.db, f.sam, open));
+	REQUIRE(f.db.set_task_creator(auth::actor::user(f.coach), f.sam, false));
+	REQUIRE(f.db.refresh_session(open) == auth::refresh_result::refreshed);
+	CHECK_FALSE(auth::can(open.capabilities, auth::capability::create_tasks));
+}
+
+TEST_CASE("giving and removing the two grants records auth events")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_name_self_service(auth::actor::user(f.coach), f.sam, false));
+	REQUIRE(f.db.set_name_self_service(auth::actor::user(f.coach), f.sam, true));
+	// Setting what is already there records nothing.
+	REQUIRE(f.db.set_name_self_service(auth::actor::user(f.coach), f.sam, true));
+	REQUIRE(f.db.set_task_creator(auth::actor::user(f.coach), f.sam, true));
+	REQUIRE(f.db.set_task_creator(auth::actor::user(f.coach), f.sam, false));
+	const auto types = f.events_of(f.sam);
+	const auto count = [&types](const char* t) { return std::ranges::count(types, std::string{t}); };
+	CHECK(count("name_permission_removed") == 1);
+	CHECK(count("name_permission_given") == 1);
+	CHECK(count("task_grant_given") == 1);
+	CHECK(count("task_grant_removed") == 1);
+}
+
+TEST_CASE("list_users_with_capability refuses change_own_name and create_tasks")
+{
+	name_fixture f;
+	CHECK_THROWS_AS(f.db.list_users_with_capability(auth::actor::user(f.admin), auth::capability::change_own_name),
+	                std::logic_error);
+	CHECK_THROWS_AS(f.db.list_users_with_capability(auth::actor::user(f.admin), auth::capability::create_tasks),
+	                std::logic_error);
 }

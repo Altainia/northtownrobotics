@@ -191,3 +191,22 @@ TEST_CASE("only student, mentor and parent may hold the content grants")
 	CHECK_FALSE(auth::may_hold_content_grant(auth::role::coach));
 	CHECK_FALSE(auth::may_hold_content_grant(auth::role::admin));
 }
+
+TEST_CASE("capabilities_for never returns change_own_name or create_tasks for any role")
+{
+	for(const auto r: auth::all_roles)
+	{
+		INFO("role: " << auth::role_label(r));
+		CHECK_FALSE(auth::can(auth::capabilities_for(r), auth::capability::change_own_name));
+		CHECK_FALSE(auth::can(auth::capabilities_for(r), auth::capability::create_tasks));
+	}
+}
+
+TEST_CASE("only student and mentor may hold the task grant")
+{
+	CHECK(auth::may_hold_task_grant(auth::role::student));
+	CHECK(auth::may_hold_task_grant(auth::role::mentor));
+	CHECK_FALSE(auth::may_hold_task_grant(auth::role::parent));
+	CHECK_FALSE(auth::may_hold_task_grant(auth::role::coach));
+	CHECK_FALSE(auth::may_hold_task_grant(auth::role::admin));
+}

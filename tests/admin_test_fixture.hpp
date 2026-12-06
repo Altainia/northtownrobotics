@@ -310,7 +310,9 @@ namespace
 		void ensure_second_manager()
 		{
 			const auto created =
-			  users.create_user("keeper-" + std::to_string(keeper_serial++), "Keeper", auth::role::admin, auth::actor::system());
+			  users.create_user("keeper-" + std::to_string(keeper_serial), "Keeper " + std::to_string(keeper_serial),
+			                    auth::role::admin, auth::actor::system());
+			++keeper_serial;
 			REQUIRE(created.has_value());
 		}
 

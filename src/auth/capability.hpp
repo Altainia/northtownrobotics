@@ -7,9 +7,10 @@ namespace auth
 	// A capability is a thing the code checks for. Roles are what a person is;
 	// capabilities are what the code asks about. Nothing outside role.hpp maps
 	// a role to them, so adding a role-held capability means editing
-	// capabilities_for() and nothing else. The one exception is
-	// edit_attendance, a per-person grant user_db adds to the session — see
-	// its own comment below.
+	// capabilities_for() and nothing else. The exceptions are the per-person
+	// grants user_db adds to the session (edit_attendance, upload_photos,
+	// draft_content, change_own_name, create_tasks) — see their own comments
+	// below.
 	enum class capability : std::uint32_t
 	{
 		manage_users    = 1U << 0,
@@ -57,6 +58,18 @@ namespace auth
 		// per-person grant like upload_photos (user_db::set_content_drafter),
 		// and it implies upload_photos in the session set.
 		draft_content   = 1U << 7,
+		// Changing one's own display name (accounts names and task grant
+		// spec, "The two permissions"). A per-person grant held by default:
+		// auth_user.name_self_service, given and removed by someone holding
+		// manage_users (user_db::set_name_self_service), never on their own
+		// account. OR-ed into the session, never from capabilities_for().
+		change_own_name = 1U << 8,
+		// Creating, assigning and archiving tasks without manage_tasks. A
+		// per-person grant (auth_user.task_creator, user_db::set_task_creator)
+		// held only by a student or mentor (auth::may_hold_task_grant), and
+		// cleared by change_role for any other role. OR-ed into the session,
+		// never from capabilities_for().
+		create_tasks    = 1U << 9,
 	};
 
 	using capability_set = std::uint32_t;

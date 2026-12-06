@@ -404,7 +404,7 @@ TEST_CASE("make_actor_check answers a live sign-in's capabilities, and nullopt o
 
 	const auto held = check();
 	REQUIRE(held.has_value());
-	CHECK(*held == auth::capabilities_for(auth::role::coach));
+	CHECK(*held == (auth::capabilities_for(auth::role::coach) | auth::to_set(auth::capability::change_own_name)));
 	CHECK(signed_out_calls == 0);
 	CHECK(session.logged_in);
 

@@ -63,7 +63,7 @@ namespace
 			root  = fixture.users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
 			coach = fixture.users.create_user("cora", "Cora Coach", auth::role::coach, auth::actor::user(root))->user_id;
 			sam   = fixture.users.create_user("sam", "Sam Student", auth::role::student, auth::actor::user(root))->user_id;
-			ria   = fixture.users.create_user("ria", "", auth::role::student, auth::actor::user(root))->user_id;
+			ria   = fixture.users.create_user("ria", "ria", auth::role::student, auth::actor::user(root))->user_id;
 			// A graduate, now a mentor, with entries from when they were a
 			// student: still listed, by their current name.
 			mona = fixture.users.create_user("mona", "Mona Mentor", auth::role::mentor, auth::actor::user(root))->user_id;

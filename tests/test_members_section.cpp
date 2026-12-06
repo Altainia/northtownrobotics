@@ -147,7 +147,7 @@ namespace
 	                              auth::role         user_role,
 	                              const std::string& password)
 	{
-		const auto created = db.create_user(username, "Display Name", user_role, auth::actor::system());
+		const auto created = db.create_user(username, username, user_role, auth::actor::system());
 		REQUIRE(created.has_value());
 		REQUIRE(db.redeem_claim(created->claim_token, password).error == auth::claim_error::none);
 		return created->user_id;
@@ -3692,14 +3692,14 @@ TEST_CASE("signed in, the header card says who this is: initials, name, and one 
 
 	const auto widget = f.render();
 
-	CHECK(text_of(widget.get(), "account-identity") == "Display Name");
+	CHECK(text_of(widget.get(), "account-identity") == "alice");
 	CHECK(text_of(widget.get(), "account-summary") == "alice · Student · password set · no email address");
 
 	// Decorative: the name is the heading beside them.
 	auto* const badge = find_by_style_class(widget.get(), "account-initials");
 	REQUIRE(badge != nullptr);
 	CHECK(badge->attributeValue("aria-hidden") == "true");
-	CHECK(render(*badge).find(">DN<") != std::string::npos);
+	CHECK(render(*badge).find(">A<") != std::string::npos);
 
 	CHECK(find_by_style_class(widget.get(), "account-sign-out") != nullptr);
 }

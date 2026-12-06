@@ -62,6 +62,7 @@ set(NTR_AUTH_SRC
   ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_hash.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/display_name_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp)
 
 # The task store. tasks::task_db is one class split across task_db.cpp and
@@ -720,6 +721,14 @@ add_executable(test_actor test_actor.cpp)
 target_include_directories(test_actor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_actor PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_actor)
+
+# test_display_name_rules — what a display name is (normalizing, the
+# refusals, the key), no database involved
+add_executable(test_display_name_rules test_display_name_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/display_name_rules.cpp)
+target_include_directories(test_display_name_rules PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_display_name_rules PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_display_name_rules)
 
 # test_password_rules — NIST SP 800-63B policy, no database involved
 add_executable(test_password_rules test_password_rules.cpp

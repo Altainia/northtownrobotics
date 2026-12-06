@@ -107,6 +107,78 @@ namespace text
 	// counts as absent.
 	inline constexpr bool is_blank(std::string_view sv) { return trim(sv).empty(); }
 
+	// ── UTF-8 ─────────────────────────────────────────────────────────────
+
+	// One decoded code point and how many bytes it took. Decoding is strict:
+	// an overlong form, a surrogate, anything above U+10FFFF, a bad
+	// continuation byte or a truncated sequence is `valid == false` over one
+	// byte (code U+FFFD), so a caller walking a string by `length` always
+	// moves forward and can skip or refuse the bad byte.
+	//
+	// One decoder for the badge letters (widgets/initials.hpp) and the
+	// display name rules (auth/display_name_rules.cpp): two copies of "what
+	// is valid UTF-8" would be two answers to whether a name can be read.
+	struct utf8_unit
+	{
+		char32_t    code{0};
+		std::size_t length{1};
+		bool        valid{true};
+	};
+
+	// The unit starting at byte `at`, which must be less than text.size().
+	inline constexpr utf8_unit decode_utf8(std::string_view text, std::size_t at)
+	{
+		constexpr utf8_unit invalid{0xFFFD, 1, false};
+		const auto          lead = static_cast<unsigned char>(text[at]);
+		if(lead < 0x80)
+		{
+			return {lead, 1, true};
+		}
+		std::size_t length   = 0;
+		char32_t    code     = 0;
+		char32_t    smallest = 0;
+		if((lead >> 5) == 0x6)
+		{
+			length   = 2;
+			code     = lead & 0x1FU;
+			smallest = 0x80;
+		}
+		else if((lead >> 4) == 0xE)
+		{
+			length   = 3;
+			code     = lead & 0x0FU;
+			smallest = 0x800;
+		}
+		else if((lead >> 3) == 0x1E)
+		{
+			length   = 4;
+			code     = lead & 0x07U;
+			smallest = 0x10000;
+		}
+		else
+		{
+			return invalid;
+		}
+		if(at + length > text.size())
+		{
+			return invalid;
+		}
+		for(std::size_t i = 1; i < length; ++i)
+		{
+			const auto next = static_cast<unsigned char>(text[at + i]);
+			if((next >> 6) != 0x2)
+			{
+				return invalid;
+			}
+			code = (code << 6) | (next & 0x3FU);
+		}
+		if(code < smallest || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
+		{
+			return invalid;
+		}
+		return {code, length, true};
+	}
+
 	// ── Case folding and comparison ───────────────────────────────────────
 
 	inline std::string to_lower(std::string_view sv)

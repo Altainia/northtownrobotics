@@ -13,6 +13,8 @@
 #include <set>
 #include <string>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 
 #include "auth/auth_event.hpp"
 #include "auth/claim_token.hpp"
@@ -341,6 +343,92 @@ namespace
 		s.add(std::move(token));
 		t.commit();
 	}
+
+	// auth_user as it stood at version 6: everything user_record has but the
+	// display name key and the two name/task grants. Mirrored by hand for the
+	// reason pre_email_user_record is.
+	struct pre_names_user_record
+	{
+		std::string   username;
+		std::string   display_name;
+		std::string   password_hash;
+		std::string   role_name;
+		Wt::WDateTime created_at;
+		std::string   email;
+		Wt::WDateTime email_verified_at;
+		bool          attendance_editor{false};
+		bool          photo_uploader{false};
+		bool          content_drafter{false};
+		int           clock_24h{0};
+		std::string   date_order{"browser"};
+
+		template<class Action>
+		void persist(Action& act)
+		{
+			Wt::Dbo::field(act, username, "username");
+			Wt::Dbo::field(act, display_name, "display_name");
+			Wt::Dbo::field(act, password_hash, "password_hash");
+			Wt::Dbo::field(act, role_name, "role_name");
+			Wt::Dbo::field(act, created_at, "created_at");
+			Wt::Dbo::field(act, email, "email");
+			Wt::Dbo::field(act, email_verified_at, "email_verified_at");
+			Wt::Dbo::field(act, attendance_editor, "attendance_editor");
+			Wt::Dbo::field(act, photo_uploader, "photo_uploader");
+			Wt::Dbo::field(act, content_drafter, "content_drafter");
+			Wt::Dbo::field(act, clock_24h, "clock_24h");
+			Wt::Dbo::field(act, date_order, "date_order");
+		}
+	};
+
+	// Production before display names had rules: every auth table at version
+	// 6, holding one account per (username, display name) given.
+	void build_version_6_database(const std::string&                                       path,
+	                              const std::vector<std::pair<std::string, std::string>>& accounts)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		s.mapClass<pre_names_user_record>("auth_user");
+		s.mapClass<session_token_record>("auth_session_token");
+		s.mapClass<claim_token_record>("auth_claim_token");
+		s.mapClass<auth_event_record>("auth_event");
+		s.mapClass<verification_token_record>("auth_verification_token");
+		auto migrations = auth::part_b_migrations();
+		migrations.resize(5);
+		REQUIRE(migrations.back().version == 6);
+		db::migrator::run(s, "auth", migrations);
+
+		Wt::Dbo::Transaction t{s};
+		for(const auto& [username, name]: accounts)
+		{
+			auto u          = std::make_unique<pre_names_user_record>();
+			u->username     = username;
+			u->display_name = name;
+			u->role_name    = "student";
+			u->created_at   = Wt::WDateTime::currentDateTime();
+			s.add(std::move(u));
+		}
+		t.commit();
+	}
+
+	// One column of every auth_user row, by username.
+	template<class T>
+	T value_of(const std::string& db_path, const std::string& username, const std::string& column)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+		Wt::Dbo::Transaction t{session};
+		const auto           value =
+		  session.query<T>("select \"" + column + "\" from auth_user where username = ?").bind(username).resultValue();
+		t.commit();
+		return value;
+	}
+
+	int version_of(const std::string& db_path)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+		return db::migrator::current_version(session, "auth");
+	}
 } // namespace
 
 TEST_CASE("a fresh auth database is stamped at the current version")
@@ -350,7 +438,7 @@ TEST_CASE("a fresh auth database is stamped at the current version")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 6);
+		CHECK(db.schema_version() == 7);
 	}
 
 	std::filesystem::remove(path);
@@ -373,7 +461,7 @@ TEST_CASE("an auth database created before the email columns is upgraded in plac
 	{
 		// Opening it runs the migration.
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 6);
+		CHECK(db.schema_version() == 7);
 
 		// And the rows that were there before still work.
 		const auto created = db.create_user("rivera", "Coach Rivera", auth::role::coach, auth::actor::system());
@@ -424,13 +512,13 @@ TEST_CASE("an upgraded auth database has the same columns as a fresh one")
 
 	{
 		auth::user_db fresh{fresh_path.string()};
-		CHECK(fresh.schema_version() == 6);
+		CHECK(fresh.schema_version() == 7);
 	}
 
 	build_baseline_database(upgraded_path.string());
 	{
 		auth::user_db upgraded{upgraded_path.string()};
-		CHECK(upgraded.schema_version() == 6);
+		CHECK(upgraded.schema_version() == 7);
 	}
 
 	CHECK(columns_of(fresh_path.string(), "auth_user") == columns_of(upgraded_path.string(), "auth_user"));
@@ -457,7 +545,7 @@ TEST_CASE("the verification-token table matches Wt::Dbo's own generated shape")
 
 	{
 		auth::user_db db{path.string()};
-		REQUIRE(db.schema_version() == 6);
+		REQUIRE(db.schema_version() == 7);
 	}
 
 	Wt::Dbo::Session session;
@@ -501,7 +589,7 @@ TEST_CASE("the auth migration adds the grant on an existing database")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 6);
+		CHECK(db.schema_version() == 7);
 
 		const auto coach = db.find_user("rivera");
 		REQUIRE(coach.has_value());
@@ -528,7 +616,7 @@ TEST_CASE("the auth migration adds the grant on an existing database")
 	// Reopening runs nothing twice.
 	{
 		auth::user_db again{path.string()};
-		CHECK(again.schema_version() == 6);
+		CHECK(again.schema_version() == 7);
 	}
 
 	std::filesystem::remove(path);
@@ -546,7 +634,7 @@ TEST_CASE("migration 4 adds the display preference columns to a version-3 databa
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 6);
+		CHECK(db.schema_version() == 7);
 
 		// The existing row reads the defaults.
 		const auto ada = db.find_user("ada");
@@ -580,7 +668,7 @@ TEST_CASE("migration 4 adds the display preference columns to a version-3 databa
 	// Reopening runs nothing twice.
 	{
 		auth::user_db again{path.string()};
-		CHECK(again.schema_version() == 6);
+		CHECK(again.schema_version() == 7);
 	}
 
 	std::filesystem::remove(path);
@@ -597,7 +685,7 @@ TEST_CASE("migration 5 adds the browser id to a version-4 database's sign-ins")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 6);
+		CHECK(db.schema_version() == 7);
 		// The existing sign-in is kept.
 		CHECK(db.session_token_count() == 1);
 
@@ -643,7 +731,7 @@ TEST_CASE("migration 5 adds the browser id to a version-4 database's sign-ins")
 	// Reopening runs nothing twice.
 	{
 		auth::user_db again{path.string()};
-		CHECK(again.schema_version() == 6);
+		CHECK(again.schema_version() == 7);
 		CHECK(again.session_token_count() == 2);
 	}
 
@@ -667,7 +755,7 @@ TEST_CASE("migration 5 is a no-op where the column already exists")
 	}
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 6);
+		CHECK(db.schema_version() == 7);
 	}
 	std::filesystem::remove(path);
 }
@@ -702,7 +790,7 @@ TEST_CASE("auth version 6 adds photo_uploader and content_drafter, default 0, an
 	for(int run = 0; run < 2; ++run)
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 6);
+		CHECK(db.schema_version() == 7);
 		const auto ada = db.find_user("ada");
 		REQUIRE(ada.has_value());
 		CHECK_FALSE(ada->photo_uploader);
@@ -712,4 +800,134 @@ TEST_CASE("auth version 6 adds photo_uploader and content_drafter, default 0, an
 	}
 
 	std::filesystem::remove(path);
+}
+
+TEST_CASE("version 7 normalizes ' Sam  Lee ' to 'Sam Lee' and sets keys")
+{
+	const auto path = temp_path("auth-names-normalize");
+	std::filesystem::remove(path);
+	build_version_6_database(path.string(), {{"sam", " Sam  Lee "}, {"zoe", "Zo\u00EB\tPark"}});
+	{
+		auth::user_db db{path.string()};
+		CHECK(db.schema_version() == 7);
+		CHECK(db.find_user("sam")->display_name == "Sam Lee");
+		CHECK(db.find_user("zoe")->display_name == "Zo\u00EB Park");
+	}
+	CHECK(value_of<std::string>(path.string(), "sam", "display_name_key") == "sam lee");
+	CHECK(value_of<std::string>(path.string(), "zoe", "display_name_key") == "zo\u00EB park");
+
+	// The key is unique from now on: a second account cannot take it, even
+	// written by hand past user_db.
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		Wt::Dbo::Transaction t{session};
+		CHECK_THROWS(session.execute("update auth_user set display_name_key = 'sam lee' where username = 'zoe'"));
+	}
+	std::filesystem::remove(path);
+}
+
+TEST_CASE("version 7 fails naming both accounts when two names share a key")
+{
+	const auto path = temp_path("auth-names-clash");
+	std::filesystem::remove(path);
+	build_version_6_database(path.string(), {{"sam", "Sam Lee"}, {"ada", "Ada"}, {"samuel", "sam  LEE"}});
+	try
+	{
+		auth::user_db db{path.string()};
+		FAIL("the migration ran over two names with one key");
+	}
+	catch(const std::exception& e)
+	{
+		const std::string what = e.what();
+		INFO(what);
+		CHECK(what.find("'sam'") != std::string::npos);
+		CHECK(what.find("'samuel'") != std::string::npos);
+		CHECK(what.find("sam lee") != std::string::npos);
+		CHECK(what.find("'ada'") == std::string::npos);
+	}
+	// Nothing was written: still at 6, every name as it was.
+	CHECK(version_of(path.string()) == 6);
+	CHECK(value_of<std::string>(path.string(), "samuel", "display_name") == "sam  LEE");
+	std::filesystem::remove(path);
+}
+
+TEST_CASE("version 7 fails naming the account when a name still contains @")
+{
+	const auto path = temp_path("auth-names-refused");
+	std::filesystem::remove(path);
+	build_version_6_database(path.string(), {{"sam", "Sam Lee"}, {"mailer", "me@example.org"}});
+	try
+	{
+		auth::user_db db{path.string()};
+		FAIL("the migration ran over a refused name");
+	}
+	catch(const std::exception& e)
+	{
+		const std::string what = e.what();
+		INFO(what);
+		CHECK(what.find("'mailer'") != std::string::npos);
+		CHECK(what.find("'sam'") == std::string::npos);
+	}
+	CHECK(version_of(path.string()) == 6);
+	std::filesystem::remove(path);
+}
+
+TEST_CASE("version 7 sets name_self_service 1 and task_creator 0 on existing rows")
+{
+	const auto path = temp_path("auth-names-grants");
+	std::filesystem::remove(path);
+	build_version_6_database(path.string(), {{"sam", "Sam Lee"}});
+	{
+		auth::user_db db{path.string()};
+		const auto sam = db.find_user("sam");
+		REQUIRE(sam.has_value());
+		CHECK(sam->name_self_service);
+		CHECK_FALSE(sam->task_creator);
+	}
+	CHECK(value_of<int>(path.string(), "sam", "name_self_service") == 1);
+	CHECK(value_of<int>(path.string(), "sam", "task_creator") == 0);
+	CHECK(table_exists(path.string(), "auth_display_name_change"));
+	std::filesystem::remove(path);
+}
+
+TEST_CASE("version 7 is a no-op where its columns and table already exist")
+{
+	// A database stuck between one ALTER and the stamp: the guards, not
+	// "duplicate column name" or "table already exists".
+	const auto path = temp_path("auth-names-rerun");
+	std::filesystem::remove(path);
+	build_version_6_database(path.string(), {{"sam", "Sam Lee"}});
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		Wt::Dbo::Transaction t{session};
+		session.execute("alter table \"auth_user\" add column \"task_creator\" boolean not null default 0");
+		t.commit();
+	}
+	{
+		auth::user_db db{path.string()};
+		CHECK(db.schema_version() == 7);
+	}
+	std::filesystem::remove(path);
+}
+
+TEST_CASE("an upgraded version 6 database has the same name columns and history table as a fresh one")
+{
+	const auto fresh_path    = temp_path("auth-names-shape-fresh");
+	const auto upgraded_path = temp_path("auth-names-shape-upgraded");
+	std::filesystem::remove(fresh_path);
+	std::filesystem::remove(upgraded_path);
+	{
+		auth::user_db fresh{fresh_path.string()};
+	}
+	build_version_6_database(upgraded_path.string(), {{"sam", "Sam Lee"}});
+	{
+		auth::user_db upgraded{upgraded_path.string()};
+	}
+	CHECK(columns_of(fresh_path.string(), "auth_user") == columns_of(upgraded_path.string(), "auth_user"));
+	CHECK(columns_of(fresh_path.string(), "auth_display_name_change") ==
+	      columns_of(upgraded_path.string(), "auth_display_name_change"));
+	std::filesystem::remove(fresh_path);
+	std::filesystem::remove(upgraded_path);
 }

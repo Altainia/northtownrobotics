@@ -65,6 +65,21 @@ struct user_record
 	int           clock_24h{0};
 	std::string   date_order{"browser"};
 
+	// The display name's key (auth/display_name_rules.hpp): the normalized
+	// name with ASCII letters lower-cased, under a unique index, so two
+	// accounts can never hold names that differ only in case. Written with
+	// display_name, always, by user_db; never read for display.
+	std::string   display_name_key;
+
+	// The change_own_name grant: held by every account unless someone
+	// holding manage_users removed it (user_db::set_name_self_service).
+	bool          name_self_service{true};
+
+	// The create_tasks grant (user_db::set_task_creator), honoured only for a
+	// student or mentor (auth::may_hold_task_grant), and cleared by
+	// change_role otherwise.
+	bool          task_creator{false};
+
 	template<class Action>
 	void persist(Action& a)
 	{
@@ -80,5 +95,8 @@ struct user_record
 		Wt::Dbo::field(a, content_drafter, "content_drafter");
 		Wt::Dbo::field(a, clock_24h, "clock_24h");
 		Wt::Dbo::field(a, date_order, "date_order");
+		Wt::Dbo::field(a, display_name_key, "display_name_key");
+		Wt::Dbo::field(a, name_self_service, "name_self_service");
+		Wt::Dbo::field(a, task_creator, "task_creator");
 	}
 };
