@@ -4538,3 +4538,12 @@ deployed when this was written, so no live database is expected to hit it.
 `--create-admin <username>` names the account after its username, through the same rules, so a
 username longer than 40 characters, or one equal (case aside) to another account's display name, is
 refused with the rule's sentence and no account is made. Choose another username.
+
+### A holder made a parent keeps seeing the board until they leave it
+
+A "+ New task" or "+ Add" pressed after the task grant went (removed in Manage, or the role changed to
+one that cannot hold it) is refused and the board is redrawn without them, as a move by someone no
+longer permitted is. When the new role is parent, the account no longer holds `use_task_board` at all,
+but the board already on screen stays drawn (its cards included) until the next navigation, which is
+the ordinary 404. The board's create, move and archive presses re-derive `permissions_for` and refuse;
+this was not extended to every control a quick look holds (a comment, for one).

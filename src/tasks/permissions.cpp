@@ -37,13 +37,25 @@ namespace tasks
 		p.abandon                = settings.allow_abandon;
 		p.edit_details           = settings.allow_member_edit_details;
 
-		// Never a member's, at any toggle setting. These are what manage_tasks
+		// Never a member's at any toggle setting. These are what manage_tasks
 		// is for; a toggle that could grant one would make the capability
 		// meaningless.
 		p.reassign        = false;
 		p.create_tasks    = false;
 		p.archive_tasks   = false;
 		p.manage_settings = false;
+
+		// The per-person create_tasks grant (a captain): creating, assigning,
+		// archiving and editing any task, which a toggle never subtracts, as
+		// it never subtracts from a coach. Settings and takedowns stay
+		// manage_tasks's alone.
+		if(auth::can(held, auth::capability::create_tasks))
+		{
+			p.create_tasks  = true;
+			p.archive_tasks = true;
+			p.reassign      = true;
+			p.edit_details  = true;
+		}
 
 		// Not merely ungoverned by a toggle -- there is no toggle for it at
 		// all, deliberately. See permissions.hpp.

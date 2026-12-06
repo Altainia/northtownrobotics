@@ -37,7 +37,9 @@ namespace tasks
 	// The one place capabilities and settings combine.
 	//
 	// Toggles only ever SUBTRACT, and only from someone lacking manage_tasks.
-	// A coach is never governed by them.
+	// A coach is never governed by them, and neither are the four a
+	// create_tasks grant gives (create_tasks, archive_tasks, reassign,
+	// edit_details).
 	//
 	// It is a pure function so the rules can be pinned by a table-driven test
 	// rather than audited by reading four widgets. Callers must re-derive at

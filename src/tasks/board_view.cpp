@@ -348,7 +348,7 @@ namespace tasks
 		}
 		// With JavaScript, a button that opens the popup; without, a link to
 		// the same form as a page. Never both, never a dead button.
-		parent->addNew<ui::scripted_slot>(
+		m_create_slot = parent->addNew<ui::scripted_slot>(
 		        [this](Wt::WContainerWidget* slot) {
 			        auto* const press = ui::add_button(slot, "+ New task", ui::button_kind::primary, "board-new-task");
 			        press->addStyleClass("board-new-task");
@@ -362,8 +362,8 @@ namespace tasks
 			        link->setId("board-new-task");
 			        ui::style_as_button(link, ui::button_kind::primary);
 			        link->addStyleClass("board-new-task");
-		        })
-		  ->setStyleClass("board-new-task-slot");
+		        });
+		m_create_slot->setStyleClass("board-new-task-slot");
 	}
 
 	void board_view::build_filters()
@@ -823,6 +823,14 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		// Judged by what the account holds now, not the render: a holder of
+		// the task grant made a parent, or whose grant was removed, in another
+		// tab is refused here (Review Focus 4).
+		if(const auto fresh = permissions_for(*held, m_db.settings()); !fresh.create_tasks)
+		{
+			refuse_create(fresh);
+			return;
+		}
 		// A use still showing ends first (its close handler retires a quick
 		// look's editor), so the content cleared below holds nothing a
 		// handler still names. Then the editor a quick look left is released:
@@ -854,6 +862,23 @@ namespace tasks
 		{
 			first->setFocus();
 		}
+	}
+
+	void board_view::refuse_create(const permissions& fresh)
+	{
+		m_permissions = fresh;
+		if(m_create_slot != nullptr)
+		{
+			// The pressed control goes with it, so nothing names it after.
+			m_new_task_button = nullptr;
+			m_create_slot->removeFromParent();
+			m_create_slot = nullptr;
+		}
+		m_status.announce("You are no longer permitted to create tasks.");
+		rebuild();
+		// The pressed "+ New task" or "+ Add" is gone: the live region, which
+		// holds the words just announced, takes the focus without a scroll.
+		ui::focus_in_place({focus_elsewhere().id()});
 	}
 
 	void board_view::open_quick_look(long long task_id)

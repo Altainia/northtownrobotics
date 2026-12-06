@@ -288,6 +288,7 @@ namespace admin
 		build_number(controls, *user);
 		build_grant(controls, *user);
 		build_content_grants(controls, *user);
+		build_person_grants(controls, *user);
 
 		build_links(m_body, *user);
 		build_delete(m_body, *user);
@@ -641,6 +642,87 @@ namespace admin
 			return;
 		}
 		m_status.report(std::string{"You cannot change "} + topic + " for '" + m_label + "'.");
+		refresh();
+	}
+
+	namespace
+	{
+		// What differs between the name and the task grants' rows and
+		// sentences, chosen once.
+		struct person_grant_words
+		{
+			const char* control;   // the button's id stem; the state's adds "state-"
+			const char* label;     // the row's label
+			const char* rest;      // the button's name after "Allow" or "Remove"
+			const char* can;       // after "can now" / "can no longer"
+		};
+
+		constexpr person_grant_words name_words{"name-self-service-", "Changing their own name",
+		                                        "changing their own name", "change their own name"};
+		constexpr person_grant_words task_words{"task-creator-", "Creating, assigning and archiving tasks",
+		                                        "creating, assigning and archiving tasks",
+		                                        "create, assign and archive tasks"};
+	} // namespace
+
+	void account_manage::build_person_grants(Wt::WContainerWidget* parent, const auth::user_entry& user)
+	{
+		// Drawn as the content grants are: for a viewer holding manage_users,
+		// and only where set_person_grant could succeed (a control that can
+		// only fail is worse than none). The press re-checks.
+		if(!auth::can(m_deps.session.capabilities, auth::capability::manage_users))
+		{
+			return;
+		}
+
+		const auto id  = std::to_string(user.id);
+		const auto row = [&](const person_grant_words& words, bool held, bool tasks) {
+			add_permissions_heading(parent);
+			auto* const line = add_div(parent, "account-manage-row");
+			ui::add_text(line, words.label, "account-manage-label");
+			ui::add_text(add_div(line, "account-manage-value"), held ? "Yes" : "No", "account-manage-grant-state")
+			  ->setId(std::string{words.control} + "state-" + id);
+			const bool  grant = !held;
+			auto* const button = ui::add_button(add_div(line, "account-manage-action"), "",
+			                                    ui::button_kind::secondary, words.control + id);
+			ui::set_button_label(button, grant ? "Allow" : "Remove", words.rest);
+			button->clicked().connect([this, tasks, grant] { toggle_person_grant(tasks, grant); });
+		};
+
+		// Never on one's own account: set_name_self_service refuses it, so
+		// that a coach cannot take it from, or give it back to, themselves.
+		if(user.id != m_deps.session.user_id)
+		{
+			row(name_words, user.name_self_service, false);
+		}
+		if(auth::may_hold_task_grant(user.user_role))
+		{
+			row(task_words, user.task_creator, true);
+		}
+	}
+
+	void account_manage::toggle_person_grant(bool tasks, bool granted)
+	{
+		// The sign-in first, as every admin write.
+		if(refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
+		const auto& words = tasks ? task_words : name_words;
+		const auto  by    = auth::actor::user(m_deps.session.user_id);
+		const bool  ok    = tasks ? m_deps.users.set_task_creator(by, m_user_id, granted)
+		                          : m_deps.users.set_name_self_service(by, m_user_id, granted);
+		if(ok)
+		{
+			m_status.announce("'" + m_label + "' can " + (granted ? "now " : "no longer ") + words.can + ".");
+			refresh(words.control + std::to_string(m_user_id));
+			return;
+		}
+		if(!m_deps.users.find_user_by_id(m_user_id).has_value())
+		{
+			account_vanished();
+			return;
+		}
+		m_status.report(std::string{"You cannot change "} + words.rest + " for '" + m_label + "'.");
 		refresh();
 	}
 

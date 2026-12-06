@@ -208,6 +208,10 @@ namespace tasks
 		// replacement, when it was a column's "+ Add" that rebuild() redrew.
 		std::optional<status>                 m_opened_from;
 		Wt::WWidget*                          m_new_task_button{nullptr};
+		// The "+ New task" slot itself, removed when a press finds the
+		// viewer may no longer create tasks (it sits outside the columns,
+		// which rebuild() redraws).
+		Wt::WWidget*                          m_create_slot{nullptr};
 		std::map<status, Wt::WPushButton*>    m_add_buttons;
 
 		// The quick look: a card's title, plainly clicked, opens its task's
@@ -230,6 +234,9 @@ namespace tasks
 		void build_card(Wt::WContainerWidget* list, const task_entry& task,
 		                const std::map<long long, task_type_entry>& types);
 		void open_new_task(std::optional<status> column);
+		// A press on "+ New task" or "+ Add" by someone who may no longer
+		// create tasks: says so, and redraws the board without them.
+		void refuse_create(const permissions& fresh);
 		void open_quick_look(long long task_id);
 		// Where focus goes when the control pressed is gone and no card
 		// stands in for it: "+ New task", else the live region.

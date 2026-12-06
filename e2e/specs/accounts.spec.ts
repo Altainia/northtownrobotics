@@ -720,7 +720,7 @@ test.describe('accounts', () => {
 
       // In the popup: not yet granted, and the control is there.
       await openManagePopup(admin, coach.username);
-      await expect(admin.locator(`${ACCOUNT_DIALOG} .account-manage-grant-state`)).toHaveText('No');
+      await expect(admin.locator(`${ACCOUNT_DIALOG} [id^="attendance-editor-state-"]`)).toHaveText('No');
       await expect(admin.locator(`${ACCOUNT_DIALOG} button.attendance-editor`)).toHaveAccessibleName('Allow attendance editing');
       await expect(accountRow(admin, coach.username).locator('.account-attendance')).toHaveText('View only');
 
@@ -856,7 +856,8 @@ test.describe('accounts', () => {
       const coachXs = await column(admin);
       for (const x of coachXs) expect(Math.abs(x - coachXs[0])).toBeLessThanOrEqual(1);
 
-      // A student seen by an attendance-editing coach: role, number, drafting, photos.
+      // A student seen by an attendance-editing coach: role, number, drafting,
+      // photos, their own name and the task grant.
       const coachContext = await browser.newContext();
       try {
         const coachPage = await coachContext.newPage();
@@ -864,9 +865,9 @@ test.describe('accounts', () => {
         await claimAccount(coachPage, coachClaim, coach.password);
         await signIn(coachPage, coach);
         await openManagePopup(coachPage, student);
-        await expect(coachPage.locator(`${ACCOUNT_DIALOG} .account-manage-controls button`)).toHaveCount(4);
+        await expect(coachPage.locator(`${ACCOUNT_DIALOG} .account-manage-controls button`)).toHaveCount(6);
         const xs = await column(coachPage);
-        expect(xs.length).toBe(4);
+        expect(xs.length).toBe(6);
         for (const x of xs) expect(Math.abs(x - xs[0])).toBeLessThanOrEqual(1);
         await expect(coachPage.locator(`${ACCOUNT_DIALOG} h3`, { hasText: 'Permissions' })).toBeVisible();
 
@@ -891,6 +892,63 @@ test.describe('accounts', () => {
     } finally {
       await deleteAccountIfPresent(admin, student);
       await deleteAccountIfPresent(admin, coach.username);
+      await context.close();
+    }
+  });
+
+  // The two permissions of display names and the task grant: "Allow changing
+  // their own name" (Yes for a new account, never on one's own) and "Allow
+  // creating, assigning and archiving tasks" (No, a student or mentor only),
+  // each given and removed with JavaScript and without.
+  test('Manage shows the name and task permissions, and Allow and Remove work with and without JavaScript', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const student = `${PREFIX}perm-student`;
+    const parent = `${PREFIX}perm-parent`;
+    const { context, page: admin } = await adminContext(browser);
+    try {
+      await createAccount(admin, student, student, 'Student');
+      await createAccount(admin, parent, parent, 'Parent');
+
+      await openManagePopup(admin, student);
+      const id = (await accountRow(admin, student).getAttribute('id'))!.slice('account-row-'.length);
+      await expect(admin.locator(`#name-self-service-state-${id}`)).toHaveText('Yes');
+      await expect(admin.locator(`#name-self-service-${id}`)).toHaveAccessibleName('Remove changing their own name');
+      await expect(admin.locator(`#task-creator-state-${id}`)).toHaveText('No');
+      await expect(admin.locator(`#task-creator-${id}`)).toHaveAccessibleName(
+        'Allow creating, assigning and archiving tasks',
+      );
+      await clickSettled(admin, `#task-creator-${id}`);
+      await expect(manageStatus(admin)).toContainText(`'${student}' can now create, assign and archive tasks.`);
+      await expect(admin.locator(`#task-creator-state-${id}`)).toHaveText('Yes');
+      await expect(admin.locator(`#task-creator-${id}`)).toBeFocused();
+
+      // A parent has the name row and no task row.
+      await openManagePopup(admin, parent);
+      await expect(admin.locator(`${ACCOUNT_DIALOG} [id^="name-self-service-state-"]`)).toHaveText('Yes');
+      await expect(admin.locator(`${ACCOUNT_DIALOG} [id^="task-creator-"]`)).toHaveCount(0);
+
+      // Without JavaScript: the Manage page's own buttons.
+      const plain = await adminContext(browser, false);
+      try {
+        await openManagePage(plain.page, student);
+        await clickSettled(plain.page, `#task-creator-${id}`);
+        await expect(manageStatus(plain.page)).toContainText(`'${student}' can no longer create, assign and archive tasks.`);
+        await expect(plain.page.locator(`#task-creator-state-${id}`)).toHaveText('No');
+        await clickSettled(plain.page, `#name-self-service-${id}`);
+        await expect(manageStatus(plain.page)).toContainText(`'${student}' can no longer change their own name.`);
+        await expect(plain.page.locator(`#name-self-service-state-${id}`)).toHaveText('No');
+      } finally {
+        await plain.context.close();
+      }
+
+      // Never on one's own account.
+      await openManagePopup(admin, accountsAdminCredentials.username);
+      await expect(admin.locator(`${ACCOUNT_DIALOG} [id^="name-self-service-"]`)).toHaveCount(0);
+    } finally {
+      await deleteAccountIfPresent(admin, student);
+      await deleteAccountIfPresent(admin, parent);
       await context.close();
     }
   });

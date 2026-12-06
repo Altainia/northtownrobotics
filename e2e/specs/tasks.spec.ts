@@ -25,7 +25,8 @@ import {
   type FormEntry,
   expectTabAt,
 } from '../wt-helpers';
-import { accountId, createAccount, deleteAccountIfPresent } from '../accounts';
+import { accountId, createAccount, deleteAccountIfPresent, manageStatus, openManagePage } from '../accounts';
+import { freshMembers, newContext } from '../fresh-member';
 import { claimAccount } from '../claim-flow';
 import { addAssignee, archiveTask, openNewTaskPopup, openTaskMenu, unarchiveTask } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
@@ -3852,6 +3853,117 @@ test.describe('the mail icon beside the bell', () => {
       await deleteContactMessages(a.page, shortName);
       await deleteContactMessages(a.page, longName);
       await a.context.close();
+    }
+  });
+});
+
+// ── The task grant ───────────────────────────────────────────────────────
+//
+// "Allow creating, assigning and archiving tasks", given in Manage to a
+// student: "+ New task", anyone in Assignees, and Archive this task…, which a
+// student without it never has. Each test makes its own accounts (the tasks
+// admin's fresh members), so the shared student fixture keeps no grant.
+test.describe('a student holding the task grant', () => {
+  test.describe.configure({ retries: 0 });
+
+  const grantMembers = freshMembers({
+    prefix: 'e2e-task-grant-',
+    adminStateFile: tasksAdminStateFile,
+    password: 'northtown-task-grant',
+  });
+
+  test.afterAll(async ({ browser }) => {
+    await grantMembers.deleteAll(browser);
+  });
+
+  // freshMembers names an account "Member <name> <stamp>", the stamp being
+  // its username's last segment.
+  function displayNameOf(name: string, username: string) {
+    return `Member ${name} ${username.slice(username.lastIndexOf('-') + 1)}`;
+  }
+
+  async function giveTaskGrant(browser: Browser, username: string) {
+    const admin = await grantMembers.adminPage(browser);
+    try {
+      const id = await openManagePage(admin.page, username);
+      await expect(admin.page.locator(`#task-creator-state-${id}`)).toHaveText('No');
+      await expect(admin.page.locator(`#task-creator-${id}`)).toHaveAccessibleName(
+        'Allow creating, assigning and archiving tasks',
+      );
+      await clickSettled(admin.page, `#task-creator-${id}`);
+      await expect(manageStatus(admin.page)).toContainText('can now create, assign and archive tasks.');
+      await expect(admin.page.locator(`#task-creator-state-${id}`)).toHaveText('Yes');
+    } finally {
+      await admin.context.close();
+    }
+  }
+
+  test('sees "+ New task", creates a task assigned to another member, and archives it', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const captain = await grantMembers.create(browser, 'cap');
+    const mate = await grantMembers.create(browser, 'mate');
+    await giveTaskGrant(browser, captain.username);
+
+    const context = await newContext(browser);
+    try {
+      const page = await context.newPage();
+      await signIn(page, captain);
+      await gotoSettled(page, '/tasks');
+      await expect(page.locator('#board-new-task')).toBeVisible();
+      await expect(page.locator('#board-add-review')).toBeVisible();
+
+      const title = `Handed out ${randomUUID().slice(0, 8)}`;
+      await openNewTaskPopup(page);
+      await setForm(page, [['#task-title', title]]);
+      const mateName = displayNameOf('mate', mate.username);
+      await addAssignee(page, mateName, '#task-assignees');
+      await clickSettled(page, '#task-create-open');
+      await waitForDomQuiet(page);
+      await expect(page.locator('.task-editor')).toBeVisible();
+      await expect(page.locator('#task-editor-assignees-chips')).toContainText(mateName);
+
+      await archiveTask(page, 'Done with it');
+      await gotoSettled(page, '/tasks');
+      await expect(page.locator('.board-card', { hasText: title })).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // Review Focus 4: the press re-derives what the account may do.
+  test('made a parent in another tab, "+ New task" is refused and the board loses the button', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const captain = await grantMembers.create(browser, 'lost');
+    await giveTaskGrant(browser, captain.username);
+
+    const context = await newContext(browser);
+    try {
+      const page = await context.newPage();
+      await signIn(page, captain);
+      await gotoSettled(page, '/tasks');
+      await expect(page.locator('#board-new-task')).toBeVisible();
+
+      const admin = await grantMembers.adminPage(browser);
+      try {
+        const id = await openManagePage(admin.page, captain.username);
+        await setForm(admin.page, [[`#role-select-${id}`, { option: 'Parent' }]]);
+        await clickSettled(admin.page, `#apply-role-${id}`);
+        await expect(manageStatus(admin.page)).toContainText('to Parent.');
+      } finally {
+        await admin.context.close();
+      }
+
+      await clickSettled(page, '#board-new-task');
+      await expect(page.locator('.board > [role="status"]')).toHaveText(
+        'You are no longer permitted to create tasks.',
+      );
+      await expect(page.locator('#board-dialog')).toBeHidden();
+      await expect(page.locator('#board-new-task')).toHaveCount(0);
+      await expect(page.locator('[id^="board-add-"]')).toHaveCount(0);
+    } finally {
+      await context.close();
     }
   });
 });

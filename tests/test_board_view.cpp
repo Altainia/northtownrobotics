@@ -684,6 +684,76 @@ TEST_CASE("a member who may not create tasks sees no create controls")
 	CHECK(board.new_task_form_for_test() == nullptr);
 }
 
+TEST_CASE("a student holding the task grant sees the create controls")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-task-grant"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto held = auth::capabilities_for(auth::role::student) | auth::to_set(auth::capability::create_tasks);
+	tasks::board_view board{db, users, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 9};
+
+	CHECK(button_with_id(board, "board-new-task") != nullptr);
+	CHECK(button_with_id(board, "board-add-todo") != nullptr);
+	board.open_new_task_for_test(std::nullopt);
+	CHECK(board.dialog_open_for_test());
+	CHECK(board.new_task_form_for_test() != nullptr);
+}
+
+TEST_CASE("a holder made a parent in another tab is refused at '+ New task', and the board loses the button")
+{
+	// Review Focus 4: the press re-derives the permissions from what the
+	// re-check reads now, never the render's.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-task-grant-lost"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto granted = auth::capabilities_for(auth::role::student) | auth::to_set(auth::capability::create_tasks);
+	auto       now     = granted;
+	const ui::actor_check check = [&now] { return std::optional<auth::capability_set>{now}; };
+	tasks::board_view board{db, users, tasks::permissions_for(granted, db.settings()), granted, check, 9};
+	REQUIRE(button_with_id(board, "board-new-task") != nullptr);
+
+	now = auth::capabilities_for(auth::role::parent);
+	board.open_new_task_for_test(std::nullopt);
+
+	CHECK_FALSE(board.dialog_open_for_test());
+	CHECK(board.new_task_form_for_test() == nullptr);
+	CHECK(board.live_message() == "You are no longer permitted to create tasks.");
+	CHECK(button_with_id(board, "board-new-task") == nullptr);
+	CHECK(button_with_id(board, "board-add-todo") == nullptr);
+	CHECK(render(board).find("+ New task") == std::string::npos);
+}
+
+TEST_CASE("a holder whose grant was removed is refused at '+ Add to' too")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-task-grant-removed"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto granted = auth::capabilities_for(auth::role::student) | auth::to_set(auth::capability::create_tasks);
+	auto       now     = granted;
+	const ui::actor_check check = [&now] { return std::optional<auth::capability_set>{now}; };
+	tasks::board_view board{db, users, tasks::permissions_for(granted, db.settings()), granted, check, 9};
+
+	now = auth::capabilities_for(auth::role::student);
+	board.open_new_task_for_test(tasks::status::review);
+
+	CHECK_FALSE(board.dialog_open_for_test());
+	CHECK(board.live_message() == "You are no longer permitted to create tasks.");
+	CHECK(button_with_id(board, "board-add-review") == nullptr);
+	CHECK(button_with_id(board, "board-new-task") == nullptr);
+}
+
 TEST_CASE("a card carries its type chip, due text, marks and initials, and says who in words")
 {
 	Wt::Test::WTestEnvironment env;

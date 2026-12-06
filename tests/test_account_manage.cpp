@@ -15,9 +15,11 @@
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "admin/account_manage.hpp"
 #include "attendance/attendance_db.hpp"
@@ -1117,6 +1119,132 @@ TEST_CASE("a demoted admin's stale Manage cannot grant drafting")
 
 	click(*f.widget, "content-drafter-" + std::to_string(f.student_id));
 	CHECK_FALSE(f.db.find_user_by_id(f.student_id)->content_drafter);
+}
+
+// ── Changing their own name, and the task grant ────────────────────────────
+
+namespace
+{
+	std::vector<std::string> event_types(auth::user_db& db, long long subject)
+	{
+		std::vector<std::string> out;
+		for(const auto& e: db.events_for(subject))
+		{
+			out.push_back(e.event_type);
+		}
+		return out;
+	}
+
+	bool has_event(auth::user_db& db, long long subject, const std::string& type)
+	{
+		return std::ranges::contains(event_types(db, subject), type);
+	}
+} // namespace
+
+TEST_CASE("Permissions lists 'Allow changing their own name' Yes for a new student and 'Allow creating, assigning "
+          "and archiving tasks' No")
+{
+	grant_fixture f;
+	const auto    id = std::to_string(f.student_id);
+	f.view(f.coach_id, f.student_id);
+
+	auto* const name_button = find_by_id<Wt::WPushButton>(*f.widget, "name-self-service-" + id);
+	REQUIRE(name_button != nullptr);
+	CHECK(text_of(*f.widget, "name-self-service-state-" + id) == "Yes");
+	CHECK(name_of(name_button) == "Remove changing their own name");
+
+	auto* const task_button = find_by_id<Wt::WPushButton>(*f.widget, "task-creator-" + id);
+	REQUIRE(task_button != nullptr);
+	CHECK(text_of(*f.widget, "task-creator-state-" + id) == "No");
+	CHECK(name_of(task_button) == "Allow creating, assigning and archiving tasks");
+
+	const auto html = render(*f.widget);
+	CHECK(html.find("Changing their own name") != std::string::npos);
+	CHECK(html.find("Creating, assigning and archiving tasks") != std::string::npos);
+
+	// A mentor may hold the task grant too.
+	f.view(f.coach_id, f.mentor_id);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "task-creator-" + std::to_string(f.mentor_id)) != nullptr);
+}
+
+TEST_CASE("the task row is absent for a parent and a coach")
+{
+	grant_fixture f;
+	for(const auto id: {f.parent_id, f.coach_id, f.admin_id})
+	{
+		INFO("account " << id);
+		f.view(f.admin_id, id);
+		CHECK(find_by_id<Wt::WPushButton>(*f.widget, "task-creator-" + std::to_string(id)) == nullptr);
+		CHECK(text_of(*f.widget, "task-creator-state-" + std::to_string(id)).empty());
+	}
+	// The name row is still there for them: it may be held by any role.
+	f.view(f.admin_id, f.parent_id);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "name-self-service-" + std::to_string(f.parent_id)) != nullptr);
+	f.view(f.admin_id, f.coach_id);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "name-self-service-" + std::to_string(f.coach_id)) != nullptr);
+}
+
+TEST_CASE("the name row is absent on one's own account")
+{
+	grant_fixture f;
+	f.view(f.coach_id, f.coach_id);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "name-self-service-" + std::to_string(f.coach_id)) == nullptr);
+	CHECK(text_of(*f.widget, "name-self-service-state-" + std::to_string(f.coach_id)).empty());
+}
+
+TEST_CASE("neither row is shown to a viewer without manage_users")
+{
+	grant_fixture f;
+	f.view(f.mentor_id, f.student_id);
+	const auto id = std::to_string(f.student_id);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "name-self-service-" + id) == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "task-creator-" + id) == nullptr);
+}
+
+TEST_CASE("Allow and Remove record auth_event rows")
+{
+	grant_fixture f;
+	const auto    id = std::to_string(f.student_id);
+	f.view(f.coach_id, f.student_id);
+
+	click(*f.widget, "task-creator-" + id);
+	CHECK(f.db.find_user_by_id(f.student_id)->task_creator);
+	CHECK(text_of(*f.widget, "task-creator-state-" + id) == "Yes");
+	CHECK(name_of(find_by_id<Wt::WPushButton>(*f.widget, "task-creator-" + id)) ==
+	      "Remove creating, assigning and archiving tasks");
+	CHECK(manage_success(*f.widget) == "'sam' can now create, assign and archive tasks.");
+	CHECK(has_event(f.db, f.student_id, "task_grant_given"));
+
+	click(*f.widget, "task-creator-" + id);
+	CHECK_FALSE(f.db.find_user_by_id(f.student_id)->task_creator);
+	CHECK(manage_success(*f.widget) == "'sam' can no longer create, assign and archive tasks.");
+	CHECK(has_event(f.db, f.student_id, "task_grant_removed"));
+
+	click(*f.widget, "name-self-service-" + id);
+	CHECK_FALSE(f.db.find_user_by_id(f.student_id)->name_self_service);
+	CHECK(text_of(*f.widget, "name-self-service-state-" + id) == "No");
+	CHECK(name_of(find_by_id<Wt::WPushButton>(*f.widget, "name-self-service-" + id)) ==
+	      "Allow changing their own name");
+	CHECK(manage_success(*f.widget) == "'sam' can no longer change their own name.");
+	CHECK(has_event(f.db, f.student_id, "name_permission_removed"));
+
+	click(*f.widget, "name-self-service-" + id);
+	CHECK(f.db.find_user_by_id(f.student_id)->name_self_service);
+	CHECK(manage_success(*f.widget) == "'sam' can now change their own name.");
+	CHECK(has_event(f.db, f.student_id, "name_permission_given"));
+}
+
+TEST_CASE("a demoted coach's stale Manage cannot give the task grant, and says so")
+{
+	grant_fixture f;
+	f.view(f.coach_id, f.student_id);
+	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, auth::actor::user(f.admin_id)) == auth::admin_error::none);
+
+	click(*f.widget, "task-creator-" + std::to_string(f.student_id));
+	CHECK_FALSE(f.db.find_user_by_id(f.student_id)->task_creator);
+	CHECK_FALSE(has_event(f.db, f.student_id, "task_grant_given"));
+	CHECK(manage_failure(*f.widget) ==
+	      "You cannot change creating, assigning and archiving tasks for 'sam'.");
 }
 
 // ── The attendance number ──────────────────────────────────────────────────

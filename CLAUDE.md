@@ -432,7 +432,16 @@ account) and `create_tasks` (`auth_user.task_creator`, default 0, `set_task_crea
 mentor only, `auth::may_hold_task_grant`, cleared by a role change to anything else). Their
 `auth_event` types are `name_permission_given` / `name_permission_removed` and `task_grant_given` /
 `task_grant_removed`. All four per-person grants are one body, `user_db::set_person_grant`, over a
-table of rules.
+table of rules. **On the board**, `tasks::permissions_for` gives a `create_tasks` holder
+`create_tasks`, `archive_tasks`, `reassign` and `edit_details`, never subtracted by the toggles (as a
+coach's are not), and never `manage_settings` or `take_down_attachments`; every press re-derives it, and
+a "+ New task" or "+ Add" pressed after the grant went (removed, or the role changed) is refused with
+"You are no longer permitted to create tasks." and redraws the board without them
+(`board_view::refuse_create`). **In Manage**, for a `manage_users` holder, the Permissions block has
+"Changing their own name" (any account but one's own; `#name-self-service-<id>`, "Allow changing their
+own name" / "Remove …") and "Creating, assigning and archiving tasks" (a student or mentor;
+`#task-creator-<id>`, "Allow creating, assigning and archiving tasks"), each Yes / No with Allow /
+Remove, without JavaScript too.
 
 ## Project-specific hazards
 

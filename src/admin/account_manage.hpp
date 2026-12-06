@@ -153,6 +153,10 @@ namespace admin
 		void build_number(Wt::WContainerWidget* parent, const auth::user_entry& user);
 		void build_grant(Wt::WContainerWidget* parent, const auth::user_entry& user);
 		void build_content_grants(Wt::WContainerWidget* parent, const auth::user_entry& user);
+		// "Allow changing their own name" (any account but the viewer's own)
+		// and "Allow creating, assigning and archiving tasks" (a student or a
+		// mentor), for a manage_users holder.
+		void build_person_grants(Wt::WContainerWidget* parent, const auth::user_entry& user);
 		void build_links(Wt::WContainerWidget* parent, const auth::user_entry& user);
 		void build_delete(Wt::WContainerWidget* parent, const auth::user_entry& user);
 
@@ -163,6 +167,7 @@ namespace admin
 		void toggle_grant(bool granted);
 		// The photo and drafting grants (drafts spec §1); `drafting` picks which.
 		void toggle_content_grant(bool drafting, bool granted);
+		void toggle_person_grant(bool tasks, bool granted);
 		void mint_link();
 		void perform_mint();
 		// One confirmation, in the popup when there is one, else in place of

@@ -173,3 +173,49 @@ TEST_CASE("no board setting can grant a takedown")
 		CHECK_FALSE(p.take_down_attachments);
 	}
 }
+
+namespace
+{
+	// A student or mentor holding the per-person create_tasks grant: the
+	// session ORs it in (user_db::session_capabilities), never the role.
+	auth::capability_set with_task_grant(auth::role r)
+	{
+		return auth::capabilities_for(r) | auth::to_set(auth::capability::create_tasks);
+	}
+} // namespace
+
+TEST_CASE("a student holding create_tasks may create, archive, reassign and edit with every toggle off")
+{
+	for(const auto role: {auth::role::student, auth::role::mentor})
+	{
+		const auto p = tasks::permissions_for(with_task_grant(role), none_allowed());
+		CHECK(p.view_board);
+		CHECK(p.create_tasks);
+		CHECK(p.archive_tasks);
+		CHECK(p.reassign);
+		CHECK(p.edit_details);
+		// The other toggles still govern a holder: the grant is these four.
+		CHECK_FALSE(p.move_cards);
+		CHECK_FALSE(p.self_assign_unassigned);
+		CHECK_FALSE(p.self_assign_assigned);
+		CHECK_FALSE(p.abandon);
+	}
+}
+
+TEST_CASE("and may not manage settings or take down attachments")
+{
+	for(const auto role: {auth::role::student, auth::role::mentor})
+	{
+		const auto p = tasks::permissions_for(with_task_grant(role), all_allowed());
+		CHECK_FALSE(p.manage_settings);
+		CHECK_FALSE(p.take_down_attachments);
+	}
+}
+
+TEST_CASE("the task grant without use_task_board grants nothing")
+{
+	// A parent never holds it (change_role clears it), but a session that
+	// somehow carried it must still not see the board.
+	const auto p = tasks::permissions_for(with_task_grant(auth::role::parent), all_allowed());
+	CHECK(p == tasks::permissions{});
+}

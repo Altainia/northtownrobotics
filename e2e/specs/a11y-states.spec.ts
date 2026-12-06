@@ -762,6 +762,21 @@ const states: PageState[] = [
     ],
   },
   {
+    // The display-name and task-grant permissions: "Allow changing their own
+    // name" (Yes) and "Allow creating, assigning and archiving tasks" (No),
+    // on a student seen by the admin. Not pressed, so the shared student
+    // fixture keeps its grants.
+    name: '/admin/accounts, the Manage popup showing both new permissions',
+    session: 'admin',
+    reach: async (page) => openManagePopup(page, A11Y_STUDENT),
+    present: [
+      `${ACCOUNT_DIALOG} button[id^="name-self-service-"]`,
+      `${ACCOUNT_DIALOG} [id^="name-self-service-state-"]`,
+      `${ACCOUNT_DIALOG} button[id^="task-creator-"]`,
+      `${ACCOUNT_DIALOG} [id^="task-creator-state-"]`,
+    ],
+  },
+  {
     // Delete account… pressed: "Delete this account?" open over Manage (two
     // open popups), with the username typed so the destructive action is
     // enabled and its colours are measured. Never confirmed.
