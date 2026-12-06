@@ -4529,6 +4529,15 @@ or an "É" and an "é" (only ASCII letters are folded) are different keys. There
 the spec accepts the gap. A Cf character outside the table (one that draws something, such as an
 Arabic number sign) is allowed.
 
+### A self-chosen name can take a superstring of someone's mentions
+
+Mentions match the longest roster name at each `@` (`tasks/mentions.hpp`, rule 1), and names are now
+chosen by their holders. So a member may name themselves "Sam's" and take ordinary prose such as "@Sam's
+idea" from Sam, who would otherwise have been mentioned by "@Sam" followed by "'s". Accepted rather than
+defended against: the comment's "Mentioned: …" line shows the author who was reached, so a wrong mention
+is visible where it was written, and a coach can rename the account (Manage's Change…), which the Name
+history then records.
+
 ### Auth migration 7 refuses a database whose names break the rules
 
 Version 7 normalizes every stored display name in place and builds the unique key index. A name still

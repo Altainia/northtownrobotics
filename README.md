@@ -308,6 +308,18 @@ using a screen reader, anyone whose camera is broken, and anyone sending the
 link to a student who is not in the room reads it exactly as before. Both are
 shown together, once.
 
+**Display names.** Opening the claim link, a member also chooses the name the site shows them by:
+the **Display name** field below the password holds the name the coach gave, and is kept if left
+as it is. A name is at most 40 characters, holds no `@` and nothing invisible, and no two accounts
+may share one (case aside); a refused name refuses the whole claim, and the same link works again.
+Afterwards a member changes it from **Change name…** in My account's Signing in card (a popup, or
+`/account/name` without JavaScript). A coach or admin can always change anyone's from **Change…**
+in that account's **Manage**, and every change is listed there under **Name history**. Removing
+"Changing their own name" in Manage leaves the name to a coach; the claim page then only says what
+the name is, and My account says "Your name can be changed by a coach." A student or mentor may
+also be given "Creating, assigning and archiving tasks" in Manage, which lets them create tasks,
+assign anyone and archive, as a coach can, but not change the board's settings.
+
 The link shown on that page is an **absolute URL** — `https://host/claim/…`,
 not the bare `/claim/…` path it used to print, because a phone scanning a code
 needs the host. The host comes from `NORTHTOWN_SITE_URL` (default
@@ -422,7 +434,7 @@ leads to Pages (Photos for someone who may only upload photos). `admin::admin_sc
 | Photos | `/admin/photos` | The photo tray: photos uploaded without alt text, waiting for a draft to use them |
 | Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/tasks` for every file attached to a task |
 | People | `/admin/media/people` | Staff and alumni, and a coach's photo |
-| Accounts | `/admin/accounts` | Every account: search, role filters, **+ Create account**, and **Manage** for the role, attendance number, the attendance editing grant and the two drafting grants, a new claim link and its QR (asking first for an account already set up, never on your own), and deleting the account. `manage_users` only (coaches and admins) |
+| Accounts | `/admin/accounts` | Every account: search, role filters, **+ Create account**, and **Manage** for the display name (**Change…**, never on your own) and its **Name history**, the role, attendance number, the attendance editing grant, the two drafting grants, "Changing their own name" and, for a student or mentor, "Creating, assigning and archiving tasks", a new claim link and its QR (asking first for an account already set up, never on your own), and deleting the account. `manage_users` only (coaches and admins) |
 | Terminals | `/attendance/terminals` | The door terminals and their refused entries. Admins by role only |
 | History | `/admin/history` | Every recorded change, with Revert — or Restore, if the content was deleted |
 | Inbox | `/admin/inbox` | Contact form submissions: list, view, mark handled, delete. The tab shows a count badge of unhandled messages |
@@ -592,7 +604,7 @@ the sub-nav both read). The sub-nav is Board · Timeline · Archive · Settings 
 
 | Screen | Path | What it does | Who reaches it |
 |---|---|---|---|
-| Board | `/tasks` | Four columns (To do, In progress, Review, Done); **+ New task** and each column's **+ Add**, in a popup (or `/tasks/new[/<status>]` without JavaScript); filters All / Mine / Unassigned and Type (`/tasks/mine`, `/tasks/unassigned`, `/tasks/type/<id>`, combined as `/tasks/mine/type/<id>`); click a card's title to open the task in a quick look over the board, or move a card with its **⋯** | Everyone with `use_task_board`; creating needs `manage_tasks` |
+| Board | `/tasks` | Four columns (To do, In progress, Review, Done); **+ New task** and each column's **+ Add**, in a popup (or `/tasks/new[/<status>]` without JavaScript); filters All / Mine / Unassigned and Type (`/tasks/mine`, `/tasks/unassigned`, `/tasks/type/<id>`, combined as `/tasks/mine/type/<id>`); click a card's title to open the task in a quick look over the board, or move a card with its **⋯** | Everyone with `use_task_board`; creating needs `manage_tasks` or the task grant (below) |
 | Timeline | `/tasks/timeline` | Dated tasks as a Gantt-style table, one row per task | Everyone with `use_task_board` |
 | Archive | `/tasks/archive` | The archived tasks, each linking to its own editor | Everyone with `use_task_board` |
 | Task | `/tasks/<id>` | Title, description (CommonMark) and the Activity feed (comments, history and attachments in time order) beside a panel of Status, type, dates, assignees, blockers and watchers; one **Save changes** bar; **Archive this task…** in the **⋯** menu (or `/tasks/<id>/archive`) | Everyone with `use_task_board` |
@@ -605,8 +617,8 @@ notifications, and Show older notifications (`/notifications/before/<id>` withou
 bell's **View all notifications** leads there, and the bell holds the one unread count. The old
 `/tasks/notifications` addresses redirect to the new ones.
 
-**Archiving puts a task away and freezes it.** A coach archives from the task's own page
-(**Archive this task…** in its **⋯** menu, `manage_tasks` only), which removes it from the board and the timeline and lists
+**Archiving puts a task away and freezes it.** A coach, or a student or mentor holding the task
+grant (below), archives from the task's own page (**Archive this task…** in its **⋯** menu), which removes it from the board and the timeline and lists
 it on `/tasks/archive` — where every member can find it, because watching a card vanish with
 nowhere to look is worse than the write being restricted. Archiving takes an optional reason,
 posted as an ordinary comment by the archiver immediately before the task closes.
@@ -629,6 +641,13 @@ unassigned or already-assigned task, abandoning an assignment, and editing a tas
 details — each one independent, and none of them ever grants `manage_tasks` itself: creating
 tasks, editing anyone's assignments, archiving, and managing task types stay coach-only no
 matter how the toggles are set.
+
+**The task grant.** A coach or admin may give one student or mentor "Creating, assigning and
+archiving tasks" in that account's **Manage** on `/admin/accounts` (a team captain, say). Its holder
+creates tasks (**+ New task**, **+ Add**), assigns and unassigns anyone, edits any task's details and
+archives and unarchives, whatever the toggles say, but never reaches Settings or removes an
+attachment. A role change to anything but student or mentor clears it, and a press made after the
+grant went is refused and redraws the board without the create buttons.
 
 **A contended move or save is refused, not merged.** Every task carries a version number, and
 moving a card or saving the editor checks it before writing. If someone else changed the same

@@ -46,7 +46,10 @@ namespace tasks
 	// shared name can only be a database edited by hand. One hazard is still
 	// accepted rather than defended against: a superstring name ("Alex
 	// Smithers" over "Alex Smith") wins wherever both apply, by rule 1, and
-	// a name with leading punctuation may match unintendedly.
+	// a name with leading punctuation may match unintendedly. Because names are
+	// self-chosen, someone may pick "Sam's" and so take ordinary prose ("@Sam's
+	// idea") from Sam; the comment's "Mentioned:" line shows who was reached,
+	// and a coach can rename the account (docs/known-issues.md).
 	//
 	// Resolution happens at WRITE time and the ids are stored, so a later
 	// rename does not rewrite history and no query ever re-parses text.
