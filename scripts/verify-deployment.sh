@@ -420,7 +420,10 @@ VALUES (0, 'Deployment Verification', 'verify@example.org', 'Deployment check',
 	#   - task_user_prefs.digest_at_minutes is not -1, the default, so nobody
 	#     who has not asked is ever mailed,
 	#   - they watch a task carrying something they have not read, by somebody
-	#     other than themselves (their own actions never notify them),
+	#     other than themselves (their own actions never notify them): since
+	#     notifications are stored one per recipient, that is an unread
+	#     task_notification row, which a comment written by hand here does not
+	#     make, so the row is written beside it,
 	#   - and mail::is_due says their time has come round since the last one.
 	# digest_at_minutes = 0 is midnight, so the last of those is true at
 	# whatever hour this script happens to run.
@@ -451,8 +454,14 @@ INSERT INTO task_comment (version, task_id, author_id, body, is_deleted, created
 VALUES (0, (SELECT id FROM task WHERE title = 'Deployment check: the daily digest'),
            (SELECT id FROM auth_user WHERE username = 'digest-teammate'),
            'Something on this task worth being told about.', 0, '2026-01-01T00:00:00.000');
-INSERT INTO task_user_prefs (version, user_id, watch_on_assign, watch_on_create, digest_at_minutes)
-VALUES (0, (SELECT id FROM auth_user WHERE username = 'digest-watcher'), 1, 1, 0);
+INSERT INTO task_notification (version, user_id, task_id, actor_id, kind, event_id, comment_id, created_at, read_at)
+VALUES (0, (SELECT id FROM auth_user WHERE username = 'digest-watcher'),
+           (SELECT id FROM task WHERE title = 'Deployment check: the daily digest'),
+           (SELECT id FROM auth_user WHERE username = 'digest-teammate'), 'commented', 0,
+           (SELECT id FROM task_comment WHERE body = 'Something on this task worth being told about.'),
+           '2026-01-01T00:00:00.000', NULL);
+INSERT INTO task_user_prefs (version, user_id, watch_on_assign, watch_on_create, digest_at_minutes, show_read_notifications)
+VALUES (0, (SELECT id FROM auth_user WHERE username = 'digest-watcher'), 1, 1, 0, 0);
 UPDATE email_digest_watermark SET sent_through = '2020-01-01T00:00:00.000'
  WHERE recipient = 'task:${DIGEST_TO}';
 "; then
