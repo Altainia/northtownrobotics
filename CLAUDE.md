@@ -477,7 +477,14 @@ through the same write as `set_display_name` (`write_display_name_locked`); blan
 once normalized, keeps the name and writes no history. A refused name (the rules, a taken key from the
 unique index, or no `change_own_name`, which only a forged post reaches) refuses the whole claim as
 `claim_error::name_refused` with `claim_result::sentence`: nothing written, the token unspent, the typed
-name kept and marked, the password cleared. `e2e/claim-flow.ts`'s `claimAccount` takes a `name`.
+name kept and marked, the password cleared. A weak password is judged with the name: `weak_password`
+carries the name's sentence too when it was refused (a taken key read for it only then, since the write
+never runs), and the page marks both fields and says both in its summary; every refused claim clears the
+password. **The drawn name is no choice**: the claim page, and every `ui::name_form` (My account, `/account/name`,
+Manage's Change…), compare the typed name, normalized, with the one they were drawn with (for the form, the
+last stored one), and an equal one changes nothing and writes no history (the claim sends no name; the
+form says "Nothing changed." and calls no submit), so a page left open cannot put back a name a coach
+changed since. `e2e/claim-flow.ts`'s `claimAccount` takes a `name`.
 
 ## Project-specific hazards
 

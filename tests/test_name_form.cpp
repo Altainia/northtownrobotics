@@ -257,3 +257,32 @@ TEST_CASE("add_name_field is the field alone: the hint, the labelled control and
 	CHECK(parent.findById("claim-name-cancel") == nullptr);
 	CHECK(parent.findById("claim-name-form") == nullptr);
 }
+
+TEST_CASE("a Save holding the name the form was drawn with changes nothing")
+{
+	// Without JavaScript Save is always enabled: pressed on the untouched
+	// field, or with only its spacing changed, it must not send the drawn
+	// name back over one a coach saved meanwhile.
+	for(const std::string typed: {"Sam", "  Sam "})
+	{
+		fixture f;
+		f.type(typed);
+		f.press();
+		CHECK(f.submitted.empty());
+		CHECK(f.saved.empty());
+		CHECK_FALSE(f.summary_shown());
+		CHECK(f.form->status().live()->text().toUTF8() == "Nothing changed.");
+	}
+
+	// After a save the drawn name is the stored one: saving it again is no
+	// change either, and another name still saves.
+	fixture f;
+	f.type("Samwise");
+	f.press();
+	f.type("Samwise");
+	f.press();
+	CHECK(f.submitted == std::vector<std::string>{"Samwise"});
+	f.type("Sam");
+	f.press();
+	CHECK(f.submitted == std::vector<std::string>{"Samwise", "Sam"});
+}

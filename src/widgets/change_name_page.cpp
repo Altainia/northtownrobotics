@@ -5,6 +5,7 @@
 #include <string>
 
 #include "auth/capability.hpp"
+#include "auth/display_name_rules.hpp"
 #include "paths.hpp"
 #include "widgets/name_form.hpp"
 #include "widgets/page_link.hpp"
@@ -35,7 +36,7 @@ namespace ui
 		// it in user_db, which refuses with the same sentence.
 		if(!auth::can(session.capabilities, auth::capability::change_own_name))
 		{
-			add_paragraph(host, name_by_coach_message, "prose")->setId("change-name-coach-note");
+			add_paragraph(host, auth::display_name_by_coach_sentence, "prose")->setId("change-name-coach-note");
 			add_back_link(host);
 			return page;
 		}

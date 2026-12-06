@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "auth/display_name_rules.hpp"
 #include "auth/password_rules.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
@@ -109,7 +110,12 @@ void claim_page::build_form(long long user_id)
 	auto* const submit = ui::add_button(form, "Set password", ui::button_kind::primary);
 	submit->addStyleClass("claim-submit");
 
-	submit->clicked().connect([this, summary, password, name] {
+	// The name the page was drawn with. A coach may rename the account while
+	// the page sits open; a field still holding this name (once normalized)
+	// is no choice of the member's, so it sends no name and the coach's stays.
+	const auto rendered_name = auth::normalize_display_name(user->display_name);
+
+	submit->clicked().connect([this, summary, password, name, rendered_name] {
 		clear_field_error(password);
 		if(name)
 		{
@@ -120,7 +126,11 @@ void claim_page::build_form(long long user_id)
 		std::optional<std::string> typed_name;
 		if(name)
 		{
-			typed_name = name->control->valueText().toUTF8();
+			auto typed = name->control->valueText().toUTF8();
+			if(auth::normalize_display_name(typed) != rendered_name)
+			{
+				typed_name = std::move(typed);
+			}
 		}
 		const auto result =
 		  m_users.redeem_claim(m_raw_token, password.control->valueText().toUTF8(), std::move(typed_name));
@@ -142,31 +152,37 @@ void claim_page::build_form(long long user_id)
 			build_invalid();
 			return;
 		case auth::claim_error::weak_password:
-			set_field_error(password, std::string{auth::password_message(result.problem)});
-			// Format before text, as everywhere else in this file: setText()
-			// sanitises as XHTML while the format is still the default.
-			ui::set_plain_text(summary, std::string{auth::password_message(result.problem)});
-			summary->show();
-			summary->setFocus();
-			// The token is NOT consumed here: the same link still works, so
-			// the member can simply try a different password.
-			return;
-		case auth::claim_error::name_refused:
-			// The whole claim was refused and nothing was written: the link
-			// still works. The typed name stays to be corrected; the password
-			// is cleared, as a refused form never sends one back.
-			if(name)
+		case auth::claim_error::name_refused: {
+			// The whole claim was refused and nothing was written: the token
+			// is NOT consumed, so the same link still works. Each refused
+			// field says why, and the summary says all of it at once. The
+			// typed name stays to be corrected; the password is cleared, as a
+			// refused form never sends one back.
+			std::string all;
+			if(result.error == auth::claim_error::weak_password)
 			{
-				set_field_error(*name, result.sentence);
+				all = std::string{auth::password_message(result.problem)};
+				set_field_error(password, all);
+			}
+			if(!result.sentence.empty())
+			{
+				if(name)
+				{
+					set_field_error(*name, result.sentence);
+				}
+				all += (all.empty() ? "" : " ") + result.sentence;
 			}
 			if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(password.control))
 			{
 				edit->setValueText("");
 			}
-			ui::set_plain_text(summary, result.sentence);
+			// Format before text, as everywhere else in this file: setText()
+			// sanitises as XHTML while the format is still the default.
+			ui::set_plain_text(summary, all);
 			summary->show();
 			summary->setFocus();
 			return;
+		}
 		}
 	});
 }

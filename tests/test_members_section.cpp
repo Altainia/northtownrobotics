@@ -4401,6 +4401,26 @@ TEST_CASE("/account/name: the form, and once saved, Name changed. and a way back
 	CHECK(back->text().toUTF8() == "Back to My account");
 }
 
+TEST_CASE("/account/name: Save on the drawn name keeps a coach's rename made since, and writes no history")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication     app{env};
+	board_member_fixture f;
+	const auto           page = ui::make_change_name_page(f.db, f.session, ui::make_actor_check(f.db, f.session, [] {}));
+
+	// The page holds "alice"; a coach renames the account meanwhile.
+	const auto coach = make_signed_up_user(f.db, "coach", auth::role::coach, "a-steady-river-phrase");
+	REQUIRE(f.db.set_display_name(auth::actor::user(coach), f.user_id, "Alice Moss").has_value());
+	const auto before = f.db.name_history(f.user_id).size();
+
+	click(page.get(), "change-name-save");
+
+	CHECK(f.db.find_user_by_id(f.user_id)->display_name == "Alice Moss");
+	CHECK(f.db.name_history(f.user_id).size() == before);
+	CHECK(find_by_id(page.get(), "change-name-done-back") == nullptr);
+}
+
 TEST_CASE("/account/name without change_own_name says so and holds no form")
 {
 	Wt::Test::WTestEnvironment env;

@@ -25,6 +25,10 @@ namespace auth
 	// whose: a name is not a way to find out who is on the roster.
 	inline constexpr std::string_view display_name_taken_sentence = "That name is already in use. Choose another.";
 
+	// The refusal, and the note in place of a form, for an account whose own
+	// name only a coach may change (no change_own_name).
+	inline constexpr std::string_view display_name_by_coach_sentence = "Your name can be changed by a coach.";
+
 	// Leading and trailing whitespace removed, and every inner run of it one
 	// ASCII space. Whitespace is ASCII's, and the Unicode spaces that look
 	// like one (no-break, em, ideographic and the rest), so "Sam<NBSP>Lee"

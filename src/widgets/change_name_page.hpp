@@ -19,7 +19,6 @@
 namespace ui
 {
 	inline constexpr std::string_view name_changed_message  = "Name changed.";
-	inline constexpr std::string_view name_by_coach_message = "Your name can be changed by a coach.";
 
 	// Holds references to the long-lived objects; `check` is the press's
 	// sign-in re-check.

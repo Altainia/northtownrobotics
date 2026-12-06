@@ -12,6 +12,7 @@
 #include <sstream>
 #include <string>
 
+#include "auth/password_rules.hpp"
 #include "auth/user_db.hpp"
 #include "pages/claim_page.hpp"
 
@@ -458,4 +459,94 @@ TEST_CASE("without change_own_name the claim page has no name field and says the
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
 	CHECK(db.has_usable_credential(created->user_id));
 	CHECK(db.name_history(created->user_id).empty());
+}
+
+TEST_CASE("a coach's rename after the claim page rendered survives a claim with the name untouched")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    coach = db.create_user("cass", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(coach.has_value());
+	const auto created = db.create_user("alice", "Alice Moss", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+
+	claim_page page{created->claim_token, db, [] {}};
+	// The page holds "Alice Moss"; the coach renames the account meanwhile.
+	REQUIRE(db.set_display_name(auth::actor::user(coach->user_id), created->user_id, "Ally Moss").has_value());
+	const auto before = db.name_history(created->user_id).size();
+
+	// The rendered name, as the field holds it (typed again with other
+	// spacing, which normalizes to the same).
+	line_edit(&page, "claim-password")->setValueText("a-fine-passphrase");
+	line_edit(&page, "claim-name-field")->setValueText(" Alice  Moss ");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(db.has_usable_credential(created->user_id));
+	CHECK(db.find_user_by_id(created->user_id)->display_name == "Ally Moss");
+	CHECK(db.name_history(created->user_id).size() == before);
+}
+
+TEST_CASE("a weak password and a refused name are reported together, and the password is cleared")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    created = db.create_user("alice", "Alice Moss", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+
+	claim_page page{created->claim_token, db, [] {}};
+	submit_claim(page, "short", "alice@example.org");
+
+	CHECK(db.claim_token_user(created->claim_token) == created->user_id);
+	CHECK(line_edit(&page, "claim-password")->attributeValue("aria-invalid").toUTF8() == "true");
+	CHECK(line_edit(&page, "claim-name-field")->attributeValue("aria-invalid").toUTF8() == "true");
+	CHECK(line_edit(&page, "claim-name-field")->valueText().toUTF8() == "alice@example.org");
+	CHECK(line_edit(&page, "claim-password")->valueText().empty());
+
+	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(&page, "claim-summary"));
+	REQUIRE(summary != nullptr);
+	const auto text = summary->text().toUTF8();
+	CHECK(text.find(auth::password_message(auth::password_problem::too_short)) != std::string::npos);
+	CHECK(text.find("A name cannot contain @.") != std::string::npos);
+}
+
+TEST_CASE("a weak password with a taken name reports both")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	REQUIRE(db.create_user("bob", "Bob Okafor", auth::role::student, auth::actor::system()).has_value());
+	const auto created = db.create_user("alice", "Alice Moss", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+
+	claim_page page{created->claim_token, db, [] {}};
+	submit_claim(page, "short", "bob okafor");
+
+	CHECK(line_edit(&page, "claim-name-field")->attributeValue("aria-invalid").toUTF8() == "true");
+	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(&page, "claim-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK(summary->text().toUTF8().find("That name is already in use. Choose another.") != std::string::npos);
+}
+
+TEST_CASE("a weak password alone clears the password field too")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    created = db.create_user("alice", "Alice Moss", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+
+	claim_page page{created->claim_token, db, [] {}};
+	submit_claim(page, "short", "Alice Moss");
+
+	CHECK(line_edit(&page, "claim-password")->valueText().empty());
+	CHECK(line_edit(&page, "claim-name-field")->attributeValue("aria-invalid").toUTF8() != "true");
+	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(&page, "claim-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK(summary->text().toUTF8() == std::string{auth::password_message(auth::password_problem::too_short)});
 }

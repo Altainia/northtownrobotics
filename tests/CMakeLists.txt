@@ -2134,6 +2134,7 @@ catch_discover_tests(test_change_password_form)
 # page): a refusal keeps the typing and says why, a save shows the stored name
 # and says so last, and Cancel is what its host asks for.
 add_executable(test_name_form test_name_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/display_name_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp)

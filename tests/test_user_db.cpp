@@ -3967,3 +3967,25 @@ TEST_CASE("redeem_claim refuses a changed name from an account without change_ow
 	CHECK(f.db.redeem_claim(f.token, "a-fine-passphrase", std::string{"Zoe Grant"}).error ==
 	      auth::claim_error::none);
 }
+
+TEST_CASE("redeem_claim with a weak password still says what is wrong with the name")
+{
+	claim_name_fixture f;
+
+	const auto with_at = f.db.redeem_claim(f.token, "short", std::string{"zoe@example.org"});
+	CHECK(with_at.error == auth::claim_error::weak_password);
+	CHECK(with_at.problem == auth::password_problem::too_short);
+	CHECK(with_at.sentence == "A name cannot contain @.");
+
+	const auto taken = f.db.redeem_claim(f.token, "short", std::string{"sam LEE"});
+	CHECK(taken.error == auth::claim_error::weak_password);
+	CHECK(taken.sentence == auth::display_name_taken_sentence);
+
+	const auto fine = f.db.redeem_claim(f.token, "short", std::string{"Zo Grant"});
+	CHECK(fine.error == auth::claim_error::weak_password);
+	CHECK(fine.sentence.empty());
+
+	CHECK(f.db.claim_token_user(f.token) == f.zoe);
+	CHECK(f.name_of(f.zoe) == "Zoe Grant");
+	CHECK(f.db.name_history(f.zoe).empty());
+}

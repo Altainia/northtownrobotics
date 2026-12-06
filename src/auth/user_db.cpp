@@ -887,19 +887,19 @@ namespace auth
 				// The account was deleted between minting and redemption.
 				return claim_result{claim_error::invalid_token, password_problem::none, 0};
 			}
-			if(const auto problem = check_password(password, user->username); problem != password_problem::none)
-			{
-				// Deliberately before the token is consumed: a member who types
-				// a too-short password must be able to try again on the same
-				// link.
-				return claim_result{claim_error::weak_password, problem, 0};
-			}
-			// The name typed with the password. Blank, or the stored name
-			// once normalized, keeps the name; anything else must pass
-			// set_display_name's rules before the bcrypt is spent on it. Its
-			// authority first, as there: an account without change_own_name
-			// learns nothing about which names are taken. The page shows no
-			// field to such an account, so this answers a forged post.
+			// The password and the name typed with it are both judged here,
+			// and a refusal of either says what is wrong with both, so a member
+			// fixes the form in one round. Nothing is written on any of them:
+			// the token is not consumed, and the same link still works.
+			const auto problem = check_password(password, user->username);
+
+			// Blank, or the stored name once normalized, keeps the name;
+			// anything else must pass set_display_name's rules before the
+			// bcrypt is spent on it. Its authority first, as there: an account
+			// without change_own_name learns nothing about which names are
+			// taken. The page shows no field to such an account, so this
+			// answers a forged post.
+			std::string name_sentence;
 			if(display_name.has_value())
 			{
 				auto name = normalize_display_name(*display_name);
@@ -907,16 +907,36 @@ namespace auth
 				{
 					if(!user->name_self_service)
 					{
-						return claim_result{claim_error::name_refused, password_problem::none, 0,
-						                    "Your name can be changed by a coach."};
+						name_sentence = std::string{display_name_by_coach_sentence};
 					}
-					if(auto refusal = display_name_refusal(name))
+					else if(auto refusal = display_name_refusal(name))
 					{
-						return claim_result{claim_error::name_refused, password_problem::none, 0,
-						                    std::move(*refusal)};
+						name_sentence = std::move(*refusal);
 					}
-					new_name = std::move(name);
+					else if(problem != password_problem::none &&
+					        m_dbo.query<int>("select count(1) from auth_user where display_name_key = ? and id <> ?")
+					              .bind(auth::display_name_key(name))
+					              .bind(user.id())
+					              .resultValue() > 0)
+					{
+						// Read only to be reported beside the weak password, which
+						// stops the claim before the write. Otherwise the key's
+						// unique index answers in the write, as everywhere.
+						name_sentence = std::string{display_name_taken_sentence};
+					}
+					else
+					{
+						new_name = std::move(name);
+					}
 				}
+			}
+			if(problem != password_problem::none)
+			{
+				return claim_result{claim_error::weak_password, problem, 0, std::move(name_sentence)};
+			}
+			if(!name_sentence.empty())
+			{
+				return claim_result{claim_error::name_refused, password_problem::none, 0, std::move(name_sentence)};
 			}
 			expected_user_id = row->user_id;
 		}
@@ -948,7 +968,7 @@ namespace auth
 			if(!user->name_self_service)
 			{
 				return claim_result{claim_error::name_refused, password_problem::none, 0,
-				                    "Your name can be changed by a coach."};
+				                    std::string{display_name_by_coach_sentence}};
 			}
 			write_display_name_locked(m_dbo, user, actor::user(user.id()), *new_name);
 		}
@@ -2121,7 +2141,7 @@ namespace auth
 		{
 			if(!subject->name_self_service)
 			{
-				return std::unexpected{std::string{"Your name can be changed by a coach."}};
+				return std::unexpected{std::string{display_name_by_coach_sentence}};
 			}
 		}
 		else if(!actor_holds_capability_locked(by, capability::manage_users))

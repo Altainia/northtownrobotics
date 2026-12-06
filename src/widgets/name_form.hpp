@@ -28,7 +28,9 @@
 // host's submit callback saves (user_db::set_display_name, which normalizes,
 // checks, writes the history, and answers the stored name or a sentence on a
 // refusal). A refusal keeps what was typed and says why, on the field and in
-// the summary; a success shows the stored name submit answered in the field,
+// the summary; a Save holding the name the form was drawn with (or last
+// stored), once normalized, calls no submit and says "Nothing changed.";
+// a success shows the stored name submit answered in the field,
 // marks the form saved and emits saved() LAST, so a receiver may close the
 // popup holding this form, destroying it.
 //
@@ -40,6 +42,8 @@ namespace ui
 {
 	inline constexpr std::string_view name_field_label = "Display name";
 	inline constexpr std::string_view name_field_hint  = "Up to 40 characters. No @.";
+	// What the form says to a Save holding the name it was drawn with.
+	inline constexpr std::string_view name_unchanged_message = "Nothing changed.";
 
 	// The hint then the labelled field, appended to `parent`, ids prefixed by
 	// `id_prefix` (see the header). Not required: the server's sentences
@@ -113,6 +117,10 @@ namespace ui
 
 	private:
 		name_form_options       m_options;
+		// The name the field was drawn with, normalized, then the last one
+		// stored: a press that sends it back is no change (a coach's rename
+		// made since must not be undone by a page left open).
+		std::string             m_drawn;
 		std::string             m_form_id;
 		status_region           m_status;
 		form_field              m_field;

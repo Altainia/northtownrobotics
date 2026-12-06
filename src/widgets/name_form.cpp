@@ -6,6 +6,7 @@
 #include <memory>
 #include <utility>
 
+#include "auth/display_name_rules.hpp"
 #include "widgets/button.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/page_link.hpp"
@@ -30,7 +31,9 @@ namespace ui
 	}
 
 	name_form::name_form(name_form_options options):
-	  m_options{std::move(options)}, m_form_id{m_options.id + "-form"}
+	  m_options{std::move(options)},
+	  m_drawn{auth::normalize_display_name(m_options.current)},
+	  m_form_id{m_options.id + "-form"}
 	{
 		setStyleClass("name-form");
 		// Not a <form> element: Wt's progressive-bootstrap fallback already
@@ -89,7 +92,16 @@ namespace ui
 		clear_field_error(m_field);
 		m_status.clear();
 
-		const auto typed  = m_field.control->valueText().toUTF8();
+		const auto typed = m_field.control->valueText().toUTF8();
+		if(auth::normalize_display_name(typed) == m_drawn)
+		{
+			// Without JavaScript Save is always enabled: the name drawn is
+			// not a choice, and sending it would put back whatever it
+			// replaced since.
+			mark_clean(m_form_id);
+			m_status.announce(name_unchanged_message);
+			return;
+		}
 		const auto result = m_options.submit(typed);
 		if(!result)
 		{
@@ -101,6 +113,7 @@ namespace ui
 		// What the host stored, so the field and every host show the name as
 		// it now is.
 		const auto& stored = *result;
+		m_drawn            = auth::normalize_display_name(stored);
 		if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_field.control))
 		{
 			edit->setText(Wt::WString::fromUTF8(stored));

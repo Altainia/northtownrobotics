@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "admin/admin_routes.hpp"
+#include "auth/display_name_rules.hpp"
 #include "display/date_format.hpp"
 #include "form_field.hpp"
 #include "mail/reset_mail.hpp"
@@ -860,7 +861,7 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	}
 	else
 	{
-		ui::add_paragraph(name_row, ui::name_by_coach_message, "field-help")->setId("change-name-coach-note");
+		ui::add_paragraph(name_row, auth::display_name_by_coach_sentence, "field-help")->setId("change-name-coach-note");
 	}
 
 	// A list of exactly one row today. It is a list because that is where

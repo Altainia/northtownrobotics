@@ -111,7 +111,9 @@ namespace auth
 		// Meaningful only when error == weak_password.
 		password_problem problem{password_problem::none};
 		long long        user_id{0};
-		// Meaningful only when error == name_refused: the refusal's sentence.
+		// The name's refusal, as a sentence: always set for name_refused, and
+		// for weak_password when the name typed with it was refused too (so
+		// the form says both at once); empty otherwise.
 		std::string      sentence{};
 	};
 
