@@ -143,7 +143,7 @@ They sit in Manage's Permissions block (Yes / No, with Allow / Remove buttons), 
 
 ### The name history
 
-- **Where it shows:** Manage shows "Name history" under the grid, newest first. Each row reads "Sam → Samwise, by Coach Rivera, Dec 5, 3:12 pm", or "by themselves".
+- **Where it shows:** Manage shows "Name history" under the grid, newest first. Each row reads “Sam” → “Samwise”, by Coach Rivera, Dec 5, 3:12 pm (or "by themselves"), each name quoted in its own `<strong dir="auto">` so a name cannot pass for a history line.
   - A removed actor is named `auth::removed_member_name`.
   - The date goes through `display::`.
   - With no rows it says "No changes."
