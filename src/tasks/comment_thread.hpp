@@ -208,6 +208,9 @@ namespace tasks
 		// silent, matching m_body_field's own error discipline for a blank
 		// comment.
 		Wt::WText*            m_attachment_error{nullptr};
+		// The thread's own refusal, for a press with no field to speak
+		// through (a Delete): first in the thread, hidden until used.
+		Wt::WText*            m_summary{nullptr};
 		// NOT required — see attachment_entry::alt_text's comment in
 		// task.hpp for the rule this field exists to honour.
 		form_field            m_attachment_alt_field;
@@ -289,6 +292,11 @@ namespace tasks
 		// Returns what it focused afterwards (the comment's item), or null
 		// (after a sign-out, nothing).
 		Wt::WWidget* perform_delete(long long comment_id);
+		// After m_check: whether the account may still use the board. A
+		// member made a parent in another tab keeps a live sign-in, so the
+		// re-check alone would let them write (every other board write
+		// asks permissions_for, whose view_board is this).
+		bool may_use_board() const;
 
 		std::optional<comment_entry> find_comment(long long comment_id);
 		bool                          may_moderate(long long author_id) const;

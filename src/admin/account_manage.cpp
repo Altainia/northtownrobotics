@@ -722,7 +722,7 @@ namespace admin
 			account_vanished();
 			return;
 		}
-		m_status.report(std::string{"You cannot change "} + words.rest + " for '" + m_label + "'.");
+		m_status.report("You cannot change whether '" + m_label + "' can " + words.can + ".");
 		refresh();
 	}
 

@@ -1243,8 +1243,7 @@ TEST_CASE("a demoted coach's stale Manage cannot give the task grant, and says s
 	click(*f.widget, "task-creator-" + std::to_string(f.student_id));
 	CHECK_FALSE(f.db.find_user_by_id(f.student_id)->task_creator);
 	CHECK_FALSE(has_event(f.db, f.student_id, "task_grant_given"));
-	CHECK(manage_failure(*f.widget) ==
-	      "You cannot change creating, assigning and archiving tasks for 'sam'.");
+	CHECK(manage_failure(*f.widget) == "You cannot change whether 'sam' can create, assign and archive tasks.");
 }
 
 // ── The attendance number ──────────────────────────────────────────────────

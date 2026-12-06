@@ -2357,3 +2357,53 @@ TEST_CASE("a refused post, edit or delete still settles the thread")
 	thread.perform_delete_for_test(comment + 1000);
 	CHECK(settled == 4);
 }
+
+TEST_CASE("an account that loses use_task_board between render and press cannot post, edit, delete or attach",
+          "[comment_thread]")
+{
+	// Made a parent in another tab: the sign-in is still live, so the
+	// re-check answers, but with capabilities that no longer reach the board.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-board-lost"};
+	temp_media_dir media{"board-lost"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
+	REQUIRE(author.has_value());
+	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
+	const auto comment_id = db.post_comment(task_id, author->user_id, "said while a student", {});
+	REQUIRE(comment_id != 0);
+
+	auto                  now   = auth::capabilities_for(auth::role::student);
+	const ui::actor_check check = [&now] { return std::optional<auth::capability_set>{now}; };
+	tasks::comment_thread thread{db, task_id, now, check, author->user_id, users, media.path()};
+
+	now = auth::capabilities_for(auth::role::parent);
+
+	thread.set_body_for_test("Posted as a parent");
+	thread.post_for_test();
+	CHECK(db.comments_for(task_id).size() == 1);
+	auto* const body_error = dynamic_cast<Wt::WText*>(find_by_id(&thread, "comment-body-error"));
+	REQUIRE(body_error != nullptr);
+	CHECK(body_error->text().toUTF8() ==
+	      "You no longer have access to the task board, so the comment was not posted.");
+
+	thread.perform_edit_for_test(comment_id, "rewritten as a parent");
+	CHECK(db.comments_for(task_id).front().body == "said while a student");
+	CHECK(render(thread).find("You no longer have access to the task board, so your change was not saved.") !=
+	      std::string::npos);
+
+	thread.perform_delete_for_test(comment_id);
+	CHECK_FALSE(db.comments_for(task_id).front().is_deleted);
+	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(&thread, "comment-thread-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	CHECK(summary->text().toUTF8() == "You no longer have access to the task board, so the comment was not deleted.");
+
+	CHECK(thread.upload_attachment_for_test("drawing.png", valid_png(), "a drawing") ==
+	      "You no longer have access to the task board, so nothing was attached.");
+	CHECK(db.attachments_for(task_id).empty());
+}

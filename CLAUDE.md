@@ -437,7 +437,8 @@ table of rules. **On the board**, `tasks::permissions_for` gives a `create_tasks
 coach's are not), and never `manage_settings` or `take_down_attachments`; every press re-derives it, and
 a "+ New task" or "+ Add" pressed after the grant went (removed, or the role changed) is refused with
 "You are no longer permitted to create tasks." and redraws the board without them
-(`board_view::refuse_create`). **In Manage**, for a `manage_users` holder, the Permissions block has
+(`board_view::refuse_create`). The comment thread's post, edit, delete and attachment refuse an account
+that no longer holds `use_task_board` (`comment_thread::may_use_board`). **In Manage**, for a `manage_users` holder, the Permissions block has
 "Changing their own name" (any account but one's own; `#name-self-service-<id>`, "Allow changing their
 own name" / "Remove …") and "Creating, assigning and archiving tasks" (a student or mentor;
 `#task-creator-<id>`, "Allow creating, assigning and archiving tasks"), each Yes / No with Allow /

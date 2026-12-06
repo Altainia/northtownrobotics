@@ -56,6 +56,21 @@ namespace tasks
 		}
 	} // namespace
 
+	namespace
+	{
+		// The refusals of a press by an account that no longer holds
+		// use_task_board (may_use_board).
+		constexpr const char* no_board_post   = "You no longer have access to the task board, so the comment was not posted.";
+		constexpr const char* no_board_edit   = "You no longer have access to the task board, so your change was not saved.";
+		constexpr const char* no_board_delete = "You no longer have access to the task board, so the comment was not deleted.";
+		constexpr const char* no_board_attach = "You no longer have access to the task board, so nothing was attached.";
+	} // namespace
+
+	bool comment_thread::may_use_board() const
+	{
+		return auth::can(m_viewer_capabilities, auth::capability::use_task_board);
+	}
+
 	comment_thread::comment_thread(task_db& db, long long task_id,
 	                               auth::capability_set viewer_capabilities, ui::actor_check check,
 	                               long long viewer_id, auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
@@ -195,6 +210,7 @@ namespace tasks
 		m_attachment_error    = nullptr;
 		m_attachment_upload   = nullptr;
 		m_file_chosen         = false;
+		m_summary             = add_error_summary(this, "comment-thread-summary");
 
 		// Read fresh on every rebuild, never cached from construction: this
 		// widget outlives the request that built it, and a task archived by
@@ -224,6 +240,12 @@ namespace tasks
 
 	void comment_thread::rebuild_feed()
 	{
+		// A refusal said by the thread's summary is about the press before
+		// this redraw; one that is still true is said again after it.
+		if(m_summary != nullptr)
+		{
+			m_summary->hide();
+		}
 		// A NEW container each time, not the old one cleared: a subtree under
 		// a new element goes to the browser as one piece of HTML.
 		m_edit_input = nullptr;
@@ -776,6 +798,13 @@ namespace tasks
 		}
 		m_viewer_capabilities = *held;
 		m_file_chosen         = false;
+		if(!may_use_board())
+		{
+			m_attachment_error->setText(no_board_attach);
+			m_attachment_error->show();
+			m_settled.emit();
+			return;
+		}
 		if(m_attachment_upload->empty())
 		{
 			m_attachment_error->setText("No file was received. Nothing was attached.");
@@ -900,6 +929,17 @@ namespace tasks
 	std::string comment_thread::upload_attachment_for_test(const std::string& client_filename,
 	                                                        const std::string& bytes, const std::string& alt_text)
 	{
+		// The press's own re-check first, as handle_attachment_uploaded does.
+		const auto held = m_check();
+		if(!held)
+		{
+			return {};
+		}
+		m_viewer_capabilities = *held;
+		if(!may_use_board())
+		{
+			return no_board_attach;
+		}
 		return finish_attachment(client_filename, bytes, alt_text);
 	}
 
@@ -997,6 +1037,13 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		if(!may_use_board())
+		{
+			// The text stays in the box, as for any other refused post.
+			set_field_error(m_body_field, no_board_post);
+			m_settled.emit();
+			return;
+		}
 		const auto body = m_body_input->text().toUTF8();
 
 		std::vector<roster_entry> roster;
@@ -1043,6 +1090,16 @@ namespace tasks
 			return;
 		}
 		m_viewer_capabilities = *held;
+		if(!may_use_board())
+		{
+			// Kept open with what was typed, as a stale edit is.
+			m_editing_id         = comment_id;
+			m_pending_edit_body  = body;
+			m_pending_edit_error = no_board_edit;
+			rebuild_focusing("comment-edit-input-" + std::to_string(comment_id), false);
+			m_settled.emit();
+			return;
+		}
 		// Re-fetched fresh, not trusted from whatever decided to show the
 		// Save button at render time: authority is re-derived at WRITE
 		// time, never render time (this rule shipped four times wrong
@@ -1117,6 +1174,16 @@ namespace tasks
 		}
 		m_viewer_capabilities = *held;
 		m_confirming_delete_id.reset();
+		if(!may_use_board())
+		{
+			// No field to speak through: the thread's own summary, focused.
+			rebuild_feed();
+			ui::set_plain_text(m_summary, no_board_delete);
+			m_summary->show();
+			m_summary->setFocus(true);
+			m_settled.emit();
+			return m_summary;
+		}
 		const auto current = find_comment(comment_id);
 		if(!current.has_value() || current->is_deleted || !may_moderate(current->author_id))
 		{

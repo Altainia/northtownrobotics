@@ -4539,11 +4539,13 @@ deployed when this was written, so no live database is expected to hit it.
 username longer than 40 characters, or one equal (case aside) to another account's display name, is
 refused with the rule's sentence and no account is made. Choose another username.
 
-### A holder made a parent keeps seeing the board until they leave it
+### A member who loses board access keeps the screen they had until they leave it
 
-A "+ New task" or "+ Add" pressed after the task grant went (removed in Manage, or the role changed to
-one that cannot hold it) is refused and the board is redrawn without them, as a move by someone no
-longer permitted is. When the new role is parent, the account no longer holds `use_task_board` at all,
-but the board already on screen stays drawn (its cards included) until the next navigation, which is
-the ordinary 404. The board's create, move and archive presses re-derive `permissions_for` and refuse;
-this was not extended to every control a quick look holds (a comment, for one).
+A member made a parent (or any role without `use_task_board`) in another tab keeps a live sign-in, so the
+board, timeline or task page already on screen stays drawn, cards and comments included, until the next
+navigation, which is the ordinary 404. Its writes are refused at the press: the board's create, move and
+archive, the task page's saves, Status, blockers and archive (each re-derives `permissions_for`, whose
+`view_board` is `use_task_board`), and the comment thread's post, edit, delete and attachment
+(`comment_thread::may_use_board`, "You no longer have access to the task board, so …"). The one press
+not refused is Watch, which writes only the account's own watch row. A holder of the task grant
+whose grant alone is removed is refused at "+ New task" or "+ Add" and the board is redrawn without them.
