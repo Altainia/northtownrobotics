@@ -624,7 +624,7 @@ TEST_CASE("a stale Save keeps the edit form open with what was typed, and says w
 	// Someone else's edit lands first, on the version the form above just
 	// captured -- exactly the race the "form sat open" scenario produces.
 	const auto loaded = db.comments_for(task_id).front();
-	REQUIRE(db.edit_comment(comment_id, "bob got here first", loaded.version, other->user_id).has_value());
+	REQUIRE(db.edit_comment(comment_id, "bob got here first", loaded.version, other->user_id, {}).has_value());
 
 	auto* const edit_input =
 	  dynamic_cast<Wt::WTextArea*>(find_by_id(&thread, "comment-edit-input-" + std::to_string(comment_id)));
@@ -779,6 +779,34 @@ TEST_CASE("the write-time guard, not just the render-time one, refuses an unauth
 	REQUIRE(comments.size() == 1);
 	CHECK(comments.front().body == "alice's note");
 	CHECK_FALSE(comments.front().is_deleted);
+}
+
+TEST_CASE("a comment edit mentions only accounts that hold use_task_board now", "[comment_thread][edit_mentions]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-edit-mentions"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto alice = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
+	const auto bob   = users.create_user("bob", "Bob Diaz", auth::role::student, auth::actor::system());
+	const auto pat   = users.create_user("pat", "Pat Parent", auth::role::parent, auth::actor::system());
+	REQUIRE((alice.has_value() && bob.has_value() && pat.has_value()));
+
+	const auto task_id    = db.create_task(minimal_task("Order parts"), alice->user_id);
+	const auto comment_id = db.post_comment(task_id, alice->user_id, "note", {});
+	REQUIRE(comment_id != 0);
+
+	tasks::comment_thread thread{db, task_id,
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), alice->user_id, users, std::filesystem::path{}};
+
+	thread.perform_edit_for_test(comment_id, "note for @Bob Diaz and @Pat Parent");
+
+	CHECK(db.mentioned_in(comment_id) == std::vector<long long>{bob->user_id});
+	CHECK(db.notifications_for(bob->user_id, true, 0, 0).size() == 1);
+	CHECK(db.notifications_for(pat->user_id, true, 0, 0).empty());
 }
 
 // ── Task 15: attachments on the thread, and the alt rule ───────────────────

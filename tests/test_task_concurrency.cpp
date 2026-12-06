@@ -841,7 +841,7 @@ TEST_CASE("an archived task refuses an edit or a delete of an existing comment")
 
 	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
-	const auto edited = db.edit_comment(comment_id, "rewritten after", loaded.version, 1);
+	const auto edited = db.edit_comment(comment_id, "rewritten after", loaded.version, 1, {});
 	REQUIRE_FALSE(edited.has_value());
 	CHECK(edited.error() == tasks::task_error::archived);
 

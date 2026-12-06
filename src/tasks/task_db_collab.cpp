@@ -241,7 +241,8 @@ namespace tasks
 	std::expected<comment_entry, task_error> task_db::edit_comment(long long          comment_id,
 	                                                               const std::string& body,
 	                                                               int                expected_version,
-	                                                               long long          actor_id)
+	                                                               long long          actor_id,
+	                                                               const std::vector<roster_entry>& roster)
 	{
 		if(text::is_blank(body))
 		{
@@ -289,6 +290,43 @@ namespace tasks
 		// outliving commit() re-runs the UPDATE on the next query.
 		row.modify()->body = body;
 		record_comment_event_locked(comment_id, actor_id, "edited", old_body, body);
+
+		// Names the edit adds are mentioned now, in this transaction, by the
+		// rules a post uses (resolved against the caller's fresh roster, the
+		// editor left out). Already-stored mentions are neither notified
+		// again nor removed when the text drops them: history is not
+		// rewritten.
+		std::vector<long long> added;
+		{
+			const auto stored = m_dbo.find<task_mention_record>()
+			                      .where("comment_id = ?")
+			                      .bind(comment_id)
+			                      .resultList();
+			std::vector<long long> kept;
+			for(const auto& m: stored)
+			{
+				kept.push_back(m->user_id);
+			}
+			for(const long long user_id: parse_mentions(body, roster, actor_id))
+			{
+				if(!std::ranges::contains(kept, user_id))
+				{
+					added.push_back(user_id);
+				}
+			}
+		}
+		for(const long long user_id: added)
+		{
+			auto mention        = std::make_unique<task_mention_record>();
+			mention->comment_id = comment_id;
+			mention->user_id    = user_id;
+			m_dbo.add(std::move(mention));
+		}
+		if(!added.empty())
+		{
+			notify_locked(row->task_id, actor_id, "mentioned", 0, comment_id,
+			              Wt::WDateTime::currentDateTime(), added);
+		}
 
 		m_dbo.flush();
 		auto after = comment_from_locked(row);

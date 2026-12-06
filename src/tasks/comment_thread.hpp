@@ -293,6 +293,9 @@ namespace tasks
 		// rebuild's edit form reopens showing what was typed and why it
 		// was refused, rather than discarding it silently.
 		void perform_edit(long long comment_id, const std::string& body, int expected_version);
+
+		// The accounts that hold use_task_board now, for resolving @names.
+		std::vector<roster_entry> fresh_roster() const;
 		// Returns what it focused afterwards (the comment's item), or null
 		// (after a sign-out, nothing).
 		Wt::WWidget* perform_delete(long long comment_id);

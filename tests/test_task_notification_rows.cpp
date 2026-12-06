@@ -352,3 +352,102 @@ TEST_CASE("show_read_notifications round-trips through the preferences", "[notif
 	db.set_prefs(99, prefs);
 	CHECK_FALSE(db.prefs_for(99).show_read_notifications);
 }
+
+// ── A comment edit notifies the names it adds ────────────────────────────────
+
+TEST_CASE("an edit adding @Alex Smith notifies Alex Smith once and adds a mention row",
+          "[notification_rows][edit_mentions]")
+{
+	temp_db        file{"tasks-notif-rows-edit-add"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{99, "Alex Smith"}, {55, "Bo Park"}};
+
+	const auto id      = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto comment = db.post_comment(id, 7, "@Bo Park look", roster);
+	REQUIRE(comment != 0);
+	const auto v = db.comments_for(id).front().version;
+
+	const auto edited = db.edit_comment(comment, "@Bo Park look, and @Alex Smith", v, 7, roster);
+	REQUIRE(edited.has_value());
+	CHECK(edited->mentioned_ids == std::vector<long long>{55, 99});
+	CHECK(db.mentioned_in(comment) == std::vector<long long>{55, 99});
+
+	const auto alex = db.notifications_for(99, true, 0, 0);
+	REQUIRE(alex.size() == 1);
+	CHECK(alex.front().kind == "mentioned");
+	CHECK(alex.front().actor_id == 7);
+	CHECK(db.notifications_for(55, true, 0, 0).size() == 1); // Bo: the post only
+}
+
+TEST_CASE("an edit keeping @Alex Smith notifies no one", "[notification_rows][edit_mentions]")
+{
+	temp_db        file{"tasks-notif-rows-edit-keep"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{99, "Alex Smith"}};
+
+	const auto id      = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto comment = db.post_comment(id, 7, "@Alex Smith look", roster);
+	const auto v       = db.comments_for(id).front().version;
+
+	REQUIRE(db.edit_comment(comment, "@Alex Smith please look", v, 7, roster).has_value());
+	CHECK(db.notifications_for(99, true, 0, 0).size() == 1);
+	CHECK(db.mentioned_in(comment) == std::vector<long long>{99});
+}
+
+TEST_CASE("an edit removing @Alex Smith keeps their row and notification",
+          "[notification_rows][edit_mentions]")
+{
+	temp_db        file{"tasks-notif-rows-edit-remove"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{99, "Alex Smith"}};
+
+	const auto id      = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto comment = db.post_comment(id, 7, "@Alex Smith look", roster);
+	const auto v       = db.comments_for(id).front().version;
+
+	const auto edited = db.edit_comment(comment, "never mind", v, 7, roster);
+	REQUIRE(edited.has_value());
+	CHECK(edited->mentioned_ids == std::vector<long long>{99});
+	CHECK(db.notifications_for(99, true, 0, 0).size() == 1);
+}
+
+TEST_CASE("with Alex Smith and Alex Smithers, an edit adding '@Alex Smith,' notifies only Alex Smith",
+          "[notification_rows][edit_mentions]")
+{
+	temp_db        file{"tasks-notif-rows-edit-overlap"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{98, "Alex Smithers"}, {99, "Alex Smith"}};
+
+	const auto id      = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto comment = db.post_comment(id, 7, "plain", roster);
+	const auto v       = db.comments_for(id).front().version;
+
+	REQUIRE(db.edit_comment(comment, "plain, cc @Alex Smith, thanks", v, 7, roster).has_value());
+	CHECK(db.mentioned_in(comment) == std::vector<long long>{99});
+	CHECK(db.notifications_for(99, true, 0, 0).size() == 1);
+	CHECK(db.notifications_for(98, true, 0, 0).empty());
+
+	// And the longer name, added next, reaches only the longer name.
+	const auto v2 = db.comments_for(id).front().version;
+	REQUIRE(db.edit_comment(comment, "plain, cc @Alex Smith, and @Alex Smithers", v2, 7, roster).has_value());
+	CHECK(db.notifications_for(98, true, 0, 0).size() == 1);
+	CHECK(db.notifications_for(99, true, 0, 0).size() == 1);
+}
+
+TEST_CASE("the editor is never notified of their own mention, nor anyone outside the roster",
+          "[notification_rows][edit_mentions]")
+{
+	temp_db        file{"tasks-notif-rows-edit-self"};
+	tasks::task_db db{file.path()};
+	// 77 no longer holds use_task_board, so the caller's fresh roster omits them.
+	const std::vector<tasks::roster_entry> roster{{7, "Coach Rivera"}, {99, "Alex Smith"}};
+
+	const auto id      = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto comment = db.post_comment(id, 7, "plain", roster);
+	const auto v       = db.comments_for(id).front().version;
+
+	REQUIRE(db.edit_comment(comment, "@Coach Rivera @Former Member @Alex Smith", v, 7, roster).has_value());
+	CHECK(db.notifications_for(7, true, 0, 0).empty());
+	CHECK(db.mentioned_in(comment) == std::vector<long long>{99});
+	CHECK(db.notifications_for(77, true, 0, 0).empty());
+}

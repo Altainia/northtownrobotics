@@ -95,7 +95,7 @@ TEST_CASE("edit_comment refuses a blank body with a distinct error, not not_foun
 	const auto comment_id = db.post_comment(task_id, 9, "original", {});
 	const auto loaded     = db.comments_for(task_id).front();
 
-	const auto refused = db.edit_comment(comment_id, "   \n\t ", loaded.version, 9);
+	const auto refused = db.edit_comment(comment_id, "   \n\t ", loaded.version, 9, {});
 	REQUIRE_FALSE(refused.has_value());
 	CHECK(refused.error() == tasks::task_error::blank_body);
 
@@ -103,7 +103,7 @@ TEST_CASE("edit_comment refuses a blank body with a distinct error, not not_foun
 	CHECK(db.comments_for(task_id).front().body == "original");
 
 	// A genuinely missing comment is still not_found, distinctly.
-	const auto missing = db.edit_comment(comment_id + 999, "anything", 1, 9);
+	const auto missing = db.edit_comment(comment_id + 999, "anything", 1, 9, {});
 	REQUIRE_FALSE(missing.has_value());
 	CHECK(missing.error() == tasks::task_error::not_found);
 }
@@ -119,10 +119,10 @@ TEST_CASE("a stale comment edit is refused and keeps the stored body", "[comment
 	const auto loaded = db.comments_for(task_id).front();
 
 	// Someone else edits first.
-	REQUIRE(db.edit_comment(comment_id, "Bolt pattern is off by 2mm", loaded.version, 9).has_value());
+	REQUIRE(db.edit_comment(comment_id, "Bolt pattern is off by 2mm", loaded.version, 9, {}).has_value());
 
 	// The second writer, still holding the old version, is refused.
-	const auto refused = db.edit_comment(comment_id, "never mind", loaded.version, 9);
+	const auto refused = db.edit_comment(comment_id, "never mind", loaded.version, 9, {});
 	REQUIRE_FALSE(refused.has_value());
 	CHECK(refused.error() == tasks::task_error::stale);
 
@@ -141,7 +141,7 @@ TEST_CASE("a fresh comment edit succeeds", "[comments]")
 	const auto comment_id = db.post_comment(task_id, 9, "first", {});
 	const auto loaded     = db.comments_for(task_id).front();
 
-	const auto saved = db.edit_comment(comment_id, "second", loaded.version, 9);
+	const auto saved = db.edit_comment(comment_id, "second", loaded.version, 9, {});
 	REQUIRE(saved.has_value());
 	CHECK(saved->body == "second");
 	CHECK(saved->version > loaded.version);
@@ -175,7 +175,7 @@ TEST_CASE("the comment audit records what was said before an edit", "[comments]"
 	const auto task_id    = db.create_task(minimal_task("Chassis mount"), 7);
 	const auto comment_id = db.post_comment(task_id, 9, "original", {});
 	const auto loaded     = db.comments_for(task_id).front();
-	REQUIRE(db.edit_comment(comment_id, "revised", loaded.version, 9).has_value());
+	REQUIRE(db.edit_comment(comment_id, "revised", loaded.version, 9, {}).has_value());
 	REQUIRE(db.delete_comment(comment_id, 3));
 
 	const auto events = db.comment_events(comment_id);

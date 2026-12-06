@@ -353,7 +353,8 @@ namespace tasks
 		// Version-checked, BEGIN IMMEDIATE, refuses inside another
 		// transaction — exactly as update_task does, for the same reasons.
 		std::expected<comment_entry, task_error>
-		edit_comment(long long comment_id, const std::string& body, int expected_version, long long actor_id);
+		edit_comment(long long comment_id, const std::string& body, int expected_version, long long actor_id,
+		             const std::vector<roster_entry>& roster);
 
 		// Soft: clears the body and sets is_deleted. The row stays so a
 		// thread referring to it still reads coherently and the audit is not

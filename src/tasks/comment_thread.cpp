@@ -1095,14 +1095,7 @@ namespace tasks
 		}
 		const auto body = m_body_input->text().toUTF8();
 
-		std::vector<roster_entry> roster;
-		for(const auto& holder:
-		    m_users.list_users_with_capability(auth::actor::user(m_viewer_id), auth::capability::use_task_board))
-		{
-			roster.push_back(roster_entry{holder.id, holder.display_name});
-		}
-
-		const auto posted_id = m_db.post_comment(m_task_id, m_viewer_id, body, roster);
+		const auto posted_id = m_db.post_comment(m_task_id, m_viewer_id, body, fresh_roster());
 		if(posted_id == 0)
 		{
 			// post_comment returns 0 for a blank/whitespace-only body, a task
@@ -1128,6 +1121,19 @@ namespace tasks
 		// what was just posted.
 		rebuild_focusing("comment-" + std::to_string(posted_id));
 		m_settled.emit();
+	}
+
+	std::vector<roster_entry> comment_thread::fresh_roster() const
+	{
+		// Read at the press, never kept: whoever lost use_task_board since
+		// the page drew is not in it, so is not mentioned or notified.
+		std::vector<roster_entry> roster;
+		for(const auto& holder:
+		    m_users.list_users_with_capability(auth::actor::user(m_viewer_id), auth::capability::use_task_board))
+		{
+			roster.push_back(roster_entry{holder.id, holder.display_name});
+		}
+		return roster;
 	}
 
 	void comment_thread::perform_edit(long long comment_id, const std::string& body, int expected_version)
@@ -1170,7 +1176,7 @@ namespace tasks
 			return;
 		}
 
-		const auto result = m_db.edit_comment(comment_id, body, expected_version, m_viewer_id);
+		const auto result = m_db.edit_comment(comment_id, body, expected_version, m_viewer_id, fresh_roster());
 		if(!result.has_value())
 		{
 			switch(result.error())

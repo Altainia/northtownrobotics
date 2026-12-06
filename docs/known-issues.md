@@ -992,6 +992,16 @@ posted comment renders a "Mentioned: …" line built from the resolved ids (see
 `comment_thread.cpp`), and a typo'd mention simply has no such line beneath it. Nothing says
 "this name did not match" at the point where a correction would be cheap.
 
+**A comment edit mentions only the names it adds, and never takes one back.** `task_db::edit_comment`
+takes the caller's fresh roster (`comment_thread::fresh_roster`, the holders of `use_task_board` at the
+press) and resolves the new body by the rules above with the *editor* left out (a coach editing someone
+else's comment can mention its author). Each account not already in the comment's `task_mention` rows
+gets a row and one "mentioned" notification, in the edit's transaction. A name the edit removes keeps its
+row and notification, so the "Mentioned:" line can name someone the text no longer does; a name removed
+and typed back is not notified again. An edit does not re-engage watches the way a post does
+(`engage_watches_for_comment`): a newly mentioned member who had stopped watching is notified once but
+hears nothing further unless they watch again.
+
 **Longest match wins, plus a word boundary — and a display name shared by two accounts mentions
 both.** `parse_mentions` picks the *longest* roster display name that matches at each `@`, so
 `@Alice Ngo` doesn't accidentally resolve to a shorter "Alice" if both are on the roster, and the
