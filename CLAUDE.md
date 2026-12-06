@@ -722,7 +722,8 @@ that groups one browser's sign-ins, guarded on `pragma_table_info`; version 6,
 `auth_display_name_change` table, guarded on `sqlite_master`, then every stored name normalized in place
 with its key and the unique key index built: **a name still refused after normalizing, or two names
 with one key, fails the migration loudly, naming the accounts**, and leaves the database at 6 for the
-names to be fixed by hand); `contact` has one (version 2,
+names to be fixed by hand; `main` opens `auth::user_db` in its front-loaded startup block so that
+refusal stops the boot rather than every request); `contact` has one (version 2,
 `contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
 4 is); `media` has one (version 2, `staff.asset_key`, a coach's photo, guarded on
 `pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,

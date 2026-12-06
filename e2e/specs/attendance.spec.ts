@@ -774,7 +774,8 @@ test.describe('the attendance screens', () => {
     const wideCoach = `e2e-att-wide-coach-${retry}`;
     const wideStudent = `e2e-att-wide-student-${retry}`;
     const widePassword = 'northtown-fixture-twelve';
-    const longName = 'Zoë Ñúñez-Østergaard Abernathy-Wolfeschlegelsteinhausen';
+    // Under the 40-character limit on a name, with one long unbreakable word.
+    const longName = 'Zoë Ñúñez-Østergaard Wolfeschlegelstein';
     const contexts: { close: () => Promise<void> }[] = [];
     try {
       const coach = await createAndClaim(browser, admin, wideCoach, 'E2E Wide Coach', 'Coach', 'northtown-fixture-eleven');

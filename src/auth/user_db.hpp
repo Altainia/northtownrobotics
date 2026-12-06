@@ -177,12 +177,26 @@ namespace auth
 		// role would carry a capability the actor lacks. One code for both,
 		// for the reason change_role's admin_error::not_permitted documents.
 		not_permitted,
-		// The display name is refused by auth::display_name_refusal; the
-		// sentence is that function's answer for the normalized name.
+		// The display name is refused by auth::display_name_refusal;
+		// create_failure::sentence is its answer.
 		invalid_display_name,
-		// Another account holds the display name's key: say
-		// auth::display_name_taken_sentence.
+		// Another account holds the display name's key;
+		// create_failure::sentence is auth::display_name_taken_sentence.
 		display_name_taken,
+	};
+
+	// Why create_user refused: the code, and for a refused display name the
+	// sentence to show, so no caller recomputes the rule's answer. Converts
+	// both ways with create_error, so `switch(created.error())` and
+	// `created.error() == create_error::x` read as they did.
+	struct create_failure
+	{
+		create_failure(create_error c, std::string s = {}): code{c}, sentence{std::move(s)} {}
+		operator create_error() const { return code; }
+
+		create_error code{create_error::none};
+		// Set for invalid_display_name and display_name_taken; empty otherwise.
+		std::string  sentence;
 	};
 
 	struct created_account
@@ -298,7 +312,7 @@ namespace auth
 		// believes it may act. Authority is also capped — an actor may not
 		// create an account carrying a capability they do not themselves
 		// hold.
-		std::expected<created_account, create_error> create_user(const std::string& username,
+		std::expected<created_account, create_failure> create_user(const std::string& username,
 		                                                         const std::string& display_name,
 		                                                         role               user_role,
 		                                                         const actor&       by);
@@ -752,7 +766,7 @@ namespace auth
 		// create_user's write, once the username and name have been checked:
 		// its own transaction, so a refusal from the key's unique index has
 		// rolled back before create_user answers it.
-		std::expected<created_account, create_error> create_user_attempt(const std::string& username,
+		std::expected<created_account, create_failure> create_user_attempt(const std::string& username,
 		                                                                 const std::string& name,
 		                                                                 role               user_role,
 		                                                                 const actor&       by);

@@ -16,7 +16,6 @@
 #include "admin/admin_routes.hpp"
 #include "admin/revocation.hpp"
 #include "attendance/attendance_db.hpp"
-#include "auth/display_name_rules.hpp"
 #include "attendance/attendance_routes.hpp"
 #include "paths.hpp"
 #include "qr/qr.hpp"
@@ -1190,18 +1189,9 @@ namespace admin
 				m_status.report("You cannot create that account.");
 				break;
 			case auth::create_error::invalid_display_name:
-			{
-				// create_user refused it by this same rule, so this is its
-				// sentence.
-				const auto sentence =
-				  auth::display_name_refusal(auth::normalize_display_name(name)).value_or("Enter a name.");
-				set_field_error(m_display_name, sentence);
-				m_status.report(sentence);
-				break;
-			}
 			case auth::create_error::display_name_taken:
-				set_field_error(m_display_name, std::string{auth::display_name_taken_sentence});
-				m_status.report(std::string{auth::display_name_taken_sentence});
+				set_field_error(m_display_name, created.error().sentence);
+				m_status.report(created.error().sentence);
 				break;
 			case auth::create_error::none:
 				break;

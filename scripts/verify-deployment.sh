@@ -433,12 +433,15 @@ VALUES (0, 'Deployment Verification', 'verify@example.org', 'Deployment check',
 	task_seed_failed=0
 	if ! sqlite_exec "
 INSERT INTO auth_user (version, username, display_name, password_hash, role_name, created_at, email, email_verified_at,
-                       attendance_editor, clock_24h, date_order)
+                       attendance_editor, photo_uploader, content_drafter, clock_24h, date_order,
+                       display_name_key, name_self_service, task_creator)
 VALUES (0, 'digest-watcher', 'Digest Watcher', '', 'student', '2026-01-01T00:00:00.000',
-        '${DIGEST_TO}', '2026-01-01T00:00:00.000', 0, 0, 'browser');
+        '${DIGEST_TO}', '2026-01-01T00:00:00.000', 0, 0, 0, 0, 'browser', 'digest watcher', 1, 0);
 INSERT INTO auth_user (version, username, display_name, password_hash, role_name, created_at, email, email_verified_at,
-                       attendance_editor, clock_24h, date_order)
-VALUES (0, 'digest-teammate', 'Digest Teammate', '', 'coach', '2026-01-01T00:00:00.000', '', NULL, 0, 0, 'browser');
+                       attendance_editor, photo_uploader, content_drafter, clock_24h, date_order,
+                       display_name_key, name_self_service, task_creator)
+VALUES (0, 'digest-teammate', 'Digest Teammate', '', 'coach', '2026-01-01T00:00:00.000', '', NULL, 0, 0, 0, 0,
+        'browser', 'digest teammate', 1, 0);
 INSERT INTO task (version, status, title, description, type_id, start_date, end_date, sort_order, is_archived, created_at)
 VALUES (0, 'todo', 'Deployment check: the daily digest', '', 0, NULL, NULL, 0, 0, '2026-01-01T00:00:00.000');
 INSERT INTO task_watch (version, user_id, task_id, is_watching)

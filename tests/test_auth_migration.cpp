@@ -903,12 +903,18 @@ TEST_CASE("version 7 is a no-op where its columns and table already exist")
 		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
 		Wt::Dbo::Transaction t{session};
 		session.execute("alter table \"auth_user\" add column \"task_creator\" boolean not null default 0");
+		session.execute("alter table \"auth_user\" add column \"display_name_key\" text not null default ''");
+		session.execute("create table \"auth_display_name_change\" (\"id\" integer primary key autoincrement, "
+		                "\"version\" integer not null, \"subject_id\" bigint not null, \"actor_id\" bigint not null, "
+		                "\"old_name\" text not null, \"new_name\" text not null, \"changed_at\" text)");
 		t.commit();
 	}
 	{
 		auth::user_db db{path.string()};
 		CHECK(db.schema_version() == 7);
+		CHECK(db.find_user("sam")->display_name == "Sam Lee");
 	}
+	CHECK(value_of<std::string>(path.string(), "sam", "display_name_key") == "sam lee");
 	std::filesystem::remove(path);
 }
 

@@ -14,7 +14,6 @@
 #include "media/image_shrink.hpp"
 #include "attendance/team_clock.hpp"
 #include "attendance/terminal_resource.hpp"
-#include "auth/display_name_rules.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_guard.hpp"
 #include "content/seed_loader.hpp"
@@ -255,15 +254,10 @@ int main(int argc, char** argv)
 					             ". - _ only, at most 64 characters.\n";
 					break;
 				case auth::create_error::invalid_display_name:
-					std::cerr << "--create-admin: '" << admin_username << "' cannot be used as a display name: "
-					          << auth::display_name_refusal(auth::normalize_display_name(admin_username))
-					               .value_or("refused")
-					          << " Choose a shorter username.\n";
-					break;
 				case auth::create_error::display_name_taken:
-					std::cerr << "--create-admin: the display name '" << admin_username
-					          << "' is already another account's. " << auth::display_name_taken_sentence
-					          << " Choose another username.\n";
+					// The account is named after its username.
+					std::cerr << "--create-admin: '" << admin_username << "' cannot be the account's display name: "
+					          << created.error().sentence << " Choose another username.\n";
 					break;
 				case auth::create_error::not_permitted:
 					// Unreachable from here: --create-admin acts as
@@ -372,6 +366,14 @@ int main(int argc, char** argv)
 		// Front-load seeding and scanning so a broken fixture aborts boot
 		// loudly rather than surfacing on a user's first request.
 		{
+			// The auth domain first: user_db is otherwise opened per session,
+			// so a migration that refuses (auth migration 7 over display
+			// names that break the rules, naming the accounts) would throw on
+			// every request instead of stopping the start. Opened and closed
+			// here, it aborts boot with that message as "fatal: ...".
+			{
+				auth::user_db users{db_path};
+			}
 			content_db db{db_path};
 			// seed_from_directory silently no-ops on a non-empty database (see its
 			// own comment on why: staging semantics need that guard so a bad

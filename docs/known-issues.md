@@ -4526,7 +4526,8 @@ Arabic number sign) is allowed.
 
 Version 7 normalizes every stored display name in place and builds the unique key index. A name still
 refused after normalizing (empty, containing `@`, too long, or holding a refused character), or two
-accounts whose names share a key, **fails the migration and so the server's start**, with a message
+accounts whose names share a key, **fails the migration and so the server's start** (`main` opens
+`auth::user_db` in its front-loaded startup block for this, so boot stops with `fatal: ...`), with a message
 naming every account involved (`account 'x' (id n): <why>`, `accounts 'a', 'b' share the display name
 key 'k'`). Nothing is renamed and the database stays at version 6. The fix is by hand, in SQLite
 (`update auth_user set display_name = '…' where username = '…'`), then a restart. The site was not yet

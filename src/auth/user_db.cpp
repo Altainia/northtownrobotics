@@ -441,7 +441,7 @@ namespace auth
 		m_dbo.add(std::move(e));
 	}
 
-	std::expected<created_account, create_error> user_db::create_user(const std::string& username,
+	std::expected<created_account, create_failure> user_db::create_user(const std::string& username,
 	                                                                 const std::string& display_name,
 	                                                                 role               user_role,
 	                                                                 const actor&       by)
@@ -451,9 +451,9 @@ namespace auth
 			return std::unexpected{create_error::invalid_username};
 		}
 		const auto name = normalize_display_name(display_name);
-		if(display_name_refusal(name).has_value())
+		if(auto refusal = display_name_refusal(name))
 		{
-			return std::unexpected{create_error::invalid_display_name};
+			return std::unexpected{create_failure{create_error::invalid_display_name, std::move(*refusal)}};
 		}
 
 		// The key's unique index refuses a taken name inside the insert. The
@@ -470,11 +470,12 @@ namespace auth
 			{
 				throw;
 			}
-			return std::unexpected{create_error::display_name_taken};
+			return std::unexpected{
+			  create_failure{create_error::display_name_taken, std::string{display_name_taken_sentence}}};
 		}
 	}
 
-	std::expected<created_account, create_error> user_db::create_user_attempt(const std::string& username,
+	std::expected<created_account, create_failure> user_db::create_user_attempt(const std::string& username,
 	                                                                         const std::string& name,
 	                                                                         role               user_role,
 	                                                                         const actor&       by)

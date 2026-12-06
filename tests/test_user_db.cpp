@@ -1697,7 +1697,7 @@ TEST_CASE("account writes wait for another connection's write instead of failing
 		{
 			std::this_thread::yield();
 		}
-		std::expected<auth::created_account, auth::create_error> created = std::unexpected{auth::create_error::none};
+		std::expected<auth::created_account, auth::create_failure> created = std::unexpected{auth::create_error::none};
 		std::string                                              thrown;
 		try
 		{
@@ -3658,10 +3658,12 @@ TEST_CASE("create_user normalizes the name, refuses a bad one, and refuses a tak
 	const auto bad   = f.db.create_user("evil", "a@b", auth::role::student, auth::actor::system());
 	REQUIRE_FALSE(bad.has_value());
 	CHECK(bad.error() == auth::create_error::invalid_display_name);
+	CHECK(bad.error().sentence == *auth::display_name_refusal("a@b"));
 
 	const auto taken = f.db.create_user("sam2", "SAM LEE", auth::role::student, auth::actor::system());
 	REQUIRE_FALSE(taken.has_value());
 	CHECK(taken.error() == auth::create_error::display_name_taken);
+	CHECK(taken.error().sentence == "That name is already in use. Choose another.");
 	CHECK(f.db.user_count() == count);
 	CHECK_FALSE(f.db.find_user("sam2").has_value());
 

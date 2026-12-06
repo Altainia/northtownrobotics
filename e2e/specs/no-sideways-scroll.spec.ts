@@ -33,8 +33,9 @@ const TASK = 'E2E overflow timeline task';
 const NOTIFIER = 'e2e-overflow-notifier';
 const NOTIFIER_PASSWORD = 'northtown-overflow-notifier';
 // Their display name, long: the timeline's person select is as wide as its
-// longest name unless the controls around it let it shrink.
-const NOTIFIER_NAME = 'Maximiliana Alexandra Featherstonehaugh-Worthington';
+// longest name unless the controls around it let it shrink. Forty
+// characters, the longest a name may be (auth/display_name_rules.hpp).
+const NOTIFIER_NAME = 'Maximiliana Wolfeschlegelsteinhausenberg';
 const LONG_TITLE =
   'Reassemble the intake roller assembly after the bearings arrive ' +
   'Supercalifragilisticexpialidocious-intake-roller-bearing-replacement-checklist';
