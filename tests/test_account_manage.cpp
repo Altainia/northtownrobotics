@@ -1537,6 +1537,42 @@ TEST_CASE("a rejected username reports the reason and creates nothing")
 	CHECK(f.created == 0);
 }
 
+TEST_CASE("a blank display name whose username cannot be a name says the username was used")
+{
+	{
+		// Over 40 characters: a valid username, not a valid name.
+		create_fixture f;
+		const std::string long_name(41, 'a');
+		f.submit(long_name, "   ");
+		CHECK(f.db.user_count() == 1);
+		const auto expected =
+		  std::string{"The display name was left blank, so the username was used: A name can be at most 40 characters."};
+		CHECK(create_failure(*f.widget) == expected);
+		auto* const field = find_by_id<Wt::WLineEdit>(*f.widget, "new-user-display-name");
+		REQUIRE(field != nullptr);
+		CHECK(field->attributeValue("aria-invalid").toUTF8() == "true");
+		CHECK(text_of(*f.widget, "new-user-display-name-error") == expected);
+	}
+	{
+		// Already someone's name.
+		create_fixture f;
+		REQUIRE(f.db.create_user("bob", "alice", auth::role::student, auth::actor::system()).has_value());
+		f.submit("alice");
+		CHECK(f.db.user_count() == 2);
+		CHECK(create_failure(*f.widget) ==
+		      "The display name was left blank, so the username was used: That name is already in use. Choose "
+		      "another.");
+		CHECK(find_by_id<Wt::WLineEdit>(*f.widget, "new-user-display-name")->attributeValue("aria-invalid").toUTF8() ==
+		      "true");
+	}
+	{
+		// A typed name is refused in its own words.
+		create_fixture f;
+		f.submit("alice", "a@b");
+		CHECK(create_failure(*f.widget) == "A name cannot contain @.");
+	}
+}
+
 TEST_CASE("a duplicate username is reported rather than silently ignored")
 {
 	create_fixture f;
@@ -1684,9 +1720,53 @@ namespace
 			}
 			for(int i = 0; i < list->count(); ++i)
 			{
-				if(auto* const row = dynamic_cast<Wt::WText*>(list->widget(i)))
+				out.push_back(text_within(list->widget(i)));
+			}
+			return out;
+		}
+
+		// Every WText under `widget`, in order, joined: a row as it reads.
+		static std::string text_within(Wt::WWidget* widget)
+		{
+			if(auto* const text = dynamic_cast<Wt::WText*>(widget))
+			{
+				return text->text().toUTF8();
+			}
+			std::string out;
+			if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+			{
+				for(int i = 0; i < container->count(); ++i)
 				{
-					out.push_back(row->text().toUTF8());
+					out += text_within(container->widget(i));
+				}
+			}
+			return out;
+		}
+
+		// The history's names in their own elements, top to bottom: the
+		// texts of the isolated (dir="auto") elements of each row.
+		std::vector<std::string> isolated_names() const
+		{
+			std::vector<std::string> out;
+			auto* const list = find_by_id<Wt::WContainerWidget>(*widget, "manage-name-history-list");
+			if(list == nullptr)
+			{
+				return out;
+			}
+			for(int i = 0; i < list->count(); ++i)
+			{
+				auto* const row = dynamic_cast<Wt::WContainerWidget*>(list->widget(i));
+				if(row == nullptr)
+				{
+					continue;
+				}
+				for(int j = 0; j < row->count(); ++j)
+				{
+					auto* const text = dynamic_cast<Wt::WText*>(row->widget(j));
+					if(text != nullptr && text->attributeValue("dir") == "auto")
+					{
+						out.push_back(text->htmlTagName() + ":" + text->text().toUTF8());
+					}
 				}
 			}
 			return out;
@@ -1761,7 +1841,7 @@ TEST_CASE("a coach's change records the coach as actor")
 	CHECK(text_of(*f.widget, "manage-name-value-" + f.id()) == "Samwise");
 	CHECK(manage_success(*f.widget) == "Changed the display name for 'sam' to Samwise.");
 	CHECK(f.changed >= 1);
-	CHECK(f.history() == std::vector<std::string>{"Sam → Samwise, by Coach Rivera, " + f.when(0)});
+	CHECK(f.history() == std::vector<std::string>{"“Sam” → “Samwise”, by Coach Rivera, " + f.when(0)});
 }
 
 TEST_CASE("a name already in use is refused in the popup, keeping the typing")
@@ -1803,8 +1883,8 @@ TEST_CASE("Name history lists 'Sam → Samwise, by Coach Rivera, <date>' newest 
 	f.view(f.coach_id, f.student_id);
 
 	CHECK(f.history() == std::vector<std::string>{
-	                       "Samwise → Samwise Gamgee, by Coach Rivera, " + f.when(0),
-	                       "Sam → Samwise, by Coach Rivera, " + f.when(1),
+	                       "“Samwise” → “Samwise Gamgee”, by Coach Rivera, " + f.when(0),
+	                       "“Sam” → “Samwise”, by Coach Rivera, " + f.when(1),
 	                     });
 	const auto html = render(*f.widget);
 	// Its own heading, under the grid.
@@ -1813,12 +1893,24 @@ TEST_CASE("Name history lists 'Sam → Samwise, by Coach Rivera, <date>' newest 
 	CHECK(html.find("<ul id=\"manage-name-history-list\"") != std::string::npos);
 }
 
+TEST_CASE("a name cannot fake a Name history line: each name is one quoted, isolated element")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.student_id), f.student_id, "X → Y, by Coach Rivera").has_value());
+	f.view(f.coach_id, f.student_id);
+	CHECK(f.history() ==
+	      std::vector<std::string>{"“Sam” → “X → Y, by Coach Rivera”, by themselves, " + f.when(0)});
+	CHECK(f.isolated_names() == std::vector<std::string>{"strong:Sam", "strong:X → Y, by Coach Rivera"});
+	const auto html = render(*f.widget);
+	CHECK(html.find(R"(dir="auto">X → Y, by Coach Rivera</strong>)") != std::string::npos);
+}
+
 TEST_CASE("'by themselves' for a self change")
 {
 	name_fixture f;
 	REQUIRE(f.db.set_display_name(auth::actor::user(f.student_id), f.student_id, "Samwise").has_value());
 	f.view(f.coach_id, f.student_id);
-	CHECK(f.history() == std::vector<std::string>{"Sam → Samwise, by themselves, " + f.when(0)});
+	CHECK(f.history() == std::vector<std::string>{"“Sam” → “Samwise”, by themselves, " + f.when(0)});
 }
 
 TEST_CASE("a removed actor shows auth::removed_member_name")
@@ -1829,7 +1921,7 @@ TEST_CASE("a removed actor shows auth::removed_member_name")
 	REQUIRE(f.db.remove_user(gone, auth::actor::user(f.coach_id)) == auth::admin_error::none);
 	f.view(f.coach_id, f.student_id);
 	CHECK(f.history() ==
-	      std::vector<std::string>{"Sam → Samwise, by " + std::string{auth::removed_member_name} + ", " + f.when(0)});
+	      std::vector<std::string>{"“Sam” → “Samwise”, by " + std::string{auth::removed_member_name} + ", " + f.when(0)});
 }
 
 TEST_CASE("'No changes.' with none")

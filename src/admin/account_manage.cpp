@@ -391,12 +391,28 @@ namespace admin
 		auto* const list = add_div(section, "account-manage-history-list");
 		list->setHtmlTagName("ul");
 		list->setId("manage-name-history-list");
+		// Each name quoted, in an element of its own, isolated with
+		// dir="auto": a name holding "X → Y, by Coach Rivera" reads as one
+		// quoted name, and a right-to-left one cannot reorder the arrow or the
+		// words around it. dir="auto" rather than <bdi>, which isolates the
+		// same way but which Wt 4.15 has no tag name for, so it could not be
+		// created when a save rebuilds this list in an Ajax update (the
+		// <del> hazard in CLAUDE.md).
+		const auto add_name = [](Wt::WContainerWidget* row, const std::string& name) {
+			auto* const text = ui::add_text(row, name);
+			text->setHtmlTagName("strong");
+			text->setAttributeValue("dir", "auto");
+		};
 		for(const auto& change: changes)
 		{
-			ui::add_tagged(list, "li",
-			               change.old_name + " → " + change.new_name + ", by " +
-			                 changed_by(m_deps.users, change) + ", " +
-			                 ui::short_when(change.at, m_deps.formats, m_deps.zone));
+			auto* const row = add_div(list, "account-manage-history-row");
+			row->setHtmlTagName("li");
+			ui::add_text(row, "“");
+			add_name(row, change.old_name);
+			ui::add_text(row, "” → “");
+			add_name(row, change.new_name);
+			ui::add_text(row, "”, by " + changed_by(m_deps.users, change) + ", " +
+			                    ui::short_when(change.at, m_deps.formats, m_deps.zone));
 		}
 	}
 
@@ -1476,10 +1492,18 @@ namespace admin
 				m_status.report("You cannot create that account.");
 				break;
 			case auth::create_error::invalid_display_name:
-			case auth::create_error::display_name_taken:
-				set_field_error(m_display_name, created.error().sentence);
-				m_status.report(created.error().sentence);
+			case auth::create_error::display_name_taken: {
+				// A name left blank was the username: the refusal is about
+				// what the coach never typed, so it says where it came from.
+				// On the Display name field either way, where a name fixes it.
+				const auto sentence = text::is_blank(typed_name)
+				                        ? "The display name was left blank, so the username was used: " +
+				                            created.error().sentence
+				                        : created.error().sentence;
+				set_field_error(m_display_name, sentence);
+				m_status.report(sentence);
 				break;
+			}
 			case auth::create_error::none:
 				break;
 			}

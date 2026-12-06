@@ -463,7 +463,9 @@ name permission: a `ui::name_form` (`manage-name-*`) in `#account-name-dialog`, 
 constructor beside `account-confirm`, stacked over Manage and closed with it, or `/admin/accounts/<id>/name`
 without JavaScript, in place of the sections (`account_manage::show_name_form`). The history row records the
 coach. Under the grid, for a `manage_users` holder only, "Name history" (`#manage-name-history-list`, newest
-first: "Sam → Samwise, by Coach Rivera, Dec 5, 3:12 pm", "by themselves", `auth::removed_member_name` for a
+first: "“Sam” → “Samwise”, by Coach Rivera, Dec 5, 3:12 pm", each name its own `<strong dir="auto">`
+(isolated as `<bdi>` would be, which Wt 4.15 cannot create in an Ajax update), so a name cannot fake a
+line or reorder one, "by themselves", `auth::removed_member_name` for a
 removed actor, the date through `ui::short_when`) or "No changes." (`#manage-name-history-empty`). Mentions need no
 change: they resolve at write time against a fresh roster and store ids, so a renamed person keeps
 every past mention, the new name reaches them, and the old one reaches nobody (`members.spec.ts`).
@@ -484,7 +486,9 @@ password. **The drawn name is no choice**: the claim page, and every `ui::name_f
 Manage's Change…), compare the typed name, normalized, with the one they were drawn with (for the form, the
 last stored one), and an equal one changes nothing and writes no history (the claim sends no name; the
 form says "Nothing changed." and calls no submit), so a page left open cannot put back a name a coach
-changed since. `e2e/claim-flow.ts`'s `claimAccount` takes a `name`.
+changed since. Account creation with Display name blank names the account after its username, and a
+refusal of that says so: "The display name was left blank, so the username was used: <sentence>", on
+the Display name field. `e2e/claim-flow.ts`'s `claimAccount` takes a `name`.
 
 ## Project-specific hazards
 

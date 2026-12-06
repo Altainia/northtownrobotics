@@ -997,7 +997,7 @@ test.describe('accounts', () => {
       await expect(page.locator('#account-dialog-title')).toHaveText(renamed);
       const rows = page.locator('#manage-name-history-list li');
       await expect(rows).toHaveCount(1);
-      await expect(rows.first()).toHaveText(new RegExp(`^${student} → ${renamed}, by ${coachName}, .+`));
+      await expect(rows.first()).toHaveText(new RegExp(`^“${student}” → “${renamed}”, by ${coachName}, .+`));
 
       // Without JavaScript: the page's Change… is a page of its own.
       const plain = await adminContext(browser, false);
@@ -1011,7 +1011,7 @@ test.describe('accounts', () => {
         await expect(plain.page.locator('#account-manage-heading')).toHaveText(plainName);
         await expect(plain.page.locator('#manage-name-history-list li')).toHaveCount(2);
         await expect(plain.page.locator('#manage-name-history-list li').first()).toHaveText(
-          new RegExp(`^${renamed} → ${plainName}, by ${accountsAdminCredentials.username}, .+`),
+          new RegExp(`^“${renamed}” → “${plainName}”, by ${accountsAdminCredentials.username}, .+`),
         );
       } finally {
         await plain.context.close();
