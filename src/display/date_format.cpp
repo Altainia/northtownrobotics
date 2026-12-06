@@ -215,6 +215,38 @@ namespace display
 		                 std::chrono::duration_cast<std::chrono::seconds>(local_time - day_start), f);
 	}
 
+	namespace
+	{
+		// "Sat, Mar 14" / "Sat 14 Mar".
+		std::string event_day(std::chrono::year_month_day d, const date_format& f)
+		{
+			const auto weekday = short_weekday_name(std::chrono::weekday{std::chrono::sys_days{d}});
+			const std::string sep = f.order == date_order::day_first ? " " : ", ";
+			return weekday + sep + short_date(d, f, false);
+		}
+	} // namespace
+
+	std::string event_when(const event_span& span, const date_format& f)
+	{
+		const auto first = event_day(span.start_day, f);
+		if(span.end_day.has_value() && *span.end_day != span.start_day)
+		{
+			const auto at = [&f](std::string day, const std::optional<std::chrono::seconds>& time) {
+				return time.has_value() ? day + ", " + clock(*time, f) : day;
+			};
+			return at(first, span.start_time) + " – " + at(event_day(*span.end_day, f), span.end_time);
+		}
+		if(!span.start_time.has_value())
+		{
+			return first;
+		}
+		if(span.end_time.has_value())
+		{
+			return first + " · " + clock(*span.start_time, f) + " – " + clock(*span.end_time, f);
+		}
+		return first + " · from " + clock(*span.start_time, f);
+	}
+
 	std::chrono::year current_year(const std::chrono::time_zone* zone)
 	{
 		const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());

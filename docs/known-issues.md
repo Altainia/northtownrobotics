@@ -288,7 +288,9 @@ editor typed, with no zone, and the "upcoming" list used to compare it with UTC'
 an evening event dropped off the list about five hours before it started. `make_schedule_section`
 now turns "now" into the wall time in `attendance::team_zone()` before comparing. With no
 `NORTHTOWN_TIMEZONE` set it compares with UTC's wall clock, as before, so that setting matters to
-the public schedule too. An event still leaves the list when it starts, not when it ends.
+the public schedule too. An event leaves the list when it ends (`content::event_end`: its end time,
+else the end of its last day), and between its start and its end it is under "Happening now". An
+event with only a start time is "on" until midnight, since the schedule has nothing else to go by.
 
 **Concurrent tier-1 edits are last-write-wins, silently.** Two administrators with the same
 page open both save; the second save overwrites the first with no conflict detection, no

@@ -1,9 +1,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <optional>
 #include <string>
 
+#include "content/event.hpp"
 #include "display/date_format.hpp"
+#include "display/event_when.hpp"
 
 using namespace std::chrono_literals;
 
@@ -172,4 +175,71 @@ TEST_CASE("date_time of an instant converts to the zone")
 	const auto at = std::chrono::sys_days{std::chrono::year{2026} / 11 / 20} + 1h + 30min;
 	CHECK(display::date_time(at, {}, std::chrono::locate_zone("America/Chicago")) == "November 19, 2026, 7:30 pm");
 	CHECK(display::date_time(at, {display::date_order::day_first, true}, nullptr) == "20 November 2026, 01:30");
+}
+
+namespace
+{
+	// An event as the editor stores it (content/event.hpp): the date, the
+	// start time unless all day, and whichever end parts are ticked.
+	event_entry event_at(Wt::WDate date, std::optional<Wt::WTime> start, std::optional<Wt::WTime> end_time = {},
+	                     std::optional<Wt::WDate> end_date = {})
+	{
+		event_entry e;
+		e.title        = "Event";
+		e.all_day      = !start.has_value();
+		e.starts_at    = Wt::WDateTime{date, start.value_or(Wt::WTime{0, 0})};
+		e.has_end_time = end_time.has_value();
+		e.has_end_date = end_date.has_value();
+		if(e.has_end_time || e.has_end_date)
+		{
+			e.ends_at = Wt::WDateTime{end_date.value_or(date), end_time.value_or(Wt::WTime{0, 0})};
+		}
+		return e;
+	}
+
+	const display::date_format month_12{display::date_order::month_first, false};
+	const display::date_format day_24{display::date_order::day_first, true};
+	const display::date_format year_12{display::date_order::year_first, false};
+} // namespace
+
+TEST_CASE("event_when: a start and an end time on one day")
+{
+	const auto e = event_at({2026, 3, 14}, Wt::WTime{9, 0}, Wt::WTime{15, 0});
+	CHECK(display::event_when(e, month_12) == "Sat, Mar 14 · 9:00 am – 3:00 pm");
+	CHECK(display::event_when(e, day_24) == "Sat 14 Mar · 09:00 – 15:00");
+	CHECK(display::event_when(e, year_12) == "Sat, Mar 14 · 9:00 am – 3:00 pm");
+}
+
+TEST_CASE("event_when: a start time and no end")
+{
+	const auto e = event_at({2026, 3, 14}, Wt::WTime{18, 0});
+	CHECK(display::event_when(e, month_12) == "Sat, Mar 14 · from 6:00 pm");
+	CHECK(display::event_when(e, day_24) == "Sat 14 Mar · from 18:00");
+}
+
+TEST_CASE("event_when: all day, one day")
+{
+	const auto e = event_at({2026, 3, 14}, std::nullopt);
+	CHECK(display::event_when(e, month_12) == "Sat, Mar 14");
+	CHECK(display::event_when(e, day_24) == "Sat 14 Mar");
+}
+
+TEST_CASE("event_when: all day, several days")
+{
+	const auto e = event_at({2026, 4, 3}, std::nullopt, std::nullopt, Wt::WDate{2026, 4, 5});
+	CHECK(display::event_when(e, month_12) == "Fri, Apr 3 – Sun, Apr 5");
+	CHECK(display::event_when(e, day_24) == "Fri 3 Apr – Sun 5 Apr");
+}
+
+TEST_CASE("event_when: times on two different days")
+{
+	const auto e = event_at({2026, 4, 3}, Wt::WTime{16, 0}, Wt::WTime{14, 0}, Wt::WDate{2026, 4, 5});
+	CHECK(display::event_when(e, month_12) == "Fri, Apr 3, 4:00 pm – Sun, Apr 5, 2:00 pm");
+	CHECK(display::event_when(e, day_24) == "Fri 3 Apr, 16:00 – Sun 5 Apr, 14:00");
+}
+
+TEST_CASE("event_when: a start time and a later end day with no end time")
+{
+	const auto e = event_at({2026, 4, 3}, Wt::WTime{16, 0}, std::nullopt, Wt::WDate{2026, 4, 5});
+	CHECK(display::event_when(e, month_12) == "Fri, Apr 3, 4:00 pm – Sun, Apr 5");
 }

@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -145,16 +146,11 @@ TEST_CASE("an event's date is in the reader's order, as the editor entered it")
 	make_schedule_section(section, db, display::date_format{display::date_order::day_first, false})->htmlText(out);
 	const auto html = out.str();
 
-	std::size_t count = 0;
-	for(auto at = html.find(">Saturday 5 December 2099<"); at != std::string::npos;
-	    at = html.find(">Saturday 5 December 2099<", at + 1))
-	{
-		++count;
-	}
-	CHECK(count == 2);
-	CHECK(html.find("datetime=\"2099-12-05\"") != std::string::npos);
-	CHECK(html.find("December 6") == std::string::npos);
-	CHECK(html.find("6 December") == std::string::npos);
+	CHECK(html.find(">Sat 5 Dec · from 6:00 pm<") != std::string::npos);
+	CHECK(html.find(">Sat 5 Dec · from 11:30 pm<") != std::string::npos);
+	CHECK(html.find("datetime=\"2099-12-05T18:00\"") != std::string::npos);
+	CHECK(html.find("datetime=\"2099-12-05T23:30\"") != std::string::npos);
+	CHECK(html.find("6 Dec") == std::string::npos);
 }
 
 namespace
@@ -251,11 +247,12 @@ TEST_CASE("Upcoming Events compares an event's wall time with the team's wall cl
 
 	content_db  db{":memory:"};
 	event_entry e;
-	e.title     = "Evening practice";
-	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 9, 10}, Wt::WTime{18, 30}};
-	e.ends_at   = e.starts_at.addSecs(7200);
-	e.season    = 2026;
-	e.kind      = "practice";
+	e.title        = "Evening practice";
+	e.starts_at    = Wt::WDateTime{Wt::WDate{2026, 9, 10}, Wt::WTime{18, 30}};
+	e.ends_at      = e.starts_at.addSecs(7200);
+	e.has_end_time = true;
+	e.season       = 2026;
+	e.kind         = "practice";
 	db.add_event(e);
 
 	section_entry section;
@@ -269,15 +266,24 @@ TEST_CASE("Upcoming Events compares an event's wall time with the team's wall cl
 
 	std::vector<std::string> got;
 	collect_headings(make_schedule_section(section, db, display::date_format{}, chicago, now).get(), got);
-	CHECK(std::ranges::find(got, "h3=Evening practice") != got.end());
+	CHECK(got == std::vector<std::string>{"h2=Upcoming", "h3=Evening practice"});
 
-	// At 00:00 UTC the next day it is 19:00 in Chicago: started, so gone.
+	// At 00:00 UTC the next day it is 19:00 in Chicago: started, so it is
+	// happening now and no longer under an "upcoming" heading.
 	got.clear();
 	collect_headings(
 	  make_schedule_section(section, db, display::date_format{}, chicago, sys_seconds{sys_days{2026y / September / 11}})
 	    .get(),
 	  got);
-	CHECK(std::ranges::find(got, "h3=Evening practice") == got.end());
+	CHECK(got == std::vector<std::string>{"h2=Upcoming", "h3=Happening now", "h4=Evening practice", "h3=Coming up"});
+
+	// At 02:00 UTC it is 21:00 in Chicago: ended at 20:30, so in neither.
+	got.clear();
+	collect_headings(make_schedule_section(section, db, display::date_format{}, chicago,
+	                                       sys_seconds{sys_days{2026y / September / 11} + 2h})
+	                   .get(),
+	                 got);
+	CHECK(got == std::vector<std::string>{"h2=Upcoming"});
 }
 
 TEST_CASE("an event's title, location and description are shown as typed, never as markup")
@@ -411,4 +417,211 @@ TEST_CASE("schedule with an override adds an event that is Not on site, in a sea
 	                 got);
 	CHECK(got == std::vector<std::string>{"h2=Heading", "h3=2100 Season", "h4=Hidden Scrimmage", "h3=2099 Season",
 	                                      "h4=Kickoff", "h4=Regional", "h3=2098 Season", "h4=Old Regional"});
+}
+
+namespace
+{
+	Wt::WDateTime wall(int year, int month, int day, int hour, int minute)
+	{
+		return Wt::WDateTime{Wt::WDate{year, month, day}, Wt::WTime{hour, minute}};
+	}
+} // namespace
+
+TEST_CASE("phase_of: from 6:00 pm with no end is happening until midnight")
+{
+	event_entry e;
+	e.starts_at = wall(2026, 3, 14, 18, 0);
+
+	CHECK(content::phase_of(e, wall(2026, 3, 14, 17, 59)) == content::event_phase::upcoming);
+	CHECK(content::phase_of(e, wall(2026, 3, 14, 18, 0)) == content::event_phase::happening);
+	CHECK(content::phase_of(e, wall(2026, 3, 14, 23, 59)) == content::event_phase::happening);
+	CHECK(content::phase_of(e, wall(2026, 3, 15, 0, 0)) == content::event_phase::ended);
+}
+
+TEST_CASE("phase_of: an all-day event from Friday to Sunday is happening throughout Saturday and Sunday")
+{
+	event_entry e;
+	e.all_day      = true;
+	e.has_end_date = true;
+	e.starts_at    = wall(2026, 4, 3, 0, 0);
+	e.ends_at      = wall(2026, 4, 5, 0, 0);
+
+	CHECK(content::phase_of(e, wall(2026, 4, 2, 23, 59)) == content::event_phase::upcoming);
+	CHECK(content::phase_of(e, wall(2026, 4, 3, 0, 0)) == content::event_phase::happening);
+	CHECK(content::phase_of(e, wall(2026, 4, 4, 12, 0)) == content::event_phase::happening);
+	CHECK(content::phase_of(e, wall(2026, 4, 5, 23, 59)) == content::event_phase::happening);
+	CHECK(content::phase_of(e, wall(2026, 4, 6, 0, 0)) == content::event_phase::ended);
+}
+
+TEST_CASE("phase_of: an end time ends it, and no start is never shown")
+{
+	event_entry e;
+	e.starts_at    = wall(2026, 3, 14, 9, 0);
+	e.has_end_time = true;
+	e.ends_at      = wall(2026, 3, 14, 15, 0);
+
+	CHECK(content::phase_of(e, wall(2026, 3, 14, 8, 59)) == content::event_phase::upcoming);
+	CHECK(content::phase_of(e, wall(2026, 3, 14, 14, 59)) == content::event_phase::happening);
+	CHECK(content::phase_of(e, wall(2026, 3, 14, 15, 0)) == content::event_phase::ended);
+
+	CHECK(content::phase_of(event_entry{}, wall(2026, 3, 14, 9, 0)) == content::event_phase::ended);
+}
+
+namespace
+{
+	// Two events on 14 March 2026 and one the day before, in a table read at
+	// a fixed wall time with no zone (UTC's wall clock is the wall clock).
+	void seed_around_now(content_db& db)
+	{
+		const auto add = [&db](const char* title, Wt::WDateTime start, std::optional<Wt::WDateTime> end) {
+			event_entry e;
+			e.title        = title;
+			e.starts_at    = start;
+			e.has_end_time = end.has_value();
+			if(end)
+			{
+				e.ends_at = *end;
+			}
+			e.season = 2026;
+			e.kind   = "practice";
+			db.add_event(e);
+		};
+		add("Yesterday's practice", wall(2026, 3, 13, 18, 0), std::nullopt);
+		add("Morning build", wall(2026, 3, 14, 9, 0), wall(2026, 3, 14, 15, 0));
+		add("Evening practice", wall(2026, 3, 14, 18, 0), std::nullopt);
+	}
+
+	std::chrono::sys_seconds utc(int hour, int minute)
+	{
+		using namespace std::chrono;
+		return sys_seconds{sys_days{2026y / March / 14} + hours{hour} + minutes{minute}};
+	}
+
+	std::vector<std::string> upcoming_headings_at(content_db& db, std::chrono::sys_seconds now)
+	{
+		section_entry section;
+		section.type = "upcoming";
+		std::vector<std::string> got;
+		collect_headings(make_schedule_section(section, db, display::date_format{}, nullptr, now).get(), got);
+		return got;
+	}
+} // namespace
+
+TEST_CASE("Upcoming Events with one happening and one upcoming: Happening now, then Coming up")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_around_now(db);
+
+	// Noon: the build is on, the evening practice ahead, yesterday's ended.
+	CHECK(upcoming_headings_at(db, utc(12, 0)) ==
+	      std::vector<std::string>{"h2=Happening now", "h3=Morning build", "h2=Coming up", "h3=Evening practice"});
+}
+
+TEST_CASE("Upcoming Events with nothing happening keeps today's heading rule")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_around_now(db);
+
+	// 4 pm: the build has ended, the practice is still ahead.
+	CHECK(upcoming_headings_at(db, utc(16, 0)) == std::vector<std::string>{"h2=Evening practice"});
+
+	section_entry section;
+	section.type    = "upcoming";
+	section.heading = "Heading";
+	std::vector<std::string> got;
+	collect_headings(make_schedule_section(section, db, display::date_format{}, nullptr, utc(16, 0)).get(), got);
+	CHECK(got == std::vector<std::string>{"h2=Heading", "h3=Evening practice"});
+}
+
+TEST_CASE("Upcoming Events with something happening and nothing after says so under Coming up")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_around_now(db);
+
+	// 11 pm: only the evening practice, on until midnight.
+	section_entry section;
+	section.type      = "upcoming";
+	const auto widget = make_schedule_section(section, db, display::date_format{}, nullptr, utc(23, 0));
+	std::vector<std::string> got;
+	collect_headings(widget.get(), got);
+	CHECK(got == std::vector<std::string>{"h2=Happening now", "h3=Evening practice", "h2=Coming up"});
+	CHECK(text_of(widget.get()).find("No upcoming events are scheduled right now.") != std::string::npos);
+}
+
+TEST_CASE("an ended event is in neither list, and stays in the season schedule")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_around_now(db);
+
+	const auto got = upcoming_headings_at(db, utc(12, 0));
+	CHECK(std::ranges::find(got, "h3=Yesterday's practice") == got.end());
+
+	section_entry schedule;
+	schedule.type = "schedule";
+	std::vector<std::string> season;
+	collect_headings(make_schedule_section(schedule, db, display::date_format{}, nullptr, utc(12, 0)).get(), season);
+	CHECK(std::ranges::find(season, "h3=Yesterday's practice") != season.end());
+}
+
+TEST_CASE("an event's time element carries its ISO start, and the text its times")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_around_now(db);
+	event_entry all_day;
+	all_day.title     = "Open house";
+	all_day.all_day   = true;
+	all_day.starts_at = wall(2026, 3, 21, 0, 0);
+	all_day.season    = 2026;
+	db.add_event(all_day);
+
+	section_entry section;
+	section.type    = "upcoming";
+	const auto html = text_of(make_schedule_section(section, db, display::date_format{}, nullptr, utc(8, 0)).get());
+	CHECK(html.find(" datetime=\"2026-03-14T09:00\" class=\"event-date\">Sat, Mar 14 · 9:00 am – 3:00 pm</time>") !=
+	      std::string::npos);
+	CHECK(html.find(" datetime=\"2026-03-14T18:00\" class=\"event-date\">Sat, Mar 14 · from 6:00 pm</time>") !=
+	      std::string::npos);
+	CHECK(html.find(" datetime=\"2026-03-21\" class=\"event-date\">Sat, Mar 21</time>") != std::string::npos);
+}
+
+TEST_CASE("an event's preview is in Happening now while it is on, and in neither list once it has ended")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_around_now(db);
+
+	event_entry drafted;
+	drafted.id        = 9999;
+	drafted.title     = "Drafted scrimmage";
+	drafted.starts_at = wall(2026, 3, 14, 10, 0);
+	drafted.published = false;
+
+	section_entry section;
+	section.type = "upcoming";
+	std::vector<std::string> got;
+	collect_headings(make_schedule_section(section, db, display::date_format{}, nullptr, utc(12, 0), drafted).get(), got);
+	CHECK(got == std::vector<std::string>{"h2=Happening now", "h3=Morning build", "h3=Drafted scrimmage", "h2=Coming up",
+	                                      "h3=Evening practice"});
+
+	drafted.starts_at = wall(2026, 3, 13, 10, 0);
+	got.clear();
+	collect_headings(make_schedule_section(section, db, display::date_format{}, nullptr, utc(12, 0), drafted).get(), got);
+	CHECK(std::ranges::find(got, "h3=Drafted scrimmage") == got.end());
 }

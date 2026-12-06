@@ -303,6 +303,8 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	}
 	if(section.type == "schedule" || section.type == "upcoming")
 	{
+		// "Now" for Happening now and Coming up is the wall clock in the
+		// team's zone; with no zone configured (null), UTC's wall clock.
 		return make_schedule_section(section, ctx.content, ctx.formats, attendance::team_zone().value_or(nullptr));
 	}
 	if(section.type == "alumni")

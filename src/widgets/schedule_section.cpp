@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "content/needs_input.hpp"
+#include "display/event_when.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/section_heading.hpp"
 #include "widgets/ui_text.hpp"
@@ -37,14 +38,16 @@ namespace
 			item->setHtmlTagName("li");
 			item->setStyleClass("event");
 
-			// <time> with a machine-readable datetime, so the date is available
-			// to assistive technology and to anything parsing the page.
-			// The wall time the editor typed: its own date, no zone.
-			auto* const when = item->addNew<Wt::WText>(
-			  Wt::WString::fromUTF8(display::long_date(ui::calendar_day(event.starts_at.date()), formats)));
+			// <time> with a machine-readable datetime (the start: its date, and
+			// its time unless all day), so it is available to assistive
+			// technology and to anything parsing the page. The wall times the
+			// editor typed: their own dates, no zone.
+			auto* const when = item->addNew<Wt::WText>();
+			ui::set_plain_text(when, display::event_when(event, formats));
 			when->setInline(true);
 			when->setHtmlTagName("time");
-			when->setAttributeValue("datetime", event.starts_at.toString("yyyy-MM-dd").toUTF8());
+			when->setAttributeValue("datetime",
+			                        event.starts_at.toString(event.all_day ? "yyyy-MM-dd" : "yyyy-MM-ddTHH:mm").toUTF8());
 			when->setStyleClass("event-date");
 
 			auto* const title = item->addNew<Wt::WText>();
@@ -108,23 +111,51 @@ std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section,
 	if(section.type == "upcoming")
 	{
 		const auto wall_now = ui::wall_clock(now, zone);
-		auto       upcoming = content.load_upcoming_events(wall_now);
+		auto       listed   = content.load_upcoming_events(wall_now);
 		if(replacement.has_value())
 		{
-			std::erase_if(upcoming, [&replacement](const event_entry& event) { return event.id == replacement->id; });
-			if(replacement->starts_at >= wall_now)
+			std::erase_if(listed, [&replacement](const event_entry& event) { return event.id == replacement->id; });
+			if(content::phase_of(*replacement, wall_now) != content::event_phase::ended)
 			{
-				insert_by_start(upcoming, *replacement);
+				insert_by_start(listed, *replacement);
 			}
 		}
-		const auto events = visible(std::move(upcoming));
+		auto events = visible(std::move(listed));
+		// Started and not ended is "Happening now", never under an
+		// "upcoming" heading: when any is on, both lists get a heading of
+		// their own. With none on, the list is drawn as it always was.
+		std::vector<event_entry> happening;
+		std::erase_if(events, [&](const event_entry& event) {
+			if(content::phase_of(event, wall_now) != content::event_phase::happening)
+			{
+				return false;
+			}
+			happening.push_back(event);
+			return true;
+		});
+		const auto empty_message = "No upcoming events are scheduled right now. Check back soon.";
+		if(happening.empty())
+		{
+			if(events.empty())
+			{
+				add_empty_state(container.get(), empty_message);
+			}
+			else
+			{
+				add_event_list(container.get(), events, ui::child_heading_tag(has_heading), formats);
+			}
+			return container;
+		}
+		ui::add_heading(container.get(), ui::child_heading_tag(has_heading), "Happening now");
+		add_event_list(container.get(), happening, ui::child_heading_tag(has_heading, 2), formats);
+		ui::add_heading(container.get(), ui::child_heading_tag(has_heading), "Coming up");
 		if(events.empty())
 		{
-			add_empty_state(container.get(), "No upcoming events are scheduled right now. Check back soon.");
+			add_empty_state(container.get(), empty_message);
 		}
 		else
 		{
-			add_event_list(container.get(), events, ui::child_heading_tag(has_heading), formats);
+			add_event_list(container.get(), events, ui::child_heading_tag(has_heading, 2), formats);
 		}
 		return container;
 	}

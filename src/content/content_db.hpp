@@ -52,7 +52,9 @@ public:
 	std::optional<robot_entry> find_robot(const std::string& slug, bool published_only = true);
 	std::vector<sponsor_entry> load_sponsors_by_tier(const std::string& tier, bool published_only = true);
 
-	// Events with starts_at >= now, soonest first. Backs /upcoming-events.
+	// Events not yet ended at `now` (the team's wall clock), soonest first:
+	// those happening now and those still to come (content::phase_of).
+	// Backs /upcoming-events.
 	std::vector<event_entry> load_upcoming_events(const Wt::WDateTime& now, bool published_only = true);
 
 	// (season, events) newest season first, events chronological within a

@@ -268,15 +268,16 @@ namespace admin
 		}
 
 		// An event: the season schedule with the event in place of its live
-		// row, after an "Upcoming Events" list when the event is upcoming.
+		// row, after an "Upcoming Events" list while the event has not ended.
 		void draw_item(Wt::WContainerWidget* view, const event_entry& entry, const event_entry&, const draft_payload*,
 		               const render_context& ctx)
 		{
 			const auto zone = attendance::team_zone().value_or(nullptr);
 			const auto now  = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
 			ui::add_heading(view, "h1", "Events");
-			// The same wall-clock test the "upcoming" section applies.
-			if(entry.starts_at >= ui::wall_clock(now, zone))
+			// The same wall-clock test the "upcoming" section applies: upcoming
+			// or happening now. With no team zone, UTC's wall clock.
+			if(content::phase_of(entry, ui::wall_clock(now, zone)) != content::event_phase::ended)
 			{
 				section_entry upcoming;
 				upcoming.type    = "upcoming";

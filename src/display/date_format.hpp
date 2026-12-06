@@ -4,6 +4,7 @@
 // expect. Pure: no Wt, no database.
 
 #include <chrono>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -71,4 +72,27 @@ namespace display
 	// The year it is now in `zone` (UTC when null): short_date_time's
 	// this_year.
 	std::chrono::year current_year(const std::chrono::time_zone* zone);
+
+	// When an event is, as its editor typed it (wall times, no zone): its
+	// day, its start time unless it is all day, and whichever end parts it
+	// has. event_when.hpp builds one from an event_entry.
+	struct event_span
+	{
+		std::chrono::year_month_day                start_day;
+		std::optional<std::chrono::seconds>        start_time;
+		std::optional<std::chrono::seconds>        end_time;
+		// A later day than start_day, or nothing.
+		std::optional<std::chrono::year_month_day> end_day;
+	};
+
+	// The public schedule's line for an event, with no year (a season heading
+	// or "upcoming" says it):
+	//   Sat, Mar 14 · 9:00 am – 3:00 pm          an end time on the day
+	//   Sat, Mar 14 · from 6:00 pm               no end
+	//   Sat, Mar 14                              all day
+	//   Fri, Apr 3 – Sun, Apr 5                  all day, several days
+	//   Fri, Apr 3, 4:00 pm – Sun, Apr 5, 2:00 pm
+	// Day first: "Sat 14 Mar"; year first reads as month first, as
+	// short_date does.
+	std::string event_when(const event_span& span, const date_format& f);
 }

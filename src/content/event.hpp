@@ -77,6 +77,8 @@ namespace content
 		e.has_end_date = e.ends_at.isValid() && e.starts_at.isValid() && e.ends_at.date() > e.starts_at.date();
 	}
 
+	enum class event_phase { upcoming, happening, ended };
+
 	// The instant the event ends, in the same wall-clock time as its fields:
 	// its end time when it has one; otherwise the end of its last day (the
 	// next day's midnight), the last day being the end date when it has one
@@ -93,5 +95,21 @@ namespace content
 		}
 		const auto last_day = e.has_end_date && e.ends_at.isValid() ? e.ends_at.date() : e.starts_at.date();
 		return Wt::WDateTime{last_day.addDays(1), Wt::WTime{0, 0}};
+	}
+
+	// Where an event stands at a wall-clock time: not yet started
+	// ("upcoming"), started and not ended ("Happening now"), or ended (in
+	// neither list, still in the season schedule). `now_wall` is the team's
+	// wall clock (ui::wall_clock), never UTC, because the event's own times
+	// are the wall times its editor typed. An event with no start is ended:
+	// it is never listed as coming or on.
+	inline event_phase phase_of(const event_entry& e, const Wt::WDateTime& now_wall)
+	{
+		const auto end = event_end(e);
+		if(!end.has_value() || now_wall >= *end)
+		{
+			return event_phase::ended;
+		}
+		return now_wall < e.starts_at ? event_phase::upcoming : event_phase::happening;
 	}
 } // namespace content

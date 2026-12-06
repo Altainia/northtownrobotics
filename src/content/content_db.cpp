@@ -405,15 +405,24 @@ std::vector<sponsor_entry> content_db::load_sponsors_by_tier(const std::string& 
 
 std::vector<event_entry> content_db::load_upcoming_events(const Wt::WDateTime& now, bool published_only)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	auto                 query = m_dbo.find<event_record>().where("starts_at >= ?").bind(now);
-	if(published_only)
+	// The SQL narrows to rows that could still be on: an event ends no later
+	// than the day after its last stored date, so one starting or ending
+	// today or later. content::phase_of is the rule; the query only spares
+	// reading every past season.
+	const Wt::WDateTime today{now.date(), Wt::WTime{0, 0}};
+	std::vector<event_entry> out;
 	{
-		query.where("published = ?").bind(true);
+		Wt::Dbo::Transaction t{m_dbo};
+		auto query = m_dbo.find<event_record>().where("(starts_at >= ? or ends_at >= ?)").bind(today).bind(today);
+		if(published_only)
+		{
+			query.where("published = ?").bind(true);
+		}
+		const auto results = query.orderBy("starts_at").resultList();
+		out = db::collect(results, [](const auto& r) { return to_entry(r); });
 	}
-	const auto results = query.orderBy("starts_at").resultList();
-
-	return db::collect(results, [](const auto& r) { return to_entry(r); });
+	std::erase_if(out, [&now](const event_entry& e) { return content::phase_of(e, now) == content::event_phase::ended; });
+	return out;
 }
 
 std::vector<std::pair<int, std::vector<event_entry>>> content_db::load_events_by_season(bool published_only)

@@ -12,7 +12,8 @@
 
 // Renders section types "schedule" and "upcoming".
 //
-//   "upcoming" — future events only, soonest first, as a flat list.
+//   "upcoming" — events not yet ended, soonest first: a flat list, or, when
+//                any has started, "Happening now" above "Coming up".
 //   "schedule" — every event grouped by season, newest season first.
 //
 // Both read the same event table; they differ only in filter and grouping.
@@ -20,14 +21,15 @@
 // starts_at is the wall time its editor typed, so its date is shown as is,
 // never converted by zone.
 //
-// For the same reason "upcoming" compares starts_at with the team's WALL
-// clock: `now` turned into the wall time in `zone` (attendance::team_zone()).
-// Compared with UTC, an evening event in a zone behind UTC dropped off the
-// list hours before it started. With no zone configured, UTC's wall clock.
+// For the same reason "upcoming" places each event (content::phase_of) by
+// the team's WALL clock: `now` turned into the wall time in `zone`
+// (attendance::team_zone()). Compared with UTC, an evening event in a zone
+// behind UTC dropped off the list hours before it started. With no zone
+// configured, UTC's wall clock is the team's.
 //
 // `replacement`, for an event's preview: the row with its id is drawn as
 // this entry instead, where its season and start put it ("upcoming" only
-// while it is upcoming), or added when no listed row has its id (an event
+// until it has ended), or added when no listed row has its id (an event
 // that is Not on site). It is drawn whether or not it is published: it is
 // the event being previewed.
 std::unique_ptr<Wt::WWidget> make_schedule_section(

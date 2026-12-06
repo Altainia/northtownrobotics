@@ -290,6 +290,80 @@ test.describe('Event drafts', () => {
     }
   });
 
+  test('the public schedule shows times, and an event that has started is under Happening now', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const stamp = Date.now().toString(36);
+    const onNow = `E2E Event On Now ${stamp}`;
+    const later = `E2E Event Later ${stamp}`;
+    // All day from yesterday to tomorrow (UTC dates): on now in any team zone.
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000);
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    const shown = (d: Date) =>
+      d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const { context, page } = await as(browser, 'coach');
+    const paths: string[] = [];
+    try {
+      paths.push(await newEvent(page));
+      await setForm(page, [
+        ['#event-title', onNow],
+        ['#event-all-day', { checked: true }],
+        ['#event-date', iso(day(-1))],
+        ['#event-ends-later-day', { checked: true }],
+      ]);
+      await setForm(page, [['#event-end-date', iso(day(1))]]);
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await publish(page);
+
+      paths.push(await newEvent(page));
+      await setForm(page, [
+        ['#event-title', later],
+        ['#event-date', UPCOMING_DATE],
+        ['#event-start-time', UPCOMING_TIME],
+        ['#event-has-end-time', { checked: true }],
+      ]);
+      await setForm(page, [['#event-end-time', '17:00']]);
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await publish(page);
+
+      const visitor = await browser.newContext({ locale: 'en-US' });
+      try {
+        const v = await visitor.newPage();
+        await gotoSettled(v, '/upcoming-events');
+        const main = v.locator('main');
+        // Happening now, then Coming up, each an h2 under the page's h1.
+        await expect(main.locator('h2')).toContainText(['Happening now', 'Coming up']);
+        const nowItem = main.locator('li.event').filter({ hasText: onNow });
+        const laterItem = main.locator('li.event').filter({ hasText: later });
+        // Each list follows its own heading.
+        await expect(
+          main.locator('h2:text-is("Happening now") + ul.event-list li.event').filter({ hasText: onNow }),
+        ).toHaveCount(1);
+        await expect(
+          main.locator('h2:text-is("Coming up") ~ ul.event-list li.event').filter({ hasText: later }),
+        ).toHaveCount(1);
+        await expect(nowItem.locator('time')).toHaveText(`${shown(day(-1))} – ${shown(day(1))}`);
+        await expect(nowItem.locator('time')).toHaveAttribute('datetime', iso(day(-1)));
+        await expect(laterItem.locator('time')).toHaveText('Sat, Apr 18 · 9:00 am – 5:00 pm');
+        await expect(laterItem.locator('time')).toHaveAttribute('datetime', `${UPCOMING_DATE}T${UPCOMING_TIME}`);
+
+        // The season schedule lists both, with no Happening now.
+        await gotoSettled(v, '/schedule');
+        await expect(v.locator('main').getByText(onNow, { exact: true })).toHaveCount(1);
+        await expect(v.locator('main').getByText('Happening now', { exact: true })).toHaveCount(0);
+      } finally {
+        await visitor.close();
+      }
+    } finally {
+      try {
+        for (const path of paths) await deleteEventAt(page, path);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
   test('a drafter drafts an upcoming event; visitors see it only once a coach publishes', async ({ browser }) => {
     test.setTimeout(150_000);
     const title = `E2E Drafted Event ${Date.now().toString(36)}`;

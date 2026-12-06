@@ -3380,6 +3380,33 @@ const states: PageState[] = [
     },
   },
   {
+    // Upcoming Events with an event happening now: one published here, all
+    // day from yesterday to tomorrow (UTC dates, so on now in any team zone),
+    // drawn under "Happening now" above "Coming up". Undo deletes it.
+    name: 'Upcoming Events with an event happening now',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const title = a11yEventTitle('happening now', scheme);
+      const iso = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+      await createA11yEvent(page, title);
+      await setForm(page, [
+        ['#event-all-day', { checked: true }],
+        ['#event-date', iso(-1)],
+        ['#event-ends-later-day', { checked: true }],
+      ]);
+      await setForm(page, [['#event-end-date', iso(1)]]);
+      await clickSettled(page, '#publish-event');
+      await clickSettled(page, page.locator('dialog#editor-dialog[open] #publish-confirm'));
+      await expect(page.locator('#event-editor-live')).toContainText('Published.');
+      await gotoSettled(page, '/upcoming-events');
+      await expect(page.locator('main li.event').filter({ hasText: title })).toBeVisible();
+    },
+    present: ['main h2:text-is("Happening now")', 'main h2:text-is("Coming up")', 'main li.event time'],
+    undo: async (page, scheme) => {
+      await deleteA11yEvent(page, a11yEventTitle('happening now', scheme));
+    },
+  },
+  {
     // Publish…'s question for an event's draft, with its summary and the
     // NEEDS-INPUT list (a marker in the description). Answered Keep editing;
     // the event is deleted.

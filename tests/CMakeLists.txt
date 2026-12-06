@@ -2329,10 +2329,12 @@ target_link_libraries(test_date_text PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_date_text)
 
 # test_date_format — the one formatter for dates and times, in the reader's order
+# (Wt::Wt for event_when.hpp, the adapter from an event_entry to the pure
+# formatter; date_format.cpp itself stays without Wt)
 add_executable(test_date_format test_date_format.cpp
   ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp)
 target_include_directories(test_date_format PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_date_format PRIVATE Catch2::Catch2WithMain)
+target_link_libraries(test_date_format PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_date_format)
 
 # test_activity_feed — the task page's Activity: the merge of events,

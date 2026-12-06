@@ -357,7 +357,7 @@ placed from the tray with alt text (`placed_image_field`, placements `robot-hero
 unchanged. **Previews**: `/admin/robots/<id>/preview` is the robot's page, `/admin/sponsors/<id>/preview`
 the whole sponsors section (every tier, the sponsor drawn in place, or added in its tier when Not on
 site) and `/admin/events/<id>/preview` the whole schedule with the event in place (after Upcoming
-Events when it is upcoming); a shared logo key previews the draft's alt text on every card, because a
+Events until it has ended); a shared logo key previews the draft's alt text on every card, because a
 publish rewrites a listed key's alt text everywhere. **A robot's gallery is the album its slug names,
 edited in the draft (`album_draft_editor`, shared with a page's gallery) under the draft's slug**: a
 publish that changes the slug moves the live album (`move_robot_album`, `after_content`) before the
@@ -1154,7 +1154,14 @@ format, zone)` (short_date_time with this year) and `ui::full_when` (date_time, 
 never the raw UTC value. `display::` (directly, or through that adapter) formats every date and time
 a person reads: attendance, the task board's cards, the task page, board settings, the timeline,
 notifications and the bell, My account, the admin screens, the public schedule (an event's
-`starts_at` is the wall time its editor typed: its date as is, no zone) and both mail digests.
+`starts_at` is the wall time its editor typed: its date as is, no zone; its line is `display::event_when`,
+"Sat, Mar 14 · 9:00 am – 3:00 pm", through `src/display/event_when.hpp`, the adapter from an
+`event_entry` that keeps `date_format.cpp` free of Wt) and both mail digests. **Upcoming Events places
+each event by `content::phase_of`** (`event.hpp`: upcoming, happening, ended, by `content::event_end`
+against the team's wall clock, UTC's with no zone): `load_upcoming_events` returns the events not yet
+ended, and when any has started they are drawn under "Happening now" above "Coming up", so no started
+event sits under an "upcoming" heading; with none on, the list keeps the old heading rule. The season
+schedule keeps ended events and has no "Happening now".
 **One deliberate exception:** the admin Events list's Starts and Ends columns
 (`event_editor.cpp`'s `list_start` / `list_end`) print `2026-03-12 08:30`, `2026-03-12, all day` or
 `17:00` (an end on the start's day), the same text the editor's date and time pickers take, so what is
