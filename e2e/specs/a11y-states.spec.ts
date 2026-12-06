@@ -584,6 +584,11 @@ function noNameStudent(scheme: Scheme): string {
   return `e2e-a11y-noname-${scheme}`;
 }
 
+// The students the claim page's name states make, one per state and scheme.
+function claimNameStudent(what: 'field' | 'none', scheme: Scheme): string {
+  return `e2e-a11y-claimname-${what}-${scheme}`;
+}
+
 function changePasswordStudent(what: string, scheme: Scheme): string {
   return `e2e-a11y-cpw-${what}-${scheme}`;
 }
@@ -1993,6 +1998,46 @@ const states: PageState[] = [
     },
     present: ['.change-name-page h1', '#change-name-coach-note', '#change-name-done-back'],
     undo: async (page, scheme) => asAdmin(page, (admin) => deleteAccountIfPresent(admin, noNameStudent(scheme))),
+  },
+  {
+    // Choosing a name when claiming: a new student's claim link, opened, the
+    // Display name field below the password, pre-filled, with its hint.
+    name: 'the claim page with the name field',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = claimNameStudent('field', scheme);
+      const claim = await asAdmin(page, async (admin) => {
+        await deleteAccountIfPresent(admin, username);
+        return createAccount(admin, username, username, 'Student');
+      });
+      await gotoSettled(page, claim);
+      await expect(page.locator('#claim-name-field')).toHaveValue(username);
+    },
+    present: ['#claim-password', 'label[for="claim-name-field"]', '#claim-name-hint', '#claim-name-field'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('field', scheme))),
+  },
+  {
+    // The same page for a student whose "Allow changing their own name" was
+    // removed first: no field, only the name they will be called.
+    name: 'the claim page without the name permission',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = claimNameStudent('none', scheme);
+      const claim = await asAdmin(page, async (admin) => {
+        await deleteAccountIfPresent(admin, username);
+        const link = await createAccount(admin, username, username, 'Student');
+        const id = await openManagePage(admin, username);
+        await clickSettled(admin, `#name-self-service-${id}`);
+        await expect(admin.locator(`#name-self-service-state-${id}`)).toHaveText('No');
+        return link;
+      });
+      await gotoSettled(page, claim);
+      await expect(page.locator('#claim-name-note')).toHaveText(`Your name on the site: ${username}.`);
+    },
+    present: ['#claim-password', '#claim-name-note'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('none', scheme))),
   },
   {
     // BLIND SPOT 3 of the five, and the first hidden by state rather than by

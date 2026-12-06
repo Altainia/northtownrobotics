@@ -91,6 +91,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-05-navigation-notifications-design.md` — group 3: the admin bar's
   Content row, the mail icon shown only when contact is in use, a handled message never New, and
   notifications at `/notifications`
+- `docs/superpowers/specs/2026-12-05-accounts-names-and-task-grant-design.md` — group 4: display names
+  (the rules, the unique key, changing your own, a coach's override, the history, choosing one when
+  claiming) and the grant to create, assign and archive tasks
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -414,7 +417,7 @@ Unhandled; a handled message is never New (as the mail icon counts it), so its r
 it (it publishes `/contact`), so `glance-empty.spec.ts`'s own server scans it.
 
 Display names and the task grant (group 4, spec `2026-12-05-accounts-names-and-task-grant-design.md`)
-is in progress; **its data layer is in** (auth migration version 7). **What a display name is** is
+is complete (auth migration version 7). **What a display name is** is
 `src/auth/display_name_rules.{hpp,cpp}`: `normalize_display_name` (ends trimmed, every whitespace run,
 the Unicode spaces included, one space), `display_name_refusal` (empty, `@`, over 40 code points, a Cc
 or invisible Cf character from our own table, or not valid UTF-8) and `display_name_key` (ASCII
@@ -462,6 +465,17 @@ first: "Sam → Samwise, by Coach Rivera, Dec 5, 3:12 pm", "by themselves", `aut
 removed actor, the date through `ui::short_when`) or "No changes." (`#manage-name-history-empty`). Mentions need no
 change: they resolve at write time against a fresh roster and store ids, so a renamed person keeps
 every past mention, the new name reaches them, and the old one reaches nobody (`members.spec.ts`).
+**Choosing a name when claiming**: the claim page (`claim_page.cpp`, a plain form, so the same
+without JavaScript) has, below the password, `ui::add_name_field` with the prefix `claim-name`
+(`#claim-name-field`, `#claim-name-hint`), pre-filled with the current name; without `change_own_name`
+no field, only "Your name on the site: <name>." (`#claim-name-note`). `user_db::redeem_claim(token,
+password, display_name)` applies a changed name in the claim's one write transaction, before the
+password, with the account as its own actor (the history's "by themselves", never `actor::system()`),
+through the same write as `set_display_name` (`write_display_name_locked`); blank, or the stored name
+once normalized, keeps the name and writes no history. A refused name (the rules, a taken key from the
+unique index, or no `change_own_name`, which only a forged post reaches) refuses the whole claim as
+`claim_error::name_refused` with `claim_result::sentence`: nothing written, the token unspent, the typed
+name kept and marked, the password cleared. `e2e/claim-flow.ts`'s `claimAccount` takes a `name`.
 
 ## Project-specific hazards
 

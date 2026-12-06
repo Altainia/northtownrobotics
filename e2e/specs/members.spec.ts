@@ -1128,6 +1128,62 @@ test.describe('changing your own name', () => {
     }
   });
 
+  // Choosing a name when claiming an account: the claim page's Display name,
+  // pre-filled, applied with the password in one step. A taken name refuses
+  // the whole claim and spends nothing, so the same link then claims with
+  // another name, which My account's header card shows.
+  test('claiming with a taken name is refused, and the same link then claims with a new name', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const tail = stamp();
+    const taken = `Taken ${tail}`;
+    const chosen = `Chosen ${tail}`;
+    const holder = `e2e-name-holder-${tail}`;
+    const claimer = `e2e-name-claim-${tail}`;
+    const claim = await asAdmin(browser, async (admin) => {
+      await createAccount(admin, holder, taken, 'Student');
+      return createAccount(admin, claimer, `Before ${tail}`, 'Student');
+    });
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await gotoSettled(page, claim);
+      await expect(page.locator('#claim-name-field')).toHaveValue(`Before ${tail}`);
+      await expect(page.locator('#claim-name-hint')).toHaveText('Up to 40 characters. No @.');
+
+      // The holder's name in another case is the same key: refused, the
+      // typed name kept and the password cleared. Retried as the weak
+      // password above is: a refusal cannot spend the link.
+      await expect(async () => {
+        await submitForm(
+          page,
+          [
+            ['#claim-password', NAME_PASSWORD],
+            ['#claim-name-field', taken.toLowerCase()],
+          ],
+          '.claim-submit',
+        );
+        await expect(page.locator('#claim-summary')).toHaveText('That name is already in use. Choose another.', {
+          timeout: 5_000,
+        });
+      }).toPass({ timeout: 25_000 });
+      await expect(page.locator('#claim-name-field')).toHaveValue(taken.toLowerCase());
+      await expect(page.locator('#claim-name-field')).toHaveAttribute('aria-invalid', 'true');
+      await expect(page.locator('#claim-password')).toHaveValue('');
+
+      // The same link, another name.
+      await claimAccount(page, claim, NAME_PASSWORD, { name: chosen });
+      await expect(page.locator('main')).toContainText('password is set');
+
+      await signInAs(page, claimer, NAME_PASSWORD);
+      await expect(page.locator('.account-identity')).toHaveText(chosen);
+      await expect(page.locator('#signin-name')).toHaveText(chosen);
+    } finally {
+      await context.close();
+      await removeMember(browser, claimer);
+      await removeMember(browser, holder);
+    }
+  });
+
   // Review Focus 3: mentions are resolved when written and stored by id, so a
   // rename changes no past mention, the new name reaches the person, and the
   // old one no longer does.

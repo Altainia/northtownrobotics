@@ -1,14 +1,17 @@
 #include "claim_page.hpp"
 
+#include <Wt/WLineEdit.h>
 #include <Wt/WText.h>
 
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "auth/password_rules.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/name_form.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace
@@ -88,14 +91,39 @@ void claim_page::build_form(long long user_id)
 
 	const auto password = add_password_field(form, "claim-password", "New password", "new-password", true);
 
+	// The display name, below the password and posted with it: pre-filled
+	// with the current name, which, left as it is or blanked, is kept. An
+	// account without change_own_name gets no field, only what it will be
+	// called.
+	std::optional<form_field> name;
+	if(user->name_self_service)
+	{
+		name = ui::add_name_field(form, "claim-name", user->display_name);
+	}
+	else
+	{
+		ui::add_paragraph(form, "Your name on the site: " + user->display_name + ".", "claim-name-note")
+		  ->setId("claim-name-note");
+	}
+
 	auto* const submit = ui::add_button(form, "Set password", ui::button_kind::primary);
 	submit->addStyleClass("claim-submit");
 
-	submit->clicked().connect([this, summary, password] {
+	submit->clicked().connect([this, summary, password, name] {
 		clear_field_error(password);
+		if(name)
+		{
+			clear_field_error(*name);
+		}
 		summary->hide();
 
-		const auto result = m_users.redeem_claim(m_raw_token, password.control->valueText().toUTF8());
+		std::optional<std::string> typed_name;
+		if(name)
+		{
+			typed_name = name->control->valueText().toUTF8();
+		}
+		const auto result =
+		  m_users.redeem_claim(m_raw_token, password.control->valueText().toUTF8(), std::move(typed_name));
 
 		switch(result.error)
 		{
@@ -122,6 +150,22 @@ void claim_page::build_form(long long user_id)
 			summary->setFocus();
 			// The token is NOT consumed here: the same link still works, so
 			// the member can simply try a different password.
+			return;
+		case auth::claim_error::name_refused:
+			// The whole claim was refused and nothing was written: the link
+			// still works. The typed name stays to be corrected; the password
+			// is cleared, as a refused form never sends one back.
+			if(name)
+			{
+				set_field_error(*name, result.sentence);
+			}
+			if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(password.control))
+			{
+				edit->setValueText("");
+			}
+			ui::set_plain_text(summary, result.sentence);
+			summary->show();
+			summary->setFocus();
 			return;
 		}
 	});

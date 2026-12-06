@@ -99,6 +99,10 @@ namespace auth
 		none,
 		invalid_token,
 		weak_password,
+		// The display name typed with the password was refused: the rules,
+		// a name another account holds, or an account without
+		// change_own_name. Nothing was written and the token is unspent.
+		name_refused,
 	};
 
 	struct claim_result
@@ -107,6 +111,8 @@ namespace auth
 		// Meaningful only when error == weak_password.
 		password_problem problem{password_problem::none};
 		long long        user_id{0};
+		// Meaningful only when error == name_refused: the refusal's sentence.
+		std::string      sentence{};
 	};
 
 	// What change_password refused for. `problem` is meaningful only for
@@ -342,7 +348,17 @@ namespace auth
 
 		// Establish a password and consume the token. The token is consumed only
 		// on success — a rejected password leaves the link usable.
-		claim_result redeem_claim(const std::string& raw_token, const std::string& password);
+		//
+		// `display_name`, when given, is the name typed on the claim page.
+		// Blank, or normalizing to the stored name, keeps the name. Any other
+		// is applied in the same transaction as the password, by the account
+		// itself (its history row's actor), under set_display_name's rules:
+		// it needs name_self_service, and a refusal (the rules, or a name
+		// another account holds) refuses the whole claim as name_refused,
+		// writing nothing and leaving the token unspent.
+		claim_result redeem_claim(const std::string&         raw_token,
+		                          const std::string&         password,
+		                          std::optional<std::string> display_name = std::nullopt);
 
 		// A signed-in member changes their own password. Order: the new password
 		// against the policy FIRST (so no reply depends on whether the current
@@ -776,6 +792,12 @@ namespace auth
 		std::expected<std::string, std::string> set_display_name_attempt(const actor&       by,
 		                                                                 long long          subject_id,
 		                                                                 const std::string& name);
+		// redeem_claim's body, for the same reason: a name the key's index
+		// refuses throws out of its write, which has rolled back (password,
+		// token and all) before redeem_claim answers name_refused.
+		claim_result redeem_claim_attempt(const std::string&                raw_token,
+		                                  const std::string&                password,
+		                                  const std::optional<std::string>& display_name);
 
 		// The one body of set_photo_uploader, set_content_drafter,
 		// set_name_self_service and set_task_creator: the actor holds

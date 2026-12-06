@@ -14,6 +14,7 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -3861,4 +3862,108 @@ TEST_CASE("list_users_with_capability refuses change_own_name and create_tasks")
 	                std::logic_error);
 	CHECK_THROWS_AS(f.db.list_users_with_capability(auth::actor::user(f.admin), auth::capability::create_tasks),
 	                std::logic_error);
+}
+
+// ── Choosing a name when claiming an account ──
+
+namespace
+{
+	// A student made for a claim, with the token kept.
+	struct claim_name_fixture: name_fixture
+	{
+		long long   zoe{0};
+		std::string token;
+
+		claim_name_fixture()
+		{
+			const auto created = db.create_user("zoe", "Zoe Grant", auth::role::student, auth::actor::system());
+			REQUIRE(created.has_value());
+			zoe   = created->user_id;
+			token = created->claim_token;
+		}
+	};
+} // namespace
+
+TEST_CASE("redeem_claim with no name, a blank one or the same one keeps the name and writes no history")
+{
+	for(const std::optional<std::string> typed: {std::optional<std::string>{}, std::optional<std::string>{""},
+	                                             std::optional<std::string>{"   "},
+	                                             std::optional<std::string>{"  Zoe   Grant "}})
+	{
+		claim_name_fixture f;
+		const auto         result = f.db.redeem_claim(f.token, "a-fine-passphrase", typed);
+		CHECK(result.error == auth::claim_error::none);
+		CHECK(f.name_of(f.zoe) == "Zoe Grant");
+		CHECK(f.db.name_history(f.zoe).empty());
+		CHECK(f.db.has_usable_credential(f.zoe));
+	}
+}
+
+TEST_CASE("redeem_claim with a changed name stores it and records the account as its own actor")
+{
+	claim_name_fixture f;
+	const auto         result = f.db.redeem_claim(f.token, "a-fine-passphrase", std::string{"  Zo   Grant "});
+	REQUIRE(result.error == auth::claim_error::none);
+	CHECK(f.name_of(f.zoe) == "Zo Grant");
+	CHECK(f.db.has_usable_credential(f.zoe));
+	CHECK_FALSE(f.db.claim_token_user(f.token).has_value());
+
+	const auto history = f.db.name_history(f.zoe);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().actor_id == f.zoe);
+	CHECK(history.front().old_name == "Zoe Grant");
+	CHECK(history.front().new_name == "Zo Grant");
+}
+
+TEST_CASE("redeem_claim with a refused name refuses the claim and spends nothing")
+{
+	SECTION("a name the rules refuse")
+	{
+		claim_name_fixture f;
+		const auto         result = f.db.redeem_claim(f.token, "a-fine-passphrase", std::string{"zoe@example.org"});
+		CHECK(result.error == auth::claim_error::name_refused);
+		CHECK(result.sentence == "A name cannot contain @.");
+		CHECK(f.db.claim_token_user(f.token) == f.zoe);
+		CHECK_FALSE(f.db.has_usable_credential(f.zoe));
+		CHECK(f.name_of(f.zoe) == "Zoe Grant");
+		CHECK(f.db.name_history(f.zoe).empty());
+		const auto events = f.events_of(f.zoe);
+		CHECK(std::ranges::find(events, "claimed") == events.end());
+	}
+	SECTION("a name another account holds, whatever its case")
+	{
+		claim_name_fixture f;
+		const auto         result = f.db.redeem_claim(f.token, "a-fine-passphrase", std::string{"sam LEE"});
+		CHECK(result.error == auth::claim_error::name_refused);
+		CHECK(result.sentence == "That name is already in use. Choose another.");
+		CHECK(f.db.claim_token_user(f.token) == f.zoe);
+		CHECK_FALSE(f.db.has_usable_credential(f.zoe));
+		CHECK(f.name_of(f.zoe) == "Zoe Grant");
+		CHECK(f.db.name_history(f.zoe).empty());
+
+		// Nothing of the refused write was left queued: the same link, with
+		// another name, claims, and only that change is recorded.
+		const auto again = f.db.redeem_claim(f.token, "a-fine-passphrase", std::string{"Zoe G"});
+		REQUIRE(again.error == auth::claim_error::none);
+		CHECK(f.name_of(f.zoe) == "Zoe G");
+		CHECK(f.name_of(f.sam) == "Sam Lee");
+		REQUIRE(f.db.name_history(f.zoe).size() == 1);
+		CHECK(f.db.has_usable_credential(f.zoe));
+	}
+}
+
+TEST_CASE("redeem_claim refuses a changed name from an account without change_own_name")
+{
+	claim_name_fixture f;
+	REQUIRE(f.db.set_name_self_service(auth::actor::user(f.coach), f.zoe, false));
+
+	const auto refused = f.db.redeem_claim(f.token, "a-fine-passphrase", std::string{"Zo Grant"});
+	CHECK(refused.error == auth::claim_error::name_refused);
+	CHECK(refused.sentence == "Your name can be changed by a coach.");
+	CHECK(f.db.claim_token_user(f.token) == f.zoe);
+	CHECK(f.name_of(f.zoe) == "Zoe Grant");
+
+	// The name as it is still claims.
+	CHECK(f.db.redeem_claim(f.token, "a-fine-passphrase", std::string{"Zoe Grant"}).error ==
+	      auth::claim_error::none);
 }

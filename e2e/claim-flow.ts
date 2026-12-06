@@ -108,14 +108,25 @@ export async function claimAccount(
   page: Page,
   claimPath: string,
   password: string,
-  options: { spentAfterPendingIsClaimed?: boolean } = {},
+  options: { spentAfterPendingIsClaimed?: boolean; name?: string } = {},
 ) {
   let sawPending = false;
 
   for (let attempt = 1; attempt <= 5; attempt++) {
     await gotoSettled(page, claimPath);
     await expect(page.locator('#claim-password')).toBeVisible();
-    await submitForm(page, [['#claim-password', password]], '.claim-submit');
+    // `name`, when given, is typed into the Display name field too: the
+    // claim applies it with the password, in one step.
+    await submitForm(
+      page,
+      options.name === undefined
+        ? [['#claim-password', password]]
+        : [
+            ['#claim-password', password],
+            ['#claim-name-field', options.name],
+          ],
+      '.claim-submit',
+    );
 
     const outcome = await claimOutcome(page);
     if (outcome === 'claimed') {

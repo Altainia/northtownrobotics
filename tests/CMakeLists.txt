@@ -842,6 +842,7 @@ add_executable(test_claim_page test_claim_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/claim_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_claim_page PRIVATE ${CMAKE_SOURCE_DIR}/src)

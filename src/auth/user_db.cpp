@@ -131,6 +131,31 @@ namespace
 		       std::string_view::npos;
 	}
 
+	// The one write of a new display name, inside the caller's write
+	// transaction, once its authority and the rules have answered: the row
+	// and its key, flushed BEFORE the history row exists, so a taken key
+	// throws here with nothing new in the session for the rollback to miss;
+	// then the history row, `by` as its actor. set_display_name and
+	// redeem_claim (where the account acts as itself) both write through it.
+	void write_display_name_locked(Wt::Dbo::Session&                session,
+	                               Wt::Dbo::ptr<user_record>& subject,
+	                               const auth::actor&               by,
+	                               const std::string&               name)
+	{
+		const auto old_name                = subject->display_name;
+		subject.modify()->display_name     = name;
+		subject.modify()->display_name_key = auth::display_name_key(name);
+		session.flush();
+
+		auto change        = std::make_unique<display_name_change_record>();
+		change->subject_id = subject.id();
+		change->actor_id   = by.stored_id();
+		change->old_name   = old_name;
+		change->new_name   = name;
+		change->changed_at = Wt::WDateTime::currentDateTime();
+		session.add(std::move(change));
+	}
+
 	// Runs a hook list, and when a hook throws, flushes what it left queued
 	// before letting the exception go on to the transaction guard.
 	//
@@ -817,7 +842,28 @@ namespace auth
 		return row->user_id;
 	}
 
-	claim_result user_db::redeem_claim(const std::string& raw_token, const std::string& password)
+	claim_result user_db::redeem_claim(const std::string&         raw_token,
+	                                   const std::string&         password,
+	                                   std::optional<std::string> display_name)
+	{
+		try
+		{
+			return redeem_claim_attempt(raw_token, password, display_name);
+		}
+		catch(const Wt::Dbo::Exception& e)
+		{
+			if(!is_display_name_clash(e))
+			{
+				throw;
+			}
+			return claim_result{claim_error::name_refused, password_problem::none, 0,
+			                    std::string{display_name_taken_sentence}};
+		}
+	}
+
+	claim_result user_db::redeem_claim_attempt(const std::string&                raw_token,
+	                                           const std::string&                password,
+	                                           const std::optional<std::string>& display_name)
 	{
 		// The checks and the bcrypt first, in a read-only transaction of
 		// their own: the hash takes a quarter of a second, and holding the
@@ -825,8 +871,9 @@ namespace auth
 		// (and one waiting past the busy timeout fails). The write below
 		// re-reads the token and the account, so a link spent or an account
 		// removed meanwhile is still refused.
-		std::string hash;
-		long long   expected_user_id{0};
+		std::string                hash;
+		long long                  expected_user_id{0};
+		std::optional<std::string> new_name;
 		{
 			Wt::Dbo::Transaction read{m_dbo};
 			const auto           row = claim_row_locked(raw_token);
@@ -847,21 +894,63 @@ namespace auth
 				// link.
 				return claim_result{claim_error::weak_password, problem, 0};
 			}
+			// The name typed with the password. Blank, or the stored name
+			// once normalized, keeps the name; anything else must pass
+			// set_display_name's rules before the bcrypt is spent on it. Its
+			// authority first, as there: an account without change_own_name
+			// learns nothing about which names are taken. The page shows no
+			// field to such an account, so this answers a forged post.
+			if(display_name.has_value())
+			{
+				auto name = normalize_display_name(*display_name);
+				if(!name.empty() && name != user->display_name)
+				{
+					if(!user->name_self_service)
+					{
+						return claim_result{claim_error::name_refused, password_problem::none, 0,
+						                    "Your name can be changed by a coach."};
+					}
+					if(auto refusal = display_name_refusal(name))
+					{
+						return claim_result{claim_error::name_refused, password_problem::none, 0,
+						                    std::move(*refusal)};
+					}
+					new_name = std::move(name);
+				}
+			}
 			expected_user_id = row->user_id;
 		}
 		hash = hash_password(password);
 
-		write_transaction t{*m_conn, m_dbo};
+		// Before the transaction, so it is destroyed after it: see
+		// discard_on_unwind. A taken name throws out of the write below.
+		const discard_on_unwind discard{m_dbo};
+		write_transaction       t{*m_conn, m_dbo};
 
 		auto row = claim_row_locked(raw_token);
 		if(!row || row->user_id != expected_user_id)
 		{
 			return claim_result{claim_error::invalid_token, password_problem::none, 0};
 		}
-		const auto user = m_dbo.find<user_record>().where("id = ?").bind(row->user_id).resultValue();
+		auto user = m_dbo.find<user_record>().where("id = ?").bind(row->user_id).resultValue();
 		if(!user)
 		{
 			return claim_result{claim_error::invalid_token, password_problem::none, 0};
+		}
+
+		// The name first, in this one transaction with the password and the
+		// token: a refusal here (the permission removed meanwhile, or the
+		// key's unique index throwing for a name taken since the read) rolls
+		// back everything, and the link still works. The account is its own
+		// actor: the history reads "by themselves".
+		if(new_name.has_value() && *new_name != user->display_name)
+		{
+			if(!user->name_self_service)
+			{
+				return claim_result{claim_error::name_refused, password_problem::none, 0,
+				                    "Your name can be changed by a coach."};
+			}
+			write_display_name_locked(m_dbo, user, actor::user(user.id()), *new_name);
 		}
 
 		user.modify()->password_hash = hash;
@@ -2049,20 +2138,7 @@ namespace auth
 			return name;
 		}
 
-		const auto old_name                = subject->display_name;
-		subject.modify()->display_name     = name;
-		subject.modify()->display_name_key = display_name_key(name);
-		// Flushed before the history row exists: a taken key throws here,
-		// with nothing new in the session for the rollback to miss.
-		m_dbo.flush();
-
-		auto change        = std::make_unique<display_name_change_record>();
-		change->subject_id = subject_id;
-		change->actor_id   = by.stored_id();
-		change->old_name   = old_name;
-		change->new_name   = name;
-		change->changed_at = Wt::WDateTime::currentDateTime();
-		m_dbo.add(std::move(change));
+		write_display_name_locked(m_dbo, subject, by, name);
 
 		guard->commit();
 		return name;

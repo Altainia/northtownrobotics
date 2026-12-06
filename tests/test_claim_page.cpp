@@ -288,3 +288,174 @@ TEST_CASE("the done text says other browsers were signed out")
 	page.htmlText(out);
 	CHECK(out.str().find("Any other browser signed in to this account has been signed out.") != std::string::npos);
 }
+
+// ── Choosing a name when claiming an account ──
+
+namespace
+{
+	Wt::WLineEdit* line_edit(Wt::WWidget* page, const std::string& id)
+	{
+		return dynamic_cast<Wt::WLineEdit*>(find_by_id(page, id));
+	}
+
+	void submit_claim(claim_page& page, const std::string& password, const std::string& name)
+	{
+		line_edit(&page, "claim-password")->setValueText(password);
+		auto* const field = line_edit(&page, "claim-name-field");
+		REQUIRE(field != nullptr);
+		field->setValueText(Wt::WString::fromUTF8(name));
+		dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
+	}
+
+	std::string rendered(claim_page& page)
+	{
+		std::stringstream out;
+		page.htmlText(out);
+		return out.str();
+	}
+} // namespace
+
+TEST_CASE("the claim page shows Display name pre-filled with the current name")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    created = db.create_user("alice", "Alice Moss", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+
+	claim_page  page{created->claim_token, db, [] {}};
+	auto* const field = line_edit(&page, "claim-name-field");
+	REQUIRE(field != nullptr);
+	CHECK(field->valueText().toUTF8() == "Alice Moss");
+	CHECK(find_by_id(&page, "claim-name-hint") != nullptr);
+	CHECK(field->attributeValue("aria-describedby").toUTF8() == "claim-name-hint claim-name-field-error");
+
+	const auto html = rendered(page);
+	CHECK(html.find("Display name") != std::string::npos);
+	CHECK(html.find("Up to 40 characters. No @.") != std::string::npos);
+	// Below the password field.
+	CHECK(html.find(R"(id="claim-password")") < html.find(R"(id="claim-name-field")"));
+	CHECK(html.find("Your name on the site") == std::string::npos);
+}
+
+TEST_CASE("a claim with the name blank or unchanged keeps the name and writes no history")
+{
+	for(const std::string typed: {"", "   ", "Alice Moss", " Alice   Moss "})
+	{
+		Wt::Test::WTestEnvironment env;
+		Wt::WApplication           app{env};
+
+		auth::user_db db{":memory:"};
+		const auto    created = db.create_user("alice", "Alice Moss", auth::role::student, auth::actor::system());
+		REQUIRE(created.has_value());
+
+		claim_page page{created->claim_token, db, [] {}};
+		submit_claim(page, "a-fine-passphrase", typed);
+
+		CHECK(db.has_usable_credential(created->user_id));
+		CHECK(db.find_user_by_id(created->user_id)->display_name == "Alice Moss");
+		CHECK(db.name_history(created->user_id).empty());
+	}
+}
+
+TEST_CASE("a claim with a changed name stores it and records the account as actor")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    created = db.create_user("alice", "Alice Moss", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+
+	int        calls = 0;
+	claim_page page{created->claim_token, db, [&calls] { ++calls; }};
+	submit_claim(page, "a-fine-passphrase", "  Ally   Moss ");
+
+	CHECK(calls == 1);
+	CHECK(db.has_usable_credential(created->user_id));
+	CHECK(db.find_user_by_id(created->user_id)->display_name == "Ally Moss");
+	const auto history = db.name_history(created->user_id);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().actor_id == created->user_id);
+	CHECK(history.front().new_name == "Ally Moss");
+}
+
+TEST_CASE("a refused name refuses the claim, keeps the token unspent, keeps the typed name and clears the passwords")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    created = db.create_user("alice", "Alice Moss", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+
+	int        calls = 0;
+	claim_page page{created->claim_token, db, [&calls] { ++calls; }};
+	submit_claim(page, "a-fine-passphrase", "alice@example.org");
+
+	CHECK(calls == 0);
+	CHECK(count_headings(&page, "h1") == 1);
+	CHECK(db.claim_token_user(created->claim_token) == created->user_id);
+	CHECK_FALSE(db.has_usable_credential(created->user_id));
+	CHECK(db.find_user_by_id(created->user_id)->display_name == "Alice Moss");
+	CHECK(db.name_history(created->user_id).empty());
+
+	auto* const name = line_edit(&page, "claim-name-field");
+	REQUIRE(name != nullptr);
+	CHECK(name->valueText().toUTF8() == "alice@example.org");
+	CHECK(name->attributeValue("aria-invalid").toUTF8() == "true");
+	CHECK(line_edit(&page, "claim-password")->valueText().empty());
+
+	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(&page, "claim-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	CHECK(summary->text().toUTF8() == "A name cannot contain @.");
+
+	// The same page, another name: the claim goes through.
+	submit_claim(page, "a-fine-passphrase", "Ally Moss");
+	CHECK(calls == 1);
+	CHECK(db.find_user_by_id(created->user_id)->display_name == "Ally Moss");
+}
+
+TEST_CASE("a taken name on the claim page gives the taken sentence")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	REQUIRE(db.create_user("bob", "Bob Okafor", auth::role::student, auth::actor::system()).has_value());
+	const auto created = db.create_user("alice", "Alice Moss", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+
+	claim_page page{created->claim_token, db, [] {}};
+	submit_claim(page, "a-fine-passphrase", "bob okafor");
+
+	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(&page, "claim-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK(summary->text().toUTF8() == "That name is already in use. Choose another.");
+	CHECK(line_edit(&page, "claim-name-field")->valueText().toUTF8() == "bob okafor");
+	CHECK(db.claim_token_user(created->claim_token) == created->user_id);
+}
+
+TEST_CASE("without change_own_name the claim page has no name field and says the name")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    coach = db.create_user("cass", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(coach.has_value());
+	const auto created = db.create_user("alice", "Alice Moss", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+	REQUIRE(db.set_name_self_service(auth::actor::user(coach->user_id), created->user_id, false));
+
+	claim_page page{created->claim_token, db, [] {}};
+	CHECK(find_by_id(&page, "claim-name-field") == nullptr);
+	CHECK(rendered(page).find("Your name on the site: Alice Moss.") != std::string::npos);
+
+	line_edit(&page, "claim-password")->setValueText("a-fine-passphrase");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
+	CHECK(db.has_usable_credential(created->user_id));
+	CHECK(db.name_history(created->user_id).empty());
+}
