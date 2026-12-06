@@ -652,7 +652,8 @@ namespace tasks
 		edit->setAttributeValue("step", "1");
 		m_limit = add_form_field(card.body, "tasks-settings-max-attachment", std::string{max_attachment_label},
 		                         std::move(edit), true);
-		m_limit.control->setValueText(Wt::WString::fromUTF8(std::to_string(m_shown.max_attachment_mb)));
+		m_shown_limit = m_shown.max_attachment_mb;
+		m_limit.control->setValueText(Wt::WString::fromUTF8(std::to_string(m_shown_limit)));
 		// The server's ceiling, beside the field: why the number stops there.
 		ui::add_block(dynamic_cast<Wt::WContainerWidget*>(m_limit.control->parent()),
 		              "From 1 to " + std::to_string(ceiling) + " MB, this server's limit.", "field-help")
@@ -696,18 +697,22 @@ namespace tasks
 			return;
 		}
 
-		// Only this field: the permission boxes are written as stored.
-		settings_entry next    = m_shown;
+		// Only this field: the permission boxes are sent equal to `seen`, so
+		// they are written as stored, whatever this screen's boxes show.
+		settings_entry seen    = m_shown;
+		seen.max_attachment_mb = m_shown_limit;
+		settings_entry next    = seen;
 		next.max_attachment_mb = *value;
-		const auto result      = m_db.update_settings(next, m_actor_id, m_shown);
+		const auto result      = m_db.update_settings(next, m_actor_id, seen);
 		if(!result)
 		{
 			m_status.report("The attachment limit could not be saved.");
 			return;
 		}
 
-		m_shown = m_db.settings();
-		m_limit.control->setValueText(Wt::WString::fromUTF8(std::to_string(m_shown.max_attachment_mb)));
+		// This card's baseline alone: the boxes still show what m_shown holds.
+		m_shown_limit = m_db.settings().max_attachment_mb;
+		m_limit.control->setValueText(Wt::WString::fromUTF8(std::to_string(m_shown_limit)));
 		rebuild_log();
 		ui::mark_saved(m_limit_save, std::string{attachments_form_id});
 		m_status.announce(*result == 0 ? "Nothing changed." : "Attachment limit saved.");
@@ -947,10 +952,12 @@ namespace tasks
 		}
 
 		// What is stored now, another manager's changes included, becomes
-		// what the boxes show and the next save's baseline.
-		m_shown = m_db.settings();
+		// what the boxes show and the next save's baseline: the boxes only.
+		// The limit field still shows m_shown_limit, so that stays its baseline.
+		const auto stored = m_db.settings();
 		for(const auto& spec: toggle_specs)
 		{
+			m_shown.*(spec.member) = stored.*(spec.member);
 			if(auto* const box = dynamic_cast<Wt::WCheckBox*>(find(std::string{spec.field_name})))
 			{
 				box->setChecked(m_shown.*(spec.member));

@@ -200,10 +200,19 @@ namespace tasks
 
 		status_region    m_status;
 		Wt::WPushButton* m_save{nullptr};
-		// What the permission boxes show, as loaded or as last saved: the
-		// baseline a save compares each box with, so only this screen's own
-		// changes are written (task_db::update_settings' `seen`).
+		// Each card's baseline, as loaded or as that card last saved: what a
+		// save compares its controls with, so only this screen's own changes
+		// are written (task_db::update_settings' `seen`). Kept apart, and each
+		// refreshed only by its own card's save, which redraws only its own
+		// controls: a baseline taking in another coach's change that its
+		// controls do not show would make the next save write the stale
+		// control back as this coach's change.
+		//
+		// The permission boxes. Its max_attachment_mb is never compared (a
+		// permissions save sends it as `seen` sends it).
 		settings_entry   m_shown;
+		// The limit field.
+		int              m_shown_limit{0};
 		// The Attachments card: the board's limit for files that are not
 		// images, saved by its own button (a field, not a box, so not
 		// Save permissions').

@@ -866,3 +866,58 @@ TEST_CASE("Save permissions leaves the attachment limit as it is stored")
 	CHECK(db.settings().max_attachment_mb == 12);
 	CHECK_FALSE(db.settings().allow_abandon);
 }
+
+TEST_CASE("a Save limit does not let a later Save permissions revert another coach's box")
+{
+	// Each card's save refreshes only its own part of the baseline: the limit
+	// card must not take in a box the permissions card still shows as it was.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+
+	temp_db        file{"settings-limit-then-permissions"};
+	tasks::task_db db{file.path()};
+
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+
+	auto other          = db.settings();
+	other.allow_abandon = false;
+	REQUIRE(db.update_settings(other, 2).has_value());
+
+	view.set_attachment_limit_for_test("12");
+	view.save_attachment_limit_for_test();
+	REQUIRE(db.settings().max_attachment_mb == 12);
+
+	view.set_toggle_for_test("allow_member_edit_details", false);
+	view.save_for_test();
+
+	const auto stored = db.settings();
+	CHECK_FALSE(stored.allow_member_edit_details);
+	CHECK_FALSE(stored.allow_abandon);
+	CHECK(stored.max_attachment_mb == 12);
+}
+
+TEST_CASE("a Save permissions does not let a later Save limit revert another coach's limit")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+
+	temp_db        file{"settings-permissions-then-limit"};
+	tasks::task_db db{file.path()};
+
+	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
+
+	auto other              = db.settings();
+	other.max_attachment_mb = 20;
+	REQUIRE(db.update_settings(other, 2).has_value());
+
+	view.set_toggle_for_test("allow_member_edit_details", false);
+	view.save_for_test();
+	REQUIRE_FALSE(db.settings().allow_member_edit_details);
+
+	// The limit field untouched, as a no-JavaScript Save limit posts it.
+	view.save_attachment_limit_for_test();
+	CHECK(db.settings().max_attachment_mb == 20);
+	CHECK_FALSE(db.settings().allow_member_edit_details);
+}
