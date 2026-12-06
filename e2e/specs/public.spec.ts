@@ -207,7 +207,7 @@ test.describe('a new robot', () => {
         ['#signin-username', publicAdminCredentials.username],
         ['#signin-password', publicAdminCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
 

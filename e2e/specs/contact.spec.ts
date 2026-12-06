@@ -30,7 +30,7 @@ test.describe('contact form', () => {
     // than the per-field errors this test is actually about. Wait past the
     // minimum submit time first, same as the other validation-focused tests.
     await page.waitForTimeout(3500);
-    await page.locator('.button-primary').click();
+    await page.locator('main .button-primary').click();
 
     await expect(page.locator('#form-summary')).toBeVisible();
     await expect(page.locator(':focus')).toHaveAttribute('id', 'form-summary');
@@ -46,7 +46,7 @@ test.describe('contact form', () => {
 
     // Wait past the minimum submit time so the honeypot timer is not what fires.
     await page.waitForTimeout(3500);
-    await page.locator('.button-primary').click();
+    await page.locator('main .button-primary').click();
 
     await expect(page.locator('#contact-email-error')).not.toBeEmpty();
     await expect(page.locator('#contact-email')).toHaveAttribute('aria-invalid', 'true');
@@ -56,7 +56,7 @@ test.describe('contact form', () => {
     await page.fill('#contact-name', 'A. Parent');
     await page.fill('#contact-email', 'parent@example.com');
     await page.fill('#contact-body', 'Hello there');
-    await page.locator('.button-primary').click();
+    await page.locator('main .button-primary').click();
 
     const summary = page.locator('#form-summary');
     await expect(summary).toBeVisible();
@@ -72,7 +72,7 @@ test.describe('contact form', () => {
     await page.fill('#contact-body', 'How does my student join?');
 
     await page.waitForTimeout(3500);
-    await page.locator('.button-primary').click();
+    await page.locator('main .button-primary').click();
 
     const success = page.locator('.form-success');
     await expect(success).toHaveAttribute('aria-live', 'polite');

@@ -826,16 +826,14 @@ html.board-pen-near .board[data-drag="on"] .board-card {
   margin-bottom: 0;
 }
 
-// Write / Preview.
-.task-description-tabs {
-  display: flex;
-  gap: 2px;
+// The description as it reads, for someone who cannot edit it (an editor
+// gets ui::md_editor, _md_editor.scss): a description can carry a link, so
+// this needs real link styling, not just body text.
+.task-description-label {
+  font-weight: 600;
+  margin-bottom: v.$space-xs;
 }
 
-// Each tab in .task-description-tabs is the folder tab family (_buttons.scss).
-
-// The rendered CommonMark preview: a description can carry a link, so this
-// needs real link styling, not just body text.
 .task-description-preview {
   min-height: 4rem;
   padding: v.$space-md;

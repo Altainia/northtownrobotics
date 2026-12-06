@@ -88,7 +88,9 @@ set(NTR_TASK_EDITOR_SRC
   ${CMAKE_SOURCE_DIR}/src/tasks/task_header.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_details_panel.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/archive_form.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp)
+  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp
+  # The description's and the archive reason's Markdown editor.
+  ${CMAKE_SOURCE_DIR}/src/widgets/md_editor.cpp)
 set(NTR_TASK_PAGE_SRC
   ${NTR_TASK_EDITOR_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
@@ -494,6 +496,12 @@ if(NODE_EXECUTABLE)
   add_test(
     NAME    js_confirm_rules
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_confirm_rules.mjs
+  )
+  # md_editor.js's text transforms (the toolbar's presses and the link
+  # popup's address check), without a browser.
+  add_test(
+    NAME    js_md_editor
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_md_editor.mjs
   )
 else()
   message(STATUS "Node.js not found — skipping the CSS contrast gate")
@@ -1625,6 +1633,8 @@ catch_discover_tests(test_blockers_section)
 add_executable(test_comment_thread test_comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  # The comment box's and a comment edit's Markdown editor.
+  ${CMAKE_SOURCE_DIR}/src/widgets/md_editor.cpp
   # A comment's Delete asks in the screen's confirmation popup.
   ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
@@ -2386,3 +2396,17 @@ add_executable(test_confirm_popup test_confirm_popup.cpp
 target_include_directories(test_confirm_popup PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_confirm_popup PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_confirm_popup)
+
+# test_md_editor — ui::md_editor (src/widgets/md_editor.hpp): a Markdown
+# field's toolbar, its Write / Preview pair, and the server's preview (the
+# public pages' own rendering, an empty field's "Nothing to preview.", and a
+# Preview button below the field without JavaScript).
+add_executable(test_md_editor test_md_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/md_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp)
+target_include_directories(test_md_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_md_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test PkgConfig::CMARK)
+catch_discover_tests(test_md_editor)

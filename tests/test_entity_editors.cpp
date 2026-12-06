@@ -13,6 +13,7 @@
 #include "admin/entity_snapshot.hpp"
 #include "admin/event_editor.hpp"
 #include "admin/robot_editor.hpp"
+#include "md_toolbar_check.hpp"
 #include "admin/sponsor_editor.hpp"
 #include "admin_test_fixture.hpp"
 #include "attendance/team_clock.hpp"
@@ -201,6 +202,12 @@ TEST_CASE("the robot editor keeps NEEDS-INPUT markers intact")
 	// Anchored to the control, not to the page: the marker appearing anywhere
 	// in the markup would also be satisfied by a help text mentioning it.
 	CHECK(value_of(*ed, "robot-description") == r.description);
+
+	// Each of the three Markdown fields has the toolbar (ui::md_editor).
+	for(const auto* field: {"robot-description", "robot-specs", "robot-awards"})
+	{
+		test_support::check_md_toolbar(html, field, field);
+	}
 
 	// The slug help is a <p>, not a bare <div>. setInline(false) alone gives a
 	// <div>, and a paragraph of prose emitted as one is not what a screen

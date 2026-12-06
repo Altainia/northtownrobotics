@@ -36,7 +36,7 @@ async function signIn(page: Page, who: { username: string; password: string }) {
       ['#signin-username', who.username],
       ['#signin-password', who.password],
     ],
-    '.button-primary',
+    'main .button-primary',
   );
   await expect(page.locator('.account-panel')).toBeVisible();
 }

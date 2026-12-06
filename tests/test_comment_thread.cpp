@@ -29,6 +29,7 @@
 #include "widgets/modal_dialog.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
+#include "md_toolbar_check.hpp"
 
 namespace
 {
@@ -221,6 +222,32 @@ TEST_CASE("a markdown link in a body renders as an anchor", "[comment_thread]")
 
 	const auto html = render(thread);
 	CHECK(html.find("href=\"https://grabcad.com/model\"") != std::string::npos);
+}
+
+TEST_CASE("the comment box and a comment's edit form have the Markdown toolbar", "[comment_thread]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-toolbar"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
+	REQUIRE(author.has_value());
+	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
+	const auto comment_id = db.post_comment(task_id, author->user_id, "First **draft**.", {});
+	REQUIRE(comment_id != 0);
+
+	tasks::comment_thread thread{db, task_id,
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
+	test_support::check_md_toolbar(render(thread), "comment-body", "comment-body");
+
+	auto* const edit = dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-edit-" + std::to_string(comment_id)));
+	REQUIRE(edit != nullptr);
+	edit->clicked().emit(Wt::WMouseEvent{});
+	const auto input = "comment-edit-input-" + std::to_string(comment_id);
+	test_support::check_md_toolbar(render(thread), input, input);
 }
 
 TEST_CASE("raw HTML in a body does not render as markup", "[comment_thread]")

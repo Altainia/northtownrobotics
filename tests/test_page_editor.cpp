@@ -3,6 +3,7 @@
 #include <string>
 
 #include "admin_test_fixture.hpp"
+#include "md_toolbar_check.hpp"
 #include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
@@ -70,6 +71,10 @@ TEST_CASE("the editor shows a body field for authored types only")
 	// numbers here and diverge the moment anything is reordered or deleted.
 	CHECK(html.find("section-" + std::to_string(authored) + "-body") != std::string::npos);
 	CHECK(html.find("section-" + std::to_string(rendered) + "-body") == std::string::npos);
+
+	// The body is a Markdown field, with the toolbar (ui::md_editor).
+	const auto body = "section-" + std::to_string(authored) + "-body";
+	test_support::check_md_toolbar(html, body, body);
 }
 
 TEST_CASE("a gallery section labels its asset_key field as an album")

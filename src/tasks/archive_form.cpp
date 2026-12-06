@@ -13,6 +13,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/button.hpp"
+#include "widgets/md_editor.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -30,7 +31,7 @@ namespace tasks
 	}
 
 	archive_form::archive_form(long long task_id, const std::string& task_title, archive_form_mode mode,
-	                           std::function<void()> on_confirm)
+	                           std::function<void()> on_confirm, std::string site_url, ui::own_links own)
 	{
 		setStyleClass("archive-form");
 
@@ -45,6 +46,11 @@ namespace tasks
 		m_reason.control->setStyleClass("archive-reason");
 		ui::add_block(this, "Posted as a comment on the task.", "field-help")->setId("archive-reason-help");
 		m_reason.control->setAttributeValue("aria-describedby", "archive-reason-help archive-reason-error");
+		// Posted as a comment, so written as one: the same toolbar and preview.
+		auto* const reason = dynamic_cast<Wt::WTextArea*>(m_reason.control);
+		ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(reason->parent()), reason, "archive-reason",
+		                  std::move(site_url))
+		  ->set_own_links(own);
 
 		auto* const actions = addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("archive-form-actions");
@@ -87,12 +93,13 @@ namespace tasks
 	Wt::WWidget* archive_form::first_control() const { return m_reason.control; }
 
 	archive_task_page::archive_task_page(task_db& db, auth::user_db& users, long long task_id,
-	                                     ui::actor_check check, long long viewer_id):
+	                                     ui::actor_check check, long long viewer_id, std::string site_url):
 	  m_db{db},
 	  m_users{users},
 	  m_task_id{task_id},
 	  m_check{std::move(check)},
-	  m_viewer_id{viewer_id}
+	  m_viewer_id{viewer_id},
+	  m_site_url{std::move(site_url)}
 	{
 		setStyleClass("archive-task-page");
 		m_status.attach(this, "archive-page-summary");
@@ -112,7 +119,8 @@ namespace tasks
 			return;
 		}
 		m_version = task->version;
-		m_form    = addNew<archive_form>(m_task_id, task->title, archive_form_mode::page, [this] { confirm(); });
+		m_form    = addNew<archive_form>(m_task_id, task->title, archive_form_mode::page, [this] { confirm(); },
+		                                    m_site_url, ui::own_links::same_tab);
 	}
 
 	void archive_task_page::set_reason_for_test(const std::string& reason)

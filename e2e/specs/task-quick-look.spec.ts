@@ -37,7 +37,7 @@ async function signIn(page: Page, who: Credentials) {
       ['#signin-username', who.username],
       ['#signin-password', who.password],
     ],
-    '.button-primary',
+    'main .button-primary',
   );
   await expect(page.locator('.account-panel')).toBeVisible();
 }
@@ -723,5 +723,148 @@ test.describe('the quick look, as a coach', () => {
     expect(box.y).toBeLessThanOrEqual(1);
     expect(box.width).toBeGreaterThanOrEqual(389);
     expect(box.height).toBeGreaterThanOrEqual(843);
+  });
+});
+
+// The Markdown toolbar (ui::md_editor, resources/js/md_editor.js) on the task
+// page's description: a press is typing the browser did, so the page's Save
+// follows it and Ctrl+Z takes it back; the link popup checks the address; and
+// Preview is the server's rendering of what is in the field.
+test.describe('the Markdown toolbar, on the task page', () => {
+  test.use({ storageState: quickLookCoachStateFile });
+
+  async function openTaskPage(page: Page, what: string): Promise<Locator> {
+    const title = uniqueTitle(what);
+    await createTask(page, title);
+    const id = await taskId(page, title);
+    await gotoSettled(page, `/tasks/${id}`);
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await expect(page.locator('#task-description-toolbar')).toBeVisible();
+    return page.locator('#task-editor-description');
+  }
+
+  // Selects `from`..`to` in the field, as a person dragging over it would.
+  async function select(field: Locator, from: number, to: number) {
+    await field.focus();
+    await field.evaluate((el, [a, b]) => (el as HTMLTextAreaElement).setSelectionRange(a, b), [from, to]);
+  }
+
+  test('Bold on a selection wraps it, enables Save, and Ctrl+Z undoes it', async ({ page }) => {
+    const field = await openTaskPage(page, 'bold');
+    await expect(page.locator('#save-task')).toBeDisabled();
+    await field.fill('a bold word');
+    await page.locator('#save-task').waitFor();
+    // Saved state for the comparison below: start clean.
+    await clickSettled(page, '#save-task');
+    await expect(page.locator('#save-task')).toBeDisabled();
+
+    await select(field, 2, 6);
+    await page.locator('#task-description-bold').click();
+    await expect(field).toHaveValue('a **bold** word');
+    await expect(field).toBeFocused();
+    expect(await field.evaluate((el) => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd])).toEqual([4, 8]);
+    await expect(page.locator('#save-task')).toBeEnabled();
+    await expect(page.locator('#task-unsaved')).toHaveText(/^Unsaved changes/);
+
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(field).toHaveValue('a bold word');
+    await expect(page.locator('#save-task')).toBeDisabled();
+  });
+
+  test('Ctrl+B in the field, and the other buttons, each do their one thing', async ({ page }) => {
+    const field = await openTaskPage(page, 'keys');
+    await field.fill('word');
+    await select(field, 0, 4);
+    await page.keyboard.press('Control+b');
+    await expect(field).toHaveValue('**word**');
+    await page.keyboard.press('Control+i');
+    await expect(field).toHaveValue('**_word_**');
+
+    await field.fill('line');
+    await select(field, 0, 0);
+    await page.locator('#task-description-heading').click();
+    await expect(field).toHaveValue('### line');
+    await page.locator('#task-description-heading').click();
+    await expect(field).toHaveValue('line');
+    await page.locator('#task-description-bullets').click();
+    await expect(field).toHaveValue('- line');
+
+    // The toolbar is one Tab stop; the arrows move within it.
+    await page.locator('#task-description-bold').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#task-description-italic')).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(page.locator('#task-description-code')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#task-description-bold')).toBeFocused();
+    await expect(page.locator('#task-description-toolbar [tabindex="0"]')).toHaveCount(1);
+  });
+
+  test('the link popup inserts [t](https://x), refuses javascript:, and Escape closes it', async ({ page }) => {
+    const field = await openTaskPage(page, 'link');
+    await field.fill('see t here');
+    await select(field, 4, 5);
+    await page.locator('#task-description-link').click();
+    const dialog = page.locator('#link-dialog');
+    await expect(dialog).toBeVisible();
+    // The selection is the text, so the address is what is asked for.
+    await expect(page.locator('#link-text')).toHaveValue('t');
+    await expect(page.locator('#link-address')).toBeFocused();
+
+    await page.locator('#link-address').fill('javascript:alert(1)');
+    await page.locator('#link-insert').click();
+    await expect(page.locator('#link-address-error')).toHaveText(
+      'Enter a web address (https://…), an email (mailto:…) or a page on this site (/…).',
+    );
+    await expect(page.locator('#link-address')).toHaveAttribute('aria-invalid', 'true');
+    await expect(dialog).toBeVisible();
+    await expect(field).toHaveValue('see t here');
+
+    await page.locator('#link-address').fill('https://x');
+    await expect(page.locator('#link-address-error')).toHaveText('');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(field).toHaveValue('see [t](https://x) here');
+    await expect(field).toBeFocused();
+    await expect(page.locator('#save-task')).toBeEnabled();
+
+    // Ctrl+K opens it from the field; Escape closes it with nothing typed.
+    await page.keyboard.press('Control+k');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#link-text')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(field).toHaveValue('see [t](https://x) here');
+  });
+
+  test("Preview is the server's rendering: a live link, no javascript: link, and an empty field says so", async ({
+    page,
+  }) => {
+    const field = await openTaskPage(page, 'preview');
+    await clickSettled(page, '#task-description-preview-tab');
+    await expect(page.locator('#task-description-preview')).toHaveText('Nothing to preview.');
+    await expect(field).toBeHidden();
+    await expect(page.locator('#task-description-toolbar')).toBeHidden();
+
+    await clickSettled(page, '#task-description-write-tab');
+    await expect(field).toBeVisible();
+    await field.fill('**b** [x](javascript:alert(1)) [site](https://example.org)');
+    await clickSettled(page, '#task-description-preview-tab');
+    const preview = page.locator('#task-description-preview');
+    await expect(preview.locator('strong')).toHaveText('b');
+    await expect(preview.locator('a[href^="javascript"]')).toHaveCount(0);
+    await expect(preview.locator('a[href="https://example.org"]')).toHaveAttribute('target', '_blank');
+
+    // Saved, the page renders it for a reader the same way the preview did.
+    const previewed = await preview.locator('.md-preview-body').innerHTML();
+    await clickSettled(page, '#task-description-write-tab');
+    await clickSettled(page, '#save-task');
+    await expect(page.locator('#save-task')).toBeDisabled();
+    const comment = page.locator('#comment-body');
+    await comment.fill('**b** [x](javascript:alert(1)) [site](https://example.org)');
+    await clickSettled(page, '#comment-post');
+    const posted = page.locator('.comment-body').last();
+    await expect(posted.locator('strong')).toHaveText('b');
+    expect(await posted.innerHTML()).toBe(previewed);
   });
 });

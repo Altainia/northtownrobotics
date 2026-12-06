@@ -837,7 +837,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Forty-two headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Forty-three headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -876,8 +876,42 @@ beside it needed the same button, panel, closes and focus. The forty-first, `foc
 `focus_in_place` and `focus_heading_in_place` out of `page_link` when the member area's rebuild
 needed them, so that moving the focus has one home apart from links. The forty-second, `name_form`, came
 with changing your own name, so that My account, Manage's override and the claim page ask for a name
-the same way. Adding another copy of any of these is the specific mistake
+the same way. The forty-third, `md_editor`, came with the editors group, so that every Markdown field
+gets one toolbar, one link popup and the server's own preview, and the task page's Write / Preview
+stopped being a copy of its own. Adding another copy of any of these is the specific mistake
 they exist to prevent.
+
+**`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
+`ui::add_md_editor(parent, field, id_prefix, site_url)` wraps a `WTextArea` already in `parent` (it takes
+the field's place there, and its label names the tabs, the toolbar and the no-JavaScript button), and
+returns the `ui::md_editor`, whose `set_own_links` matches the preview's links to where the text is shown
+(`own_links::new_tab` in a popup). The fields: a robot's description, specifications and awards, a page
+section's body, the task description, the comment box and a comment's edit, and the archive reason; a new
+Markdown field uses it, and a field that is not Markdown (a meta description, an event's description, the
+contact form) does not. **The toolbar** (`<p>-toolbar`, `role="toolbar"`, one Tab stop with the arrows,
+Home and End inside it) is eight icon buttons, `data-md-action` bold, italic, link, heading (`### `, a third
+level, pressed again it goes), bullets, numbers, quote and code, and the shortcuts Ctrl+B, Ctrl+I and Ctrl+K
+in the field only; **every press is typing**: the script works out the text (`window.ntrMd`'s `wrap`,
+`toggleLinePrefix`, `insertLink`, `validAddress`, pure, `tests/js/test_md_editor.mjs`, ctest
+`js_md_editor`) and puts only the changed part in through `execCommand('insertText')` (`setRangeText` and an
+`input` event where that fails), so Ctrl+Z undoes it and `form_dirty.js` and `dialog.js` count it like
+typing. Nothing else in the field is taken (the @name suggestions attach to the same box). **The link
+popup** is `#link-dialog`, a `ui::modal_dialog` built once on every page by `site_shell` (like
+`#leave-dialog`, because a `<dialog>` cannot be made in an Ajax update), opened, checked and answered by the
+script alone: Text (filled from the selection) and Address, focus on the empty one, "Insert link"
+(`data-link-action="insert"`) or Enter, and Cancel a `data-dialog-action` close request; an address that is
+not `https://`, `http://`, `mailto:` or a path starting with one `/` is refused with "Enter a web address
+(https://…), an email (mailto:…) or a page on this site (/…)." in `#link-address-error` (`role="alert"`),
+which only helps the person: the renderer is the boundary. **Write / Preview** are tabs the script switches
+(`data-md-tab`; `data-md-mode="preview"` on the editor hides the field and the toolbar); Preview hands the
+field's text to the server through the editor's `JSignal` (its call is `window.ntrMdPreview[<p>-editor]`,
+defined in the constructor and again on the Ajax upgrade), and the server draws `ui::render_markdown` into
+`<p>-preview` (`.md-preview-body.prose`), or "Nothing to preview." (`.md-preview-empty`), and calls
+`ntrMd.previewed`. **Never a preview drawn in the browser**: a second renderer is the copy that disagrees
+with the public page. Without JavaScript the toolbar and tabs are hidden by CSS (`html[data-scripted]`) and
+a "Preview" button (`<p>-preview-button`, built only then, through `ui::scripted_slot`) posts the form and
+draws the preview below the field. The task page shows a description someone cannot edit as it reads
+(`.task-description-preview`), with no field or toolbar.
 
 **`src/widgets/name_form.hpp` — asking for a display name.** `ui::add_name_field(parent, id_prefix,
 current)` is the field alone: the hint "Up to 40 characters. No @." (`<id>-hint`), the "Display name"

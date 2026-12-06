@@ -341,13 +341,10 @@ namespace tasks
 		form_field             m_title;
 		form_field             m_description_field;
 		Wt::WTextArea*         m_description{nullptr};
-		Wt::WPushButton*       m_write_tab{nullptr};
-		Wt::WPushButton*       m_preview_tab{nullptr};
-		Wt::WContainerWidget*  m_write_panel{nullptr};
-		Wt::WContainerWidget*  m_preview_panel{nullptr};
-		// The CommonMark preview. TextFormat::XHTML, set immediately before
-		// every setText() — the deliberate exception to "Plain before text":
-		// its content comes from content::markdown_to_html.
+		// The description as it reads, for someone who cannot edit it (an
+		// editor's preview is ui::md_editor's). TextFormat::XHTML, set
+		// immediately before every setText() — the deliberate exception to
+		// "Plain before text": its content comes from content::markdown_to_html.
 		Wt::WText*             m_preview{nullptr};
 		Wt::WContainerWidget*  m_activity_host{nullptr};
 		comment_thread*        m_feed{nullptr};
@@ -380,7 +377,6 @@ namespace tasks
 		void build_main(Wt::WContainerWidget* parent, const task_entry& loaded, bool editable);
 		void build_description(Wt::WContainerWidget* parent, const task_entry& loaded, bool editable);
 		void build_save_bar(Wt::WContainerWidget* parent);
-		void show_preview(bool preview);
 		void save();
 		void save_checked(auth::capability_set held_caps);
 		void change_status_checked(status destination, auth::capability_set held_caps);

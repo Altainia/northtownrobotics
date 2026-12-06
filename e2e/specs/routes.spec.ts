@@ -142,7 +142,7 @@ test('the contact form submits without JavaScript', async ({ browser }) => {
 
   // Past the minimum submit time, so the timing gate is not what answers.
   await page.waitForTimeout(3500);
-  await page.locator('.button-primary').click();
+  await page.locator('main .button-primary').click();
 
   // Either outcome proves the round trip reached the server and came back:
   // a confirmation, or a validation summary. What must NOT happen is nothing

@@ -47,7 +47,7 @@ async function signIn(page: Page, who: Account) {
       ['#signin-username', who.username],
       ['#signin-password', who.password],
     ],
-    '.button-primary',
+    'main .button-primary',
   );
   await expect(page.locator('.account-panel')).toBeVisible();
 }
@@ -262,6 +262,57 @@ test.describe('Robot drafts', () => {
       await expect(page.locator('#robot-editor-form')).toHaveAttribute('data-dirty', '0');
       await expect(page.locator('#editor-bar-status')).not.toHaveText('Unsaved changes');
       await expect(page.locator('#draft-banner')).toBeVisible();
+    } finally {
+      try {
+        if (path) await deleteRobotAt(page, path);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  // The Markdown toolbar on a robot's three text fields (ui::md_editor): a
+  // press is typing (Save draft follows it, Ctrl+Z takes it back), and the
+  // field's Preview is what the robot's page draws.
+  test("a robot's description: the toolbar enables Save draft, Ctrl+Z undoes it, and Preview is the page's rendering", async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const stamp = Date.now().toString(36);
+    const slug = `e2e-rdraft-md-${stamp}`;
+    const { context, page } = await as(browser, 'coach');
+    let path = '';
+    try {
+      path = await newRobot(page, { name: `E2E Markdown Robot ${stamp}`, slug });
+      for (const field of ['robot-description', 'robot-specs', 'robot-awards']) {
+        await expect(page.locator(`#${field}-toolbar[role="toolbar"] button[data-md-action]`)).toHaveCount(8);
+      }
+      const description = page.locator('#robot-description');
+      await description.fill('Built **fast** with [plans](https://example.org/plans) and _care_.');
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#robot-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#save-draft')).toBeDisabled();
+
+      // Italic over "Built": a toolbar press is a change.
+      await description.focus();
+      await description.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(0, 5));
+      await page.locator('#robot-description-italic').click();
+      await expect(description).toHaveValue('_Built_ **fast** with [plans](https://example.org/plans) and _care_.');
+      await expect(page.locator('#save-draft')).toBeEnabled();
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect(description).toHaveValue('Built **fast** with [plans](https://example.org/plans) and _care_.');
+      await expect(page.locator('#save-draft')).toBeDisabled();
+
+      await clickSettled(page, '#robot-description-preview-tab');
+      const previewed = page.locator('#robot-description-preview .md-preview-body');
+      await expect(previewed.locator('strong')).toHaveText('fast');
+      const html = await previewed.innerHTML();
+
+      // The draft's preview page draws the description with the same markup.
+      await gotoSettled(page, `${path}/preview`);
+      const drawn = page.locator('main .prose', { hasText: 'Built' }).first();
+      await expect(drawn.locator('strong')).toHaveText('fast');
+      expect(await drawn.innerHTML()).toBe(html);
     } finally {
       try {
         if (path) await deleteRobotAt(page, path);

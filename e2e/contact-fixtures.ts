@@ -52,7 +52,7 @@ export async function submitContactMessage(
     }
     await page.fill('#contact-body', fields.body);
     await page.waitForTimeout(3500);
-    await page.locator('.button-primary').click();
+    await page.locator('main .button-primary').click();
     await expect(page.locator('.form-success')).toContainText('received', { timeout: 8_000 });
   }).toPass({ timeout: 75_000, intervals: [1_000, 2_000, 4_000, 8_000] });
 }

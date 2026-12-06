@@ -1,0 +1,79 @@
+@use 'variables' as v;
+
+// ui::md_editor (src/widgets/md_editor.hpp): a Markdown field's Write /
+// Preview tabs, its formatting toolbar and the server's preview. The tabs and
+// the toolbar are the script's (resources/js/md_editor.js), so they show only
+// under `html[data-scripted]`, which nav.js sets before first paint; without
+// scripts the field keeps a plain Preview button under it instead.
+
+.md-editor-tabs,
+.md-toolbar {
+  display: none;
+}
+
+html[data-scripted] .md-editor-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+// Each tab is the folder tab family (_buttons.scss); each toolbar button an
+// icon button (_icons.scss). Only their layout is said here.
+html[data-scripted] .md-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+  margin-bottom: v.$space-xs;
+}
+
+html[data-scripted] .md-editor-nojs {
+  display: none;
+}
+
+.md-editor-nojs {
+  margin-top: v.$space-xs;
+}
+
+.md-editor-field {
+  width: 100%;
+}
+
+// Preview chosen: the field's panel gives way to the preview's.
+html[data-scripted] .md-editor[data-md-mode='preview'] .md-editor-write {
+  display: none;
+}
+
+// Shown once there is something to show: a Preview tab chosen, or without
+// scripts a Preview pressed.
+.md-preview:not([data-md-shown]) {
+  display: none;
+}
+
+// The surface fill and its pairs are the task description's (surface-text,
+// link-surface), measured in _variables.scss.
+.md-preview {
+  min-height: 4rem;
+  margin-top: v.$space-xs;
+  padding: v.$space-md;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+
+.md-preview a {
+  color: v.role(link-surface);
+}
+
+// The old rendering stays hidden until the server's answer replaces it.
+.md-preview[data-md-loading] > * {
+  visibility: hidden;
+}
+
+.md-preview-empty {
+  font-style: italic;
+}
+
+// The link popup (#link-dialog, site_shell.cpp).
+.link-dialog-body .field input {
+  width: 100%;
+}

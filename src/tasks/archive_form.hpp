@@ -9,6 +9,7 @@
 #include "auth/capability.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/external_links.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/status_region.hpp"
 
@@ -55,8 +56,11 @@ namespace tasks
 		// `on_confirm` runs when "Archive task" is pressed. In the popup the
 		// way back is Cancel (a close request, which asks before dropping a
 		// typed reason); on the page it is a link back to the task.
+		// `site_url` and `own` are the reason's Markdown preview's
+		// (ui::md_editor): which host is ours, and whether its pages open in a
+		// new tab (in a popup, they do).
 		archive_form(long long task_id, const std::string& task_title, archive_form_mode mode,
-		             std::function<void()> on_confirm);
+		             std::function<void()> on_confirm, std::string site_url, ui::own_links own);
 
 		std::string      reason() const;
 		void             set_reason(const std::string& reason);
@@ -76,7 +80,7 @@ namespace tasks
 	{
 	public:
 		archive_task_page(task_db& db, auth::user_db& users, long long task_id,
-		                  ui::actor_check check, long long viewer_id);
+		                  ui::actor_check check, long long viewer_id, std::string site_url);
 
 		// ── Test seams ──────────────────────────────────────────────────
 		void        set_reason_for_test(const std::string& reason);
@@ -98,5 +102,6 @@ namespace tasks
 		int                  m_version{-1};
 		status_region        m_status;
 		archive_form*        m_form{nullptr};
+		std::string          m_site_url;
 	};
 } // namespace tasks

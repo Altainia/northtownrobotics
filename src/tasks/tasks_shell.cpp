@@ -302,7 +302,7 @@ namespace tasks
 			auto shell =
 			  std::make_unique<tasks_shell>(screen::board, "Archive this task?", perms.manage_settings);
 			shell->body()->addNew<archive_task_page>(ctx.tasks_store, ctx.users, task_id, check,
-			                                         ctx.session.user_id);
+			                                         ctx.session.user_id, ctx.site_url);
 			return shell;
 		}
 

@@ -34,6 +34,7 @@
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/md_editor.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scroll_region.hpp"
 #include "widgets/page_link.hpp"
@@ -328,6 +329,14 @@ namespace admin
 			m_description.control->setValueText(Wt::WString::fromUTF8(robot.description));
 			m_specs.control->setValueText(Wt::WString::fromUTF8(robot.specs));
 			m_awards.control->setValueText(Wt::WString::fromUTF8(robot.awards));
+			// The three Markdown fields: a toolbar, Write / Preview and the
+			// robot page's own rendering each.
+			for(const auto& [field, prefix]: {std::pair{&m_description, "robot-description"},
+			                                  std::pair{&m_specs, "robot-specs"}, std::pair{&m_awards, "robot-awards"}})
+			{
+				auto* const area = dynamic_cast<Wt::WTextArea*>(field->control);
+				ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(area->parent()), area, prefix, m_ctx.site_url);
+			}
 			// Before the button: its preview reads the field's value as it is
 			// built.
 			m_hero_asset_key.control->setValueText(Wt::WString::fromUTF8(robot.hero_asset_key));

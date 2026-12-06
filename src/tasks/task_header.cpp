@@ -361,7 +361,8 @@ namespace tasks
 		auto* const holder = content->addNew<Wt::WContainerWidget>();
 		m_dialog_status.attach(holder, "archive-dialog-summary", false);
 		m_archive_form =
-		  holder->addNew<archive_form>(m_task_id, m_loaded_title, archive_form_mode::popup, [this] { toggle_archive(true); });
+		  holder->addNew<archive_form>(m_task_id, m_loaded_title, archive_form_mode::popup, [this] { toggle_archive(true); },
+		                                    m_site_url, own_link_mode());
 		m_dialog->set_title("Archive this task?");
 		m_dialog->open();
 		if(auto* const first = dynamic_cast<Wt::WFormWidget*>(m_archive_form->first_control()))

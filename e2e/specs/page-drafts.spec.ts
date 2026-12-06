@@ -53,7 +53,7 @@ async function signIn(page: Page, who: { username: string; password: string }) {
       ['#signin-username', who.username],
       ['#signin-password', who.password],
     ],
-    '.button-primary',
+    'main .button-primary',
   );
   await expect(page.locator('.account-panel')).toBeVisible();
 }
@@ -306,8 +306,9 @@ test.describe('Page drafts', () => {
   });
 
   // A change undone is no change (confirmation popups spec): typed and
-  // erased without leaving the field, Save draft goes back to disabled.
-  test('a section body typed and erased is no change: Save draft is disabled again', async ({ browser }) => {
+  // erased without leaving the field, Save draft goes back to disabled. And
+  // a toolbar press (ui::md_editor) is typing like any other.
+  test('a section body typed and erased is no change, and its toolbar is typing: Save draft follows, Ctrl+Z undoes, Preview matches the page', async ({ browser }) => {
     const context = await newContext(browser);
     const page = await context.newPage();
     try {
@@ -328,6 +329,40 @@ test.describe('Page drafts', () => {
       await expect(body).toHaveValue(loaded);
       await expect(page.locator('#save-draft')).toBeDisabled();
       await expect(page.locator('#editor-bar-status')).toHaveText('No unsaved changes');
+
+      // A section body's Markdown toolbar (ui::md_editor), in the same
+      // sign-in (this file is at the hourly cap): Quote is a change Save
+      // draft follows and Ctrl+Z takes back, and the body's Preview is what
+      // the public page draws for it.
+      const mailBody = page.locator('textarea[id^="section-"][id$="-body"]', { hasText: 'Team e-mail' }).first();
+      const id = await mailBody.getAttribute('id');
+      const mailLoaded = await mailBody.inputValue();
+      await expect(page.locator(`#${id}-toolbar[role="toolbar"] button[data-md-action]`)).toHaveCount(8);
+      await expect(page.locator('#save-draft')).toBeDisabled();
+
+      await mailBody.focus();
+      await mailBody.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(0, 0));
+      await page.locator(`#${id}-quote`).click();
+      await expect(mailBody).toHaveValue(`> ${mailLoaded}`);
+      await expect(page.locator('#save-draft')).toBeEnabled();
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect(mailBody).toHaveValue(mailLoaded);
+      await expect(page.locator('#save-draft')).toBeDisabled();
+
+      await clickSettled(page, `#${id}-preview-tab`);
+      const previewed = page.locator(`#${id}-preview .md-preview-body`);
+      await expect(previewed.locator('a[href^="mailto:"]')).toBeVisible();
+      const html = await previewed.innerHTML();
+
+      const visitor = await browser.newContext();
+      try {
+        const visit = await visitor.newPage();
+        await gotoSettled(visit, '/frc');
+        const drawn = visit.locator('main .prose', { hasText: 'Team e-mail' }).first();
+        expect(await drawn.innerHTML()).toBe(html);
+      } finally {
+        await visitor.close();
+      }
     } finally {
       await context.close();
     }

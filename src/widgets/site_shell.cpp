@@ -1,6 +1,7 @@
 #include "site_shell.hpp"
 
 #include <Wt/WApplication.h>
+#include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
@@ -8,6 +9,8 @@
 #include "theme_switch.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
+#include "widgets/form_field.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace
@@ -95,6 +98,34 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	leave.safe->setAttributeValue("data-leave-action", "keep");
 	leave.action->setAttributeValue("data-leave-action", "discard");
 
+	// The Markdown toolbar's Link (ui::md_editor): the text and the address,
+	// opened, checked and answered by resources/js/md_editor.js alone, which
+	// puts "[text](address)" into the field. Built here for the leave
+	// popup's reason: any page may grow a Markdown field in an Ajax update,
+	// and a <dialog> cannot be created in one. Cancel is a close request, as
+	// the popup's own Close is, so dialog.js asks before discarding typing.
+	auto* const link_dialog = addNew<ui::modal_dialog>("link-dialog", "Insert a link");
+	auto* const link_body   = link_dialog->content();
+	link_body->setStyleClass("modal-dialog-body link-dialog-body");
+	const auto link_text = add_form_field(link_body, "link-text", "Text", std::make_unique<Wt::WLineEdit>(), false);
+	link_text.control->setAttributeValue("autocomplete", "off");
+	const auto link_address =
+	  add_form_field(link_body, "link-address", "Address", std::make_unique<Wt::WLineEdit>(), false);
+	link_address.control->setAttributeValue("inputmode", "url");
+	link_address.control->setAttributeValue("autocomplete", "off");
+	link_address.control->setAttributeValue("spellcheck", "false");
+	// The refusal is said as it is written: Enter in the field leaves the
+	// focus where it was, so focusing the field again would not say it.
+	link_address.error->setAttributeValue("role", "alert");
+	auto* const link_actions = link_body->addNew<Wt::WContainerWidget>();
+	link_actions->setStyleClass("confirm-actions");
+	auto* const link_cancel = ui::add_button(link_actions, "Cancel", ui::button_kind::secondary, "link-cancel");
+	link_cancel->setAttributeValue("type", "button");
+	link_cancel->setAttributeValue("data-dialog-action", "request-close");
+	auto* const link_insert = ui::add_button(link_actions, "Insert link", ui::button_kind::primary, "link-insert");
+	link_insert->setAttributeValue("type", "button");
+	link_insert->setAttributeValue("data-link-action", "insert");
+
 	// Built ONCE, marked with the session-start choice, and from then on only
 	// re-pointed: each internal path change updates the three hrefs' `return`
 	// and nothing else. Rebuilding the links, or re-setting aria-current from
@@ -142,6 +173,9 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// day, Has an end time and Ends on a later day), with the page for the
 	// same reason.
 	app->require("/js/part_toggle.js?v=" BUILD_VERSION);
+	// The Markdown fields' toolbar, tabs and link popup (ui::md_editor),
+	// with the page for the same reason.
+	app->require("/js/md_editor.js?v=" BUILD_VERSION);
 }
 
 void site_shell::build_links()

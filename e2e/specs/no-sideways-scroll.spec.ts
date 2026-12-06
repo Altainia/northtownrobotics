@@ -53,7 +53,7 @@ async function signIn(page: Page) {
       ['#signin-username', overflowAdminCredentials.username],
       ['#signin-password', overflowAdminCredentials.password],
     ],
-    '.button-primary',
+    'main .button-primary',
   );
   await expect(page.locator('.account-panel')).toBeVisible();
 }
@@ -290,7 +290,7 @@ test.describe.serial('no page scrolls sideways', () => {
           ['#signin-username', NOTIFIER],
           ['#signin-password', NOTIFIER_PASSWORD],
         ],
-        '.button-primary',
+        'main .button-primary',
       );
       await expect(coach.locator('.account-panel')).toBeVisible();
       await gotoSettled(coach, '/tasks');

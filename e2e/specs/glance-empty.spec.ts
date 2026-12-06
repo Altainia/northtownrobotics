@@ -101,7 +101,7 @@ async function signInAdmin(page: Page) {
       ['#signin-username', ADMIN.username],
       ['#signin-password', ADMIN.password],
     ],
-    '.button-primary',
+    'main .button-primary',
   );
   await expect(page.locator('.account-panel')).toBeVisible();
 }

@@ -4607,3 +4607,35 @@ archive, the task page's saves, Status, blockers and archive (each re-derives `p
 (`comment_thread::may_use_board`, "You no longer have access to the task board, so …"). The one press
 not refused is Watch, which writes only the account's own watch row. A holder of the task grant
 whose grant alone is removed is refused at "+ New task" or "+ Add" and the board is redrawn without them.
+
+## The Markdown toolbar and the per-field preview (group 5)
+
+### Undo is the browser's, and only Chromium's is tested
+
+A toolbar press puts its text in through `document.execCommand('insertText')`, which joins the browser's
+own undo history, so Ctrl+Z takes it back; that is checked in Chromium only (`task-quick-look.spec.ts`,
+`robot-drafts.spec.ts`, `page-drafts.spec.ts`). Firefox supports the command in a `<textarea>` since 89
+and WebKit has long done so, but neither is driven by the suite: check one press and its undo by hand
+before a release that touches `md_editor.js`. Where the command is missing or changes nothing,
+`md_editor.js` falls back to `setRangeText` and an `input` event: the form still sees the change, but that
+press cannot be undone with Ctrl+Z.
+
+### Ctrl+K, Ctrl+B and Ctrl+I are taken only in the field
+
+The shortcuts are the field's alone: with the focus anywhere else (the toolbar included) the browser keeps
+its own (Ctrl+K is its search box in Firefox and Chrome). With the focus in a Markdown field it never
+reaches the browser.
+
+### The preview is a round trip
+
+Preview asks the server for its rendering, so a slow connection shows the panel empty (the last rendering
+hidden, `data-md-loading`) until the answer arrives; between a page's first, plain-HTML response and the
+Ajax upgrade the tab shows the panel with nothing in it. Without JavaScript the Preview button posts the
+whole page form, which, like every other no-JavaScript press, keeps what is typed in every field.
+
+### The link popup checks the address for the person, not for the site
+
+"Enter a web address (https://…), an email (mailto:…) or a page on this site (/…)." is a help, not a
+guard: anyone can type `[x](javascript:…)` straight into the field. The guard is the renderer
+(`content::markdown_to_html` without `CMARK_OPT_UNSAFE`, then Wt's XHTML filter), which drops such a link
+on the public page and in the preview alike (`test_md_editor.cpp`, `test_markdown.cpp`).

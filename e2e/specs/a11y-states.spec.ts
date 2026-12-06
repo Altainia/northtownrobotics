@@ -2102,6 +2102,7 @@ const states: PageState[] = [
       '#task-editor-start-date[type="date"]',
       '#task-editor-assignees-search[aria-label="Add a person"]',
       '[role="tablist"] #task-description-write-tab[aria-selected="true"]',
+      '#task-description-toolbar[role="toolbar"]',
       '#task-save-bar',
       '#task-unsaved',
       '#save-task',
@@ -2190,20 +2191,76 @@ const states: PageState[] = [
     present: ['.archive-task-page', 'label[for="archive-reason"]', '#archive-confirm', '#archive-back'],
   },
   {
-    // The description's Preview tab chosen: the rendered panel in place of
-    // the field.
+    // The description's Preview tab chosen: the server's rendering in place
+    // of the field and its toolbar (ui::md_editor).
     name: 'the task page with the description on Preview',
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#task-editor-description').fill('**Bold** and [a link](https://example.org).');
       await clickSettled(page, '#task-description-preview-tab');
-      await expect(page.locator('#task-description-preview-panel')).toBeVisible();
+      await expect(page.locator('#task-description-preview .md-preview-body strong')).toBeVisible();
     },
     present: [
       '#task-description-preview-tab[aria-selected="true"]',
-      '#task-description-preview-panel[role="tabpanel"]',
-      '.task-description-preview',
+      '#task-description-preview[role="tabpanel"]',
+      '#task-description-preview .md-preview-body a.external-link',
     ],
+  },
+  {
+    // Preview of an empty field: words, not an empty box.
+    name: 'the task page with an empty description on Preview',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#task-editor-description').fill('');
+      await clickSettled(page, '#task-description-preview-tab');
+      await expect(page.locator('#task-description-preview')).toHaveText('Nothing to preview.');
+    },
+    present: ['#task-description-preview[role="tabpanel"] .md-preview-empty'],
+  },
+  {
+    // The toolbar's Link: the popup, opened over the page.
+    name: 'the link popup, open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#task-editor-description').focus();
+      await clickSettled(page, '#task-description-link');
+      await expect(page.locator('#link-dialog')).toBeVisible();
+    },
+    present: ['dialog#link-dialog[open]', '#link-text', '#link-address', '#link-insert', '#link-cancel'],
+  },
+  {
+    // The link popup refusing an address that is not one.
+    name: 'the link popup, refusing an address',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#task-editor-description').focus();
+      await clickSettled(page, '#task-description-link');
+      await page.locator('#link-address').fill('javascript:alert(1)');
+      await page.locator('#link-insert').click();
+      await expect(page.locator('#link-address-error')).not.toHaveText('');
+    },
+    present: ['dialog#link-dialog[open]', '#link-address[aria-invalid="true"]', '#link-address-error'],
+  },
+  {
+    // Without scripts: the field's own Preview button, the rendering below.
+    name: 'the task page without JavaScript, the description previewed below',
+    session: 'coach',
+    scripted: false,
+    posted: true,
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await clickSettled(page, '#task-description-preview-button');
+      await expect(page.locator('#task-description-preview')).toBeVisible();
+    },
+    present: ['#task-description-preview-button', '#task-description-preview[data-md-shown]'],
   },
   {
     // Something typed into "Add a person…": the matching people, each a
@@ -5007,7 +5064,7 @@ async function signIn(page: Page, who: { username: string; password: string }) {
       ['#signin-username', who.username],
       ['#signin-password', who.password],
     ],
-    '.button-primary',
+    'main .button-primary',
   );
   await expect(page.locator('.account-panel')).toBeVisible();
 }

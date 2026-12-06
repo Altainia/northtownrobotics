@@ -41,6 +41,7 @@
 #include "widgets/date_text.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/md_editor.hpp"
 #include "media/media_store.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -1009,6 +1010,9 @@ namespace admin
 					fields.body =
 					  add_form_field(block, prefix + "-body", "Body", std::make_unique<Wt::WTextArea>(), false);
 					fields.body.control->setValueText(Wt::WString::fromUTF8(section.body));
+					auto* const area = dynamic_cast<Wt::WTextArea*>(fields.body.control);
+					ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(area->parent()), area, prefix + "-body",
+					                  m_ctx.site_url);
 				}
 
 				if(info != nullptr && content::uses_field(type_info, content::section_field::asset_key))

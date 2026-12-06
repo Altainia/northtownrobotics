@@ -2,7 +2,8 @@
 
 // Icon drawings are Lucide's, lucide-static v0.460.0, copied verbatim from
 // https://unpkg.com/lucide-static@0.460.0/icons/<name>.svg (mail, eye,
-// eye-off, bell, external-link, x, ellipsis, user). Only the drawing elements are taken; the
+// eye-off, bell, external-link, x, ellipsis, user, and for ui::md_editor's
+// toolbar bold, italic, link, heading-3, list, list-ordered, quote, code). Only the drawing elements are taken; the
 // <svg> wrapper is ours, because it carries the accessibility attributes
 // below.
 //
@@ -77,6 +78,15 @@ namespace ui
 		close, // Lucide "x"
 		ellipsis, // "⋯": a card's Move menu
 		person, // Lucide "user": a person with no letters to draw (ui::initials_of)
+		// ui::md_editor's toolbar.
+		bold,
+		italic,
+		link,
+		heading, // Lucide "heading-3": the toolbar inserts a third-level heading
+		bulleted_list, // Lucide "list"
+		numbered_list, // Lucide "list-ordered"
+		quote,
+		code,
 	};
 
 	// The full <svg>…</svg> for an icon. Constant markup — no input reaches
@@ -137,6 +147,57 @@ namespace ui
 			return NTR_ICON_SVG_OPEN
 			  R"(<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />)"
 			  R"(<circle cx="12" cy="7" r="4" />)"
+			  "</svg>";
+		case icon::bold:
+			return NTR_ICON_SVG_OPEN
+			  R"(<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8" />)"
+			  "</svg>";
+		case icon::italic:
+			return NTR_ICON_SVG_OPEN
+			  R"(<line x1="19" x2="10" y1="4" y2="4" />)"
+			  R"(<line x1="14" x2="5" y1="20" y2="20" />)"
+			  R"(<line x1="15" x2="9" y1="4" y2="20" />)"
+			  "</svg>";
+		case icon::link:
+			return NTR_ICON_SVG_OPEN
+			  R"(<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />)"
+			  R"(<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />)"
+			  "</svg>";
+		case icon::heading:
+			return NTR_ICON_SVG_OPEN
+			  R"(<path d="M4 12h8" />)"
+			  R"(<path d="M4 18V6" />)"
+			  R"(<path d="M12 18V6" />)"
+			  R"(<path d="M17.5 10.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2" />)"
+			  R"(<path d="M17 17.5c2 1.5 4 .3 4-1.5a2 2 0 0 0-2-2" />)"
+			  "</svg>";
+		case icon::bulleted_list:
+			return NTR_ICON_SVG_OPEN
+			  R"(<path d="M3 12h.01" />)"
+			  R"(<path d="M3 18h.01" />)"
+			  R"(<path d="M3 6h.01" />)"
+			  R"(<path d="M8 12h13" />)"
+			  R"(<path d="M8 18h13" />)"
+			  R"(<path d="M8 6h13" />)"
+			  "</svg>";
+		case icon::numbered_list:
+			return NTR_ICON_SVG_OPEN
+			  R"(<path d="M10 12h11" />)"
+			  R"(<path d="M10 18h11" />)"
+			  R"(<path d="M10 6h11" />)"
+			  R"(<path d="M4 10h2" />)"
+			  R"(<path d="M4 6h1v4" />)"
+			  R"(<path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" />)"
+			  "</svg>";
+		case icon::quote:
+			return NTR_ICON_SVG_OPEN
+			  R"(<path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" />)"
+			  R"(<path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" />)"
+			  "</svg>";
+		case icon::code:
+			return NTR_ICON_SVG_OPEN
+			  R"(<polyline points="16 18 22 12 16 6" />)"
+			  R"(<polyline points="8 6 2 12 8 18" />)"
 			  "</svg>";
 		}
 #undef NTR_ICON_SVG_OPEN

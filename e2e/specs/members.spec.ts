@@ -151,7 +151,7 @@ test.describe('member accounts', () => {
         ['#signin-username', 'no-such-person'],
         ['#signin-password', 'not-the-password'],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
 
     const summary = page.locator('#signin-summary');
@@ -269,7 +269,7 @@ test.describe('member accounts', () => {
         ['#signin-username', adminCredentials.username],
         ['#signin-password', adminCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     // Kept for "changing your own name" below: the per-username limiter
     // allows the admin 10 sign-ins an hour, and this file spends them all.
@@ -352,7 +352,7 @@ test.describe('member accounts', () => {
         ['#signin-username', adminCredentials.username],
         ['#signin-password', adminCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     const site = page.locator('.account-site-admin');
     const signOut = page.locator('.account-sign-out');
@@ -389,7 +389,7 @@ test.describe('member accounts', () => {
         ['#signin-username', adminCredentials.username],
         ['#signin-password', adminCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
 
@@ -413,7 +413,7 @@ test.describe('member accounts', () => {
         ['#signin-username', adminCredentials.username],
         ['#signin-password', adminCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
 
@@ -436,7 +436,7 @@ test.describe('member accounts', () => {
         ['#signin-username', adminCredentials.username],
         ['#signin-password', adminCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
 
@@ -484,7 +484,7 @@ test.describe('member accounts', () => {
         ['#signin-username', adminCredentials.username],
         ['#signin-password', adminCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
 
@@ -527,7 +527,7 @@ test.describe('member accounts', () => {
         ['#signin-username', adminCredentials.username],
         ['#signin-password', adminCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.getByRole('link', { name: 'Site admin' })).toBeVisible();
     const studentClaim = await createAccount(
@@ -554,7 +554,7 @@ test.describe('member accounts', () => {
         ['#signin-username', memberStudentCredentials.username],
         ['#signin-password', memberStudentCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
     await expect(page.locator('table.accounts-table')).toHaveCount(0);
@@ -579,7 +579,7 @@ test.describe('member accounts', () => {
         ['#signin-username', memberStudentCredentials.username],
         ['#signin-password', memberStudentCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
 
@@ -619,7 +619,7 @@ test.describe('member accounts', () => {
         ['#signin-username', memberStudentCredentials.username],
         ['#signin-password', memberStudentCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.locator('.display-preferences')).toBeVisible();
     await expect(page.locator('.display-preferences h2')).toHaveText('Dates and times');
@@ -654,7 +654,7 @@ test.describe('member accounts', () => {
           ['#signin-username', memberStudentCredentials.username],
           ['#signin-password', memberStudentCredentials.password],
         ],
-        '.button-primary',
+        'main .button-primary',
       );
       await expect(plain.locator('.display-preferences')).toBeVisible();
       await expect(selected(plain.locator('#prefs-clock'))).toHaveText('24-hour (17:57)');
@@ -689,7 +689,7 @@ test.describe('member accounts', () => {
         ['#signin-username', memberStudentCredentials.username],
         ['#signin-password', memberStudentCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     const box = page.locator('#task-pref-watch-on-create');
     const status = page.locator('.task-preferences [role="status"]');
@@ -719,7 +719,7 @@ test.describe('member accounts', () => {
         ['#signin-username', memberStudentCredentials.username],
         ['#signin-password', memberStudentCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
     const open = page.locator('#change-password-open');
@@ -780,7 +780,7 @@ test.describe('member accounts', () => {
           ['#signin-username', memberStudentCredentials.username],
           ['#signin-password', memberStudentCredentials.password],
         ],
-        '.button-primary',
+        'main .button-primary',
       );
       const box = plain.locator('#task-pref-watch-on-assign');
       const status = plain.locator('.task-preferences [role="status"]');
@@ -814,7 +814,7 @@ test.describe('member accounts', () => {
         ['#signin-username', adminCredentials.username],
         ['#signin-password', adminCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
     const select = page.locator('#task-pref-digest-at');
@@ -846,7 +846,7 @@ test.describe('member accounts', () => {
         ['#signin-username', adminCredentials.username],
         ['#signin-password', adminCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
     // Measured on the home page, not /members: the account panel's digest-time
@@ -925,7 +925,7 @@ test.describe('member accounts', () => {
         ['#signin-username', adminCredentials.username],
         ['#signin-password', adminCredentials.password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
 
     await expect(page.locator('.account-panel')).toBeVisible();
@@ -1003,7 +1003,7 @@ test.describe('changing your own name', () => {
         ['#signin-username', username],
         ['#signin-password', password],
       ],
-      '.button-primary',
+      'main .button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
   }

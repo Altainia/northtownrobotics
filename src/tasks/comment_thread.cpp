@@ -23,6 +23,7 @@
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
+#include "widgets/md_editor.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/focus.hpp"
 #include "widgets/ui_text.hpp"
@@ -544,6 +545,9 @@ namespace tasks
 		auto field = add_form_field(form, input_id, "Edit comment", std::make_unique<Wt::WTextArea>(), false);
 		auto* const input = dynamic_cast<Wt::WTextArea*>(field.control);
 		m_edit_input      = input;
+		ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(input->parent()), input,
+		                  input_id, m_site_url)
+		  ->set_own_links(m_own_links);
 		m_edit_stored_body = c.body;
 		// A pending refusal (stale write, or a blank body) re-shows exactly
 		// what the member typed rather than reverting to the stored body —
@@ -1061,6 +1065,9 @@ namespace tasks
 		m_body_field = add_form_field(form, "comment-body", "Add a comment", std::make_unique<Wt::WTextArea>(), false);
 		m_body_input = dynamic_cast<Wt::WTextArea*>(m_body_field.control);
 		m_body_input->setPlaceholderText("Type @ and a name to mention someone");
+		ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(m_body_input->parent()), m_body_input, "comment-body",
+		                  m_site_url)
+		  ->set_own_links(m_own_links);
 
 		build_attachment_form(form);
 

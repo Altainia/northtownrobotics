@@ -20,6 +20,7 @@
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
 #include "actor_check_fixture.hpp"
+#include "md_toolbar_check.hpp"
 
 // render_tasks_screen's own coverage: routing (which /tasks paths answer,
 // and which return nullptr — the site's 404) and the one capability gate it
@@ -539,7 +540,14 @@ TEST_CASE("the archive page archives with its reason, and a stale press asks aga
 	const auto id = fx.tasks_store.create_task(fields, 1);
 	const auto held = auth::capabilities_for(auth::role::coach);
 
-	tasks::archive_task_page page{fx.tasks_store, fx.users, id, fixed_actor(held), 1};
+	tasks::archive_task_page page{fx.tasks_store, fx.users, id, fixed_actor(held), 1, "https://northtownrobotics.com"};
+	{
+		// The reason is posted as a comment, so it is written as one: the
+		// Markdown toolbar (ui::md_editor).
+		std::stringstream out;
+		page.htmlText(out);
+		test_support::check_md_toolbar(out.str(), "archive-reason", "archive-reason");
+	}
 
 	tasks::update_fields theirs;
 	theirs.title = "Retired jig, renamed";

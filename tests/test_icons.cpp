@@ -29,7 +29,7 @@ namespace
 	// means — a check for the <svg> wrapper alone would pass on an empty box.
 	std::vector<std::string> drawing_attributes(std::string_view svg)
 	{
-		static const std::regex attribute{R"re(\b(d|x|y|rx|cx|cy|r|width|height)="([^"]*)")re"};
+		static const std::regex attribute{R"re(\b(d|x|y|x1|x2|y1|y2|rx|cx|cy|r|width|height|points)="([^"]*)")re"};
 
 		std::vector<std::string> found;
 		const std::string        source{svg};
@@ -42,7 +42,9 @@ namespace
 
 	constexpr ui::icon all_icons[] = {ui::icon::envelope, ui::icon::eye, ui::icon::eye_off, ui::icon::bell,
 	                                   ui::icon::external_link, ui::icon::close, ui::icon::ellipsis,
-	                                   ui::icon::person};
+	                                   ui::icon::person, ui::icon::bold, ui::icon::italic, ui::icon::link,
+	                                   ui::icon::heading, ui::icon::bulleted_list, ui::icon::numbered_list,
+	                                   ui::icon::quote, ui::icon::code};
 } // namespace
 
 TEST_CASE("every icon survives Wt's XHTML filter", "[icons]")

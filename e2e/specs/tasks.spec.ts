@@ -137,7 +137,7 @@ async function signIn(page: Page, who: Credentials) {
       ['#signin-username', who.username],
       ['#signin-password', who.password],
     ],
-    '.button-primary',
+    'main .button-primary',
   );
   await expect(page.locator('.account-panel')).toBeVisible();
 }
@@ -329,29 +329,18 @@ test.describe('the board, signed in as a coach', () => {
       await expect(page.locator('[role="status"]')).toContainText('Saved.');
     }
 
-    // The description field is not like this editor's other fields:
-    // task_editor.cpp wires its OWN changed() signal to update_preview(), an
-    // extra server round trip none of the other fields trigger. fill() only
-    // dispatches 'input', never 'change', so the FIRST real blur that field
-    // ever gets is the one clicking Save causes — landing in the same
-    // browser tick as the click itself, which Wt's client then batches into
-    // ONE request. Reproduced directly: a raw capture of the POST body
-    // during that click showed `task-editor-description=` empty at the top
-    // level, with the real text present only inside the batched change
-    // event's own parameters — never applied to the widget state save()
-    // goes on to read, so the description was silently lost even though the
-    // live region still reported "Saved." Neither a MutationObserver-based
-    // settle nor a networkidle wait catches this: nothing mutates the DOM
-    // and no request is in flight while Wt's client is still deciding
-    // whether to batch, so both resolve as "quiet" long before it flushes.
-    // The one signal that genuinely proves the change round trip has landed
-    // is the rendered PREVIEW updating — update_preview() is what the
-    // changed() signal invokes — so this waits for that, explicitly, rather
-    // than guessing at a delay.
+    // Clicking Save straight after typing lands the field's first blur in
+    // the same browser tick as the click, which Wt's client batches into ONE
+    // request: a raw capture of that POST once showed
+    // `task-editor-description=` empty at the top level, with the text only
+    // inside the batched change event's own parameters, so the save read an
+    // empty description and still said "Saved.". So the change round trip is
+    // waited for first: the server names the field in the save bar's status
+    // (refresh_unsaved, on the field's changed()) only once it has heard it.
     async function saveTaskDescription(description: string) {
       await setForm(page, [['#task-editor-description', description]]);
       await page.keyboard.press('Tab');
-      await expect(page.locator('.task-description-preview')).not.toHaveText('');
+      await expect(page.locator('#task-unsaved')).toContainText('Description');
       await clickSettled(page, '#save-task');
       await expect(page.locator('[role="status"]')).toContainText('Saved.');
     }
@@ -835,8 +824,10 @@ test.describe('the board, signed in as a coach', () => {
   }) => {
     await gotoSettled(page, linkedTaskPath);
     // Not just "axe is silent" — the actual behaviour the description field
-    // exists for: CommonMark in, a real <a href> out.
-    await expect(page.locator('.task-description-preview a')).toHaveAttribute(
+    // exists for: Markdown in, a real <a href> out, in its Preview.
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await clickSettled(page, '#task-description-preview-tab');
+    await expect(page.locator('#task-description-preview .md-preview-body a')).toHaveAttribute(
       'href',
       'https://grabcad.com/model',
     );

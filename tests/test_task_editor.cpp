@@ -21,6 +21,7 @@
 #include "widgets/modal_dialog.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
+#include "md_toolbar_check.hpp"
 
 namespace
 {
@@ -52,7 +53,7 @@ TEST_CASE("the editor loads the task's current values")
 	CHECK(editor.description_value() == "Use the 4-40 screws.");
 }
 
-TEST_CASE("a description renders as markdown, with links intact")
+TEST_CASE("an editable description is a Markdown field with the toolbar")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -69,7 +70,32 @@ TEST_CASE("a description renders as markdown, with links intact")
 	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
 
 	const auto html = render(editor);
-	CHECK(html.find("https://grabcad.com/model") != std::string::npos);
+	test_support::check_md_toolbar(html, "task-description", "task-editor-description");
+	// The text as typed, in the field; the preview is drawn only when asked.
+	CHECK(editor.description_value() == "See [the model](https://grabcad.com/model).");
+	CHECK(html.find(R"(<a href="https://grabcad.com/model")") == std::string::npos);
+}
+
+TEST_CASE("a description someone cannot edit renders as markdown, with links intact")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-markdown-read"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	auto           fields = minimal_task("Replicate this part");
+	fields.description    = "See [the model](https://grabcad.com/model).";
+	const auto id         = db.create_task(fields, 1);
+
+	auto permissions         = tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings());
+	permissions.edit_details = false;
+	tasks::task_editor editor{db, id, permissions, auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+
+	const auto html = render(editor);
+	CHECK(html.find(R"(href="https://grabcad.com/model")") != std::string::npos);
+	CHECK(html.find("task-description-toolbar") == std::string::npos);
 }
 
 TEST_CASE("a save with the end date before the start date is refused")

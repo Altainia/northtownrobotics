@@ -26,6 +26,7 @@
 #include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/external_links.hpp"
+#include "widgets/md_editor.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
@@ -162,10 +163,6 @@ namespace tasks
 		m_title             = {};
 		m_description_field = {};
 		m_description       = nullptr;
-		m_write_tab         = nullptr;
-		m_preview_tab       = nullptr;
-		m_write_panel       = nullptr;
-		m_preview_panel     = nullptr;
 		m_preview           = nullptr;
 		m_activity_host     = nullptr;
 		m_feed              = nullptr;
@@ -293,81 +290,53 @@ namespace tasks
 		auto* const section = parent->addNew<Wt::WContainerWidget>();
 		section->setStyleClass("task-description field");
 
-		auto* const label = section->addNew<Wt::WLabel>();
-		ui::set_plain_text(label, "Description");
-
-		// Write / Preview: the WAI-ARIA tab pattern, its arrow keys from
-		// dialog.js (delegated from the document, for any tablist). Each
-		// press is a server round trip, so it works the same without
-		// JavaScript (a form post).
-		auto* const tabs = section->addNew<Wt::WContainerWidget>();
-		tabs->setStyleClass("task-description-tabs");
-		tabs->setAttributeValue("role", "tablist");
-		tabs->setAttributeValue("aria-label", "Description");
-		const auto add_tab = [tabs](const std::string& id, const std::string& panel, const std::string& text) {
-			auto* const tab = ui::add_family_button(tabs, text, ui::button_family::tab_folder, id);
-			tab->setAttributeValue("role", "tab");
-			tab->setAttributeValue("aria-controls", panel);
-			return tab;
-		};
-		m_write_tab   = add_tab("task-description-write-tab", "task-description-write", "Write");
-		m_preview_tab = add_tab("task-description-preview-tab", "task-description-preview-panel", "Preview");
-		m_write_tab->clicked().connect(this, [this] { show_preview(false); });
-		m_preview_tab->clicked().connect(this, [this] { show_preview(true); });
-
-		m_write_panel = section->addNew<Wt::WContainerWidget>();
-		m_write_panel->setId("task-description-write");
-		m_write_panel->setStyleClass("task-description-panel");
-		m_write_panel->setAttributeValue("role", "tabpanel");
-		m_write_panel->setAttributeValue("aria-labelledby", "task-description-write-tab");
-
-		m_description = m_write_panel->addNew<Wt::WTextArea>();
+		m_description = section->addNew<Wt::WTextArea>();
 		m_description->setId("task-editor-description");
 		m_description->setRows(5);
 		m_description->setText(Wt::WString::fromUTF8(loaded.description));
-		m_description->setEnabled(editable);
-		m_description->setAttributeValue("aria-describedby", "task-editor-description-help");
-		m_description->changed().connect(this, [this] {
-			update_preview();
-			refresh_unsaved();
-		});
-		label->setBuddy(m_description);
 		m_description_field.control = m_description;
-		ui::add_block(m_write_panel, "CommonMark: **bold**, _italic_, [links](https://...).", "field-help")
+
+		if(!editable)
+		{
+			// Someone who cannot edit the description is shown it as it
+			// reads, with no field and no toolbar. The (disabled) field stays,
+			// hidden, so every comparison with it holds.
+			m_description->setEnabled(false);
+			m_description->setHidden(true);
+			ui::add_block(section, "Description", "task-description-label");
+			m_preview = section->addNew<Wt::WText>();
+			m_preview->setInline(false);
+			m_preview->setStyleClass("task-description-preview prose");
+			update_preview();
+			return;
+		}
+
+		auto* const label = section->insertNew<Wt::WLabel>(0);
+		ui::set_plain_text(label, "Description");
+		label->setBuddy(m_description);
+		m_description->setAttributeValue("aria-describedby", "task-editor-description-help");
+		m_description->changed().connect(this, &task_editor::refresh_unsaved);
+
+		// The shared Markdown editor: a toolbar, Write / Preview and the
+		// server's preview, the same as every other Markdown field.
+		auto* const editor = ui::add_md_editor(section, m_description, "task-description", m_site_url);
+		editor->set_own_links(own_link_mode());
+		ui::add_block(section, "Markdown: **bold**, _italic_, [links](https://...).", "field-help")
 		  ->setId("task-editor-description-help");
-
-		m_preview_panel = section->addNew<Wt::WContainerWidget>();
-		m_preview_panel->setId("task-description-preview-panel");
-		m_preview_panel->setStyleClass("task-description-panel");
-		m_preview_panel->setAttributeValue("role", "tabpanel");
-		m_preview_panel->setAttributeValue("aria-labelledby", "task-description-preview-tab");
-		m_preview = m_preview_panel->addNew<Wt::WText>();
-		m_preview->setInline(false);
-		m_preview->setStyleClass("task-description-preview");
-
-		// Someone who cannot edit the description is shown it as it reads.
-		show_preview(!editable);
 	}
 
-	void task_editor::show_preview(bool preview)
+	void task_editor::update_preview()
 	{
-		if(m_write_tab == nullptr)
+		if(m_preview == nullptr)
 		{
 			return;
 		}
-		// Only the selected tab is a Tab stop; the arrow keys reach the other.
-		m_write_tab->setAttributeValue("aria-selected", preview ? "false" : "true");
-		m_write_tab->setAttributeValue("tabindex", preview ? "-1" : "0");
-		m_preview_tab->setAttributeValue("aria-selected", preview ? "true" : "false");
-		m_preview_tab->setAttributeValue("tabindex", preview ? "0" : "-1");
-		m_write_tab->toggleStyleClass("is-selected", !preview);
-		m_preview_tab->toggleStyleClass("is-selected", preview);
-		m_write_panel->setHidden(preview);
-		m_preview_panel->setHidden(!preview);
-		if(preview)
-		{
-			update_preview();
-		}
+		// XHTML is the deliberate exception to "Plain before text": the
+		// content comes from content::markdown_to_html, which runs cmark
+		// WITHOUT CMARK_OPT_UNSAFE (test_markdown.cpp pins it), so raw HTML
+		// and dangerous link schemes are stripped before this line runs.
+		m_preview->setTextFormat(Wt::TextFormat::XHTML);
+		m_preview->setText(ui::render_markdown(m_description->text().toUTF8(), m_site_url, own_link_mode()));
 	}
 
 	void task_editor::build_save_bar(Wt::WContainerWidget* parent)
@@ -701,20 +670,6 @@ namespace tasks
 		// Whatever this adopts was a write (ours, or the one that made ours
 		// stale), and the feed says what it was.
 		refresh_activity();
-	}
-
-	void task_editor::update_preview()
-	{
-		if(m_preview == nullptr)
-		{
-			return;
-		}
-		// XHTML is the deliberate exception to "Plain before text": the
-		// content comes from content::markdown_to_html, which runs cmark
-		// WITHOUT CMARK_OPT_UNSAFE (test_markdown.cpp pins it), so raw HTML
-		// and dangerous link schemes are stripped before this line runs.
-		m_preview->setTextFormat(Wt::TextFormat::XHTML);
-		m_preview->setText(ui::render_markdown(m_description->text().toUTF8(), m_site_url, own_link_mode()));
 	}
 
 	void task_editor::rebuild_conflict_detail(const std::optional<task_entry>& now)

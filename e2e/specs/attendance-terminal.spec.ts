@@ -72,7 +72,7 @@ async function signIn(page: Page) {
       ['#signin-username', attendanceAdminCredentials.username],
       ['#signin-password', attendanceAdminCredentials.password],
     ],
-    '.button-primary',
+    'main .button-primary',
   );
   await expect(page.locator('.account-panel')).toBeVisible();
 }
