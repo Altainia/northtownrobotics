@@ -557,6 +557,28 @@
   }
 }
 
+// Under the grid: who changed the display name, newest first.
+.account-manage-history {
+  margin-bottom: v.$space-md;
+  padding-top: v.$space-md;
+  border-top: 1px solid v.role(divider);
+}
+
+.account-manage-history-heading {
+  margin: 0 0 v.$space-sm;
+  font-size: 1rem;
+}
+
+.account-manage-history-list {
+  margin: 0;
+  padding-left: v.$space-lg;
+}
+
+.account-manage-history-empty {
+  margin: 0;
+  color: v.role(text-muted);
+}
+
 // One row per control: the record and the claim link are not related.
 .account-manage-links {
   display: flex;

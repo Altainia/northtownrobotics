@@ -4539,6 +4539,19 @@ deployed when this was written, so no live database is expected to hit it.
 username longer than 40 characters, or one equal (case aside) to another account's display name, is
 refused with the rule's sentence and no account is made. Choose another username.
 
+### Without JavaScript, a rename in Manage leaves the address on `/name`
+
+`/admin/accounts/<id>/name` saves in place and then shows Manage's sections, saying "Changed the display
+name for '…' to …", but the address stays `/admin/accounts/<id>/name` (a redirect would lose the
+sentence). A reload there shows the form again, holding the stored name; nothing is saved until Save is
+pressed. With JavaScript the address follows to `/admin/accounts/<id>`.
+
+### A history row made by the system says "by the site"
+
+A name change recorded with the system as actor (actor id 0) reads "…, by the site, …" in Name history.
+Nothing in the site renames anyone as the system today; the words exist so such a row never reads as a
+removed member.
+
 ### A member who loses board access keeps the screen they had until they leave it
 
 A member made a parent (or any role without `use_task_board`) in another tab keeps a live sign-in, so the

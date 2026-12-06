@@ -815,6 +815,10 @@ add_executable(test_account_manage test_account_manage.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  # The display name's form (stacked over Manage, or in place) and the name
+  # history's dates.
+  ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   ${NTR_QR_SRC}
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)

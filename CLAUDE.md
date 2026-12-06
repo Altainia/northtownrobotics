@@ -451,7 +451,15 @@ coach." and offer no form. A save goes through `user_db::set_display_name` as th
 re-checking the sign-in first; it updates `session_data::display_name`, the header card's name and
 initials and the card's name in place ("Name changed."), and other tabs read it at their next press.
 The form is **`ui::name_form`**, and the claim page's field is `ui::add_name_field` (both in
-`src/widgets/name_form.hpp`, under Shared utilities); `set_display_name` answers the stored name. Mentions need no
+`src/widgets/name_form.hpp`, under Shared utilities); `set_display_name` answers the stored name. **The coach's
+override**: Manage's grid starts with a "Display name" row (`#manage-name-value-<id>`) and, for a `manage_users`
+holder on any account but their own, "Change…" (`#manage-name-open-<id>`), whether or not the person holds the
+name permission: a `ui::name_form` (`manage-name-*`) in `#account-name-dialog`, built in `accounts_view`'s
+constructor beside `account-confirm`, stacked over Manage and closed with it, or `/admin/accounts/<id>/name`
+without JavaScript, in place of the sections (`account_manage::show_name_form`). The history row records the
+coach. Under the grid, for a `manage_users` holder only, "Name history" (`#manage-name-history-list`, newest
+first: "Sam → Samwise, by Coach Rivera, Dec 5, 3:12 pm", "by themselves", `auth::removed_member_name` for a
+removed actor, the date through `ui::short_when`) or "No changes." (`#manage-name-history-empty`). Mentions need no
 change: they resolve at write time against a fresh roster and store ids, so a renamed person keeps
 every past mention, the new name reaches them, and the old one reaches nobody (`members.spec.ts`).
 

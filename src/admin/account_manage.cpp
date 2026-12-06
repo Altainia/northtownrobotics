@@ -17,13 +17,17 @@
 #include "admin/revocation.hpp"
 #include "attendance/attendance_db.hpp"
 #include "attendance/attendance_routes.hpp"
+#include "auth/display_name.hpp"
 #include "paths.hpp"
 #include "qr/qr.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/modal_dialog.hpp"
+#include "widgets/name_form.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -58,6 +62,28 @@ namespace admin
 		std::string list_path()
 		{
 			return std::string{paths::accounts_path};
+		}
+
+		// The account's own page, /admin/accounts/<id>.
+		std::string account_path(long long id)
+		{
+			return std::string{paths::accounts_path} + "/" + std::to_string(id);
+		}
+
+		// Who made a change, as the name history names them.
+		std::string changed_by(auth::user_db& users, const auth::name_change& change)
+		{
+			if(change.actor_id == change.subject_id)
+			{
+				return "themselves";
+			}
+			if(change.actor_id == 0)
+			{
+				// actor::system(): nothing in the site renames anyone as the
+				// system today, but the record can say so.
+				return "the site";
+			}
+			return auth::display_name_for(users, change.actor_id);
 		}
 
 		// The page's way back to the table.
@@ -284,11 +310,13 @@ namespace admin
 		build_header(*user);
 
 		auto* const controls = add_div(m_body, "account-manage-controls");
+		build_name(controls, *user);
 		build_role(controls, *user);
 		build_number(controls, *user);
 		build_grant(controls, *user);
 		build_content_grants(controls, *user);
 		build_person_grants(controls, *user);
+		build_name_history(m_body, *user);
 
 		build_links(m_body, *user);
 		build_delete(m_body, *user);
@@ -305,6 +333,183 @@ namespace admin
 		                  " · Set up: " + set_up_text(m_deps.users, user, m_deps.formats, m_deps.zone) +
 		                  " · " + email_text(m_deps.users, user.id);
 		ui::add_paragraph(m_body, meta, "account-manage-meta")->setId("account-manage-meta");
+	}
+
+	void account_manage::build_name(Wt::WContainerWidget* parent, const auth::user_entry& user)
+	{
+		// The coach's override (accounts-names spec): whether or not the
+		// person may change it themselves. Never on one's own account, which
+		// My account renames, as a claim link is never offered for one's own.
+		const auto  id  = std::to_string(user.id);
+		auto* const row = add_div(parent, "account-manage-row");
+		ui::add_text(row, ui::name_field_label, "account-manage-label");
+		ui::add_text(add_div(row, "account-manage-value"), account_name(user))->setId("manage-name-value-" + id);
+		// Always the third cell, empty or not: the rows are display: contents,
+		// so a missing cell would put the next row's label in this column.
+		auto* const action = add_div(row, "account-manage-action");
+		if(user.id == m_deps.session.user_id ||
+		   !auth::can(m_deps.session.capabilities, auth::capability::manage_users))
+		{
+			return;
+		}
+		if(m_mode == account_mode::page)
+		{
+			// Without a popup the form is a page of its own.
+			auto* const link = action->addNew<Wt::WAnchor>(ui::page_link(account_path(user.id) + "/name"));
+			// Named as the popup's button is: the visible word, then the rest
+			// for a screen reader. Fixed words, so XHTML has nothing to filter.
+			link->setTextFormat(Wt::TextFormat::XHTML);
+			link->setText(Wt::WString::fromUTF8("Change…<span class=\"visually-hidden\"> display name</span>"));
+			link->setId("manage-name-open-" + id);
+			ui::style_as_button(link, ui::button_kind::secondary);
+			return;
+		}
+		auto* const change = ui::add_button(action, "", ui::button_kind::secondary, "manage-name-open-" + id);
+		ui::set_button_label(change, "Change…", "display name");
+		change->clicked().connect([this] { show_name_form(); });
+	}
+
+	void account_manage::build_name_history(Wt::WContainerWidget* parent, const auth::user_entry& user)
+	{
+		// Only a manage_users holder sees it; the person themselves never
+		// does.
+		if(!auth::can(m_deps.session.capabilities, auth::capability::manage_users))
+		{
+			return;
+		}
+		auto* const section = add_div(parent, "account-manage-history");
+		section->setId("manage-name-history");
+		ui::add_heading(section, "h3", "Name history", "account-manage-history-heading");
+		const auto changes = m_deps.users.name_history(user.id);
+		if(changes.empty())
+		{
+			ui::add_paragraph(section, "No changes.", "account-manage-history-empty")
+			  ->setId("manage-name-history-empty");
+			return;
+		}
+		// Newest first, as name_history reads them.
+		auto* const list = add_div(section, "account-manage-history-list");
+		list->setHtmlTagName("ul");
+		list->setId("manage-name-history-list");
+		for(const auto& change: changes)
+		{
+			ui::add_tagged(list, "li",
+			               change.old_name + " → " + change.new_name + ", by " +
+			                 changed_by(m_deps.users, change) + ", " +
+			                 ui::short_when(change.at, m_deps.formats, m_deps.zone));
+		}
+	}
+
+	void account_manage::show_name_form()
+	{
+		const auto user = m_deps.users.find_user_by_id(m_user_id);
+		if(!user.has_value())
+		{
+			account_vanished();
+			return;
+		}
+		if(user->id == m_deps.session.user_id ||
+		   !auth::can(m_deps.session.capabilities, auth::capability::manage_users))
+		{
+			// /admin/accounts/<own id>/name, typed or forged: the sections,
+			// which offer no Change… here. set_display_name would hold this
+			// coach to their own permission, as My account does.
+			refresh();
+			return;
+		}
+		m_status.clear();
+		const auto opener_id = "manage-name-open-" + std::to_string(m_user_id);
+		const bool page      = m_mode == account_mode::page;
+		const bool stacked   = !page && m_on.name_dialog != nullptr;
+
+		ui::name_form_options options{
+		  .id      = "manage-name",
+		  .current = account_name(*user),
+		  // The rules, the actor's authority and the history row are
+		  // set_display_name's, re-read from the actor's row at the press.
+		  .submit = [this](std::string typed) {
+			  return m_deps.users.set_display_name(auth::actor::user(m_deps.session.user_id), m_user_id, typed);
+		  },
+		  .signed_in = [this] {
+			  return refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) != actor_state::signed_out;
+		  },
+		  .cancel      = stacked ? ui::name_form_cancel::close_dialog
+		                 : page  ? ui::name_form_cancel::link
+		                         : ui::name_form_cancel::signal,
+		  .cancel_path = account_path(m_user_id),
+		};
+
+		if(stacked)
+		{
+			// Over Manage, which stays as it is underneath. Close, Escape or
+			// Cancel return focus to Change…; emptied however it closes, so a
+			// closed popup holds nobody's name.
+			auto* const dialog  = m_on.name_dialog;
+			auto* const content = dialog->content();
+			content->clear();
+			dialog->on_next_close([dialog] { dialog->content()->clear(); });
+			// One new div, so everything below it is written as HTML.
+			auto* const holder = content->addNew<Wt::WContainerWidget>();
+			auto* const form   = holder->addNew<ui::name_form>(std::move(options));
+			form->saved().connect([this](const std::string& stored) { name_saved(stored); });
+			dialog->set_title("Change name");
+			dialog->open();
+			form->field()->setFocus();
+			return;
+		}
+
+		// In place of the sections: a page's Cancel is a link back to the
+		// account's page; a popup without a name popup (a test), a button
+		// back to its sections.
+		m_body->clear();
+		ui::add_heading(m_body, "h3", "Change name", "account-manage-name-heading");
+		auto* const form = m_body->addNew<ui::name_form>(std::move(options));
+		form->saved().connect([this](const std::string& stored) { name_saved(stored); });
+		form->cancelled().connect([this, opener_id] { refresh(opener_id); });
+		if(!page)
+		{
+			form->field()->setFocus();
+		}
+	}
+
+	void account_manage::name_saved(const std::string& stored)
+	{
+		// The form's press is still running, and every route below destroys
+		// the form (a rebuild of the sections, or the popup's close emptying
+		// it): name_form emits saved() last, so nothing of it runs after.
+		m_status.announce("Changed the display name for '" + m_label + "' to " + stored + ".");
+		const auto opener_id = "manage-name-open-" + std::to_string(m_user_id);
+		auto* const dialog   = m_on.name_dialog;
+		if(m_mode == account_mode::popup && dialog != nullptr && dialog->is_open())
+		{
+			if(!build())
+			{
+				return;
+			}
+			if(m_on.changed)
+			{
+				m_on.changed();
+			}
+			// Change… was rebuilt: focus goes to the new one.
+			if(auto* const opener = m_body->findById(opener_id))
+			{
+				dialog->return_focus_to(*opener);
+			}
+			dialog->close();
+			return;
+		}
+		refresh(opener_id);
+		if(m_mode == account_mode::page)
+		{
+			// The sections are back: only the address follows, with scripts.
+			// Without them it stays on /name, whose reload shows the form
+			// again with the stored name.
+			auto* const app = Wt::WApplication::instance();
+			if(app->environment().ajax())
+			{
+				app->setInternalPath(account_path(m_user_id), false);
+			}
+		}
 	}
 
 	void account_manage::build_role(Wt::WContainerWidget* parent, const auth::user_entry& user)

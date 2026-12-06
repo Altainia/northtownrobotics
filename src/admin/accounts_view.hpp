@@ -48,7 +48,9 @@ namespace admin
 	// Every /admin/accounts path to its screen: the table at
 	// /admin/accounts and its filters, the create page at
 	// /admin/accounts/new, an account's Manage page at /admin/accounts/<id>
-	// and its delete confirmation at /admin/accounts/<id>/delete. nullptr
+	// and its pages asked in place: the delete confirmation at
+	// /admin/accounts/<id>/delete, the new claim link's at /claim-link and
+	// the display name's form at /name. nullptr
 	// for anything else (the site's 404). Callers must already have checked
 	// manage_users.
 	std::unique_ptr<Wt::WWidget> make_accounts_screen(const std::string& path, const render_context& ctx);

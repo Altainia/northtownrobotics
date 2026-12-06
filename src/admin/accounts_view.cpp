@@ -178,11 +178,19 @@ namespace admin
 				// editing never closes), every focus target lies outside the
 				// content, and a stale report for an earlier open is ignored by
 				// the dialog itself, so this cannot empty a popup now showing.
-				m_dialog->closed().connect([this] { m_dialog->content()->clear(); });
+				m_dialog->closed().connect([this] {
+					// Nothing may be left over Manage once it has gone: the
+					// name popup's form acts on the Manage being emptied here.
+					m_name_dialog->close();
+					m_dialog->content()->clear();
+				});
 				// Manage's confirmations (a new claim link, a deletion), asked
 				// over it. Built here for the same reason as the popup: Manage's
 				// body is made in an Ajax update, where a <dialog> cannot be.
 				m_confirm = body()->addNew<ui::confirm_popup>("account-confirm");
+				// Manage's display-name form, stacked over it, for the same
+				// reason. Manage fills it and empties it on every close.
+				m_name_dialog = body()->addNew<ui::modal_dialog>("account-name-dialog", "Change name");
 
 				reload();
 				rebuild_rows();
@@ -454,7 +462,8 @@ namespace admin
 					announce(message);
 				};
 				on.retitle = [this](const std::string& title) { m_dialog->set_title(title); };
-				on.confirm = m_confirm;
+				on.confirm     = m_confirm;
+				on.name_dialog = m_name_dialog;
 
 				holder->addNew<account_manage>(m_deps, id, account_mode::popup, std::move(on));
 				m_dialog->open();
@@ -517,6 +526,7 @@ namespace admin
 
 			ui::modal_dialog*                 m_dialog{nullptr};
 			ui::confirm_popup*                m_confirm{nullptr};
+			ui::modal_dialog*                 m_name_dialog{nullptr};
 			std::map<long long, Wt::WWidget*> m_manage_buttons;
 			long long                         m_open_id{0};
 		};
@@ -632,7 +642,7 @@ namespace admin
 			const auto slash = after.find('/');
 			const auto id    = parse_id(after.substr(0, slash));
 			const auto tail  = slash == std::string_view::npos ? std::string_view{} : after.substr(slash);
-			if(!id.has_value() || (!tail.empty() && tail != "/delete" && tail != "/claim-link"))
+			if(!id.has_value() || (!tail.empty() && tail != "/delete" && tail != "/claim-link" && tail != "/name"))
 			{
 				return nullptr;
 			}
@@ -645,6 +655,10 @@ namespace admin
 			if(tail == "/claim-link" && manage->found())
 			{
 				manage->show_claim_confirm();
+			}
+			if(tail == "/name" && manage->found())
+			{
+				manage->show_name_form();
 			}
 			return shell;
 		}

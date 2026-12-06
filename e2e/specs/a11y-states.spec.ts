@@ -571,6 +571,14 @@ async function openChangeName(page: Page) {
 
 const CHANGE_NAME_DIALOG = 'dialog#change-name-dialog[open][aria-labelledby="change-name-dialog-title"]';
 
+// Manage's display-name popup, stacked over Manage.
+const MANAGE_NAME_DIALOG = 'dialog#account-name-dialog[open][aria-labelledby="account-name-dialog-title"]';
+
+// The student a coach renames for the name history's state, one per scheme.
+function renamedStudent(scheme: Scheme): string {
+  return `e2e-a11y-rename-${scheme}`;
+}
+
 // The student whose name permission the admin removed, one per scheme.
 function noNameStudent(scheme: Scheme): string {
   return `e2e-a11y-noname-${scheme}`;
@@ -831,6 +839,68 @@ const states: PageState[] = [
       await expect(page.locator('dialog[open]')).toHaveCount(2);
     },
     present: [ACCOUNT_DIALOG, `${ACCOUNT_CONFIRM} .confirm-explanation`, '#account-claim-safe', '#account-claim-action'],
+  },
+  {
+    // The coach's override (accounts-names spec): Manage's "Change…" opens
+    // the name form over Manage, which shows a Name history row only after a
+    // rename. The student is renamed once on its page, then the popup is
+    // opened over Manage and left unsaved.
+    name: '/admin/accounts, Manage with the name form open and a history',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const username = renamedStudent(scheme);
+      await deleteAccountIfPresent(page, username);
+      await createAccount(page, username, username, 'Student');
+      const id = await openManagePage(page, username);
+      await gotoSettled(page, `/admin/accounts/${id}/name`);
+      await page.locator('#manage-name-field').fill(`${username} renamed`);
+      await clickSettled(page, '#manage-name-save');
+      await expect(manageStatus(page)).toContainText(`Changed the display name for '${username}'`);
+      await openManagePopup(page, username);
+      await expect(page.locator(`${ACCOUNT_DIALOG} #manage-name-history-list li`)).toHaveCount(1);
+      await clickSettled(page, `${ACCOUNT_DIALOG} #manage-name-open-${id}`);
+      await expect(page.locator(MANAGE_NAME_DIALOG)).toBeVisible();
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
+    },
+    present: [
+      ACCOUNT_DIALOG,
+      `${ACCOUNT_DIALOG} #manage-name-history-list li`,
+      `${ACCOUNT_DIALOG} [id^="manage-name-value-"]`,
+      MANAGE_NAME_DIALOG,
+      'label[for="manage-name-field"]',
+      '#manage-name-hint',
+      '#manage-name-save',
+      '#manage-name-cancel',
+    ],
+    undo: async (page, scheme) => deleteAccountIfPresent(page, renamedStudent(scheme)),
+  },
+  {
+    // The name popup's refusal: a name another account holds. Never saved.
+    name: '/admin/accounts, the name form over Manage refusing a name in use',
+    session: 'coach',
+    reach: async (page) => {
+      await openManagePopup(page, A11Y_STUDENT);
+      await clickSettled(page, `${ACCOUNT_DIALOG} [id^="manage-name-open-"]`);
+      await expect(page.locator(MANAGE_NAME_DIALOG)).toBeVisible();
+      await page.locator('#manage-name-field').fill(a11yCoachCredentials.username);
+      await clickSettled(page, '#manage-name-save');
+      await expect(page.locator('#manage-name-summary')).toHaveText('That name is already in use. Choose another.');
+    },
+    present: [MANAGE_NAME_DIALOG, '#manage-name-summary', '#manage-name-field[aria-invalid="true"]', '#manage-name-field-error'],
+  },
+  {
+    // Without JavaScript, /admin/accounts/<id>/name: the form in place of
+    // the sections, with "No changes." nowhere (the sections are replaced).
+    // Never saved.
+    name: '/admin/accounts/<id>/name without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      const id = await openManagePage(page, A11Y_STUDENT);
+      await gotoSettled(page, `/admin/accounts/${id}/name`);
+      await expect(page.locator('#manage-name-field')).toBeVisible();
+    },
+    present: ['#account-manage-heading', 'label[for="manage-name-field"]', '#manage-name-hint', '#manage-name-save', '#manage-name-cancel'],
   },
   {
     // Without JavaScript, /admin/accounts/<id>/delete: the same question in

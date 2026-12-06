@@ -617,3 +617,57 @@ TEST_CASE("Manage after the sign-in ended builds nothing and opens nothing")
 	CHECK_FALSE(dialog_of(*screen)->is_open());
 	CHECK(find_by_id<Wt::WComboBox>(*screen, "role-select-" + std::to_string(f.ava_id)) == nullptr);
 }
+
+// ── The display name ───────────────────────────────────────────────────────
+
+TEST_CASE("Change… opens the name popup over Manage, and a save refreshes the table")
+{
+	accounts_fixture f;
+	const auto screen = f.screen();
+	const auto id     = std::to_string(f.ava_id);
+	click(*screen, "manage-" + id);
+	click(*screen, "manage-name-open-" + id);
+
+	auto* const names = find_by_id<ui::modal_dialog>(*screen, "account-name-dialog");
+	REQUIRE(names != nullptr);
+	REQUIRE(names->is_open());
+	CHECK(dialog_of(*screen)->is_open());
+	find_by_id<Wt::WLineEdit>(*names, "manage-name-field")->setText("Ava Q. Quill");
+	click(*names, "manage-name-save");
+
+	CHECK(f.fixture.users.find_user("ava.q")->display_name == "Ava Q. Quill");
+	CHECK_FALSE(names->is_open());
+	CHECK(dialog_of(*screen)->is_open());
+	CHECK(text_of(*screen, "account-dialog-title") == "Ava Q. Quill");
+	CHECK(row_text(*screen, f.ava_id).find("Ava Q. Quill") != std::string::npos);
+}
+
+TEST_CASE("closing Manage closes the name popup over it, emptied")
+{
+	accounts_fixture f;
+	const auto screen = f.screen();
+	const auto id     = std::to_string(f.ava_id);
+	click(*screen, "manage-" + id);
+	click(*screen, "manage-name-open-" + id);
+	auto* const names = find_by_id<ui::modal_dialog>(*screen, "account-name-dialog");
+	REQUIRE(names->is_open());
+
+	dialog_of(*screen)->close();
+	CHECK_FALSE(names->is_open());
+	CHECK(find_by_id<Wt::WWidget>(*screen, "manage-name-field") == nullptr);
+}
+
+TEST_CASE("/admin/accounts/<id>/name is the name form in place")
+{
+	accounts_fixture f;
+	const auto page = f.screen("/admin/accounts/" + std::to_string(f.ava_id) + "/name");
+	REQUIRE(page != nullptr);
+	CHECK(text_of(*page, "account-manage-heading") == "Ava Quill");
+	REQUIRE(find_by_id<Wt::WLineEdit>(*page, "manage-name-field") != nullptr);
+	find_by_id<Wt::WLineEdit>(*page, "manage-name-field")->setText("Ava Q. Quill");
+	click(*page, "manage-name-save");
+	CHECK(f.fixture.users.find_user("ava.q")->display_name == "Ava Q. Quill");
+	CHECK(text_of(*page, "account-manage-heading") == "Ava Q. Quill");
+
+	CHECK(f.screen("/admin/accounts/" + std::to_string(f.ava_id) + "/name/x") == nullptr);
+}

@@ -856,8 +856,8 @@ test.describe('accounts', () => {
       const coachXs = await column(admin);
       for (const x of coachXs) expect(Math.abs(x - coachXs[0])).toBeLessThanOrEqual(1);
 
-      // A student seen by an attendance-editing coach: role, number, drafting,
-      // photos, their own name and the task grant.
+      // A student seen by an attendance-editing coach: the display name, role,
+      // number, drafting, photos, their own name and the task grant.
       const coachContext = await browser.newContext();
       try {
         const coachPage = await coachContext.newPage();
@@ -865,9 +865,9 @@ test.describe('accounts', () => {
         await claimAccount(coachPage, coachClaim, coach.password);
         await signIn(coachPage, coach);
         await openManagePopup(coachPage, student);
-        await expect(coachPage.locator(`${ACCOUNT_DIALOG} .account-manage-controls button`)).toHaveCount(6);
+        await expect(coachPage.locator(`${ACCOUNT_DIALOG} .account-manage-controls button`)).toHaveCount(7);
         const xs = await column(coachPage);
-        expect(xs.length).toBe(6);
+        expect(xs.length).toBe(7);
         for (const x of xs) expect(Math.abs(x - xs[0])).toBeLessThanOrEqual(1);
         await expect(coachPage.locator(`${ACCOUNT_DIALOG} h3`, { hasText: 'Permissions' })).toBeVisible();
 
@@ -949,6 +949,128 @@ test.describe('accounts', () => {
     } finally {
       await deleteAccountIfPresent(admin, student);
       await deleteAccountIfPresent(admin, parent);
+      await context.close();
+    }
+  });
+
+  // The coach's override (accounts-names spec): Manage's "Change…" renames
+  // anyone but oneself, whether or not they may rename themselves, over Manage
+  // with JavaScript and in place without; Name history says who did it.
+  test('a coach renames a student whose own permission is off, and the history shows it', async ({ browser }) => {
+    test.setTimeout(150_000);
+    const coach = { username: `${PREFIX}rename-coach`, password: 'northtown-accounts-rename' };
+    const coachName = `Coach ${PREFIX}rename`;
+    const student = `${PREFIX}rename-student`;
+    const renamed = `Samwise ${PREFIX}rename`;
+    const plainName = `Sam ${PREFIX}plain`;
+    const { context, page: admin } = await adminContext(browser);
+    const coachContext = await browser.newContext();
+    try {
+      const coachClaim = await createAccount(admin, coach.username, coachName, 'Coach');
+      await createAccount(admin, student, student, 'Student');
+      const id = await openManagePage(admin, student);
+      await clickSettled(admin, `#name-self-service-${id}`);
+      await expect(admin.locator(`#name-self-service-state-${id}`)).toHaveText('No');
+      await expect(admin.locator('#manage-name-history-empty')).toHaveText('No changes.');
+
+      const page = await coachContext.newPage();
+      await claimAccount(page, coachClaim, coach.password);
+      await signIn(page, coach);
+      await openManagePopup(page, student);
+      await expect(page.locator(`#manage-name-value-${id}`)).toHaveText(student);
+      const change = page.locator(`${ACCOUNT_DIALOG} #manage-name-open-${id}`);
+      await expect(change).toHaveAccessibleName('Change… display name');
+      await clickSettled(page, change);
+      const names = page.locator('dialog#account-name-dialog[open]');
+      await expect(names).toBeVisible();
+      await expect(page.locator('dialog[open]')).toHaveCount(2);
+      await expect(page.locator('#manage-name-field')).toHaveValue(student);
+      await expect(page.locator('#manage-name-field')).toBeFocused();
+      await page.locator('#manage-name-field').fill(renamed);
+      await clickSettled(page, '#manage-name-save');
+
+      await expect(names).toHaveCount(0);
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await expect(manageStatus(page)).toContainText(`Changed the display name for '${student}' to ${renamed}.`);
+      await expect(page.locator(`#manage-name-value-${id}`)).toHaveText(renamed);
+      await expect(page.locator(`${ACCOUNT_DIALOG} #manage-name-open-${id}`)).toBeFocused();
+      await expect(page.locator('#account-dialog-title')).toHaveText(renamed);
+      const rows = page.locator('#manage-name-history-list li');
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toHaveText(new RegExp(`^${student} → ${renamed}, by ${coachName}, .+`));
+
+      // Without JavaScript: the page's Change… is a page of its own.
+      const plain = await adminContext(browser, false);
+      try {
+        await openManagePage(plain.page, student);
+        await plain.page.locator(`#manage-name-open-${id}`).click();
+        await expect(plain.page).toHaveURL(new RegExp(`/admin/accounts/${id}/name$`));
+        await setForm(plain.page, [['#manage-name-field', plainName]]);
+        await clickSettled(plain.page, '#manage-name-save');
+        await expect(manageStatus(plain.page)).toContainText(`Changed the display name for '${student}' to ${plainName}.`);
+        await expect(plain.page.locator('#account-manage-heading')).toHaveText(plainName);
+        await expect(plain.page.locator('#manage-name-history-list li')).toHaveCount(2);
+        await expect(plain.page.locator('#manage-name-history-list li').first()).toHaveText(
+          new RegExp(`^${renamed} → ${plainName}, by ${accountsAdminCredentials.username}, .+`),
+        );
+      } finally {
+        await plain.context.close();
+      }
+
+      // Never on one's own account.
+      await openManagePopup(page, coach.username);
+      await expect(page.locator(`${ACCOUNT_DIALOG} [id^="manage-name-value-"]`)).toHaveText(coachName);
+      await expect(page.locator(`${ACCOUNT_DIALOG} [id^="manage-name-open-"]`)).toHaveCount(0);
+    } finally {
+      await coachContext.close();
+      await deleteAccountIfPresent(admin, student);
+      await deleteAccountIfPresent(admin, coach.username);
+      await context.close();
+    }
+  });
+
+  // Review Focus 1: two coaches' tabs save the same new name for two accounts
+  // at once. The unique index answers inside the write, so exactly one wins
+  // and the other is told, in its own popup, with its typing kept.
+  test('two tabs racing the same new name for two accounts: the second is told it is in use', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const first = `${PREFIX}race-a`;
+    const second = `${PREFIX}race-b`;
+    const contested = `Racer ${PREFIX}name`;
+    const { context, page: one } = await adminContext(browser);
+    try {
+      await createAccount(one, first, first, 'Student');
+      await createAccount(one, second, second, 'Student');
+      const two = await context.newPage();
+      const open = async (page: Page, username: string) => {
+        await openManagePopup(page, username);
+        await clickSettled(page, `${ACCOUNT_DIALOG} [id^="manage-name-open-"]`);
+        await expect(page.locator('dialog#account-name-dialog[open]')).toBeVisible();
+        await page.locator('#manage-name-field').fill(contested);
+      };
+      await open(one, first);
+      await open(two, second);
+
+      await Promise.all([one.locator('#manage-name-save').click(), two.locator('#manage-name-save').click()]);
+
+      const outcome = async (page: Page) => {
+        const refused = page.locator('#manage-name-summary', {
+          hasText: 'That name is already in use. Choose another.',
+        });
+        const saved = manageStatus(page).filter({ hasText: `to ${contested}.` });
+        await expect(refused.or(saved)).toBeVisible();
+        return (await refused.isVisible()) ? 'refused' : 'saved';
+      };
+      const results = [await outcome(one), await outcome(two)].sort();
+      expect(results).toEqual(['refused', 'saved']);
+      for (const page of [one, two]) {
+        if ((await page.locator('dialog#account-name-dialog[open]').count()) > 0) {
+          await expect(page.locator('#manage-name-field')).toHaveValue(contested);
+        }
+      }
+    } finally {
+      await deleteAccountIfPresent(one, first);
+      await deleteAccountIfPresent(one, second);
       await context.close();
     }
   });

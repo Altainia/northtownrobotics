@@ -25,6 +25,7 @@
 #include "attendance/attendance_db.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/date_text.hpp"
 #include "auth/user_db.hpp"
 #include "sign_in_fixture.hpp"
 #include "qr/qr.hpp"
@@ -257,12 +258,16 @@ TEST_CASE("the popup's heading is the person's name, and its sections are role, 
 	CHECK(reclaim->text().toUTF8() == "New claim link (with QR code)");
 
 	// The popup carries the heading; the body adds none of its own, bar the
-	// one h3 over the permission rows (which an admin viewer sees here).
+	// h3 over the permission rows and the one over the name history (which a
+	// manage_users viewer sees here).
 	CHECK(html.find("<h2") == std::string::npos);
 	const auto h3 = html.find("<h3");
 	REQUIRE(h3 != std::string::npos);
-	CHECK(html.find("<h3", h3 + 1) == std::string::npos);
 	CHECK(html.find("Permissions", h3) != std::string::npos);
+	const auto second = html.find("<h3", h3 + 1);
+	REQUIRE(second != std::string::npos);
+	CHECK(html.find("Name history", second) != std::string::npos);
+	CHECK(html.find("<h3", second + 1) == std::string::npos);
 
 	// username · role · signed in · email, under the heading.
 	CHECK(text_of(*f.widget, "account-manage-meta").starts_with("ada · Student · Set up: Not yet"));
@@ -1626,4 +1631,258 @@ TEST_CASE("the delete question is never offered on one's own account")
 		      std::string::npos);
 		CHECK(f.db.find_user("coach").has_value());
 	}
+}
+
+// ── The display name and its history ───────────────────────────────────────
+
+namespace
+{
+	// Coach Rivera managing Sam, with the screen's two popups: the
+	// confirmation, and the name form's dialog stacked over Manage.
+	struct name_fixture
+	{
+		Wt::Test::WTestEnvironment             env;
+		Wt::WApplication                       app{env};
+		ui::confirm_popup*                     confirm{app.root()->addNew<ui::confirm_popup>("account-confirm")};
+		ui::modal_dialog* name_dialog{app.root()->addNew<ui::modal_dialog>("account-name-dialog", "Change name")};
+		auth::user_db                          db{":memory:"};
+		auth::session_data                     session;
+		long long                              coach_id{0};
+		long long                              student_id{0};
+		int                                    changed{0};
+		std::unique_ptr<admin::account_manage> widget;
+
+		name_fixture()
+		{
+			coach_id   = db.create_user("rivera", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+			student_id = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
+			view(coach_id, student_id);
+		}
+
+		void view(long long viewer, long long target, admin::account_mode mode = admin::account_mode::popup)
+		{
+			widget.reset();
+			session = auth::session_data{};
+			REQUIRE(sign_in_for_test(db, viewer, session));
+			admin::account_manage::hooks on;
+			on.changed     = [this] { ++changed; };
+			on.confirm     = confirm;
+			on.name_dialog = name_dialog;
+			widget = std::make_unique<admin::account_manage>(deps_for(db, session), target, mode, std::move(on));
+		}
+
+		std::string id() const { return std::to_string(student_id); }
+
+		// The history's rows, top to bottom.
+		std::vector<std::string> history() const
+		{
+			std::vector<std::string> out;
+			auto* const list = find_by_id<Wt::WContainerWidget>(*widget, "manage-name-history-list");
+			if(list == nullptr)
+			{
+				return out;
+			}
+			for(int i = 0; i < list->count(); ++i)
+			{
+				if(auto* const row = dynamic_cast<Wt::WText*>(list->widget(i)))
+				{
+					out.push_back(row->text().toUTF8());
+				}
+			}
+			return out;
+		}
+
+		std::string when(std::size_t newest_first_index)
+		{
+			return ui::short_when(db.name_history(student_id).at(newest_first_index).at, {}, nullptr);
+		}
+	};
+} // namespace
+
+TEST_CASE("Manage's grid has a Display name row with Change… for another account")
+{
+	name_fixture f;
+	CHECK(text_of(*f.widget, "manage-name-value-" + f.id()) == "Sam");
+	auto* const change = find_by_id<Wt::WPushButton>(*f.widget, "manage-name-open-" + f.id());
+	REQUIRE(change != nullptr);
+	CHECK(name_of(change) == "Change… display name");
+	CHECK(change->hasStyleClass("button-secondary"));
+
+	// The first row of the grid: label, value, action.
+	const auto html = render(*f.widget);
+	CHECK(html.find("Display name") < html.find("id=\"role-select-"));
+	CHECK(html.find("id=\"manage-name-value-") < html.find("id=\"manage-name-open-"));
+}
+
+TEST_CASE("no Change… on one's own account")
+{
+	name_fixture f;
+	for(const auto mode: {admin::account_mode::popup, admin::account_mode::page})
+	{
+		f.view(f.coach_id, f.coach_id, mode);
+		CHECK(text_of(*f.widget, "manage-name-value-" + std::to_string(f.coach_id)) == "Coach Rivera");
+		CHECK(find_by_id<Wt::WWidget>(*f.widget, "manage-name-open-" + std::to_string(f.coach_id)) == nullptr);
+		// /admin/accounts/<own id>/name, typed or forged: the sections.
+		f.widget->show_name_form();
+		CHECK_FALSE(f.name_dialog->is_open());
+		CHECK(find_by_id<Wt::WWidget>(*f.widget, "manage-name-field") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*f.name_dialog, "manage-name-field") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*f.widget, "role-select-" + std::to_string(f.coach_id)) != nullptr);
+	}
+}
+
+TEST_CASE("a coach's change records the coach as actor")
+{
+	name_fixture f;
+	// Whether or not the person may change it themselves.
+	REQUIRE(f.db.set_name_self_service(auth::actor::user(f.coach_id), f.student_id, false));
+	f.view(f.coach_id, f.student_id);
+
+	click(*f.widget, "manage-name-open-" + f.id());
+	REQUIRE(f.name_dialog->is_open());
+	CHECK(f.name_dialog->title() == "Change name");
+	auto* const field = find_by_id<Wt::WLineEdit>(*f.name_dialog, "manage-name-field");
+	REQUIRE(field != nullptr);
+	CHECK(field->text().toUTF8() == "Sam");
+
+	field->setText(Wt::WString::fromUTF8("  Samwise  "));
+	click(*f.name_dialog, "manage-name-save");
+
+	CHECK(f.db.find_user_by_id(f.student_id)->display_name == "Samwise");
+	const auto history = f.db.name_history(f.student_id);
+	REQUIRE(history.size() == 1);
+	CHECK(history[0].actor_id == f.coach_id);
+	CHECK(history[0].old_name == "Sam");
+	CHECK(history[0].new_name == "Samwise");
+
+	// The popup closes, emptied; Manage shows the new name and says so.
+	CHECK_FALSE(f.name_dialog->is_open());
+	CHECK(find_by_id<Wt::WWidget>(*f.name_dialog, "manage-name-field") == nullptr);
+	CHECK(text_of(*f.widget, "manage-name-value-" + f.id()) == "Samwise");
+	CHECK(manage_success(*f.widget) == "Changed the display name for 'sam' to Samwise.");
+	CHECK(f.changed >= 1);
+	CHECK(f.history() == std::vector<std::string>{"Sam → Samwise, by Coach Rivera, " + f.when(0)});
+}
+
+TEST_CASE("a name already in use is refused in the popup, keeping the typing")
+{
+	name_fixture f;
+	REQUIRE(f.db.create_user("other", "Samwise", auth::role::student, auth::actor::system()).has_value());
+
+	click(*f.widget, "manage-name-open-" + f.id());
+	auto* const field = find_by_id<Wt::WLineEdit>(*f.name_dialog, "manage-name-field");
+	REQUIRE(field != nullptr);
+	field->setText(Wt::WString::fromUTF8("samwise"));
+	click(*f.name_dialog, "manage-name-save");
+
+	CHECK(f.name_dialog->is_open());
+	CHECK(summary_of(*f.name_dialog, "manage-name-summary") == "That name is already in use. Choose another.");
+	CHECK(find_by_id<Wt::WLineEdit>(*f.name_dialog, "manage-name-field")->text().toUTF8() == "samwise");
+	CHECK(f.db.find_user_by_id(f.student_id)->display_name == "Sam");
+	CHECK(f.db.name_history(f.student_id).empty());
+}
+
+TEST_CASE("a change pressed after the coach is demoted is refused and changes nothing")
+{
+	name_fixture f;
+	const auto admin = f.db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	click(*f.widget, "manage-name-open-" + f.id());
+	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, auth::actor::user(admin)) == auth::admin_error::none);
+
+	find_by_id<Wt::WLineEdit>(*f.name_dialog, "manage-name-field")->setText("Samwise");
+	click(*f.name_dialog, "manage-name-save");
+	CHECK(f.db.find_user_by_id(f.student_id)->display_name == "Sam");
+	CHECK(summary_of(*f.name_dialog, "manage-name-summary") == "You cannot change that name.");
+}
+
+TEST_CASE("Name history lists 'Sam → Samwise, by Coach Rivera, <date>' newest first")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach_id), f.student_id, "Samwise").has_value());
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach_id), f.student_id, "Samwise Gamgee").has_value());
+	f.view(f.coach_id, f.student_id);
+
+	CHECK(f.history() == std::vector<std::string>{
+	                       "Samwise → Samwise Gamgee, by Coach Rivera, " + f.when(0),
+	                       "Sam → Samwise, by Coach Rivera, " + f.when(1),
+	                     });
+	const auto html = render(*f.widget);
+	// Its own heading, under the grid.
+	CHECK(html.find("Name history") != std::string::npos);
+	CHECK(html.find("id=\"role-select-") < html.find("Name history"));
+	CHECK(html.find("<ul id=\"manage-name-history-list\"") != std::string::npos);
+}
+
+TEST_CASE("'by themselves' for a self change")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.student_id), f.student_id, "Samwise").has_value());
+	f.view(f.coach_id, f.student_id);
+	CHECK(f.history() == std::vector<std::string>{"Sam → Samwise, by themselves, " + f.when(0)});
+}
+
+TEST_CASE("a removed actor shows auth::removed_member_name")
+{
+	name_fixture f;
+	const auto gone = f.db.create_user("cass", "Coach Cass", auth::role::coach, auth::actor::system())->user_id;
+	REQUIRE(f.db.set_display_name(auth::actor::user(gone), f.student_id, "Samwise").has_value());
+	REQUIRE(f.db.remove_user(gone, auth::actor::user(f.coach_id)) == auth::admin_error::none);
+	f.view(f.coach_id, f.student_id);
+	CHECK(f.history() ==
+	      std::vector<std::string>{"Sam → Samwise, by " + std::string{auth::removed_member_name} + ", " + f.when(0)});
+}
+
+TEST_CASE("'No changes.' with none")
+{
+	name_fixture f;
+	CHECK(f.history().empty());
+	CHECK(text_of(*f.widget, "manage-name-history-empty") == "No changes.");
+}
+
+TEST_CASE("neither the name's Change… nor its history is shown to a viewer without manage_users")
+{
+	name_fixture f;
+	const auto mentor = f.db.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
+	f.view(mentor, f.student_id);
+	CHECK(text_of(*f.widget, "manage-name-value-" + f.id()) == "Sam");
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "manage-name-open-" + f.id()) == nullptr);
+	CHECK(render(*f.widget).find("Name history") == std::string::npos);
+}
+
+TEST_CASE("the page links Change… to a page that asks in place, and a save shows the sections again")
+{
+	name_fixture f;
+	f.view(f.coach_id, f.student_id, admin::account_mode::page);
+	auto* const link = find_by_id<Wt::WAnchor>(*f.widget, "manage-name-open-" + f.id());
+	REQUIRE(link != nullptr);
+	CHECK(link->link().url().ends_with("admin/accounts/" + f.id() + "/name"));
+
+	// /admin/accounts/<id>/name.
+	f.widget->show_name_form();
+	CHECK_FALSE(f.name_dialog->is_open());
+	auto* const field = find_by_id<Wt::WLineEdit>(*f.widget, "manage-name-field");
+	REQUIRE(field != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "role-select-" + f.id()) == nullptr);
+	auto* const cancel = find_by_id<Wt::WAnchor>(*f.widget, "manage-name-cancel");
+	REQUIRE(cancel != nullptr);
+	CHECK(cancel->link().url().ends_with("admin/accounts/" + f.id()));
+
+	field->setText("Samwise");
+	click(*f.widget, "manage-name-save");
+	CHECK(f.db.find_user_by_id(f.student_id)->display_name == "Samwise");
+	CHECK(manage_success(*f.widget) == "Changed the display name for 'sam' to Samwise.");
+	CHECK(text_of(*f.widget, "manage-name-value-" + f.id()) == "Samwise");
+	CHECK(text_of(*f.widget, "account-manage-heading") == "Samwise");
+	CHECK(f.history().size() == 1);
+}
+
+TEST_CASE("a refusal on the page keeps the form and the typing")
+{
+	name_fixture f;
+	f.view(f.coach_id, f.student_id, admin::account_mode::page);
+	f.widget->show_name_form();
+	find_by_id<Wt::WLineEdit>(*f.widget, "manage-name-field")->setText("Sam@home");
+	click(*f.widget, "manage-name-save");
+	CHECK(summary_of(*f.widget, "manage-name-summary") == "A name cannot contain @.");
+	CHECK(find_by_id<Wt::WLineEdit>(*f.widget, "manage-name-field")->text().toUTF8() == "Sam@home");
 }

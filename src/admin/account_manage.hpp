@@ -21,6 +21,7 @@ namespace attendance
 namespace ui
 {
 	class confirm_popup;
+	class modal_dialog;
 	struct confirmation;
 } // namespace ui
 
@@ -108,6 +109,11 @@ namespace admin
 			// in it, over Manage. Null: they ask in place of the sections, as
 			// a page does.
 			ui::confirm_popup*                      confirm{nullptr};
+			// Popup only: the screen's display-name popup, built with the
+			// screen for the same reason. "Change…" opens the name form in
+			// it, stacked over Manage. Null: the form is asked in place of
+			// the sections, as a page does.
+			ui::modal_dialog*                       name_dialog{nullptr};
 		};
 
 		account_manage(account_deps deps, long long user_id, account_mode mode, hooks on);
@@ -126,6 +132,11 @@ namespace admin
 		// up, or one's own account, it shows the sections instead; it never
 		// mints by itself.
 		void show_claim_confirm();
+		// The display name's form (ui::name_form, ids `manage-name-*`): in the
+		// screen's name popup over Manage, or in place of the sections on a
+		// page (/admin/accounts/<id>/name). On one's own account, which My
+		// account renames, it shows the sections instead.
+		void show_name_form();
 
 		// The delete itself, as both forms' confirmation calls it with what
 		// was typed. Re-checks the sign-in, then that `typed` is the
@@ -149,6 +160,15 @@ namespace admin
 		// it never finds the account gone.
 		void build_from(const auth::user_entry& entry);
 		void build_header(const auth::user_entry& user);
+		// "Display name": the name, and Change… for a manage_users holder on
+		// any account but their own.
+		void build_name(Wt::WContainerWidget* parent, const auth::user_entry& user);
+		// "Name history" under the grid, newest first, for a manage_users
+		// holder; "No changes." with none.
+		void build_name_history(Wt::WContainerWidget* parent, const auth::user_entry& user);
+		// After the name form saved: says so, rebuilds the sections and, in
+		// the popup, closes it with focus on the new Change….
+		void name_saved(const std::string& stored);
 		void build_role(Wt::WContainerWidget* parent, const auth::user_entry& user);
 		void build_number(Wt::WContainerWidget* parent, const auth::user_entry& user);
 		void build_grant(Wt::WContainerWidget* parent, const auth::user_entry& user);
