@@ -209,7 +209,8 @@ namespace tasks
 		// comment.
 		Wt::WText*            m_attachment_error{nullptr};
 		// The thread's own refusal, for a press with no field to speak
-		// through (a Delete): first in the thread, hidden until used.
+		// through (a Delete): after the feed and before the post form,
+		// hidden until used.
 		Wt::WText*            m_summary{nullptr};
 		// NOT required — see attachment_entry::alt_text's comment in
 		// task.hpp for the rule this field exists to honour.

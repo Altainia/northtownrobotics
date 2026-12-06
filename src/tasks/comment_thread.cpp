@@ -21,6 +21,7 @@
 #include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/external_links.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -1176,11 +1177,13 @@ namespace tasks
 		m_confirming_delete_id.reset();
 		if(!may_use_board())
 		{
-			// No field to speak through: the thread's own summary, focused.
+			// No field to speak through: the thread's own summary, focused
+			// in place, since the Delete that held the focus goes with the
+			// feed this rebuilds (setFocus would land after Wt.js's own jump).
 			rebuild_feed();
 			ui::set_plain_text(m_summary, no_board_delete);
 			m_summary->show();
-			m_summary->setFocus(true);
+			ui::focus_in_place({m_summary->id()});
 			m_settled.emit();
 			return m_summary;
 		}

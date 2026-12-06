@@ -3,6 +3,8 @@
 // enforced, moved with it. Most of these cases came from
 // test_user_admin_widget.cpp and test_members_section.cpp, rewritten for one
 // account at a time.
+#include <Wt/Dbo/Dbo.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
@@ -16,6 +18,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
+#include <filesystem>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -25,9 +28,9 @@
 #include "attendance/attendance_db.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
-#include "widgets/date_text.hpp"
 #include "auth/user_db.hpp"
 #include "sign_in_fixture.hpp"
+#include "temp_path.hpp"
 #include "qr/qr.hpp"
 
 namespace
@@ -1673,6 +1676,12 @@ TEST_CASE("the delete question is never offered on one's own account")
 
 namespace
 {
+	// Two fixed times for history rows, in a past year so the year is
+	// always printed: read in UTC, month first and 12-hour, as the
+	// fixture's deps (the default format, no zone) have them.
+	const Wt::WDateTime dec4{Wt::WDate{2025, 12, 4}, Wt::WTime{9, 5}};
+	const Wt::WDateTime dec5{Wt::WDate{2025, 12, 5}, Wt::WTime{15, 12}};
+
 	// Coach Rivera managing Sam, with the screen's two popups: the
 	// confirmation, and the name form's dialog stacked over Manage.
 	struct name_fixture
@@ -1681,11 +1690,14 @@ namespace
 		Wt::WApplication                       app{env};
 		ui::confirm_popup*                     confirm{app.root()->addNew<ui::confirm_popup>("account-confirm")};
 		ui::modal_dialog* name_dialog{app.root()->addNew<ui::modal_dialog>("account-name-dialog", "Change name")};
-		auth::user_db                          db{":memory:"};
+		// A file, so a test can fix a history row's time from outside.
+		std::filesystem::path                  path{test_support::unique_temp_path("manage-names.db")};
+		auth::user_db                          db{path.string()};
 		auth::session_data                     session;
 		long long                              coach_id{0};
 		long long                              student_id{0};
 		int                                    changed{0};
+		int                                    gone{0};
 		std::unique_ptr<admin::account_manage> widget;
 
 		name_fixture()
@@ -1702,6 +1714,11 @@ namespace
 			REQUIRE(sign_in_for_test(db, viewer, session));
 			admin::account_manage::hooks on;
 			on.changed     = [this] { ++changed; };
+			// As the screen's: Manage is emptied, which destroys it.
+			on.gone = [this] {
+				++gone;
+				widget.reset();
+			};
 			on.confirm     = confirm;
 			on.name_dialog = name_dialog;
 			widget = std::make_unique<admin::account_manage>(deps_for(db, session), target, mode, std::move(on));
@@ -1772,9 +1789,15 @@ namespace
 			return out;
 		}
 
-		std::string when(std::size_t newest_first_index)
+		// Fixes the time of the history row that set `new_name`, so a row
+		// reads a known date: the fixture's format is the default (month
+		// first, 12-hour) in UTC, and a past year is always printed.
+		void stamp(const std::string& new_name, const Wt::WDateTime& at)
 		{
-			return ui::short_when(db.name_history(student_id).at(newest_first_index).at, {}, nullptr);
+			Wt::Dbo::Session raw;
+			raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+			Wt::Dbo::Transaction t{raw};
+			raw.execute("update auth_display_name_change set changed_at = ? where new_name = ?").bind(at).bind(new_name);
 		}
 	};
 } // namespace
@@ -1841,7 +1864,9 @@ TEST_CASE("a coach's change records the coach as actor")
 	CHECK(text_of(*f.widget, "manage-name-value-" + f.id()) == "Samwise");
 	CHECK(manage_success(*f.widget) == "Changed the display name for 'sam' to Samwise.");
 	CHECK(f.changed >= 1);
-	CHECK(f.history() == std::vector<std::string>{"“Sam” → “Samwise”, by Coach Rivera, " + f.when(0)});
+	f.stamp("Samwise", dec5);
+	f.view(f.coach_id, f.student_id);
+	CHECK(f.history() == std::vector<std::string>{"“Sam” → “Samwise”, by Coach Rivera, Dec 5, 2025, 3:12 pm"});
 }
 
 TEST_CASE("a name already in use is refused in the popup, keeping the typing")
@@ -1862,6 +1887,40 @@ TEST_CASE("a name already in use is refused in the popup, keeping the typing")
 	CHECK(f.db.name_history(f.student_id).empty());
 }
 
+TEST_CASE("a name saved for an account deleted meanwhile closes the name popup and hands the account to the screen")
+{
+	name_fixture f;
+	click(*f.widget, "manage-name-open-" + f.id());
+	REQUIRE(f.name_dialog->is_open());
+	REQUIRE(f.db.remove_user(f.student_id, auth::actor::user(f.coach_id)) == auth::admin_error::none);
+
+	find_by_id<Wt::WLineEdit>(*f.name_dialog, "manage-name-field")->setText("Samwise");
+	click(*f.name_dialog, "manage-name-save");
+
+	// Not said in the form over a Manage still showing the account: the
+	// popup closed, emptied, and the screen was told.
+	CHECK_FALSE(f.name_dialog->is_open());
+	CHECK(find_by_id<Wt::WWidget>(*f.name_dialog, "manage-name-field") == nullptr);
+	CHECK(f.gone == 1);
+	CHECK(f.widget == nullptr);
+}
+
+TEST_CASE("a name saved on the page for an account deleted meanwhile says so in place of the form")
+{
+	name_fixture f;
+	f.view(f.coach_id, f.student_id, admin::account_mode::page);
+	f.widget->show_name_form();
+	REQUIRE(f.db.remove_user(f.student_id, auth::actor::user(f.coach_id)) == auth::admin_error::none);
+
+	find_by_id<Wt::WLineEdit>(*f.widget, "manage-name-field")->setText("Samwise");
+	click(*f.widget, "manage-name-save");
+
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "manage-name-field") == nullptr);
+	CHECK(manage_failure(*f.widget) == "That account no longer exists.");
+	CHECK(find_by_id<Wt::WAnchor>(*f.widget, "account-manage-back") != nullptr);
+	CHECK(f.gone == 0);
+}
+
 TEST_CASE("a change pressed after the coach is demoted is refused and changes nothing")
 {
 	name_fixture f;
@@ -1880,11 +1939,13 @@ TEST_CASE("Name history lists 'Sam → Samwise, by Coach Rivera, <date>' newest 
 	name_fixture f;
 	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach_id), f.student_id, "Samwise").has_value());
 	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach_id), f.student_id, "Samwise Gamgee").has_value());
+	f.stamp("Samwise", dec4);
+	f.stamp("Samwise Gamgee", dec5);
 	f.view(f.coach_id, f.student_id);
 
 	CHECK(f.history() == std::vector<std::string>{
-	                       "“Samwise” → “Samwise Gamgee”, by Coach Rivera, " + f.when(0),
-	                       "“Sam” → “Samwise”, by Coach Rivera, " + f.when(1),
+	                       "“Samwise” → “Samwise Gamgee”, by Coach Rivera, Dec 5, 2025, 3:12 pm",
+	                       "“Sam” → “Samwise”, by Coach Rivera, Dec 4, 2025, 9:05 am",
 	                     });
 	const auto html = render(*f.widget);
 	// Its own heading, under the grid.
@@ -1897,9 +1958,10 @@ TEST_CASE("a name cannot fake a Name history line: each name is one quoted, isol
 {
 	name_fixture f;
 	REQUIRE(f.db.set_display_name(auth::actor::user(f.student_id), f.student_id, "X → Y, by Coach Rivera").has_value());
+	f.stamp("X → Y, by Coach Rivera", dec5);
 	f.view(f.coach_id, f.student_id);
 	CHECK(f.history() ==
-	      std::vector<std::string>{"“Sam” → “X → Y, by Coach Rivera”, by themselves, " + f.when(0)});
+	      std::vector<std::string>{"“Sam” → “X → Y, by Coach Rivera”, by themselves, Dec 5, 2025, 3:12 pm"});
 	CHECK(f.isolated_names() == std::vector<std::string>{"strong:Sam", "strong:X → Y, by Coach Rivera"});
 	const auto html = render(*f.widget);
 	CHECK(html.find(R"(dir="auto">X → Y, by Coach Rivera</strong>)") != std::string::npos);
@@ -1909,8 +1971,19 @@ TEST_CASE("'by themselves' for a self change")
 {
 	name_fixture f;
 	REQUIRE(f.db.set_display_name(auth::actor::user(f.student_id), f.student_id, "Samwise").has_value());
+	f.stamp("Samwise", dec5);
 	f.view(f.coach_id, f.student_id);
-	CHECK(f.history() == std::vector<std::string>{"“Sam” → “Samwise”, by themselves, " + f.when(0)});
+	CHECK(f.history() == std::vector<std::string>{"“Sam” → “Samwise”, by themselves, Dec 5, 2025, 3:12 pm"});
+}
+
+TEST_CASE("'by the site' for a change with no person behind it")
+{
+	name_fixture f;
+	REQUIRE(f.db.set_display_name(auth::actor::system(), f.student_id, "Samwise").has_value());
+	REQUIRE(f.db.name_history(f.student_id).at(0).actor_id == 0);
+	f.stamp("Samwise", dec5);
+	f.view(f.coach_id, f.student_id);
+	CHECK(f.history() == std::vector<std::string>{"“Sam” → “Samwise”, by the site, Dec 5, 2025, 3:12 pm"});
 }
 
 TEST_CASE("a removed actor shows auth::removed_member_name")
@@ -1919,9 +1992,10 @@ TEST_CASE("a removed actor shows auth::removed_member_name")
 	const auto gone = f.db.create_user("cass", "Coach Cass", auth::role::coach, auth::actor::system())->user_id;
 	REQUIRE(f.db.set_display_name(auth::actor::user(gone), f.student_id, "Samwise").has_value());
 	REQUIRE(f.db.remove_user(gone, auth::actor::user(f.coach_id)) == auth::admin_error::none);
+	f.stamp("Samwise", dec5);
 	f.view(f.coach_id, f.student_id);
-	CHECK(f.history() ==
-	      std::vector<std::string>{"“Sam” → “Samwise”, by " + std::string{auth::removed_member_name} + ", " + f.when(0)});
+	CHECK(f.history() == std::vector<std::string>{"“Sam” → “Samwise”, by " + std::string{auth::removed_member_name} +
+	                                              ", Dec 5, 2025, 3:12 pm"});
 }
 
 TEST_CASE("'No changes.' with none")

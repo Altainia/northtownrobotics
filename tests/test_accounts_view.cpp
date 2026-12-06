@@ -7,9 +7,11 @@
 #include <Wt/WComboBox.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
+#include <Wt/WStringStream.h>
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <sstream>
 #include <string>
 
 #include "admin/account_manage.hpp"
@@ -39,6 +41,15 @@ namespace
 	std::string app_path() { return Wt::WApplication::instance()->internalPath(); }
 
 	ui::modal_dialog* dialog_of(Wt::WWidget& root) { return find_by_id<ui::modal_dialog>(root, "account-dialog"); }
+
+	// What `widget` has queued for the browser.
+	std::string script_of(Wt::WWidget& widget)
+	{
+		std::stringstream html;
+		Wt::WStringStream js;
+		widget.htmlText(html, js);
+		return js.str();
+	}
 
 	// Types into the search as a scripted visitor does: textInput fires.
 	void type_search(Wt::WWidget& root, const std::string& query)
@@ -640,6 +651,33 @@ TEST_CASE("Change… opens the name popup over Manage, and a save refreshes the 
 	CHECK(dialog_of(*screen)->is_open());
 	CHECK(text_of(*screen, "account-dialog-title") == "Ava Q. Quill");
 	CHECK(row_text(*screen, f.ava_id).find("Ava Q. Quill") != std::string::npos);
+}
+
+TEST_CASE("a name saved for an account deleted meanwhile closes both popups and focuses the status")
+{
+	accounts_fixture f;
+	const auto screen = f.screen();
+	const auto id     = std::to_string(f.ava_id);
+	click(*screen, "manage-" + id);
+	click(*screen, "manage-name-open-" + id);
+	auto* const names = find_by_id<ui::modal_dialog>(*screen, "account-name-dialog");
+	REQUIRE(names->is_open());
+	f.fixture.remove_account(f.ava_id);
+
+	find_by_id<Wt::WLineEdit>(*names, "manage-name-field")->setText("Ava Q. Quill");
+	click(*names, "manage-name-save");
+
+	CHECK_FALSE(names->is_open());
+	CHECK_FALSE(dialog_of(*screen)->is_open());
+	CHECK(find_by_id<Wt::WWidget>(*screen, "manage-name-field") == nullptr);
+	CHECK_FALSE(has_row(*screen, f.ava_id));
+	CHECK(text_of(*screen, "accounts-summary") == "That account no longer exists.");
+	// The name popup's focus goes to the status, not to its Change…, which
+	// went with Manage. Read before the markup: rendering hands the queued
+	// script out once.
+	const auto script = script_of(*names);
+	INFO(script);
+	CHECK(script.find("ntrDialog.close('account-name-dialog','accounts-summary')") != std::string::npos);
 }
 
 TEST_CASE("closing Manage closes the name popup over it, emptied")

@@ -3863,9 +3863,10 @@ test.describe('the mail icon beside the bell', () => {
 // student: "+ New task", anyone in Assignees, and Archive this task…, which a
 // student without it never has. Each test makes its own accounts (the tasks
 // admin's fresh members), so the shared student fixture keeps no grant.
+// It takes the file's retries: each test makes its own accounts (stamped
+// names) and its own task (a random title), so a retry finds nothing of the
+// first attempt's to match twice.
 test.describe('a student holding the task grant', () => {
-  test.describe.configure({ retries: 0 });
-
   const grantMembers = freshMembers({
     prefix: 'e2e-task-grant-',
     adminStateFile: tasksAdminStateFile,

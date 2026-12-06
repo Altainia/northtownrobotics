@@ -442,6 +442,10 @@ namespace admin
 					{
 						m_confirm->return_focus_to(*status().summary());
 					}
+					// Or the name popup found it gone: that popup is closing
+					// (this runs inside its close), and its Change… goes with
+					// Manage. Harmless otherwise: open() forgets it.
+					m_name_dialog->return_focus_to(*status().summary());
 					m_dialog->return_focus_to(*status().summary());
 					// close() empties the content (closed(), above).
 					m_dialog->close();

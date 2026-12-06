@@ -867,8 +867,11 @@ posts the password and the name together. `ui::name_form` is that field as a for
 rules** (`user_db::set_display_name`, answering the stored name or a refusal's sentence), a refusal keeps
 the typing and reports the sentence on the field and in the summary, and **`saved()` carries the
 normalized name `submit` answered and is emitted last**, so a receiver may close the popup holding the
-form. Cancel is `name_form_cancel::signal` (emits `cancelled()`), `close_dialog` (a `data-dialog-action`
-close request, asking before discarding typing) or `link` (to `cancel_path`). `signed_in` is the press's
+form; **`refused()` likewise carries a refusal's sentence, emitted last** once the form has shown it
+(Manage, finding the account gone, closes `#account-name-dialog` from its `on_next_close` and hands the
+account on as `account_vanished`, with the screen's `gone` hook sending that popup's focus to the status).
+Cancel is `close_dialog` (a `data-dialog-action` close request, asking before discarding typing) or `link`
+(to `cancel_path`). `signed_in` is the press's
 re-check, run first. Ids are prefixed by the caller: `change-name`, `manage-name`, `claim-name`. A second
 name field is the copy that drifts from the rules' hint.
 

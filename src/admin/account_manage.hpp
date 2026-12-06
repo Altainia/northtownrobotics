@@ -111,8 +111,8 @@ namespace admin
 			ui::confirm_popup*                      confirm{nullptr};
 			// Popup only: the screen's display-name popup, built with the
 			// screen for the same reason. "Change…" opens the name form in
-			// it, stacked over Manage. Null: the form is asked in place of
-			// the sections, as a page does.
+			// it, stacked over Manage. Null: no Change… (every screen gives
+			// one; a page asks on a page of its own).
 			ui::modal_dialog*                       name_dialog{nullptr};
 		};
 
@@ -169,6 +169,10 @@ namespace admin
 		// After the name form saved: says so, rebuilds the sections and, in
 		// the popup, closes it with focus on the new Change….
 		void name_saved(const std::string& stored);
+		// After the name form refused: an account gone meanwhile closes the
+		// name popup and is handed on as account_vanished; any other refusal
+		// stays in the form.
+		void name_refused();
 		void build_role(Wt::WContainerWidget* parent, const auth::user_entry& user);
 		void build_number(Wt::WContainerWidget* parent, const auth::user_entry& user);
 		void build_grant(Wt::WContainerWidget* parent, const auth::user_entry& user);

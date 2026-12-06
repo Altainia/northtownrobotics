@@ -30,11 +30,13 @@ namespace
 		std::optional<std::expected<std::string, std::string>> answer;
 		bool                             signed_in{true};
 		std::vector<std::string>         saved;
-		int                              cancelled{0};
+		std::vector<std::string>         refused;
+		// The field's error as it read when refused() fired.
+		std::string                      error_at_refusal;
 		std::unique_ptr<ui::name_form>   owned;
 		ui::name_form*                   form{nullptr};
 
-		explicit fixture(ui::name_form_cancel cancel = ui::name_form_cancel::signal, bool with_check = true)
+		explicit fixture(ui::name_form_cancel cancel = ui::name_form_cancel::close_dialog, bool with_check = true)
 		{
 			ui::name_form_options options{
 			  .id      = "change-name",
@@ -53,7 +55,10 @@ namespace
 			owned = std::make_unique<ui::name_form>(std::move(options));
 			form  = owned.get();
 			form->saved().connect([this](const std::string& name) { saved.push_back(name); });
-			form->cancelled().connect([this] { ++cancelled; });
+			form->refused().connect([this](const std::string& sentence) {
+				refused.push_back(sentence);
+				error_at_refusal = error();
+			});
 		}
 
 		Wt::WLineEdit* field()
@@ -160,6 +165,25 @@ TEST_CASE("a refused name keeps the typing and says why, on the field and in the
 	CHECK_FALSE(f.summary_shown());
 	REQUIRE(f.saved.size() == 1);
 	CHECK(f.saved.front() == "Samwise");
+	CHECK(f.refused.size() == 1);
+}
+
+TEST_CASE("refused() carries the sentence, emitted once the form has said it")
+{
+	fixture f;
+	f.answer = std::unexpected{std::string{"That account no longer exists."}};
+	f.type("Samwise");
+	f.press();
+	CHECK(f.refused == std::vector<std::string>{"That account no longer exists."});
+	// Last: the field already said why when it fired, so a receiver may
+	// destroy the form there.
+	CHECK(f.error_at_refusal == "That account no longer exists.");
+
+	// A receiver that destroys the form: nothing of it runs after.
+	f.form->refused().connect([&f](const std::string&) { f.owned.reset(); });
+	f.type("Samwise");
+	f.press();
+	CHECK(f.owned == nullptr);
 }
 
 TEST_CASE("Enter in the field saves, as Save does")
@@ -184,22 +208,14 @@ TEST_CASE("a press whose sign-in has ended does nothing at all")
 
 TEST_CASE("with no re-check given, a press saves")
 {
-	fixture f{ui::name_form_cancel::signal, false};
+	fixture f{ui::name_form_cancel::close_dialog, false};
 	f.type("Samwise");
 	f.press();
 	CHECK(f.saved == std::vector<std::string>{"Samwise"});
 }
 
-TEST_CASE("Cancel: a signal, a close request to the popup, or a link to its page")
+TEST_CASE("Cancel: a close request to the popup, or a link to its page")
 {
-	SECTION("signal")
-	{
-		fixture f{ui::name_form_cancel::signal};
-		f.type("Typed but not saved");
-		f.press("change-name-cancel");
-		CHECK(f.cancelled == 1);
-		CHECK(f.submitted.empty());
-	}
 	SECTION("close_dialog")
 	{
 		fixture     f{ui::name_form_cancel::close_dialog};

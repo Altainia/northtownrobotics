@@ -364,6 +364,12 @@ namespace admin
 			ui::style_as_button(link, ui::button_kind::secondary);
 			return;
 		}
+		if(m_on.name_dialog == nullptr)
+		{
+			// Every screen gives a popup its name popup; without one there
+			// is nowhere to ask.
+			return;
+		}
 		auto* const change = ui::add_button(action, "", ui::button_kind::secondary, "manage-name-open-" + id);
 		ui::set_button_label(change, "Change…", "display name");
 		change->clicked().connect([this] { show_name_form(); });
@@ -433,10 +439,14 @@ namespace admin
 			refresh();
 			return;
 		}
+		const bool page = m_mode == account_mode::page;
+		if(!page && m_on.name_dialog == nullptr)
+		{
+			// A popup with no name popup offers no Change… (build_name).
+			refresh();
+			return;
+		}
 		m_status.clear();
-		const auto opener_id = "manage-name-open-" + std::to_string(m_user_id);
-		const bool page      = m_mode == account_mode::page;
-		const bool stacked   = !page && m_on.name_dialog != nullptr;
 
 		ui::name_form_options options{
 		  .id      = "manage-name",
@@ -449,13 +459,11 @@ namespace admin
 		  .signed_in = [this] {
 			  return refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) != actor_state::signed_out;
 		  },
-		  .cancel      = stacked ? ui::name_form_cancel::close_dialog
-		                 : page  ? ui::name_form_cancel::link
-		                         : ui::name_form_cancel::signal,
+		  .cancel      = page ? ui::name_form_cancel::link : ui::name_form_cancel::close_dialog,
 		  .cancel_path = account_path(m_user_id),
 		};
 
-		if(stacked)
+		if(!page)
 		{
 			// Over Manage, which stays as it is underneath. Close, Escape or
 			// Cancel return focus to Change…; emptied however it closes, so a
@@ -468,24 +476,47 @@ namespace admin
 			auto* const holder = content->addNew<Wt::WContainerWidget>();
 			auto* const form   = holder->addNew<ui::name_form>(std::move(options));
 			form->saved().connect([this](const std::string& stored) { name_saved(stored); });
+			form->refused().connect([this](const std::string&) { name_refused(); });
 			dialog->set_title("Change name");
 			dialog->open();
 			form->field()->setFocus();
 			return;
 		}
 
-		// In place of the sections: a page's Cancel is a link back to the
-		// account's page; a popup without a name popup (a test), a button
-		// back to its sections.
+		// A page: in place of the sections, Cancel a link back to the
+		// account's page.
 		m_body->clear();
 		ui::add_heading(m_body, "h3", "Change name", "account-manage-name-heading");
 		auto* const form = m_body->addNew<ui::name_form>(std::move(options));
 		form->saved().connect([this](const std::string& stored) { name_saved(stored); });
-		form->cancelled().connect([this, opener_id] { refresh(opener_id); });
-		if(!page)
+		form->refused().connect([this](const std::string&) { name_refused(); });
+	}
+
+	void account_manage::name_refused()
+	{
+		// The form has said why, and returned: refused() is emitted last.
+		// Only an account that has gone since is Manage's to answer; every
+		// other refusal stays in the form with the typing.
+		if(m_deps.users.find_user_by_id(m_user_id).has_value())
 		{
-			form->field()->setFocus();
+			return;
 		}
+		auto* const dialog = m_on.name_dialog;
+		if(m_mode == account_mode::popup && dialog != nullptr && dialog->is_open())
+		{
+			// The name popup closes first, emptied (its on_next_close, set
+			// at open, is replaced here and so empties it itself), then Manage
+			// hands the account to the screen as its other presses do. Run
+			// inside the close, so the screen's gone hook can still name where
+			// this popup's focus goes (Change… goes with Manage).
+			dialog->on_next_close([this, dialog] {
+				dialog->content()->clear();
+				account_vanished();
+			});
+			dialog->close();
+			return;
+		}
+		account_vanished();
 	}
 
 	void account_manage::name_saved(const std::string& stored)

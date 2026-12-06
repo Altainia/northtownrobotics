@@ -2402,6 +2402,10 @@ TEST_CASE("an account that loses use_task_board between render and press cannot 
 	REQUIRE(summary != nullptr);
 	CHECK_FALSE(summary->isHidden());
 	CHECK(summary->text().toUTF8() == "You no longer have access to the task board, so the comment was not deleted.");
+	// Focused in place (ui::focus_in_place, in the browser after this
+	// update), never with setFocus: the Delete that held the focus was
+	// removed in the same redraw.
+	CHECK_FALSE(summary->hasFocus());
 
 	CHECK(thread.upload_attachment_for_test("drawing.png", valid_png(), "a drawing") ==
 	      "You no longer have access to the task board, so nothing was attached.");

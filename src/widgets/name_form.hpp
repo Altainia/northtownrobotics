@@ -32,7 +32,9 @@
 // stored), once normalized, calls no submit and says "Nothing changed.";
 // a success shows the stored name submit answered in the field,
 // marks the form saved and emits saved() LAST, so a receiver may close the
-// popup holding this form, destroying it.
+// popup holding this form, destroying it. A refusal, likewise, emits
+// refused() last, once the form has said why (Manage closes its popup there
+// when the account has gone).
 //
 // Every id is the caller's prefix and a suffix: `<id>-hint`, `<id>-field` (and
 // `<id>-field-error`) from add_name_field, then name_form's `<id>-form` (the
@@ -54,8 +56,6 @@ namespace ui
 	// What Cancel is.
 	enum class name_form_cancel
 	{
-		// A button whose press emits cancelled() (a question asked in place).
-		signal,
 		// A close request to the <dialog> the form sits in (dialog.js), which
 		// asks "Discard what you've entered?" first when a name was typed.
 		close_dialog,
@@ -76,7 +76,7 @@ namespace ui
 		// when the sign-in has ended, and the press then does nothing at all,
 		// because the screen has been retired. Empty: no re-check.
 		std::function<bool()> signed_in = {};
-		name_form_cancel      cancel    = name_form_cancel::signal;
+		name_form_cancel      cancel    = name_form_cancel::close_dialog;
 		// For name_form_cancel::link: one of this site's own paths.
 		std::string cancel_path = {};
 	};
@@ -94,10 +94,11 @@ namespace ui
 		{
 			return m_saved;
 		}
-		// Cancel pressed (name_form_cancel::signal only).
-		Wt::Signal<>& cancelled()
+		// A refusal's sentence, after the form has shown it: emitted last,
+		// so a receiver may close the popup holding this form.
+		Wt::Signal<std::string>& refused()
 		{
-			return m_cancelled;
+			return m_refused;
 		}
 
 		// The form's own summary and live region. A host announces a success
@@ -126,6 +127,6 @@ namespace ui
 		form_field              m_field;
 		Wt::WPushButton*        m_save{nullptr};
 		Wt::Signal<std::string> m_saved;
-		Wt::Signal<>            m_cancelled;
+		Wt::Signal<std::string> m_refused;
 	};
 } // namespace ui

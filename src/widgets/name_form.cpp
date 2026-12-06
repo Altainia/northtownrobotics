@@ -72,11 +72,6 @@ namespace ui
 			style_as_button(back, button_kind::secondary);
 			break;
 		}
-		case name_form_cancel::signal: {
-			auto* const cancel = add_button(actions, "Cancel", button_kind::secondary, m_options.id + "-cancel");
-			cancel->clicked().connect([this] { m_cancelled.emit(); });
-			break;
-		}
 		}
 
 		m_field.control->enterPressed().connect(this, &name_form::submit);
@@ -107,6 +102,8 @@ namespace ui
 		{
 			set_field_error(m_field, result.error());
 			m_status.report(result.error());
+			// Last: a receiver may close the popup holding this form.
+			m_refused.emit(result.error());
 			return;
 		}
 
