@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import * as path from 'node:path';
 
 import { scanBothSchemes } from '../axe-scan';
@@ -70,6 +70,12 @@ function readClaimPath(): string {
 // retries are fundamentally incompatible; a visible flake here is better than
 // a masked one.
 test.describe.configure({ mode: 'serial', retries: 0 });
+
+// A sign-in kept by an earlier run is never used: it may name a session that
+// run's server ended. The test that saves it runs again below.
+test.beforeAll(() => {
+  rmSync(membersAdminStateFile, { force: true });
+});
 
 test.describe('member accounts', () => {
   test('an invalid claim token renders an explanation, not a 404', async ({ page }) => {
@@ -1006,6 +1012,9 @@ test.describe('changing your own name', () => {
   // account" kept: the per-username limiter allows 10 sign-ins an hour, and
   // the tests above spend all of the admin's.
   async function adminContext(browser: Browser) {
+    if (!existsSync(membersAdminStateFile)) {
+      throw new Error("run the whole file: needs the sign-in saved by 'signing in shows My account'");
+    }
     return browser.newContext({ storageState: membersAdminStateFile });
   }
 

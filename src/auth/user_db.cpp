@@ -1992,8 +1992,8 @@ namespace auth
 		return set_person_grant(by, user_id, granted, person_grant::task_creator);
 	}
 
-	std::expected<void, std::string> user_db::set_display_name(const actor& by, long long subject_id,
-	                                                           std::string_view name)
+	std::expected<std::string, std::string> user_db::set_display_name(const actor& by, long long subject_id,
+	                                                                  std::string_view name)
 	{
 		try
 		{
@@ -2009,9 +2009,9 @@ namespace auth
 		}
 	}
 
-	std::expected<void, std::string> user_db::set_display_name_attempt(const actor&       by,
-	                                                                   long long          subject_id,
-	                                                                   const std::string& name)
+	std::expected<std::string, std::string> user_db::set_display_name_attempt(const actor&       by,
+	                                                                          long long          subject_id,
+	                                                                          const std::string& name)
 	{
 		// Before the guard, so it is destroyed after it: see discard_on_unwind.
 		const discard_on_unwind discard{m_dbo};
@@ -2046,7 +2046,7 @@ namespace auth
 		}
 		if(subject->display_name == name)
 		{
-			return {};
+			return name;
 		}
 
 		const auto old_name                = subject->display_name;
@@ -2065,7 +2065,7 @@ namespace auth
 		m_dbo.add(std::move(change));
 
 		guard->commit();
-		return {};
+		return name;
 	}
 
 	std::vector<name_change> user_db::name_history(long long subject_id)

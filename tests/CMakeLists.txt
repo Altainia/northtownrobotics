@@ -2131,8 +2131,7 @@ catch_discover_tests(test_change_password_form)
 add_executable(test_name_form test_name_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/display_name_rules.cpp)
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp)
 target_include_directories(test_name_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_name_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_name_form)

@@ -3720,7 +3720,10 @@ TEST_CASE("a refused name is refused with its sentence")
 TEST_CASE("each change writes one history row with actor and old and new names")
 {
 	name_fixture f;
-	REQUIRE(f.db.set_display_name(auth::actor::user(f.sam), f.sam, "  Samwise  ").has_value());
+	// A save answers the name as stored.
+	const auto stored = f.db.set_display_name(auth::actor::user(f.sam), f.sam, "  Samwise  ");
+	REQUIRE(stored.has_value());
+	CHECK(*stored == "Samwise");
 	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach), f.sam, "Sam Gamgee").has_value());
 
 	const auto history = f.db.name_history(f.sam);
@@ -3742,7 +3745,9 @@ TEST_CASE("an unchanged name writes no row")
 {
 	name_fixture f;
 	REQUIRE(f.db.set_display_name(auth::actor::user(f.sam), f.sam, "Sam Lee").has_value());
-	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach), f.sam, "  Sam   Lee ").has_value());
+	const auto unchanged = f.db.set_display_name(auth::actor::user(f.coach), f.sam, "  Sam   Lee ");
+	REQUIRE(unchanged.has_value());
+	CHECK(*unchanged == "Sam Lee");
 	CHECK(f.db.name_history(f.sam).empty());
 }
 

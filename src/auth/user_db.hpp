@@ -659,7 +659,9 @@ namespace auth
 		// write lock, and refused inside a caller's transaction. A change
 		// writes one name_history row in the same transaction; a name that
 		// normalizes to the one stored writes nothing and succeeds.
-		std::expected<void, std::string> set_display_name(const actor& by, long long subject_id, std::string_view name);
+		// On success, the name as stored (normalized).
+		std::expected<std::string, std::string> set_display_name(const actor& by, long long subject_id,
+		                                                         std::string_view name);
 
 		// Every change to this account's name, newest first.
 		std::vector<name_change> name_history(long long subject_id);
@@ -771,9 +773,9 @@ namespace auth
 		                                                                 role               user_role,
 		                                                                 const actor&       by);
 		// set_display_name's write, for the same reason.
-		std::expected<void, std::string> set_display_name_attempt(const actor&       by,
-		                                                          long long          subject_id,
-		                                                          const std::string& name);
+		std::expected<std::string, std::string> set_display_name_attempt(const actor&       by,
+		                                                                 long long          subject_id,
+		                                                                 const std::string& name);
 
 		// The one body of set_photo_uploader, set_content_drafter,
 		// set_name_self_service and set_task_creator: the actor holds

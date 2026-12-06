@@ -13,26 +13,40 @@
 #include "widgets/form_field.hpp"
 #include "widgets/status_region.hpp"
 
-// The one form for a display name (accounts-names spec, "Changing your own
-// name" and "The coach's override"): a "Display name" field holding the
-// current name, the rules' hint, Save, Cancel, and a refusal line. My
-// account's popup and /account/name, Manage's override and the claim page all
-// build this, so the four ask the same question and refuse the same things.
+// The display name's form (accounts-names spec, "Changing your own name",
+// "The coach's override" and "Choosing a name when claiming an account").
 //
+// add_name_field is the field alone: the rules' hint ("Up to 40 characters.
+// No @."), a "Display name" control holding the current name with autocomplete
+// and spellcheck off, and the describedby wiring to the hint and the field's
+// error. The claim page uses it inside its own form, which posts the password
+// and the name together.
+//
+// name_form is that field as a form of its own, with Save, Cancel and a
+// refusal line: My account's popup and /account/name, and Manage's override.
 // It holds no rule of its own and knows nothing of whose name it is: the
 // host's submit callback saves (user_db::set_display_name, which normalizes,
-// checks, writes the history and answers a sentence on a refusal). A refusal
-// keeps what was typed and says why, on the field and in the summary; a
-// success shows the stored (normalized) name in the field, marks the form
-// saved and emits saved() LAST, so a receiver may close the popup holding
-// this form, destroying it.
+// checks, writes the history, and answers the stored name or a sentence on a
+// refusal). A refusal keeps what was typed and says why, on the field and in
+// the summary; a success shows the stored name submit answered in the field,
+// marks the form saved and emits saved() LAST, so a receiver may close the
+// popup holding this form, destroying it.
 //
-// Every id is the caller's `id` and a suffix: `<id>-form` (the tracked form,
-// dirty_form.hpp), `<id>-field` (and `<id>-field-error`), `<id>-hint`,
-// `<id>-summary`, `<id>-save` and `<id>-cancel`. Callers use change-name,
-// manage-name and claim-name.
+// Every id is the caller's prefix and a suffix: `<id>-hint`, `<id>-field` (and
+// `<id>-field-error`) from add_name_field, then name_form's `<id>-form` (the
+// tracked form, dirty_form.hpp), `<id>-summary`, `<id>-save` and
+// `<id>-cancel`. Callers use change-name, manage-name and claim-name.
 namespace ui
 {
+	inline constexpr std::string_view name_field_label = "Display name";
+	inline constexpr std::string_view name_field_hint  = "Up to 40 characters. No @.";
+
+	// The hint then the labelled field, appended to `parent`, ids prefixed by
+	// `id_prefix` (see the header). Not required: the server's sentences
+	// answer an empty name, and no maxlength, which would count UTF-16 units
+	// rather than the rules' code points.
+	form_field add_name_field(Wt::WContainerWidget* parent, const std::string& id_prefix, const std::string& current);
+
 	// What Cancel is.
 	enum class name_form_cancel
 	{
@@ -51,8 +65,9 @@ namespace ui
 		std::string id;
 		// The name the field starts with.
 		std::string current;
-		// Saves the typed text, answering the refusal's sentence or nothing.
-		std::function<std::expected<void, std::string>(std::string)> submit;
+		// Saves the typed text, answering the name as stored, or the
+		// refusal's sentence.
+		std::function<std::expected<std::string, std::string>(std::string)> submit;
 		// Run first at every press (ui::actor_check's call-site rule): false
 		// when the sign-in has ended, and the press then does nothing at all,
 		// because the screen has been retired. Empty: no re-check.
@@ -65,12 +80,12 @@ namespace ui
 	class name_form: public Wt::WContainerWidget
 	{
 	public:
-		static constexpr std::string_view label = "Display name";
-		static constexpr std::string_view hint  = "Up to 40 characters. No @.";
+		static constexpr std::string_view label = name_field_label;
+		static constexpr std::string_view hint  = name_field_hint;
 
 		explicit name_form(name_form_options options);
 
-		// The stored name, after a save: normalized as user_db stores it.
+		// The stored name, after a save: what submit answered.
 		Wt::Signal<std::string>& saved()
 		{
 			return m_saved;

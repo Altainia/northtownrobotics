@@ -6,7 +6,6 @@
 #include <memory>
 #include <utility>
 
-#include "auth/display_name_rules.hpp"
 #include "widgets/button.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/page_link.hpp"
@@ -14,6 +13,22 @@
 
 namespace ui
 {
+	form_field add_name_field(Wt::WContainerWidget* parent, const std::string& id_prefix, const std::string& current)
+	{
+		// The rules' hint before the control, as .field-help is everywhere
+		// (change password's guidance), and read with it.
+		auto* const help = add_paragraph(parent, name_field_hint, "field-help");
+		help->setId(id_prefix + "-hint");
+		const auto field_id = id_prefix + "-field";
+		auto       edit     = std::make_unique<Wt::WLineEdit>(Wt::WString::fromUTF8(current));
+		// A name is not a credential or an address the browser should offer.
+		edit->setAttributeValue("autocomplete", "off");
+		edit->setAttributeValue("spellcheck", "false");
+		auto field = add_form_field(parent, field_id, std::string{name_field_label}, std::move(edit), false);
+		field.control->setAttributeValue("aria-describedby", id_prefix + "-hint " + field_id + "-error");
+		return field;
+	}
+
 	name_form::name_form(name_form_options options):
 	  m_options{std::move(options)}, m_form_id{m_options.id + "-form"}
 	{
@@ -23,17 +38,8 @@ namespace ui
 		track_dirty(this, m_form_id);
 		m_status.attach(this, m_options.id + "-summary");
 
-		// The rules' hint before the control, as .field-help is everywhere
-		// (change password's guidance), and read with it.
-		auto* const help = add_paragraph(this, hint, "field-help");
-		help->setId(m_options.id + "-hint");
+		m_field             = add_name_field(this, m_options.id, m_options.current);
 		const auto field_id = m_options.id + "-field";
-		auto       edit     = std::make_unique<Wt::WLineEdit>(Wt::WString::fromUTF8(m_options.current));
-		// A name is not a credential or an address the browser should offer.
-		edit->setAttributeValue("autocomplete", "off");
-		edit->setAttributeValue("spellcheck", "false");
-		m_field = add_form_field(this, field_id, std::string{label}, std::move(edit), false);
-		m_field.control->setAttributeValue("aria-describedby", m_options.id + "-hint " + field_id + "-error");
 
 		auto* const actions = addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("name-form-actions");
@@ -92,9 +98,9 @@ namespace ui
 			return;
 		}
 
-		// What user_db stored: the same normalizing, so the field and every
-		// host show the name as it now is.
-		const auto stored = auth::normalize_display_name(typed);
+		// What the host stored, so the field and every host show the name as
+		// it now is.
+		const auto& stored = *result;
 		if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_field.control))
 		{
 			edit->setText(Wt::WString::fromUTF8(stored));

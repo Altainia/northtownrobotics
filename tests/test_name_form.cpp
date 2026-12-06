@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,7 +26,8 @@ namespace
 		Wt::WApplication           app{env};
 
 		std::vector<std::string>         submitted;
-		std::expected<void, std::string> answer{};
+		// What submit answers; unset, the typed text as it came.
+		std::optional<std::expected<std::string, std::string>> answer;
 		bool                             signed_in{true};
 		std::vector<std::string>         saved;
 		int                              cancelled{0};
@@ -37,9 +39,9 @@ namespace
 			ui::name_form_options options{
 			  .id      = "change-name",
 			  .current = "Sam",
-			  .submit  = [this](std::string typed) -> std::expected<void, std::string> {
+			  .submit  = [this](std::string typed) -> std::expected<std::string, std::string> {
           submitted.push_back(typed);
-          return answer;
+          return answer.value_or(std::expected<std::string, std::string>{typed});
 			  },
 			  .cancel      = cancel,
 			  .cancel_path = "/members",
@@ -118,14 +120,16 @@ TEST_CASE("the name form holds the current name under a Display name label, with
 	CHECK(f.form->findById("change-name-summary") != nullptr);
 }
 
-TEST_CASE("a saved name is the stored one: the field shows it normalized and saved() carries it")
+TEST_CASE("a saved name is the one submit stored: the field shows it and saved() carries it")
 {
 	fixture f;
-	f.type("  Samwise   Gamgee ");
+	// The host answers what it stored; the form never works it out itself.
+	f.answer = std::expected<std::string, std::string>{"Samwise Gamgee"};
+	f.type("  samwise   gamgee ");
 	f.press();
 
 	REQUIRE(f.submitted.size() == 1);
-	CHECK(f.submitted.front() == "  Samwise   Gamgee ");
+	CHECK(f.submitted.front() == "  samwise   gamgee ");
 	REQUIRE(f.saved.size() == 1);
 	CHECK(f.saved.front() == "Samwise Gamgee");
 	CHECK(f.field()->text().toUTF8() == "Samwise Gamgee");
@@ -149,7 +153,7 @@ TEST_CASE("a refused name keeps the typing and says why, on the field and in the
 	CHECK(f.field()->attributeValue("aria-invalid") == "true");
 
 	// The next press clears the refusal before it answers.
-	f.answer = {};
+	f.answer.reset();
 	f.type("Samwise");
 	f.press();
 	CHECK(f.error().empty());
@@ -220,7 +224,7 @@ TEST_CASE("the ids follow the caller's prefix")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	ui::name_form              form{ui::name_form_options{
-	               .id = "manage-name", .current = "Ada", .submit = [](std::string) -> std::expected<void, std::string> {
+	               .id = "manage-name", .current = "Ada", .submit = [](std::string) -> std::expected<std::string, std::string> {
       return {};
     }}};
 	CHECK(form.id() == "manage-name-form");
@@ -228,4 +232,28 @@ TEST_CASE("the ids follow the caller's prefix")
 	CHECK(form.findById("manage-name-save") != nullptr);
 	CHECK(form.findById("manage-name-cancel") != nullptr);
 	CHECK(form.findById("manage-name-hint") != nullptr);
+}
+
+TEST_CASE("add_name_field is the field alone: the hint, the labelled control and its wiring, no buttons")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       parent;
+	const auto                 field = ui::add_name_field(&parent, "claim-name", "Ada Lovelace");
+
+	auto* const edit = dynamic_cast<Wt::WLineEdit*>(field.control);
+	REQUIRE(edit != nullptr);
+	CHECK(edit->id() == "claim-name-field");
+	CHECK(edit->text().toUTF8() == "Ada Lovelace");
+	CHECK(edit->attributeValue("autocomplete") == "off");
+	CHECK(edit->attributeValue("spellcheck") == "false");
+	CHECK(edit->attributeValue("aria-describedby") == "claim-name-hint claim-name-field-error");
+	REQUIRE(field.error != nullptr);
+	CHECK(field.error->id() == "claim-name-field-error");
+	auto* const hint = dynamic_cast<Wt::WText*>(parent.findById("claim-name-hint"));
+	REQUIRE(hint != nullptr);
+	CHECK(hint->text().toUTF8() == "Up to 40 characters. No @.");
+	CHECK(parent.findById("claim-name-save") == nullptr);
+	CHECK(parent.findById("claim-name-cancel") == nullptr);
+	CHECK(parent.findById("claim-name-form") == nullptr);
 }

@@ -450,10 +450,8 @@ name: <name>" (`#signin-name`) and "Change name…", a popup (`#change-name-dial
 coach." and offer no form. A save goes through `user_db::set_display_name` as the account itself,
 re-checking the sign-in first; it updates `session_data::display_name`, the header card's name and
 initials and the card's name in place ("Name changed."), and other tabs read it at their next press.
-**`ui::name_form`** (`src/widgets/name_form.{hpp,cpp}`) is the one form for a name (the field, "Up to 40
-characters. No @.", Save following `dirty_form.hpp`, Cancel as a signal, a popup close request or a
-link, ids prefixed by its caller: `change-name`, `manage-name`, `claim-name`); a refusal keeps the
-typing and says why, and `saved()` carries the stored (normalized) name, emitted last. Mentions need no
+The form is **`ui::name_form`**, and the claim page's field is `ui::add_name_field` (both in
+`src/widgets/name_form.hpp`, under Shared utilities); `set_display_name` answers the stored name. Mentions need no
 change: they resolve at write time against a fresh roster and store ids, so a renamed person keeps
 every past mention, the new name reaches them, and the old one reaches nobody (`members.spec.ts`).
 
@@ -783,7 +781,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Forty-one headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Forty-two headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -820,8 +818,24 @@ as popups, when about a dozen screens each asked "are you sure?" in a box of the
 fold. The fortieth, `header_panel`, was factored out of the notification bell when a mail icon
 beside it needed the same button, panel, closes and focus. The forty-first, `focus`, took
 `focus_in_place` and `focus_heading_in_place` out of `page_link` when the member area's rebuild
-needed them, so that moving the focus has one home apart from links. Adding another copy of any of these is the specific mistake
+needed them, so that moving the focus has one home apart from links. The forty-second, `name_form`, came
+with changing your own name, so that My account, Manage's override and the claim page ask for a name
+the same way. Adding another copy of any of these is the specific mistake
 they exist to prevent.
+
+**`src/widgets/name_form.hpp` — asking for a display name.** `ui::add_name_field(parent, id_prefix,
+current)` is the field alone: the hint "Up to 40 characters. No @." (`<id>-hint`), the "Display name"
+control (`<id>-field`, autocomplete and spellcheck off, no `required` or `maxlength`) and its
+`aria-describedby` naming the hint and `<id>-field-error`; the claim page puts it in its own form, which
+posts the password and the name together. `ui::name_form` is that field as a form of its own
+(`<id>-form`, tracked by `dirty_form.hpp`, `<id>-summary`, `<id>-save`, `<id>-cancel`): **`submit` owns the
+rules** (`user_db::set_display_name`, answering the stored name or a refusal's sentence), a refusal keeps
+the typing and reports the sentence on the field and in the summary, and **`saved()` carries the
+normalized name `submit` answered and is emitted last**, so a receiver may close the popup holding the
+form. Cancel is `name_form_cancel::signal` (emits `cancelled()`), `close_dialog` (a `data-dialog-action`
+close request, asking before discarding typing) or `link` (to `cancel_path`). `signed_in` is the press's
+re-check, run first. Ids are prefixed by the caller: `change-name`, `manage-name`, `claim-name`. A second
+name field is the copy that drifts from the rules' hint.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
