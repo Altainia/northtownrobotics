@@ -256,7 +256,13 @@ test.describe('Event drafts', () => {
       await expect(page.locator('#event-start-time')).toHaveValue('');
       await expect(page.locator('#save-draft')).toBeEnabled();
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      // Not 'Saved.': the live region still holds the first save's, so it
+      // passes before this save's reply arrives, and the next navigation then
+      // cut the save off (All day was never stored). The bar clean again and
+      // Save saying it saved come only with this save's reply.
+      await expect(page.locator('#editor-bar-status')).not.toHaveText('Unsaved changes');
+      await expect(page.locator('#save-draft')).toHaveText('Saved ✓');
+      await expect(page.locator('#event-editor-summary')).toBeHidden();
 
       // The list shows the stored values as the editor takes them.
       await gotoSettled(page, '/admin/events');
