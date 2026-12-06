@@ -64,13 +64,31 @@ TEST_CASE("after a rebuild the focus goes to the same control when it is shown, 
 	CHECK(ui::focus_after_rebuild(std::string{"notification-toggle"}, mentor_header) ==
 	      std::optional<ui::focus_target>{ui::focus_target{"notification-toggle"}});
 
-	// But loses Admin and the mail icon: the heading.
+	// But loses Admin: the heading.
 	CHECK(ui::focus_after_rebuild(std::string{"member-admin"}, mentor_header) ==
 	      std::optional<ui::focus_target>{ui::focus_target{}});
-	CHECK(ui::focus_after_rebuild(std::string{"mail-toggle"}, mentor_header) ==
-	      std::optional<ui::focus_target>{ui::focus_target{}});
+	// (The mail icon follows its own rule: see the next case.)
 
 	// Signed out: an empty header, so the heading.
 	CHECK(ui::focus_after_rebuild(std::string{"notification-toggle"}, {}) ==
 	      std::optional<ui::focus_target>{ui::focus_target{}});
 }
+
+TEST_CASE("a rebuild that drops the mail icon under the focus follows the icon's own rule", "[member_area][focus]")
+{
+	// The bell beside it when shown, as focus_after_mail_hides says.
+	const std::vector<std::string> with_bell{"member-tasks", "notification-toggle"};
+	CHECK(ui::focus_after_rebuild(std::string{"mail-toggle"}, with_bell) ==
+	      std::optional<ui::focus_target>{ui::focus_after_mail_hides(true)});
+
+	// No bell: the heading.
+	const std::vector<std::string> no_bell{"member-admin"};
+	CHECK(ui::focus_after_rebuild(std::string{"mail-toggle"}, no_bell) ==
+	      std::optional<ui::focus_target>{ui::focus_after_mail_hides(false)});
+
+	// Still shown: the icon itself.
+	const std::vector<std::string> with_mail{"mail-toggle", "notification-toggle"};
+	CHECK(ui::focus_after_rebuild(std::string{"mail-toggle"}, with_mail) ==
+	      std::optional<ui::focus_target>{ui::focus_target{"mail-toggle"}});
+}
+

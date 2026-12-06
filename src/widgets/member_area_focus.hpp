@@ -62,7 +62,9 @@ namespace ui
 	// After populate_member_area rebuilt the header: nothing when the focus
 	// was not in a control it removed (`was`); else the same control in the
 	// new header when it is shown there (`shown_now`, the focus ids of the
-	// new header's visible controls), else the heading.
+	// new header's visible controls); else, for the mail icon, its own rule
+	// on hiding (focus_after_mail_hides), so the two never disagree; else
+	// the heading.
 	inline std::optional<focus_target> focus_after_rebuild(const std::optional<std::string>& was,
 	                                                       std::span<const std::string>      shown_now)
 	{
@@ -70,9 +72,16 @@ namespace ui
 		{
 			return std::nullopt;
 		}
-		if(std::ranges::find(shown_now, *was) != shown_now.end())
+		const auto shown = [shown_now](std::string_view id) {
+			return std::ranges::find(shown_now, id) != shown_now.end();
+		};
+		if(shown(*was))
 		{
 			return focus_target{*was};
+		}
+		if(*was == "mail-toggle")
+		{
+			return focus_after_mail_hides(shown("notification-toggle"));
 		}
 		return focus_target{};
 	}

@@ -733,7 +733,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Forty headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Forty-one headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -768,7 +768,9 @@ with previewing unsaved changes, so that the editor's Save draft and the preview
 Publish ask one question per kind of item. The thirty-ninth, `confirm_popup`, came with confirmations
 as popups, when about a dozen screens each asked "are you sure?" in a box of their own, some below the
 fold. The fortieth, `header_panel`, was factored out of the notification bell when a mail icon
-beside it needed the same button, panel, closes and focus. Adding another copy of any of these is the specific mistake
+beside it needed the same button, panel, closes and focus. The forty-first, `focus`, took
+`focus_in_place` and `focus_heading_in_place` out of `page_link` when the member area's rebuild
+needed them, so that moving the focus has one home apart from links. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
@@ -1085,6 +1087,14 @@ history still on the page (a link at the top pressed to get there), and `setFocu
 that jump. Measure a jump in a test with `e2e/scroll-watch.ts`, which also catches one put back
 within a frame.
 
+**`src/widgets/focus.hpp` — moving the focus in the response that rebuilt what held it.**
+`ui::focus_in_place({id, …})` focuses the first of those ids on the page, without scrolling, from
+inside the update; `ui::focus_heading_in_place(container_id)` focuses the first `h1` inside that
+element (the site's `main-content`), or the element itself, made focusable with `tabindex="-1"`, never
+`<body>`, for a control that has gone with nothing standing in for it. Never Wt's `setFocus` for
+either (see the `page_link` entry above). The member area's choice between them is
+`src/widgets/member_area_focus.hpp` (`move_focus`).
+
 **`src/content/needs_input.hpp` — text a visitor may see.** `content::is_shown_text(text)`: not
 blank, and not a NEEDS-INPUT marker (`is_needs_input`: the text, trimmed, starts with
 `content::needs_input_marker`, which `admin::needs_input_marker` aliases so the overview's count is
@@ -1149,12 +1159,15 @@ inbox in its open panel): its `focus_away` (from
 (`ui::focus_after_mail_hides`, then `ui::move_focus`), never `<body>`. **A rebuild of the member
 area (sign-in, sign-out, a demotion found at a navigation) with the focus in one of its controls**
 (a member link, `#member-tasks`, `#member-attendance` or `#member-admin`, the mail icon or the bell,
-or a row of their open panels) gives it to the same control in the new header when it is shown, else
+or a row of their open panels) gives it to the same control in the new header when it is shown; a
+mail icon the rebuild drops follows its own hiding rule (the bell, else the `h1`); anything else goes
 to the page's `h1`; focus elsewhere stays put. The decisions are `src/widgets/member_area_focus.hpp`
 (`control_holding`, `focus_after_rebuild`), unit-tested without the app; `move_focus` ends in
 `ui::focus_in_place` or `ui::focus_heading_in_place("main-content")` (`src/widgets/focus.hpp`). Each
 badge loads in its constructor, so `handle_path` skips its own refresh in the event that rebuilt the
-member area (`ui::member_area_freshness`, `src/widgets/member_area_freshness.hpp`).
+member area. The member area's two rebuild rules sit side by side: `ui::member_area_freshness`
+(`src/widgets/member_area_freshness.hpp`: which refresh to skip) and `ui::member_area_focus`'s
+functions (`src/widgets/member_area_focus.hpp`: where the focus goes).
 
 **`src/widgets/scroll_region.hpp` — wide content that scrolls sideways.** `ui::add_scroll_region(parent,
 labelled_by, style)` and `ui::add_scrolling_table(...)` (add_table's two forms, in a region named
