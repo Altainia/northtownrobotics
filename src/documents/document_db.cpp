@@ -247,11 +247,12 @@ namespace documents
 		return {};
 	}
 
-	std::expected<long long, document_error> document_db::insert_document(const document_fields& f,
-	                                                                      std::string_view       display_name,
-	                                                                      std::string_view       kind,
-	                                                                      std::int64_t           size_bytes,
-	                                                                      long long              uploaded_by)
+	std::expected<long long, document_error> document_db::insert_document(const document_fields&               f,
+	                                                                      std::string_view                     display_name,
+	                                                                      std::string_view                     kind,
+	                                                                      std::int64_t                         size_bytes,
+	                                                                      long long                            uploaded_by,
+	                                                                      const std::function<bool(long long)>& place_file)
 	{
 		auto title = text::trim_copy(f.title);
 		if(const auto refused = field_refusal(title, f.roles))
@@ -284,21 +285,15 @@ namespace documents
 		auto ptr          = m_dbo.add(std::move(row));
 		m_dbo.flush();
 		const long long id = ptr.id();
+		if(place_file && !place_file(id))
+		{
+			// Rolled back explicitly: a Wt::Dbo transaction left to its
+			// destructor would commit the row.
+			t.rollback();
+			return std::unexpected{document_error::file_failed};
+		}
 		t.commit();
 		return id;
-	}
-
-	bool document_db::erase(long long id)
-	{
-		db::read_then_write t{*m_conn, m_dbo};
-		auto                row = m_dbo.find<document_record>().where("id = ?").bind(id).resultValue();
-		if(!row)
-		{
-			return false;
-		}
-		row.remove();
-		t.commit();
-		return true;
 	}
 
 	std::expected<void, document_error>

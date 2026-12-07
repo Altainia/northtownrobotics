@@ -212,3 +212,23 @@ TEST_CASE("remove_document under a write held past the busy timeout answers busy
 	CHECK(std::filesystem::exists(documents::stored_path(e.root, id, "pdf")));
 	CHECK(e.db.find(id).has_value());
 }
+
+TEST_CASE("add_document under a write held past the busy timeout answers file_failed and leaves nothing",
+          "[document_store]")
+{
+	env        e{"document-store-add-busy"};
+	const auto accepted = *documents::accept_document("plan.pdf", "%PDF-1.7 the plan");
+
+	std::expected<long long, documents::document_error> result = 0;
+	const auto outcome = run_under_held_write(
+	  e.db_path, [&] { result = documents::add_document(e.db, e.root, e.doc("Plan", "plan.pdf"), accepted); },
+	  std::chrono::milliseconds{db::busy_timeout_ms + 1000});
+	INFO(outcome.what);
+	CHECK_FALSE(outcome.threw);
+	REQUIRE_FALSE(result.has_value());
+	// Never busy: an uploader always reads "nothing was added".
+	CHECK(result.error() == documents::document_error::file_failed);
+	CHECK(e.db.documents().empty());
+	const auto dir = e.root / "documents";
+	CHECK((!std::filesystem::exists(dir) || std::filesystem::is_empty(dir)));
+}

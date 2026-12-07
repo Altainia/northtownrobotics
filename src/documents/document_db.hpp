@@ -92,17 +92,21 @@ namespace documents
 		// Within its heading; at an end, no change and no error.
 		std::expected<void, document_error> move_document(long long id, move m);
 
-		// The row half of document_store's add_document: checks the fields
-		// (empty_title, no_roles, heading_not_found) and inserts the row last
-		// under its heading, uploaded now. Answers the new id. No file.
-		std::expected<long long, document_error> insert_document(const document_fields& f,
-		                                                         std::string_view       display_name,
-		                                                         std::string_view       kind,
-		                                                         std::int64_t           size_bytes,
-		                                                         long long              uploaded_by);
-
-		// Deletes row `id`; false when there is none. add_document's rollback.
-		bool erase(long long id);
+		// The row half of document_store's add_document, in one transaction
+		// under the write lock: checks the fields (empty_title, no_roles,
+		// heading_not_found), inserts the row last under its heading,
+		// uploaded now, flushes for its id, then calls `place_file(id)` and
+		// commits only when it answered true. A false answers file_failed and
+		// rolls the row back, so no other connection ever sees a row without
+		// its file. Without `place_file`, just the row. A database failure
+		// (the commit's among them) throws Wt::Dbo::Exception; the caller
+		// removes a file `place_file` already placed.
+		std::expected<long long, document_error> insert_document(const document_fields&               f,
+		                                                         std::string_view                     display_name,
+		                                                         std::string_view                     kind,
+		                                                         std::int64_t                         size_bytes,
+		                                                         long long                            uploaded_by,
+		                                                         const std::function<bool(long long)>& place_file = {});
 
 		// Removes row `id` once `before` has answered true for it, all under
 		// the write lock, taken before the row is read: what `before` does

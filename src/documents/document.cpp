@@ -1,6 +1,5 @@
 #include "document.hpp"
 
-#include <array>
 #include <string_view>
 #include <vector>
 
@@ -76,6 +75,7 @@ namespace documents
 		case document_error::no_roles:
 			return "Choose at least one role.";
 		case document_error::busy:
+			return "That could not be done just now, so nothing changed. Try again in a moment.";
 		case document_error::file_failed:
 			return "The document could not be saved just now, so nothing was added. Try again in a moment.";
 		}

@@ -60,9 +60,11 @@ namespace db
 		immediate_transaction& operator=(immediate_transaction&&)      = delete;
 		~immediate_transaction()                                       = default;
 
-		// Rolls back on destruction unless this is called, exactly as a bare
-		// Wt::Dbo::Transaction does.
+		// A bare Wt::Dbo::Transaction COMMITS on destruction when no exception
+		// is in flight, and so does this: a refusal that returns after writing
+		// must call rollback(), or what it wrote is kept.
 		void commit() { m_transaction.commit(); }
+		void rollback() { m_transaction.rollback(); }
 
 		// The session, for the (many) calls that still need to name it.
 		Wt::Dbo::Session& session() { return m_session; }
@@ -117,6 +119,21 @@ namespace db
 			else
 			{
 				nested->commit();
+			}
+		}
+
+		// Undoes what was written, for a refusal found after a write (the
+		// destructor would commit it). Inside a caller's own transaction it
+		// rolls back that whole transaction, as Wt::Dbo does for a nested one.
+		void rollback()
+		{
+			if(immediate)
+			{
+				immediate->rollback();
+			}
+			else
+			{
+				nested->rollback();
 			}
 		}
 

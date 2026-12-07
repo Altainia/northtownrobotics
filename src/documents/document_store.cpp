@@ -137,33 +137,40 @@ namespace documents
 		{
 			return std::unexpected{document_error::file_failed};
 		}
+		bool                  placed = false;
+		std::filesystem::path placed_at;
 		try
 		{
-			const auto id = db.insert_document(doc.fields, accepted.display_name, accepted.kind,
-			                                   static_cast<std::int64_t>(accepted.bytes.size()), doc.uploaded_by);
-			if(!id)
-			{
-				return id;
-			}
-
-			std::error_code ec;
-			std::filesystem::create_directories(media_dir / std::string{documents_dirname}, ec);
-			const auto path = media::resolve_within(media_dir, documents_dirname, relative_of(*id, accepted.kind));
-			if(ec || !path.has_value() || !write_file(*path, accepted.bytes))
-			{
-				std::cerr << "documents: writing the file for document " << *id << " failed\n";
-				db.erase(*id);
-				return std::unexpected{document_error::file_failed};
-			}
-			return id;
+			return db.insert_document(doc.fields, accepted.display_name, accepted.kind,
+			                          static_cast<std::int64_t>(accepted.bytes.size()), doc.uploaded_by,
+			                          [&](long long id) {
+				                          std::error_code ec;
+				                          std::filesystem::create_directories(media_dir / std::string{documents_dirname}, ec);
+				                          const auto path = media::resolve_within(media_dir, documents_dirname,
+				                                                                  relative_of(id, accepted.kind));
+				                          if(ec || !path.has_value() || !write_file(*path, accepted.bytes))
+				                          {
+					                          std::cerr << "documents: writing the file for document " << id
+					                                    << " failed\n";
+					                          return false;
+				                          }
+				                          placed    = true;
+				                          placed_at = *path;
+				                          return true;
+			                          });
 		}
 		catch(const Wt::Dbo::Exception& e)
 		{
-			// The lock not had within the busy timeout, or a failure otherwise.
-			// Thrown by the insert (nothing written) or by the rollback's
-			// erase (a row naming no file, which Delete then removes).
+			// The lock not had within the busy timeout, or a failure otherwise;
+			// the row was never committed. A file already placed for it is
+			// removed, so nothing is left behind.
 			std::cerr << "documents: adding a document failed: " << e.what() << "\n";
-			return std::unexpected{document_error::busy};
+			if(placed)
+			{
+				std::error_code ec;
+				std::filesystem::remove(placed_at, ec);
+			}
+			return std::unexpected{document_error::file_failed};
 		}
 	}
 

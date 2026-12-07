@@ -35,10 +35,15 @@ namespace documents
 	std::expected<accepted_document, std::string> accept_document(std::string_view client_filename,
 	                                                              std::string_view bytes);
 
-	// The row first (under the write lock), then media/documents/<id>.<kind>,
-	// written to a temporary and renamed; a file that cannot be written
-	// deletes the row again and answers file_failed. A database failure
-	// answers busy. Never throws.
+	// One transaction under the write lock: the row is inserted, then
+	// media/documents/<id>.<kind> is written to a temporary and renamed, then
+	// the row is committed, so no row is ever visible without its file. A
+	// file that cannot be written rolls the row back; a commit that fails
+	// after the file was placed removes the file. Every failure to add (a
+	// Wt::Dbo::Exception, the lock not had within db::busy_timeout_ms among
+	// them) answers file_failed, never busy, so an uploader always reads
+	// "nothing was added". The fields' own refusals answer as they are.
+	// Never throws.
 	std::expected<long long, document_error> add_document(document_db&                 db,
 	                                                      const std::filesystem::path& media_dir,
 	                                                      const new_document&          doc,

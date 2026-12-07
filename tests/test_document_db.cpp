@@ -83,7 +83,9 @@ TEST_CASE("sentence_for says the plan's exact copy", "[documents]")
 	CHECK(documents::sentence_for(document_error::file_failed) ==
 	      "The document could not be saved just now, so nothing was added. Try again in a moment.");
 	CHECK(documents::sentence_for(document_error::busy) ==
-	      "The document could not be saved just now, so nothing was added. Try again in a moment.");
+	      "That could not be done just now, so nothing changed. Try again in a moment.");
+	CHECK(documents::heading_sentence_for(document_error::busy) ==
+	      "That could not be done just now, so nothing changed. Try again in a moment.");
 	CHECK(documents::heading_sentence_for(document_error::empty_title) == "Give the heading a title.");
 	CHECK(documents::heading_sentence_for(document_error::heading_not_found) == "That heading no longer exists.");
 }
