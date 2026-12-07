@@ -1,4 +1,3 @@
-#include "media/request_limit.hpp"
 #include "image_picker.hpp"
 
 #include <Wt/WImage.h>
@@ -15,6 +14,7 @@
 #include "admin/placement_form.hpp"
 #include "admin/revocation.hpp"
 #include "media/media_store.hpp"
+#include "media/request_limit.hpp"
 #include "media/tray_store.hpp"
 #include "paths.hpp"
 #include "text.hpp"

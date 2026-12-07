@@ -1,4 +1,3 @@
-#include "media/request_limit.hpp"
 #include "photo_tray_view.hpp"
 
 #include <Wt/WApplication.h>
@@ -29,6 +28,7 @@
 #include "auth/display_name.hpp"
 #include "auth/user_db.hpp"
 #include "display/date_format.hpp"
+#include "media/request_limit.hpp"
 #include "media/tray_store.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
