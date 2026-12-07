@@ -220,12 +220,18 @@ namespace documents
 			             .resultValue() +
 			           1;
 		}
-		auto         r  = row.modify();
-		r->heading_id  = f.heading_id;
-		r->title       = std::move(title);
-		r->description = f.description;
-		r->roles       = f.roles & all_roles_mask;
-		r->position    = position;
+		{
+			// Scoped: a Wt::Dbo mutator marks the row dirty again when it is
+			// destroyed, so one alive past the commit leaves the row dirty
+			// after it, and this session's next transaction writes the stale
+			// copy over whatever another coach saved since.
+			auto r         = row.modify();
+			r->heading_id  = f.heading_id;
+			r->title       = std::move(title);
+			r->description = f.description;
+			r->roles       = f.roles & all_roles_mask;
+			r->position    = position;
+		}
 		t.commit();
 		return {};
 	}

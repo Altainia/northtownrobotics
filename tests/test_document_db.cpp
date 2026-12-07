@@ -1,5 +1,7 @@
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <functional>
 #include <string>
 
 #include "auth/role.hpp"
@@ -259,4 +261,66 @@ TEST_CASE("move_document waits out a short held write and succeeds", "[documents
 	const auto docs = db.documents();
 	CHECK(docs[0].id == b);
 	CHECK(docs[1].id == a);
+}
+
+TEST_CASE("a write leaves nothing dirty: another coach's later change survives this instance's next write",
+          "[documents]")
+{
+	// Two coaches, each with their own long-lived document_db. A mutator kept
+	// past a commit re-dirties the row afterwards, and this instance's next
+	// transaction would write its stale copy again over the other coach's.
+	const auto             path = db_path("documents-no-dirty-after-commit");
+	documents::document_db first{path};
+	const auto             h   = *first.add_heading("H");
+	const auto             h2  = *first.add_heading("H2");
+	const auto             doc = *first.insert_document(fields(h, "Original", students), "a.pdf", "pdf", 1, 1);
+	const auto             other = *first.insert_document(fields(h, "Other", students), "b.pdf", "pdf", 1, 1);
+
+	// Every method that changes an existing row, on the first instance. Any
+	// one of them, kept dirty, would be flushed by the next, so each is
+	// followed at once by the second coach's change and a write here.
+	const auto second_then_write = [&](const std::function<void(documents::document_db&)>& change) {
+		{
+			documents::document_db second{path};
+			change(second);
+		}
+		std::expected<long long, documents::document_error> added =
+		  std::unexpected{documents::document_error::busy};
+		CHECK_NOTHROW(added = first.add_heading("Later"));
+		CHECK(added.has_value());
+	};
+
+	REQUIRE(first.rename_heading(h, "Renamed").has_value());
+	second_then_write([&](auto& second) { REQUIRE(second.rename_heading(h, "Second's heading").has_value()); });
+
+	REQUIRE(first.move_heading(h2, documents::move::up).has_value());
+	second_then_write([&](auto& second) { REQUIRE(second.rename_heading(h2, "Second's H2").has_value()); });
+
+	REQUIRE(first.move_document(other, documents::move::up).has_value());
+	second_then_write(
+	  [&](auto& second) { REQUIRE(second.update_document(other, fields(h, "Second's other", parents)).has_value()); });
+
+	REQUIRE(first.update_document(doc, fields(h, "First coach", students)).has_value());
+
+	// The second coach changes the same rows.
+	{
+		documents::document_db second{path};
+		REQUIRE(second.update_document(doc, fields(h, "Second coach", parents)).has_value());
+		REQUIRE(second.rename_heading(h, "Second's heading").has_value());
+	}
+
+	// Any write on the first instance.
+	std::expected<long long, documents::document_error> added = std::unexpected{documents::document_error::busy};
+	CHECK_NOTHROW(added = first.add_heading("Later"));
+	CHECK(added.has_value());
+
+	documents::document_db fresh{path};
+	const auto             row = fresh.find(doc);
+	REQUIRE(row.has_value());
+	CHECK(row->title == "Second coach");
+	CHECK(row->roles == parents);
+	CHECK(fresh.find(other)->title == "Second's other");
+	const auto heads = fresh.headings();
+	CHECK(std::ranges::any_of(heads, [](const auto& e) { return e.title == "Second's heading"; }));
+	CHECK(std::ranges::any_of(heads, [](const auto& e) { return e.title == "Second's H2"; }));
 }
