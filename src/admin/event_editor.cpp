@@ -122,7 +122,13 @@ namespace admin
 			const bool timed = e.has_end_time && !e.all_day;
 			if(e.has_end_date)
 			{
-				return date_text(e.ends_at) + (timed ? " " + time_text(e.ends_at) : ", all day");
+				// A timed event's end day with no end time is the date alone:
+				// only an all-day event's is "all day".
+				if(timed)
+				{
+					return date_text(e.ends_at) + " " + time_text(e.ends_at);
+				}
+				return date_text(e.ends_at) + (e.all_day ? ", all day" : "");
 			}
 			return timed ? time_text(e.ends_at) : std::string{};
 		}
@@ -354,10 +360,18 @@ namespace admin
 				return field;
 			};
 			const auto add_box = [](Wt::WContainerWidget* parent, const std::string& id, const std::string& label,
-			                        bool checked, const std::string& clears, bool off_when_checked) {
+			                        bool checked, const std::string& clears, bool off_when_checked,
+			                        const std::string& needs = {}) {
 				auto* const row = parent->addNew<Wt::WContainerWidget>();
 				row->setStyleClass("field field-checkbox event-part-box " + id + "-box");
 				row->setAttributeValue("data-part-clears", Wt::WString::fromUTF8(clears));
+				// The fields the part needs filled: aria-required while it is
+				// on, set by part_toggle.js alone, so a browser without
+				// JavaScript (every field shown) marks none.
+				if(!needs.empty())
+				{
+					row->setAttributeValue("data-part-requires", Wt::WString::fromUTF8(needs));
+				}
 				if(off_when_checked)
 				{
 					row->setAttributeValue("data-part-clears-when", "checked");
@@ -373,7 +387,7 @@ namespace admin
 
 			m_date = add_picker(when, "event-date", "Date", "date", true, date_text(event.starts_at));
 			m_all_day = add_box(when, "event-all-day", "All day", event.all_day,
-			                    "event-start-time event-has-end-time event-end-time", true);
+			                    "event-start-time event-has-end-time event-end-time", true, "event-start-time");
 
 			auto* const times = when->addNew<Wt::WContainerWidget>();
 			times->setStyleClass("event-part event-times");

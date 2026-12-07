@@ -212,6 +212,20 @@ TEST_CASE("event_when: a start and an end time on one day")
 	CHECK(display::event_when(e, year_12, this_year) == "Sat, Mar 14 · 9:00 am – 3:00 pm");
 }
 
+TEST_CASE("event_when: the date order and the clock are separate choices")
+{
+	// Day first with a 12-hour clock, and month first with a 24-hour one:
+	// neither choice may follow the other.
+	const display::date_format day_12{display::date_order::day_first, false};
+	const display::date_format month_24{display::date_order::month_first, true};
+	const auto                 e = event_at({2026, 3, 14}, Wt::WTime{9, 0}, Wt::WTime{15, 0});
+	CHECK(display::event_when(e, day_12, this_year) == "Sat 14 Mar · 9:00 am – 3:00 pm");
+	CHECK(display::event_when(e, month_24, this_year) == "Sat, Mar 14 · 09:00 – 15:00");
+
+	const auto two_days = event_at({2026, 4, 3}, Wt::WTime{16, 0}, Wt::WTime{14, 0}, Wt::WDate{2026, 4, 5});
+	CHECK(display::event_when(two_days, day_12, this_year) == "Fri 3 Apr, 4:00 pm – Sun 5 Apr, 2:00 pm");
+}
+
 TEST_CASE("event_when: a start time and no end")
 {
 	const auto e = event_at({2026, 3, 14}, Wt::WTime{18, 0});

@@ -52,6 +52,10 @@ export const claimLinkFile = path.join(TEST_DIR, 'admin-claim.txt');
 // renders nothing at all on a public page and would otherwise be invisible.
 // The same lines still reach the terminal (the command tees them).
 export const serverStderrLog = path.join(TEST_DIR, 'server-stderr.log');
+// The team's zone, the server's NORTHTOWN_TIMEZONE (the webServer env
+// below): a spec working out the team's "today" or "this year" asks this
+// zone, as the server does, never the browser's UTC.
+export const TEAM_TIME_ZONE = 'America/Chicago';
 
 // A SECOND bootstrap administrator, used by admin.spec.ts alone.
 //
@@ -579,7 +583,7 @@ export default defineConfig({
       NORTHTOWN_SMTP_HOST: 'smtp.example.invalid',
       NORTHTOWN_CONTACT_MAX_PER_HOUR: '1000',
       NORTHTOWN_SIGNIN_MAX_PER_HOUR: '2000',
-      NORTHTOWN_TIMEZONE: 'America/Chicago',
+      NORTHTOWN_TIMEZONE: TEAM_TIME_ZONE,
     },
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,

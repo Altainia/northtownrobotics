@@ -6,6 +6,7 @@ import {
   eventDraftsAdminCredentials,
   eventDraftsAdminStateFile,
   eventDraftsStateFile,
+  TEAM_TIME_ZONE,
 } from '../playwright.config';
 import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
@@ -171,7 +172,10 @@ test.describe('Event drafts', () => {
         ['#event-title', title],
         ['#event-date', UPCOMING_DATE], ['#event-start-time', UPCOMING_TIME],
         ['#event-location', 'Northtown build space'],
+        // A later end day with no end time: timed, so never "all day".
+        ['#event-ends-later-day', { checked: true }],
       ]);
+      await setForm(page, [['#event-end-date', '2099-04-19']]);
       await clickSettled(page, '#save-draft');
       await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
       await expect(page.locator('#draft-banner-text')).toContainText('This event is not on the site yet.');
@@ -199,6 +203,15 @@ test.describe('Event drafts', () => {
       await expect(page.locator('#draft-banner')).toHaveCount(0);
       await visitorSees(browser, title, true);
 
+      // Live now, so the list's row is this event's: its Ends is the end
+      // date alone, as the editor's date picker takes it, never "all day".
+      await gotoSettled(page, '/admin/events');
+      const live = page.locator('main tr').filter({ has: page.locator(`a[href$="${path}"]`) });
+      await expect(live.locator('.event-row-starts')).toHaveText(`${UPCOMING_DATE} ${UPCOMING_TIME}`);
+      await expect(live.locator('.event-row-ends')).toHaveText('2099-04-19');
+      await gotoSettled(page, path);
+      await scripted(page);
+
       // Unpublish takes it off both again.
       await clickSettled(page, '#unpublish-event');
       await clickSettled(page, '#unpublish-confirm');
@@ -224,6 +237,8 @@ test.describe('Event drafts', () => {
       path = await newEvent(page);
       await expect(page.locator('#event-date')).toHaveAttribute('type', 'date');
       await expect(page.locator('#event-start-time')).toHaveAttribute('type', 'time');
+      // Starts at is required while All day is unticked (part_toggle.js).
+      await expect(page.locator('#event-start-time')).toHaveAttribute('aria-required', 'true');
       // Nothing ends yet: Ends at and End date are hidden behind their boxes.
       await expect(page.locator('#event-end-time')).toBeHidden();
       await expect(page.locator('#event-end-date')).toBeHidden();
@@ -254,6 +269,7 @@ test.describe('Event drafts', () => {
       await expect(page.locator('#event-start-time')).toBeHidden();
       await expect(page.locator('#event-has-end-time')).toBeHidden();
       await expect(page.locator('#event-start-time')).toHaveValue('');
+      await expect(page.locator('#event-start-time')).not.toHaveAttribute('aria-required');
       await expect(page.locator('#save-draft')).toBeEnabled();
       await clickSettled(page, '#save-draft');
       // Not 'Saved.': the live region still holds the first save's, so it
@@ -276,14 +292,79 @@ test.describe('Event drafts', () => {
       await expect(page.locator('#event-ends-later-day')).toBeChecked();
       await expect(page.locator('#event-end-date')).toHaveValue('2099-04-20');
       await expect(page.locator('#event-start-time')).toBeHidden();
+      // Drawn with All day ticked: not required. Unticked again: required.
+      await expect(page.locator('#event-start-time')).not.toHaveAttribute('aria-required');
+      await setForm(page, [['#event-all-day', { checked: false }]]);
+      await expect(page.locator('#event-start-time')).toHaveAttribute('aria-required', 'true');
+      // Ticked back, a change undone: the form is clean again for leaving.
+      await setForm(page, [['#event-all-day', { checked: true }]]);
 
-      // Without JavaScript every field shows, whatever its box says.
+      // Without JavaScript every field shows, whatever its box says, and
+      // none is marked required: the refusal names the field instead.
       const plain = await as(browser, 'coach', false);
       try {
         await gotoSettled(plain.page, path);
         for (const id of ['#event-date', '#event-start-time', '#event-end-time', '#event-end-date']) {
           await expect(plain.page.locator(id)).toBeVisible();
         }
+        await expect(plain.page.locator('#event-start-time')).not.toHaveAttribute('aria-required');
+      } finally {
+        await plain.context.close();
+      }
+    } finally {
+      try {
+        if (path) await deleteEventAt(page, path);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  test('without JavaScript a box rendered ticked can be unticked, and stays unticked once saved', async ({ browser }) => {
+    test.setTimeout(150_000);
+    const title = `E2E Event Untick ${Date.now().toString(36)}`;
+    const { context, page } = await as(browser, 'coach');
+    let path = '';
+    try {
+      // Both end parts on, saved with scripts.
+      path = await newEvent(page);
+      await setForm(page, [
+        ['#event-title', title],
+        ['#event-date', UPCOMING_DATE],
+        ['#event-start-time', UPCOMING_TIME],
+        ['#event-has-end-time', { checked: true }],
+        ['#event-ends-later-day', { checked: true }],
+      ]);
+      await setForm(page, [
+        ['#event-end-time', '17:00'],
+        ['#event-end-date', '2099-04-20'],
+      ]);
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+
+      // Without JavaScript a plain post omits an unticked box: the form
+      // reads that as unticked (ui::form_checkbox), never as "unchanged".
+      const plain = await as(browser, 'coach', false);
+      try {
+        await gotoSettled(plain.page, path);
+        await expect(plain.page.locator('#event-has-end-time')).toBeChecked();
+        await expect(plain.page.locator('#event-ends-later-day')).toBeChecked();
+        await submitForm(
+          plain.page,
+          [
+            ['#event-has-end-time', { checked: false }],
+            ['#event-ends-later-day', { checked: false }],
+          ],
+          '#save-draft',
+        );
+        await expect(plain.page.locator('#event-editor-live')).toHaveText('Saved.');
+
+        // A fresh load draws the draft as stored.
+        await gotoSettled(plain.page, path);
+        await expect(plain.page.locator('#event-has-end-time')).not.toBeChecked();
+        await expect(plain.page.locator('#event-ends-later-day')).not.toBeChecked();
+        await expect(plain.page.locator('#event-end-time')).toHaveValue('');
+        await expect(plain.page.locator('#event-end-date')).toHaveValue('');
       } finally {
         await plain.context.close();
       }
@@ -304,11 +385,16 @@ test.describe('Event drafts', () => {
     // All day from yesterday to tomorrow (UTC dates): on now in any team zone.
     const day = (offset: number) => new Date(Date.now() + offset * 86_400_000);
     const iso = (d: Date) => d.toISOString().slice(0, 10);
-    // With its year when that is not this year, as the schedule prints it.
+    // With its year when that is not this year, as the schedule prints it:
+    // this year is the team's (the server's NORTHTOWN_TIMEZONE), never the
+    // browser's UTC one, which differs for hours around New Year.
+    const thisYear = Number(
+      new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: TEAM_TIME_ZONE }).format(new Date()),
+    );
     const shown = (d: Date) =>
       d.toLocaleDateString('en-US', {
         weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
-        ...(d.getUTCFullYear() === new Date().getUTCFullYear() ? {} : { year: 'numeric' }),
+        ...(d.getUTCFullYear() === thisYear ? {} : { year: 'numeric' }),
       });
     const { context, page } = await as(browser, 'coach');
     const paths: string[] = [];

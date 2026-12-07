@@ -125,19 +125,17 @@ std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section,
 				insert_by_start(listed, *replacement);
 			}
 		}
-		auto events = visible(std::move(listed));
 		// Started and not ended is "Happening now", never under an
 		// "upcoming" heading: when any is on, both lists get a heading of
 		// their own. With none on, the list is drawn as it always was.
+		// Each list keeps the query's order.
 		std::vector<event_entry> happening;
-		std::erase_if(events, [&](const event_entry& event) {
-			if(content::phase_of(event, wall_now) != content::event_phase::happening)
-			{
-				return false;
-			}
-			happening.push_back(event);
-			return true;
-		});
+		std::vector<event_entry> events;
+		for(auto& event: visible(std::move(listed)))
+		{
+			auto& into = content::phase_of(event, wall_now) == content::event_phase::happening ? happening : events;
+			into.push_back(std::move(event));
+		}
 		const auto empty_message = "No upcoming events are scheduled right now. Check back soon.";
 		if(happening.empty())
 		{

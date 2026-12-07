@@ -102,8 +102,9 @@ End date    [ date picker ]                      must be after the start date
 - The pickers are native `<input type="date">` and `<input type="time">`.
 - With JavaScript, unticking a box hides its field and clears it.
 - Without JavaScript, every field shows, and an unticked box means its field is ignored when saving.
+- With JavaScript, "Starts at" is marked `aria-required` while All day is unticked (`part_toggle.js`, `data-part-requires`); without, it is never marked, since every field shows and the refusal names the field (editors leftovers).
 - A refusal names its field. The checks are: an end date before or on the start date with "Ends on a later day" ticked; an end time before the start time on a single-day event; an unparseable value.
-- The admin Events list shows the stored values in the editor's input formats, with "all day" where there is no time.
+- The admin Events list shows the stored values in the editor's input formats, with "all day" where an all-day event has no time; a timed event's later end day with no end time is the date alone.
 
 **The public schedule.** Upcoming Events and the season schedule show each event's date and time:
 

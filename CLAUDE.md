@@ -1265,13 +1265,16 @@ ended, and when any has started they are drawn under "Happening now" above "Comi
 event sits under an "upcoming" heading; with none on, the list keeps the old heading rule. The season
 schedule keeps ended events and has no "Happening now".
 **One deliberate exception:** the admin Events list's Starts and Ends columns
-(`event_editor.cpp`'s `list_start` / `list_end`) print `2026-03-12 08:30`, `2026-03-12, all day` or
-`17:00` (an end on the start's day), the same text the editor's date and time pickers take, so what is
+(`event_editor.cpp`'s `list_start` / `list_end`) print `2026-03-12 08:30`, `2026-03-12, all day` (an
+all-day event's), `2026-03-12` (a timed event's later end day with no end time) or `17:00` (an end on the
+start's day), the same text the editor's date and time pickers take, so what is
 listed can be typed back as is. The editor is native `<input type="date">` / `type="time"` pickers with
 three `ui::form_checkbox`es (All day, Has an end time, Ends on a later day); a box that turns its part off
 hides it by CSS (`html[data-scripted]` and `:has(:checked)`, `_admin.scss`) and clears its fields through
-`resources/js/part_toggle.js` (`data-part-clears`); without JavaScript every field shows and an unticked
-box's field is ignored. A mail has no browser: the task digest uses its
+`resources/js/part_toggle.js` (`data-part-clears`), and marks the fields a part needs `aria-required`
+while it is on (`data-part-requires`: Starts at, while All day is unticked), set by the script alone on
+every holder as it reaches the page; without JavaScript every field shows, none is marked required (the
+refusal names the field) and an unticked box's field is ignored. A mail has no browser: the task digest uses its
 recipient's saved setting (`user_db::display_prefs_of`, carried as `task_digest_recipient::formats`)
 and the contact digest, sent to a team address rather than one account, the default
 (`display::date_format{}`, month first, 12-hour). Machine-readable values stay ISO: `datetime`
