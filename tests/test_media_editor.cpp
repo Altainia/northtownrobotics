@@ -1,3 +1,4 @@
+#include <Wt/WFileUpload.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
@@ -22,6 +23,7 @@
 #include "media/media_store.hpp"
 #include "media/upload_guard.hpp"
 #include "png_fixtures.hpp"
+#include "request_limit_guard.hpp"
 #include "webp_fixtures.hpp"
 
 namespace
@@ -2359,4 +2361,24 @@ TEST_CASE("an upload or an adoption refuses a key that belongs to a photo in the
 	CHECK(admin::is_still_unlisted(ctx, "img/found.png"));
 	// Any other key is fine.
 	CHECK(admin::accept_upload(ctx, "logo.new", "The team logo", valid_png()).empty());
+}
+
+TEST_CASE("a file the server refused on the media screen names the server's limit", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(20LL * 1024 * 1024);
+
+	editor_fixture fixture{"media-upload-too-large"};
+	auto           ctx    = fixture.context();
+	auto           widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	auto* const upload = find_by_id<Wt::WFileUpload>(*widget, "upload-file");
+	REQUIRE(upload != nullptr);
+	upload->fileTooLarge().emit(21LL * 1024 * 1024);
+	CHECK(render(*widget).find("That file is larger than the server accepts (20 MB). Nothing was uploaded.") !=
+	      std::string::npos);
 }

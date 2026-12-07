@@ -1,3 +1,4 @@
+#include "media/request_limit.hpp"
 #include "image_picker.hpp"
 
 #include <Wt/WImage.h>
@@ -464,7 +465,7 @@ namespace admin
 		  { receive_tray_upload(received_bytes(*m_tray_file), m_tray_file->clientFileName().toUTF8()); });
 		m_tray_file->fileTooLarge().connect(
 		  this, [this](::int64_t)
-		  { m_status.report("That file is larger than the server accepts (50 MB). Nothing was uploaded."); });
+		  { m_status.report(media::server_refused_sentence("uploaded")); });
 	}
 
 	void image_picker::filter()

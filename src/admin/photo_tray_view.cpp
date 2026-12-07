@@ -1,3 +1,4 @@
+#include "media/request_limit.hpp"
 #include "photo_tray_view.hpp"
 
 #include <Wt/WApplication.h>
@@ -184,7 +185,7 @@ namespace admin
 			m_file->uploaded().connect([this] { handle_uploaded(); });
 			m_file->fileTooLarge().connect(
 			  [this](::int64_t)
-			  { report("That file is larger than the server accepts (50 MB). Nothing was uploaded."); });
+			  { report(media::server_refused_sentence("uploaded")); });
 		}
 
 		void photo_tray_screen::reset_file_control()

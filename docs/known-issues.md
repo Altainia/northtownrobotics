@@ -1053,7 +1053,7 @@ What that does not cover:
   not the setting's.
 - **The ceiling is read per session, not once.** `tasks::attachment_ceiling_mb()` follows
   `WApplication::maximumRequestSize()`, noted by every `northtown_app` constructor; until the first
-  session it is the template's 51200 KB (`template_max_request_kb`, which
+  session it is the template's 51200 KB (`media::template_max_request_kb`, which
   `test_attachment_guard` checks against `wt_config.template.xml`). A test binary that builds a
   `northtown_app` under `WTestEnvironment` notes Wt's default 128 KB, a 1 MB ceiling, for the rest
   of that process; a test that asserts on the ceiling sets it itself.
@@ -1062,8 +1062,10 @@ What that does not cover:
   and in the form's help text, but Board settings still shows the stored number until a coach
   saves a new one.
 - **An upload over `max-request-size` is refused by Wt with no reason**; the form's
-  `fileTooLarge` handler then says the server's limit ("That file is larger than the server
-  accepts (N MB). Nothing was attached.", N from the running server's `max-request-size`), the
+  `fileTooLarge` handler then says the server's limit (`media::server_refused_sentence`: "That
+  file is larger than the server accepts (N MB). Nothing was attached.", or "uploaded" on the
+  media, picker and Photos screens; N from the running server's `max-request-size`, whole MB
+  rounded down, in KB below 1 MB), the
   limit that refused it. The signal carries a size and no file name, so it cannot tell an image
   from another file, and never names the board's limit, which applies to neither case there.
 

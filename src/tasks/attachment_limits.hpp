@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "media/image_shrink.hpp"
+#include "media/request_limit.hpp"
 #include "media/upload_guard.hpp"
 
 namespace tasks
@@ -36,11 +37,6 @@ namespace tasks
 	                image_stored_mb * bytes_per_mb == media::max_upload_bytes,
 	              "the image limits are stated in whole MB");
 
-	// wt_config.template.xml's <max-request-size>, in KB: the ceiling's
-	// basis until the running server's own value is noted. test_attachment_guard
-	// fails when the template stops saying this.
-	inline constexpr std::int64_t template_max_request_kb = 51200;
-
 	// The margin, in MB, kept for the request's other parts.
 	inline constexpr std::int64_t request_margin_mb = 2;
 
@@ -56,25 +52,9 @@ namespace tasks
 		return static_cast<std::size_t>(std::max<std::int64_t>(mb, 1));
 	}
 
-	namespace detail
+	inline std::size_t attachment_ceiling_mb()
 	{
-		inline std::atomic<std::int64_t> max_request_bytes{template_max_request_kb * 1024};
-	}
-
-	// Noted from the running server's configuration (WApplication::
-	// maximumRequestSize, the value Wt enforces) as each session starts —
-	// northtown_app's constructor — so an operator who raises
-	// max-request-size in the data volume's wt_config.xml raises the
-	// ceiling with it. Tests set it directly.
-	inline void set_max_request_bytes(std::int64_t bytes) { detail::max_request_bytes.store(bytes); }
-
-	inline std::size_t attachment_ceiling_mb() { return attachment_ceiling_mb_for(detail::max_request_bytes.load()); }
-
-	// What the server accepts in one request, in whole MB: what refused a
-	// file before any of it reached the application (fileTooLarge).
-	inline std::size_t max_request_mb()
-	{
-		return static_cast<std::size_t>(std::max<std::int64_t>(detail::max_request_bytes.load(), 0)) / bytes_per_mb;
+		return attachment_ceiling_mb_for(media::max_request_bytes());
 	}
 
 	// The limit an upload is checked against: the board's setting, held to the

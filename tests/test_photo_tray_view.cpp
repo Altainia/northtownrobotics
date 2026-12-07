@@ -1,3 +1,4 @@
+#include <Wt/WFileUpload.h>
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
 #include <Wt/WPushButton.h>
@@ -15,6 +16,7 @@
 #include "attendance/team_clock.hpp"
 #include "widgets/date_text.hpp"
 #include "zone_scope.hpp"
+#include "request_limit_guard.hpp"
 
 namespace
 {
@@ -375,4 +377,23 @@ TEST_CASE("a draft is named by the title it holds, and a key only its snapshot n
 	auto widget = f.open();
 	CHECK_FALSE(has_button(*widget, "photo-delete-" + std::to_string(mine)));
 	CHECK(render(*widget).find("Used in the draft of the FRC, renamed in the draft page") != std::string::npos);
+}
+
+TEST_CASE("a file the server refused on the Photos tab names the server's limit", "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(20LL * 1024 * 1024);
+
+	tray_fixture t;
+	t.sign_in(t.ada);
+	auto widget = t.open();
+
+	auto* const upload = find_by_id<Wt::WFileUpload>(*widget, "photo-tray-file");
+	REQUIRE(upload != nullptr);
+	upload->fileTooLarge().emit(21LL * 1024 * 1024);
+	CHECK(render(*widget).find("That file is larger than the server accepts (20 MB). Nothing was uploaded.") !=
+	      std::string::npos);
 }

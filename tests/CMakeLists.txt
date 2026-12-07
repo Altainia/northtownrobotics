@@ -2416,3 +2416,10 @@ add_executable(test_md_editor test_md_editor.cpp
 target_include_directories(test_md_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_md_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test PkgConfig::CMARK)
 catch_discover_tests(test_md_editor)
+
+# test_request_limit — media::request_limit_text / server_refused_sentence
+# (header-only, no Wt) and the restore guard tests hold.
+add_executable(test_request_limit test_request_limit.cpp)
+target_include_directories(test_request_limit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_request_limit PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_request_limit)

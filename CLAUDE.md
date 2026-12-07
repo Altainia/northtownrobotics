@@ -792,7 +792,7 @@ STL, F3D, PDF, CSV, TXT) up to Board settings' "Largest task attachment (MB)"
 server's `max-request-size` less 2 MB, `src/tasks/attachment_limits.hpp`), refused with "This file is
 larger than the board's limit of N MB."; a file over `max-request-size` itself, which Wt refuses first
 (`fileTooLarge`, a size and no name), says "That file is larger than the server accepts (N MB). Nothing
-was attached." (`tasks::max_request_mb()`). The help texts' image limits are `tasks::image_received_mb` and
+was attached." (`media::server_refused_sentence`, `src/media/request_limit.hpp`, which every upload screen's `fileTooLarge` handler uses: "N MB" rounded down, "N KB" below 1 MB; the recorded size is `media::set_max_request_bytes`, which tests set through `test_support::request_limit_guard`). The help texts' image limits are `tasks::image_received_mb` and
 `image_stored_mb`, from `media::max_received_bytes` and `max_upload_bytes`. Alt text stays optional.
 **`/admin/media/tasks` is the only screen that removes one**
 (`src/admin/attachment_review.cpp`, reached from `/admin/media`, not from the sub-nav): it lists

@@ -30,6 +30,7 @@
 #include "widgets/modal_dialog.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
+#include "request_limit_guard.hpp"
 #include "md_toolbar_check.hpp"
 
 namespace
@@ -1821,7 +1822,8 @@ TEST_CASE("the refusal reads 'This file is larger than the board's limit of N MB
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
-	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(media::template_max_request_kb * 1024LL);
 
 	temp_db        file{"comment-thread-attachment-board-limit"};
 	tasks::task_db db{file.path()};
@@ -1866,7 +1868,8 @@ TEST_CASE("the board's limit is never more than the server's ceiling", "[comment
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	// A server whose max-request-size was lowered after the board's limit was set.
-	tasks::set_max_request_bytes(5120LL * 1024);
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(5120LL * 1024);
 
 	temp_db        file{"comment-thread-attachment-ceiling"};
 	tasks::task_db db{file.path()};
@@ -1881,7 +1884,6 @@ TEST_CASE("the board's limit is never more than the server's ceiling", "[comment
 	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, media.path()};
 	CHECK(thread.upload_attachment_for_test("bracket.step", std::string(3u * 1024u * 1024u + 1, 's'), "") ==
 	      "This file is larger than the board's limit of 3 MB.");
-	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
 }
 
 TEST_CASE("a file the server refused before the board saw it names the server's limit, never the board's",
@@ -1899,12 +1901,14 @@ TEST_CASE("a file the server refused before the board saw it names the server's 
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
+	test_support::request_limit_guard limit_guard;
+
 	// fileTooLarge carries a size and nothing else: Wt refused the request,
 	// so whether it was an image (the board's limit never applies) or a
 	// file the board's limit would have refused, the server's is the limit
 	// that refused it.
 	const auto too_large = [&](int board_limit_mb, std::int64_t max_request_bytes) {
-		tasks::set_max_request_bytes(max_request_bytes);
+		media::set_max_request_bytes(max_request_bytes);
 		auto settings              = db.settings();
 		settings.max_attachment_mb = board_limit_mb;
 		REQUIRE(db.update_settings(settings, 1).has_value());
@@ -1923,11 +1927,10 @@ TEST_CASE("a file the server refused before the board saw it names the server's 
 
 	// A board limit below the ceiling (an image, or a file the board's 2 MB
 	// would have refused: either way the server's 50 MB refused it).
-	CHECK(too_large(2, tasks::template_max_request_kb * 1024LL) ==
+	CHECK(too_large(2, media::template_max_request_kb * 1024LL) ==
 	      "That file is larger than the server accepts (50 MB). Nothing was attached.");
-	// A board limit at the ceiling, on a server whose limit was lowered.
-	CHECK(too_large(3, 5120LL * 1024) == "That file is larger than the server accepts (5 MB). Nothing was attached.");
-	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+	// A server whose limit is below 1 MB says it in KB.
+	CHECK(too_large(3, 128LL * 1024) == "That file is larger than the server accepts (128 KB). Nothing was attached.");
 }
 
 TEST_CASE("an SVG attachment says what the cleaner removed, as the site's uploads do",

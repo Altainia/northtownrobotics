@@ -1,3 +1,4 @@
+#include <Wt/WFileUpload.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WImage.h>
@@ -34,6 +35,7 @@
 #include "media/image_shrink.hpp"
 #include "paths.hpp"
 #include "png_fixtures.hpp"
+#include "request_limit_guard.hpp"
 #include "widgets/modal_dialog.hpp"
 
 // The image picker (admin/image_picker.hpp), driven through the controls a
@@ -3405,4 +3407,28 @@ TEST_CASE("a drafter's add and remove of a photo they can no longer see are refu
 		CHECK(text_of(*editor, "page-editor-summary") == "That photo is not one you can remove here.");
 	}
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
+}
+
+TEST_CASE("a file the server refused in the picker names the server's limit", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(20LL * 1024 * 1024);
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx,
+	                         {.title = "Add an image", .initial_tab = admin::picker_tab::add, .show_choose_tab = false},
+	                         [](const std::string&) {});
+
+	auto* const upload = find_by_id<Wt::WFileUpload>(host.root, "picker-upload-file");
+	REQUIRE(upload != nullptr);
+	upload->fileTooLarge().emit(21LL * 1024 * 1024);
+	CHECK(render(host.root).find("That file is larger than the server accepts (20 MB). Nothing was uploaded.") !=
+	      std::string::npos);
 }

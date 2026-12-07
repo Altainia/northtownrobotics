@@ -19,6 +19,7 @@
 #include "widgets/modal_dialog.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
+#include "request_limit_guard.hpp"
 
 namespace
 {
@@ -796,7 +797,8 @@ TEST_CASE("Board settings shows 'Largest task attachment (MB)' at 40, with the s
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
-	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(media::template_max_request_kb * 1024LL);
 
 	temp_db        file{"settings-attachment-limit-render"};
 	tasks::task_db db{file.path()};
@@ -813,7 +815,8 @@ TEST_CASE("the attachment limit saves 1 to the ceiling and refuses 0 and the cei
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
-	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(media::template_max_request_kb * 1024LL);
 	REQUIRE(tasks::attachment_ceiling_mb() == 48);
 
 	temp_db        file{"settings-attachment-limit-save"};
@@ -873,7 +876,8 @@ TEST_CASE("a Save limit does not let a later Save permissions revert another coa
 	// card must not take in a box the permissions card still shows as it was.
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
-	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(media::template_max_request_kb * 1024LL);
 
 	temp_db        file{"settings-limit-then-permissions"};
 	tasks::task_db db{file.path()};
@@ -901,7 +905,8 @@ TEST_CASE("a Save permissions does not let a later Save limit revert another coa
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
-	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(media::template_max_request_kb * 1024LL);
 
 	temp_db        file{"settings-permissions-then-limit"};
 	tasks::task_db db{file.path()};

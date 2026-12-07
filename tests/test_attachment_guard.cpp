@@ -5,6 +5,7 @@
 #include "media/image_shrink.hpp"
 #include "tasks/attachment_guard.hpp"
 #include "text.hpp"
+#include "request_limit_guard.hpp"
 #include "vips_fixtures.hpp"
 
 namespace
@@ -147,12 +148,13 @@ TEST_CASE("the ceiling is max-request-size less 2 MB, and the template still say
 	// template's, so the two must agree.
 	const auto config = text::read_file(std::filesystem::path{NTR_SOURCE_DIR} / "wt_config.template.xml");
 	REQUIRE(config.has_value());
-	CHECK(contains(*config, "<max-request-size>" + std::to_string(tasks::template_max_request_kb) +
+	CHECK(contains(*config, "<max-request-size>" + std::to_string(media::template_max_request_kb) +
 	                          "</max-request-size>"));
 
-	tasks::set_max_request_bytes(20480LL * 1024);
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(20480LL * 1024);
 	CHECK(tasks::attachment_ceiling_mb() == 18);
-	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+	media::set_max_request_bytes(media::template_max_request_kb * 1024LL);
 	CHECK(tasks::attachment_ceiling_mb() == 48);
 }
 

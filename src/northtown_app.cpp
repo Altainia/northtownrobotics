@@ -30,6 +30,7 @@
 #include "pages/not_found_page.hpp"
 #include "pages/robot_page.hpp"
 #include "paths.hpp"
+#include "media/request_limit.hpp"
 #include "tasks/attachment_limits.hpp"
 #include "tasks/notification_badge.hpp"
 #include "contact/contact_in_use.hpp"
@@ -150,7 +151,7 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// <max-request-size> (what Wt enforces), not the template's: an operator
 	// who raises it in the data volume's wt_config.xml raises the ceiling
 	// Board settings offers with it. The same value for every session.
-	tasks::set_max_request_bytes(maximumRequestSize());
+	media::set_max_request_bytes(maximumRequestSize());
 
 	// The visitor's saved theme goes onto <html> in the very first response,
 	// so a no-JavaScript visitor (and the first paint of everyone else) is
