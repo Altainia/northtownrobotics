@@ -1331,6 +1331,24 @@ target_include_directories(test_document_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_document_store PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_document_store)
 
+# test_document_resource — /document/<id>: the id path, the visibility rule read
+# fresh on every request, the file, and the download's headers and name. The
+# auth chain is there for the reason test_attachment_resource's stanza gives
+# (handleRequest opens a read-only user_db per request).
+add_executable(test_document_resource test_document_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
+  ${NTR_IMAGE_GUARD_SRC}
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_document_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_document_resource PRIVATE
+  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_document_resource)
+
 # test_image_shrink — media::shrink_image against libvips-made fixtures.
 add_executable(test_image_shrink test_image_shrink.cpp
   ${NTR_IMAGE_GUARD_SRC})

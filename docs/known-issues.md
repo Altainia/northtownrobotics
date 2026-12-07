@@ -1419,6 +1419,22 @@ CSP, `nosniff` and `Cache-Control: no-store, private`, for the reason `/attachme
 Not yet exercised against a real Caddy instance: `scripts/verify-deployment.sh` checks
 `/attachment/*` and should check `/unlisted/*` the same way (reaches the app; hardened headers).
 
+**`/document/` is members-only, enforced in the application, and is a cutover blocker in the
+same way `/attachment/` is.** It is a team document's download (`src/documents/document_resource.cpp`):
+on every request it reads the session from the cookie and the document's row fresh, and answers
+only a signed-in session holding `administer_site` or a role in that document's set, only for a
+file `media/documents/<id>.<kind>` contained by `media::resolve_within`; anyone or anything else
+gets the ordinary 404, byte for byte. The files are stored exactly as uploaded, a photo with its
+camera's location and **an SVG uncleaned**, so every kind is sent as
+`Content-Disposition: attachment` (never inline) under the media CSP and `nosniff`. A
+`file_server` block for `/document/*` would answer before any of that and serve those bytes to
+anyone, so `/document/*` must reach the app over `reverse_proxy` and **never** be file-served; the
+`Caddyfile` gives it its own `handle` block with `header_down` for the CSP, `nosniff` and
+`Cache-Control: no-store, private`, for the reason `/attachment/*` has one. `/documents` (the page)
+is the catch-all's, and nothing may be mounted under `/documents/` (the `/attendance` trap).
+Not yet exercised against a real Caddy instance: `scripts/verify-deployment.sh` checks
+`/attachment/*` and should check `/document/*` the same way (reaches the app; hardened headers).
+
 **`/attendance/` is a cutover blocker in the same way.** `POST /attendance/terminal` is the door
 terminal's endpoint (`src/attendance/terminal_resource.cpp`): every request is authenticated by
 the terminal's key, in the app, before anything is recorded or the roster is sent. The `Caddyfile`'s

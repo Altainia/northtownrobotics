@@ -63,6 +63,16 @@ namespace documents
 		});
 	}
 
+	document_db::document_db(const std::string& db_path, read_only_lookup_t)
+	{
+		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
+		m_conn    = conn.get();
+		// NOT db::open_domain: this overload never migrates (see the header).
+		m_dbo.setConnection(std::move(conn));
+		m_dbo.mapClass<heading_record>("document_heading");
+		m_dbo.mapClass<document_record>("document");
+	}
+
 	std::vector<heading_entry> document_db::headings()
 	{
 		Wt::Dbo::Transaction t{m_dbo};

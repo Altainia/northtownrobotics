@@ -592,7 +592,14 @@ currently holds eighteen entries: `asset`, `claim`, `verify`,
 documents page, routed before page lookup, and `document` is `/document/<id>`, a document's download, a
 mounted resource: two first segments so that nothing is ever mounted under `/documents/` (the
 `/attendance` trap), and `/document/` must reach the app over the reverse proxy and never be
-file-served, like `/attachment/`. `notifications` is `/notifications` and
+file-served, like `/attachment/` (the `Caddyfile`'s own `handle /document/*` block): on every request
+`document_resource` (`src/documents/document_resource.cpp`) reads the session cookie and the row fresh
+(`documents::read_only_lookup`, which never migrates, so `main` opens `document_db` at startup), and
+answers only `documents::may_open`, everyone else the ordinary 404 byte for byte, sending every kind,
+an uncleaned SVG included, as `Content-Disposition: attachment` with `media::private_file_headers()`
+(`src/media/download_headers.hpp`: the CSP, `nosniff` and `no-store, private` that `/attachment/` and
+`/unlisted/` send too) and a name from `media::disposition_fallback_name` and `rfc5987_encode`, the one
+filename rule. `notifications` is `/notifications` and
 `/notifications/before/<id>`, the notifications page, dispatched before page lookup
 (`try_notifications_path`) and answering anyone without `use_task_board` with the ordinary 404; the
 bare `/notifications` reaches the app because nothing is mounted under it, and nothing may be.
@@ -922,7 +929,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Forty-five headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Forty-six headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -965,7 +972,9 @@ the same way. The forty-third, `md_editor`, came with the editors group, so that
 gets one toolbar, one link popup and the server's own preview, and the task page's Write / Preview
 stopped being a copy of its own. The forty-fourth, `request_limit`, came with the editors leftovers,
 so that every upload's "larger than the server accepts" sentence says the running server's limit
-rather than a size written in. The forty-fifth, `file_types`, came with the team documents page, so that task attachments and the documents page share one list of file kinds, MIME types and labels. Adding another copy of any of these is the specific mistake
+rather than a size written in. The forty-fifth, `file_types`, came with the team documents page, so that task attachments and the documents page share one list of file kinds, MIME types and labels. The forty-sixth, `download_headers`, came with
+the documents' download, when `/document/` needed the headers `/attachment/` and `/unlisted/` each wrote
+out and a download name. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1626,6 +1635,15 @@ non-image kind: an image is judged by its bytes, never its name), `mime_for_kind
 kinds their real types; CAD and anything unknown `application/octet-stream`) and `type_label` ("Word",
 "Excel", "PowerPoint"…). Header-only, no Wt. Task attachments (`accept_attachment`, `attachment_resource`)
 read it; growing the list is one deliberate edit here, never a second table.
+
+**`src/media/download_headers.hpp` — what a member's file is served with, and its download name.**
+`media::private_file_headers()` is the media CSP, `nosniff` and `Cache-Control: no-store, private`, set
+on every response of `/attachment/`, `/unlisted/` and `/document/`, refusals included.
+`media::disposition_fallback_name` is the quoted `filename="…"` from a name someone else chose (`"` and
+`\` to `_`, every control character, CR and LF included, dropped, each non-ASCII character `_`, cut to
+200 bytes; empty is the caller's to default), and `media::rfc5987_encode` the `filename*=UTF-8''…` value
+that keeps the real name. Header-only, no Wt. **A resource serving a member's file, or offering a
+download name, uses these**, never its own header list or sanitizer.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a

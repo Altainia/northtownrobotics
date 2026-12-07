@@ -101,21 +101,13 @@ public:
 	// (/attachment/2.step?name=setup.bat), Caddy's file_server ignores
 	// query strings in production so it did nothing there anyway, and
 	// Task 15 has the real, row-sourced display_name for this job.
+	//
+	// A filename, should this ever offer one, goes through
+	// media::disposition_fallback_name and media::rfc5987_encode
+	// (media/download_headers.hpp), as /document/'s does: never a second
+	// sanitizer here.
 	static std::optional<std::string> disposition_for_kind(std::string_view kind);
 
-	// The quoted-string form of a Content-Disposition filename parameter is
-	// broken by a literal '"' or '\', and any control character -- CR/LF
-	// most importantly -- injects a second header line if placed there
-	// unsanitized (attachment_guard's base-name reduction strips path
-	// separators only; it does not touch these). This keeps printable ASCII
-	// other than '"' and '\' verbatim, drops every control character
-	// (CR/LF included) rather than substituting something that could itself
-	// be structurally significant, and replaces non-ASCII bytes with '_'
-	// rather than attempting RFC 5987 filename* encoding, which this
-	// suggested-name-only feature does not need. An input that is empty, or
-	// becomes empty after sanitization, comes back as nullopt: no filename
-	// parameter at all beats a fabricated one.
-	//
 	// True when session may reach this resource at all: a live, unexpired
 	// token (verified against the database in handleRequest) belonging to a
 	// user whose role currently holds use_task_board -- the same capability
@@ -128,10 +120,12 @@ public:
 	// rather than a reason code a caller might be tempted to surface.
 	static bool authorized(const auth::session_data& session);
 
-	// The two headers set on EVERY response from this resource, refusals
-	// included -- identical to media_resource's hardened CSP and nosniff,
-	// for the same reason: the store holds member-uploaded bytes and a
-	// document opened at a URL must be inert.
+	// The headers set on EVERY response from this resource, refusals
+	// included: media::private_file_headers() (media/download_headers.hpp),
+	// the one set /unlisted/ and /document/ send too -- media_resource's
+	// hardened CSP and nosniff, and no-store, private, for the same reason:
+	// the store holds member-uploaded bytes and a document opened at a URL
+	// must be inert.
 	//
 	// Exposed as pure data, taking no request or outcome, because
 	// Wt::Http::Response cannot be constructed outside Wt itself in 4.13.1

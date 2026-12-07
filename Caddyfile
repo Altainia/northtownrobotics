@@ -54,7 +54,7 @@
 	# means an oversized request never reaches Wt at all. Caddy answers 413.
 	#
 	# CUTOVER BLOCKER: /attendance/* must reach the app over reverse_proxy,
-	# like /attachment/* and /unlisted/* below — never a file_server block.
+	# like /attachment/*, /unlisted/* and /document/* below — never a file_server block.
 	# The terminal endpoint checks the terminal's key on every request, and
 	# the screens under /attendance/ check the session; the catch-all
 	# `handle` at the bottom proxies it. scripts/verify-deployment.sh checks
@@ -145,6 +145,25 @@
 	# forced too: the site-wide block sets none, and a shared cache must never
 	# hold one of these.
 	handle /unlisted/* {
+		reverse_proxy {$NORTHTOWN_UPSTREAM:northtown:8080} {
+			header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+			header_down X-Content-Type-Options nosniff
+			header_down Cache-Control "no-store, private"
+		}
+	}
+
+	# CUTOVER BLOCKER: /document/* must NOT get a file_server block either,
+	# for the reason /attachment/* above gives. It is a team document's
+	# download (src/documents/document_resource.cpp): members-only files a
+	# coach uploaded, stored byte for byte (a photo keeps its camera's
+	# location, an SVG is NOT cleaned), each visible to a chosen set of
+	# roles. The app answers only a signed-in session holding administer_site
+	# or a role in that document's set, read fresh on every request, and
+	# serves every kind as Content-Disposition: attachment, never inline. A
+	# file_server here would answer first and skip all of that. It must reach
+	# the app over reverse_proxy, with its own block for the header_down
+	# reason given above. (/documents, the page, is the catch-all's.)
+	handle /document/* {
 		reverse_proxy {$NORTHTOWN_UPSTREAM:northtown:8080} {
 			header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 			header_down X-Content-Type-Options nosniff

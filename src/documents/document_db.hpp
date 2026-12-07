@@ -68,10 +68,25 @@ namespace documents
 	// waits out another writer for db::busy_timeout_ms rather than failing at
 	// once on promoting a read lock. Positions are unique within their scope
 	// (the headings; a heading's documents) and may have gaps.
+	// Selects document_db's read-only constructor: find() only, no
+	// migration. A tag a call site must name, as auth::read_only_session_lookup.
+	struct read_only_lookup_t
+	{
+	};
+	inline constexpr read_only_lookup_t read_only_lookup{};
+
 	class document_db
 	{
 	public:
 		explicit document_db(const std::string& db_path);
+
+		// For /document/<id>, opened per request on an httpd worker thread:
+		// maps the two tables and never runs db::migrator::run (two
+		// transactions and DDL on every download otherwise). Safe because
+		// main opens the full constructor at startup, before the server
+		// accepts a request, so the tables are there and up to date. Only
+		// find() is meant for it.
+		document_db(const std::string& db_path, read_only_lookup_t);
 
 		// By position.
 		std::vector<heading_entry> headings();

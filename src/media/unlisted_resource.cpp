@@ -9,6 +9,7 @@
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "auth/user_db.hpp"
+#include "media/download_headers.hpp"
 #include "media/manifest_document.hpp"
 #include "media/media_scanner.hpp"
 #include "media/media_store.hpp"
@@ -162,13 +163,10 @@ std::optional<unlisted_resource::preview> unlisted_resource::resolve_tray(const 
 
 std::vector<std::pair<std::string, std::string>> unlisted_resource::hardened_headers()
 {
-	return {
-	  // Not public, no-cache as /asset/ sends: a picture nobody chose to
-	  // publish must not linger in a browser cache or reach a shared one.
-	  {"Cache-Control", "no-store, private"},
-	  {"Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox"},
-	  {"X-Content-Type-Options", "nosniff"},
-	};
+	// Not public, no-cache as /asset/ sends: a picture nobody chose to publish
+	// must not linger in a browser cache or reach a shared one. The one set
+	// every member-file resource sends (media/download_headers.hpp).
+	return media::private_file_headers();
 }
 
 std::optional<unlisted_resource::preview> unlisted_resource::resolve(const std::filesystem::path& media_dir,
