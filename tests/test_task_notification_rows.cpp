@@ -9,6 +9,7 @@
 #include <Wt/Dbo/Transaction.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <memory>
@@ -29,6 +30,11 @@ namespace
 			out.push_back(e.kind);
 		}
 		return out;
+	}
+
+	long long count_kind(const std::vector<tasks::notification_entry>& entries, const std::string& kind)
+	{
+		return std::ranges::count(kinds_of(entries), kind);
 	}
 
 	// A second connection on the same file, for what no entry struct carries
@@ -527,10 +533,35 @@ TEST_CASE("an author the edit also mentions gets one row, the edit's",
 	CHECK(db.mentioned_in(comment) == std::vector<long long>{55}); // still recorded
 }
 
-TEST_CASE("a watcher an edit newly mentions gets the mention only",
+TEST_CASE("a watcher an edit newly mentions has one row from the post and one from the edit",
           "[notification_rows][edit_author]")
 {
 	temp_db        file{"tasks-notif-rows-edit-watcher-mention"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{55, "Bo Park"}, {99, "Alex Smith"}};
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), 55);
+	db.engage_watch(99, id); // watching before the post
+	const auto comment = db.post_comment(id, 55, "first", roster);
+	const auto v       = db.comments_for(id).front().version;
+
+	// The post: one row, "commented".
+	const auto after_post = db.notifications_for(99, true, 0, 0);
+	REQUIRE(after_post.size() == 1);
+	CHECK(after_post.front().kind == "commented");
+
+	// The edit: one more row, "mentioned" (at most one per person per event).
+	REQUIRE(db.edit_comment(comment, "first, cc @Alex Smith", v, 55, roster).has_value());
+	const auto after_edit = db.notifications_for(99, true, 0, 0);
+	REQUIRE(after_edit.size() == 2);
+	CHECK(count_kind(after_edit, "commented") == 1);
+	CHECK(count_kind(after_edit, "mentioned") == 1);
+}
+
+TEST_CASE("a watcher who starts watching after the post gets only the edit's mention",
+          "[notification_rows][edit_author]")
+{
+	temp_db        file{"tasks-notif-rows-edit-watcher-late"};
 	tasks::task_db db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{55, "Bo Park"}, {99, "Alex Smith"}};
 
