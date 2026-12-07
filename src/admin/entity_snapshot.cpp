@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <ranges>
 
+#include "content/event_json.hpp"
+
 namespace
 {
 	// Mirrors seed_loader.cpp's readers. Kept private here rather than
@@ -56,22 +58,6 @@ namespace
 			return {};
 		}
 		return Wt::WDateTime::fromString(text, admin::datetime_format);
-	}
-
-	// An event's three flags, read after its times. JSON written before
-	// they existed (a draft, unsaved copy or History snapshot, an old
-	// export) has none of the keys, and its flags are worked out from the
-	// times (content::derive_event_flags), never defaulted to false.
-	void read_event_flags(const Wt::Json::Object& obj, event_entry& e)
-	{
-		if(!obj.contains("all_day") || !obj.contains("has_end_time") || !obj.contains("has_end_date"))
-		{
-			content::derive_event_flags(e);
-			return;
-		}
-		e.all_day      = get_bool(obj, "all_day");
-		e.has_end_time = get_bool(obj, "has_end_time");
-		e.has_end_date = get_bool(obj, "has_end_date");
 	}
 
 	std::string put_datetime(const Wt::WDateTime& value)
@@ -362,7 +348,7 @@ namespace admin
 		e.season      = get_int(*root, "season");
 		e.kind        = get_string(*root, "kind");
 		e.published   = get_published(*root);
-		read_event_flags(*root, e);
+		content::read_event_flags(*root, e);
 		return e;
 	}
 } // namespace admin

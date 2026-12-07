@@ -835,6 +835,39 @@ test.describe('the board, signed in as a coach', () => {
     await scanBothSchemes(page, 'a task editor has no accessibility violations, and its markdown link renders as a real anchor');
   });
 
+  test('a Preview pressed before the Ajax upgrade is not left busy, and is asked once the upgrade defines it', async ({
+    page,
+  }) => {
+    await gotoSettled(page, linkedTaskPath);
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    // The state before the upgrade: md_editor.js is loaded, the editor's
+    // ntrMdPreview entry (md_editor.cpp's) is not yet defined.
+    await page.evaluate(() => {
+      const w = window as unknown as { ntrMdPreview: Record<string, unknown>; heldPreview: unknown };
+      w.heldPreview = w.ntrMdPreview['task-description-editor'];
+      delete w.ntrMdPreview['task-description-editor'];
+    });
+    await page.locator('#task-description-preview-tab').click();
+    const panel = page.locator('#task-description-preview');
+    await expect(panel).not.toHaveAttribute('aria-busy', 'true');
+    await expect(panel).not.toHaveAttribute('data-md-loading', '');
+    // The entry arrives, as the upgrade sends it: the pending Preview is asked.
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        ntrMdPreview: Record<string, unknown>;
+        heldPreview: unknown;
+        ntrMd: { ready: (id: string) => void };
+      };
+      w.ntrMdPreview['task-description-editor'] = w.heldPreview;
+      w.ntrMd.ready('task-description-editor');
+    });
+    await expect(page.locator('#task-description-preview .md-preview-body a')).toHaveAttribute(
+      'href',
+      'https://grabcad.com/model',
+    );
+    await expect(panel).toHaveAttribute('aria-busy', 'false');
+  });
+
   test('settings can be saved twice across request boundaries, and the audit log stays correct', async ({
     page,
   }) => {

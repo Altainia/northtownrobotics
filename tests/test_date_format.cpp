@@ -200,46 +200,72 @@ namespace
 	const display::date_format month_12{display::date_order::month_first, false};
 	const display::date_format day_24{display::date_order::day_first, true};
 	const display::date_format year_12{display::date_order::year_first, false};
+	// The year the reader is in, for the cases where every date is in it.
+	constexpr std::chrono::year this_year{2026};
 } // namespace
 
 TEST_CASE("event_when: a start and an end time on one day")
 {
 	const auto e = event_at({2026, 3, 14}, Wt::WTime{9, 0}, Wt::WTime{15, 0});
-	CHECK(display::event_when(e, month_12) == "Sat, Mar 14 · 9:00 am – 3:00 pm");
-	CHECK(display::event_when(e, day_24) == "Sat 14 Mar · 09:00 – 15:00");
-	CHECK(display::event_when(e, year_12) == "Sat, Mar 14 · 9:00 am – 3:00 pm");
+	CHECK(display::event_when(e, month_12, this_year) == "Sat, Mar 14 · 9:00 am – 3:00 pm");
+	CHECK(display::event_when(e, day_24, this_year) == "Sat 14 Mar · 09:00 – 15:00");
+	CHECK(display::event_when(e, year_12, this_year) == "Sat, Mar 14 · 9:00 am – 3:00 pm");
 }
 
 TEST_CASE("event_when: a start time and no end")
 {
 	const auto e = event_at({2026, 3, 14}, Wt::WTime{18, 0});
-	CHECK(display::event_when(e, month_12) == "Sat, Mar 14 · from 6:00 pm");
-	CHECK(display::event_when(e, day_24) == "Sat 14 Mar · from 18:00");
+	CHECK(display::event_when(e, month_12, this_year) == "Sat, Mar 14 · from 6:00 pm");
+	CHECK(display::event_when(e, day_24, this_year) == "Sat 14 Mar · from 18:00");
 }
 
 TEST_CASE("event_when: all day, one day")
 {
 	const auto e = event_at({2026, 3, 14}, std::nullopt);
-	CHECK(display::event_when(e, month_12) == "Sat, Mar 14");
-	CHECK(display::event_when(e, day_24) == "Sat 14 Mar");
+	CHECK(display::event_when(e, month_12, this_year) == "Sat, Mar 14");
+	CHECK(display::event_when(e, day_24, this_year) == "Sat 14 Mar");
 }
 
 TEST_CASE("event_when: all day, several days")
 {
 	const auto e = event_at({2026, 4, 3}, std::nullopt, std::nullopt, Wt::WDate{2026, 4, 5});
-	CHECK(display::event_when(e, month_12) == "Fri, Apr 3 – Sun, Apr 5");
-	CHECK(display::event_when(e, day_24) == "Fri 3 Apr – Sun 5 Apr");
+	CHECK(display::event_when(e, month_12, this_year) == "Fri, Apr 3 – Sun, Apr 5");
+	CHECK(display::event_when(e, day_24, this_year) == "Fri 3 Apr – Sun 5 Apr");
 }
 
 TEST_CASE("event_when: times on two different days")
 {
 	const auto e = event_at({2026, 4, 3}, Wt::WTime{16, 0}, Wt::WTime{14, 0}, Wt::WDate{2026, 4, 5});
-	CHECK(display::event_when(e, month_12) == "Fri, Apr 3, 4:00 pm – Sun, Apr 5, 2:00 pm");
-	CHECK(display::event_when(e, day_24) == "Fri 3 Apr, 16:00 – Sun 5 Apr, 14:00");
+	CHECK(display::event_when(e, month_12, this_year) == "Fri, Apr 3, 4:00 pm – Sun, Apr 5, 2:00 pm");
+	CHECK(display::event_when(e, day_24, this_year) == "Fri 3 Apr, 16:00 – Sun 5 Apr, 14:00");
 }
 
 TEST_CASE("event_when: a start time and a later end day with no end time")
 {
 	const auto e = event_at({2026, 4, 3}, Wt::WTime{16, 0}, std::nullopt, Wt::WDate{2026, 4, 5});
-	CHECK(display::event_when(e, month_12) == "Fri, Apr 3, 4:00 pm – Sun, Apr 5");
+	CHECK(display::event_when(e, month_12, this_year) == "Fri, Apr 3, 4:00 pm – Sun, Apr 5");
+}
+
+TEST_CASE("event_when: a day outside this year carries its year")
+{
+	const auto e = event_at({2027, 1, 9}, Wt::WTime{9, 0}, Wt::WTime{15, 0});
+	CHECK(display::event_when(e, month_12, this_year) == "Sat, Jan 9, 2027 · 9:00 am – 3:00 pm");
+	CHECK(display::event_when(e, day_24, this_year) == "Sat 9 Jan 2027 · 09:00 – 15:00");
+	CHECK(display::event_when(e, month_12, std::chrono::year{2027}) == "Sat, Jan 9 · 9:00 am – 3:00 pm");
+
+	const auto last_year = event_at({2025, 3, 14}, std::nullopt);
+	CHECK(display::event_when(last_year, month_12, this_year) == "Fri, Mar 14, 2025");
+}
+
+TEST_CASE("event_when: December into January gives the year to the day outside this year")
+{
+	const auto e = event_at({2026, 12, 31}, std::nullopt, std::nullopt, Wt::WDate{2027, 1, 2});
+	// Read in December 2026: the end is next year.
+	CHECK(display::event_when(e, month_12, std::chrono::year{2026}) == "Thu, Dec 31 – Sat, Jan 2, 2027");
+	CHECK(display::event_when(e, day_24, std::chrono::year{2026}) == "Thu 31 Dec – Sat 2 Jan 2027");
+	// Read in January 2027: the start is last year.
+	CHECK(display::event_when(e, month_12, std::chrono::year{2027}) == "Thu, Dec 31, 2026 – Sat, Jan 2");
+
+	const auto timed = event_at({2026, 12, 31}, Wt::WTime{20, 0}, Wt::WTime{1, 0}, Wt::WDate{2027, 1, 1});
+	CHECK(display::event_when(timed, month_12, std::chrono::year{2026}) == "Thu, Dec 31, 8:00 pm – Fri, Jan 1, 2027, 1:00 am");
 }

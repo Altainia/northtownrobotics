@@ -85,14 +85,15 @@ namespace display
 		std::optional<std::chrono::year_month_day> end_day;
 	};
 
-	// The public schedule's line for an event, with no year (a season heading
-	// or "upcoming" says it):
+	// The public schedule's line for an event. A day outside `this_year`
+	// (current_year in the team's zone) carries its year, as short_date_time
+	// does: a December reader's January event is "Sat, Jan 9, 2027".
 	//   Sat, Mar 14 · 9:00 am – 3:00 pm          an end time on the day
 	//   Sat, Mar 14 · from 6:00 pm               no end
 	//   Sat, Mar 14                              all day
 	//   Fri, Apr 3 – Sun, Apr 5                  all day, several days
 	//   Fri, Apr 3, 4:00 pm – Sun, Apr 5, 2:00 pm
-	// Day first: "Sat 14 Mar"; year first reads as month first, as
-	// short_date does.
-	std::string event_when(const event_span& span, const date_format& f);
+	// Day first: "Sat 14 Mar" ("Sat 9 Jan 2027"); year first reads as month
+	// first, and puts a year in front of the month, as short_date does.
+	std::string event_when(const event_span& span, const date_format& f, std::chrono::year this_year);
 }

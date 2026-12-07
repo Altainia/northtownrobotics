@@ -143,7 +143,10 @@ TEST_CASE("an event's date is in the reader's order, as the editor entered it")
 	section.heading = "Heading";
 
 	std::stringstream out;
-	make_schedule_section(section, db, display::date_format{display::date_order::day_first, false})->htmlText(out);
+	// Read in 2099, so the dates carry no year.
+	const auto in_2099 = std::chrono::sys_seconds{std::chrono::sys_days{std::chrono::year{2099} / std::chrono::December / 1}};
+	make_schedule_section(section, db, display::date_format{display::date_order::day_first, false}, nullptr, in_2099)
+	  ->htmlText(out);
 	const auto html = out.str();
 
 	CHECK(html.find(">Sat 5 Dec · from 6:00 pm<") != std::string::npos);
@@ -624,4 +627,38 @@ TEST_CASE("an event's preview is in Happening now while it is on, and in neither
 	got.clear();
 	collect_headings(make_schedule_section(section, db, display::date_format{}, nullptr, utc(12, 0), drafted).get(), got);
 	CHECK(std::ranges::find(got, "h3=Drafted scrimmage") == got.end());
+}
+
+TEST_CASE("a December reader sees the year on an event in January, in both views")
+{
+	using namespace std::chrono;
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	event_entry december;
+	december.title        = "Winter build";
+	december.starts_at    = Wt::WDateTime{Wt::WDate{2026, 12, 19}, Wt::WTime{9, 0}};
+	december.ends_at      = Wt::WDateTime{Wt::WDate{2026, 12, 19}, Wt::WTime{15, 0}};
+	december.has_end_time = true;
+	december.season       = 2026;
+	db.add_event(december);
+	event_entry january;
+	january.title        = "Kickoff";
+	january.starts_at    = Wt::WDateTime{Wt::WDate{2027, 1, 9}, Wt::WTime{9, 0}};
+	january.ends_at      = Wt::WDateTime{Wt::WDate{2027, 1, 9}, Wt::WTime{15, 0}};
+	january.has_end_time = true;
+	january.season       = 2026;
+	db.add_event(january);
+
+	const auto now = sys_seconds{sys_days{2026y / December / 6} + 15h};
+	for(const auto* const type: {"upcoming", "schedule"})
+	{
+		CAPTURE(type);
+		section_entry section;
+		section.type    = type;
+		const auto html = text_of(make_schedule_section(section, db, display::date_format{}, nullptr, now).get());
+		CHECK(html.find(">Sat, Dec 19 · 9:00 am – 3:00 pm<") != std::string::npos);
+		CHECK(html.find(">Sat, Jan 9, 2027 · 9:00 am – 3:00 pm<") != std::string::npos);
+	}
 }

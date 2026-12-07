@@ -556,9 +556,18 @@ namespace admin
 				changed.emplace_back("date");
 			}
 		}
-		else if(before.starts_at != after.starts_at)
+		else
 		{
-			changed.emplace_back(after.all_day ? "date" : "start time");
+			// The date and the time are named apart: an event moved to another
+			// day at the same time has not changed its start time.
+			if(before.starts_at.date() != after.starts_at.date())
+			{
+				changed.emplace_back("date");
+			}
+			if(!after.all_day && before.starts_at.time() != after.starts_at.time())
+			{
+				changed.emplace_back("start time");
+			}
 		}
 		// Each end part named in words when it is cleared, because "end time"
 		// alone would not say which direction it moved — and removing one is

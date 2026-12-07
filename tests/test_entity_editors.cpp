@@ -1314,7 +1314,9 @@ TEST_CASE("an event save records the state it replaced")
 	// The state BEFORE the write: the old start, not the new one.
 	CHECK(history.front().snapshot_json.find("2026-01-10T09:00") != std::string::npos);
 	CHECK(history.front().snapshot_json.find("2026-01-17T09:00") == std::string::npos);
-	CHECK(history.front().summary.find("start time") != std::string::npos);
+	// Moved a week at the same time: the date changed, the start time did not.
+	CHECK(history.front().summary.find("date") != std::string::npos);
+	CHECK(history.front().summary.find("start time") == std::string::npos);
 }
 
 TEST_CASE("the events list creates an event and the editor deletes it")
@@ -1413,6 +1415,35 @@ TEST_CASE("each change summary names what actually changed")
 	CHECK_FALSE(admin::describe_robot_change(robot_before, robot_before).empty());
 	CHECK_FALSE(admin::describe_sponsor_change(sponsor_before, sponsor_before).empty());
 	CHECK_FALSE(admin::describe_event_change(event_before, event_before).empty());
+}
+
+TEST_CASE("an event's History says which of its date and start time a save changed")
+{
+	event_entry before;
+	before.title     = "Kickoff";
+	before.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
+
+	// Another day at the same time is a date change, not a start time one.
+	auto moved      = before;
+	moved.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 17}, Wt::WTime{9, 0}};
+	const auto day  = admin::describe_event_change(before, moved);
+	CAPTURE(day);
+	CHECK(day.find("date") != std::string::npos);
+	CHECK(day.find("start time") == std::string::npos);
+
+	auto later       = before;
+	later.starts_at  = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{10, 30}};
+	const auto clock = admin::describe_event_change(before, later);
+	CAPTURE(clock);
+	CHECK(clock.find("start time") != std::string::npos);
+	CHECK(clock.find("date") == std::string::npos);
+
+	auto both       = before;
+	both.starts_at  = Wt::WDateTime{Wt::WDate{2026, 1, 17}, Wt::WTime{10, 30}};
+	const auto each = admin::describe_event_change(before, both);
+	CAPTURE(each);
+	CHECK(each.find("date") != std::string::npos);
+	CHECK(each.find("start time") != std::string::npos);
 }
 
 // ── The accessibility properties, pinned here rather than inherited ───────────

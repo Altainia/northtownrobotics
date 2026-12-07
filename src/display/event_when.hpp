@@ -53,10 +53,11 @@ namespace display
 	}
 
 	// The event's line on the public schedule (date_format.hpp's event_when),
-	// as its editor typed it: its own date and times, never moved by a zone.
-	// The event must have a valid start.
-	inline std::string event_when(const event_entry& e, const date_format& f)
+	// as its editor typed it: its own date and times, never moved by a zone,
+	// with the year on a day outside `this_year`. The event must have a valid
+	// start.
+	inline std::string event_when(const event_entry& e, const date_format& f, std::chrono::year this_year)
 	{
-		return event_when(span_of(e), f);
+		return event_when(span_of(e), f, this_year);
 	}
 } // namespace display

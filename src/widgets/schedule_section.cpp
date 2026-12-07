@@ -26,7 +26,8 @@ namespace
 	void add_event_list(Wt::WContainerWidget*           parent,
 	                    const std::vector<event_entry>& events,
 	                    const std::string&              title_tag,
-	                    const display::date_format&     formats)
+	                    const display::date_format&     formats,
+	                    std::chrono::year               this_year)
 	{
 		auto* const list = parent->addNew<Wt::WContainerWidget>();
 		list->setHtmlTagName("ul");
@@ -43,7 +44,7 @@ namespace
 			// technology and to anything parsing the page. The wall times the
 			// editor typed: their own dates, no zone.
 			auto* const when = item->addNew<Wt::WText>();
-			ui::set_plain_text(when, display::event_when(event, formats));
+			ui::set_plain_text(when, display::event_when(event, formats, this_year));
 			when->setInline(true);
 			when->setHtmlTagName("time");
 			when->setAttributeValue("datetime",
@@ -107,6 +108,10 @@ std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section,
 	container->setStyleClass("section section-schedule");
 
 	const bool has_heading = ui::add_section_heading(container.get(), section);
+	// A date outside the team's current year carries its year
+	// (display::event_when), so a December reader is not told a January
+	// event, or one next school year, is this year's.
+	const auto this_year = std::chrono::year{ui::wall_clock(now, zone).date().year()};
 
 	if(section.type == "upcoming")
 	{
@@ -142,12 +147,12 @@ std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section,
 			}
 			else
 			{
-				add_event_list(container.get(), events, ui::child_heading_tag(has_heading), formats);
+				add_event_list(container.get(), events, ui::child_heading_tag(has_heading), formats, this_year);
 			}
 			return container;
 		}
 		ui::add_heading(container.get(), ui::child_heading_tag(has_heading), "Happening now");
-		add_event_list(container.get(), happening, ui::child_heading_tag(has_heading, 2), formats);
+		add_event_list(container.get(), happening, ui::child_heading_tag(has_heading, 2), formats, this_year);
 		ui::add_heading(container.get(), ui::child_heading_tag(has_heading), "Coming up");
 		if(events.empty())
 		{
@@ -155,7 +160,7 @@ std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section,
 		}
 		else
 		{
-			add_event_list(container.get(), events, ui::child_heading_tag(has_heading, 2), formats);
+			add_event_list(container.get(), events, ui::child_heading_tag(has_heading, 2), formats, this_year);
 		}
 		return container;
 	}
@@ -194,7 +199,7 @@ std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section,
 	for(const auto& [season, events]: seasons)
 	{
 		ui::add_heading(container.get(), ui::child_heading_tag(has_heading), std::to_string(season) + " Season");
-		add_event_list(container.get(), events, ui::child_heading_tag(has_heading, 2), formats);
+		add_event_list(container.get(), events, ui::child_heading_tag(has_heading, 2), formats, this_year);
 	}
 	return container;
 }

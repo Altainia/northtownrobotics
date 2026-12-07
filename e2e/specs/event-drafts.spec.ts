@@ -304,8 +304,12 @@ test.describe('Event drafts', () => {
     // All day from yesterday to tomorrow (UTC dates): on now in any team zone.
     const day = (offset: number) => new Date(Date.now() + offset * 86_400_000);
     const iso = (d: Date) => d.toISOString().slice(0, 10);
+    // With its year when that is not this year, as the schedule prints it.
     const shown = (d: Date) =>
-      d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+      d.toLocaleDateString('en-US', {
+        weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
+        ...(d.getUTCFullYear() === new Date().getUTCFullYear() ? {} : { year: 'numeric' }),
+      });
     const { context, page } = await as(browser, 'coach');
     const paths: string[] = [];
     try {
@@ -351,7 +355,7 @@ test.describe('Event drafts', () => {
         ).toHaveCount(1);
         await expect(nowItem.locator('time')).toHaveText(`${shown(day(-1))} – ${shown(day(1))}`);
         await expect(nowItem.locator('time')).toHaveAttribute('datetime', iso(day(-1)));
-        await expect(laterItem.locator('time')).toHaveText('Sat, Apr 18 · 9:00 am – 5:00 pm');
+        await expect(laterItem.locator('time')).toHaveText('Sat, Apr 18, 2099 · 9:00 am – 5:00 pm');
         await expect(laterItem.locator('time')).toHaveAttribute('datetime', `${UPCOMING_DATE}T${UPCOMING_TIME}`);
 
         // The season schedule lists both, with no Happening now.

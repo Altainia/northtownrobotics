@@ -227,7 +227,9 @@ archive confirmation inside it takes its own Escape and typing.
 Notifications one at a time (spec `2026-11-29-notifications-design.md`) are complete: each is a
 `task_notification` row per recipient, written in the activity's own transaction (`task_db::notify_locked`)
 to the task's watchers less the actor, with `assigned` / `unassigned` ("assigned you to this task",
-"removed you from this task") for whoever a save adds or removes, watching or not. `comment_edited` ("edited your comment") goes the same way to a comment's author when someone else edits it. **The per-task
+"removed you from this task") for whoever a save adds or removes, watching or not. `comment_edited`
+("edited your comment") goes the same way to a comment's author when someone else edits it. **The
+per-task
 watermark is gone** (`task_read_mark`, `mark_read`, the watch seeding: tasks versions 5 and 6).
 The bell's panel always ends with "View all notifications" (`#notifications-view-all`), a page link
 to `/notifications`. **Notifications are a page of their own** (since the navigation spec,
@@ -446,7 +448,13 @@ coach's are not), and never `manage_settings` or `take_down_attachments`; every 
 a "+ New task" or "+ Add" pressed after the grant went (removed, or the role changed) is refused with
 "You are no longer permitted to create tasks." and redraws the board without them
 (`board_view::refuse_create`). The comment thread's post, edit, delete and attachment refuse an account
-that no longer holds `use_task_board` (`comment_thread::may_use_board`). **A comment edit notifies the names it adds** (`task_db::edit_comment` takes the fresh roster: new `task_mention` rows and "mentioned" notifications in the edit's transaction, the editor never notified, a removed name keeping its row), and **tells the comment's author when someone else edits it** (`comment_edited`, "edited your comment", at most one row per person per event, winning over "mentioned" for an author the edit also names; none when the author edits their own comment or no longer holds `use_task_board`). **In Manage**, for a `manage_users` holder, the Permissions block has
+that no longer holds `use_task_board` (`comment_thread::may_use_board`). **A comment edit notifies the
+names it adds** (`task_db::edit_comment` takes the fresh roster: new `task_mention` rows and "mentioned"
+notifications in the edit's transaction, the editor never notified, a removed name keeping its row), and
+**tells the comment's author when someone else edits it** (`comment_edited`, "edited your comment", at
+most one row per person per event, winning over "mentioned" for an author the edit also names; none when
+the author edits their own comment or no longer holds `use_task_board`). **In Manage**, for a
+`manage_users` holder, the Permissions block has
 "Changing their own name" (any account but one's own; `#name-self-service-<id>`, "Allow changing their
 own name" / "Remove …") and "Creating, assigning and archiving tasks" (a student or mentor;
 `#task-creator-<id>`, "Allow creating, assigning and archiving tasks"), each Yes / No with Allow /
@@ -849,7 +857,8 @@ existing rows' flags worked out from their times by `content::derive_event_flags
 column was added). **Event JSON without the three keys** (a draft, unsaved copy or History snapshot from
 before, an old export or fixture) **gets its flags from `derive_event_flags` too**, never false, so an
 end on a later day keeps its date and time through a publish or a revert: `entity_snapshot.cpp` and
-`seed_loader.cpp` each call it, and a new reader of event JSON must. `content::event_end` is when an
+`seed_loader.cpp` each read them through `content::read_event_flags` (`content/event_json.hpp`), and a new
+reader of event JSON must. `content::event_end` is when an
 event ends (its end time; else the end of its last day). The
 `published` flag is Live / Not on site: every public read filters on it (`find_robot`,
 `load_sponsors_by_tier`, `load_upcoming_events`, `load_events_by_season`, each with
@@ -939,7 +948,8 @@ in the field only; **every press is typing**: the script works out the text (`wi
 `toggleLinePrefix`, `insertLink`, `validAddress`, pure, `tests/js/test_md_editor.mjs`, ctest
 `js_md_editor`) and puts only the changed part in through `execCommand('insertText')` (`setRangeText` and an
 `input` event where that fails), so Ctrl+Z undoes it and `form_dirty.js` and `dialog.js` count it like
-typing. Nothing else in the field is taken (the @name suggestions, `mention_suggest.js`, attach to the same box and insert through `window.ntrMd.apply`). **The link
+typing. Nothing else in the field is taken (the @name suggestions, `mention_suggest.js`, attach to the
+same box and insert through `window.ntrMd.apply`). **The link
 popup** is `#link-dialog`, a `ui::modal_dialog` built once on every page by `site_shell` (like
 `#leave-dialog`, because a `<dialog>` cannot be made in an Ajax update), opened, checked and answered by the
 script alone: Text (filled from the selection) and Address, focus on the empty one, "Insert link"
@@ -1195,7 +1205,8 @@ picker's Add tab are the same fields, copy and `accept_upload` rules (JPEG, PNG,
 `add_upload_rules` / `add_upload_form` /
 `submit_upload`. Two upload forms are two places for those rules to drift apart in. What an SVG
 lost to the cleaner reaches every success announcement through `notes_out` and
-`media::notes_sentence` ("Removed from the SVG: an embedded picture."; `admin::notes_sentence` names it too, and a task attachment uses it) — an upload or adoption
+`media::notes_sentence` ("Removed from the SVG: an embedded picture."; `admin::notes_sentence` names it
+too, and a task attachment uses it) — an upload or adoption
 that announces without it is the silent loss the cleaner's notes exist to prevent. The preview of
 chosen files is `add_upload_preview` (one item per file, drawn by `resources/js/upload_preview.js`)
 and `clear_upload_preview`; the Photos tab is its third caller, and a fourth upload control uses it
@@ -1242,7 +1253,8 @@ never the raw UTC value. `display::` (directly, or through that adapter) formats
 a person reads: attendance, the task board's cards, the task page, board settings, the timeline,
 notifications and the bell, My account, the admin screens, the public schedule (an event's
 `starts_at` is the wall time its editor typed: its date as is, no zone; its line is `display::event_when`,
-"Sat, Mar 14 · 9:00 am – 3:00 pm", through `src/display/event_when.hpp`, the adapter from an
+"Sat, Mar 14 · 9:00 am – 3:00 pm", with the year on a day outside the team's current year ("Sat, Jan 9,
+2027"), as `short_date_time` does, through `src/display/event_when.hpp`, the adapter from an
 `event_entry` that keeps `date_format.cpp` free of Wt) and both mail digests. **Upcoming Events places
 each event by `content::phase_of`** (`event.hpp`: upcoming, happening, ended, by `content::event_end`
 against the team's wall clock, UTC's with no zone): `load_upcoming_events` returns the events not yet

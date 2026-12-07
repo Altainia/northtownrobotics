@@ -176,18 +176,20 @@ Each field is marked by the server, for example `data-md-editor`. It gets a tool
 
 **The author is told of someone else's edit (the user's decision).** When a comment is edited by anyone but its author, the author gets a `comment_edited` notification, "edited your comment" (bell, `/notifications`, and the digest), in the edit's transaction, with the comment event's id as its `event_id` so each edit is its own row. Not when the author edits their own comment, and not when the author no longer holds `use_task_board`. At most one row per person per event, the most specific kind winning: for an edit, `comment_edited`, then `mentioned` (an edit writes no ordinary watcher row). The post and a later edit are separate events, so a watcher who was watching at the post and is newly named by an edit holds a "commented" row and a "mentioned" one. An edit that changes nothing writes no event and tells nobody.
 
-**When it opens.** The list opens whenever the cursor is inside an "@ word": an `@` at the start of the text or after whitespace or punctuation, but not after a letter or digit (so `sam@example.com` never counts). The word runs from the `@` up to the cursor. This happens whether the person typed the `@`, inserted it before existing text, or moved the cursor back into the word.
+**When it opens.** The list opens whenever the cursor is inside an "@ word": an `@` at the start of the text or after whitespace or punctuation, but not after a letter or digit (so `sam@example.com` never counts). **The query runs from the `@` to the end of the word it starts, wherever the cursor is in it** (less punctuation at its end), not only up to the cursor, so an `@` typed before an existing "Alex Smith" asks for "Alex". This happens whether the person typed the `@`, inserted it before existing text, or moved the cursor back into the word.
 
-**Matching.** Case-insensitive, against the start of any word of a display name. Best first: a match at the name's start, then the shortest name, then alphabetical. At most 8 names are shown.
+**Matching.** Case-insensitive. A name matches when the query starts any word of it, or starts the name with its spaces removed (`@alexst` finds "Alex Steele"). Best first: a match at the name's start, then the shortest name, then alphabetical. At most 8 names are shown.
 
 **Choosing.**
-- Arrow keys, Enter or Tab, or a click or tap.
-- The whole @ word is replaced, including any part after the cursor, with `@Display Name ` and a trailing space.
-- Escape closes the list until the cursor leaves that word.
+- Arrow keys, Enter, or a click or tap. **Tab chooses only when the query is not empty**; with nothing typed after the `@`, Tab closes the list and moves on.
+- **A choice replaces only the matching span**: the `@` and the longest text after it that case-insensitively matches the start of the chosen name (its spaces skippable), cut back to a word boundary and never further. Trailing punctuation and other text stay: "@Al." becomes "@Alex Smith.", and "@Alex Smithers" chosen as "Alex Smith" becomes "@Alex Smith Smithers" (the longer word kept whole, never cut to "ers").
+- **When the query found the name by a later word, the typed query word is replaced**: "@Smi" chosen as "Alex Smith" becomes "@Alex Smith ".
+- The name is followed by a space unless whitespace or punctuation already follows; that boundary keeps a chosen "Alex Smith" from reading as "Alex Smithers" to `parse_mentions`, which stays the authority at write time.
+- Escape, or a choice, closes the list until the cursor leaves that word.
 
 **Who is listed.** Board members' display names, from the same source as the assignee picker (`list_users_with_capability(use_task_board)`), minus the viewer. The list is sent with the page, and no usernames are included.
 
-**Accessibility.** The box is a combobox (`aria-expanded`, `aria-controls`, `aria-activedescendant`), and the list is a `listbox`.
+**Accessibility.** The list is a `listbox`. **The field keeps its own textbox role**: it carries `aria-autocomplete="list"`, and `aria-controls` and `aria-activedescendant` while the list is open, and a polite live region says how many names are listed. It has no `role="combobox"` and no `aria-expanded`, because axe refuses both on a `<textarea>` (`aria-allowed-role`, `aria-allowed-attr`) and the zero-exclusion axe gate is binding; the polite count stands in for the expanded state.
 
 **Without JavaScript.** There is no list; typing a name still mentions as today.
 

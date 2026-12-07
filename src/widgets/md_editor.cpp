@@ -169,9 +169,11 @@ namespace ui
 	{
 		// One entry per editor in a page-wide table md_editor.js calls by the
 		// editor's id: a JSignal's call, never a JSlot (CLAUDE.md). Sent again
-		// on the Ajax upgrade, because the first, plain-HTML render runs none.
+		// on the Ajax upgrade, because the first, plain-HTML render runs none;
+		// ntrMd.ready then asks for a Preview pressed before it.
 		doJavaScript("(window.ntrMdPreview=window.ntrMdPreview||{})[" + literal(id()) + "]=function(v){" +
-		             m_preview_requested.createCall({"v"}) + "};");
+		             m_preview_requested.createCall({"v"}) + "};window.ntrMd&&ntrMd.ready&&ntrMd.ready(" +
+		             literal(id()) + ");");
 	}
 
 	void md_editor::enableAjax()

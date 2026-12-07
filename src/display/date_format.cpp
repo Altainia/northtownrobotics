@@ -217,24 +217,24 @@ namespace display
 
 	namespace
 	{
-		// "Sat, Mar 14" / "Sat 14 Mar".
-		std::string event_day(std::chrono::year_month_day d, const date_format& f)
+		// "Sat, Mar 14" / "Sat 14 Mar", and "Sat, Jan 9, 2027" outside this_year.
+		std::string event_day(std::chrono::year_month_day d, const date_format& f, std::chrono::year this_year)
 		{
 			const auto weekday = short_weekday_name(std::chrono::weekday{std::chrono::sys_days{d}});
 			const std::string sep = f.order == date_order::day_first ? " " : ", ";
-			return weekday + sep + short_date(d, f, false);
+			return weekday + sep + short_date(d, f, d.year() != this_year);
 		}
 	} // namespace
 
-	std::string event_when(const event_span& span, const date_format& f)
+	std::string event_when(const event_span& span, const date_format& f, std::chrono::year this_year)
 	{
-		const auto first = event_day(span.start_day, f);
+		const auto first = event_day(span.start_day, f, this_year);
 		if(span.end_day.has_value() && *span.end_day != span.start_day)
 		{
 			const auto at = [&f](std::string day, const std::optional<std::chrono::seconds>& time) {
 				return time.has_value() ? day + ", " + clock(*time, f) : day;
 			};
-			return at(first, span.start_time) + " – " + at(event_day(*span.end_day, f), span.end_time);
+			return at(first, span.start_time) + " – " + at(event_day(*span.end_day, f, this_year), span.end_time);
 		}
 		if(!span.start_time.has_value())
 		{

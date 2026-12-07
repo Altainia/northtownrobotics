@@ -19,7 +19,9 @@
 // Both read the same event table; they differ only in filter and grouping.
 // `formats` is the reader's date order (render_context::formats). An event's
 // starts_at is the wall time its editor typed, so its date is shown as is,
-// never converted by zone.
+// never converted by zone, with its year when that is not the year of `now`
+// in `zone` (display::event_when): neither view's heading says the year an
+// event in January or next school year falls in.
 //
 // For the same reason "upcoming" places each event (content::phase_of) by
 // the team's WALL clock: `now` turned into the wall time in `zone`

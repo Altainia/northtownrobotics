@@ -1682,7 +1682,7 @@ TEST_CASE("publish_event_draft writes the event and records History")
 	const auto result = admin::publish_event_draft(ctx, event, {}, version);
 	REQUIRE(result.outcome == admin::publish_outcome::published);
 	CHECK(result.message == "Published. The schedule and Upcoming Events now show this version.");
-	CHECK(result.summary == "Published Ava Quill's draft: changed title, start time and location");
+	CHECK(result.summary == "Published Ava Quill's draft: changed title, date, start time and location");
 
 	const auto live = fx.content.find_event_by_id(event);
 	CHECK(live->title == "Season kickoff");

@@ -1006,12 +1006,11 @@ hears nothing further unless they watch again.
 ("edited your comment"; the digest says it as "edited your comment on ..."), written in the edit's
 transaction with the comment event's id as its `event_id`, so a second edit is a second row. The
 editor is never told, and neither is an author who no longer holds `use_task_board` (not in the fresh
-roster). At most one row per person per event, most specific first: an author the edit also newly mentions gets
-`comment_edited` only (their `task_mention` row is still stored). The rule is at most one row per person per event, the most specific kind winning: a watcher
-already watching when the comment was posted has its "commented" row from the post, and an edit that
-newly names them adds one "mentioned" row of its own (two events, two rows). An edit writes no ordinary
-watcher row. A Save that changes nothing writes no event
-and tells nobody. Deleting a comment does not tell its author (a coach's deletion is not in scope).
+roster). At most one row per person per event, the most specific kind winning: an author the edit also
+newly mentions gets `comment_edited` only (their `task_mention` row is still stored), and an edit writes
+no ordinary watcher row. The post and the edit are two events, so a watcher already watching when the
+comment was posted has its "commented" row from the post, and an edit that newly names them adds one
+"mentioned" row of its own. A Save that changes nothing writes no event and tells nobody. Deleting a comment does not tell its author (a coach's deletion is not in scope).
 
 **Longest match wins, plus a word boundary — and a display name shared by two accounts mentions
 both.** `parse_mentions` picks the *longest* roster display name that matches at each `@`, so

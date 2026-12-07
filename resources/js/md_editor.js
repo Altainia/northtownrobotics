@@ -265,6 +265,23 @@
 
   // ── Write / Preview ──
 
+  // Asks the server for the preview, marking the panel busy until
+  // ntrMd.previewed. Before the Ajax upgrade the editor has no entry in
+  // ntrMdPreview yet (the first, plain-HTML render runs no script), so
+  // nothing is asked and nothing is marked, or the panel would stay busy for
+  // an answer never coming; the entry's arrival calls ntrMd.ready, which asks
+  // then.
+  function askForPreview(editor, panel) {
+    var field = fieldOf(editor);
+    var ask = window.ntrMdPreview && window.ntrMdPreview[editor.id];
+    if (!field || !ask) return;
+    if (panel) {
+      panel.setAttribute('data-md-loading', '');
+      panel.setAttribute('aria-busy', 'true');
+    }
+    ask(field.value);
+  }
+
   function select(editor, which) {
     if (!editor) return;
     var preview = which === 'preview';
@@ -278,14 +295,8 @@
     var panel = byId(editor.id.replace(/-editor$/, '') + '-preview');
     if (preview) {
       editor.setAttribute('data-md-mode', 'preview');
-      if (panel) {
-        panel.setAttribute('data-md-shown', '');
-        panel.setAttribute('data-md-loading', '');
-        panel.setAttribute('aria-busy', 'true');
-      }
-      var field = fieldOf(editor);
-      var ask = window.ntrMdPreview && window.ntrMdPreview[editor.id];
-      if (field && ask) ask(field.value);
+      if (panel) panel.setAttribute('data-md-shown', '');
+      askForPreview(editor, panel);
     } else {
       editor.removeAttribute('data-md-mode');
       if (panel) panel.removeAttribute('data-md-shown');
@@ -348,6 +359,14 @@
     // Puts `next` ({value, start, end}) in the field as typing would, undoable:
     // mention_suggest.js inserts a chosen name through it.
     apply: apply,
+    // The editor's ntrMdPreview entry has just been defined (md_editor.cpp,
+    // on its render or the Ajax upgrade): a Preview pressed before it is
+    // asked now.
+    ready: function (id) {
+      var editor = byId(id);
+      if (!editor || editor.getAttribute('data-md-mode') !== 'preview') return;
+      askForPreview(editor, byId(id.replace(/-editor$/, '') + '-preview'));
+    },
     // The server's answer to a Preview: the new rendering is in place.
     previewed: function (id) {
       var editor = byId(id);

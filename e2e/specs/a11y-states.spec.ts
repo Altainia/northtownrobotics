@@ -2826,6 +2826,37 @@ const states: PageState[] = [
     ],
   },
   {
+    // A new SVG attachment's row saying what the cleaner removed
+    // ("Removed from the SVG: an embedded picture."), shown only on the row
+    // just added. A task of its own per scheme, so the fixture task's
+    // attachments, which the /admin/media/tasks states count on, are untouched.
+    name: 'a new SVG attachment with the cleaner\'s notice',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const path = await createTask(page, `A11y-states SVG attachment, ${scheme}`);
+      await gotoSettled(page, path);
+      await readyToComment(page);
+      const name = `a11y-state-${scheme}.svg`;
+      await page.locator('.attachment-form input[type="file"]').setInputFiles({
+        name,
+        mimeType: 'image/svg+xml',
+        buffer: Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10">' +
+            '<image width="1" height="1" xlink:href="data:image/png;base64,AAAA"/>' +
+            '<rect width="10" height="10" fill="#36c"/></svg>',
+          'utf8',
+        ),
+      });
+      await clickSettled(page, '#attachment-submit');
+      const row = page.locator('.activity-list > li', { hasText: name });
+      await expect(row.locator('.attachment-notice')).toHaveText('Removed from the SVG: an embedded picture.', {
+        timeout: 20_000,
+      });
+      await waitForDomQuiet(page);
+    },
+    present: ['.activity-list > li .attachment-notice', '.activity-list > li figure.attachment'],
+  },
+  {
     // The same Activity with a comment's Delete pressed: the page's popup
     // asks (a question naming what goes, Cancel and Delete comment), which
     // exists only after the press. Nothing is deleted.
@@ -3478,6 +3509,32 @@ const states: PageState[] = [
     present: ['#event-start-time', '#event-has-end-time', '#event-end-time', '#event-end-date'],
     undo: async (page, scheme) => {
       await deleteA11yEvent(page, a11yEventTitle('end time', scheme));
+    },
+  },
+  {
+    // The event editor refusing its End date: a later day before the start.
+    // Save draft refuses, the field marked invalid with its error, and the
+    // summary says so. Never saved; undo deletes the event.
+    name: 'event editor refusing an end date before the start',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const title = a11yEventTitle('end date refused', scheme);
+      await createA11yEvent(page, title);
+      await setForm(page, [
+        ['#event-date', '2099-04-18'],
+        ['#event-ends-later-day', { checked: true }],
+      ]);
+      await setForm(page, [['#event-end-date', '2099-04-10']]);
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#event-end-date')).toHaveAttribute('aria-invalid', 'true');
+    },
+    present: [
+      '#event-editor-summary',
+      '#event-end-date[aria-invalid="true"]',
+      '#event-end-date-error:not(:empty)',
+    ],
+    undo: async (page, scheme) => {
+      await deleteA11yEvent(page, a11yEventTitle('end date refused', scheme));
     },
   },
   {
