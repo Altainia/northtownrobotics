@@ -4025,3 +4025,218 @@ test.describe('a student holding the task grant', () => {
     }
   });
 });
+
+// ── @mention suggestions (resources/js/mention_suggest.js) ─────────────────
+//
+// Two board members whose names overlap, one a prefix of the other, as the
+// parser's rule 1 fears: "Alex <tag> Smith" and "Alex <tag> Smithers". The tag
+// keeps them unique on the shared server and is what the tests type after the
+// @ (a query matches the start of any word of a name), so only these two are
+// listed, the shorter first.
+test.describe('@mention suggestions', () => {
+  test.describe.configure({ mode: 'serial', retries: 0 });
+  test.use({ storageState: taskCoachStateFile });
+
+  const tag = `q${randomUUID().replace(/-/g, '').slice(0, 6)}`;
+  const smith = { username: `e2e-mention-smith-${tag}`, password: 'northtown-mention-smith', name: `Alex ${tag} Smith` };
+  const smithers = {
+    username: `e2e-mention-smithers-${tag}`,
+    password: 'northtown-mention-smithers',
+    name: `Alex ${tag} Smithers`,
+  };
+  let taskPath = '';
+
+  // A browser of its own with nobody signed in. browser.newContext() here
+  // would take this block's storageState (the coach's), and a claim in a tab
+  // signed in as someone signs that browser out: the coach, for every test.
+  const signedOutContext = (browser: Browser) => browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const taskTitle = `Mention fixture ${tag}`;
+
+  test.beforeAll(async ({ browser }) => {
+    test.setTimeout(120_000);
+    const coach = await browser.newPage({ storageState: taskCoachStateFile });
+    try {
+      await gotoSettled(coach, '/tasks');
+      await openNewTaskPopup(coach);
+      await submitForm(coach, [['#task-title', taskTitle]], '#task-create-open');
+      await waitForDomQuiet(coach);
+      await expect(coach.locator('.task-editor')).toBeVisible();
+      taskPath = new URL(coach.url()).pathname;
+    } finally {
+      await coach.close();
+    }
+
+    const admin = await browser.newContext({ storageState: tasksAdminStateFile });
+    try {
+      const page = await admin.newPage();
+      for (const who of [smith, smithers]) {
+        const claim = await createAccount(page, who.username, who.name, 'Student');
+        const claimer = await signedOutContext(browser);
+        try {
+          await claimAccount(await claimer.newPage(), claim, who.password);
+        } finally {
+          await claimer.close();
+        }
+      }
+    } finally {
+      await admin.close();
+    }
+  });
+
+  test.afterAll(async ({ browser }) => {
+    const admin = await browser.newContext({ storageState: tasksAdminStateFile });
+    try {
+      const page = await admin.newPage();
+      for (const who of [smith, smithers]) await deleteAccountIfPresent(page, who.username);
+    } finally {
+      await admin.close();
+    }
+  });
+
+  async function typeInto(page: Page, selector: string, text: string) {
+    await waitForDomQuiet(page);
+    const field = page.locator(selector);
+    await field.click();
+    await field.pressSequentially(text);
+  }
+
+  const list = (page: Page) => page.locator('#mention-list');
+
+  test('typing @ and the start of a name lists it; Escape closes the list until the cursor leaves the word; Enter inserts', async ({
+    page,
+  }) => {
+    await gotoSettled(page, taskPath);
+    const box = page.locator('#comment-body');
+    // The first part of the tag (which only these two names hold a word
+    // starting with), so more of the same word can be typed after Escape.
+    await typeInto(page, '#comment-body', `Hi @${tag.slice(0, 4)}`);
+
+    await expect(list(page)).toBeVisible();
+    await expect(list(page)).toHaveAttribute('role', 'listbox');
+    const options = list(page).getByRole('option');
+    await expect(options).toHaveText([smith.name, smithers.name]);
+    await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+    await expect(box).toHaveAttribute('aria-controls', 'mention-list');
+    await expect(box).toHaveAttribute('aria-activedescendant', 'mention-option-0');
+    await expect(box).toHaveAttribute('aria-autocomplete', 'list');
+
+    // Escape closes it, and typing more of the same word does not reopen it.
+    await page.keyboard.press('Escape');
+    await expect(list(page)).toBeHidden();
+    await expect(box).not.toHaveAttribute('aria-activedescendant', /.*/);
+    await page.keyboard.type(tag.slice(4));
+    await expect(box).toHaveValue(`Hi @${tag}`);
+    await expect(list(page)).toBeHidden();
+    // The cursor leaves the word (Home, before the @), then comes back (End).
+    await page.keyboard.press('Home');
+    await expect(list(page)).toBeHidden();
+    await page.keyboard.press('End');
+    await expect(list(page)).toBeVisible();
+    await expect(options).toHaveText([smith.name, smithers.name]);
+
+    // The arrows move the active name; Enter inserts it, with a space after.
+    await page.keyboard.press('ArrowDown');
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(box).toHaveAttribute('aria-activedescendant', 'mention-option-1');
+    await page.keyboard.press('ArrowUp');
+    await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Enter');
+    await expect(box).toHaveValue(`Hi @${smith.name} `);
+    await expect(list(page)).toBeHidden();
+    await expect(box).toBeFocused();
+
+    // Inserted as typing: Ctrl+Z takes it back to what was typed.
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(box).toHaveValue(`Hi @${tag}`);
+  });
+
+  test('a press on a name inserts it, the part after the cursor replaced too', async ({ page }) => {
+    await gotoSettled(page, taskPath);
+    const box = page.locator('#comment-body');
+    await typeInto(page, '#comment-body', `@${tag}xyz`);
+    await expect(list(page)).toBeHidden();
+    // Back into the word, before "xyz": the query is the tag alone.
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+    await expect(list(page)).toBeVisible();
+    await list(page).getByRole('option', { name: smithers.name, exact: true }).click();
+    await expect(box).toHaveValue(`@${smithers.name} `);
+    await expect(box).toBeFocused();
+    await expect(list(page)).toBeHidden();
+  });
+
+  // Review Focus 5: the chosen name, with a longer one that starts with it
+  // also listed, reaches that person alone.
+  test('choosing the shorter of two overlapping names and posting notifies only that person', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    await gotoSettled(page, taskPath);
+    const box = page.locator('#comment-body');
+    await typeInto(page, '#comment-body', `@${tag}`);
+    await expect(list(page).getByRole('option')).toHaveText([smith.name, smithers.name]);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('please check the bracket.');
+    await expect(box).toHaveValue(`@${smith.name} please check the bracket.`);
+    await clickSettled(page, '#comment-post');
+
+    const comment = page.locator('.comment-thread li', { hasText: 'please check the bracket.' });
+    await expect(comment).toBeVisible();
+    await expect(comment.getByText(/^Mentioned:/)).toHaveText(`Mentioned: ${smith.name}`);
+
+    for (const [who, reached] of [
+      [smith, true],
+      [smithers, false],
+    ] as const) {
+      const context = await signedOutContext(browser);
+      try {
+        const member = await context.newPage();
+        await signIn(member, who);
+        await gotoSettled(member, '/notifications');
+        const view = member.locator('.notifications-view');
+        await expect(view).toBeVisible();
+        if (reached) {
+          await expect(view.locator('.notification-group', { hasText: taskTitle })).toContainText(
+            'mentioned you on this task',
+          );
+        } else {
+          await expect(view).not.toContainText(taskTitle);
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  test('with the list closed, Enter in the toolbar field is a newline', async ({ page }) => {
+    await gotoSettled(page, taskPath);
+    const box = page.locator('#comment-body');
+    await typeInto(page, '#comment-body', 'line one');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('@zzzznobody');
+    await expect(list(page)).toBeHidden();
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('line three');
+    await expect(box).toHaveValue('line one\n@zzzznobody\nline three');
+    // The toolbar's own shortcut still works in the same box.
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+b');
+    await expect(box).toHaveValue('**line one\n@zzzznobody\nline three**');
+  });
+
+  test('in the archive popup, Escape closes the list and the popup stays open', async ({ page }) => {
+    await gotoSettled(page, taskPath);
+    await openTaskMenu(page);
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('#archive-dialog')).toBeVisible();
+    await typeInto(page, '#archive-reason', `Duplicate, ask @${tag}`);
+    await expect(list(page)).toBeVisible();
+    // Built inside the popup, so it is above it and can be pressed.
+    await expect(page.locator('#archive-dialog #mention-list')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(list(page)).toBeHidden();
+    await expect(page.locator('#archive-dialog')).toBeVisible();
+    await expect(page.locator('#archive-dialog-confirm')).toBeHidden();
+    await expect(page.locator('#archive-reason')).toBeFocused();
+  });
+});

@@ -126,3 +126,20 @@ TEST_CASE("word boundaries work with commas", "[mentions]")
 	// Comma is non-alphanumeric, so "@Ben Okoro," resolves.
 	CHECK(parse("@Ben Okoro, can you check this") == std::vector<long long>{2});
 }
+
+// ── The names the browser's suggestions offer (mention_suggest.js) ─────────
+
+TEST_CASE("mention_names_json lists every display name but the viewer's, as a JSON array", "[mentions][roster]")
+{
+	// Roster order, the viewer (3) left out but the other "Alex Smith" (5)
+	// kept: the list offers names, and both accounts share that one.
+	CHECK(tasks::mention_names_json(roster, 3) ==
+	      R"(["Alice Nguyen","Ben Okoro","Alex Smithers","Alex Smith","Alex Smith-Jones"])");
+	CHECK(tasks::mention_names_json({}, 1) == "[]");
+}
+
+TEST_CASE("mention_names_json escapes what would end a JSON string", "[mentions][roster]")
+{
+	const std::vector<tasks::roster_entry> odd{{1, R"(Sam "The Hammer")"}, {2, R"(back\slash)"}, {3, "Zoë"}};
+	CHECK(tasks::mention_names_json(odd, 0) == R"(["Sam \"The Hammer\"","back\\slash","Zoë"])");
+}

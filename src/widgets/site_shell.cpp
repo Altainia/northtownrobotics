@@ -176,6 +176,10 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// The Markdown fields' toolbar, tabs and link popup (ui::md_editor),
 	// with the page for the same reason.
 	app->require("/js/md_editor.js?v=" BUILD_VERSION);
+	// The @mention suggestions of a field marked data-mention-roster (the
+	// comment box, a comment's edit form, the archive reason). After
+	// md_editor.js, whose apply() inserts a chosen name.
+	app->require("/js/mention_suggest.js?v=" BUILD_VERSION);
 }
 
 void site_shell::build_links()

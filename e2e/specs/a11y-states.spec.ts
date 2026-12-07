@@ -2805,6 +2805,27 @@ const states: PageState[] = [
     ],
   },
   {
+    // "@" and the start of a name typed into the comment box: the list of
+    // names mention_suggest.js builds (a listbox of options, one active) and
+    // the box's aria-controls / aria-activedescendant naming it. Every board
+    // account here is named e2e-…, so "@e2e" lists some.
+    name: 'the comment box with the suggestion list open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await waitForDomQuiet(page);
+      const box = page.locator('#comment-body');
+      await box.click();
+      await box.pressSequentially('Ask @e2e');
+      await expect(page.locator('#mention-list [role="option"]').first()).toBeVisible();
+    },
+    present: [
+      '#mention-list[role="listbox"]',
+      '#mention-list [role="option"][aria-selected="true"]',
+      '#comment-body[aria-controls="mention-list"][aria-activedescendant="mention-option-0"]',
+    ],
+  },
+  {
     // The same Activity with a comment's Delete pressed: the page's popup
     // asks (a question naming what goes, Cancel and Delete comment), which
     // exists only after the press. Nothing is deleted.

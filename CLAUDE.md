@@ -94,6 +94,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-05-accounts-names-and-task-grant-design.md` — group 4: display names
   (the rules, the unique key, changing your own, a coach's override, the history, choosing one when
   claiming) and the grant to create, assign and archive tasks
+- `docs/superpowers/specs/2026-12-06-editors-design.md` — group 5: event date and time controls with All
+  day and "Happening now", the Markdown toolbar with its link popup and per-field preview, @mention
+  suggestions, and task attachments taking the site's images with a Board limit for other files
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -495,6 +498,36 @@ first. Account creation with Display name blank names the account after its user
 that says so: "The display name was left blank, so the username was used: <sentence>", on the Display
 name field. `e2e/claim-flow.ts`'s `claimAccount` takes a `name`.
 
+
+Editors (group 5, spec `2026-12-06-editors-design.md`) is complete. **Events** have native date and
+time pickers with All day, Has an end time and Ends on a later day (content migration version 3; see
+the content migrations and `date_format.hpp` below), the public schedule prints times through
+`display::event_when`, and Upcoming Events draws a started event under "Happening now". **Every
+Markdown field** has `ui::md_editor`'s toolbar, link popup and Write / Preview (Shared utilities).
+**Task attachments** take whatever the site's images take, through `media::prepare_upload`, and other
+files up to Board settings' "Largest task attachment (MB)" (tasks migration version 7). **A comment edit
+notifies the names it adds** (above). **@mention suggestions**: the comment box, a comment's edit form
+and the archive reason carry `data-mention-roster`, a JSON array of the board's display names less the
+viewer's (`tasks::mention_names_json`, `src/tasks/mentions.hpp`, over the same roster a post is parsed
+against: `comment_thread::fresh_roster`, `tasks::board_roster`), never a username; and
+`resources/js/mention_suggest.js` (required by `site_shell`, after `md_editor.js`) lists up to 8 matches
+while the cursor is in an "@ word" (an `@` at the start or after anything but a letter or digit, to the
+next whitespace), matching the start of any word of a name, best first: a match at the name's start,
+then the shortest, then alphabetical (`window.ntrMention`'s `atWord`, `matches`, `replace`, pure,
+`tests/js/test_mention_suggest.mjs`, ctest `js_mention_suggest`). Up and Down, Enter or Tab, a click or
+a tap choose; Escape closes the list until the cursor leaves that word; **only while the list is open
+are those keys taken**, so Enter is otherwise a newline. A choice replaces the whole word with "@Name "
+through `ntrMd.apply` (undoable, counted as typing); the trailing space is what keeps a chosen "Alex
+Smith" from reading as "Alex Smithers" to `parse_mentions`, which **is still the authority**, at write
+time. The list is `#mention-list` (`ul role=listbox`, options `#mention-option-<n>`), built by the
+script inside the `<dialog>` the field is in (else the page's `<main>`, a landmark) so a modal popup neither covers nor
+inerts it, `data-closes-first` for `dialog.js`, placed `position: fixed` under the `@`; its Escape is
+prevented on the window in the capture phase, so a popup holding the field stays open. **The field
+keeps its textbox role**: `aria-autocomplete="list"`, and `aria-controls` / `aria-activedescendant`
+while the list is open, but no `role="combobox"` or `aria-expanded`, which axe refuses on a `<textarea>`
+(`aria-allowed-role`, `aria-allowed-attr`); a polite `#mention-status` says how many names are listed.
+Without JavaScript there is no list, and typing a name mentions as before.
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
@@ -895,7 +928,7 @@ in the field only; **every press is typing**: the script works out the text (`wi
 `toggleLinePrefix`, `insertLink`, `validAddress`, pure, `tests/js/test_md_editor.mjs`, ctest
 `js_md_editor`) and puts only the changed part in through `execCommand('insertText')` (`setRangeText` and an
 `input` event where that fails), so Ctrl+Z undoes it and `form_dirty.js` and `dialog.js` count it like
-typing. Nothing else in the field is taken (the @name suggestions attach to the same box). **The link
+typing. Nothing else in the field is taken (the @name suggestions, `mention_suggest.js`, attach to the same box and insert through `window.ntrMd.apply`). **The link
 popup** is `#link-dialog`, a `ui::modal_dialog` built once on every page by `site_shell` (like
 `#leave-dialog`, because a `<dialog>` cannot be made in an Ajax update), opened, checked and answered by the
 script alone: Text (filled from the selection) and Address, focus on the empty one, "Insert link"

@@ -1120,6 +1120,52 @@ html.board-pen-near .board[data-drag="on"] .board-card {
   width: 100%;
 }
 
+// ── @mention suggestions (resources/js/mention_suggest.js) ────────────────
+//
+// The script builds the list in the popup the field is in (else the body) and
+// places it, position: fixed, under the @ word. Roles only: an option is text
+// on raised (body-raised), the active one text on surface (body-surface) with
+// a bar in border (ui-border-surface), so it is not marked by fill alone.
+
+.mention-list {
+  z-index: 40;
+  min-width: 12rem;
+  max-width: min(24rem, calc(100vw - 16px));
+  overflow-y: auto;
+  margin: 0;
+  padding: 2px;
+  list-style: none;
+  background: v.role(raised);
+  color: v.role(text);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px v.role(shadow);
+}
+
+.mention-list[hidden] {
+  display: none;
+}
+
+.mention-option {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: v.$space-xs v.$space-sm;
+  border-radius: 4px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.mention-option:hover {
+  background: v.role(surface);
+}
+
+.mention-option[aria-selected='true'] {
+  background: v.role(surface);
+  box-shadow: inset 4px 0 0 v.role(border);
+  font-weight: 700;
+}
+
 // ── The save bar ───────────────────────────────────────────────────────────
 
 // Room under anything scrolled into view (a focused field, a jump to a

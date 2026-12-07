@@ -85,4 +85,48 @@ namespace tasks
 
 		return out;
 	}
+
+	std::string mention_names_json(const std::vector<roster_entry>& roster, long long viewer_id)
+	{
+		std::string out{"["};
+		bool        first = true;
+		for(const auto& entry: roster)
+		{
+			if(entry.id == viewer_id)
+			{
+				continue;
+			}
+			if(!first)
+			{
+				out += ',';
+			}
+			first = false;
+			out += '"';
+			for(const char c: entry.display_name)
+			{
+				const auto byte = static_cast<unsigned char>(c);
+				if(c == '"' || c == '\\')
+				{
+					out += '\\';
+					out += c;
+				}
+				else if(byte < 0x20)
+				{
+					// The name rules refuse these; a name stored before them
+					// still cannot break the array.
+					static constexpr char hex[] = "0123456789abcdef";
+					out += "\\u00";
+					out += hex[byte >> 4];
+					out += hex[byte & 0x0f];
+				}
+				else
+				{
+					out += c; // UTF-8 passes through: JSON is UTF-8
+				}
+			}
+			out += '"';
+		}
+		out += ']';
+		return out;
+	}
 } // namespace tasks

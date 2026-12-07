@@ -250,6 +250,48 @@ TEST_CASE("the comment box and a comment's edit form have the Markdown toolbar",
 	test_support::check_md_toolbar(render(thread), input, input);
 }
 
+TEST_CASE("the roster attribute holds display names only, no usernames, without the viewer", "[comment_thread][mention_roster]")
+{
+	// What mention_suggest.js offers: the board's display names (the same
+	// roster a posted comment is parsed against), never a username, never
+	// the viewer's own name, and nobody without use_task_board (a parent).
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-roster"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto alice = users.create_user("alice_login", "Alice Nguyen", auth::role::student, auth::actor::system());
+	const auto alex  = users.create_user("asmith_login", "Alex Smith", auth::role::student, auth::actor::system());
+	const auto alexs = users.create_user("asmithers_login", "Alex Smithers", auth::role::mentor, auth::actor::system());
+	const auto pat   = users.create_user("pat_login", "Pat Parent", auth::role::parent, auth::actor::system());
+	REQUIRE((alice.has_value() && alex.has_value() && alexs.has_value() && pat.has_value()));
+	const auto task_id    = db.create_task(minimal_task("Order parts"), alice->user_id);
+	const auto comment_id = db.post_comment(task_id, alice->user_id, "note", {});
+	REQUIRE(comment_id != 0);
+
+	tasks::comment_thread thread{db, task_id,
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), alice->user_id, users, std::filesystem::path{}};
+
+	const auto check_roster = [&](const std::string& id) {
+		INFO("field " << id);
+		auto* const field = dynamic_cast<Wt::WTextArea*>(find_by_id(&thread, id));
+		REQUIRE(field != nullptr);
+		const auto roster = field->attributeValue("data-mention-roster").toUTF8();
+		CHECK(roster == R"(["Alex Smith","Alex Smithers"])");
+		CHECK(roster.find("_login") == std::string::npos);
+		CHECK(roster.find("Alice Nguyen") == std::string::npos);
+		CHECK(roster.find("Pat Parent") == std::string::npos);
+	};
+	check_roster("comment-body");
+
+	auto* const edit = dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-edit-" + std::to_string(comment_id)));
+	REQUIRE(edit != nullptr);
+	edit->clicked().emit(Wt::WMouseEvent{});
+	check_roster("comment-edit-input-" + std::to_string(comment_id));
+}
+
 TEST_CASE("raw HTML in a body does not render as markup", "[comment_thread]")
 {
 	Wt::Test::WTestEnvironment env;

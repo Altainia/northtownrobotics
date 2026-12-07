@@ -503,6 +503,12 @@ if(NODE_EXECUTABLE)
     NAME    js_md_editor
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_md_editor.mjs
   )
+  # mention_suggest.js's @ word, its matches and the insertion, without a
+  # browser.
+  add_test(
+    NAME    js_mention_suggest
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_mention_suggest.mjs
+  )
 else()
   message(STATUS "Node.js not found — skipping the CSS contrast gate")
 endif()

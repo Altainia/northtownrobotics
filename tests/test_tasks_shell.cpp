@@ -511,6 +511,34 @@ TEST_CASE("/tasks/<id>/archive is the archive popup as a page, for a viewer who 
 	CHECK(tasks::render_tasks_screen("/tasks/999999/archive", fx.context()) == nullptr);
 }
 
+TEST_CASE("the archive reason's roster attribute holds display names only and leaves out the viewer")
+{
+	// The reason is posted as a comment, so it suggests the same names the
+	// comment box does (mention_suggest.js): display names, no usernames, not
+	// the viewer's, and nobody without use_task_board.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-archive-roster"};
+	const auto coach = fx.users.create_user("coach_login", "Cass Reyes", auth::role::coach, auth::actor::system());
+	const auto alex  = fx.users.create_user("asmith_login", "Alex Smith", auth::role::student, auth::actor::system());
+	const auto pat   = fx.users.create_user("pat_login", "Pat Parent", auth::role::parent, auth::actor::system());
+	REQUIRE((coach.has_value() && alex.has_value() && pat.has_value()));
+	fx.session.logged_in    = true;
+	fx.session.user_id      = coach->user_id;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	tasks::create_fields fields;
+	fields.title  = "Retired jig";
+	const auto id = fx.tasks_store.create_task(fields, fx.session.user_id);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/" + std::to_string(id) + "/archive", fx.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find(R"(data-mention-roster="[&#34;Alex Smith&#34;]")") != std::string::npos);
+	CHECK(html.find("_login") == std::string::npos);
+}
+
 TEST_CASE("/tasks/<id>/archive is the site's 404 for a member who may not archive")
 {
 	Wt::Test::WTestEnvironment env;

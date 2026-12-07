@@ -548,6 +548,7 @@ namespace tasks
 		ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(input->parent()), input,
 		                  input_id, m_site_url)
 		  ->set_own_links(m_own_links);
+		input->setAttributeValue("data-mention-roster", mention_names_json(fresh_roster(), m_viewer_id));
 		m_edit_stored_body = c.body;
 		// A pending refusal (stale write, or a blank body) re-shows exactly
 		// what the member typed rather than reverting to the stored body —
@@ -1068,6 +1069,9 @@ namespace tasks
 		ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(m_body_input->parent()), m_body_input, "comment-body",
 		                  m_site_url)
 		  ->set_own_links(m_own_links);
+		// The names mention_suggest.js offers: the roster a post is parsed
+		// against, as it stands at this render, less the viewer.
+		m_body_input->setAttributeValue("data-mention-roster", mention_names_json(fresh_roster(), m_viewer_id));
 
 		build_attachment_form(form);
 

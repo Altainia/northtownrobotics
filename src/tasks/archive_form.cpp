@@ -19,7 +19,7 @@
 
 namespace tasks
 {
-	archive_note archive_note_for(auth::user_db& users, long long viewer_id, const std::string& reason)
+	std::vector<roster_entry> board_roster(auth::user_db& users, long long viewer_id)
 	{
 		std::vector<roster_entry> roster;
 		for(const auto& holder:
@@ -27,11 +27,17 @@ namespace tasks
 		{
 			roster.push_back(roster_entry{holder.id, holder.display_name});
 		}
-		return archive_note{reason, std::move(roster)};
+		return roster;
+	}
+
+	archive_note archive_note_for(auth::user_db& users, long long viewer_id, const std::string& reason)
+	{
+		return archive_note{reason, board_roster(users, viewer_id)};
 	}
 
 	archive_form::archive_form(long long task_id, const std::string& task_title, archive_form_mode mode,
-	                           std::function<void()> on_confirm, std::string site_url, ui::own_links own)
+	                           std::function<void()> on_confirm, std::string site_url, ui::own_links own,
+	                           const std::string& mention_roster)
 	{
 		setStyleClass("archive-form");
 
@@ -51,6 +57,9 @@ namespace tasks
 		ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(reason->parent()), reason, "archive-reason",
 		                  std::move(site_url))
 		  ->set_own_links(own);
+		// A mention in it reaches someone, so it suggests names as the comment
+		// box does.
+		reason->setAttributeValue("data-mention-roster", mention_roster);
 
 		auto* const actions = addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("archive-form-actions");
@@ -120,7 +129,8 @@ namespace tasks
 		}
 		m_version = task->version;
 		m_form    = addNew<archive_form>(m_task_id, task->title, archive_form_mode::page, [this] { confirm(); },
-		                                    m_site_url, ui::own_links::same_tab);
+		                                    m_site_url, ui::own_links::same_tab,
+		                                    mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
 	}
 
 	void archive_task_page::set_reason_for_test(const std::string& reason)

@@ -345,6 +345,9 @@
     toggleLinePrefix: toggleLinePrefix,
     insertLink: insertLink,
     validAddress: validAddress,
+    // Puts `next` ({value, start, end}) in the field as typing would, undoable:
+    // mention_suggest.js inserts a chosen name through it.
+    apply: apply,
     // The server's answer to a Preview: the new rendering is in place.
     previewed: function (id) {
       var editor = byId(id);

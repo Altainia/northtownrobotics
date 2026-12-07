@@ -4649,3 +4649,38 @@ whole page form, which, like every other no-JavaScript press, keeps what is type
 guard: anyone can type `[x](javascript:…)` straight into the field. The guard is the renderer
 (`content::markdown_to_html` without `CMARK_OPT_UNSAFE`, then Wt's XHTML filter), which drops such a link
 on the public page and in the preview alike (`test_md_editor.cpp`, `test_markdown.cpp`).
+
+## @mention suggestions (group 5)
+
+### The comment box is not announced as a combobox
+
+The suggestions follow the combobox pattern as far as a `<textarea>` may: `aria-autocomplete="list"`, and
+`aria-controls` and `aria-activedescendant` naming the open list and its active option. It has no
+`role="combobox"` and no `aria-expanded`: a `<textarea>` may carry no role (ARIA in HTML; axe's
+`aria-allowed-role`), and `aria-expanded` is not allowed on a textbox (`aria-allowed-attr`), and the axe
+gate runs every rule. A screen reader therefore hears the field as an ordinary multi-line text field;
+what tells it the list opened is the polite `#mention-status` ("3 names to mention. Up and down to
+choose, Enter to insert.") and the active option read through `aria-activedescendant`. Check with a real
+screen reader before a release that touches `mention_suggest.js`.
+
+### The list is a page-load roster
+
+`data-mention-roster` is the board as it stood when the field was drawn. Someone given the board, or
+renamed, since then is not listed (or listed under the old name) until the thread is drawn again; typing
+their current name in full still mentions them, because `parse_mentions` reads the roster at the post.
+Someone who lost the board since is still listed, and choosing them mentions nobody: the comment's
+"Mentioned:" line is the tell, as it always was.
+
+### A query is one word
+
+The list follows the cursor to the next whitespace, so typing "@Alex S" closes it: the query is what lies
+between the `@` and the cursor, and a space ends the word. Choose from the list for "@Alex" (it matches
+the start of any word of a name, so "@Smi" finds "Alex Smith" too).
+
+### Placed at the caret by a measured copy
+
+The list's place under the `@` comes from a hidden copy of the field's text laid out with the field's
+font and padding (`caretPoint`). A field whose font differs from what `getComputedStyle` reports, or
+text wrapped differently by the copy, puts the list a little off; it never leaves the field's box
+vertically and never the window sideways.
+

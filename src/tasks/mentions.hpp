@@ -56,4 +56,12 @@ namespace tasks
 	std::vector<long long> parse_mentions(std::string_view                 body,
 	                                      const std::vector<roster_entry>& roster,
 	                                      long long                        author_id);
+
+	// The names the browser's @mention suggestions offer
+	// (resources/js/mention_suggest.js), for a field's data-mention-roster: a
+	// JSON array of every entry's display name but `viewer_id`'s, in roster
+	// order. Display names only, never a username (roster_entry carries none),
+	// and a convenience only: what a posted text mentions is parse_mentions'
+	// answer against a roster read at the press.
+	std::string mention_names_json(const std::vector<roster_entry>& roster, long long viewer_id);
 } // namespace tasks

@@ -707,7 +707,11 @@ described under [Accounts](#accounts). It needs a confirmed address and configur
 in-app badge needs neither and is the only channel that is real-time.
 
 **Mentions use a person's display name, not their username** — type `@` followed by their name
-as it appears on the board (`@Alice Nguyen`), not a handle. This is deliberate, not a missing
+as it appears on the board (`@Alice Nguyen`), not a handle. With JavaScript, typing `@` and the
+start of any part of a name lists up to eight matching board members under the cursor (Up and Down,
+then Enter or Tab, or a click; Escape closes the list) in the comment box, a comment's edit and the
+archive reason; choosing one types `@Name ` for you. The list only types: who is mentioned is still
+worked out by the server when the comment is posted. This is deliberate, not a missing
 feature: the roster that mentions are matched against already exposes id and display name only,
 and building a `@username` affordance would mean handing every member on the task board the site's
 complete login-name roster — the same account-privacy line sub-project 2 drew when it decided

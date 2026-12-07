@@ -50,6 +50,11 @@ namespace tasks
 	// mention in it reaches them. task_db writes nothing for a blank reason.
 	archive_note archive_note_for(auth::user_db& users, long long viewer_id, const std::string& reason);
 
+	// The board's members as the viewer may read them (display names, no
+	// usernames): what a reason's mentions resolve against, and what its field
+	// suggests (mention_names_json).
+	std::vector<roster_entry> board_roster(auth::user_db& users, long long viewer_id);
+
 	class archive_form: public Wt::WContainerWidget
 	{
 	public:
@@ -58,9 +63,12 @@ namespace tasks
 		// typed reason); on the page it is a link back to the task.
 		// `site_url` and `own` are the reason's Markdown preview's
 		// (ui::md_editor): which host is ours, and whether its pages open in a
-		// new tab (in a popup, they do).
+		// new tab (in a popup, they do). `mention_roster` is the reason field's
+		// data-mention-roster, mention_names_json's array of the names it
+		// suggests (resources/js/mention_suggest.js).
 		archive_form(long long task_id, const std::string& task_title, archive_form_mode mode,
-		             std::function<void()> on_confirm, std::string site_url, ui::own_links own);
+		             std::function<void()> on_confirm, std::string site_url, ui::own_links own,
+		             const std::string& mention_roster);
 
 		std::string      reason() const;
 		void             set_reason(const std::string& reason);
