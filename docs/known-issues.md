@@ -2107,7 +2107,26 @@ Both `/upcoming-events` and `/schedule` render their empty states until events a
 Work that has to be done at some point. An entry leaves this list when it is paid; a deliberate rule
 or an accepted limit goes under "By design" instead, and agreed new work in `docs/future-work.md`.
 
-Nothing is owed today.
+Left after the editors leftovers, round 3 (2026-12-07). None of it reaches a visitor or a member:
+
+- **The a11y tray states' cleanup** (`e2e/specs/a11y-states.spec.ts`, `deleteTrayPhotos`) empties
+  `uploadedTrayPhotos` before its loop, so when one delete throws, the photos after it are no longer
+  tracked and stay in the tray. It also skips a recorded photo whose card is not on the page
+  (`if (count === 0) continue`); if the card selector ever stopped matching, every state would leak its
+  photo without failing. Check `trayPhotosOf` that each row is gone instead.
+- **`storedUsesOfKey`** (`e2e/draft-fixtures.ts`) matches the key with `like '%<key>%'`, so
+  `photo.2026-12-07-1` also finds `-10` to `-19`. It only feeds a failure message.
+- **`bellCount`** (`e2e/specs/tasks.spec.ts`) says it reads the bell's accessible name, but it reads the
+  toggle's `textContent` (which holds the visually hidden name). Fix the comment, or read the name.
+- **The Photos tab's "used by a draft" check** (`photo_tray_view.cpp`, before `delete_tray_photo`) runs
+  outside the delete's write lock and in another domain, so a draft could start using the key in
+  between. Older than round 3.
+- **`delete_tray_photo`'s catch** turns any `Wt::Dbo::Exception`, not only a busy timeout, into "That
+  photo could not be deleted just now… Try again in a moment.", with the cause only on stderr. And if
+  the row's delete or commit fails after the file was removed (the lock is already held, so this is
+  very unlikely), "nothing was removed" is not quite true; a second Delete clears the row through the
+  missing-file path.
+- **`tests/held_write.hpp`** has one very long comment line.
 
 ---
 
