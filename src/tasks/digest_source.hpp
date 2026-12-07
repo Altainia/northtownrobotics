@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "auth/user_db.hpp"
@@ -8,6 +9,10 @@
 
 namespace tasks
 {
+	// The verb phrase a digest line uses for a raw task_event / notification kind,
+	// shaped to fit the digest's "<actor> <phrase> on \"<title>\"" template.
+	std::string digest_verb(const std::string& kind);
+
 	// The adapter mail::service's task digest source is set to.
 	//
 	// task_db knows who opted in and what is unread, user_db knows which

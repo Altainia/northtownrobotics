@@ -537,3 +537,32 @@ TEST_CASE("someone else editing or deleting a member's comment reaches their dig
 	}
 	CHECK(kinds == std::vector<std::string>{"deleted your comment", "edited your comment"});
 }
+
+TEST_CASE("every kind has its own digest verb, in the words the template needs", "[task_digest_source]")
+{
+	const std::vector<std::pair<std::string, std::string>> table{
+	  {"created", "created"},
+	  {"edited", "edited"},
+	  {"moved", "moved"},
+	  {"archived", "archived"},
+	  {"unarchived", "restored"},
+	  {"commented", "commented"},
+	  {"mentioned", "mentioned you"},
+	  {"comment_edited", "edited your comment"},
+	  {"comment_deleted", "deleted your comment"},
+	  {"assignee_purged", "removed a departed assignee"},
+	  {"attachment_removed", "removed an attachment"},
+	  {"assigned", "assigned you"},
+	  {"unassigned", "removed you as an assignee"},
+	  {"blocked", "put a block"},
+	  {"unblocked", "lifted the block"},
+	  {"blocker_added", "added a blocker"},
+	  {"blocker_removed", "removed a blocker"},
+	};
+	for(const auto& [kind, words]: table)
+	{
+		INFO(kind);
+		CHECK(tasks::digest_verb(kind) == words);
+	}
+	CHECK(tasks::digest_verb("no-such-kind") == "updated");
+}
