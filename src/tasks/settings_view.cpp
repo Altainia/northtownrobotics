@@ -640,8 +640,9 @@ namespace tasks
 		const auto id      = std::string{attachments_form_id};
 		const auto card    = add_card(this, id, "Attachments");
 		ui::track_dirty(card.section, id);
-		ui::add_paragraph(card.head, "Images (JPEG, PNG, WebP or SVG) may be up to 40 MB and are resized and stored at "
-		                             "no more than 8 MB. This limit is for every other file.")
+		ui::add_paragraph(card.head, "Images (JPEG, PNG, WebP or SVG) may be up to " + std::to_string(image_received_mb) +
+		                               " MB and are resized and stored at no more than " +
+		                               std::to_string(image_stored_mb) + " MB. This limit is for every other file.")
 		  ->setStyleClass("settings-card-note");
 
 		auto edit = std::make_unique<Wt::WLineEdit>();

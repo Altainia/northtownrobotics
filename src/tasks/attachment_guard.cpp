@@ -1,8 +1,9 @@
 #include "attachment_guard.hpp"
 
 #include <algorithm>
-#include <ranges>
 #include <optional>
+#include <ranges>
+#include <stdexcept>
 
 #include "media/image_shrink.hpp"
 #include "text.hpp"
@@ -56,7 +57,9 @@ namespace tasks
 			case media::image_kind::svg:
 				return "svg";
 			}
-			return "jpeg";
+			// Every kind is named above; a value outside the enum is a bug,
+			// never a JPEG.
+			throw std::logic_error{"kind_name: an image kind with no name"};
 		}
 
 		bool on_allow_list(const std::string& ext)

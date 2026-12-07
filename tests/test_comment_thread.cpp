@@ -4,6 +4,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WEvent.h>
+#include <Wt/WFileUpload.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 #include <Wt/WTextArea.h>
@@ -1880,6 +1881,52 @@ TEST_CASE("the board's limit is never more than the server's ceiling", "[comment
 	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, media.path()};
 	CHECK(thread.upload_attachment_for_test("bracket.step", std::string(3u * 1024u * 1024u + 1, 's'), "") ==
 	      "This file is larger than the board's limit of 3 MB.");
+	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
+}
+
+TEST_CASE("a file the server refused before the board saw it names the server's limit, never the board's",
+          "[comment_thread][attachment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-attachment-too-large"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	temp_media_dir media{"upload-too-large"};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::system());
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	// fileTooLarge carries a size and nothing else: Wt refused the request,
+	// so whether it was an image (the board's limit never applies) or a
+	// file the board's limit would have refused, the server's is the limit
+	// that refused it.
+	const auto too_large = [&](int board_limit_mb, std::int64_t max_request_bytes) {
+		tasks::set_max_request_bytes(max_request_bytes);
+		auto settings              = db.settings();
+		settings.max_attachment_mb = board_limit_mb;
+		REQUIRE(db.update_settings(settings, 1).has_value());
+		tasks::comment_thread thread{db, task_id,
+		                             auth::capabilities_for(auth::role::student),
+		                             fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users,
+		                             media.path()};
+		auto* const upload = dynamic_cast<Wt::WFileUpload*>(find_by_id(&thread, "attachment-file"));
+		REQUIRE(upload != nullptr);
+		upload->fileTooLarge().emit(max_request_bytes + 1);
+		auto* const error = dynamic_cast<Wt::WText*>(find_by_id(&thread, "attachment-error"));
+		REQUIRE(error != nullptr);
+		CHECK_FALSE(error->isHidden());
+		return error->text().toUTF8();
+	};
+
+	// A board limit below the ceiling (an image, or a file the board's 2 MB
+	// would have refused: either way the server's 50 MB refused it).
+	CHECK(too_large(2, tasks::template_max_request_kb * 1024LL) ==
+	      "That file is larger than the server accepts (50 MB). Nothing was attached.");
+	// A board limit at the ceiling, on a server whose limit was lowered.
+	CHECK(too_large(3, 5120LL * 1024) == "That file is larger than the server accepts (5 MB). Nothing was attached.");
 	tasks::set_max_request_bytes(tasks::template_max_request_kb * 1024LL);
 }
 

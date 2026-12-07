@@ -217,6 +217,7 @@ They go through the same functions, never copies. What an SVG lost to the cleane
 - It may be set from 1 to the server's ceiling: `max-request-size` less a margin for the request's other parts, computed once at startup and shown beside the field.
 - It is checked again at each upload.
 - A refusal says "This file is larger than the board's limit of N MB."
+- A file over `max-request-size`, which Wt refuses before the board's limit is asked (its `fileTooLarge` carries a size and no name, so an image cannot be told from another file), says the server's limit instead: "That file is larger than the server accepts (N MB). Nothing was attached." (editors leftovers).
 - The README says how to raise the ceiling (`max-request-size` and the Caddy body limit, if any).
 - The attachment form's help text states the current limits.
 

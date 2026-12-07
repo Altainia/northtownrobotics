@@ -1064,8 +1064,10 @@ What that does not cover:
   and in the form's help text, but Board settings still shows the stored number until a coach
   saves a new one.
 - **An upload over `max-request-size` is refused by Wt with no reason**; the form's
-  `fileTooLarge` handler then says the board's limit sentence, which is true but cannot name the
-  file's size.
+  `fileTooLarge` handler then says the server's limit ("That file is larger than the server
+  accepts (N MB). Nothing was attached.", N from the running server's `max-request-size`), the
+  limit that refused it. The signal carries a size and no file name, so it cannot tell an image
+  from another file, and never names the board's limit, which applies to neither case there.
 
 **`media/tasks/` is a second directory outside git, alongside `media/` itself.** Attachment
 bytes land at `<media-dir>/tasks/<id>.<kind>` (`comment_thread.cpp`, `attachment_resource.cpp`);

@@ -45,6 +45,18 @@ namespace tasks
 			return "This file is larger than the board's limit of " + std::to_string(limit_mb) + " MB.";
 		}
 
+		// A file Wt refused for max-request-size (fileTooLarge), before any
+		// of it reached the guard: the server's limit is what refused it.
+		// The signal carries a size and no name, so whether it was an image
+		// (which the board's limit never applies to) cannot be known, and
+		// the board's limit is not what refused it either way; the site's
+		// uploads say the server's limit in the same words.
+		std::string server_limit_sentence(std::size_t limit_mb)
+		{
+			return "That file is larger than the server accepts (" + std::to_string(limit_mb) +
+			       " MB). Nothing was attached.";
+		}
+
 		std::string attachment_error_message(const attachment_error& error, std::size_t limit_mb)
 		{
 			if(!error.sentence.empty())
@@ -726,8 +738,9 @@ namespace tasks
 		ui::add_tagged(form, "legend", "Attach a file");
 		// What may be attached, and how large, before anything is chosen.
 		ui::add_paragraph(form,
-		                  "Images (JPEG, PNG, WebP or SVG) up to 40 MB, resized and stripped of camera details. "
-		                  "Other files (STEP, STL, F3D, PDF, CSV or TXT) up to " +
+		                  "Images (JPEG, PNG, WebP or SVG) up to " + std::to_string(image_received_mb) +
+		                    " MB, resized and stripped of camera details. "
+		                    "Other files (STEP, STL, F3D, PDF, CSV or TXT) up to " +
 		                    std::to_string(board_limit_mb(m_db)) + " MB.")
 		  ->setStyleClass("field-help attachment-limits");
 
@@ -821,9 +834,8 @@ namespace tasks
 		  [this](::int64_t)
 		  {
 			  // Over max-request-size: Wt refused the request before any
-			  // of it reached the guard. The ceiling sits below that, so the
-			  // board's limit is the honest sentence.
-			  m_attachment_error->setText(board_limit_sentence(board_limit_mb(m_db)));
+			  // of it reached the guard (server_limit_sentence).
+			  m_attachment_error->setText(server_limit_sentence(max_request_mb()));
 			  m_attachment_error->show();
 		  });
 	}
