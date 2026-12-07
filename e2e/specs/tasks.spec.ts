@@ -129,6 +129,14 @@ async function openTaskByTitle(page: Page, title: string) {
   await expect(page.locator('.task-editor')).toBeVisible();
 }
 
+// The bell's unread count from its accessible name: 0 shows no numeral and
+// is named "No unread notifications".
+async function bellCount(page: Page): Promise<number> {
+  const text = (await page.locator('#notification-toggle').textContent()) ?? '';
+  const m = /(\d+) unread/.exec(text);
+  return m ? Number(m[1]) : 0;
+}
+
 async function signIn(page: Page, who: Credentials) {
   await gotoSettled(page, '/members');
   await submitForm(
@@ -4397,6 +4405,7 @@ test.describe('an edited comment tells its author', () => {
       const own = member.locator('.comment-thread li', { hasText: 'Gear ratio is 4:1.' });
       await expect(own).toBeVisible();
       const ownId = (await own.getAttribute('id'))!.replace('comment-', '');
+      const before = await bellCount(member);
 
       // The coach edits it.
       const coach = await browser.newPage({ storageState: taskCoachStateFile });
@@ -4413,10 +4422,12 @@ test.describe('an edited comment tells its author', () => {
       await gotoSettled(member, '/notifications');
       const group = member.locator('.notification-group', { hasText: taskTitle });
       await expect(group).toContainText('edited your comment');
-      await expect(member.locator('#notification-toggle')).toHaveAccessibleName('Notifications: 1 unread');
+      await expect(member.locator('#notification-toggle')).toHaveAccessibleName(`Notifications: ${before + 1} unread`);
 
       await gotoSettled(member, taskPath);
-      await expect(member.locator('#notification-toggle')).toHaveAccessibleName('No unread notifications');
+      await expect(member.locator('#notification-toggle')).toHaveAccessibleName(
+        before === 0 ? 'No unread notifications' : `Notifications: ${before} unread`,
+      );
     } finally {
       await context.close();
     }
@@ -4433,6 +4444,7 @@ test.describe('an edited comment tells its author', () => {
       const own = member.locator('.comment-thread li', { hasText: text });
       await expect(own).toBeVisible();
       const ownId = (await own.getAttribute('id'))!.replace('comment-', '');
+      const before = await bellCount(member);
 
       const coach = await browser.newPage({ storageState: taskCoachStateFile });
       try {
@@ -4444,9 +4456,9 @@ test.describe('an edited comment tells its author', () => {
         await coach.close();
       }
 
-      // The bell counts it before anyone opens the list.
+      // The bell counts it before the task is opened.
       await gotoSettled(member, '/notifications');
-      await expect(member.locator('#notification-toggle')).toHaveAccessibleName('Notifications: 1 unread');
+      await expect(member.locator('#notification-toggle')).toHaveAccessibleName(`Notifications: ${before + 1} unread`);
       const group = member.locator('.notification-group', { hasText: taskTitle });
       await expect(group).toContainText('deleted your comment');
       await expect(group).not.toContainText(text);
@@ -4454,7 +4466,9 @@ test.describe('an edited comment tells its author', () => {
       // Opening the task reads it: the bell drops back, and the row, shown
       // with read notifications on, reads as read.
       await gotoSettled(member, taskPath);
-      await expect(member.locator('#notification-toggle')).toHaveAccessibleName('No unread notifications');
+      await expect(member.locator('#notification-toggle')).toHaveAccessibleName(
+        before === 0 ? 'No unread notifications' : `Notifications: ${before} unread`,
+      );
       await gotoSettled(member, '/notifications');
       await member.locator('#notifications-show-read').check();
       const readRow = member.locator('.notification-group li.notification-read', { hasText: 'deleted your comment' });

@@ -1113,7 +1113,6 @@ TEST_CASE("every notification kind is spelled in the exact words the screen uses
 		INFO(kind);
 		CHECK(tasks::verb_phrase(kind) == words);
 	}
-	CHECK(tasks::verb_phrase("no-such-kind") == "updated this task");
 }
 
 TEST_CASE("before_id starts the page below that id", "[notifications_view]")

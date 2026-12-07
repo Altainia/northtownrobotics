@@ -1590,7 +1590,7 @@ the same things in the same words; a second copy of a check is the one that drif
 Nothing was <uploaded|attached>.", built from the running server's `max-request-size`, which
 `media::set_max_request_bytes` records as each session starts (`media::max_request_bytes()` reads
 it; tests set it through `test_support::request_limit_guard`). The size is whole MB rounded down, or
-KB below 1 MB and never below 1 KB (`request_limit_text`). Header-only, no Wt. The four `fileTooLarge`
+KB from 1 KB, and bytes below that ("1 byte", "512 bytes") (`request_limit_text`). Header-only, no Wt. The four `fileTooLarge`
 handlers (`/admin/media`'s upload form, the picker's Add tab, the Photos tab, and a task attachment)
 use it, and so does `tasks::attachment_ceiling_mb`. **A fifth upload's refusal uses it**, never a
 size written into a sentence.

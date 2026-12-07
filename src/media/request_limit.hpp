@@ -32,8 +32,9 @@ namespace media
 
 	inline std::int64_t max_request_bytes() { return detail::max_request_bytes.load(); }
 
-	// A size for a sentence: "N MB" from 1 MB up, "N KB" below, each rounded
-	// down (understating a limit is safe) and never below "1 KB".
+	// A size for a sentence: "N MB" from 1 MB up, "N KB" from 1 KB, and below
+	// that "N bytes" ("1 byte" for one), each rounded down (understating a
+	// limit is safe).
 	inline std::string request_limit_text(std::int64_t bytes)
 	{
 		constexpr std::int64_t mb = 1024 * 1024;
@@ -41,7 +42,15 @@ namespace media
 		{
 			return std::to_string(bytes / mb) + " MB";
 		}
-		return std::to_string(std::max<std::int64_t>(bytes / 1024, 1)) + " KB";
+		if(bytes >= 1024)
+		{
+			return std::to_string(bytes / 1024) + " KB";
+		}
+		if(bytes == 1)
+		{
+			return "1 byte";
+		}
+		return std::to_string(std::max<std::int64_t>(bytes, 0)) + " bytes";
 	}
 
 	// "That file is larger than the server accepts (50 MB). Nothing was
