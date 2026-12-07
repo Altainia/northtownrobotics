@@ -31,10 +31,10 @@
 namespace tasks
 {
 	long long task_db::record_comment_event_locked(long long          comment_id,
-	                                          long long          actor_id,
-	                                          const std::string& event_type,
-	                                          const std::string& old_body,
-	                                          const std::string& new_body)
+	                                               long long          actor_id,
+	                                               const std::string& event_type,
+	                                               const std::string& old_body,
+	                                               const std::string& new_body)
 	{
 		auto event         = std::make_unique<task_comment_event_record>();
 		event->comment_id  = comment_id;

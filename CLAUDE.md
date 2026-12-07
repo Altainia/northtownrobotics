@@ -1328,10 +1328,10 @@ admin tab bar and the task sub-nav use it. `ui::in_place(anchor)` is for a link 
 answers in place (the attendance sort headers): the script stops only the plain click's page load,
 and the handler ignores a modified click (`WMouseEvent::modifiers()`), so Ctrl-click opens a tab.
 **A control rebuilt under the focus is refocused with `ui::focus_in_place({id, …})`
-(`src/widgets/focus.hpp`, with `ui::focus_heading_in_place`), never `setFocus`**: when the focused element is removed, Wt.js focuses the last element of its own focus
-history still on the page (a link at the top pressed to get there), and `setFocus` arrives after
-that jump. Measure a jump in a test with `e2e/scroll-watch.ts`, which also catches one put back
-within a frame.
+(`src/widgets/focus.hpp`, with `ui::focus_heading_in_place`), never `setFocus`**: when the focused
+element is removed, Wt.js focuses the last element of its own focus history still on the page (a link at
+the top pressed to get there), and `setFocus` arrives after that jump. Measure a jump in a test with
+`e2e/scroll-watch.ts`, which also catches one put back within a frame.
 
 **`src/widgets/focus.hpp` — moving the focus in the response that rebuilt what held it.**
 `ui::focus_in_place({id, …})` focuses the first of those ids on the page, without scrolling, from

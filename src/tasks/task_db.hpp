@@ -709,10 +709,10 @@ namespace tasks
 
 		// Assumes the caller holds a transaction.
 		long long record_comment_event_locked(long long          comment_id,
-		                                 long long          actor_id,
-		                                 const std::string& event_type,
-		                                 const std::string& old_body,
-		                                 const std::string& new_body);
+		                                      long long          actor_id,
+		                                      const std::string& event_type,
+		                                      const std::string& old_body,
+		                                      const std::string& new_body);
 		comment_entry comment_from_locked(const Wt::Dbo::ptr<task_comment_record>& row);
 		// Whether the named task is archived — and so frozen. For the write
 		// paths that reach a task only through a row that references it (a
