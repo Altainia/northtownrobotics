@@ -366,15 +366,9 @@
     // Chosen: closed until the cursor leaves this word (a name followed by
     // punctuation leaves the cursor in it).
     dismissed = { field: field, start: word.start };
-    var md = window.ntrMd;
-    if (md && md.apply) {
-      md.apply(field, { value: next.value, start: next.cursor, end: next.cursor });
-    } else {
-      field.focus();
-      field.setRangeText(next.value, 0, field.value.length, 'end');
-      field.setSelectionRange(next.cursor, next.cursor);
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    }
+    // As typing, undoable: md_editor.js is always loaded before this script
+    // (site_shell.cpp requires it first), so ntrMd.apply is there.
+    window.ntrMd.apply(field, { value: next.value, start: next.cursor, end: next.cursor });
   }
 
   // ── Where the list goes: under the @, or above it without room ──

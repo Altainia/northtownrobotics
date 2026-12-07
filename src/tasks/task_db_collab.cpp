@@ -354,6 +354,16 @@ namespace tasks
 		auto after = comment_from_locked(row);
 		guard->commit();
 		after.version = row.version();
+
+		// Everyone the edit names for the first time starts watching, as a
+		// post's mentions do (engage_watches_for_comment): deliberate, so a
+		// stored unwatch is overturned. After the commit, because
+		// engage_watch opens its own transaction. A name the comment
+		// already had is not named anew, so it engages nothing.
+		for(const long long user_id: added)
+		{
+			engage_watch(user_id, after.task_id);
+		}
 		return after;
 	}
 

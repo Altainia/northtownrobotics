@@ -998,9 +998,7 @@ press) and resolves the new body by the rules above with the *editor* left out (
 else's comment can mention its author). Each account not already in the comment's `task_mention` rows
 gets a row and one "mentioned" notification, in the edit's transaction. A name the edit removes keeps its
 row and notification, so the "Mentioned:" line can name someone the text no longer does; a name removed
-and typed back is not notified again. An edit does not re-engage watches the way a post does
-(`engage_watches_for_comment`): a newly mentioned member who had stopped watching is notified once but
-hears nothing further unless they watch again.
+and typed back is not notified again.
 
 **A comment's author is told when someone else edits or deletes it.** A deletion is `comment_deleted`
 ("deleted your comment"; the digest says it as "deleted your comment on ..."), written in the delete's

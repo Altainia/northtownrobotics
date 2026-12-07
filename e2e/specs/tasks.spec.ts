@@ -4291,6 +4291,51 @@ test.describe('@mention suggestions', () => {
     await expect(page.locator('#archive-dialog-confirm')).toBeHidden();
     await expect(page.locator('#archive-reason')).toBeFocused();
   });
+
+  test("in the task quick look, Escape closes only the list, never the popup or its question", async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: taskTitle }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await typeInto(page, '#board-dialog #comment-body', `Ask @${tag}`);
+    // Built inside the popup, so it is above it and can be pressed.
+    await expect(dialog.locator('#mention-list')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(list(page)).toBeHidden();
+    await expect(dialog).toBeVisible();
+    // The typing is work, but the Escape was the list's: no discard question.
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    await expect(dialog.locator('#comment-body')).toBeFocused();
+    await expect(dialog.locator('#comment-body')).toHaveValue(`Ask @${tag}`);
+  });
+
+  test('choosing a name marks the form unsaved', async ({ page }) => {
+    await gotoSettled(page, taskPath);
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    // A comment whose @ word names nobody yet: no name starts with the tag.
+    const body = `Choose cc @${tag}`;
+    await submitForm(page, [['#comment-body', body]], '#comment-post');
+    const item = page.locator('.comment-thread li', { hasText: body });
+    await expect(item).toBeVisible();
+    const id = (await item.getAttribute('id'))!.replace('comment-', '');
+
+    await clickSettled(page, `#comment-edit-${id}`);
+    const input = page.locator(`#comment-edit-input-${id}`);
+    const saveEdit = page.locator(`#comment-save-${id}`);
+    await expect(input).toBeFocused();
+    // The cursor into the @ word, typing nothing: the list opens, the form
+    // still clean.
+    await page.keyboard.press('ControlOrMeta+End');
+    await expect(list(page)).toBeVisible();
+    await expect(saveEdit).toBeDisabled();
+
+    // The choice alone is the change.
+    await page.keyboard.press('Enter');
+    await expect(input).toHaveValue(`Choose cc @${smith.name} `);
+    await expect(saveEdit).toBeEnabled();
+    await expect(saveEdit).toHaveText('Save edit');
+  });
 });
 
 // ── A coach editing a member's comment tells the member ────────────────────

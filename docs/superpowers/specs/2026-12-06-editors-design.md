@@ -174,6 +174,7 @@ Each field is marked by the server, for example `data-md-editor`. It gets a tool
 - Names already mentioned are not notified again.
 - A name removed by the edit keeps its notification and its mention row, so history is not rewritten.
 - The "Mentioned:" line shows the comment's mentions after the edit.
+- Each such account starts watching the task, as a post's mentions do (`engage_watch`, after the edit's commit, overturning a stored unwatch); a name the comment already had engages nothing (editors leftovers).
 
 **The author is told of someone else's edit (the user's decision).** When a comment is edited by anyone but its author, the author gets a `comment_edited` notification, "edited your comment" (bell, `/notifications`, and the digest), in the edit's transaction, with the comment event's id as its `event_id` so each edit is its own row. Not when the author edits their own comment, and not when the author no longer holds `use_task_board`. At most one row per person per event, the most specific kind winning: for an edit, `comment_edited`, then `mentioned` (an edit writes no ordinary watcher row). The post and a later edit are separate events, so a watcher who was watching at the post and is newly named by an edit holds a "commented" row and a "mentioned" one. An edit that changes nothing writes no event and tells nobody.
 

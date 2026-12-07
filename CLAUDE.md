@@ -451,7 +451,9 @@ a "+ New task" or "+ Add" pressed after the grant went (removed, or the role cha
 (`board_view::refuse_create`). The comment thread's post, edit, delete and attachment refuse an account
 that no longer holds `use_task_board` (`comment_thread::may_use_board`). **A comment edit notifies the
 names it adds** (`task_db::edit_comment` takes the fresh roster: new `task_mention` rows and "mentioned"
-notifications in the edit's transaction, the editor never notified, a removed name keeping its row), and
+notifications in the edit's transaction, the editor never notified, a removed name keeping its row, so a
+name typed back is not notified again; and, after the commit, a watch for each name it adds, overturning a
+stored unwatch, as a post's mentions do), and
 **tells the comment's author when someone else edits it** (`comment_edited`, "edited your comment", at
 most one row per person per event, winning over "mentioned" for an author the edit also names; none when
 the author edits their own comment or no longer holds `use_task_board`), and likewise **tells the author

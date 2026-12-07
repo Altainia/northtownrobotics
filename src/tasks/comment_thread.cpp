@@ -19,14 +19,14 @@
 #include "tasks/activity_feed.hpp"
 #include "tasks/attachment_guard.hpp"
 #include "tasks/attachment_limits.hpp"
+#include "tasks/board_roster.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
-#include "tasks/board_roster.hpp"
-#include "widgets/md_editor.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/focus.hpp"
+#include "widgets/md_editor.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks

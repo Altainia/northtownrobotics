@@ -417,6 +417,62 @@ TEST_CASE("an edit removing @Alex Smith keeps their row and notification",
 	CHECK(db.notifications_for(99, true, 0, 0).size() == 1);
 }
 
+TEST_CASE("a name removed by one edit and typed back by the next notifies nobody again",
+          "[notification_rows][edit_mentions]")
+{
+	temp_db        file{"tasks-notif-rows-edit-retyped"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{99, "Alex Smith"}};
+
+	const auto id      = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto comment = db.post_comment(id, 7, "@Alex Smith look", roster);
+	auto       v       = db.comments_for(id).front().version;
+
+	const auto removed = db.edit_comment(comment, "never mind", v, 7, roster);
+	REQUIRE(removed.has_value());
+	const auto back = db.edit_comment(comment, "@Alex Smith look again", removed->version, 7, roster);
+	REQUIRE(back.has_value());
+
+	// The post's row alone, and the one mention row.
+	const auto alex = db.notifications_for(99, true, 0, 0);
+	REQUIRE(alex.size() == 1);
+	CHECK(alex.front().kind == "mentioned");
+	CHECK(db.mentioned_in(comment) == std::vector<long long>{99});
+	CHECK(count_where(file.path(), "user_id = 99") == 1);
+}
+
+TEST_CASE("an edit that newly names someone starts a watch for them, as a post does",
+          "[notification_rows][edit_mentions]")
+{
+	temp_db        file{"tasks-notif-rows-edit-watch"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{99, "Alex Smith"}, {55, "Bo Park"}, {44, "Cam Lee"}};
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+	// Cam is named by the post and has since stopped watching; Bo stopped
+	// watching before being named at all; Alex has never watched.
+	const auto comment = db.post_comment(id, 7, "@Cam Lee look", roster);
+	db.set_watching(44, id, false);
+	db.set_watching(55, id, false);
+	REQUIRE(db.watch_for(99, id).value == tasks::watch_state::kind::absent);
+	const auto v = db.comments_for(id).front().version;
+
+	// The edit names Alex and Bo for the first time and keeps Cam.
+	REQUIRE(db.edit_comment(comment, "@Cam Lee look, and @Alex Smith and @Bo Park", v, 7, roster).has_value());
+	CHECK(db.watch_for(99, id).watching());
+	// Deliberate, so it overturns a stored unwatch, as a post's mention does.
+	CHECK(db.watch_for(55, id).watching());
+	// A name the comment already had is not named anew.
+	CHECK(db.watch_for(44, id).value == tasks::watch_state::kind::explicitly_off);
+
+	// The watch decides who hears what comes next.
+	REQUIRE(db.post_comment(id, 7, "next", roster) != 0);
+	const auto alex = db.notifications_for(99, true, 0, 0);
+	CHECK(count_kind(alex, "mentioned") == 1);
+	CHECK(count_kind(alex, "commented") == 1);
+	CHECK(count_kind(db.notifications_for(44, true, 0, 0), "commented") == 0);
+}
+
 TEST_CASE("with Alex Smith and Alex Smithers, an edit adding '@Alex Smith,' notifies only Alex Smith",
           "[notification_rows][edit_mentions]")
 {
