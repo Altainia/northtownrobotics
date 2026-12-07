@@ -1,0 +1,102 @@
+#pragma once
+
+#include <Wt/WDateTime.h>
+
+#include <cstdint>
+#include <string>
+
+#include "auth/role.hpp"
+#include "auth/session_data.hpp"
+
+// Team documents (spec 2026-12-07-team-documents-design.md): files a coach
+// uploads under headings, each visible to a chosen set of roles. This header
+// is the vocabulary: who may open a document, what a refusal says, and the
+// shapes document_db and document_store trade in. No database here.
+namespace documents
+{
+	// The roles a document is visible to, one bit per auth::role
+	// (1 << int(role)): selected roles, not a hierarchy. Stored as one integer
+	// column, so a document stays one row.
+	using role_set = std::uint8_t;
+
+	constexpr role_set role_bit(auth::role r) { return static_cast<role_set>(1U << static_cast<unsigned>(r)); }
+
+	// Every bit a role can set; anything above is not a role and is dropped.
+	inline constexpr role_set all_roles_mask = 0x1F;
+
+	// Signed in, and either holding administer_site (who sees every document)
+	// or holding a role in `roles`. Every refusal is the ordinary 404 to the
+	// caller, never a 403 or a sign-in prompt.
+	bool may_open(const auth::session_data& s, role_set roles);
+
+	// "Visible to: Students and Parents": the role labels in the order
+	// Students, Parents, Mentors, Coaches, Admins, through text::join_and.
+	// Empty for an empty set, which no stored document has.
+	std::string visible_to_line(role_set roles);
+
+	struct heading_entry
+	{
+		long long   id{0};
+		std::string title;
+		int         position{0};
+	};
+
+	struct document_entry
+	{
+		long long     id{0};
+		long long     heading_id{0};
+		std::string   title;
+		std::string   description;
+		// The uploaded file's name, kept only here: the download's suggested
+		// name. The stored file is "<id>.<kind>", never this.
+		std::string   display_name;
+		// A media::file_kinds or media::image_file_kinds name.
+		std::string   kind;
+		std::int64_t  size_bytes{0};
+		role_set      roles{0};
+		int           position{0};
+		Wt::WDateTime uploaded_at;
+		long long     uploaded_by{0};
+	};
+
+	enum class document_error
+	{
+		not_found,
+		heading_not_found,
+		heading_not_empty,
+		empty_title,
+		no_roles,
+		// The database was held past db::busy_timeout_ms, or failed otherwise.
+		busy,
+		// The file could not be written; nothing was kept.
+		file_failed,
+	};
+
+	// The plan's exact copy. empty_title is the document's ("Give the
+	// document a title."); a heading's form says heading_sentence_for.
+	std::string sentence_for(document_error e);
+	// As sentence_for, but empty_title is "Give the heading a title.": the
+	// sentence for add_heading's and rename_heading's refusals.
+	std::string heading_sentence_for(document_error e);
+
+	struct document_fields
+	{
+		long long   heading_id{0};
+		std::string title;
+		std::string description;
+		role_set    roles{0};
+	};
+
+	struct new_document
+	{
+		document_fields fields;
+		std::string     client_filename;
+		long long       uploaded_by{0};
+	};
+
+	enum class move
+	{
+		up,
+		down,
+	};
+} // namespace documents

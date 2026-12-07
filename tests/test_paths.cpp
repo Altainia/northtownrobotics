@@ -103,7 +103,7 @@ TEST_CASE("the tasks prefix reserves its slug")
 	// The reservation is derived, not hand-written. If someone adds a prefix
 	// to claimed_prefixes and this count is not updated, that is the reminder
 	// that seed_loader's refusal list just changed.
-	CHECK(paths::claimed_prefixes.size() == 16);
+	CHECK(paths::claimed_prefixes.size() == 18);
 }
 
 TEST_CASE("the attachment prefix reserves its slug")
@@ -124,7 +124,7 @@ TEST_CASE("verify is a reserved prefix, so no page can take that slug")
 	// these, and /verify/<token> is dispatched before page lookup — so a page
 	// at that slug would be unreachable in a way nobody would diagnose
 	// quickly.
-	CHECK(paths::claimed_prefixes.size() == 16);
+	CHECK(paths::claimed_prefixes.size() == 18);
 	CHECK(paths::reserved_slugs().contains("verify"));
 }
 
@@ -172,12 +172,12 @@ TEST_CASE("account is a claimed prefix, so no page can take that slug")
 	CHECK(paths::change_password_path.starts_with(paths::account_prefix));
 }
 
-TEST_CASE("claimed_prefixes holds notifications (16 entries)")
+TEST_CASE("claimed_prefixes holds notifications")
 {
 	// /notifications is routed ahead of page lookup (the notifications page,
 	// moved out of /tasks): a page slugged "notifications" would be
 	// unreachable.
-	CHECK(paths::claimed_prefixes.size() == 16);
+	CHECK(paths::claimed_prefixes.size() == 18);
 	CHECK(paths::reserved_slugs().contains("notifications"));
 	CHECK(paths::notifications_prefix == "/notifications/");
 }
@@ -200,4 +200,18 @@ TEST_CASE("is_signed_in_path names the paths whose page depends on who is signed
 		CAPTURE(path);
 		CHECK_FALSE(paths::is_signed_in_path(path));
 	}
+}
+
+TEST_CASE("documents and document are claimed prefixes, so no page can take those slugs")
+{
+	// /documents is the team documents page, routed ahead of page lookup, and
+	// /document/<id> is the download, a mounted resource: two first segments
+	// so the resource never stops Wt's httpd handing a bare /documents to the
+	// app (the /attendance trap).
+	const auto reserved = paths::reserved_slugs();
+	CHECK(reserved.contains("documents"));
+	CHECK(reserved.contains("document"));
+	CHECK(paths::documents_path == "/documents");
+	CHECK(paths::documents_prefix == "/documents/");
+	CHECK(paths::document_prefix == "/document/");
 }

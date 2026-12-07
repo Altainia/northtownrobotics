@@ -1,0 +1,121 @@
+#pragma once
+
+#include <Wt/Dbo/Dbo.h>
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/WtSqlTraits.h>
+#include <Wt/WDateTime.h>
+
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "db/immediate_sqlite3.hpp"
+#include "documents/document.hpp"
+
+namespace documents
+{
+	struct heading_record
+	{
+		std::string title;
+		int         position{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, title, "title");
+			Wt::Dbo::field(a, position, "position");
+		}
+	};
+
+	struct document_record
+	{
+		long long     heading_id{0};
+		std::string   title;
+		std::string   description;
+		std::string   display_name;
+		std::string   kind;
+		long long     size_bytes{0};
+		// documents::role_set, one bit per auth::role.
+		int           roles{0};
+		int           position{0};
+		Wt::WDateTime uploaded_at;
+		long long     uploaded_by{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, heading_id, "heading_id");
+			Wt::Dbo::field(a, title, "title");
+			Wt::Dbo::field(a, description, "description");
+			Wt::Dbo::field(a, display_name, "display_name");
+			Wt::Dbo::field(a, kind, "kind");
+			Wt::Dbo::field(a, size_bytes, "size_bytes");
+			Wt::Dbo::field(a, roles, "roles");
+			Wt::Dbo::field(a, position, "position");
+			Wt::Dbo::field(a, uploaded_at, "uploaded_at");
+			Wt::Dbo::field(a, uploaded_by, "uploaded_by");
+		}
+	};
+
+	// The only class that touches document_heading and document (domain
+	// "documents", from createTables() at its baseline; no migration yet, so
+	// the first column added needs the pragma_table_info guard). Every
+	// read-then-write takes the write lock first (db::read_then_write), so it
+	// waits out another writer for db::busy_timeout_ms rather than failing at
+	// once on promoting a read lock. Positions are unique within their scope
+	// (the headings; a heading's documents) and may have gaps.
+	class document_db
+	{
+	public:
+		explicit document_db(const std::string& db_path);
+
+		// By position.
+		std::vector<heading_entry> headings();
+		// By their heading's position, then their own.
+		std::vector<document_entry> documents();
+		std::optional<document_entry> find(long long id);
+
+		// Appended last. Titles are trimmed; an empty one is empty_title.
+		std::expected<long long, document_error> add_heading(std::string_view title);
+		std::expected<void, document_error> rename_heading(long long id, std::string_view title);
+		// At an end: no change, no error.
+		std::expected<void, document_error> move_heading(long long id, move m);
+		// heading_not_empty while any document remains under it.
+		std::expected<void, document_error> delete_heading(long long id);
+
+		// A new heading appends it last there.
+		std::expected<void, document_error> update_document(long long id, const document_fields& f);
+		// Within its heading; at an end, no change and no error.
+		std::expected<void, document_error> move_document(long long id, move m);
+
+		// The row half of document_store's add_document: checks the fields
+		// (empty_title, no_roles, heading_not_found) and inserts the row last
+		// under its heading, uploaded now. Answers the new id. No file.
+		std::expected<long long, document_error> insert_document(const document_fields& f,
+		                                                         std::string_view       display_name,
+		                                                         std::string_view       kind,
+		                                                         std::int64_t           size_bytes,
+		                                                         long long              uploaded_by);
+
+		// Deletes row `id`; false when there is none. add_document's rollback.
+		bool erase(long long id);
+
+		// Removes row `id` once `before` has answered true for it, all under
+		// the write lock, taken before the row is read: what `before` does
+		// (removing the file) happens only while no other writer can come
+		// between it and the row's delete. not_found when there is no row;
+		// file_failed when `before` answered false (the row is kept). A
+		// database failure throws Wt::Dbo::Exception before `before` runs, or
+		// after it with the row kept.
+		std::expected<void, document_error> remove_after(long long                                       id,
+		                                                 const std::function<bool(const document_entry&)>& before);
+
+	private:
+		Wt::Dbo::Session       m_dbo;
+		db::immediate_sqlite3* m_conn{nullptr};
+	};
+} // namespace documents

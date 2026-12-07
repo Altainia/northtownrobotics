@@ -3432,3 +3432,26 @@ TEST_CASE("a file the server refused in the picker names the server's limit", "[
 	CHECK(render(host.root).find("That file is larger than the server accepts (20 MB). Nothing was uploaded.") !=
 	      std::string::npos);
 }
+
+TEST_CASE("a team document's image is never offered on the Choose tab", "[picker][unlisted][documents]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "documents/1.png", valid_png());
+	plant(fixture, "img/loose-photo.png", valid_png());
+
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+
+	// The img/ file is offered, so the group is built; the document is not in it.
+	unlisted_tile_for(host.root, "img/loose-photo.png");
+	const auto group = render(*find_by_id<Wt::WWidget>(host.root, "picker-unlisted"));
+	CHECK(group.find("documents/") == std::string::npos);
+	CHECK(group.find("1.png") == std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-unlisted-1") == nullptr);
+}

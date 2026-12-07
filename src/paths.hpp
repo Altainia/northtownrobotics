@@ -96,12 +96,25 @@ namespace paths
 	inline constexpr std::string_view notifications_path   = "/notifications";
 	inline constexpr std::string_view notifications_prefix = "/notifications/";
 
+	// Team documents. /documents is the page, routed by northtown_app ahead
+	// of page lookup (the ordinary 404 signed out or for anyone a document is
+	// not for); /document/<id> is the download, a mounted resource. Two first
+	// segments on purpose: a resource mounted under /documents/ would stop
+	// Wt's httpd handing a bare /documents to the app (the /attendance trap),
+	// so nothing may be mounted under documents_prefix. Like /attachment/,
+	// /document/ must reach the app through Caddy and never be file-served,
+	// or its role check never runs.
+	inline constexpr std::string_view documents_path   = "/documents";
+	inline constexpr std::string_view documents_prefix = "/documents/";
+	inline constexpr std::string_view document_prefix  = "/document/";
+
 	// Every path prefix something other than a content page answers on.
 	//
-	// Two sources, one list. The first twelve are mounted or routed by the
+	// Two sources, one list. The first fourteen are mounted or routed by the
 	// application (the media resource, claim links, robot pages, the admin
 	// surface, tasks, task attachments, the theme switch, the unlisted-file
-	// preview, attendance, the account pages, notifications); the last four are served straight from the docroot
+	// preview, attendance, the account pages, notifications, the documents
+	// page and a document's download); the last four are served straight from the docroot
 	// allow-list README.md documents. Both kinds fail the same way: Wt's
 	// built-in httpd answers under a mounted resource's or a static
 	// directory's prefix before the request reaches the application, so a
@@ -113,7 +126,7 @@ namespace paths
 	// of sync twice — once with paths::media_prefix, once by omitting
 	// wt-resources until a final review caught it. Adding a static prefix or
 	// mounting a resource means adding one line here and nothing else.
-	inline constexpr std::array<std::string_view, 16> claimed_prefixes{
+	inline constexpr std::array<std::string_view, 18> claimed_prefixes{
 	  media_prefix,         // "/asset/"
 	  claim_prefix,         // "/claim/"
 	  verify_prefix,        // "/verify/"
@@ -126,6 +139,8 @@ namespace paths
 	  attendance_prefix,    // "/attendance/"
 	  account_prefix,       // "/account/"
 	  notifications_prefix, // "/notifications/"
+	  documents_prefix,     // "/documents/"
+	  document_prefix,      // "/document/"
 	  "/css/",
 	  "/js/",
 	  "/fonts/",

@@ -586,9 +586,13 @@ loudly at seed time. `paths::claimed_prefixes` is the single list; add a line th
 resource or adding a static prefix. `paths::reserved_slugs` also holds the retired GoDaddy robot
 paths (`paths::legacy_robot_paths`,
 each a 301 mounted at its own path, so a page slugged `tim-16` would be shadowed). `claimed_prefixes`
-currently holds sixteen entries: `asset`, `claim`, `verify`,
+currently holds eighteen entries: `asset`, `claim`, `verify`,
 `robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `account`, `notifications`,
-`css`, `js`, `fonts` and `wt-resources`. `notifications` is `/notifications` and
+`documents`, `document`, `css`, `js`, `fonts` and `wt-resources`. `documents` is `/documents`, the team
+documents page, routed before page lookup, and `document` is `/document/<id>`, a document's download, a
+mounted resource: two first segments so that nothing is ever mounted under `/documents/` (the
+`/attendance` trap), and `/document/` must reach the app over the reverse proxy and never be
+file-served, like `/attachment/`. `notifications` is `/notifications` and
 `/notifications/before/<id>`, the notifications page, dispatched before page lookup
 (`try_notifications_path`) and answering anyone without `use_task_board` with the ordinary 404; the
 bare `/notifications` reaches the app because nothing is mounted under it, and nothing may be.
@@ -694,6 +698,18 @@ pending → publish → flip sequence and deletes its row. **Do not hand-copy fi
 with no row is not in the tray, and a row with no file draws nothing. A photo a draft uses cannot be
 deleted from the Photos tab. The key stays neutral on purpose: it ends up in History and in
 `--export-content`, and a student's file name would put their name there for good.
+
+**`media/documents/` holds the team documents' files, outside git like the rest of `media/`.** Created
+on first upload, never provisioned; one `document` row each (domain `documents`,
+`documents::document_db`; `documents::add_document` / `remove_document` in
+`src/documents/document_store.hpp` write and remove the row and the file together), stored **byte for
+byte** (no shrink, no metadata stripping, no SVG clean: a photo keeps its camera's location, which the
+upload form says) under a **neutral name**, `<id>.<kind>`, never the uploaded name, which only the row
+keeps (`display_name`). Never file-served: only the `/document/<id>` download, which checks the
+document's roles. **Not site images**: no manifest entry, picker, tray, worklist, `/unlisted/`, History
+or `--export-content` reads it (`find_unlisted_files` scans `img/` and `pending/` only; a test in
+`test_media_store.cpp` and one in `test_image_picker.cpp` pin it). **Do not hand-copy files in or out**:
+a file with no row is nobody's, and a row with no file downloads nothing.
 
 **libvips 8.15's API only.** Raster uploads are decoded and re-encoded by libvips
 (`src/media/image_shrink.cpp`: `vips_image_new_from_buffer` for the header and the 100-megapixel
@@ -815,7 +831,8 @@ digest time, every notification and whether it was read, every attachment row, a
 contact submission, every contact read mark, every account's email address and verification
 state, every member's Dates and times setting, every draft of a page, robot, sponsor and event, every
 person's unsaved copies of them (`unsaved_copy`), and the photo tray's rows (without
-which the files in `media/tray/` are nobody's), the mail outbox, and attendance: every student's
+which the files in `media/tray/` are nobody's), every team document's row and heading (without which
+the files in `media/documents/` are nobody's), the mail outbox, and attendance: every student's
 attendance number and who held each number when (the history every terminal entry is credited
 through), every entry the terminal sent and every correction to them, which forgotten sign-out
 notices each student has seen, and the roster change log the door terminal syncs from.
@@ -824,7 +841,10 @@ None of it is reproducible from `content/*.json`, and re-seeding discards all of
 **Seven domains carry real migrations; `tasks` is at version 7 and `auth` at version 7.** Two newer
 domains, `draft` (`content_draft`, `unsaved_copy`, `admin::draft_db`) and `tray` (`photo_tray`,
 `media::tray_db`), come from `createTables()` at their baseline. `tray` has no migration yet; the first
-column added to it needs the `pragma_table_info` guard. **`draft` is at version 4**: version 2 is the
+column added to it needs the `pragma_table_info` guard. An eighth domain, `documents`
+(`document_heading`, `document`, `documents::document_db`, a document's roles one integer bit set),
+also comes from `createTables()` at its baseline with no migration yet; the first column added to it
+needs the `pragma_table_info` guard. **`draft` is at version 4**: version 2 is the
 `unsaved_copy` table (guarded on `sqlite_master`), version 3 `unsaved_copy.photo_removed` (the
 takedown note) and version 4 `unsaved_copy.has_base_revision` and `base_revision` (the live revision a
 copy with no draft was made from), each column guarded on `pragma_table_info`, because version 2

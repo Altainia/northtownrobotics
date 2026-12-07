@@ -774,3 +774,17 @@ TEST_CASE("finishing several blocked uploads says why once", "[media_store]")
 		CHECK(media::finish_pending_uploads(fixture.manifest, fixture.media_root).size() == 1);
 	}
 }
+
+// Team documents are not site images: media/documents/ is a directory the
+// dashboard's unlisted-file scan (the Unlisted worklist's source) never reads.
+TEST_CASE("a file in media/documents/ is not an unlisted file", "[media_store][unlisted][documents]")
+{
+	editor_fixture fixture{"store-unlisted-documents"};
+	write_bytes(fixture.media_root / "documents" / "1.png", std::string{"\x89PNG\r\n\x1a\n", 8} + "a document image");
+	write_bytes(fixture.media_root / "documents" / "2.pdf", "%PDF-1.7");
+	write_bytes(fixture.media_root / "img" / "stray.png", "a stray");
+
+	const auto unlisted = media::find_unlisted_files(media::manifest_document{}, fixture.media_root);
+	REQUIRE(unlisted.size() == 1);
+	CHECK(unlisted[0].relative_path == "img/stray.png");
+}

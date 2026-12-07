@@ -1303,6 +1303,27 @@ target_include_directories(test_tray_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_tray_store PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_tray_store)
 
+# test_document_db — the documents domain's rows and the visibility rule.
+add_executable(test_document_db test_document_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_document_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_document_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_document_db)
+
+# test_document_store — accept_document, and a document's row and file together.
+add_executable(test_document_store test_document_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
+  ${NTR_IMAGE_GUARD_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_document_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_document_store PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_document_store)
+
 # test_image_shrink — media::shrink_image against libvips-made fixtures.
 add_executable(test_image_shrink test_image_shrink.cpp
   ${NTR_IMAGE_GUARD_SRC})
