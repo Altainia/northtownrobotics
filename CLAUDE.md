@@ -1585,6 +1585,16 @@ have. The bases come from `page_draft_base_of` / `item_draft_base_of` over the c
 mark their own fields around the answer, so a Save draft from the editor and one from the preview refuse
 the same things in the same words; a second copy of a check is the one that drifts.
 
+**`src/media/request_limit.hpp` — the server's request limit, and the sentence about it.**
+`media::server_refused_sentence(nothing_was)` is "That file is larger than the server accepts (N MB).
+Nothing was <uploaded|attached>.", built from the running server's `max-request-size`, which
+`media::set_max_request_bytes` records as each session starts (`media::max_request_bytes()` reads
+it; tests set it through `test_support::request_limit_guard`). The size is whole MB rounded down, or
+KB below 1 MB and never below 1 KB (`request_limit_text`). Header-only, no Wt. The four `fileTooLarge`
+handlers (`/admin/media`'s upload form, the picker's Add tab, the Photos tab, and a task attachment)
+use it, and so does `tasks::attachment_ceiling_mb`. **A fifth upload's refusal uses it**, never a
+size written into a sentence.
+
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a
 `var(--color-*)` custom property, never a palette colour: `$roles-light` and `$roles-dark`
@@ -1601,16 +1611,6 @@ the role in both maps; the `$pair-*` plus its `$contrast-pairs` entry in both pa
 name in `LIGHT_PAIRS` in `tests/js/test_contrast.mjs`; and the component — and skipping the
 pair ships a combination nobody measured in one of the two themes. The QR code is the exception:
 `svg.cpp` paints literal black on white and no role may reach it.
-
-**`src/media/request_limit.hpp` — the server's request limit, and the sentence about it.**
-`media::server_refused_sentence(nothing_was)` is "That file is larger than the server accepts (N MB).
-Nothing was <uploaded|attached>.", built from the running server's `max-request-size`, which
-`media::set_max_request_bytes` records as each session starts (`media::max_request_bytes()` reads
-it; tests set it through `test_support::request_limit_guard`). The size is whole MB rounded down, or
-KB below 1 MB and never below 1 KB (`request_limit_text`). Header-only, no Wt. The four `fileTooLarge`
-handlers (`/admin/media`'s upload form, the picker's Add tab, the Photos tab, and a task attachment)
-use it, and so does `tasks::attachment_ceiling_mb`. **A fifth upload's refusal uses it**, never a
-size written into a sentence.
 
 ## Testing
 
