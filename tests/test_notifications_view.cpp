@@ -1087,6 +1087,29 @@ TEST_CASE("every kind the backfill can write has its own sentence", "[notificati
 	CHECK(tasks::verb_phrase("no-such-kind") == "updated this task");
 }
 
+TEST_CASE("every notification kind is spelled in the exact words the screen uses", "[notifications_view]")
+{
+	const std::vector<std::pair<std::string, std::string>> table{
+	  {"commented", "commented on this task"},
+	  {"mentioned", "mentioned you on this task"},
+	  {"comment_edited", "edited your comment"},
+	  {"comment_deleted", "deleted your comment"},
+	  {"assigned", "assigned you to this task"},
+	  {"unassigned", "removed you from this task"},
+	  {"created", "created this task"},
+	  {"edited", "edited this task"},
+	  {"moved", "moved this task"},
+	  {"archived", "archived this task"},
+	  {"unarchived", "restored this task from the archive"},
+	  {"assignee_purged", "removed a departed member from this task's assignees"},
+	};
+	for(const auto& [kind, words]: table)
+	{
+		INFO(kind);
+		CHECK(tasks::verb_phrase(kind) == words);
+	}
+}
+
 TEST_CASE("before_id starts the page below that id", "[notifications_view]")
 {
 	Wt::Test::WTestEnvironment env;

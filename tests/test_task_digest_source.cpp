@@ -503,3 +503,37 @@ TEST_CASE("an assignment and its removal reach the digest as English, not tokens
 	// Newest first; each fits the digest's "<actor> <phrase> on "<title>"".
 	CHECK(kinds == std::vector<std::string>{"removed you as an assignee", "assigned you"});
 }
+
+TEST_CASE("someone else editing or deleting a member's comment reaches their digest in words",
+          "[task_digest_source]")
+{
+	temp_db        file{"tasks-digest-source-comment-notices"};
+	auth::user_db  users{file.path()};
+	tasks::task_db board{file.path()};
+
+	const auto admin = make_admin(users);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	verify_address(users, ada, "ada@example.org");
+	tasks::user_prefs_entry prefs;
+	prefs.digest_at_minutes = 8 * 60;
+	board.set_prefs(ada, prefs);
+
+	const std::vector<tasks::roster_entry> roster{{ada, "Ada"}, {admin, "Root"}};
+	const auto task_id = board.create_task(minimal_task("Chassis mount"), admin);
+	const auto first   = board.post_comment(task_id, ada, "first", roster);
+	const auto second  = board.post_comment(task_id, ada, "second", roster);
+	REQUIRE(first != 0);
+	REQUIRE(second != 0);
+	const auto versions = board.comments_for(task_id);
+	REQUIRE(board.edit_comment(first, "first, fixed", versions.front().version, admin, roster).has_value());
+	REQUIRE(board.delete_comment(second, admin, roster));
+
+	const auto recipients = tasks::digest_recipients(board, users, always_due);
+	REQUIRE(recipients.size() == 1);
+	std::vector<std::string> kinds;
+	for(const auto& item: recipients[0].items)
+	{
+		kinds.push_back(item.kind);
+	}
+	CHECK(kinds == std::vector<std::string>{"deleted your comment", "edited your comment"});
+}

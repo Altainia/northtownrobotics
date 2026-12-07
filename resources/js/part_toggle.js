@@ -18,6 +18,10 @@
 // shown right with no script run. Without JavaScript every field shows,
 // nothing is cleared, and the server ignores a field whose box is unticked.
 //
+// aria-required is set again only on a box's `change` event and on nodes
+// arriving. A server-side `setChecked` on a box already on the page must
+// therefore rebuild the fields, as the event editor does, or call the script.
+//
 // One delegated listener, so a form Wt rebuilds needs nothing re-bound, and
 // no Wt::JSlot (CLAUDE.md, "No Wt::JSlot for client-only behaviour").
 (function () {

@@ -4439,15 +4439,28 @@ test.describe('an edited comment tells its author', () => {
         await gotoSettled(coach, taskPath);
         await clickSettled(coach, coach.locator(`#comment-delete-${ownId}`));
         await clickSettled(coach, coach.locator(`#comment-delete-confirm-${ownId}-action`));
-        await expect(coach.locator(`#comment-${ownId} .comment-deleted, #comment-${ownId}.comment-deleted`).first()).toBeVisible();
+        await expect(coach.locator(`#comment-${ownId} .comment-deleted`)).toBeVisible();
       } finally {
         await coach.close();
       }
 
+      // The bell counts it before anyone opens the list.
       await gotoSettled(member, '/notifications');
+      await expect(member.locator('#notification-toggle')).toHaveAccessibleName('Notifications: 1 unread');
       const group = member.locator('.notification-group', { hasText: taskTitle });
       await expect(group).toContainText('deleted your comment');
       await expect(group).not.toContainText(text);
+
+      // Opening the task reads it: the bell drops back, and the row, shown
+      // with read notifications on, reads as read.
+      await gotoSettled(member, taskPath);
+      await expect(member.locator('#notification-toggle')).toHaveAccessibleName('No unread notifications');
+      await gotoSettled(member, '/notifications');
+      await member.locator('#notifications-show-read').check();
+      const readRow = member.locator('.notification-group li.notification-read', { hasText: 'deleted your comment' });
+      await expect(readRow).toBeVisible();
+      await expect(readRow.locator('[id^="notification-mark-"]')).toHaveText('Mark unread');
+      await expect(readRow).not.toContainText(text);
     } finally {
       await context.close();
     }
