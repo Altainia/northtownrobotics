@@ -103,13 +103,17 @@ namespace media
 
 	bool tray_db::remove(long long id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		auto                 row = m_dbo.find<tray_record>().where("id = ?").bind(id).resultValue();
+		// Reads, then deletes: the write lock first (BEGIN IMMEDIATE), so the
+		// delete waits for another writer rather than failing at once with
+		// "database is locked" on promoting a deferred read lock.
+		db::read_then_write t{*m_conn, m_dbo};
+		auto                row = m_dbo.find<tray_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return false;
 		}
 		row.remove();
+		t.commit();
 		return true;
 	}
 
