@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "auth/session_data.hpp"
+#include "media/file_types.hpp"
 
 // Serves task attachments -- member-uploaded files attached to a task,
 // stored under <media-dir>/tasks/ (outside git, like all of media/, per
@@ -47,18 +48,13 @@ public:
 	// anything client-supplied, per the brief's containment requirement.
 	static std::string stored_name_for(long long id, std::string_view kind);
 
-	// The closed set of `kind` values this store can ever hold, because
-	// nothing writes anything else into it: the four image kinds
-	// attachment_guard sniffs (the site's own: JPEG, PNG, WebP, SVG), plus
-	// its document allow-list.
-	static constexpr std::array<std::string_view, 10> allowed_kinds{
-	  "jpeg", "png", "webp", "svg", "pdf", "csv", "txt", "step", "stl", "f3d",
-	};
-
+	// The closed set of `kind` values this store can ever hold is
+	// media::file_kinds plus media::image_file_kinds (media/file_types.hpp),
+	// because nothing writes anything else into it.
 	static bool is_allowed_kind(std::string_view kind);
 
 	// Parses "<positive-integer>.<kind>" from a request path -- one leading
-	// '/' tolerated, kind checked against allowed_kinds -- and returns kind
+	// '/' tolerated, kind checked against media::is_served_kind -- and returns kind
 	// on success. Anything else is refused here, before the path ever
 	// reaches safe_resolve: an extra path segment, a missing or a second
 	// dot, a non-digit id, an id-only or kind-only string, an unknown kind,

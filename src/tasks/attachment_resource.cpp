@@ -32,7 +32,7 @@ std::string attachment_resource::stored_name_for(long long id, std::string_view 
 
 bool attachment_resource::is_allowed_kind(std::string_view kind)
 {
-	return std::ranges::contains(allowed_kinds, kind);
+	return media::is_served_kind(kind);
 }
 
 std::optional<std::string> attachment_resource::parse_attachment_kind(const std::string& request_path)
@@ -118,39 +118,7 @@ bool attachment_resource::is_image_kind(std::string_view kind)
 
 std::string attachment_resource::mime_for_kind(std::string_view kind)
 {
-	if(kind == "jpeg")
-	{
-		return "image/jpeg";
-	}
-	if(kind == "png")
-	{
-		return "image/png";
-	}
-	if(kind == "webp")
-	{
-		return "image/webp";
-	}
-	if(kind == "svg")
-	{
-		return "image/svg+xml";
-	}
-	if(kind == "pdf")
-	{
-		return "application/pdf";
-	}
-	if(kind == "csv")
-	{
-		return "text/csv";
-	}
-	if(kind == "txt")
-	{
-		return "text/plain";
-	}
-	// step, stl, f3d: no browser-meaningful MIME type exists for the CAD
-	// formats. Unreachable for anything else -- kind has already passed
-	// is_allowed_kind by the time this is called from handleRequest -- kept
-	// as a defensive default rather than an unreachable-marked branch.
-	return "application/octet-stream";
+	return std::string{media::mime_for_kind(kind)};
 }
 
 std::optional<std::string> attachment_resource::disposition_for_kind(std::string_view kind)

@@ -786,8 +786,8 @@ provisioned up front — a `media/` tree copied from elsewhere without it works 
 attachment is added. **An image attachment goes through the site's image path**: anything that
 sniffs as JPEG, PNG, WebP or SVG is `media::prepare_upload`'s (40 MB received, shrunk, 8 MB stored,
 an SVG rebuilt by `clean_svg`, its notes said through `media::notes_sentence` on the new row), never
-a copy of it in `src/tasks`, and is served under the media CSP; anything else is the allow-list (STEP,
-STL, F3D, PDF, CSV, TXT) up to Board settings' "Largest task attachment (MB)"
+a copy of it in `src/tasks`, and is served under the media CSP; anything else is the allow-list
+(`media::file_kinds`: PDF, Word, Excel, PowerPoint, CSV, TXT, STEP, STL, F3D) up to Board settings' "Largest task attachment (MB)"
 (`task_settings.max_attachment_mb`, 1 to `tasks::attachment_ceiling_mb()`, which is the running
 server's `max-request-size` less 2 MB, `src/tasks/attachment_limits.hpp`), refused with "This file is
 larger than the board's limit of N MB."; a file over `max-request-size` itself, which Wt refuses first
@@ -902,7 +902,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Forty-four headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Forty-five headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -945,7 +945,7 @@ the same way. The forty-third, `md_editor`, came with the editors group, so that
 gets one toolbar, one link popup and the server's own preview, and the task page's Write / Preview
 stopped being a copy of its own. The forty-fourth, `request_limit`, came with the editors leftovers,
 so that every upload's "larger than the server accepts" sentence says the running server's limit
-rather than a size written in. Adding another copy of any of these is the specific mistake
+rather than a size written in. The forty-fifth, `file_types`, came with the team documents page, so that task attachments and the documents page share one list of file kinds, MIME types and labels. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1594,6 +1594,14 @@ KB from 1 KB, and bytes below that ("1 byte", "512 bytes") (`request_limit_text`
 handlers (`/admin/media`'s upload form, the picker's Add tab, the Photos tab, and a task attachment)
 use it, and so does `tasks::attachment_ceiling_mb`. **A fifth upload's refusal uses it**, never a
 size written into a sentence.
+
+**`src/media/file_types.hpp` — the one list of file types.** `media::file_kinds` (pdf, docx, xlsx, pptx,
+csv, txt, step, stl, f3d) and `image_file_kinds` (jpeg, png, webp, svg), with `is_file_kind`,
+`is_served_kind`, `file_kind_for_name` (the last extension of a client's name, any case, only for a
+non-image kind: an image is judged by its bytes, never its name), `mime_for_kind` (the three Office
+kinds their real types; CAD and anything unknown `application/octet-stream`) and `type_label` ("Word",
+"Excel", "PowerPoint"…). Header-only, no Wt. Task attachments (`accept_attachment`, `attachment_resource`)
+read it; growing the list is one deliberate edit here, never a second table.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a

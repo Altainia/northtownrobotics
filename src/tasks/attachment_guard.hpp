@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "media/file_types.hpp"
 #include "media/upload_guard.hpp"
 #include "tasks/attachment_limits.hpp"
 
@@ -57,13 +58,9 @@ namespace tasks
 		std::vector<std::string> notes{};
 	};
 
-	// The allow-list for non-image attachments: what a robotics shop actually
-	// attaches to a task — a CAD model, a drawing, a spreadsheet, a note.
-	// This is the line between hosting those and hosting arbitrary
-	// attacker-chosen bytes at a URL every board member can reach. It is a
-	// list precisely so that growing it is a deliberate edit, never an
-	// absent check.
-	inline constexpr std::array<std::string_view, 6> allowed_extensions{"step", "stl", "f3d", "pdf", "csv", "txt"};
+	// The allow-list for non-image attachments is media::file_kinds
+	// (media/file_types.hpp), shared with the team documents page: growing it
+	// is a deliberate edit there, never an absent check.
 
 	// Sniff, then extension — in that order, and the order is load-bearing.
 	// Sniff runs before the extension is ever consulted, so a real image

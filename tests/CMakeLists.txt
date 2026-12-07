@@ -2423,3 +2423,10 @@ add_executable(test_request_limit test_request_limit.cpp)
 target_include_directories(test_request_limit PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_request_limit PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_request_limit)
+
+# test_file_types — the one file-type list shared by task attachments and
+# the team documents page. Header-only, no Wt.
+add_executable(test_file_types test_file_types.cpp)
+target_include_directories(test_file_types PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_file_types PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_file_types)

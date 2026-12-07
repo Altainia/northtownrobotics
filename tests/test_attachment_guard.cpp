@@ -3,6 +3,7 @@
 #include <string>
 
 #include "media/image_shrink.hpp"
+#include "media/file_types.hpp"
 #include "tasks/attachment_guard.hpp"
 #include "text.hpp"
 #include "request_limit_guard.hpp"
@@ -193,6 +194,17 @@ TEST_CASE("a .pdf, .stl, .f3d, .csv and .txt are each accepted", "[attachment]")
 		const auto result = tasks::accept_attachment("scores.csv", "match,score\n1,42\n", board_limit);
 		REQUIRE(result.has_value());
 		CHECK(result->kind == "csv");
+	}
+	SECTION("Word, Excel and PowerPoint")
+	{
+		for(const char* name: {"plan.docx", "budget.XLSX", "deck.pptx"})
+		{
+			const auto result = tasks::accept_attachment(name, "PK\x03\x04 office bytes", board_limit);
+			REQUIRE(result.has_value());
+			CHECK(result->kind == media::file_kind_for_name(name));
+		}
+		const auto docx = tasks::accept_attachment("plan.docx", "PK\x03\x04 office bytes", board_limit);
+		CHECK(docx->kind == "docx");
 	}
 	SECTION("txt")
 	{
