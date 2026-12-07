@@ -4,37 +4,55 @@
 // and archive_form.cpp set it to a JSON array of display names, never
 // usernames, less the viewer's own).
 //
-// A CONVENIENCE, NOT THE AUTHORITY. Choosing a name only types "@Name " into
+// A CONVENIENCE, NOT THE AUTHORITY. Choosing a name only types "@Name" into
 // the field; what a posted text mentions is tasks::parse_mentions' answer on
-// the server against the roster as it stands at the press. The trailing space
-// is what keeps a chosen "Alex Smith" from reading as "Alex Smithers" there:
-// the parser's longest match must end at a word boundary.
+// the server against the roster as it stands at the press. What follows the
+// name (a space added when nothing else ends the word) is what keeps a chosen
+// "Alex Smith" from reading as "Alex Smithers" there: the parser's longest
+// match must end at a word boundary.
 //
 // When it opens: the cursor (no selection) is inside an @ word, an '@' at the
 // start of the text or after anything but a letter or digit (so
 // sam@example.com never counts), running to the next whitespace. The query
-// is the part between the '@' and the cursor; choosing replaces the whole
-// word, the part after the cursor included. It opens however the cursor got
-// there: typing, a click, the arrow keys. Escape closes it until the cursor
-// leaves that word.
+// is the word the @ starts, wherever the cursor sits in it, less punctuation
+// at its end, so an @ typed before an existing "Alex Smith" asks for "Alex".
+// A name matches when the query starts any word of it, or starts the name
+// with its spaces taken out ("@alexst" finds "Alex Steele"). It opens however
+// the cursor got there: typing, a click, the arrow keys. Escape closes it,
+// and a choice is made, until the cursor leaves that word.
+//
+// WHAT A CHOICE REPLACES: the @ and the longest text after it that matches
+// the start of the chosen name (case-insensitively, the name's spaces
+// skippable), cut back to where a word of the text ends, and never further.
+// So nothing typed is doubled or lost: "@|Alex Smith" stays "@Alex Smith",
+// "@Al." becomes "@Alex Smith.", and "@Alex Smithers" chosen as "Alex Smith"
+// becomes "@Alex Smith Smithers" (the longer word kept whole, never cut to
+// "ers"). A query that found the name by another of its words ("@Smi" for
+// "Alex Smith") is replaced too, through the end of its word less
+// punctuation, since it was typed to find that name.
 //
 // The keys, only while the list is open: Up and Down move the active name,
-// Enter or Tab chooses it, Escape closes the list (and only the list: it is
-// prevented in the capture phase on the window, before dialog.js's popup
-// Escape, which leaves a handled keypress alone). With the list closed every
-// key is the field's (and md_editor.js's shortcuts are untouched): Enter is a
-// newline. The insertion goes through md_editor.js's apply()
-// (execCommand('insertText')), so Ctrl+Z undoes it and form_dirty.js and
-// dialog.js see typing.
+// Enter chooses it, Tab chooses it once something follows the @ (with nothing
+// typed, Tab closes the list and moves on), Escape closes the list (and only
+// the list: it is prevented in the capture phase on the window, before
+// dialog.js's popup Escape, which leaves a handled keypress alone). With the
+// list closed every key is the field's (and md_editor.js's shortcuts are
+// untouched): Enter is a newline. The insertion goes through md_editor.js's
+// apply() (execCommand('insertText')), so Ctrl+Z undoes it and form_dirty.js
+// and dialog.js see typing.
 //
 // Accessibility: the field keeps its own role (a <textarea> may not be a
 // combobox: axe's aria-allowed-role, and aria-expanded is not allowed on a
-// textbox), and carries the rest of the pattern: aria-autocomplete="list",
-// aria-controls naming the list and aria-activedescendant its active option,
-// both only while it is open. The list is a ul role=listbox of role=option
-// items, built here in the popup the field is in (else the page's <main>), so
-// a modal <dialog> neither hides it under the top layer nor makes it inert.
-// A polite status says how many names are offered when that changes.
+// textbox), and carries the rest of the pattern: aria-autocomplete="list"
+// from the moment it is on the page (set here on every such field, as it
+// arrives), and aria-controls naming the list and aria-activedescendant its
+// active option while it is open. The list is a ul role=listbox of
+// role=option items, built here in the popup the field is in (else the
+// page's <main>), so a modal <dialog> neither hides it under the top layer
+// nor makes it inert. A polite status says how many names are offered when
+// that changes; it is put in place empty when the field takes the focus and
+// filled on a later tick, because a live region that arrives with its text
+// is often not read.
 //
 // One listener per event, delegated, never a Wt JSlot (CLAUDE.md). The pure
 // half, window.ntrMention, is tested by tests/js/test_mention_suggest.mjs.
@@ -47,8 +65,15 @@
 
   // ── The pure half ──
 
-  // The @ word the cursor is in: {start (the '@'), end (the word's end, past
-  // the cursor), query (from after the '@' to the cursor)}, or null.
+  function isWordChar(c) {
+    return c !== '' && LETTER_OR_DIGIT.test(c);
+  }
+
+  // The @ word the cursor is in: {start (the '@'), end (the word's end: the
+  // next whitespace or '@'), query}, or null. The query is the word the @
+  // starts, wherever the cursor is in it, less any punctuation it ends with
+  // ("@Al." asks for "Al"), so an @ typed before an existing name filters by
+  // that name.
   function atWord(value, cursor) {
     var at = cursor - 1;
     while (at >= 0) {
@@ -67,18 +92,20 @@
     }
     var end = cursor;
     while (end < value.length && !SPACE.test(value.charAt(end)) && value.charAt(end) !== '@') end += 1;
-    return { start: at, end: end, query: value.slice(at + 1, cursor) };
+    var query = value.slice(at + 1, end).replace(/[^\p{L}\p{N}]+$/u, '');
+    return { start: at, end: end, query: query };
   }
 
   function fold(text) {
     return text.toLowerCase();
   }
 
-  // 0: the name starts with the query; 1: another of its words does; -1: no
-  // match. A word's leading punctuation is skipped ("(Coach) Rivera").
+  // 0: the name starts with the query, its spaces ignored ("alexst" is "Alex
+  // Steele"); 1: another of its words starts with it; -1: no match. A word's
+  // leading punctuation is skipped ("(Coach) Rivera").
   function rank(name, query) {
     var folded = fold(name);
-    if (folded.indexOf(query) === 0) return 0;
+    if (folded.replace(/\s+/g, '').indexOf(query) === 0) return 0;
     var words = folded.split(/\s+/);
     for (var i = 1; i < words.length; i++) {
       var word = words[i];
@@ -90,7 +117,7 @@
   // The names to offer for `query`, best first: a match at the name's start,
   // then the shortest, then alphabetical. At most MAX.
   function matches(names, query) {
-    var q = fold(query);
+    var q = fold(query).replace(/\s+/g, '');
     var found = [];
     for (var i = 0; i < names.length; i++) {
       var r = rank(names[i], q);
@@ -109,20 +136,66 @@
     });
   }
 
-  // The field with the whole word replaced by "@Name ", and where the cursor
-  // goes: after the space.
-  function replace(value, word, name) {
-    var inserted = '@' + name + ' ';
-    return { value: value.slice(0, word.start) + inserted + value.slice(word.end), cursor: word.start + inserted.length };
+  // How much of `rest` (the text after the '@') is the start of `name`:
+  // case-insensitively, a space in the name skippable (a run-together query),
+  // and cut back to where a word of the text ends, so a longer word ("Alex
+  // Smithers" for "Alex Smith") is kept whole rather than split. 0 when none.
+  function spanOf(rest, name) {
+    var r = 0;
+    var n = 0;
+    var matched = 0;
+    var a = fold(rest);
+    var b = fold(name);
+    while (r < a.length && n < b.length) {
+      if (a.charAt(r) === b.charAt(n)) {
+        r += 1;
+        n += 1;
+        matched = r;
+      } else if (SPACE.test(b.charAt(n))) {
+        n += 1;
+      } else {
+        break;
+      }
+    }
+    for (var k = matched; k > 0; k--) {
+      if (!isWordChar(rest.charAt(k))) return k;
+    }
+    return 0;
   }
 
-  window.ntrMention = { atWord: atWord, matches: matches, replace: replace };
+  // The field with the chosen name in place: from the '@' through spanOf's
+  // text, never further, so nothing typed after it is lost or doubled. A
+  // space follows unless whitespace or punctuation already does; the cursor
+  // goes after the name, and after the whitespace when one follows.
+  function replace(value, word, name) {
+    var rest = value.slice(word.start + 1);
+    var span = spanOf(rest, name);
+    // A query that found this name by another of its words ("@Smi" for "Alex
+    // Smith") was typed to find it: it goes too, and no further than itself.
+    var query = word.query || '';
+    if (query !== '' && rank(name, fold(query).replace(/\s+/g, '')) >= 0) span = Math.max(span, query.length);
+    var after = rest.slice(span);
+    var head = value.slice(0, word.start) + '@' + name;
+    var next = after.charAt(0);
+    if (next === '' || isWordChar(next)) return { value: head + ' ' + after, cursor: head.length + 1 };
+    if (SPACE.test(next)) return { value: head + after, cursor: head.length + 1 };
+    return { value: head + after, cursor: head.length };
+  }
+
+  // Whether Tab chooses the active name: only once something follows the @.
+  // With nothing typed, Tab closes the list and moves on as it always does.
+  function tabChooses(word) {
+    return !!word && word.query !== '';
+  }
+
+  window.ntrMention = { atWord: atWord, matches: matches, replace: replace, tabChooses: tabChooses };
 
   // ── The field ──
 
   var open = null; // {field, word, names, active}
   var dismissed = null; // {field, start}: Escape's word, closed until left
   var announced = -1;
+  var saying = 0; // the latest status text's turn, so a stale one is dropped
 
   function rosterOf(field) {
     if (!field || field.tagName !== 'TEXTAREA' || !field.hasAttribute('data-mention-roster')) return null;
@@ -170,6 +243,44 @@
     return list;
   }
 
+  // The polite count. A live region a screen reader has not yet seen when its
+  // text arrives is often not read, so the region is put in place empty
+  // (prepare(), at the field's focus) and its text always set on a later
+  // tick, after any move into a popup has been seen too.
+  function say(text) {
+    var turn = ++saying;
+    var status = document.getElementById(STATUS_ID);
+    if (!status) return;
+    if (text === '') {
+      status.textContent = '';
+      return;
+    }
+    setTimeout(function () {
+      if (turn !== saying) return;
+      var now = document.getElementById(STATUS_ID);
+      if (now) now.textContent = text;
+    }, 150);
+  }
+
+  // A field with suggestions says so from the start (aria-autocomplete), and
+  // its list and status wait, empty, where they will be used.
+  function equip(field) {
+    if (field.getAttribute('aria-autocomplete') !== 'list') field.setAttribute('aria-autocomplete', 'list');
+  }
+
+  function equipAll(root) {
+    if (!root || !root.querySelectorAll) return;
+    if (root.matches && root.matches('textarea[data-mention-roster]')) equip(root);
+    var fields = root.querySelectorAll('textarea[data-mention-roster]');
+    for (var i = 0; i < fields.length; i++) equip(fields[i]);
+  }
+
+  function prepare(field) {
+    if (!rosterOf(field)) return;
+    equip(field);
+    listFor(field);
+  }
+
   function optionId(i) {
     return 'mention-option-' + i;
   }
@@ -180,8 +291,7 @@
       list.textContent = '';
       list.hidden = true;
     }
-    var status = document.getElementById(STATUS_ID);
-    if (status) status.textContent = '';
+    say('');
     announced = -1;
     if (open) {
       open.field.removeAttribute('aria-activedescendant');
@@ -236,11 +346,7 @@
     field.setAttribute('aria-activedescendant', optionId(open.active));
     if (announced !== open.names.length) {
       announced = open.names.length;
-      var status = document.getElementById(STATUS_ID);
-      if (status) {
-        status.textContent =
-          (announced === 1 ? '1 name' : announced + ' names') + ' to mention. Up and down to choose, Enter to insert.';
-      }
+      say((announced === 1 ? '1 name' : announced + ' names') + ' to mention. Up and down to choose, Enter to insert.');
     }
     place();
     var active = document.getElementById(optionId(open.active));
@@ -256,8 +362,10 @@
     var field = open.field;
     var word = atWord(field.value, field.selectionStart) || open.word;
     var next = replace(field.value, word, name);
-    dismissed = null;
     close();
+    // Chosen: closed until the cursor leaves this word (a name followed by
+    // punctuation leaves the cursor in it).
+    dismissed = { field: field, start: word.start };
     var md = window.ntrMd;
     if (md && md.apply) {
       md.apply(field, { value: next.value, start: next.cursor, end: next.cursor });
@@ -350,7 +458,29 @@
   document.addEventListener('input', fieldEvent);
   document.addEventListener('click', fieldEvent);
   document.addEventListener('keyup', fieldEvent);
-  document.addEventListener('focusin', fieldEvent);
+  document.addEventListener('focusin', function (event) {
+    var target = event.target;
+    if (target && target.hasAttribute && target.hasAttribute('data-mention-roster')) prepare(target);
+    fieldEvent(event);
+  });
+  // Every field equipped as it arrives, the page's own and any the server adds.
+  if (document.querySelectorAll) equipAll(document);
+  if (typeof MutationObserver === 'function' && document.documentElement) {
+    new MutationObserver(function (records) {
+      for (var i = 0; i < records.length; i++) {
+        var record = records[i];
+        if (record.type === 'attributes') equipAll(record.target);
+        for (var j = 0; j < record.addedNodes.length; j++) {
+          if (record.addedNodes[j].nodeType === 1) equipAll(record.addedNodes[j]);
+        }
+      }
+    }).observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-mention-roster'],
+    });
+  }
   document.addEventListener('focusout', function (event) {
     if (open && event.target === open.field) close();
   });
@@ -370,8 +500,16 @@
           event.preventDefault();
           move(-1);
           return;
-        case 'Enter':
         case 'Tab':
+          // Nothing typed after the @ yet: Tab is not a choice, it moves on.
+          if (event.shiftKey || !tabChooses(open.word)) {
+            close();
+            return;
+          }
+          event.preventDefault();
+          choose(open.names[open.active]);
+          return;
+        case 'Enter':
           if (event.shiftKey) {
             close();
             return;

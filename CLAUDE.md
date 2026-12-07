@@ -509,23 +509,34 @@ files up to Board settings' "Largest task attachment (MB)" (tasks migration vers
 notifies the names it adds** (above). **@mention suggestions**: the comment box, a comment's edit form
 and the archive reason carry `data-mention-roster`, a JSON array of the board's display names less the
 viewer's (`tasks::mention_names_json`, `src/tasks/mentions.hpp`, over the same roster a post is parsed
-against: `comment_thread::fresh_roster`, `tasks::board_roster`), never a username; and
+against: `tasks::board_roster`, `src/tasks/board_roster.hpp`, the one read of who a mention can reach), never a username; and
 `resources/js/mention_suggest.js` (required by `site_shell`, after `md_editor.js`) lists up to 8 matches
 while the cursor is in an "@ word" (an `@` at the start or after anything but a letter or digit, to the
-next whitespace), matching the start of any word of a name, best first: a match at the name's start,
-then the shortest, then alphabetical (`window.ntrMention`'s `atWord`, `matches`, `replace`, pure,
-`tests/js/test_mention_suggest.mjs`, ctest `js_mention_suggest`). Up and Down, Enter or Tab, a click or
-a tap choose; Escape closes the list until the cursor leaves that word; **only while the list is open
-are those keys taken**, so Enter is otherwise a newline. A choice replaces the whole word with "@Name "
-through `ntrMd.apply` (undoable, counted as typing); the trailing space is what keeps a chosen "Alex
-Smith" from reading as "Alex Smithers" to `parse_mentions`, which **is still the authority**, at write
+next whitespace). **The query is the word the `@` starts, wherever the cursor is in it**, less punctuation at
+its end, so an `@` typed before an existing "Alex Smith" asks for "Alex"; a name matches when the query
+starts any word of it or starts the name with its spaces removed ("@alexst" finds "Alex Steele"), best
+first: a match at the name's start, then the shortest, then alphabetical (`window.ntrMention`'s `atWord`,
+`matches`, `replace`, `tabChooses`, pure, `tests/js/test_mention_suggest.mjs`, ctest `js_mention_suggest`).
+Up and Down, Enter, a click or a tap choose, and Tab once something follows the `@` (with nothing typed,
+Tab closes the list and moves on); Escape, or a choice, closes the list until the cursor leaves that word;
+**only while the list is open are those keys taken**, so Enter is otherwise a newline. **A choice replaces
+the `@` and the longest text after it that matches the start of the name** (case-insensitively, the name's
+spaces skippable), or the query when it found the name by a later word, cut back to where a word of the
+text ends and never further: "@|Alex Smith" stays whole, "@Al." becomes "@Alex Smith.", and "@Alex
+Smithers" chosen as "Alex Smith" becomes "@Alex Smith Smithers" (the longer word kept, never cut to
+"ers"). It goes through `ntrMd.apply` (undoable, counted as typing), with a space after the name unless
+whitespace or punctuation already follows; that boundary is what keeps a chosen "Alex Smith" from reading
+as "Alex Smithers" to `parse_mentions`, which **is still the authority**, at write
 time. The list is `#mention-list` (`ul role=listbox`, options `#mention-option-<n>`), built by the
 script inside the `<dialog>` the field is in (else the page's `<main>`, a landmark) so a modal popup neither covers nor
 inerts it, `data-closes-first` for `dialog.js`, placed `position: fixed` under the `@`; its Escape is
 prevented on the window in the capture phase, so a popup holding the field stays open. **The field
 keeps its textbox role**: `aria-autocomplete="list"`, and `aria-controls` / `aria-activedescendant`
 while the list is open, but no `role="combobox"` or `aria-expanded`, which axe refuses on a `<textarea>`
-(`aria-allowed-role`, `aria-allowed-attr`); a polite `#mention-status` says how many names are listed.
+(`aria-allowed-role`, `aria-allowed-attr`). `aria-autocomplete` is set by the script on every such field
+as it arrives (a `MutationObserver`), before any list opens; a polite `#mention-status` says how many
+names are listed, put in place empty when the field takes the focus and filled on a later tick (a live
+region that arrives holding its text is often not read).
 Without JavaScript there is no list, and typing a name mentions as before.
 
 ## Project-specific hazards

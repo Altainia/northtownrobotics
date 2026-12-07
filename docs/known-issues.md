@@ -993,7 +993,7 @@ posted comment renders a "Mentioned: …" line built from the resolved ids (see
 "this name did not match" at the point where a correction would be cheap.
 
 **A comment edit mentions only the names it adds, and never takes one back.** `task_db::edit_comment`
-takes the caller's fresh roster (`comment_thread::fresh_roster`, the holders of `use_task_board` at the
+takes the caller's fresh roster (`tasks::board_roster`, the holders of `use_task_board` at the
 press) and resolves the new body by the rules above with the *editor* left out (a coach editing someone
 else's comment can mention its author). Each account not already in the comment's `task_mention` rows
 gets a row and one "mentioned" notification, in the edit's transaction. A name the edit removes keeps its
@@ -4661,7 +4661,11 @@ The suggestions follow the combobox pattern as far as a `<textarea>` may: `aria-
 gate runs every rule. A screen reader therefore hears the field as an ordinary multi-line text field;
 what tells it the list opened is the polite `#mention-status` ("3 names to mention. Up and down to
 choose, Enter to insert.") and the active option read through `aria-activedescendant`. Check with a real
-screen reader before a release that touches `mention_suggest.js`.
+screen reader before a release that touches `mention_suggest.js`, and the insertion's undo and the
+list's place in WebKit and Firefox, which the suite does not drive. The count is set 150 ms after the list
+changes, into a region put in place empty when the field took the focus, because a live region that
+arrives holding its text is often not read; whether a given reader speaks the first count is still a hand
+check.
 
 ### The list is a page-load roster
 
@@ -4673,9 +4677,17 @@ Someone who lost the board since is still listed, and choosing them mentions nob
 
 ### A query is one word
 
-The list follows the cursor to the next whitespace, so typing "@Alex S" closes it: the query is what lies
-between the `@` and the cursor, and a space ends the word. Choose from the list for "@Alex" (it matches
-the start of any word of a name, so "@Smi" finds "Alex Smith" too).
+The query is the word the `@` starts (to the next whitespace, less punctuation at its end), so typing "@Alex
+S" closes the list: a space ends the word. Choose from the list for "@Alex", or run the words together
+("@alexs" matches "Alex Smith" with its spaces taken out), or type a later word ("@Smi" finds "Alex Smith").
+
+### What a choice replaces, and what it keeps
+
+A choice replaces the `@` and the longest text after it that matches the start of the chosen name, or the
+query when it found the name by a later word, and never more, so nothing typed is lost. The cost is a
+leftover when the text is a different, longer word: "@Alex Smithers" chosen as "Alex Smith" becomes "@Alex
+Smith Smithers" (the longer word kept whole rather than cut to "ers"). Ctrl+Z takes a choice back in one
+step.
 
 ### Placed at the caret by a measured copy
 

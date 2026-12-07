@@ -23,6 +23,7 @@
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
+#include "tasks/board_roster.hpp"
 #include "widgets/md_editor.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/focus.hpp"
@@ -548,7 +549,7 @@ namespace tasks
 		ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(input->parent()), input,
 		                  input_id, m_site_url)
 		  ->set_own_links(m_own_links);
-		input->setAttributeValue("data-mention-roster", mention_names_json(fresh_roster(), m_viewer_id));
+		input->setAttributeValue("data-mention-roster", mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
 		m_edit_stored_body = c.body;
 		// A pending refusal (stale write, or a blank body) re-shows exactly
 		// what the member typed rather than reverting to the stored body —
@@ -1071,7 +1072,7 @@ namespace tasks
 		  ->set_own_links(m_own_links);
 		// The names mention_suggest.js offers: the roster a post is parsed
 		// against, as it stands at this render, less the viewer.
-		m_body_input->setAttributeValue("data-mention-roster", mention_names_json(fresh_roster(), m_viewer_id));
+		m_body_input->setAttributeValue("data-mention-roster", mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
 
 		build_attachment_form(form);
 
@@ -1099,7 +1100,7 @@ namespace tasks
 		}
 		const auto body = m_body_input->text().toUTF8();
 
-		const auto posted_id = m_db.post_comment(m_task_id, m_viewer_id, body, fresh_roster());
+		const auto posted_id = m_db.post_comment(m_task_id, m_viewer_id, body, board_roster(m_users, m_viewer_id));
 		if(posted_id == 0)
 		{
 			// post_comment returns 0 for a blank/whitespace-only body, a task
@@ -1125,19 +1126,6 @@ namespace tasks
 		// what was just posted.
 		rebuild_focusing("comment-" + std::to_string(posted_id));
 		m_settled.emit();
-	}
-
-	std::vector<roster_entry> comment_thread::fresh_roster() const
-	{
-		// Read at the press, never kept: whoever lost use_task_board since
-		// the page drew is not in it, so is not mentioned or notified.
-		std::vector<roster_entry> roster;
-		for(const auto& holder:
-		    m_users.list_users_with_capability(auth::actor::user(m_viewer_id), auth::capability::use_task_board))
-		{
-			roster.push_back(roster_entry{holder.id, holder.display_name});
-		}
-		return roster;
 	}
 
 	void comment_thread::perform_edit(long long comment_id, const std::string& body, int expected_version)
@@ -1180,7 +1168,7 @@ namespace tasks
 			return;
 		}
 
-		const auto result = m_db.edit_comment(comment_id, body, expected_version, m_viewer_id, fresh_roster());
+		const auto result = m_db.edit_comment(comment_id, body, expected_version, m_viewer_id, board_roster(m_users, m_viewer_id));
 		if(!result.has_value())
 		{
 			switch(result.error())

@@ -15,6 +15,7 @@
 #include "display/date_format.hpp"
 #include "paths.hpp"
 #include "tasks/archive_form.hpp"
+#include "tasks/board_roster.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/task_editor.hpp"
 #include "tasks/tasks_routes.hpp"

@@ -4107,6 +4107,8 @@ test.describe('@mention suggestions', () => {
   }) => {
     await gotoSettled(page, taskPath);
     const box = page.locator('#comment-body');
+    // Said from the start, before any list has opened.
+    await expect(box).toHaveAttribute('aria-autocomplete', 'list');
     // The first part of the tag (which only these two names hold a word
     // starting with), so more of the same word can be typed after Escape.
     await typeInto(page, '#comment-body', `Hi @${tag.slice(0, 4)}`);
@@ -4150,18 +4152,35 @@ test.describe('@mention suggestions', () => {
     await expect(box).toHaveValue(`Hi @${tag}`);
   });
 
-  test('a press on a name inserts it, the part after the cursor replaced too', async ({ page }) => {
+  // An @ typed before a name already in the text: the list filters by that
+  // name, and choosing it puts the @ on it with nothing doubled or lost.
+  test('an @ typed before an existing name lists it, and a press on it leaves the text whole', async ({ page }) => {
     await gotoSettled(page, taskPath);
     const box = page.locator('#comment-body');
-    await typeInto(page, '#comment-body', `@${tag}xyz`);
+    await typeInto(page, '#comment-body', `Hi ${smith.name}, see`);
     await expect(list(page)).toBeHidden();
-    // Back into the word, before "xyz": the query is the tag alone.
-    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.type('@');
+    await expect(box).toHaveValue(`Hi @${smith.name}, see`);
     await expect(list(page)).toBeVisible();
-    await list(page).getByRole('option', { name: smithers.name, exact: true }).click();
-    await expect(box).toHaveValue(`@${smithers.name} `);
+    // Filtered by "Alex", the word after the @.
+    await expect(list(page).getByRole('option', { name: smith.name, exact: true })).toBeVisible();
+    await list(page).getByRole('option', { name: smith.name, exact: true }).click();
+    await expect(box).toHaveValue(`Hi @${smith.name}, see`);
     await expect(box).toBeFocused();
     await expect(list(page)).toBeHidden();
+  });
+
+  test('with nothing typed after the @, Tab closes the list and moves on', async ({ page }) => {
+    await gotoSettled(page, taskPath);
+    const box = page.locator('#comment-body');
+    await typeInto(page, '#comment-body', 'cc @');
+    await expect(list(page)).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(list(page)).toBeHidden();
+    await expect(box).toHaveValue('cc @');
+    await expect(box).not.toBeFocused();
   });
 
   // Review Focus 5: the chosen name, with a longer one that starts with it

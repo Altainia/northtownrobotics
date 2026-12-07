@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "auth/user_db.hpp"
+#include "tasks/board_roster.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/button.hpp"
@@ -19,17 +20,6 @@
 
 namespace tasks
 {
-	std::vector<roster_entry> board_roster(auth::user_db& users, long long viewer_id)
-	{
-		std::vector<roster_entry> roster;
-		for(const auto& holder:
-		    users.list_users_with_capability(auth::actor::user(viewer_id), auth::capability::use_task_board))
-		{
-			roster.push_back(roster_entry{holder.id, holder.display_name});
-		}
-		return roster;
-	}
-
 	archive_note archive_note_for(auth::user_db& users, long long viewer_id, const std::string& reason)
 	{
 		return archive_note{reason, board_roster(users, viewer_id)};

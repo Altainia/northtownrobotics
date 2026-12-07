@@ -50,11 +50,6 @@ namespace tasks
 	// mention in it reaches them. task_db writes nothing for a blank reason.
 	archive_note archive_note_for(auth::user_db& users, long long viewer_id, const std::string& reason);
 
-	// The board's members as the viewer may read them (display names, no
-	// usernames): what a reason's mentions resolve against, and what its field
-	// suggests (mention_names_json).
-	std::vector<roster_entry> board_roster(auth::user_db& users, long long viewer_id);
-
 	class archive_form: public Wt::WContainerWidget
 	{
 	public:
