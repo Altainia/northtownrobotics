@@ -1,11 +1,14 @@
 #include <vips/vips.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 
+#include "db/immediate_sqlite3.hpp"
+#include "held_write.hpp"
 #include "media/image_shrink.hpp"
 #include "media/tray_store.hpp"
 #include "media/upload_guard.hpp"
@@ -140,6 +143,44 @@ TEST_CASE("delete_tray_photo removes the file and then the row", "[tray_store]")
 	CHECK_FALSE(std::filesystem::exists(e.root / "tray" / p.file));
 	CHECK_FALSE(e.db.find(p.id).has_value());
 	CHECK_FALSE(media::delete_tray_photo(e.db, e.root, p.id).empty());
+}
+
+// The Photos tab's Delete while another session writes. It used to remove the
+// file and then the row, so a row delete that gave up after the busy timeout
+// threw (ending the person's session) with the file already gone. The write
+// lock is taken before anything is touched: a lock that never comes leaves the
+// file and the row, and says so, and nothing is thrown.
+TEST_CASE("delete_tray_photo that cannot get the write lock keeps the file and the row", "[tray_store]")
+{
+	env               e{"tray-store-busy"};
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
+
+	std::string error;
+	const auto  outcome = run_under_held_write(
+    e.root.string() + ".sqlite3", [&] { error = media::delete_tray_photo(e.db, e.root, p.id); },
+    std::chrono::milliseconds{db::busy_timeout_ms + 1000});
+	INFO("delete: " << outcome.what);
+	CHECK_FALSE(outcome.threw);
+	CHECK(error == "That photo could not be deleted just now, so nothing was removed. Try again in a moment.");
+	CHECK(std::filesystem::exists(e.root / "tray" / p.file));
+	CHECK(e.db.find(p.id).has_value());
+}
+
+TEST_CASE("delete_tray_photo waits for a short write and then removes the file and the row", "[tray_store]")
+{
+	env               e{"tray-store-wait"};
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
+
+	std::string error = "not run";
+	const auto  outcome =
+	  run_under_held_write(e.root.string() + ".sqlite3", [&] { error = media::delete_tray_photo(e.db, e.root, p.id); });
+	INFO("delete: " << outcome.what);
+	CHECK_FALSE(outcome.threw);
+	CHECK(error.empty());
+	CHECK_FALSE(std::filesystem::exists(e.root / "tray" / p.file));
+	CHECK_FALSE(e.db.find(p.id).has_value());
 }
 
 TEST_CASE("delete_tray_photo drops a row whose file was removed by hand, and frees its key", "[tray_store]")

@@ -117,6 +117,24 @@ namespace media
 		return true;
 	}
 
+	std::optional<std::string> tray_db::remove_after(long long                                          id,
+	                                                 const std::function<std::string(const tray_photo&)>& before)
+	{
+		db::read_then_write t{*m_conn, m_dbo};
+		auto                row = m_dbo.find<tray_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return std::nullopt;
+		}
+		if(auto refused = before(to_photo(row)); !refused.empty())
+		{
+			return refused;
+		}
+		row.remove();
+		t.commit();
+		return std::string{};
+	}
+
 	std::vector<std::string> tray_db::keys_on(std::string_view yyyy_mm_dd)
 	{
 		const std::string prefix = "photo." + std::string{yyyy_mm_dd} + "-";

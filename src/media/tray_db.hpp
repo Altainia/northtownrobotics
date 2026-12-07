@@ -5,6 +5,7 @@
 #include <Wt/Dbo/WtSqlTraits.h>
 #include <Wt/WDateTime.h>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -72,6 +73,17 @@ namespace media
 		std::optional<tray_photo> find(long long id);
 
 		bool remove(long long id);
+
+		// Removes row `id` once `before` has answered "" for it, all under the
+		// write lock (BEGIN IMMEDIATE), taken before the row is read: what
+		// `before` does (deleting the photo's file) happens only while no
+		// other writer can come between it and the row's delete. A sentence
+		// from `before` keeps the row and is answered as it is; nullopt when no
+		// row has that id. A database failure (the lock not had within the busy
+		// timeout among them) throws Wt::Dbo::Exception before `before` runs,
+		// or after it with the row kept.
+		std::optional<std::string> remove_after(long long                                         id,
+		                                        const std::function<std::string(const tray_photo&)>& before);
 
 		// Keys "photo.<date>-<n>" for that date.
 		std::vector<std::string> keys_on(std::string_view yyyy_mm_dd);

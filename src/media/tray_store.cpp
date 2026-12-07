@@ -1,9 +1,11 @@
 #include "tray_store.hpp"
 
+#include <Wt/Dbo/Exception.h>
 #include <Wt/WDateTime.h>
 
 #include <atomic>
 #include <fstream>
+#include <iostream>
 #include <system_error>
 
 #include <unistd.h>
@@ -128,23 +130,37 @@ namespace media
 
 	std::string delete_tray_photo(tray_db& tray, const std::filesystem::path& media_dir, long long id)
 	{
-		const auto photo = tray.find(id);
-		if(!photo.has_value())
+		try
 		{
-			return "That photo is no longer in the tray.";
+			const auto answer = tray.remove_after(id, [&](const tray_photo& photo) -> std::string {
+				const auto path =
+				  resolve_within(media_dir, tray_dirname, std::string{tray_dirname} + "/" + photo.file);
+				if(!path.has_value())
+				{
+					return "That photo's file could not be found, so nothing was deleted.";
+				}
+				std::error_code ec;
+				std::filesystem::remove(*path, ec);
+				if(ec)
+				{
+					return "That photo's file could not be deleted, so nothing was removed.";
+				}
+				return {};
+			});
+			if(!answer.has_value())
+			{
+				return "That photo is no longer in the tray.";
+			}
+			return *answer;
 		}
-		const auto path = resolve_within(media_dir, tray_dirname, std::string{tray_dirname} + "/" + photo->file);
-		if(!path.has_value())
+		catch(const Wt::Dbo::Exception& e)
 		{
-			return "That photo's file could not be found, so nothing was deleted.";
+			// Another writer held the database past the busy timeout (or it
+			// failed otherwise). Thrown before the file was touched, unless the
+			// row's delete itself failed: then the row stays, naming a file
+			// that is gone, and a second Delete drops it.
+			std::cerr << "media: deleting tray photo " << id << " failed: " << e.what() << "\n";
+			return "That photo could not be deleted just now, so nothing was removed. Try again in a moment.";
 		}
-		std::error_code ec;
-		std::filesystem::remove(*path, ec);
-		if(ec)
-		{
-			return "That photo's file could not be deleted, so nothing was removed.";
-		}
-		tray.remove(id);
-		return {};
 	}
 } // namespace media

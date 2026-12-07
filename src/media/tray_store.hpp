@@ -29,7 +29,10 @@ namespace media
 	                               std::string_view              date,
 	                               tray_photo*                   out = nullptr);
 
-	// Removes the file (contained by resolve_within), then the row. "" on
-	// success, else a sentence.
+	// Takes the tray's write lock, then removes the file (contained by
+	// resolve_within), then the row, and commits. "" on success, else a
+	// sentence. A database failure never throws: it says to try again, and a
+	// lock not had within the busy timeout has touched neither the file nor
+	// the row.
 	std::string delete_tray_photo(tray_db& tray, const std::filesystem::path& media_dir, long long id);
 } // namespace media
