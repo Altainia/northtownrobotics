@@ -6,6 +6,7 @@
 #include "admin/draft_db.hpp"
 #include "db/migrator.hpp"
 #include "db/open.hpp"
+#include "held_write.hpp"
 #include "temp_path.hpp"
 
 namespace
@@ -275,6 +276,27 @@ TEST_CASE("each put_unsaved reads back a later saved_at than the one before", "[
 		REQUIRE(previous < now);
 		previous = now;
 	}
+}
+
+// After a Save draft or Publish the editor discards the copy it loaded, by its
+// saved_at: a find, then a delete. Under a deferred BEGIN the find's read lock
+// could not be promoted while another session held the write lock, so SQLite
+// failed at once, the discard answered false and the copy silently survived.
+// It takes the write lock first and waits its turn instead.
+TEST_CASE("discard_unsaved by saved_at waits for another session's write", "[draft_db][unsaved]")
+{
+	const auto      path = test_support::unique_temp_path("draft-db-held").string() + ".sqlite3";
+	admin::draft_db db{path};
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::robot, 3, payload("copy"), 1));
+	const auto saved_at = db.find_unsaved(7, admin::entity_kind::robot, 3)->saved_at;
+
+	bool       discarded = false;
+	const auto outcome =
+	  run_under_held_write(path, [&] { discarded = db.discard_unsaved(7, admin::entity_kind::robot, 3, saved_at); });
+	INFO("discard: " << outcome.what);
+	CHECK_FALSE(outcome.threw);
+	CHECK(discarded);
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::robot, 3).has_value());
 }
 
 TEST_CASE("two owners keep separate copies", "[draft_db][unsaved]")

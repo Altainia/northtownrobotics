@@ -510,7 +510,10 @@ namespace admin
 	{
 		try
 		{
-			Wt::Dbo::Transaction t{m_dbo};
+			// Finds, then deletes: the write lock first (BEGIN IMMEDIATE), so
+			// the delete waits for another writer rather than failing at once
+			// with "database is locked" and leaving the copy behind.
+			db::read_then_write t{*m_conn, m_dbo};
 			auto                 row = m_dbo.find<unsaved_copy_record>()
 			                     .where("owner_id = ?")
 			                     .bind(owner)

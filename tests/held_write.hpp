@@ -14,8 +14,9 @@
 #include <thread>
 
 // Runs `write` on a thread of its own while another session holds the
-// database's write lock (an uncommitted write), releases the lock 200 ms
-// later, and reports what the write did. A write that reads first under a
+// database's write lock (an uncommitted write), releases the lock `hold`
+// later (200 ms unless asked), and reports what the write did. A hold longer
+// than db::busy_timeout_ms is how a test sees a writer that gives up waiting. A write that reads first under a
 // deferred BEGIN cannot promote its read lock while the other session holds
 // the write lock, and SQLite answers SQLITE_BUSY ("database is locked") at
 // once — the session-ending exception db::read_then_write exists to prevent.
@@ -27,7 +28,9 @@ struct held_write_outcome
 	std::string what;
 };
 
-inline held_write_outcome run_under_held_write(const std::string& db_path, const std::function<void()>& write)
+inline held_write_outcome run_under_held_write(const std::string&           db_path,
+                                               const std::function<void()>& write,
+                                               std::chrono::milliseconds    hold = std::chrono::milliseconds{200})
 {
 	Wt::Dbo::Session other;
 	other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
@@ -58,7 +61,7 @@ inline held_write_outcome run_under_held_write(const std::string& db_path, const
 	{
 		std::this_thread::yield();
 	}
-	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	std::this_thread::sleep_for(hold);
 	held.commit();
 	writer.join();
 	return outcome;
