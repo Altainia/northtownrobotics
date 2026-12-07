@@ -338,6 +338,13 @@ target_include_directories(test_migrator PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_migrator PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_migrator)
 
+# test_immediate_transaction — rollback() on db::immediate_transaction and
+# db::read_then_write. Header-only under test, no extra sources.
+add_executable(test_immediate_transaction test_immediate_transaction.cpp)
+target_include_directories(test_immediate_transaction PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_immediate_transaction PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_immediate_transaction)
+
 # test_content_db — tier 1 entities and queries
 add_executable(test_content_db test_content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp

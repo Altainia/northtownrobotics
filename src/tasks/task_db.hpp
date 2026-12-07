@@ -757,8 +757,8 @@ namespace tasks
 		//
 		// `subject_title` is the task named in the event's field change —
 		// the blocker that caused the flip. Assumes a transaction, and must
-		// be called INSIDE the caller's own, so a refusal that rolls back
-		// the write rolls back the notification with it.
+		// be called INSIDE the caller's own, so the notification shares the
+		// write's fate: an exception rolls both back, a commit writes both.
 		void record_blocking_transitions_locked(const std::vector<long long>& affected,
 		                                        const std::map<long long, bool>& before,
 		                                        long long                        actor_id,

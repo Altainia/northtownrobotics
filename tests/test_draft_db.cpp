@@ -644,3 +644,36 @@ TEST_CASE("the unsaved-copy discards log a failure, never throw, and leave the s
 	CHECK_FALSE(done);
 	CHECK(db.find_unsaved(7, admin::entity_kind::page, 3).has_value());
 }
+
+TEST_CASE("strip_key_from_unsaved that fails part way changes no copy", "[draft_db][unsaved]")
+{
+	const auto  path = test_support::unique_temp_path("draft-db-strip-fails").string() + ".sqlite3";
+	admin::draft_db db{path};
+	robot_entry robot;
+	robot.name           = "Tim";
+	robot.hero_asset_key = "coach.photo";
+	REQUIRE(db.put_unsaved(7, admin::entity_kind::robot, 1, payload(admin::to_json(robot)), std::nullopt));
+	REQUIRE(db.put_unsaved(8, admin::entity_kind::robot, 1, payload(admin::to_json(robot)), std::nullopt));
+
+	// The second copy's update is refused by the database, whichever copy
+	// is flushed first: the first update goes through, then the flush fails.
+	{
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{other};
+		other.execute("create trigger refuse_second before update on unsaved_copy "
+		              "when (select count(*) from unsaved_copy where photo_removed = 1) >= 1 "
+		              "begin select raise(abort, 'refused'); end");
+		t.commit();
+	}
+
+	CHECK_FALSE(db.strip_key_from_unsaved("coach.photo"));
+	for(const long long owner: {7LL, 8LL})
+	{
+		INFO(owner);
+		const auto copy = db.find_unsaved(owner, admin::entity_kind::robot, 1);
+		REQUIRE(copy.has_value());
+		CHECK_FALSE(copy->photo_removed);
+		CHECK(admin::robot_from_json(copy->payload.snapshot_json)->hero_asset_key == "coach.photo");
+	}
+}

@@ -35,6 +35,37 @@
 // else's error enum.
 namespace db
 {
+	// immediate_transaction::rollback and read_then_write::rollback: flush
+	// what is queued (best effort), roll back, then forget the session's
+	// cached changes. See immediate_transaction::rollback.
+	inline void rollback_and_forget(Wt::Dbo::Transaction& transaction, Wt::Dbo::Session& session) noexcept
+	{
+		try
+		{
+			session.flush();
+		}
+		catch(...)
+		{
+			// What could not be flushed is dropped below with the rest.
+		}
+		try
+		{
+			transaction.rollback();
+		}
+		catch(...)
+		{
+			// Already inactive (a commit that threw): nothing left to undo.
+		}
+		try
+		{
+			session.discardUnflushed();
+		}
+		catch(...)
+		{
+			// Nothing more to drop.
+		}
+	}
+
 	class immediate_transaction
 	{
 		// Only begin_immediate can name this, so only begin_immediate can
@@ -64,7 +95,17 @@ namespace db
 		// is in flight, and so does this: a refusal that returns after writing
 		// must call rollback(), or what it wrote is kept.
 		void commit() { m_transaction.commit(); }
-		void rollback() { m_transaction.rollback(); }
+
+		// Undoes every write made through the session since the transaction
+		// began, flushed or not, in the database AND in the session's cache:
+		// what is still queued is flushed first (best effort), so that a
+		// new object add()ed and never flushed is inside the transaction and
+		// pruned by its rollback; then the database rolls back; then
+		// discardUnflushed() re-reads every loaded object, because Wt::Dbo
+		// marks a rolled-back modify() as needing a save again
+		// (MetaDbo::doTransactionDone) and the session's next transaction
+		// would otherwise write it anyway. Never throws.
+		void rollback() { db::rollback_and_forget(m_transaction, m_session); }
 
 		// The session, for the (many) calls that still need to name it.
 		Wt::Dbo::Session& session() { return m_session; }
@@ -123,8 +164,12 @@ namespace db
 		}
 
 		// Undoes what was written, for a refusal found after a write (the
-		// destructor would commit it). Inside a caller's own transaction it
-		// rolls back that whole transaction, as Wt::Dbo does for a nested one.
+		// destructor would commit it): exactly what
+		// immediate_transaction::rollback undoes, in the database and in the
+		// session's cache. In the nested case (inside a caller's own
+		// transaction) it ends the caller's SHARED transaction: everything the
+		// caller wrote before is rolled back too, and the caller's later
+		// commit() returns false. Never throws.
 		void rollback()
 		{
 			if(immediate)
@@ -133,7 +178,7 @@ namespace db
 			}
 			else
 			{
-				nested->rollback();
+				rollback_and_forget(*nested, nested->session());
 			}
 		}
 

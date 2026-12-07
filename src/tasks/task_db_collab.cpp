@@ -270,8 +270,9 @@ namespace tasks
 		}
 		if(row.version() != expected_version)
 		{
-			// Nothing written; the transaction rolls back when t goes out of
-			// scope without commit().
+			// Nothing written. The transaction commits when t goes out of
+			// scope (Wt::Dbo commits unless an exception is in flight), which
+			// is harmless with nothing written.
 			return std::unexpected{task_error::stale};
 		}
 

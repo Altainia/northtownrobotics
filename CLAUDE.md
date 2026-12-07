@@ -1128,7 +1128,11 @@ repeated that warning verbatim. `db::begin_immediate(conn, session)` returns
 `std::optional<immediate_transaction>` — `std::nullopt` when a transaction is already open,
 which each caller turns into its own refusal. Nine sites wrote the guard out by hand, and
 omitting it does not fail: it leaves a read-compare-write running deferred, which is the
-lost-update window `immediate_sqlite3` exists to close.
+lost-update window `immediate_sqlite3` exists to close. **A `Wt::Dbo::Transaction` commits when it
+goes out of scope with no exception in flight**, and so do these: a refusal found after a write, or
+an exception caught inside the guard, must call `rollback()`, which undoes the writes in the database
+and in the session's cache (a rolled-back `modify()` would otherwise be written by the session's
+next transaction); in `read_then_write`'s nested case it ends the caller's transaction too.
 
 **`src/widgets/modal_dialog.hpp` and `resources/js/dialog.js` — every popup.** `ui::modal_dialog`
 is a native `<dialog>`, opened modally, labelled by its own heading, with a visible Close as well
