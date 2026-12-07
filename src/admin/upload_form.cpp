@@ -189,13 +189,15 @@ namespace admin
 		// JavaScript is present (canUpload()); without it, the browser's
 		// own form submit has already delivered the file by the time
 		// this click event reaches the server, and upload() is a no-op.
-		// Either way, uploaded() is what fires next — UNLESS the file is
-		// larger than wt_config.template.xml's <max-request-size>, in which case Wt aborts the request before
-		// uploaded() can fire and emits fileTooLarge() instead. Leaving that signal
-		// unconnected is exactly the silent-button failure this screen
-		// exists to avoid: between accept_upload's own 40 MB cap and the
-		// server's limit, the coach gets that message; above it, without
-		// this connection, nothing happens at all.
+		// Either way, uploaded() is what fires next, UNLESS the file is
+		// larger than the running server's max-request-size (as recorded
+		// by media::set_max_request_bytes), in which case Wt aborts the
+		// request before uploaded() can fire and emits fileTooLarge()
+		// instead. Leaving that signal unconnected is exactly the
+		// silent-button failure this screen exists to avoid: between
+		// accept_upload's own 40 MB cap and the server's limit, the coach
+		// gets that message; above it, without this connection, nothing
+		// happens at all.
 		submit->clicked().connect([file_upload] { file_upload->upload(); });
 		out.file   = file_upload;
 		out.submit = submit;

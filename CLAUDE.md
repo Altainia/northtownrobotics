@@ -792,7 +792,10 @@ STL, F3D, PDF, CSV, TXT) up to Board settings' "Largest task attachment (MB)"
 server's `max-request-size` less 2 MB, `src/tasks/attachment_limits.hpp`), refused with "This file is
 larger than the board's limit of N MB."; a file over `max-request-size` itself, which Wt refuses first
 (`fileTooLarge`, a size and no name), says "That file is larger than the server accepts (N MB). Nothing
-was attached." (`media::server_refused_sentence`, `src/media/request_limit.hpp`, which every upload screen's `fileTooLarge` handler uses: "N MB" rounded down, "N KB" below 1 MB; the recorded size is `media::set_max_request_bytes`, which tests set through `test_support::request_limit_guard`). The help texts' image limits are `tasks::image_received_mb` and
+was attached." (`media::server_refused_sentence`, `src/media/request_limit.hpp`, which every upload
+screen's `fileTooLarge` handler uses: "N MB" rounded down, "N KB" below 1 MB; the recorded size is
+`media::set_max_request_bytes`, which tests set through `test_support::request_limit_guard`). The
+help texts' image limits are `tasks::image_received_mb` and
 `image_stored_mb`, from `media::max_received_bytes` and `max_upload_bytes`. Alt text stays optional.
 **`/admin/media/tasks` is the only screen that removes one**
 (`src/admin/attachment_review.cpp`, reached from `/admin/media`, not from the sub-nav): it lists
@@ -899,7 +902,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Forty-three headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Forty-four headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -940,7 +943,9 @@ needed them, so that moving the focus has one home apart from links. The forty-s
 with changing your own name, so that My account, Manage's override and the claim page ask for a name
 the same way. The forty-third, `md_editor`, came with the editors group, so that every Markdown field
 gets one toolbar, one link popup and the server's own preview, and the task page's Write / Preview
-stopped being a copy of its own. Adding another copy of any of these is the specific mistake
+stopped being a copy of its own. The forty-fourth, `request_limit`, came with the editors leftovers,
+so that every upload's "larger than the server accepts" sentence says the running server's limit
+rather than a size written in. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1596,6 +1601,16 @@ the role in both maps; the `$pair-*` plus its `$contrast-pairs` entry in both pa
 name in `LIGHT_PAIRS` in `tests/js/test_contrast.mjs`; and the component — and skipping the
 pair ships a combination nobody measured in one of the two themes. The QR code is the exception:
 `svg.cpp` paints literal black on white and no role may reach it.
+
+**`src/media/request_limit.hpp` — the server's request limit, and the sentence about it.**
+`media::server_refused_sentence(nothing_was)` is "That file is larger than the server accepts (N MB).
+Nothing was <uploaded|attached>.", built from the running server's `max-request-size`, which
+`media::set_max_request_bytes` records as each session starts (`media::max_request_bytes()` reads
+it; tests set it through `test_support::request_limit_guard`). The size is whole MB rounded down, or
+KB below 1 MB and never below 1 KB (`request_limit_text`). Header-only, no Wt. The four `fileTooLarge`
+handlers (`/admin/media`'s upload form, the picker's Add tab, the Photos tab, and a task attachment)
+use it, and so does `tasks::attachment_ceiling_mb`. **A fifth upload's refusal uses it**, never a
+size written into a sentence.
 
 ## Testing
 
