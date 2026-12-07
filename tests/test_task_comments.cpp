@@ -156,7 +156,7 @@ TEST_CASE("deleting a comment keeps the row and clears the body", "[comments]")
 	const auto comment_id = db.post_comment(task_id, 9, "regrettable", {});
 	REQUIRE(db.post_comment(task_id, 11, "after", {}) != 0);
 
-	REQUIRE(db.delete_comment(comment_id, 9));
+	REQUIRE(db.delete_comment(comment_id, 9, {}));
 
 	const auto thread = db.comments_for(task_id);
 	REQUIRE(thread.size() == 2);          // the row STAYS
@@ -164,7 +164,7 @@ TEST_CASE("deleting a comment keeps the row and clears the body", "[comments]")
 	CHECK(thread[0].body.empty());
 	CHECK_FALSE(thread[1].is_deleted);
 
-	CHECK_FALSE(db.delete_comment(comment_id, 9));   // already gone
+	CHECK_FALSE(db.delete_comment(comment_id, 9, {}));   // already gone
 }
 
 TEST_CASE("the comment audit records what was said before an edit", "[comments]")
@@ -176,7 +176,7 @@ TEST_CASE("the comment audit records what was said before an edit", "[comments]"
 	const auto comment_id = db.post_comment(task_id, 9, "original", {});
 	const auto loaded     = db.comments_for(task_id).front();
 	REQUIRE(db.edit_comment(comment_id, "revised", loaded.version, 9, {}).has_value());
-	REQUIRE(db.delete_comment(comment_id, 3));
+	REQUIRE(db.delete_comment(comment_id, 3, {}));
 
 	const auto events = db.comment_events(comment_id);
 	REQUIRE(events.size() == 3);

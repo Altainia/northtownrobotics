@@ -845,7 +845,7 @@ TEST_CASE("an archived task refuses an edit or a delete of an existing comment")
 	REQUIRE_FALSE(edited.has_value());
 	CHECK(edited.error() == tasks::task_error::archived);
 
-	CHECK_FALSE(db.delete_comment(comment_id, 1));
+	CHECK_FALSE(db.delete_comment(comment_id, 1, {}));
 
 	// The comment stands exactly as it was: not rewritten, not soft-deleted.
 	const auto after = db.comments_for(id).front();
@@ -1095,7 +1095,7 @@ TEST_CASE("every read-then-write waits for another session's held write lock ins
 	   [](tasks::task_db& db, long long id, long long) { return db.post_comment(id, 1, "Held up", {}) != 0; },
 	   [](tasks::task_db& db, long long id, long long, const std::string&) { return db.comments_for(id).size() == 1; }},
 	  {"delete_comment", [](tasks::task_db& db, long long id) { return db.post_comment(id, 1, "Going", {}); },
-	   [](tasks::task_db& db, long long, long long comment) { return db.delete_comment(comment, 1); },
+	   [](tasks::task_db& db, long long, long long comment) { return db.delete_comment(comment, 1, {}); },
 	   [](tasks::task_db& db, long long id, long long, const std::string&) {
 		   const auto all = db.comments_for(id);
 		   return all.size() == 1 && all.front().is_deleted;

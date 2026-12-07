@@ -1240,7 +1240,7 @@ namespace tasks
 			m_settled.emit();
 			return target;
 		}
-		m_db.delete_comment(comment_id, m_viewer_id);
+		m_db.delete_comment(comment_id, m_viewer_id, board_roster(m_users, m_viewer_id));
 		auto* const target = rebuild_focusing("comment-" + std::to_string(comment_id), false);
 		m_settled.emit();
 		return target;

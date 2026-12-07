@@ -1002,7 +1002,12 @@ and typed back is not notified again. An edit does not re-engage watches the way
 (`engage_watches_for_comment`): a newly mentioned member who had stopped watching is notified once but
 hears nothing further unless they watch again.
 
-**A comment's author is told when someone else edits it, once per edit.** `comment_edited`
+**A comment's author is told when someone else edits or deletes it.** A deletion is `comment_deleted`
+("deleted your comment"; the digest says it as "deleted your comment on ..."), written in the delete's
+transaction with the deletion event's id, carrying nothing of the comment's text, and not sent when the
+author deletes their own comment or no longer holds `use_task_board` (`task_db::delete_comment` takes the
+fresh roster, as `edit_comment` does). A delete gives watchers no row, so the author's is the event's only
+one. The rest of this entry is about edits: **once per edit.** `comment_edited`
 ("edited your comment"; the digest says it as "edited your comment on ..."), written in the edit's
 transaction with the comment event's id as its `event_id`, so a second edit is a second row. The
 editor is never told, and neither is an author who no longer holds `use_task_board` (not in the fresh
@@ -1010,7 +1015,7 @@ roster). At most one row per person per event, the most specific kind winning: a
 newly mentions gets `comment_edited` only (their `task_mention` row is still stored), and an edit writes
 no ordinary watcher row. The post and the edit are two events, so a watcher already watching when the
 comment was posted has its "commented" row from the post, and an edit that newly names them adds one
-"mentioned" row of its own. A Save that changes nothing writes no event and tells nobody. Deleting a comment does not tell its author (a coach's deletion is not in scope).
+"mentioned" row of its own. A Save that changes nothing writes no event and tells nobody.
 
 **Longest match wins, plus a word boundary — and a display name shared by two accounts mentions
 both.** `parse_mentions` picks the *longest* roster display name that matches at each `@`, so

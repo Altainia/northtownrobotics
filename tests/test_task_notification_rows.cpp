@@ -589,3 +589,70 @@ TEST_CASE("an edit that changes nothing tells no one", "[notification_rows][edit
 	REQUIRE(db.edit_comment(comment, "same", v, 7, roster).has_value());
 	CHECK(db.notifications_for(55, true, 0, 0).empty());
 }
+
+// ── A comment deleted by someone else tells the comment's author ────────────
+
+TEST_CASE("a coach deleting a member's comment tells the author, once, without its text",
+          "[notification_rows][delete_author]")
+{
+	temp_db        file{"tasks-notif-rows-delete-author"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{7, "Coach Rivera"}, {55, "Bo Park"}};
+
+	const auto id      = db.create_task(minimal_task("Chassis mount"), 55);
+	const auto comment = db.post_comment(id, 55, "secret words", roster);
+
+	REQUIRE(db.delete_comment(comment, 7, roster));
+	const auto bo = db.notifications_for(55, true, 0, 0);
+	REQUIRE(bo.size() == 1);
+	CHECK(bo.front().kind == "comment_deleted");
+	CHECK(bo.front().actor_id == 7);
+	CHECK(bo.front().task_id == id);
+	CHECK(db.notifications_for(7, true, 0, 0).empty());
+}
+
+TEST_CASE("an author deleting their own comment is told nothing",
+          "[notification_rows][delete_author]")
+{
+	temp_db        file{"tasks-notif-rows-delete-own"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{55, "Bo Park"}};
+
+	const auto id      = db.create_task(minimal_task("Chassis mount"), 55);
+	const auto comment = db.post_comment(id, 55, "mine", roster);
+
+	REQUIRE(db.delete_comment(comment, 55, roster));
+	CHECK(db.notifications_for(55, true, 0, 0).empty());
+}
+
+TEST_CASE("an author no longer on the board is told nothing of a deletion",
+          "[notification_rows][delete_author]")
+{
+	temp_db        file{"tasks-notif-rows-delete-gone"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> before{{7, "Coach Rivera"}, {55, "Bo Park"}};
+	const std::vector<tasks::roster_entry> now{{7, "Coach Rivera"}};
+
+	const auto id      = db.create_task(minimal_task("Chassis mount"), 55);
+	const auto comment = db.post_comment(id, 55, "mine", before);
+
+	REQUIRE(db.delete_comment(comment, 7, now));
+	CHECK(db.notifications_for(55, true, 0, 0).empty());
+}
+
+TEST_CASE("an author who also watches the task gets one row of a deletion, the deletion's",
+          "[notification_rows][delete_author]")
+{
+	temp_db        file{"tasks-notif-rows-delete-watcher"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{7, "Coach Rivera"}, {55, "Bo Park"}};
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+	db.set_watching(55, id, true);
+	const auto comment = db.post_comment(id, 55, "mine", roster);
+	// The post's own row for a watcher other than its author, none for 55.
+	REQUIRE(db.delete_comment(comment, 7, roster));
+	const auto bo = db.notifications_for(55, true, 0, 0);
+	REQUIRE(bo.size() == 1);
+	CHECK(bo.front().kind == "comment_deleted");
+}

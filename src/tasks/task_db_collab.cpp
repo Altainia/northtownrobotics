@@ -357,7 +357,8 @@ namespace tasks
 		return after;
 	}
 
-	bool task_db::delete_comment(long long comment_id, long long actor_id)
+	bool task_db::delete_comment(long long comment_id, long long actor_id,
+	                             const std::vector<roster_entry>& roster)
 	{
 		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
 		auto row = m_dbo.find<task_comment_record>().where("id = ?").bind(comment_id).resultValue();
@@ -372,7 +373,18 @@ namespace tasks
 		const std::string old_body = row->body;
 		row.modify()->is_deleted   = true;
 		row.modify()->body         = "";
-		record_comment_event_locked(comment_id, actor_id, "deleted", old_body, "");
+		const auto delete_event = record_comment_event_locked(comment_id, actor_id, "deleted", old_body, "");
+		// The author of someone else's deleted comment is told, while they
+		// still hold use_task_board (the roster's own test). The row names
+		// the actor and the task, never the text. A delete gives watchers
+		// nothing, so this is the event's only row for the author.
+		const auto author_id = row->author_id;
+		if(author_id != actor_id &&
+		   std::ranges::any_of(roster, [author_id](const roster_entry& e) { return e.id == author_id; }))
+		{
+			notify_locked(row->task_id, actor_id, "comment_deleted", delete_event, comment_id,
+			              Wt::WDateTime::currentDateTime(), {author_id});
+		}
 		t.commit();
 		return true;
 	}

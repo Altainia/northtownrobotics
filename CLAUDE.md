@@ -228,7 +228,8 @@ Notifications one at a time (spec `2026-11-29-notifications-design.md`) are comp
 `task_notification` row per recipient, written in the activity's own transaction (`task_db::notify_locked`)
 to the task's watchers less the actor, with `assigned` / `unassigned` ("assigned you to this task",
 "removed you from this task") for whoever a save adds or removes, watching or not. `comment_edited`
-("edited your comment") goes the same way to a comment's author when someone else edits it. **The
+("edited your comment") goes the same way to a comment's author when someone else edits it, and
+`comment_deleted` ("deleted your comment", never the text) when someone else deletes it. **The
 per-task
 watermark is gone** (`task_read_mark`, `mark_read`, the watch seeding: tasks versions 5 and 6).
 The bell's panel always ends with "View all notifications" (`#notifications-view-all`), a page link
@@ -453,7 +454,9 @@ names it adds** (`task_db::edit_comment` takes the fresh roster: new `task_menti
 notifications in the edit's transaction, the editor never notified, a removed name keeping its row), and
 **tells the comment's author when someone else edits it** (`comment_edited`, "edited your comment", at
 most one row per person per event, winning over "mentioned" for an author the edit also names; none when
-the author edits their own comment or no longer holds `use_task_board`). **In Manage**, for a
+the author edits their own comment or no longer holds `use_task_board`), and likewise **tells the author
+when someone else deletes it** (`comment_deleted`, "deleted your comment", `task_db::delete_comment` taking
+the same roster). **In Manage**, for a
 `manage_users` holder, the Permissions block has
 "Changing their own name" (any account but one's own; `#name-self-service-<id>`, "Allow changing their
 own name" / "Remove …") and "Creating, assigning and archiving tasks" (a student or mentor;

@@ -359,8 +359,12 @@ namespace tasks
 		// Soft: clears the body and sets is_deleted. The row stays so a
 		// thread referring to it still reads coherently and the audit is not
 		// a record of something that no longer exists. Returns false if the
-		// comment is absent or already deleted.
-		bool delete_comment(long long comment_id, long long actor_id);
+		// comment is absent or already deleted. The author of someone else's
+		// deleted comment gets "comment_deleted" in the same transaction
+		// (never the comment's text), while they are on `roster`, the caller's
+		// fresh use_task_board roster.
+		bool delete_comment(long long comment_id, long long actor_id,
+		                    const std::vector<roster_entry>& roster);
 
 		struct comment_event_entry
 		{

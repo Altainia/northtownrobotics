@@ -4376,4 +4376,35 @@ test.describe('an edited comment tells its author', () => {
       await context.close();
     }
   });
+
+  test("a coach's deletion tells the author, in words that carry none of the comment", async ({ browser }) => {
+    const context = await signedOutContext(browser);
+    const member = await context.newPage();
+    try {
+      await signIn(member, author);
+      await gotoSettled(member, taskPath);
+      const text = `Torque limit ${tag} is 40 Nm.`;
+      await submitForm(member, [['#comment-body', text]], '#comment-post');
+      const own = member.locator('.comment-thread li', { hasText: text });
+      await expect(own).toBeVisible();
+      const ownId = (await own.getAttribute('id'))!.replace('comment-', '');
+
+      const coach = await browser.newPage({ storageState: taskCoachStateFile });
+      try {
+        await gotoSettled(coach, taskPath);
+        await clickSettled(coach, coach.locator(`#comment-delete-${ownId}`));
+        await clickSettled(coach, coach.locator(`#comment-delete-confirm-${ownId}-action`));
+        await expect(coach.locator(`#comment-${ownId} .comment-deleted, #comment-${ownId}.comment-deleted`).first()).toBeVisible();
+      } finally {
+        await coach.close();
+      }
+
+      await gotoSettled(member, '/notifications');
+      const group = member.locator('.notification-group', { hasText: taskTitle });
+      await expect(group).toContainText('deleted your comment');
+      await expect(group).not.toContainText(text);
+    } finally {
+      await context.close();
+    }
+  });
 });

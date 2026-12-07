@@ -406,7 +406,7 @@ TEST_CASE("a deleted comment keeps its place and loses its controls", "[comment_
 	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
 	const auto comment_id = db.post_comment(task_id, author->user_id, "oops, ignore this", {});
 	REQUIRE(comment_id != 0);
-	REQUIRE(db.delete_comment(comment_id, author->user_id));
+	REQUIRE(db.delete_comment(comment_id, author->user_id, {}));
 
 	tasks::comment_thread thread{db, task_id,
 	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
