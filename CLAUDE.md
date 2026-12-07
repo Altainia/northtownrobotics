@@ -227,7 +227,7 @@ archive confirmation inside it takes its own Escape and typing.
 Notifications one at a time (spec `2026-11-29-notifications-design.md`) are complete: each is a
 `task_notification` row per recipient, written in the activity's own transaction (`task_db::notify_locked`)
 to the task's watchers less the actor, with `assigned` / `unassigned` ("assigned you to this task",
-"removed you from this task") for whoever a save adds or removes, watching or not. **The per-task
+"removed you from this task") for whoever a save adds or removes, watching or not. `comment_edited` ("edited your comment") goes the same way to a comment's author when someone else edits it. **The per-task
 watermark is gone** (`task_read_mark`, `mark_read`, the watch seeding: tasks versions 5 and 6).
 The bell's panel always ends with "View all notifications" (`#notifications-view-all`), a page link
 to `/notifications`. **Notifications are a page of their own** (since the navigation spec,
@@ -446,7 +446,7 @@ coach's are not), and never `manage_settings` or `take_down_attachments`; every 
 a "+ New task" or "+ Add" pressed after the grant went (removed, or the role changed) is refused with
 "You are no longer permitted to create tasks." and redraws the board without them
 (`board_view::refuse_create`). The comment thread's post, edit, delete and attachment refuse an account
-that no longer holds `use_task_board` (`comment_thread::may_use_board`). **A comment edit notifies the names it adds** (`task_db::edit_comment` takes the fresh roster: new `task_mention` rows and "mentioned" notifications in the edit's transaction, the editor never notified, a removed name keeping its row). **In Manage**, for a `manage_users` holder, the Permissions block has
+that no longer holds `use_task_board` (`comment_thread::may_use_board`). **A comment edit notifies the names it adds** (`task_db::edit_comment` takes the fresh roster: new `task_mention` rows and "mentioned" notifications in the edit's transaction, the editor never notified, a removed name keeping its row), and **tells the comment's author when someone else edits it** (`comment_edited`, "edited your comment", one row per person per edit, winning over "mentioned" for an author the edit also names; none when the author edits their own comment or no longer holds `use_task_board`). **In Manage**, for a `manage_users` holder, the Permissions block has
 "Changing their own name" (any account but one's own; `#name-self-service-<id>`, "Allow changing their
 own name" / "Remove …") and "Creating, assigning and archiving tasks" (a student or mentor;
 `#task-creator-<id>`, "Allow creating, assigning and archiving tasks"), each Yes / No with Allow /

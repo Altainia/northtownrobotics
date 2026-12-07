@@ -4259,3 +4259,88 @@ test.describe('@mention suggestions', () => {
     await expect(page.locator('#archive-reason')).toBeFocused();
   });
 });
+
+// ── A coach editing a member's comment tells the member ────────────────────
+test.describe('an edited comment tells its author', () => {
+  test.describe.configure({ mode: 'serial', retries: 0 });
+  test.use({ storageState: taskCoachStateFile });
+
+  const tag = `q${randomUUID().replace(/-/g, '').slice(0, 6)}`;
+  const author = { username: `e2e-edit-author-${tag}`, password: 'northtown-edit-author', name: `Edit Author ${tag}` };
+  const taskTitle = `Edit notice fixture ${tag}`;
+  let taskPath = '';
+
+  const signedOutContext = (browser: Browser) => browser.newContext({ storageState: { cookies: [], origins: [] } });
+
+  test.beforeAll(async ({ browser }) => {
+    test.setTimeout(120_000);
+    const coach = await browser.newPage({ storageState: taskCoachStateFile });
+    try {
+      await gotoSettled(coach, '/tasks');
+      await openNewTaskPopup(coach);
+      await submitForm(coach, [['#task-title', taskTitle]], '#task-create-open');
+      await waitForDomQuiet(coach);
+      await expect(coach.locator('.task-editor')).toBeVisible();
+      taskPath = new URL(coach.url()).pathname;
+    } finally {
+      await coach.close();
+    }
+    const admin = await browser.newContext({ storageState: tasksAdminStateFile });
+    try {
+      const page = await admin.newPage();
+      const claim = await createAccount(page, author.username, author.name, 'Student');
+      const claimer = await signedOutContext(browser);
+      try {
+        await claimAccount(await claimer.newPage(), claim, author.password);
+      } finally {
+        await claimer.close();
+      }
+    } finally {
+      await admin.close();
+    }
+  });
+
+  test.afterAll(async ({ browser }) => {
+    const admin = await browser.newContext({ storageState: tasksAdminStateFile });
+    try {
+      await deleteAccountIfPresent(await admin.newPage(), author.username);
+    } finally {
+      await admin.close();
+    }
+  });
+
+  test("the author's bell says 'edited your comment' and opening the task reads it", async ({ browser }) => {
+    const context = await signedOutContext(browser);
+    const member = await context.newPage();
+    try {
+      await signIn(member, author);
+      await gotoSettled(member, taskPath);
+      await submitForm(member, [['#comment-body', 'Gear ratio is 4:1.']], '#comment-post');
+      const own = member.locator('.comment-thread li', { hasText: 'Gear ratio is 4:1.' });
+      await expect(own).toBeVisible();
+      const ownId = (await own.getAttribute('id'))!.replace('comment-', '');
+
+      // The coach edits it.
+      const coach = await browser.newPage({ storageState: taskCoachStateFile });
+      try {
+        await gotoSettled(coach, taskPath);
+        await clickSettled(coach, coach.locator(`#comment-edit-${ownId}`));
+        await coach.locator(`#comment-edit-input-${ownId}`).fill('Gear ratio is 5:1.');
+        await clickSettled(coach, coach.locator(`#comment-save-${ownId}`));
+        await expect(coach.locator(`#comment-${ownId}`)).toContainText('5:1');
+      } finally {
+        await coach.close();
+      }
+
+      await gotoSettled(member, '/notifications');
+      const group = member.locator('.notification-group', { hasText: taskTitle });
+      await expect(group).toContainText('edited your comment');
+      await expect(member.locator('#notification-toggle')).toHaveAccessibleName('Notifications: 1 unread');
+
+      await gotoSettled(member, taskPath);
+      await expect(member.locator('#notification-toggle')).toHaveAccessibleName('No unread notifications');
+    } finally {
+      await context.close();
+    }
+  });
+});

@@ -30,7 +30,7 @@
 
 namespace tasks
 {
-	void task_db::record_comment_event_locked(long long          comment_id,
+	long long task_db::record_comment_event_locked(long long          comment_id,
 	                                          long long          actor_id,
 	                                          const std::string& event_type,
 	                                          const std::string& old_body,
@@ -43,7 +43,9 @@ namespace tasks
 		event->old_body    = old_body;
 		event->new_body    = new_body;
 		event->occurred_at = Wt::WDateTime::currentDateTime();
-		m_dbo.add(std::move(event));
+		const auto p       = m_dbo.add(std::move(event));
+		m_dbo.flush(); // the id is read next
+		return p.id();
 	}
 
 	comment_entry task_db::comment_from_locked(const Wt::Dbo::ptr<task_comment_record>& row)
@@ -289,7 +291,7 @@ namespace tasks
 		// its mutator marks the row dirty in its destructor, and one
 		// outliving commit() re-runs the UPDATE on the next query.
 		row.modify()->body = body;
-		record_comment_event_locked(comment_id, actor_id, "edited", old_body, body);
+		const auto edit_event = record_comment_event_locked(comment_id, actor_id, "edited", old_body, body);
 
 		// Names the edit adds are mentioned now, in this transaction, by the
 		// rules a post uses (resolved against the caller's fresh roster, the
@@ -322,10 +324,30 @@ namespace tasks
 			mention->user_id    = user_id;
 			m_dbo.add(std::move(mention));
 		}
-		if(!added.empty())
+		// One row per person per edit, the most specific kind winning: the
+		// author of someone else's edited comment gets "comment_edited",
+		// even when the edit also names them (their mention row is still
+		// stored), and everyone else the edit adds gets "mentioned". The
+		// author is told only while they still hold use_task_board, which is
+		// the roster's own test; the editor is never told (notify_locked).
+		const auto author_id = row->author_id;
+		const auto at        = Wt::WDateTime::currentDateTime();
+		std::vector<long long> mentioned_only;
+		for(const long long user_id: added)
 		{
-			notify_locked(row->task_id, actor_id, "mentioned", 0, comment_id,
-			              Wt::WDateTime::currentDateTime(), added);
+			if(user_id != author_id)
+			{
+				mentioned_only.push_back(user_id);
+			}
+		}
+		notify_locked(row->task_id, actor_id, "mentioned", 0, comment_id, at, mentioned_only);
+		if(author_id != actor_id &&
+		   std::ranges::any_of(roster, [author_id](const roster_entry& e) { return e.id == author_id; }))
+		{
+			// The comment event's id keeps one row per edit: the unique
+			// index would otherwise swallow a second edit's.
+			notify_locked(row->task_id, actor_id, "comment_edited", edit_event, comment_id, at,
+			              {author_id});
 		}
 
 		m_dbo.flush();

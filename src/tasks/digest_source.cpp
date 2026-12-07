@@ -41,6 +41,8 @@ namespace tasks
 			if(kind == "unarchived") return "restored";
 			if(kind == "commented") return "commented";
 			if(kind == "mentioned") return "mentioned you";
+			// The template appends " on \"title\"": "edited your comment on ...".
+			if(kind == "comment_edited") return "edited your comment";
 			if(kind == "assignee_purged") return "removed a departed assignee";
 			if(kind == "attachment_removed") return "removed an attachment";
 			// Not the screen's "assigned you to" / "removed you from": the

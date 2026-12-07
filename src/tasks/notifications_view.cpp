@@ -43,7 +43,7 @@ namespace tasks
 	} // namespace
 
 	// entry.kind is one of a fixed set task_db itself writes ("commented",
-	// "mentioned", "assigned", "unassigned", or a task_event type:
+	// "mentioned", "comment_edited", "assigned", "unassigned", or a task_event type:
 	// "created", "edited", "moved", "archived", "unarchived",
 	// "assignee_purged", "blocked", "unblocked", "blocker_added",
 	// "blocker_removed", "attachment_removed" — the version-5 backfill can
@@ -59,6 +59,11 @@ namespace tasks
 		if(kind == "mentioned")
 		{
 			return "mentioned you on this task";
+		}
+		// Written for the comment's author, whether or not they watch.
+		if(kind == "comment_edited")
+		{
+			return "edited your comment";
 		}
 		// Written for the person themselves, whether or not they watch.
 		if(kind == "assigned")

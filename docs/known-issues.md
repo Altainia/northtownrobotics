@@ -1002,6 +1002,15 @@ and typed back is not notified again. An edit does not re-engage watches the way
 (`engage_watches_for_comment`): a newly mentioned member who had stopped watching is notified once but
 hears nothing further unless they watch again.
 
+**A comment's author is told when someone else edits it, once per edit.** `comment_edited`
+("edited your comment"; the digest says it as "edited your comment on ..."), written in the edit's
+transaction with the comment event's id as its `event_id`, so a second edit is a second row. The
+editor is never told, and neither is an author who no longer holds `use_task_board` (not in the fresh
+roster). One row per person per edit, most specific first: an author the edit also newly mentions gets
+`comment_edited` only (their `task_mention` row is still stored). An edit writes no ordinary watcher
+row, so a watcher it newly mentions gets "mentioned" alone. A Save that changes nothing writes no event
+and tells nobody. Deleting a comment does not tell its author (a coach's deletion is not in scope).
+
 **Longest match wins, plus a word boundary — and a display name shared by two accounts mentions
 both.** `parse_mentions` picks the *longest* roster display name that matches at each `@`, so
 `@Alice Ngo` doesn't accidentally resolve to a shorter "Alice" if both are on the roster, and the

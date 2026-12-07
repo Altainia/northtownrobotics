@@ -851,6 +851,35 @@ TEST_CASE("a comment edit mentions only accounts that hold use_task_board now", 
 	CHECK(db.notifications_for(pat->user_id, true, 0, 0).empty());
 }
 
+TEST_CASE("a coach editing a member's comment tells the member once, even when it mentions them",
+          "[comment_thread][edit_mentions]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-edit-author"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto coach   = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
+	const auto student = users.create_user("sam", "Sam Lee", auth::role::student, auth::actor::system());
+	REQUIRE((coach.has_value() && student.has_value()));
+
+	const auto task_id    = db.create_task(minimal_task("Order parts"), coach->user_id);
+	const auto comment_id = db.post_comment(task_id, student->user_id, "note", {});
+	REQUIRE(comment_id != 0);
+
+	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
+	                             fixed_actor(auth::capabilities_for(auth::role::coach)), coach->user_id, users,
+	                             std::filesystem::path{}};
+	thread.perform_edit_for_test(comment_id, "note, cc @Sam Lee");
+
+	const auto rows = db.notifications_for(student->user_id, true, 0, 0);
+	REQUIRE(rows.size() == 1);
+	CHECK(rows.front().kind == "comment_edited");
+	CHECK(rows.front().actor_id == coach->user_id);
+}
+
 // ── Task 15: attachments on the thread, and the alt rule ───────────────────
 
 // ── task_db: add_attachment / attachments_for / delete_attachment ─────────

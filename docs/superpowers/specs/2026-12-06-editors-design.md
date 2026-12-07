@@ -167,12 +167,14 @@ Each field is marked by the server, for example `data-md-editor`. It gets a tool
 
 **Where.** The comment box, comment editing and the archive reason. These are the places a mention reaches someone.
 
-**Edits notify newly added names (the user's decision).** Today `task_db::edit_comment` resolves no mentions. It now parses the edited body against the same roster, `parse_mentions` with the author excluded.
+**Edits notify newly added names (the user's decision).** Today `task_db::edit_comment` resolves no mentions. It now parses the edited body against the same roster, `parse_mentions` with the editor (the actor) excluded, so a coach can mention the comment's author.
 - Every account mentioned in the new body but not in the comment's stored mentions is added to its mentions (`task_mention` rows).
 - Each such account is sent a "mentioned" notification, in the edit's own transaction.
 - Names already mentioned are not notified again.
 - A name removed by the edit keeps its notification and its mention row, so history is not rewritten.
 - The "Mentioned:" line shows the comment's mentions after the edit.
+
+**The author is told of someone else's edit (the user's decision).** When a comment is edited by anyone but its author, the author gets a `comment_edited` notification, "edited your comment" (bell, `/notifications`, and the digest), in the edit's transaction, with the comment event's id as its `event_id` so each edit is its own row. Not when the author edits their own comment, and not when the author no longer holds `use_task_board`. One row per person per edit, most specific first: `comment_edited`, then `mentioned`, then a watcher's ordinary row (an edit writes none). An edit that changes nothing writes no event and tells nobody.
 
 **When it opens.** The list opens whenever the cursor is inside an "@ word": an `@` at the start of the text or after whitespace or punctuation, but not after a letter or digit (so `sam@example.com` never counts). The word runs from the `@` up to the cursor. This happens whether the person typed the `@`, inserted it before existing text, or moved the cursor back into the word.
 

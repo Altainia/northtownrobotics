@@ -416,7 +416,7 @@ namespace tasks
 		long long     user_id{0};
 		long long     task_id{0};
 		long long     actor_id{0}; // 0 = the system, as assignee_purged uses
-		// "commented" | "mentioned" | "assigned" | "unassigned" | a
+		// "commented" | "mentioned" | "comment_edited" | "assigned" | "unassigned" | a
 		// task_event type ("edited", "moved", "archived", …)
 		std::string   kind;
 		long long     event_id{0};
@@ -668,7 +668,7 @@ namespace tasks
 		long long     task_id{0};
 		std::string   task_title;
 		long long     actor_id{0};
-		// "commented" | "mentioned" | the task_event type ("edited",
+		// "commented" | "mentioned" | "comment_edited" | the task_event type ("edited",
 		// "moved", "assignee_purged", "blocked", "unblocked",
 		// "blocker_added", "blocker_removed", …)
 		std::string   kind;

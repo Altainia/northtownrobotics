@@ -704,7 +704,7 @@ namespace tasks
 		std::vector<long long> watchers_locked(long long task_id);
 
 		// Assumes the caller holds a transaction.
-		void record_comment_event_locked(long long          comment_id,
+		long long record_comment_event_locked(long long          comment_id,
 		                                 long long          actor_id,
 		                                 const std::string& event_type,
 		                                 const std::string& old_body,
