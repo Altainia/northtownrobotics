@@ -10,12 +10,13 @@ import {
   a11yCoachCredentials,
   a11yCoachStateFile,
   mediaDir,
+  serverStderrLog,
 } from '../playwright.config';
 import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
-import { corruptUnsavedCopiesOf, newestTrayPhotoOf } from '../draft-fixtures';
+import { corruptUnsavedCopiesOf, storedUsesOfKey, trayCard, trayPhotosOf } from '../draft-fixtures';
 import { openSeededRobotEditor } from '../robot-editor';
 import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
@@ -648,11 +649,18 @@ async function onNotificationsAs(page: Page, username: string, claim: string) {
   await expect(page.locator('#notifications-heading')).toBeVisible();
 }
 
+// The tray photos this file's states have uploaded and not yet deleted. The
+// states of this file run one after another in one worker, so the photos a
+// state's undo() finds here are the ones its own reach() added.
+let uploadedTrayPhotos: { key: string; file: string }[] = [];
+
 // A one-pixel photo uploaded to the tray through its own control, leaving the
-// page on /admin/photos with the card showing. The tray is global to the shared
-// server, so these states put every photo they add back through
-// deleteTrayPhotos.
-async function uploadTrayPhoto(page: Page) {
+// page on /admin/photos with the card showing; the photo is the one row the
+// upload added to the coach's tray (its key and file), never "the newest". The
+// tray is global to the shared server, so these states put every photo they
+// add back through deleteTrayPhotos.
+async function uploadTrayPhoto(page: Page): Promise<{ key: string; file: string }> {
+  const before = new Set(trayPhotosOf(a11yCoachCredentials.username).map((p) => p.id));
   await gotoSettled(page, '/admin/photos');
   await page.locator('#photo-tray-file-group input[type="file"]').setInputFiles({
     name: 'a11y-state.png',
@@ -661,19 +669,57 @@ async function uploadTrayPhoto(page: Page) {
   });
   await clickSettled(page, '#photo-tray-submit');
   await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+  const added = trayPhotosOf(a11yCoachCredentials.username).filter((p) => !before.has(p.id));
+  uploadedTrayPhotos.push(...added.map(({ key, file }) => ({ key, file })));
+  expect(added, 'the upload added exactly one photo to the coach\'s tray').toHaveLength(1);
+  return { key: added[0].key, file: added[0].file };
 }
 
-// Deletes every card on /admin/photos this session may: the coach holds
-// administer_site, so any photo this state's own upload left, and no other
-// state's, because the states of this file run one after another per worker.
+// Deletes the photos this state uploaded, each by its own card, and nothing
+// else: another state's or another spec's photo is never this undo's to take.
 async function deleteTrayPhotos(page: Page) {
+  const photos = uploadedTrayPhotos;
+  uploadedTrayPhotos = [];
+  if (photos.length === 0) return;
   await gotoSettled(page, '/admin/photos');
   await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-  const mine = page.locator('li.photo-tray-card').filter({ hasText: a11yCoachCredentials.username });
-  for (let left = await mine.count(); left > 0; left--) {
-    await clickSettled(page, mine.first().locator('button[id^="photo-delete-"]'));
-    await clickSettled(page, '#photo-delete-action');
-    await expect(mine).toHaveCount(left - 1);
+  for (const photo of photos) {
+    if ((await trayCard(page, photo.file).count()) === 0) continue;
+    await deleteTrayCard(page, photo);
+  }
+}
+
+// Deletes the tray photo stored as `file` through its card's Delete and the
+// confirmation, and fails, when the card stays, with what the screen said and
+// which drafts or unsaved copies name its key.
+async function deleteTrayCard(page: Page, { key, file }: { key: string; file: string }) {
+  const card = trayCard(page, file);
+  const text = async (selector: string) =>
+    (await page.locator(selector).count()) > 0 ? (await page.locator(selector).first().innerText()) || '(empty)' : '(absent)';
+  // A card in use has no Delete: say by what, rather than time out on a click.
+  if ((await card.locator('button[id^="photo-delete-"]').count()) === 0) {
+    throw new Error(
+      `the tray photo ${key} (${file}) offers no Delete.\n` +
+        `  card says: ${await text(`li.photo-tray-card:has(img[src$="/${file}"]) [id^="photo-uses-"]`)}\n` +
+        `  stored uses of the key: ${storedUsesOfKey(key).join('; ') || 'none'}`,
+    );
+  }
+  await clickSettled(page, card.locator('button[id^="photo-delete-"]'));
+  await clickSettled(page, '#photo-delete-action');
+  try {
+    await expect(card).toHaveCount(0);
+  } catch (error) {
+    throw new Error(
+      `the tray photo ${key} (${file}) was not deleted.\n` +
+        `  summary: ${await text('#photo-tray-summary')}\n` +
+        `  live: ${await text('#photo-tray-live')}\n` +
+        `  card says: ${await text(`li.photo-tray-card:has(img[src$="/${file}"]) [id^="photo-uses-"]`)}\n` +
+        `  confirmation still open: ${(await page.locator('dialog#photo-tray-dialog[open]').count()) > 0}\n` +
+        `  stored uses of the key: ${storedUsesOfKey(key).join('; ') || 'none'}\n` +
+        `  the coach's tray now: ${JSON.stringify(trayPhotosOf(a11yCoachCredentials.username))}\n` +
+        `  (nothing said and nothing stored: look for "fatal error" in ${serverStderrLog}, a session the delete ended)\n` +
+        `  ${(error as Error).message}`,
+    );
   }
 }
 
@@ -704,8 +750,7 @@ async function addDraftSection(page: Page, slug: string): Promise<string> {
 // placed through the picker with `alt`; the other fields as given. Undo with
 // discardPageDraft, then deleteTrayPhotos.
 async function draftWithTrayPhoto(page: Page, slug: string, alt: string, fields: [string, string][]) {
-  await uploadTrayPhoto(page);
-  const photo = newestTrayPhotoOf(a11yCoachCredentials.username);
+  const photo = await uploadTrayPhoto(page);
   const prefix = await addDraftSection(page, slug);
   await setForm(
     page,
@@ -3201,8 +3246,7 @@ const states: PageState[] = [
     session: 'coach',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
-      await uploadTrayPhoto(page);
-      const photo = newestTrayPhotoOf(a11yCoachCredentials.username);
+      const photo = await uploadTrayPhoto(page);
       const prefix = await addDraftSection(page, 'ftc-1');
       await openPlacementStep(page, `${prefix}-asset-key`, photo.key);
       await clickSettled(page, '#placement-done');
@@ -3286,8 +3330,7 @@ const states: PageState[] = [
     name: 'robot editor hero placement fields',
     session: 'coach',
     reach: async (page) => {
-      await uploadTrayPhoto(page);
-      const photo = newestTrayPhotoOf(a11yCoachCredentials.username);
+      const photo = await uploadTrayPhoto(page);
       await openRobotDraftEditor(page);
       await page.locator('#robot-hero-asset-key').fill(photo.key);
       await page.locator('#robot-hero-asset-key').blur();
@@ -3364,8 +3407,7 @@ const states: PageState[] = [
     name: 'sponsor editor logo placement fields',
     session: 'coach',
     reach: async (page) => {
-      await uploadTrayPhoto(page);
-      const photo = newestTrayPhotoOf(a11yCoachCredentials.username);
+      const photo = await uploadTrayPhoto(page);
       await openSponsorDraftEditor(page);
       await page.locator('#sponsor-logo-asset-key').fill(photo.key);
       await page.locator('#sponsor-logo-asset-key').blur();
@@ -3653,9 +3695,9 @@ const states: PageState[] = [
     name: 'photo tray delete confirmation',
     session: 'coach',
     reach: async (page) => {
-      await uploadTrayPhoto(page);
+      const photo = await uploadTrayPhoto(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await clickSettled(page, page.locator('li.photo-tray-card button[id^="photo-delete-"]').first());
+      await clickSettled(page, trayCard(page, photo.file).locator('button[id^="photo-delete-"]'));
       await expect(page.locator('dialog#photo-tray-dialog[open]')).toBeVisible();
     },
     present: [

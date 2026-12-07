@@ -59,6 +59,47 @@ export function newestTrayPhotoOf(username: string): { key: string; file: string
   });
 }
 
+// Every photo `username` has in the tray, oldest first: what a spec compares
+// before and after its own upload to know which photo is the one it added.
+export function trayPhotosOf(username: string): { id: number; key: string; file: string }[] {
+  return withDatabase((db) =>
+    (
+      db
+        .prepare(
+          'select t.id as id, t.photo_key as key, t.file as file from photo_tray t join auth_user u on u.id = t.uploaded_by ' +
+            'where u.username = ? order by t.id',
+        )
+        .all(username) as { id: number; key: string; file: string }[]
+    ).map((row) => ({ id: Number(row.id), key: row.key, file: row.file })),
+  );
+}
+
+// Which drafts and unsaved copies name `key` anywhere in what they hold, as
+// "content_draft 12 (sponsor 3)" and "unsaved_copy 4 (robot 1, owner e2e-x)":
+// for a failure message, when a tray photo's delete is refused as in use.
+export function storedUsesOfKey(key: string): string[] {
+  return withDatabase((db) => {
+    const like = `%${key}%`;
+    const drafts = db
+      .prepare(
+        'select id, entity_kind as kind, entity_id as entity from content_draft where ' +
+          'snapshot_json like ? or placements_json like ? or album_changes_json like ?',
+      )
+      .all(like, like, like) as { id: number; kind: string; entity: number }[];
+    const copies = db
+      .prepare(
+        'select c.id as id, c.entity_kind as kind, c.entity_id as entity, u.username as owner from unsaved_copy c ' +
+          'left join auth_user u on u.id = c.owner_id where ' +
+          'c.snapshot_json like ? or c.placements_json like ? or c.album_changes_json like ?',
+      )
+      .all(like, like, like) as { id: number; kind: string; entity: number; owner: string | null }[];
+    return [
+      ...drafts.map((d) => `content_draft ${d.id} (${d.kind} ${d.entity})`),
+      ...copies.map((c) => `unsaved_copy ${c.id} (${c.kind} ${c.entity}, owner ${c.owner ?? 'gone'})`),
+    ];
+  });
+}
+
 // Makes every unsaved copy of `kind` ('page', 'robot', ...) that `username`
 // holds unreadable, as a copy whose snapshot no longer parses is: what the
 // preview and the editor then say cannot be reached through the UI. Returns
