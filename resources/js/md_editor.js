@@ -168,7 +168,9 @@
   }
 
   var PREFIXES = { heading: '### ', bullets: '- ', numbers: '1. ', quote: '> ' };
-  var MARKERS = { bold: '**', italic: '_', code: '`' };
+  // Italic is `*`, never `_`: an underscore inside a word is not emphasis
+  // (CommonMark's rule), so italic over part of a word would stay as typed.
+  var MARKERS = { bold: '**', italic: '*', code: '`' };
 
   function act(field, action) {
     if (field.disabled || field.readOnly) return;
@@ -197,12 +199,34 @@
     if (address) address.setAttribute('aria-invalid', message ? 'true' : 'false');
   }
 
+  // Closed without inserting (Escape, Close, a click outside): the focus
+  // goes back to the field the popup was opened from. The browser's own
+  // return is to whatever held the focus at the open, which is the toolbar's
+  // Link button when that was pressed. An insert clears `linking` first and
+  // names the field in its own close.
+  function watchLinkClose(dialog) {
+    if (dialog.ntrMdWatched) return;
+    dialog.ntrMdWatched = true;
+    dialog.addEventListener('close', function (event) {
+      if (event.target !== dialog || !linking) return;
+      var field = linking.field;
+      linking = null;
+      if (!document.contains(field)) return;
+      var focus = function () {
+        field.focus();
+      };
+      if (window.ntrFieldValue && window.ntrFieldValue.quietly) window.ntrFieldValue.quietly(focus);
+      else focus();
+    });
+  }
+
   function openLink(field) {
     var dialog = byId(LINK.dialog);
     var text = byId(LINK.text);
     var address = byId(LINK.address);
     if (!dialog || !text || !address || !window.ntrDialog) return;
     linking = { field: field, start: field.selectionStart, end: field.selectionEnd };
+    watchLinkClose(dialog);
     text.value = field.value.slice(linking.start, linking.end);
     address.value = '';
     setError('');
@@ -356,6 +380,8 @@
     toggleLinePrefix: toggleLinePrefix,
     insertLink: insertLink,
     validAddress: validAddress,
+    // What Bold, Italic and Code wrap a selection in.
+    markers: MARKERS,
     // Puts `next` ({value, start, end}) in the field as typing would, undoable:
     // mention_suggest.js inserts a chosen name through it.
     apply: apply,

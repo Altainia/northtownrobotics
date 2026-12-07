@@ -942,14 +942,16 @@ stopped being a copy of its own. Adding another copy of any of these is the spec
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
-`ui::add_md_editor(parent, field, id_prefix, site_url)` wraps a `WTextArea` already in `parent` (it takes
-the field's place there, and its label names the tabs, the toolbar and the no-JavaScript button), and
+`ui::add_md_editor(field, id_prefix, site_url)` wraps a `WTextArea` already in a container (it takes
+the field's place there, and its label names the tabs, the toolbar and the no-JavaScript button; the
+`add_md_editor(parent, field, …)` form names the container), and
 returns the `ui::md_editor`, whose `set_own_links` matches the preview's links to where the text is shown
 (`own_links::new_tab` in a popup). The fields: a robot's description, specifications and awards, a page
 section's body, the task description, the comment box and a comment's edit, and the archive reason; a new
 Markdown field uses it, and a field that is not Markdown (a meta description, an event's description, the
 contact form) does not. **The toolbar** (`<p>-toolbar`, `role="toolbar"`, one Tab stop with the arrows,
-Home and End inside it) is eight icon buttons, `data-md-action` bold, italic, link, heading (`### `, a third
+Home and End inside it) is eight icon buttons, `data-md-action` bold (`**`), italic (`*`, never `_`,
+which is not emphasis inside a word), link, heading (`### `, a third
 level, pressed again it goes), bullets, numbers, quote and code, and the shortcuts Ctrl+B, Ctrl+I and Ctrl+K
 in the field only; **every press is typing**: the script works out the text (`window.ntrMd`'s `wrap`,
 `toggleLinePrefix`, `insertLink`, `validAddress`, pure, `tests/js/test_md_editor.mjs`, ctest
@@ -959,7 +961,9 @@ typing. Nothing else in the field is taken (the @name suggestions, `mention_sugg
 same box and insert through `window.ntrMd.apply`). **The link
 popup** is `#link-dialog`, a `ui::modal_dialog` built once on every page by `site_shell` (like
 `#leave-dialog`, because a `<dialog>` cannot be made in an Ajax update), opened, checked and answered by the
-script alone: Text (filled from the selection) and Address, focus on the empty one, "Insert link"
+script alone (closed without inserting, by Escape, Close or a click outside, it gives the focus back to
+the field it was opened from, never the toolbar's Link button): Text (filled from the selection) and
+Address, focus on the empty one, "Insert link"
 (`data-link-action="insert"`) or Enter, and Cancel a `data-dialog-action` close request; an address that is
 not `https://`, `http://`, `mailto:` or a path starting with one `/` is refused with "Enter a web address
 (https://…), an email (mailto:…) or a page on this site (/…)." in `#link-address-error` (`role="alert"`),

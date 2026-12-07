@@ -220,4 +220,14 @@ namespace ui
 		write->addWidget(std::move(owned));
 		return editor;
 	}
+
+	md_editor* add_md_editor(Wt::WTextArea* field, std::string id_prefix, std::string site_url)
+	{
+		auto* const parent = field != nullptr ? dynamic_cast<Wt::WContainerWidget*>(field->parent()) : nullptr;
+		if(parent == nullptr)
+		{
+			throw std::invalid_argument("add_md_editor: the field must sit in a container");
+		}
+		return add_md_editor(parent, field, std::move(id_prefix), std::move(site_url));
+	}
 } // namespace ui

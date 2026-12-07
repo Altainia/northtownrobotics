@@ -297,7 +297,7 @@ test.describe('Robot drafts', () => {
       await description.focus();
       await description.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(0, 5));
       await page.locator('#robot-description-italic').click();
-      await expect(description).toHaveValue('_Built_ **fast** with [plans](https://example.org/plans) and _care_.');
+      await expect(description).toHaveValue('*Built* **fast** with [plans](https://example.org/plans) and _care_.');
       await expect(page.locator('#save-draft')).toBeEnabled();
       await page.keyboard.press('ControlOrMeta+z');
       await expect(description).toHaveValue('Built **fast** with [plans](https://example.org/plans) and _care_.');

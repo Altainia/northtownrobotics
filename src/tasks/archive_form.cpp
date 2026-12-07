@@ -44,8 +44,7 @@ namespace tasks
 		m_reason.control->setAttributeValue("aria-describedby", "archive-reason-help archive-reason-error");
 		// Posted as a comment, so written as one: the same toolbar and preview.
 		auto* const reason = dynamic_cast<Wt::WTextArea*>(m_reason.control);
-		ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(reason->parent()), reason, "archive-reason",
-		                  std::move(site_url))
+		ui::add_md_editor(reason, "archive-reason", std::move(site_url))
 		  ->set_own_links(own);
 		// A mention in it reaches someone, so it suggests names as the comment
 		// box does.

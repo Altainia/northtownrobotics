@@ -79,4 +79,9 @@ namespace ui
 	// is not `parent`'s.
 	md_editor* add_md_editor(Wt::WContainerWidget* parent, Wt::WTextArea* field, std::string id_prefix,
 	                         std::string site_url);
+
+	// The same, in the container `field` already sits in. Throws
+	// std::invalid_argument when `field` is null or its parent is not a
+	// WContainerWidget.
+	md_editor* add_md_editor(Wt::WTextArea* field, std::string id_prefix, std::string site_url);
 } // namespace ui

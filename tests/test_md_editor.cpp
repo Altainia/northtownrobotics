@@ -10,6 +10,7 @@
 #include <memory>
 #include <regex>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 #include "widgets/form_field.hpp"
@@ -57,6 +58,25 @@ namespace
 		return n;
 	}
 
+	// The <a>…</a> whose visible text starts with `name`, or empty.
+	std::string anchor_named(const std::string& html, const std::string& name)
+	{
+		for(auto at = html.find("<a "); at != std::string::npos; at = html.find("<a ", at + 1))
+		{
+			const auto open_end = html.find('>', at);
+			const auto close    = html.find("</a>", at);
+			if(open_end == std::string::npos || close == std::string::npos)
+			{
+				break;
+			}
+			if(html.compare(open_end + 1, name.size(), name) == 0)
+			{
+				return html.substr(at, close + 4 - at);
+			}
+		}
+		return {};
+	}
+
 	struct fixture
 	{
 		Wt::Test::WTestEnvironment env;
@@ -72,8 +92,8 @@ namespace
 			auto made = add_form_field(&root, "robot-description", "Description", std::make_unique<Wt::WTextArea>(),
 			                           false);
 			field     = dynamic_cast<Wt::WTextArea*>(made.control);
-			editor    = ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(field->parent()), field,
-			                              "robot-description", "https://northtownrobotics.com");
+			// The field's own parent, found by the editor.
+			editor    = ui::add_md_editor(field, "robot-description", "https://northtownrobotics.com");
 		}
 
 		std::string preview_html() { return render(*find_by_id(&root, "robot-description-preview")); }
@@ -122,6 +142,15 @@ TEST_CASE("Preview of **b** renders <strong>b</strong>", "[md_editor]")
 	CHECK(f.preview_html().find("<strong>b</strong>") != std::string::npos);
 }
 
+TEST_CASE("Preview of Italic's marker inside a word renders the emphasis", "[md_editor]")
+{
+	// md_editor.js's Italic writes `*`, which works inside a word where `_`
+	// would not.
+	fixture f;
+	f.editor->preview_requested().emit(std::string{"un*believ*able"});
+	CHECK(f.preview_html().find("un<em>believ</em>able") != std::string::npos);
+}
+
 TEST_CASE("Preview of an empty field says 'Nothing to preview.'", "[md_editor]")
 {
 	fixture f;
@@ -153,9 +182,20 @@ TEST_CASE("Preview marks a link to another site as opening in a new tab", "[md_e
 	fixture f;
 	f.editor->preview_requested().emit(std::string{"[x](https://example.org) [home](/robots)"});
 	const auto html = f.preview_html();
-	CHECK(html.find(R"(href="https://example.org")") != std::string::npos);
-	CHECK(html.find("external-link") != std::string::npos);
-	CHECK(count_of(html, "external-link\"") <= 2);
+	INFO(html);
+	// Each link by its name: the other site's marked, the site's own not.
+	const auto external = anchor_named(html, "x");
+	const auto own      = anchor_named(html, "home");
+	REQUIRE_FALSE(external.empty());
+	REQUIRE_FALSE(own.empty());
+	CHECK(external.find(R"(href="https://example.org")") != std::string::npos);
+	CHECK(external.find("external-link") != std::string::npos);
+	CHECK(external.find(R"(target="_blank")") != std::string::npos);
+	CHECK(external.find("(opens in a new tab)") != std::string::npos);
+	CHECK(own.find(R"(href="/robots")") != std::string::npos);
+	CHECK(own.find("external-link") == std::string::npos);
+	CHECK(own.find("target=") == std::string::npos);
+	CHECK(own.find("(opens in a new tab)") == std::string::npos);
 }
 
 TEST_CASE("without JavaScript a Preview button renders below", "[md_editor]")
@@ -194,4 +234,13 @@ TEST_CASE("an editor given a field outside the parent refuses", "[md_editor]")
 	Wt::WContainerWidget       elsewhere;
 	auto* const                field = elsewhere.addNew<Wt::WTextArea>();
 	CHECK_THROWS(ui::add_md_editor(&root, field, "x", "https://northtownrobotics.com"));
+}
+
+TEST_CASE("an editor given a field with no container around it refuses", "[md_editor]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WTextArea              loose;
+	CHECK_THROWS_AS(ui::add_md_editor(&loose, "x", "https://northtownrobotics.com"), std::invalid_argument);
+	CHECK_THROWS_AS(ui::add_md_editor(nullptr, "x", "https://northtownrobotics.com"), std::invalid_argument);
 }

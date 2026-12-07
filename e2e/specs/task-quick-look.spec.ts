@@ -778,7 +778,7 @@ test.describe('the Markdown toolbar, on the task page', () => {
     await page.keyboard.press('Control+b');
     await expect(field).toHaveValue('**word**');
     await page.keyboard.press('Control+i');
-    await expect(field).toHaveValue('**_word_**');
+    await expect(field).toHaveValue('***word***');
 
     await field.fill('line');
     await select(field, 0, 0);
@@ -835,6 +835,39 @@ test.describe('the Markdown toolbar, on the task page', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(field).toHaveValue('see [t](https://x) here');
+  });
+
+  test('Escape on the link popup returns focus to the field it was opened from', async ({ page }) => {
+    const field = await openTaskPage(page, 'link-escape');
+    const dialog = page.locator('#link-dialog');
+    await field.fill('see t here');
+
+    // From the toolbar's Link button, the focus on the button as it opens.
+    await select(field, 4, 5);
+    await page.locator('#task-description-link').click();
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#link-address')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(field).toBeFocused();
+
+    // From the field, by Ctrl+K.
+    await select(field, 0, 0);
+    await page.keyboard.press('Control+k');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(field).toBeFocused();
+
+    // Another editor on the page gets its own field back, not the first.
+    const comment = page.locator('#comment-body');
+    await comment.fill('a note');
+    await page.locator('#comment-body-link').click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(comment).toBeFocused();
+    await expect(field).toHaveValue('see t here');
   });
 
   test("Preview is the server's rendering: a live link, no javascript: link, and an empty field says so", async ({

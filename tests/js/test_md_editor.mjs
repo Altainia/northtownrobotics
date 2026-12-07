@@ -25,8 +25,16 @@ const plain = (s) => ({ value: s.value, start: s.start, end: s.end });
 assert.deepEqual(plain(md.wrap(state('a bold word', 2, 6), '**')), state('a **bold** word', 4, 8));
 // No selection: the markers, with the cursor between them.
 assert.deepEqual(plain(md.wrap(state('ab', 1), '**')), state('a****b', 3));
-assert.deepEqual(plain(md.wrap(state('', 0), '_')), state('__', 1));
+assert.deepEqual(plain(md.wrap(state('', 0), '*')), state('**', 1));
 assert.deepEqual(plain(md.wrap(state('x', 0, 1), '`')), state('`x`', 1, 2));
+count += 4;
+
+// The buttons' markers. Italic is `*`, never `_`: an underscore inside a word
+// is not emphasis in Markdown, so `un_believ_able` would stay as typed.
+assert.equal(md.markers.bold, '**');
+assert.equal(md.markers.italic, '*');
+assert.equal(md.markers.code, '`');
+assert.deepEqual(plain(md.wrap(state('unbelievable', 2, 8), md.markers.italic)), state('un*believ*able', 3, 9));
 count += 4;
 
 // toggleLinePrefix: added to the start of every selected line.

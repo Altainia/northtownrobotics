@@ -558,8 +558,7 @@ namespace tasks
 		auto field = add_form_field(form, input_id, "Edit comment", std::make_unique<Wt::WTextArea>(), false);
 		auto* const input = dynamic_cast<Wt::WTextArea*>(field.control);
 		m_edit_input      = input;
-		ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(input->parent()), input,
-		                  input_id, m_site_url)
+		ui::add_md_editor(input, input_id, m_site_url)
 		  ->set_own_links(m_own_links);
 		input->setAttributeValue("data-mention-roster", mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
 		m_edit_stored_body = c.body;
@@ -1079,8 +1078,7 @@ namespace tasks
 		m_body_field = add_form_field(form, "comment-body", "Add a comment", std::make_unique<Wt::WTextArea>(), false);
 		m_body_input = dynamic_cast<Wt::WTextArea*>(m_body_field.control);
 		m_body_input->setPlaceholderText("Type @ and a name to mention someone");
-		ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(m_body_input->parent()), m_body_input, "comment-body",
-		                  m_site_url)
+		ui::add_md_editor(m_body_input, "comment-body", m_site_url)
 		  ->set_own_links(m_own_links);
 		// The names mention_suggest.js offers: the roster a post is parsed
 		// against, as it stands at this render, less the viewer.

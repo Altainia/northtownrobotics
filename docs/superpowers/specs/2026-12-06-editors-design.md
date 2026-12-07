@@ -145,7 +145,7 @@ Fri, Apr 3, 4:00 pm – Sun, Apr 5, 2:00 pm
 Each field is marked by the server, for example `data-md-editor`. It gets a toolbar and a Write / Preview pair, both built on the full render.
 
 **The buttons.** Bold, Italic, Link, Heading, Bulleted list, Numbered list, Quote and Code, in a `role="toolbar"`. Arrow keys move between buttons, Tab leaves the toolbar, and each button has a visible name or tooltip.
-- Bold, Italic and Code wrap the selection, or insert the markers with the cursor between them.
+- Bold, Italic and Code wrap the selection, or insert the markers with the cursor between them. Italic's marker is `*`, never `_`, so it works inside a word (editors leftovers).
 - Heading, the lists and Quote toggle their marker at the start of each selected line.
 - Heading inserts `### `, a third-level heading, so it never outranks a page's own title or section headings. Pressing it again removes it. The renderer is unchanged (builder check; my call).
 - Shortcuts: Ctrl+B, Ctrl+I and Ctrl+K.
@@ -156,7 +156,7 @@ Each field is marked by the server, for example `data-md-editor`. It gets a tool
 - **Focus:** on whichever field is empty.
 - **Address check:** it must be `https://`, `http://`, `mailto:`, or a path on this site starting `/`. Otherwise the popup shows "Enter a web address (https://…), an email (mailto:…) or a page on this site (/…)." This helps the person; the server's renderer remains the security boundary.
 - **Insert:** places `[text](address)` over the selection or at the cursor. Empty text uses the address. Focus returns to the field after the link.
-- **Closing:** Cancel, Escape and outside clicks follow `dialog.js`, including "Discard what you've entered?" when typed in.
+- **Closing:** Cancel, Escape and outside clicks follow `dialog.js`, including "Discard what you've entered?" when typed in. Closed without inserting, the focus goes back to the field the popup was opened from (editors leftovers).
 
 **The per-field preview.**
 - **Write** is the text box. **Preview** shows that field's rendering by the server: the same `ui::render_markdown` with the site's link marking. It is fetched through one `JSignal` each time Preview is selected.

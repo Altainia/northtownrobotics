@@ -335,7 +335,7 @@ namespace admin
 			                                  std::pair{&m_specs, "robot-specs"}, std::pair{&m_awards, "robot-awards"}})
 			{
 				auto* const area = dynamic_cast<Wt::WTextArea*>(field->control);
-				ui::add_md_editor(dynamic_cast<Wt::WContainerWidget*>(area->parent()), area, prefix, m_ctx.site_url);
+				ui::add_md_editor(area, prefix, m_ctx.site_url);
 			}
 			// Before the button: its preview reads the field's value as it is
 			// built.
