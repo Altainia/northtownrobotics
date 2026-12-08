@@ -956,7 +956,8 @@ render_context northtown_app::make_render_context()
 		                      {
 			                      m_mail_badge->refresh();
 		                      }
-	                      }};
+	                      },
+	                      .documents = m_documents.get()};
 }
 
 void northtown_app::show_not_found()

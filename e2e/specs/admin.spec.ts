@@ -1141,13 +1141,14 @@ test.describe('the editing cycle', () => {
       const contentTab = page.locator('#admin-tab-content');
       // A coach is not offered Terminals, which is an admin's alone by role.
       const expectedTop = ['Overview', 'Content', 'Accounts', 'History', 'Inbox'];
-      const expectedContent = ['Pages', 'Robots', 'Sponsors', 'Events', 'Photos', 'Media', 'People'];
+      const expectedContent = ['Pages', 'Robots', 'Sponsors', 'Events', 'Photos', 'Media', 'People', 'Documents'];
       for (const [path, current, inContent] of [
         ['/admin', 'Overview', false],
         ['/admin/worklists/needs-input', 'Overview', false],
         ['/admin/pages/frc', 'Pages', true],
         ['/admin/media', 'Media', true],
         ['/admin/media/people', 'People', true],
+        ['/admin/documents', 'Documents', true],
         ['/admin/accounts', 'Accounts', false],
         ['/admin/accounts/new', 'Accounts', false],
         ['/admin/history', 'History', false],

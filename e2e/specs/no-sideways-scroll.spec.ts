@@ -360,6 +360,8 @@ test.describe.serial('no page scrolls sideways', () => {
     `/admin/events/${eventId}/preview/unsaved`,
     '/admin/media',
     '/admin/media/people',
+    '/admin/documents',
+    '/admin/documents/headings/new',
     '/admin/media/tasks',
     '/admin/photos',
     '/admin/accounts',

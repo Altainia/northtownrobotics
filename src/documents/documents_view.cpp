@@ -7,7 +7,6 @@
 #include <vector>
 
 #include "auth/capability.hpp"
-#include "media/file_types.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/page_link.hpp"
@@ -18,14 +17,6 @@ namespace documents
 {
 	namespace
 	{
-		// "PDF, 820.0 KB": the type a member will open, and how large it is,
-		// through the size rule every other file list on the site uses.
-		std::string meta_line(const document_entry& d)
-		{
-			return std::string{media::type_label(d.kind)} + ", " +
-			       text::human_size(static_cast<std::uintmax_t>(d.size_bytes < 0 ? 0 : d.size_bytes));
-		}
-
 		void add_document(Wt::WContainerWidget* list, const document_entry& d, const auth::session_data& session)
 		{
 			const auto id   = std::to_string(d.id);
@@ -44,7 +35,7 @@ namespace documents
 			{
 				ui::add_paragraph(item, d.description, "document-description")->setId("document-description-" + id);
 			}
-			ui::add_paragraph(item, meta_line(d), "document-meta")->setId("document-meta-" + id);
+			ui::add_paragraph(item, type_and_size(d), "document-meta")->setId("document-meta-" + id);
 
 			// Only an administer_site holder sees a document outside their
 			// role's set: say who else does, so a coach sees what members see.

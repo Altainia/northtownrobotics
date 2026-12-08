@@ -14,6 +14,7 @@
 #include "admin_test_fixture.hpp"
 #include "attendance/attendance_db.hpp"
 #include "auth/role.hpp"
+#include "documents/document_db.hpp"
 
 // The admin tab bar (layout overhaul spec §7): its order and labels, which
 // tab each screen marks current, and the worklist pages' routes.
@@ -73,11 +74,13 @@ namespace
 
 	// The table's order: the top row's screens with the content group, in its
 	// row's order, where the Content tab stands.
-	const std::vector<std::string> every_tab{"Overview", "Pages",    "Robots",    "Sponsors", "Events", "Photos",
-	                                         "Media",    "People",   "Accounts", "Terminals", "History",  "Inbox"};
+	const std::vector<std::string> every_tab{"Overview", "Pages",    "Robots",    "Sponsors", "Events",
+	                                         "Photos",   "Media",    "People",    "Documents", "Accounts",
+	                                         "Terminals", "History", "Inbox"};
 	// The top row an admin sees, and the content row under it.
 	const std::vector<std::string> top_row{"Overview", "Content", "Accounts", "Terminals", "History", "Inbox"};
-	const std::vector<std::string> content_tabs{"Pages", "Robots", "Sponsors", "Events", "Photos", "Media", "People"};
+	const std::vector<std::string> content_tabs{"Pages", "Robots", "Sponsors", "Events",
+	                                            "Photos", "Media", "People", "Documents"};
 
 	std::vector<std::string> both_rows()
 	{
@@ -151,8 +154,10 @@ TEST_CASE("every admin screen marks its own tab, and only that one", "[admin_rou
 	const auto robot_id = fixture.content.add_robot(robot);
 
 	attendance::attendance_db store{fixture.db_path.string()};
+	documents::document_db    documents_store{fixture.db_path.string()};
 	auto                      ctx = fixture.context();
 	ctx.attendance                = &store;
+	ctx.documents                 = &documents_store;
 
 	const std::vector<std::pair<std::string, std::string>> cases{
 	  {"/admin", "Overview"},
@@ -171,6 +176,8 @@ TEST_CASE("every admin screen marks its own tab, and only that one", "[admin_rou
 	  {"/admin/media/tasks", "Media"},
 	  {"/admin/photos", "Photos"},
 	  {"/admin/media/people", "People"},
+	  {"/admin/documents", "Documents"},
+	  {"/admin/documents/headings/new", "Documents"},
 	  {"/admin/history", "History"},
 	  {"/admin/inbox", "Inbox"},
 	  {"/admin/inbox/all", "Inbox"},
@@ -428,4 +435,44 @@ TEST_CASE("a coach's content row has Photos between Events and Media", "[admin_r
 	REQUIRE(photos + 1 != labels.end());
 	CHECK(*(photos - 1) == "Events");
 	CHECK(*(photos + 1) == "Media");
+}
+
+TEST_CASE("the Documents tab is administer_site's alone, and last in the Content row", "[admin_routes]")
+{
+	using admin::admin_access;
+	using admin::may_open;
+
+	const auto path = admin::path_for(admin::screen::documents);
+	CHECK(path == "/admin/documents");
+	CHECK(admin::group_of(admin::screen::documents) == admin::tab_group::content);
+	CHECK(may_open(admin_access::full, path));
+	for(const auto access: {admin_access::drafter, admin_access::uploader, admin_access::none})
+	{
+		CHECK_FALSE(may_open(access, path));
+		for(const auto* under: {"/admin/documents/headings/new", "/admin/documents/headings/1",
+		                        "/admin/documents/headings/1/delete", "/admin/documents/1/delete"})
+		{
+			INFO(under);
+			CHECK_FALSE(may_open(access, under));
+		}
+	}
+
+	// The last of the content screens, in the table's order.
+	const admin::screen_info* last = nullptr;
+	for(const auto& info: admin::admin_screens)
+	{
+		if(info.group == admin::tab_group::content)
+		{
+			last = &info;
+		}
+	}
+	REQUIRE(last != nullptr);
+	CHECK(last->id == admin::screen::documents);
+
+	// A student never reaches the admin frame at all.
+	auth::session_data student;
+	student.logged_in    = true;
+	student.user_role    = auth::role::student;
+	student.capabilities = auth::capabilities_for(auth::role::student);
+	CHECK_FALSE(may_open(admin::access_of(student), path));
 }

@@ -187,7 +187,7 @@ to its own page, `/admin/worklists/missing`, `unlisted`, `unused`, `needs-input`
 to its editor), then Recent changes and the export. The tab bar (since the navigation
 spec, `2026-12-05-navigation-notifications-design.md`) is six top tabs, Overview · Content ·
 Accounts · Terminals · History · Inbox, and, inside any content screen, a second row: Pages · Robots ·
-Sponsors · Events · Photos · Media · People, the current one `aria-current="page"` and Content
+Sponsors · Events · Photos · Media · People · Documents, the current one `aria-current="page"` and Content
 `aria-current="true"`. Each row is one line that scrolls sideways on a phone in its own
 `ui::add_scroll_region` (`#admin-nav-top`, named "Site admin"; `#admin-nav-content`, named by the
 Content tab), every tab a page link with `ui::in_session`. Both rows come from `admin_screens`
@@ -310,7 +310,8 @@ cleared by a role change to anything else): "Allow uploading photos" (`upload_ph
 `auth_user.photo_uploader`) and "Allow drafting site content" (`draft_content`,
 `auth_user.content_drafter`), which implies uploading in the session set. Both are OR-ed into the
 session like `edit_attendance`, never returned by `capabilities_for()`. **Who opens what in `/admin`
-is one table**, `admin::access_of` / `may_open` (`admin_routes.hpp`): `administer_site` everything; a
+is one table**, `admin::access_of` / `may_open` (`admin_routes.hpp`): `administer_site` everything (the
+Documents tab, `/admin/documents` and every page under it, is theirs alone); a
 drafter `/admin` (the drafts tile only), `/admin/pages`, `/admin/robots`, `/admin/sponsors` and
 `/admin/events`, each item's editor, its `/preview` and its `/preview/unsaved`, `/admin/photos` and
 `/admin/worklists/drafts`; an uploader `/admin/photos` alone (and `/admin` sends them there);

@@ -208,6 +208,12 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/terminals_view.cpp
+  # /admin/documents: the team documents' headings and rows, and the store
+  # that deletes a row with its file.
+  ${CMAKE_SOURCE_DIR}/src/admin/documents_admin.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_store.cpp
   # /admin/accounts: the table and its Manage and Create bodies, the record
   # link (attendance::record_path) and the claim link's QR.
   ${CMAKE_SOURCE_DIR}/src/admin/accounts_view.cpp
@@ -1354,12 +1360,19 @@ catch_discover_tests(test_document_resource)
 # "Visible to" line. Stands up a render_context, so the admin screen group.
 add_executable(test_documents_view test_documents_view.cpp
   ${CMAKE_SOURCE_DIR}/src/documents/documents_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
-  ${CMAKE_SOURCE_DIR}/src/documents/document_db.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_documents_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_documents_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_documents_view)
+
+# test_documents_admin — /admin/documents: headings and documents in order,
+# moved, renamed and deleted, each press re-checked, and the no-JavaScript
+# pages. The admin screen group carries the documents sources.
+add_executable(test_documents_admin test_documents_admin.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_documents_admin PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_documents_admin PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_documents_admin)
 
 # test_image_shrink — media::shrink_image against libvips-made fixtures.
 add_executable(test_image_shrink test_image_shrink.cpp

@@ -34,3 +34,60 @@
 .document-visible-to {
   color: v.role(text-muted);
 }
+
+// /admin/documents (src/admin/documents_admin.cpp): a section per heading,
+// its title opposite its actions, and a table of its documents. Layout only;
+// the buttons are the button system's.
+
+.documents-admin-intro {
+  max-width: 35rem;
+}
+
+.documents-admin-heading {
+  margin: v.$space-lg 0;
+}
+
+.documents-admin-heading-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-sm;
+
+  h2 {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+// The actions, and the scripted slots holding Rename… and Delete…, in one
+// row that wraps on a phone rather than widening the page.
+.documents-admin-heading-actions,
+.documents-admin-row-actions,
+.documents-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+}
+
+.documents-admin-actions {
+  gap: v.$space-sm;
+  margin-top: v.$space-lg;
+}
+
+.documents-role-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+}
+
+.documents-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+  margin-top: v.$space-md;
+}

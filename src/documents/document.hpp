@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include "auth/role.hpp"
 #include "auth/session_data.hpp"
@@ -28,6 +29,10 @@ namespace documents
 	// or holding a role in `roles`. Every refusal is the ordinary 404 to the
 	// caller, never a 403 or a sign-in prompt.
 	bool may_open(const auth::session_data& s, role_set roles);
+
+	// The plan's label for a role: "Students", "Parents", "Mentors",
+	// "Coaches", "Admins".
+	std::string_view audience_label(auth::role r);
 
 	// "Visible to: Students and Parents": the role labels in the order
 	// Students, Parents, Mentors, Coaches, Admins, through text::join_and.
@@ -58,6 +63,11 @@ namespace documents
 		Wt::WDateTime uploaded_at;
 		long long     uploaded_by{0};
 	};
+
+	// "PDF, 820.0 KB": the type a member will open, and how large it is,
+	// through the size rule every other file list on the site uses. The
+	// members' page and the Site admin tab both print it.
+	std::string type_and_size(const document_entry& d);
 
 	enum class document_error
 	{

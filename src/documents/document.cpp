@@ -4,31 +4,35 @@
 #include <vector>
 
 #include "auth/capability.hpp"
+#include "media/file_types.hpp"
 #include "text.hpp"
 
 namespace documents
 {
-	namespace
+	// The plan's role labels, in auth::all_roles' order.
+	std::string_view audience_label(auth::role r)
 	{
-		// The plan's role labels, in auth::all_roles' order.
-		constexpr std::string_view label_for(auth::role r)
+		switch(r)
 		{
-			switch(r)
-			{
-			case auth::role::student:
-				return "Students";
-			case auth::role::parent:
-				return "Parents";
-			case auth::role::mentor:
-				return "Mentors";
-			case auth::role::coach:
-				return "Coaches";
-			case auth::role::admin:
-				return "Admins";
-			}
-			return "";
+		case auth::role::student:
+			return "Students";
+		case auth::role::parent:
+			return "Parents";
+		case auth::role::mentor:
+			return "Mentors";
+		case auth::role::coach:
+			return "Coaches";
+		case auth::role::admin:
+			return "Admins";
 		}
-	} // namespace
+		return "";
+	}
+
+	std::string type_and_size(const document_entry& d)
+	{
+		return std::string{media::type_label(d.kind)} + ", " +
+		       text::human_size(static_cast<std::uintmax_t>(d.size_bytes < 0 ? 0 : d.size_bytes));
+	}
 
 	bool may_open(const auth::session_data& s, role_set roles)
 	{
@@ -50,7 +54,7 @@ namespace documents
 		{
 			if((roles & role_bit(r)) != 0)
 			{
-				labels.emplace_back(label_for(r));
+				labels.emplace_back(audience_label(r));
 			}
 		}
 		if(labels.empty())

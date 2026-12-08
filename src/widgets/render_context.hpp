@@ -25,6 +25,11 @@ namespace attendance
 	class attendance_db;
 }
 
+namespace documents
+{
+	class document_db;
+}
+
 // Everything a section renderer might need, in one place.
 //
 // This exists because render_section() had six parameters and auth would have
@@ -175,4 +180,9 @@ struct render_context
 	// published pages. Last and defaulted, like `attendance`, so the
 	// contexts tests build need not name it; empty-callable safe.
 	std::function<void()> on_nav_changed{};
+
+	// The team documents' headings and rows, for /admin/documents. A pointer,
+	// last and defaulted like `attendance`, so the contexts tests build need
+	// not name it: null answers /admin/documents with the site's 404.
+	documents::document_db* documents{nullptr};
 };
