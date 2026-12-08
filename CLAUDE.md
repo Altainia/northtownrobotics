@@ -625,7 +625,16 @@ is skipped as for any error), and **the CMS then refuses every image-list save**
 file is fixed by hand. Until the manifest is migrated (no `"places"`), `serialise_manifest` writes each
 image's `alt` and `credit` back exactly as read, the only copy of the words the migration puts on each
 place; once it has `"places"`, no image writes either. A place with no entry, and an album item, coach
-or alumnus with no words, is undescribed and accepted.
+or alumnus with no words, is undescribed and accepted. **The migration** is
+`media::migrate_alt_to_places` (`src/media/alt_migration.{hpp,cpp}`), run in `main`'s front-loaded
+startup block after `content_db` and `media_db` are open and before the scan, only on an existing
+manifest with no `"places"`: each image section (`content::section_asset_key_is_image`, never a
+gallery's album name), robot hero and sponsor logo gets a `"places"` entry with its image's old alt and
+credit, every album item, coach and alumnus with a photo gets them on its entry, an image with blank old
+alt gives nothing (undescribed, never a blank entry), and it saves with `"places"` present (empty when
+nothing uses an image) through `manifest_writer::save`, which takes a backup. A refused save (changed on
+disk, unreadable, any validation error in the file) leaves the file as it was, prints why to stderr, and
+runs again at the next start; until it succeeds the manifest stays unmigrated.
 
 **The dev run command needs its docroot allow-list**, or deep paths 404 before reaching the
 app:
