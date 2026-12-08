@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <Wt/WCheckBox.h>
 #include <string>
 
 #include "admin_test_fixture.hpp"
@@ -1188,10 +1189,17 @@ TEST_CASE("a section's placement goes when its key is typed over, and stays whil
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);
 	REQUIRE(ed != nullptr);
-	type_into(*ed, "section-" + std::to_string(first) + "-asset-key", "replaced.key");
+	const auto prefix = "section-" + std::to_string(first);
+	type_into(*ed, prefix + "-asset-key", "replaced.key");
 	click(*ed, "save-draft");
-	// The alt text was written for first.key, not for whatever replaced it.
-	CHECK(placements_of(fx, page) == std::vector<admin::placement>{kept});
+	// The alt text was written for first.key, not for whatever replaced it:
+	// the new image has no words, so the draft is not saved until it does.
+	CHECK(text_of(*ed, prefix + "-alt-error") == "Describe this image, or tick Decorative.");
+	CHECK(value_of(*ed, prefix + "-alt").empty());
+	type_into(*ed, prefix + "-alt", "Replaced alt");
+	click(*ed, "save-draft");
+	CHECK(placements_of(fx, page) ==
+	      std::vector<admin::placement>{kept, {.where = where_of(first), .key = "replaced.key", .alt_text = "Replaced alt"}});
 }
 
 TEST_CASE("Delete section erases that section's placements and keeps the others")
@@ -1247,7 +1255,7 @@ TEST_CASE("without JavaScript a tray photo's key, then its alt text, saves a pla
 	// A form post sets the value; no change event runs without JavaScript.
 	find_by_id<Wt::WFormWidget>(*ed, prefix + "-asset-key")->setValueText("photo.2026-12-01-1");
 	click(*ed, "save-draft");
-	CHECK(text_of(*ed, prefix + "-asset-key-error").find("alt text") != std::string::npos);
+	CHECK(text_of(*ed, prefix + "-alt-error") == "Describe this image, or tick Decorative.");
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 	// The fields to write it in are on the page now.
 	CHECK_FALSE(find_by_id<Wt::WWidget>(*ed, prefix + "-placement")->isHidden());
@@ -1312,7 +1320,7 @@ TEST_CASE("after a History revert the editor's banner says the draft was started
 	CHECK(value_of(*ed, "page-title") == "Drafted title");
 }
 
-TEST_CASE("the publish confirmation shows the alt text it rewrites and each new photo's alt text and credit")
+TEST_CASE("the publish confirmation shows each new photo's alt text and credit, and rewrites no image's words")
 {
 	const bool ajax = GENERATE(true, false);
 	Wt::Test::WTestEnvironment env;
@@ -1355,12 +1363,10 @@ TEST_CASE("the publish confirmation shows the alt text it rewrites and each new 
 	const auto asked =
 	  ajax ? render(*find_by_id<ui::modal_dialog>(*ed, "editor-dialog")) : html_of(*ed, "editor-confirm");
 
-	CHECK(asked.find("Alt text that will change:") != std::string::npos);
-	CHECK(asked.find("id=\"publish-alt-changes\"") != std::string::npos);
-	CHECK(asked.find("frc.hero") != std::string::npos);
-	CHECK(asked.find("The old hero") != std::string::npos);
-	CHECK(asked.find("The new hero") != std::string::npos);
-	CHECK(asked.find("Also shown on: Title home") != std::string::npos);
+	// One place, one set of words: nothing another place shows changes, so
+	// there is no list of rewritten alt text.
+	CHECK(asked.find("Alt text that will change:") == std::string::npos);
+	CHECK(asked.find("publish-alt-changes") == std::string::npos);
 	// Visible words beside the thumbnail, not only its alt attribute.
 	CHECK(asked.find("Alt text: Students at the library") != std::string::npos);
 	CHECK(asked.find("Credit: Photo: Ava") != std::string::npos);
@@ -1465,9 +1471,10 @@ TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without a
 	auto       ctx  = fx.context();
 	const auto base = admin::page_draft_base_of(ctx, page, std::nullopt);
 
-	// What the live section already shows is kept, though the drafter may
-	// not see it.
-	CHECK_FALSE(admin::page_draft_refusal(ctx, live_snapshot(fx, page), {}, base));
+	// What the live section already shows is kept, described as it is.
+	const std::vector<admin::placement> live_words{
+	  {.where = where_of(section), .key = "frc.hero", .alt_text = "The FRC robot"}};
+	CHECK_FALSE(admin::page_draft_refusal(ctx, live_snapshot(fx, page), live_words, base));
 
 	SECTION("a key the drafter may not use")
 	{
@@ -1494,7 +1501,7 @@ TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without a
 		auto state                       = live_snapshot(fx, page);
 		state.sections.front().asset_key = photo.key;
 		const auto refusal               = admin::page_draft_refusal(ctx, state, {}, base);
-		CHECK(refusal.sentence == "Section 1's photo needs alt text.");
+		CHECK(refusal.sentence == "Describe this image, or tick Decorative.");
 		REQUIRE(refusal.marks.size() == 1);
 		CHECK(refusal.marks.front().needs_alt_text);
 		CHECK(editor_refusal(fx, state, section) == refusal.led("The draft was not saved"));
@@ -1718,4 +1725,131 @@ TEST_CASE("a page copy made with no draft is stale once the page was published s
 	CHECK(title_of_copy(fx, page) == "Newer title");
 	CHECK(value_of(*ed, "page-title") == "Newer title");
 	CHECK(text_of(*ed, "page-editor-live") == "Your newer unsaved changes from another tab are shown.");
+}
+
+// ── Alt text per use: every place in a draft is described ───────────────────
+
+namespace
+{
+	media::place_entry section_words(long long section, const std::string& image, const std::string& alt)
+	{
+		return media::place_entry{.key       = {.kind = media::place_kind::section, .id = section},
+		                          .image_key = image,
+		                          .words     = {.alt_text = alt, .credit = {}, .decorative = false}};
+	}
+
+	void tick(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const box = find_by_id<Wt::WCheckBox>(root, id);
+		REQUIRE(box != nullptr);
+		box->setChecked(true);
+	}
+} // namespace
+
+TEST_CASE("places_refusal asks every image place for a description, and Decorative is one")
+{
+	const std::vector<admin::image_place> places{
+	  {.where = "section:4", .key = "frc.hero", .place = {.kind = media::place_kind::section, .id = 4}},
+	  {.where = "robot-hero", .key = "robot.hero", .place = {.kind = media::place_kind::robot, .id = 2}}};
+
+	SECTION("no placement at all: both marked, the first reported")
+	{
+		const auto refusal = admin::places_refusal({}, places);
+		REQUIRE(refusal);
+		CHECK(refusal.sentence == "Describe this image, or tick Decorative.");
+		CHECK(refusal.stands_alone);
+		CHECK(refusal.led("Nothing was published") == "Nothing was published. Describe this image, or tick Decorative.");
+		REQUIRE(refusal.marks.size() == 2);
+		CHECK(refusal.marks.front().section_id == 4);
+		CHECK(refusal.marks.front().needs_alt_text);
+		CHECK(refusal.marks.front().message == "Describe this image, or tick Decorative.");
+		CHECK(refusal.marks.back().section_id == 0);
+	}
+	SECTION("described, decorative, or written for another image")
+	{
+		const std::vector<admin::placement> placed{
+		  {.where = "section:4", .key = "frc.hero", .alt_text = "Students at the pit"},
+		  {.where = "robot-hero", .key = "robot.hero", .decorative = true}};
+		CHECK_FALSE(admin::places_refusal(placed, places));
+
+		const std::vector<admin::placement> other_image{
+		  {.where = "section:4", .key = "another.key", .alt_text = "Words for another picture"},
+		  {.where = "robot-hero", .key = "robot.hero", .decorative = true}};
+		const auto refusal = admin::places_refusal(other_image, places);
+		REQUIRE(refusal.marks.size() == 1);
+		CHECK(refusal.marks.front().section_id == 4);
+
+		const std::vector<admin::placement> blank{
+		  {.where = "section:4", .key = "frc.hero", .alt_text = "   "},
+		  {.where = "robot-hero", .key = "robot.hero", .decorative = true}};
+		CHECK(admin::places_refusal(blank, places));
+	}
+}
+
+TEST_CASE("Save draft refuses a section image with no description on its Alt text, and Decorative passes")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_described({"frc.hero"}).ok);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_image_section(fx, page, 1, "frc.hero");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto prefix = "section-" + std::to_string(section);
+	// A listed image, not a tray photo: its fields show all the same.
+	CHECK_FALSE(find_by_id<Wt::WWidget>(*ed, prefix + "-placement")->isHidden());
+	CHECK(render(*ed).find("Describe what this image shows here.") != std::string::npos);
+	CHECK(find_by_id<Wt::WCheckBox>(*ed, prefix + "-decorative") != nullptr);
+
+	type_into(*ed, "page-title", "FRC, drafted");
+	click(*ed, "save-draft");
+	CHECK(text_of(*ed, prefix + "-alt-error") == "Describe this image, or tick Decorative.");
+	CHECK(text_of(*ed, "page-editor-summary").find("Describe this image, or tick Decorative.") != std::string::npos);
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+
+	tick(*ed, prefix + "-decorative");
+	click(*ed, "save-draft");
+	REQUIRE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	const auto placed = placements_of(fx, page);
+	REQUIRE(placed.size() == 1);
+	CHECK(placed.front().where == where_of(section));
+	CHECK(placed.front().key == "frc.hero");
+	CHECK(placed.front().decorative);
+	CHECK(placed.front().alt_text.empty());
+}
+
+TEST_CASE("each section's image fields start from its own place's words, never another's")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page  = fx.add_page("frc", true);
+	const auto first = add_image_section(fx, page, 1, "frc.hero");
+	const auto again = add_image_section(fx, page, 2, "frc.hero");
+	const auto moved = add_image_section(fx, page, 3, "other.key");
+	REQUIRE(fx.seed_described({"frc.hero", "other.key"},
+	                          {section_words(first, "frc.hero", "Our team at the regional"),
+	                           section_words(again, "frc.hero", "Tim lifting a crate"),
+	                           // Written for another picture than the one it shows now.
+	                           section_words(moved, "frc.hero", "Words for frc.hero")})
+	          .ok);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(value_of(*ed, "section-" + std::to_string(first) + "-alt") == "Our team at the regional");
+	CHECK(value_of(*ed, "section-" + std::to_string(again) + "-alt") == "Tim lifting a crate");
+	CHECK(value_of(*ed, "section-" + std::to_string(moved) + "-alt").empty());
+
+	// Nothing typed: nothing differs, though the words are in the fields, so
+	// Preview keeps no unsaved copy.
+	click(*ed, "preview-draft");
+	CHECK_FALSE(fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page).has_value());
 }

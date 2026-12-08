@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -218,9 +219,18 @@ namespace admin
 		// Spec §3 step 2's writes, under one transaction: the page row, then
 		// its sections matched against what the database says are this
 		// page's. Throws on any failure; the scope then rolls back.
-		void write_content(const render_context& ctx, long long page_id, const page_snapshot& after,
-		                   const publish_hooks& hooks)
+		// What the content step did to the page's sections: the id each new
+		// section (a negative draft id) was given, and the ids deleted.
+		struct section_ids
 		{
+			std::map<long long, long long> added;
+			std::vector<long long>         deleted;
+		};
+
+		void write_content(const render_context& ctx, long long page_id, const page_snapshot& after,
+		                   const publish_hooks& hooks, section_ids& ids)
+		{
+			section_ids done;
 			content_db::transaction_scope scope{ctx.content};
 
 			const auto locked = ctx.content.find_page_by_id(page_id);
@@ -266,14 +276,20 @@ namespace admin
 					kept.insert(section.id);
 					continue;
 				}
-				section.id = 0;
-				ctx.content.add_section(section);
+				const auto draft_id = section.id;
+				section.id          = 0;
+				const auto added    = ctx.content.add_section(section);
+				if(draft_id < 0)
+				{
+					done.added[draft_id] = added;
+				}
 			}
 			for(const auto& section: stored)
 			{
 				if(!kept.contains(section.id))
 				{
 					ctx.content.delete_section(section.id);
+					done.deleted.push_back(section.id);
 				}
 			}
 			ctx.content.renumber_sections(page_id);
@@ -283,6 +299,66 @@ namespace admin
 				hooks.during_content();
 			}
 			scope.commit();
+			ids = std::move(done);
+		}
+
+		// The page's place step: each image section's words, from its
+		// placement, under the id the section has now; every other section
+		// of the page, and every one the publish deleted, loses its place.
+		place_step page_places(const page_snapshot& after, const std::vector<placement>& placements,
+		                       const section_ids& ids)
+		{
+			const auto live_id = [&ids](long long id)
+			{
+				if(id > 0)
+				{
+					return id;
+				}
+				const auto found = ids.added.find(id);
+				return found != ids.added.end() ? found->second : 0LL;
+			};
+			place_step step;
+			for(const auto& p: placements)
+			{
+				auto kept = p;
+				if(p.where.starts_with("section:"))
+				{
+					const auto section = std::ranges::find_if(after.sections, [&p](const section_entry& s)
+					                                          { return placement_where(s.id) == p.where; });
+					if(section == after.sections.end() || live_id(section->id) == 0)
+					{
+						continue;
+					}
+					kept.where = placement_where(live_id(section->id));
+				}
+				step.placements.push_back(std::move(kept));
+			}
+			for(const auto& section: after.sections)
+			{
+				const auto id = live_id(section.id);
+				if(id == 0)
+				{
+					continue;
+				}
+				const media::place_key key{.kind = media::place_kind::section, .id = id};
+				const bool image = !section.asset_key.empty() && content::section_asset_key_is_image(section.type);
+				const auto placed = std::ranges::find_if(placements, [&](const placement& p)
+				                                         { return image && p.where == placement_where(section.id) &&
+				                                                  p.key == section.asset_key; });
+				if(placed != placements.end())
+				{
+					step.writes.push_back({key, section.asset_key, placed->words()});
+				}
+				else if(!image)
+				{
+					step.writes.push_back({key, {}, {}});
+				}
+			}
+			for(const auto id: ids.deleted)
+			{
+				step.writes.push_back({{.kind = media::place_kind::section, .id = id}, {}, {}});
+			}
+			return step;
 		}
 
 		// ── Robots, sponsors and events: what is each kind's own ─────────
@@ -402,13 +478,12 @@ namespace admin
 			}
 		}
 
-		// The confirmation's photo and alt-text lists, from the media step's
-		// plan for `payload` (what the publish will do). `is_own` names the
-		// references that are the item being published, left out of "Also
-		// shown on". The image list as read, or nullopt when it could not be.
+		// The confirmation's new photos, from the media step's plan for
+		// `payload` (what the publish will do), each with the words its place
+		// gets. The image list as read, or nullopt when it could not be.
 		std::optional<media::loaded_manifest>
 		describe_media(const render_context& ctx, publish_preview& preview, const draft_payload& payload,
-		               const std::set<std::string>& used_keys, const std::function<bool(const image_reference&)>& is_own)
+		               const std::set<std::string>& used_keys)
 		{
 			auto loaded = ctx.manifest.load();
 			if(loaded.parse_failed)
@@ -418,34 +493,8 @@ namespace admin
 			const auto plan = plan_media(ctx, payload, used_keys, loaded.document);
 			for(const auto& listing: plan.tray)
 			{
-				preview.tray_photos.push_back({listing.photo.file, listing.alt_text, listing.credit});
-			}
-			// Model A: the image list holds one alt text per image, so the
-			// new words reach every place that shows it. Published places
-			// only, as the picker's "Also shown on" says them.
-			if(!plan.rewrites.empty())
-			{
-				const auto refs = collect_published_image_references(ctx.content, loaded.document);
-				for(const auto& rewrite: plan.rewrites)
-				{
-					const auto entry = std::ranges::find(loaded.document.assets, rewrite.key, &asset_entry::key);
-					publish_preview::alt_change change{.key           = rewrite.key,
-					                                   .old_alt       = entry != loaded.document.assets.end()
-					                                                      ? entry->alt_text
-					                                                      : std::string{},
-					                                   .new_alt       = rewrite.alt_text,
-					                                   .also_shown_on = {}};
-					for(const auto& ref: refs)
-					{
-						if(ref.key != rewrite.key || is_own(ref) ||
-						   std::ranges::find(change.also_shown_on, ref.label) != change.also_shown_on.end())
-						{
-							continue;
-						}
-						change.also_shown_on.push_back(ref.label);
-					}
-					preview.alt_changes.push_back(std::move(change));
-				}
+				preview.tray_photos.push_back(
+				  {listing.photo.file, listing.words.alt_text, listing.words.credit, listing.words.decorative});
 			}
 			return loaded;
 		}
@@ -603,6 +652,31 @@ namespace admin
 				scope.commit();
 			};
 			ops.live_json = [&] { return to_json(traits::find(ctx.content, id).value_or(*after)); };
+			if constexpr(traits::has_image)
+			{
+				ops.image_places = [&] { return item_image_places(read->snap); };
+				// Its own place only, robot:<id> or sponsor:<id>: never
+				// another item's showing the same image.
+				ops.places = [&]
+				{
+					place_step       step{.writes = {}, .placements = read->draft.payload.placements};
+					const media::place_key key{.kind = traits::place_kind, .id = id};
+					const auto&      image = traits::image_key(*after);
+					if(image.empty())
+					{
+						step.writes.push_back({key, {}, {}});
+						return step;
+					}
+					const auto where  = std::string{traits::image_where};
+					const auto placed = std::ranges::find_if(step.placements, [&](const placement& p)
+					                                         { return p.where == where && p.key == image; });
+					if(placed != step.placements.end())
+					{
+						step.writes.push_back({key, image, placed->words()});
+					}
+					return step;
+				};
+			}
 			if(item.after_content)
 			{
 				ops.after_content = [&] { return item.after_content(read->live, *after); };
@@ -665,16 +739,14 @@ namespace admin
 		}
 
 		// The confirmation for an item: the summary, what `extra` adds (its
-		// NEEDS-INPUT lines, a robot's gallery pages), the media lists (its
-		// own reference, `own`, left out of "Also shown on"), and its image
-		// key when the draft brings in one nothing provides, said as
+		// NEEDS-INPUT lines, a robot's gallery pages), the new photos, and its
+		// image key when the draft brings in one nothing provides, said as
 		// "Not in the image list yet: <key> — <not_listed_tail>".
-		// What the confirmation says about an item's one image: its own
-		// reference kind, and what a key nothing provides leaves out.
+		// What the confirmation says about an item's one image: what a key
+		// nothing provides leaves out.
 		struct item_image_words
 		{
-			reference_kind own;
-			std::string    not_listed_tail;
+			std::string not_listed_tail;
 		};
 
 		template<typename Entry>
@@ -694,14 +766,11 @@ namespace admin
 			extra(*read, after, preview);
 			if(!image.has_value())
 			{
-				// No image (an event): no photos, alt texts or keys to list.
+				// No image (an event): no photos or keys to list.
 				return preview;
 			}
 
-			const auto own    = image->own;
-			const auto loaded = describe_media(ctx, preview, read->draft.payload, item_image_keys(after),
-			                                   [own, id](const image_reference& ref)
-			                                   { return ref.kind == own && ref.owner_id == id; });
+			const auto loaded = describe_media(ctx, preview, read->draft.payload, item_image_keys(after));
 			const auto& key = item_traits<Entry>::image_key(after);
 			if(loaded.has_value() && !key.empty() && key != item_traits<Entry>::image_key(read->live) &&
 			   !image_list_holds(loaded->document, key) && !ctx.tray.find_by_key(key).has_value())
@@ -740,7 +809,10 @@ namespace admin
 			after = published_state(*pd);
 			return publish_history{.before_json = to_json(before), .summary = publish_summary(ctx, *pd, before, *after)};
 		};
-		ops.write_content = [&](const publish_hooks& h) { write_content(ctx, page_id, *after, h); };
+		section_ids ids;
+		ops.write_content = [&](const publish_hooks& h) { write_content(ctx, page_id, *after, h, ids); };
+		ops.image_places  = [&] { return page_image_places(pd->snap); };
+		ops.places        = [&] { return page_places(*after, pd->draft.payload.placements, ids); };
 		ops.live_json     = [&]
 		{
 			const auto live_now = ctx.content.find_page_by_id(page_id);
@@ -856,14 +928,7 @@ namespace admin
 			}
 		}
 
-		std::set<long long> own_sections;
-		for(const auto& section: before.sections)
-		{
-			own_sections.insert(section.id);
-		}
-		const auto loaded = describe_media(ctx, preview, pd->draft.payload, section_image_keys(pd->snap),
-		                                   [&own_sections](const image_reference& ref)
-		                                   { return ref.kind == reference_kind::section && own_sections.contains(ref.owner_id); });
+		const auto loaded = describe_media(ctx, preview, pd->draft.payload, section_image_keys(pd->snap));
 		if(loaded.has_value())
 		{
 			// A key this draft brings in that nothing provides: publishable
@@ -910,7 +975,7 @@ namespace admin
 	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id)
 	{
 		return describe_item<robot_entry>(
-		  ctx, robot_id, item_image_words{reference_kind::robot, "the robot's page shows no hero image until it is added."},
+		  ctx, robot_id, item_image_words{"the robot's page shows no hero image until it is added."},
 		  [&ctx](const item_draft<robot_entry>& read, const robot_entry& after, publish_preview& preview)
 		  {
 			  if(content::is_needs_input(after.name))
@@ -986,7 +1051,7 @@ namespace admin
 	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id)
 	{
 		return describe_item<sponsor_entry>(
-		  ctx, sponsor_id, item_image_words{reference_kind::sponsor, "the sponsor shows no logo until it is added."},
+		  ctx, sponsor_id, item_image_words{"the sponsor shows no logo until it is added."},
 		  [](const item_draft<sponsor_entry>&, const sponsor_entry& after, publish_preview& preview)
 		  {
 			  // sponsors_section.cpp's rules: a marker for a name leaves the

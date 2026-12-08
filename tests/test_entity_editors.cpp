@@ -1918,6 +1918,7 @@ TEST_CASE("a gallery photo added in the robot's draft names the draft's slug, an
 	// The live album is listed, and the no-JavaScript fields add to it.
 	CHECK(render(*ed).find("robot.photo.tim.1") != std::string::npos);
 	type_into(*ed, "robot-gallery-album-new-key", "robot.photo.elsewhere.2");
+	type_into(*ed, "robot-gallery-album-new-alt", "Tim in week one");
 	type_into(*ed, "robot-gallery-album-new-caption", "Week one");
 	click(*ed, "robot-gallery-album-new-submit");
 
@@ -1968,7 +1969,7 @@ TEST_CASE("a tray photo as the robot's hero needs its alt text before the draft 
 	type_into(*ed, "robot-hero-asset-key", photo.key);
 	click(*ed, "save-draft");
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
-	CHECK(text_of(*ed, "robot-hero-asset-key-error").find("needs alt text") != std::string::npos);
+	CHECK(text_of(*ed, "robot-hero-alt-error") == "Describe this image, or tick Decorative.");
 
 	// The fields to write it in are shown now; with words, it saves.
 	type_into(*ed, "robot-hero-alt", "Sparky at the pit");
@@ -2085,7 +2086,7 @@ TEST_CASE("Save & publish refused on the robot's hero says nothing was published
 	REQUIRE(ed != nullptr);
 	type_into(*ed, "robot-hero-asset-key", photo.key);
 	click(*ed, "publish-robot");
-	CHECK(text_of(*ed, "robot-editor-summary") == "Nothing was published: the hero photo needs alt text.");
+	CHECK(text_of(*ed, "robot-editor-summary") == "Nothing was published. Describe this image, or tick Decorative.");
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
 }
 
@@ -2118,6 +2119,7 @@ TEST_CASE("a robot draft's slug naming an album with photos lists them, and refu
 	CHECK(render(*ed).find("robot.photo.tim-2024.1") != std::string::npos);
 
 	type_into(*ed, "robot-gallery-album-new-key", "robot.photo.tim-2024.1");
+	type_into(*ed, "robot-gallery-album-new-alt", "Tim in 2024");
 	click(*ed, "robot-gallery-album-new-submit");
 	CHECK(text_of(*ed, "robot-editor-summary").find("already in this album") != std::string::npos);
 	CHECK(fx.drafts.find(admin::entity_kind::robot, robot.id)->payload.album_changes.empty());
@@ -2243,7 +2245,7 @@ TEST_CASE("a tray photo as the sponsor's logo needs its alt text before the draf
 	type_into(*ed, "sponsor-logo-asset-key", photo.key);
 	click(*ed, "save-draft");
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, sponsor).has_value());
-	CHECK(text_of(*ed, "sponsor-logo-asset-key-error").find("needs alt text") != std::string::npos);
+	CHECK(text_of(*ed, "sponsor-logo-alt-error") == "Describe this image, or tick Decorative.");
 
 	type_into(*ed, "sponsor-logo-alt", "The Acme logo");
 	click(*ed, "save-draft");
@@ -2561,7 +2563,7 @@ TEST_CASE("item_draft_refusal refuses a robot as Save draft does, in the same wo
 	  typed{"Sparky", "zappy", "", "another robot already uses the slug 'zappy'.", admin::draft_field::slug},
 	  typed{"Sparky", "sparky", "staff.coach-rivera", "the hero image key is not one you can use.",
 	        admin::draft_field::image},
-	  typed{"Sparky", "sparky", photo.key, "the hero photo needs alt text.", admin::draft_field::image});
+	  typed{"Sparky", "sparky", photo.key, "Describe this image, or tick Decorative.", admin::draft_field::image});
 
 	auto state           = *fx.content.find_robot_by_id(robot);
 	state.name           = t.name;
@@ -2633,7 +2635,8 @@ TEST_CASE("item_draft_refusal refuses a sponsor as Save draft does, and complete
 	        admin::draft_field::url},
 	  typed{"Acme", "https://acme.example.org", "staff.coach-rivera", "the logo key is not one you can use.",
 	        admin::draft_field::image},
-	  typed{"Acme", "https://acme.example.org", photo.key, "the logo needs alt text.", admin::draft_field::image});
+	  typed{"Acme", "https://acme.example.org", photo.key, "Describe this image, or tick Decorative.",
+	        admin::draft_field::image});
 
 	auto state           = *fx.content.find_sponsor_by_id(sponsor);
 	state.name           = t.name;
@@ -3238,4 +3241,85 @@ TEST_CASE("Discard them in a tab whose copy another tab replaced keeps the newer
 	click(*loaded, "discard-unsaved-confirm");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 	CHECK(text_of(*loaded, "robot-editor-live") == "Discarded your unsaved changes. This is the draft.");
+}
+
+// ── Alt text per use: a robot's or sponsor's own place ──────────────────────
+
+TEST_CASE("the robot's hero fields start from its own place's words, and Decorative is saved")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto sparky = add_sparky(fx);
+	robot_entry other;
+	other.name           = "Tim";
+	other.slug           = "tim";
+	other.year           = 2025;
+	other.hero_asset_key = "robot.hero";
+	const auto tim       = fx.content.add_robot(other);
+	{
+		auto r           = *fx.content.find_robot_by_id(sparky);
+		r.hero_asset_key = "robot.hero";
+		REQUIRE(fx.content.update_robot(r));
+	}
+	const auto place_of = [](long long id) { return media::place_key{.kind = media::place_kind::robot, .id = id}; };
+	REQUIRE(fx.seed_described({"robot.hero"},
+	                          {{.key = place_of(sparky), .image_key = "robot.hero",
+	                            .words = {.alt_text = "Sparky lifting a crate", .credit = "Ava", .decorative = false}},
+	                           {.key = place_of(tim), .image_key = "robot.hero",
+	                            .words = {.alt_text = "Tim at the regional", .credit = {}, .decorative = false}}})
+	          .ok);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(sparky, ctx);
+	REQUIRE(ed != nullptr);
+	CHECK_FALSE(find_by_id<Wt::WWidget>(*ed, "robot-hero-placement")->isHidden());
+	CHECK(value_of(*ed, "robot-hero-alt") == "Sparky lifting a crate");
+	CHECK(value_of(*ed, "robot-hero-credit") == "Ava");
+
+	auto* const box = find_by_id<Wt::WCheckBox>(*ed, "robot-hero-decorative");
+	REQUIRE(box != nullptr);
+	box->setChecked(true);
+	click(*ed, "save-draft");
+	const auto draft = fx.drafts.find(admin::entity_kind::robot, sparky);
+	REQUIRE(draft.has_value());
+	REQUIRE(draft->payload.placements.size() == 1);
+	CHECK(draft->payload.placements.front().where == "robot-hero");
+	CHECK(draft->payload.placements.front().key == "robot.hero");
+	CHECK(draft->payload.placements.front().decorative);
+	CHECK(draft->payload.placements.front().alt_text.empty());
+	CHECK(draft->payload.placements.front().credit == "Ava");
+}
+
+TEST_CASE("without JavaScript an album add asks for a description, or Decorative")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto robot = add_sparky(fx);
+	REQUIRE(fx.seed_described({"robot.photo"}).ok);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "robot-gallery-album-new-key", "robot.photo");
+	click(*ed, "robot-gallery-album-new-submit");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+	CHECK(text_of(*ed, "robot-gallery-album-new-alt-error") == "Describe this photo, or tick Decorative.");
+
+	auto* const box = find_by_id<Wt::WCheckBox>(*ed, "robot-gallery-album-new-decorative");
+	REQUIRE(box != nullptr);
+	box->setChecked(true);
+	click(*ed, "robot-gallery-album-new-submit");
+	const auto draft = fx.drafts.find(admin::entity_kind::robot, robot);
+	REQUIRE(draft.has_value());
+	REQUIRE(draft->payload.album_changes.size() == 1);
+	const auto placed = std::ranges::find(draft->payload.placements, std::string{"album:sparky"}, &admin::placement::where);
+	REQUIRE(placed != draft->payload.placements.end());
+	CHECK(placed->decorative);
 }

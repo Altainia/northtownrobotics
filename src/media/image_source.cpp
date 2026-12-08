@@ -51,7 +51,7 @@ namespace
 {
 	media::place_words words_of(const admin::placement& p)
 	{
-		return media::place_words{.alt_text = p.alt_text, .credit = p.credit, .decorative = false};
+		return p.words();
 	}
 } // namespace
 

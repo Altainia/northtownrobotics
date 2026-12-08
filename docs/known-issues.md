@@ -4454,14 +4454,23 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   NEEDS-INPUT url anyway. The cost: a bad live website stays until someone types a real one, which is
   then checked.
 - **A preview shows more than the item.** A sponsor's preview is the whole sponsors section (every
-  tier) and an event's the whole schedule, with the draft drawn in place, for context. A listed logo
-  key shared by two sponsors previews the draft's alt text on both cards, because a publish rewrites
-  that key's alt text everywhere. A preview keeps the "Our robots" link to a Not-on-site robot (a
-  visitor's page drops that line).
+  tier) and an event's the whole schedule, with the draft drawn in place, for context. A preview keeps
+  the "Our robots" link to a Not-on-site robot (a visitor's page drops that line).
 - **A robot's gallery follows its slug.** The draft's album changes name the draft's slug; a publish
   that changes the slug moves the live album first (`move_robot_album`) and then applies the changes.
   If the move fails, the content is live, the message says so, and the album changes are applied under
   the new slug, so the old album's photos need moving by hand on `/admin/media`.
+- **A publish writes its places' words after the content, in one image-list save.** A new section's
+  place is keyed by the id the content write gave it, so the words cannot go first. If that save fails,
+  the content and its History entry stay, the places it would have described are drawn as nothing,
+  and the draft is rewritten to hold its placements (named by the live ids) and any album changes,
+  so Publish again writes them; the message says so (`places_failed`). An image list not yet migrated
+  to per-place words refuses a publish with an image place before anything is written, until a
+  restart migrates it.
+- **A drafter is not asked to describe an image they may not see.** A section or item keeping an image
+  a coach put there, outside `drafter_visible_keys`, is not asked for a description at Save draft (its
+  fields are not shown to the drafter); Publish asks whoever publishes, and refuses until it is
+  described.
 - **Unpublish… saves what is typed first**, as Save & publish… does, for a page, robot, sponsor or
   event alike: the rebuild that shows it off the site would otherwise drop the typing. Typing Save
   draft would refuse (an empty name, a slug in use, an image key a drafter may not use) stops the

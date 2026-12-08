@@ -51,20 +51,21 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("list_tray_photo moves the tray file into img/ under its key, with its alt text and credit")
+TEST_CASE("list_tray_photo moves the tray file into img/ under its key, with no words of its own")
 {
 	editor_fixture fx{"tray-listing-list"};
 	const auto     photo = put_in_tray(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
 
-	REQUIRE(media::list_tray_photo(fx.manifest, fx.media_root, fx.tray, photo, "Students at the pit", "Ava") == "");
+	REQUIRE(media::list_tray_photo(fx.manifest, fx.media_root, fx.tray, photo) == "");
 
 	const auto loaded = fx.manifest.load();
 	REQUIRE(loaded.errors.empty());
 	const auto* const entry = listed(loaded, photo.key);
 	REQUIRE(entry != nullptr);
 	CHECK(entry->path == "img/2026-12-01-1.jpg");
-	CHECK(entry->alt_text == "Students at the pit");
-	CHECK(entry->credit == "Ava");
+	// The words are the place's, written by the publish's place step.
+	CHECK(entry->alt_text.empty());
+	CHECK(entry->credit.empty());
 	CHECK(entry->width == 640);
 	CHECK(entry->height == 480);
 
@@ -81,7 +82,7 @@ TEST_CASE("unlist_tray_photo puts the file back in the tray and takes the entry 
 {
 	editor_fixture fx{"tray-listing-unlist"};
 	const auto     photo = put_in_tray(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
-	REQUIRE(media::list_tray_photo(fx.manifest, fx.media_root, fx.tray, photo, "Alt", "") == "");
+	REQUIRE(media::list_tray_photo(fx.manifest, fx.media_root, fx.tray, photo) == "");
 
 	REQUIRE(media::unlist_tray_photo(fx.manifest, fx.media_root, photo) == "");
 
@@ -103,25 +104,20 @@ TEST_CASE("list_tray_photo refuses, moving nothing, when the manifest cannot be 
 		out << "{ this is not json";
 	}
 
-	CHECK_FALSE(media::list_tray_photo(fx.manifest, fx.media_root, fx.tray, photo, "Alt", "").empty());
+	CHECK_FALSE(media::list_tray_photo(fx.manifest, fx.media_root, fx.tray, photo).empty());
 	CHECK(std::filesystem::exists(fx.media_root / "tray" / photo.file));
 	CHECK_FALSE(std::filesystem::exists(fx.media_root / "img" / photo.file));
 	CHECK_FALSE(std::filesystem::exists(fx.media_root / "pending" / photo.file));
 }
 
-TEST_CASE("list_tray_photo never overwrites a file already in img/, and never lists without alt text")
+TEST_CASE("list_tray_photo never overwrites a file already in img/")
 {
 	editor_fixture fx{"tray-listing-collide"};
 	const auto     photo = put_in_tray(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
 	fx.write_media_file("img/2026-12-01-1.jpg");
 
-	CHECK_FALSE(media::list_tray_photo(fx.manifest, fx.media_root, fx.tray, photo, "Alt", "").empty());
+	CHECK_FALSE(media::list_tray_photo(fx.manifest, fx.media_root, fx.tray, photo).empty());
 	CHECK(read_file_bytes(fx.media_root / "img" / photo.file) == "a real file");
-	CHECK(std::filesystem::exists(fx.media_root / "tray" / photo.file));
-	CHECK(listed(fx.manifest.load(), photo.key) == nullptr);
-
-	std::filesystem::remove(fx.media_root / "img" / photo.file);
-	CHECK_FALSE(media::list_tray_photo(fx.manifest, fx.media_root, fx.tray, photo, "  ", "").empty());
 	CHECK(std::filesystem::exists(fx.media_root / "tray" / photo.file));
 	CHECK(listed(fx.manifest.load(), photo.key) == nullptr);
 }
@@ -132,7 +128,7 @@ TEST_CASE("list_tray_photo refuses a photo no longer in the tray")
 	const auto     photo = put_in_tray(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
 	REQUIRE(fx.tray.remove(photo.id));
 
-	CHECK_FALSE(media::list_tray_photo(fx.manifest, fx.media_root, fx.tray, photo, "Alt", "").empty());
+	CHECK_FALSE(media::list_tray_photo(fx.manifest, fx.media_root, fx.tray, photo).empty());
 	CHECK(listed(fx.manifest.load(), photo.key) == nullptr);
 	CHECK(std::filesystem::exists(fx.media_root / "tray" / photo.file));
 }

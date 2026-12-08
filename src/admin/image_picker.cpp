@@ -967,8 +967,10 @@ namespace admin
 		std::vector<std::string> places;
 		if(found != loaded.document.assets.end())
 		{
+			// The image's own words, read only from a manifest the
+			// per-place migration has not run on (after it, none): Task 5's
+			// picker work stops this prefill.
 			initial.alt_text = found->alt_text;
-			initial.base_alt = found->alt_text;
 			if(!media::is_pending_path(found->path))
 			{
 				auto* const picture = host->addNew<Wt::WImage>(
@@ -1004,8 +1006,8 @@ namespace admin
 		{
 			initial.alt_text = current->alt_text;
 			initial.credit   = current->credit;
-			initial.caption  = current->caption;
-			initial.base_alt = current->base_alt;
+			initial.caption    = current->caption;
+			initial.decorative = current->decorative;
 		}
 		add_placement_form(
 		  host, initial, album, places,

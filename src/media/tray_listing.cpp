@@ -84,16 +84,10 @@ namespace media
 	std::string list_tray_photo(manifest_writer&             writer,
 	                            const std::filesystem::path& media_dir,
 	                            tray_db&                     tray,
-	                            const tray_photo&            photo,
-	                            const std::string&           alt_text,
-	                            const std::string&           credit)
+	                            const tray_photo&            photo)
 	{
 		// Key-free sentences: a tray key is neutral, but these reach a log
 		// beside messages that are not.
-		if(text::is_blank(alt_text))
-		{
-			return "A photo from the tray has no alt text, so it was not put on the site.";
-		}
 
 		// From the first read to the last save: no other CMS write lands in
 		// between, so the checks below hold when the entry is written.
@@ -151,8 +145,6 @@ namespace media
 		asset_entry entry;
 		entry.key      = photo.key;
 		entry.path     = staged_relative;
-		entry.alt_text = std::string{text::trim(alt_text)};
-		entry.credit   = std::string{text::trim(credit)};
 		entry.width    = photo.width;
 		entry.height   = photo.height;
 		loaded.document.assets.push_back(entry);

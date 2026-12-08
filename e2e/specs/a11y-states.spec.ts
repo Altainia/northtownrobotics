@@ -3094,6 +3094,47 @@ const states: PageState[] = [
     },
   },
   {
+    // A section image's place fields (alt text per use) with Decorative
+    // ticked: Alt text hidden and cleared, Credit and the ticked box shown.
+    // On ftc-1's seeded image section; nothing is saved.
+    name: 'page editor, section image with Decorative ticked',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      const fields = page.locator('[id^="section-"][id$="-placement"]').first();
+      await expect(fields).toBeVisible();
+      await fields.locator('input[type="checkbox"]').check();
+      await expect(fields.locator('input[id$="-alt"]')).toBeHidden();
+    },
+    present: [
+      '[id^="section-"][id$="-placement"] .place-decorative-box input[type="checkbox"]:checked',
+      '[id^="section-"][id$="-placement"] input[id$="-credit"]',
+    ],
+  },
+  {
+    // The same fields after Save draft found the image with no description:
+    // the refusal on Alt text and in the editor's summary. Nothing is saved.
+    name: 'page editor, section image refused for a missing description',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      const alt = page.locator('[id^="section-"][id$="-placement"] input[id$="-alt"]').first();
+      await setForm(page, [[`#${await alt.getAttribute('id')}`, '']]);
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('[id^="section-"][id$="-alt-error"]').first()).toHaveText(
+        'Describe this image, or tick Decorative.',
+      );
+    },
+    present: [
+      '[id^="section-"][id$="-placement"] input[id$="-alt"][aria-invalid="true"]',
+      '[id^="section-"][id$="-alt-error"]',
+      '[id^="section-"][id$="-alt-hint"]',
+      '#page-editor-summary',
+    ],
+  },
+  {
     // Discard draft…'s question, in the editor's popup.
     name: 'discard draft confirmation',
     session: 'coach',
@@ -3280,7 +3321,7 @@ const states: PageState[] = [
       const prefix = await addDraftSection(page, 'ftc-1');
       await openPlacementStep(page, `${prefix}-asset-key`, photo.key);
       await clickSettled(page, '#placement-done');
-      await expect(page.locator('#placement-alt-error')).toContainText('needs alt text');
+      await expect(page.locator('#placement-alt-error')).toHaveText('Describe this image, or tick Decorative.');
     },
     present: [
       'dialog#picker-dialog[open] #placement-heading',

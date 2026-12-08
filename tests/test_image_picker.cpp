@@ -1848,7 +1848,6 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 		CHECK(payload.placements.front().key == "sponsor.atlas");
 		CHECK(payload.placements.front().caption == "Logo at the reveal");
 		CHECK(payload.placements.front().alt_text == "The Atlas Tube logo");
-		CHECK(payload.placements.front().base_alt == "The Atlas Tube logo");
 		CHECK_FALSE(payload.placements.front().from_tray);
 
 		CHECK(text_of(root, "page-editor-live") == draft_added);
@@ -2831,8 +2830,9 @@ TEST_CASE("choosing a tray photo requires alt text before Save draft", "[picker]
 	const auto second = asset_field(w.frc_second);
 	set_key_and_leave(*editor, second, tray_key);
 	click(*editor, "save-draft");
-	CHECK(text_of(*editor, second + "-error").find("alt text") != std::string::npos);
-	CHECK(find_by_id<Wt::WWidget>(*editor, second)->attributeValue("aria-invalid") == "true");
+	const auto second_alt = "section-" + std::to_string(w.frc_second) + "-alt";
+	CHECK(text_of(*editor, second_alt + "-error") == "Describe this image, or tick Decorative.");
+	CHECK(find_by_id<Wt::WWidget>(*editor, second_alt)->attributeValue("aria-invalid") == "true");
 	CHECK_FALSE(placement_in_draft(fixture, w.frc, "section:" + std::to_string(w.frc_second)).has_value());
 	const auto draft = fixture.drafts.find(admin::entity_kind::page, w.frc);
 	REQUIRE(draft.has_value());
@@ -2872,8 +2872,6 @@ TEST_CASE("choosing a listed image prefills its alt text and names where else it
 	CHECK(placed->key == "home.hero");
 	CHECK(placed->alt_text == "The team on the home page");
 	CHECK_FALSE(placed->from_tray);
-	// What it was prefilled with, so Publish rewrites only a change made here.
-	CHECK(placed->base_alt == "Home hero alt");
 
 	// Choosing again for the same section replaces that placement.
 	click(*editor, field + "-choose");
@@ -3153,6 +3151,9 @@ TEST_CASE("a drafter adds a tray photo to an album, with its alt text and captio
 	REQUIRE(editor != nullptr);
 	const auto gallery = fixture.content.load_sections(w.home).at(1).id;
 	const auto prefix  = "section-" + std::to_string(gallery);
+	// Home's hero has no words in this image list yet: an album change saves
+	// the typing with it, which must describe every image.
+	type_into(*editor, "section-" + std::to_string(w.home_hero) + "-alt", "Home hero alt");
 
 	click(*editor, prefix + "-album-add");
 	auto* const dialog = find_by_id<ui::modal_dialog>(*editor, "picker-dialog");
@@ -3174,10 +3175,12 @@ TEST_CASE("a drafter adds a tray photo to an album, with its alt text and captio
 	CHECK(draft->payload.album_changes ==
 	      std::vector<admin::album_change>{
 	        {.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
-	REQUIRE(draft->payload.placements.size() == 1);
-	CHECK(draft->payload.placements.front().where == "album:2024");
-	CHECK(draft->payload.placements.front().from_tray);
-	CHECK(draft->payload.placements.front().alt_text == "Students at the library");
+	REQUIRE(draft->payload.placements.size() == 2);
+	const auto album_placed =
+	  std::ranges::find(draft->payload.placements, std::string{"album:2024"}, &admin::placement::where);
+	REQUIRE(album_placed != draft->payload.placements.end());
+	CHECK(album_placed->from_tray);
+	CHECK(album_placed->alt_text == "Students at the library");
 	const auto row = album_row_html(*editor, prefix, tray_key);
 	CHECK(row.find("Added in this draft") != std::string::npos);
 	CHECK(row.find("/unlisted/tray/" + std::string{tray_file}) != std::string::npos);
@@ -3226,8 +3229,7 @@ TEST_CASE("a drafter's Save draft keeps a hidden key a coach's draft already hol
 		payload.snapshot_json = admin::to_json(snap);
 		payload.placements    = {{.where    = "section:" + std::to_string(w.frc_hero),
 		                          .key      = "staff.rivera",
-		                          .alt_text = "Coach Rivera, as placed",
-		                          .base_alt = "Coach Rivera smiling"}};
+		                          .alt_text = "Coach Rivera, as placed"}};
 		REQUIRE(fixture.drafts.save(admin::entity_kind::page, w.frc, payload, std::nullopt, 1, 0) ==
 		        admin::draft_save::saved);
 	}
@@ -3291,7 +3293,11 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 	set("-album-new-key", tray_key);
 	set("-album-new-alt", "");
 	click(*editor, prefix + "-album-new-submit");
-	CHECK(text_of(*editor, prefix + "-album-new-alt-error").find("alt text") != std::string::npos);
+	CHECK(text_of(*editor, prefix + "-album-new-alt-error") == "Describe this photo, or tick Decorative.");
+	// Home's hero has no words in this image list yet: the add saves the
+	// typing with it, which must describe every image.
+	find_by_id<Wt::WFormWidget>(*editor, "section-" + std::to_string(w.home_hero) + "-alt")
+	  ->setValueText("Home hero alt");
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
 
 	set("-album-new-alt", "Students at the library");
@@ -3302,8 +3308,9 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 	REQUIRE(draft.has_value());
 	CHECK(draft->payload.album_changes ==
 	      std::vector<admin::album_change>{{.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
-	REQUIRE(draft->payload.placements.size() == 1);
-	const auto& placed = draft->payload.placements.front();
+	REQUIRE(draft->payload.placements.size() == 2);
+	const auto& placed =
+	  *std::ranges::find(draft->payload.placements, std::string{"album:2024"}, &admin::placement::where);
 	CHECK(placed.where == "album:2024");
 	CHECK(placed.alt_text == "Students at the library");
 	CHECK(placed.credit == "Photo: Ava");
@@ -3348,7 +3355,7 @@ TEST_CASE("a drafter's album add and remove save nothing while a typed image key
 	CHECK(text_of(*editor, "page-editor-summary") == refusal);
 }
 
-TEST_CASE("without JavaScript a coach's album form takes a listed key with the image list's alt text",
+TEST_CASE("without JavaScript a coach's album form takes a listed key with the words written for this album",
           "[picker][album]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -3367,12 +3374,16 @@ TEST_CASE("without JavaScript a coach's album form takes a listed key with the i
 
 	find_by_id<Wt::WFormWidget>(root, ed.prefix + "-album-new-key")->setValueText("sponsor.atlas");
 	click(root, ed.prefix + "-album-new-submit");
+	// The image's own words are not this album's: described here, or not at all.
+	CHECK(text_of(root, ed.prefix + "-album-new-alt-error") == "Describe this photo, or tick Decorative.");
+
+	find_by_id<Wt::WFormWidget>(root, ed.prefix + "-album-new-alt")->setValueText("The logo at the reveal");
+	click(root, ed.prefix + "-album-new-submit");
 	const auto payload = album_draft(fixture);
 	CHECK(payload.album_changes ==
 	      std::vector<admin::album_change>{{.album = "Robot reveal", .key = "sponsor.atlas", .add = true}});
 	REQUIRE(payload.placements.size() == 1);
-	CHECK(payload.placements.front().alt_text == "The Atlas Tube logo");
-	CHECK(payload.placements.front().base_alt == "The Atlas Tube logo");
+	CHECK(payload.placements.front().alt_text == "The logo at the reveal");
 }
 
 TEST_CASE("a drafter's add and remove of a photo they can no longer see are refused at the press",

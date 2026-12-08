@@ -59,20 +59,10 @@ namespace admin
 			}
 			if(image_list_holds(doc, p.key))
 			{
-				// Listed already — a listed image re-described here, or a
-				// tray photo an earlier publish listed. Only the alt text
-				// this draft wrote for it can change.
+				// Listed already — a listed image placed here, or a tray
+				// photo an earlier publish listed. Its words are the
+				// place's, written by the place step.
 				planned.insert(p.key);
-				const auto entry = std::ranges::find(doc.assets, p.key, &asset_entry::key);
-				const auto alt   = std::string{text::trim(p.alt_text)};
-				// Only words this person changed: a placement that kept
-				// the alt text it was prefilled with leaves the image
-				// list's as it is now, however it was improved since.
-				const bool changed_here = p.base_alt.empty() || alt != text::trim(p.base_alt);
-				if(!alt.empty() && changed_here && alt != entry->alt_text)
-				{
-					plan.rewrites.push_back({p.key, alt});
-				}
 				continue;
 			}
 			if(!p.from_tray)
@@ -86,18 +76,18 @@ namespace admin
 				               "was published. Choose another image for it.";
 				return plan;
 			}
-			if(text::is_blank(p.alt_text))
+			if(!p.words().described())
 			{
-				plan.refusal = "A photo from the tray that this draft places has no alt text, so nothing was "
-				               "published. Describe it in the picker first.";
+				plan.refusal = "A photo from the tray that this draft places has no description, so nothing was "
+				               "published. Describe it, or tick Decorative, first.";
 				return plan;
 			}
 			planned.insert(p.key);
-			plan.tray.push_back({*photo, p.alt_text, p.credit});
+			plan.tray.push_back({*photo, p.words()});
 		}
 
 		// What the anti-goal forbids: published content naming a tray photo
-		// that is not being listed (no placement gave it alt text), or an
+		// that is not being listed (no placement described it), or an
 		// album gaining a photo the image list does not hold.
 		for(const auto& key: used)
 		{
@@ -107,8 +97,8 @@ namespace admin
 			}
 			if(ctx.tray.find_by_key(key).has_value())
 			{
-				plan.refusal = "This draft uses a photo from the tray that has no alt text yet, so nothing was "
-				               "published. Choose it with the picker and describe it, then publish.";
+				plan.refusal = "This draft uses a photo from the tray that has no description yet, so nothing was "
+				               "published. Describe it, or tick Decorative, then publish.";
 				return plan;
 			}
 		}
@@ -124,11 +114,11 @@ namespace admin
 		return plan;
 	}
 
-	std::string rewrite_alt_texts(const render_context&           ctx,
-	                              const std::vector<alt_rewrite>& rewrites,
-	                              std::vector<alt_rewrite>*       previous)
+	std::string write_place_words(const render_context&           ctx,
+	                              const std::vector<place_write>& writes,
+	                              std::vector<place_write>*       previous)
 	{
-		if(rewrites.empty())
+		if(writes.empty())
 		{
 			return {};
 		}
@@ -136,25 +126,48 @@ namespace admin
 		auto       loaded = ctx.manifest.load();
 		if(!loaded.errors.empty())
 		{
-			return "The image list could not be read or has errors, so the alt text could not be changed and "
-			       "nothing was published.";
+			return "The image list could not be read or has errors, so the images' descriptions were not saved.";
 		}
-		std::vector<alt_rewrite> before;
-		for(const auto& rewrite: rewrites)
+		auto&                    places = loaded.document.places;
+		std::vector<place_write> before;
+		bool                     changed = false;
+		for(const auto& write: writes)
 		{
-			const auto entry = std::ranges::find(loaded.document.assets, rewrite.key, &asset_entry::key);
-			if(entry == loaded.document.assets.end())
+			const auto entry = std::ranges::find(places, write.key, &media::place_entry::key);
+			before.push_back(entry != places.end() ? place_write{write.key, entry->image_key, entry->words}
+			                                       : place_write{write.key, {}, {}});
+			if(write.image_key.empty())
 			{
+				if(entry != places.end())
+				{
+					places.erase(entry);
+					changed = true;
+				}
 				continue;
 			}
-			before.push_back({rewrite.key, entry->alt_text});
-			entry->alt_text = rewrite.alt_text;
+			const media::place_entry wanted{.key = write.key, .image_key = write.image_key, .words = write.words};
+			if(entry == places.end())
+			{
+				places.push_back(wanted);
+				changed = true;
+			}
+			else if(*entry != wanted)
+			{
+				*entry  = wanted;
+				changed = true;
+			}
 		}
-		const auto saved = ctx.manifest.save(loaded.document, loaded.on_disk_text);
-		if(!saved.ok)
+		if(changed)
 		{
-			return "The image list was not updated, so the alt text could not be changed and nothing was "
-			       "published.";
+			const auto saved = ctx.manifest.save(loaded.document, loaded.on_disk_text);
+			if(saved.unmigrated_on_disk)
+			{
+				return std::string{media::unmigrated_sentence};
+			}
+			if(!saved.ok)
+			{
+				return "The image list was not updated, so the images' descriptions were not saved.";
+			}
 		}
 		if(previous != nullptr)
 		{
@@ -189,17 +202,18 @@ namespace admin
 			{
 				continue;
 			}
-			// The caption written in the picker, if the change carries none.
-			auto caption = change.caption;
-			if(caption.empty())
+			// The words written for the photo in this album, and the caption
+			// written in the picker if the change carries none.
+			auto               caption = change.caption;
+			media::place_words words;
+			const auto         placed = std::ranges::find_if(payload.placements, [&change](const placement& p)
+			                                                 { return p.key == change.key && p.where == "album:" + change.album; });
+			if(placed != payload.placements.end())
 			{
-				for(const auto& p: payload.placements)
+				words = placed->words();
+				if(caption.empty())
 				{
-					if(p.key == change.key && p.where == "album:" + change.album)
-					{
-						caption = p.caption;
-						break;
-					}
+					caption = placed->caption;
 				}
 			}
 			int highest = 0;
@@ -216,6 +230,7 @@ namespace admin
 			entry.caption   = caption;
 			entry.year      = current_year();
 			entry.ordinal   = highest + 1;
+			entry.words     = words;
 			items.push_back(std::move(entry));
 		}
 		const auto saved = ctx.manifest.save(loaded.document, loaded.on_disk_text);
@@ -231,8 +246,7 @@ namespace admin
 		media_step step{ctx};
 		for(const auto& listing: plan.tray)
 		{
-			const auto error =
-			  media::list_tray_photo(ctx.manifest, ctx.media_dir, ctx.tray, listing.photo, listing.alt_text, listing.credit);
+			const auto error = media::list_tray_photo(ctx.manifest, ctx.media_dir, ctx.tray, listing.photo);
 			if(!error.empty())
 			{
 				step.undo();
@@ -241,21 +255,11 @@ namespace admin
 			}
 			step.m_listed.push_back(listing.photo);
 		}
-		if(const auto error = rewrite_alt_texts(ctx, plan.rewrites, &step.m_previous_alts); !error.empty())
-		{
-			step.undo();
-			why = error;
-			return std::nullopt;
-		}
 		return step;
 	}
 
 	void media_step::undo() const
 	{
-		if(!m_previous_alts.empty())
-		{
-			rewrite_alt_texts(*m_ctx, m_previous_alts, nullptr);
-		}
 		for(auto it = m_listed.rbegin(); it != m_listed.rend(); ++it)
 		{
 			if(const auto error = media::unlist_tray_photo(m_ctx->manifest, m_ctx->media_dir, *it); !error.empty())
@@ -320,12 +324,42 @@ namespace admin
 		}
 		const auto& payload = source->draft.payload;
 
+		// Every place the draft shows an image is described, as Save draft
+		// asks: a draft or unsaved copy saved before that rule, naming an
+		// image with no placement, is refused here rather than published
+		// with a place drawn as nothing. An item published as it stands
+		// writes no words, so it is not asked.
+		const auto image_places = !source->from_live && ops.image_places ? ops.image_places()
+		                                                                 : std::vector<image_place>{};
+		if(const auto refusal = places_refusal(payload.placements, image_places))
+		{
+			return refused(refusal.led("Nothing was published"));
+		}
+		for(const auto& change: payload.album_changes)
+		{
+			const auto where = "album:" + change.album;
+			if(change.add && !std::ranges::any_of(payload.placements, [&](const placement& p)
+			                                      { return p.where == where && p.key == change.key &&
+			                                               p.words().described(); }))
+			{
+				return refused("Nothing was published. " + std::string{undescribed_photo});
+			}
+		}
+
 		// ── Step 1: media, first ──────────────────────────────────────────
 		const auto loaded = ctx.manifest.load();
 		if(loaded.parse_failed)
 		{
 			return refused("The image list (media/manifest.json) could not be read, so nothing was published.",
 			               publish_outcome::media_failed);
+		}
+		// The words go to each place, which an image list from before
+		// per-place words cannot hold until the site has restarted and
+		// migrated it: refused now, before anything is written, rather than
+		// after the content is live.
+		if(!image_places.empty() && loaded.exists && !loaded.document.has_places_section)
+		{
+			return refused(std::string{media::unmigrated_sentence}, publish_outcome::media_failed);
 		}
 		const auto plan = plan_media(ctx, payload, ops.used_keys(), loaded.document);
 		if(!plan.refusal.empty())
@@ -408,6 +442,30 @@ namespace admin
 		const auto with_note = [&note](std::string message)
 		{ return note.empty() ? message : message + " " + note; };
 
+		// ── The places' words, once the content is live ───────────────────
+		// After the content step, so a new section's place is the id the
+		// content write gave it.
+		std::string            places_error;
+		std::vector<placement> live_placements = payload.placements;
+		if(!source->from_live && ops.places)
+		{
+			try
+			{
+				if(hooks.before_places)
+				{
+					hooks.before_places();
+				}
+				auto step       = ops.places();
+				live_placements = std::move(step.placements);
+				places_error    = write_place_words(ctx, step.writes, nullptr);
+			}
+			catch(const std::exception& e)
+			{
+				std::cerr << "admin: the place step of publishing " << what << " failed: " << e.what() << "\n";
+				places_error = "Something went wrong saving the images' descriptions.";
+			}
+		}
+
 		// ── Step 3: album changes, last ───────────────────────────────────
 		std::string album_error;
 		if(!payload.album_changes.empty())
@@ -427,36 +485,60 @@ namespace admin
 			}
 		}
 
-		if(!album_error.empty())
+		if(!places_error.empty() || !album_error.empty())
 		{
-			// The content is live; the draft keeps the album changes and
-			// nothing else, so Publish again does exactly what is left.
-			std::string kept = ". The draft now holds only the gallery change; publish it again.";
+			// The content is live; the draft keeps what is left and nothing
+			// else (its placements, naming each place as the live item now
+			// does, and the album changes when those failed), so Publish
+			// again does exactly what is left.
+			const bool  albums_left = !album_error.empty();
+			std::string kept;
 			if(source->from_live)
 			{
 				kept = ".";
 			}
 			else
 			{
+				kept = albums_left ? ". The draft now holds only the gallery change; publish it again."
+				                   : " The draft now holds only the descriptions; publish it again.";
 				draft_payload rest;
 				rest.snapshot_json = ops.live_json();
-				rest.album_changes = payload.album_changes;
+				rest.placements    = live_placements;
+				if(albums_left)
+				{
+					rest.album_changes = payload.album_changes;
+				}
 				switch(ctx.drafts.save(kind, id, rest, source->draft.version, ctx.session.user_id,
 				                       ctx.revisions.latest_revision_id(kind, id).value_or(0)))
 				{
 				case draft_save::saved:
 					break;
 				case draft_save::stale:
-					kept = ". Someone saved the draft again while it was publishing, so their newer draft is still "
-					       "here and the gallery change is not in it: add it again.";
+					kept = albums_left ? ". Someone saved the draft again while it was publishing, so their newer draft "
+					                     "is still here and the gallery change is not in it: add it again."
+					                   : " Someone saved the draft again while it was publishing, so their newer draft "
+					                     "is still here: describe the images there, then publish it.";
 					break;
 				case draft_save::failed:
-					kept = ". The gallery change could not be kept in the draft either: add it again.";
+					kept = albums_left ? ". The gallery change could not be kept in the draft either: add it again."
+					                   : " The descriptions could not be kept in a draft either: describe the images "
+					                     "again.";
 					break;
 				}
 			}
-			return {.outcome = publish_outcome::albums_failed,
-			        .message = with_note(ops.words.albums_failed_lead + album_error + kept),
+			if(albums_left)
+			{
+				auto message = ops.words.albums_failed_lead + album_error + kept;
+				if(!places_error.empty())
+				{
+					message += " " + places_error;
+				}
+				return {.outcome = publish_outcome::albums_failed, .message = with_note(message), .summary = history.summary};
+			}
+			return {.outcome = publish_outcome::places_failed,
+			        .message = with_note("Published, but the images' descriptions were not saved, so those images "
+			                             "are not shown yet. " +
+			                             places_error + kept),
 			        .summary = history.summary};
 		}
 

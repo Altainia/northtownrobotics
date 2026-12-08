@@ -164,6 +164,27 @@ TEST_CASE("a draft's placement changes one section's words and leaves another us
 	CHECK(resolve_image(draft, "logo.site", draft.words_for(section(9), "logo.site")).alt == "The listed words");
 }
 
+TEST_CASE("a Decorative placement previews as decorative, with no alt text", "[image_source]")
+{
+	stores      s;
+	live_images live{s.media};
+
+	admin::draft_payload payload;
+	auto                 p = place("section:4", "logo.site", "", false);
+	p.decorative           = true;
+	payload.placements.push_back(p);
+	draft_images draft{live, s.tray, payload};
+
+	const auto words = draft.words_for(section(4), "logo.site");
+	REQUIRE(words.has_value());
+	CHECK(words->decorative);
+	CHECK(words->described());
+	draft.begin_section(4);
+	const auto drawn = resolve_image(draft, "logo.site", words);
+	CHECK(drawn.resolved);
+	CHECK(drawn.alt.empty());
+}
+
 TEST_CASE("a new section's words are its section:new-<n> placement's", "[image_source]")
 {
 	stores      s;

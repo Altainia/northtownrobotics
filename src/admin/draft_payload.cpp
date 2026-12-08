@@ -61,8 +61,8 @@ namespace admin
 			obj["alt_text"]  = put_string(p.alt_text);
 			obj["credit"]    = put_string(p.credit);
 			obj["caption"]   = put_string(p.caption);
-			obj["from_tray"] = p.from_tray;
-			obj["base_alt"]  = put_string(p.base_alt);
+			obj["from_tray"]  = p.from_tray;
+			obj["decorative"] = p.decorative;
 			out.push_back(Wt::Json::Value{obj});
 		}
 		return Wt::Json::serialize(out);
@@ -78,8 +78,11 @@ namespace admin
 			p.alt_text  = get_string(obj, "alt_text");
 			p.credit    = get_string(obj, "credit");
 			p.caption   = get_string(obj, "caption");
-			p.from_tray = get_bool(obj, "from_tray", false);
-			p.base_alt  = get_string(obj, "base_alt");
+			p.from_tray  = get_bool(obj, "from_tray", false);
+			// A placement saved before Decorative existed is not decorative;
+			// one saved with base_alt (the old per-image rewrite's guard)
+			// reads without it.
+			p.decorative = get_bool(obj, "decorative", false);
 			out.push_back(std::move(p));
 		});
 		return out;

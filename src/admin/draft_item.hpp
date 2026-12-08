@@ -11,6 +11,7 @@
 #include "admin/robot_editor.hpp"
 #include "admin/sponsor_editor.hpp"
 #include "content/content_db.hpp"
+#include "media/place.hpp"
 
 // What a robot, a sponsor and an event each are to the drafts code:
 // one content row, kept in a draft as its to_json snapshot. The publish
@@ -51,6 +52,8 @@ namespace admin
 		static constexpr std::string_view image_where      = "robot-hero";
 		static constexpr std::string_view image_key_noun   = "hero image key";
 		static constexpr std::string_view image_photo_noun = "hero photo";
+		// Its image's place (robot:<id>), where its words are kept.
+		static constexpr media::place_kind place_kind = media::place_kind::robot;
 	};
 
 	template<>
@@ -78,6 +81,7 @@ namespace admin
 		static constexpr std::string_view image_where      = "sponsor-logo";
 		static constexpr std::string_view image_key_noun   = "logo key";
 		static constexpr std::string_view image_photo_noun = "logo";
+		static constexpr media::place_kind place_kind = media::place_kind::sponsor;
 	};
 
 	template<>

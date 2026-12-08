@@ -218,9 +218,13 @@ namespace admin
 		Entry                       m_saved;
 		Entry                       m_base;
 		bool                       m_draft_unreadable{false};
-		// The copy's placements (or the draft's), and any made in the picker
-		// since.
+		// The copy's placements (or the draft's), each image place's live
+		// words where they hold none (with_live_words), and any made in the
+		// picker since.
 		std::vector<placement>     m_placements;
+		// What form_differs compares the form's placements with: the draft's
+		// as stored, or, with no draft, the image place's live words.
+		std::vector<placement>     m_saved_placements;
 		bool                       m_just_saved{false};
 		bool                       m_just_published{false};
 

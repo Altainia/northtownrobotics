@@ -10,6 +10,7 @@
 #include "admin/robot_album.hpp"
 #include "content/section_types.hpp"
 #include "links.hpp"
+#include "media/image_source.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 
@@ -43,77 +44,66 @@ namespace admin
 		};
 
 		const std::string not_usable = "That key is not one you can use here. Choose an image with Choose image….";
-		const std::string needs_alt  = "This photo is not on the site yet, so it needs alt text: say what it shows in "
-		                               "\"Alt text, as used here\".";
-
-		// Whether `placements` carries alt text for `key` at `where`.
-		bool described(const std::vector<placement>& placements, const std::string& where)
-		{
-			const auto placed = std::ranges::find(placements, where, &placement::where);
-			return placed != placements.end() && !text::is_blank(placed->alt_text);
-		}
 
 		// Every image section's key, each section at fault marked, the first
-		// (in the draft's order) reported. `alt_text`: also a tray photo's
-		// alt text (Save draft), or the key question alone (Add and Delete
-		// section).
+		// (in the draft's order) reported; then, when `placements` is given
+		// (Save draft, not Add or Delete section), every image's description
+		// (places_refusal).
 		draft_refusal page_images(const render_context& ctx, const page_snapshot& state,
-		                          const std::vector<placement>* alt_text, const page_draft_base& base)
+		                          const std::vector<placement>* placements, const page_draft_base& base)
 		{
-			const key_rule rule{ctx};
-			draft_refusal  out;
-			for(const auto& section: state.sections)
+			const key_rule           rule{ctx};
+			draft_refusal            out;
+			std::vector<image_place> to_describe;
+			for(const auto& place: page_image_places(state))
 			{
-				if(section.asset_key.empty() || !content::section_asset_key_is_image(section.type))
-				{
-					continue;
-				}
-				const auto& key   = section.asset_key;
-				const auto  label = "Section " + std::to_string(section.ordinal);
+				const auto section = std::ranges::find(state.sections, place.place.id, &section_entry::id);
+				const auto label   = "Section " + std::to_string(section->ordinal);
+				const auto& key    = place.key;
 
 				if(!rule.may_use(key))
 				{
 					// Not the drafter's choice: what the live section shows, or
 					// what the saved draft already holds there (a coach put it
 					// in), is kept as it is and never shown to them.
-					const auto was  = std::ranges::find(base.live_sections, section.id, &section_entry::id);
+					const auto was  = std::ranges::find(base.live_sections, section->id, &section_entry::id);
 					bool       kept = was != base.live_sections.end() && was->asset_key == key;
 					if(!kept && base.draft_sections.has_value())
 					{
-						const auto saved = std::ranges::find(*base.draft_sections, section.id, &section_entry::id);
+						const auto saved = std::ranges::find(*base.draft_sections, section->id, &section_entry::id);
 						kept             = saved != base.draft_sections->end() && saved->asset_key == key;
 					}
 					if(!kept)
 					{
 						out.marks.push_back(draft_field_mark{.field      = draft_field::image,
-						                                     .section_id = section.id,
+						                                     .section_id = section->id,
 						                                     .message    = not_usable,
 						                                     .sentence = label + "'s image key is not one you can use."});
-						continue;
 					}
+					// Kept: an image they may not see is not theirs to
+					// describe either. Publish asks whoever publishes.
+					continue;
 				}
-
-				// A photo still in the tray goes on the site only with the alt
-				// text its placement carries (drafts spec §4).
-				if(alt_text != nullptr && ctx.tray.find_by_key(key).has_value() &&
-				   !described(*alt_text, placement_where(section.id)))
+				to_describe.push_back(place);
+			}
+			if(placements != nullptr)
+			{
+				for(auto& mark: places_refusal(*placements, to_describe).marks)
 				{
-					out.marks.push_back(draft_field_mark{.field          = draft_field::image,
-					                                     .section_id     = section.id,
-					                                     .message        = needs_alt,
-					                                     .sentence       = label + "'s photo needs alt text.",
-					                                     .needs_alt_text = true});
+					out.marks.push_back(std::move(mark));
 				}
 			}
 			if(!out.marks.empty())
 			{
-				out.sentence = out.marks.front().sentence;
+				out.sentence     = out.marks.front().sentence;
+				out.stands_alone = out.marks.front().stands_alone;
 			}
 			return out;
 		}
 
 		// An item's one image key: a drafter only what they may see unless
-		// it is kept; a tray photo with its alt text.
+		// it is kept; then its description, unless it is a kept image the
+		// drafter may not see.
 		template<typename Entry>
 		draft_refusal item_image(const render_context& ctx, const Entry& state, const std::vector<placement>& placements,
 		                         const item_draft_base<Entry>& base)
@@ -125,19 +115,16 @@ namespace admin
 				return {};
 			}
 			const bool kept = traits::image_key(base.live) == key || base.draft_image_key == key;
-			if(!kept && !key_rule{ctx}.may_use(key))
+			if(!key_rule{ctx}.may_use(key))
 			{
-				return refused(draft_field::image, not_usable,
-				               "the " + std::string{traits::image_key_noun} + " is not one you can use.");
+				if(!kept)
+				{
+					return refused(draft_field::image, not_usable,
+					               "the " + std::string{traits::image_key_noun} + " is not one you can use.");
+				}
+				return {};
 			}
-			if(ctx.tray.find_by_key(key).has_value() && !described(placements, std::string{traits::image_where}))
-			{
-				auto out                     = refused(draft_field::image, needs_alt,
-				                                       "the " + std::string{traits::image_photo_noun} + " needs alt text.");
-				out.marks.front().needs_alt_text = true;
-				return out;
-			}
-			return {};
+			return places_refusal(placements, item_image_places(state));
 		}
 
 		draft_refusal robot_fields(const render_context& ctx, const robot_entry& state,
@@ -252,6 +239,98 @@ namespace admin
 			return {};
 		}
 	} // namespace
+
+	std::vector<image_place> page_image_places(const page_snapshot& snap)
+	{
+		std::vector<image_place> out;
+		for(const auto& section: snap.sections)
+		{
+			if(section.asset_key.empty() || !content::section_asset_key_is_image(section.type))
+			{
+				continue;
+			}
+			out.push_back(image_place{.where = placement_where(section.id),
+			                          .key   = section.asset_key,
+			                          .place = {.kind = media::place_kind::section, .id = section.id}});
+		}
+		return out;
+	}
+
+	template<typename Entry>
+	std::vector<image_place> item_image_places(const Entry& entry)
+	{
+		using traits = item_traits<Entry>;
+		if constexpr(traits::has_image)
+		{
+			const auto& key = traits::image_key(entry);
+			if(key.empty())
+			{
+				return {};
+			}
+			return {image_place{.where = std::string{traits::image_where},
+			                    .key   = key,
+			                    .place = {.kind = traits::place_kind, .id = entry.id}}};
+		}
+		else
+		{
+			return {};
+		}
+	}
+
+	draft_refusal places_refusal(const std::vector<placement>& placements, const std::vector<image_place>& places)
+	{
+		draft_refusal out;
+		for(const auto& place: places)
+		{
+			const bool described = std::ranges::any_of(placements, [&place](const placement& p)
+			                                           { return p.where == place.where && p.key == place.key &&
+			                                                    p.words().described(); });
+			if(described)
+			{
+				continue;
+			}
+			out.marks.push_back(draft_field_mark{
+			  .field          = draft_field::image,
+			  .section_id     = place.place.kind == media::place_kind::section ? place.place.id : 0,
+			  .message        = std::string{undescribed_image},
+			  .sentence       = std::string{undescribed_image},
+			  .needs_alt_text = true,
+			  .stands_alone   = true});
+		}
+		if(!out.marks.empty())
+		{
+			out.sentence     = out.marks.front().sentence;
+			out.stands_alone = true;
+		}
+		return out;
+	}
+
+	std::vector<placement> with_live_words(const render_context& ctx, std::vector<placement> placements,
+	                                       const std::vector<image_place>& places)
+	{
+		live_images live{ctx.media};
+		for(const auto& place: places)
+		{
+			if(place.place.id <= 0 || std::ranges::any_of(placements, [&place](const placement& p)
+			                                              { return p.where == place.where && p.key == place.key; }))
+			{
+				continue;
+			}
+			const auto words = live.words_for(place.place, place.key);
+			if(!words.has_value() || !words->described())
+			{
+				continue;
+			}
+			placements.push_back(placement{.where      = place.where,
+			                               .key        = place.key,
+			                               .alt_text   = words->decorative ? std::string{} : words->alt_text,
+			                               .credit     = words->credit,
+			                               .caption    = {},
+			                               .from_tray  = false,
+			                               .decorative = words->decorative});
+		}
+		return placements;
+	}
 
 	page_draft_base page_draft_base_of(const render_context& ctx, long long page_id,
 	                                   const std::optional<draft_entry>& draft)
@@ -382,6 +461,9 @@ namespace admin
 		}
 	}
 
+	template std::vector<image_place> item_image_places(const robot_entry&);
+	template std::vector<image_place> item_image_places(const sponsor_entry&);
+	template std::vector<image_place> item_image_places(const event_entry&);
 	template std::optional<item_draft_base<robot_entry>>
 	item_draft_base_of(const render_context&, long long, const std::optional<draft_entry>&);
 	template std::optional<item_draft_base<sponsor_entry>>

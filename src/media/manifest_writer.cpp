@@ -161,7 +161,11 @@ namespace media
 		if(!std::filesystem::exists(manifest_path(), ec) || ec)
 		{
 			// Not an error. A fresh checkout that has never run
-			// provision-media.sh has no manifest, and the first save creates it.
+			// provision-media.sh has no manifest, and the first save creates it,
+			// already migrated to per-place words: there are no image words to
+			// carry, and a manifest born without "places" would refuse every
+			// place's words (save_mode) until a restart migrated it.
+			loaded.document.has_places_section = true;
 			return loaded;
 		}
 

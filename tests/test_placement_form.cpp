@@ -1,4 +1,5 @@
 #include <Wt/WApplication.h>
+#include <Wt/WCheckBox.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/Test/WTestEnvironment.h>
@@ -82,7 +83,7 @@ TEST_CASE("caption is asked only for an album placement", "[placement]")
 	CHECK(got->caption == "Kickoff, January");
 }
 
-TEST_CASE("a photo not yet on the site needs alt text before Done", "[placement]")
+TEST_CASE("every image needs alt text or Decorative before Done", "[placement]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -95,7 +96,7 @@ TEST_CASE("a photo not yet on the site needs alt text before Done", "[placement]
 	CHECK(value_of(root, "placement-alt").empty());
 	click(root, "placement-done");
 	CHECK_FALSE(got.has_value());
-	CHECK(text_of(root, "placement-alt-error").find("needs alt text") != std::string::npos);
+	CHECK(text_of(root, "placement-alt-error") == "Describe this image, or tick Decorative.");
 	CHECK(find_by_id<Wt::WWidget>(root, "placement-alt")->attributeValue("aria-invalid") == "true");
 
 	type_into(root, "placement-alt", "   ");
@@ -107,6 +108,23 @@ TEST_CASE("a photo not yet on the site needs alt text before Done", "[placement]
 	REQUIRE(got.has_value());
 	CHECK(got->from_tray);
 	CHECK(got->alt_text == "Students at the library");
+	CHECK_FALSE(got->decorative);
+
+	// A listed image as much as a tray photo; an album's asks about a photo.
+	// Decorative is the other answer, and holds no alt text.
+	Wt::WContainerWidget album;
+	std::optional<admin::placement> placed;
+	admin::add_placement_form(&album, {.where = "album:2024", .key = "robot.tim.hero"}, true, {},
+	                          [&placed](admin::placement p) { placed = std::move(p); });
+	click(album, "placement-done");
+	CHECK_FALSE(placed.has_value());
+	CHECK(text_of(album, "placement-alt-error") == "Describe this photo, or tick Decorative.");
+	type_into(album, "placement-alt", "Typed, then ticked");
+	find_by_id<Wt::WCheckBox>(album, "placement-decorative")->setChecked(true);
+	click(album, "placement-done");
+	REQUIRE(placed.has_value());
+	CHECK(placed->decorative);
+	CHECK(placed->alt_text.empty());
 }
 
 TEST_CASE("a listed image names where else it is shown, and a tray photo says it is not on the site",
@@ -119,8 +137,9 @@ TEST_CASE("a listed image names where else it is shown, and a tray photo says it
 		Wt::WContainerWidget root;
 		admin::add_placement_form(&root, listed(), false, {"Home", "FRC"}, [](admin::placement) {});
 		CHECK(text_of(root, "placement-also-shown") == "Also shown on: Home, FRC");
-		// Changing the words changes them there too once published (model A).
-		CHECK(render(root).find("everywhere this image is shown") != std::string::npos);
+		// Each of those keeps its own words: nothing here changes them.
+		CHECK(render(root).find("everywhere this image is shown") == std::string::npos);
+		CHECK(render(root).find("Describe what this image shows here.") != std::string::npos);
 	}
 	{
 		Wt::WContainerWidget root;

@@ -324,8 +324,8 @@ several files at once, no alt text asked, every upload stored under a **neutral 
 (`photo.YYYY-MM-DD-N`, `YYYY-MM-DD-N.<ext>`, never the uploaded name, which only the `photo_tray` row
 keeps), served to tray users at `/unlisted/tray/<file>`. **A page's edits are a draft**: one
 `content_draft` row per page (`admin::draft_db`, domain `draft`), holding the page in `to_json`'s
-format with section ids, its placements (the alt text, credit and caption written where a photo is
-used) and its album changes; version-checked, so a second save over a newer one is refused and keeps
+format with section ids, its placements (the alt text, credit, Decorative tick and caption written
+for the place a photo is used, `admin::placement`) and its album changes; version-checked, so a second save over a newer one is refused and keeps
 the typing. Public renderers read only the live tables. The editor (`page_editor.cpp`) has the draft
 banner, a Live / Not on site pill, the bottom bar (Discard draft…, Preview, Save draft, Publish… with
 its label saying what it does), and a "This page" block (Unpublish…, Delete page…); Add and Delete
@@ -334,11 +334,13 @@ and asks before any way out. **Preview** is `/admin/pages/<slug>/preview` (`draf
 public renderer over `draft_images`; a drafter sees images outside `drafter_visible_keys`
 (`image_picker.hpp`: what published content shows, plus the tray) as a stand-in with no picture or
 alt text (`withholding_images`). **Publish** (`admin::publish_page_draft`, `draft_publish.cpp`,
-`administer_site` only) lists the draft's tray photos in the image list (media), records History,
-writes the content, then applies album changes, undoing the media step if History or the content
-step fails; the nav of
+`administer_site` only) refuses a draft with an image place no placement describes, lists the draft's
+tray photos in the image list (media, with no words of their own), records History, writes the content,
+then writes the draft's places' words (each to its own place only) and applies album changes, undoing
+the media step if History or the content step fails; the nav of
 this tab is rebuilt at once. A new page starts Not on site with a draft. The drafters' picker shows
-the tray ("Not yet on the site") and asks for alt text as used here; album adds and removes from the
+the tray ("Not yet on the site") and asks for the place's words (Alt text, Credit, Decorative); album
+adds and removes from the
 page editor are draft changes, coaches' included. The overview's "Drafts waiting for review" tile
 and `/admin/worklists/drafts` list every draft of every kind; every image worklist, delete and
 takedown counts drafts, each named by `admin::subject_of` (`draft_subject.hpp`: "Draft of the FRC
@@ -362,8 +364,8 @@ comes back Not on site, for a coach to publish again. The three editors are one
 `draft_item_editor<Entry>` over `item_traits<Entry>` (`draft_item.hpp`) in the shared
 `draft_editor_frame` (banner, bottom bar, "This <kind>" block, confirmations), publishing through
 `run_publish` / `run_unpublish` (`draft_publish_steps.hpp`). A robot's hero and a sponsor's logo are
-placed from the tray with alt text (`placed_image_field`, placements `robot-hero` and
-`sponsor-logo`); without JavaScript, "New robot" and Delete answer in place and leave the address
+placed with their own words (`placed_image_field`, placements `robot-hero` and `sponsor-logo`,
+published to `robot:<id>` and `sponsor:<id>`); without JavaScript, "New robot" and Delete answer in place and leave the address
 unchanged. **Previews**: `/admin/robots/<id>/preview` is the robot's page, `/admin/sponsors/<id>/preview`
 the whole sponsors section (every tier, the sponsor drawn in place, or added in its tier when Not on
 site) and `/admin/events/<id>/preview` the whole schedule with the event in place (after Upcoming
@@ -1633,19 +1635,30 @@ forget to forward it.
 **`src/admin/draft_publish.hpp` — publishing a draft.** `publish_page_draft`, `publish_robot_draft`,
 `publish_sponsor_draft` and `publish_event_draft` (and an `unpublish_*` each) are the only paths from a
 draft to the live site, and each is a kind's `publish_kind_ops` handed to the one sequence below: re-check
-the sign-in and `publish_refusal`, list the draft's tray photos in the image list (media), record
-History (a publish it cannot record does not happen, and the media step is undone), apply the
-snapshot (content, one immediate transaction; a failure undoes the media step and leaves the History
-entry), the kind's `after_content` (a robot's album move), apply album changes, then delete the draft
-at the version published. An image key is listed before any content naming it is live. With no draft,
-an item Not on site is published as it stands (`from_live`, how an Unpublish is undone).
+the sign-in and `publish_refusal`, refuse a draft with an image place no placement describes
+(`places_refusal`, Save draft's own check, so an old draft or unsaved copy is refused with "Describe
+this image, or tick Decorative."; an album add likewise with "… photo …"), list the draft's tray photos
+in the image list (media, no words of their own), record History (a publish it cannot record does not
+happen, and the media step is undone), apply the snapshot (content, one immediate transaction; a failure
+undoes the media step and leaves the History entry), the kind's `after_content` (a robot's album move),
+**write the draft's places' words** (`write_place_words`, one image-list save: a page's image sections
+under the ids the content write gave them, so `section:new-<n>` becomes `section:<id>`, and a section
+the publish deleted or left without an image losing its place; a robot's or sponsor's own
+`robot:<id>` / `sponsor:<id>`, never another item's showing the same image), apply album changes (each
+added photo with its `album:<name>` placement's words), then delete the draft at the version published.
+**One place, one set of words: nothing rewrites an image's words, or another place's.** An image key is
+listed before any content naming it is live. A place-step failure is `places_failed` (content and
+History kept, the draft rewritten to hold its placements under the live ids). With no draft, an item
+Not on site is published as it stands (`from_live`, how an Unpublish is undone; it writes no words).
 
 **`src/admin/draft_publish_steps.hpp` — the one publish sequence.** `run_publish(ctx, kind, id,
 expected_version, hooks, ops)` and `run_unpublish(ctx, kind, id, ops)`; a kind supplies only what is
 its own through `publish_kind_ops` (`read`, `field_refusal`, `used_keys`, `history`, `write_content`,
-`live_json`, optional `after_content`, and `publish_words`) and `unpublish_kind_ops`. The media step
-(`plan_media`, `media_step`, `rewrite_alt_texts`) and the album step (`apply_album_changes`) live here
-and depend on no kind. `after_content` runs once the content is live and **before** the album step,
+`live_json`, optional `image_places`, `places` and `after_content`, and `publish_words`) and
+`unpublish_kind_ops`. The media step (`plan_media`, `media_step`), the place step (`place_write`,
+`write_place_words`: only the places given, an empty `image_key` removing one, refusing an unmigrated
+image list with `media::unmigrated_sentence`, which `run_publish` also asks before any step) and the
+album step (`apply_album_changes`) live here and depend on no kind. `after_content` runs once the content is live and **before** the album step,
 and never throws past: a failure is a sentence in the message. A new kind is a new set of ops, never
 a second copy of the sequence.
 
@@ -1670,16 +1683,26 @@ Discard, Publish… or Save & publish…, Unpublish…, Delete), and a kind supp
 draft carries more, a robot's album changes). Its ids are spelled from the noun
 (`<noun>-editor-form`, `<noun>-editor-live`, …). **A fourth kind is one more specialisation**, never a
 copy of an editor. **`placed_image_field`** (`placed_image_field.hpp`) is an item's single image, placed:
-Choose image… (the picker with the tray), and Alt text and Credit fields under it so a tray photo can
-be described without JavaScript; a drafter may save only a key they may see (or the one already kept),
-and a tray photo needs its alt text.
+Choose image… (the picker with the tray), and the place's fields under it for every image the viewer
+may see, so any image can be described without JavaScript; a drafter may save only a key they may see
+(or the one already kept), and every image needs a description or Decorative. **`admin::place_fields`**
+(`add_place_fields`, same header) is those fields: "Alt text" with the hint "Describe what this image
+shows here.", "Credit" and "Decorative (screen readers skip it)" (a `ui::form_checkbox`, its row marked
+`data-part-clears` / `data-part-requires` for `part_toggle.js`, Alt text hidden by `_admin.scss` while
+ticked), ids `<prefix>-alt`, `-alt-hint`, `-credit`, `-decorative` in `<prefix>-placement`; the page
+editor's section images and the album's no-JavaScript add use it too, and the picker's placement step
+uses its `add_decorative_box`. **An editor starts each image place from its own live words**
+(`with_live_words`, `draft_checks.hpp`, over `image_source::words_for`, so only words written for the
+image the place shows), never another place's; with no draft those are also what Save compares with, so
+an untouched form is no change.
 
 **`src/admin/album_draft_editor.hpp` — an album edited inside a draft.** Its photos as the draft has
 them (from a fresh read of the image list, the draft's adds and removes marked), "Add image to this
 album" and each photo's "Remove from this album", every change a draft write. A page's gallery section
 and a robot's gallery are its two callers, so the two ask the same questions and refuse the same things;
 for a robot whose draft changes its slug it shows the live album's photos and the draft's (the album
-moves on publish). **Its host's `write` checks what is typed as Save draft does** (the editor's
+moves on publish). An add needs the photo's words in this album, or Decorative ("Describe this photo,
+or tick Decorative."). **Its host's `write` checks what is typed as Save draft does** (the editor's
 `valid()`) and refuses with Save draft's sentence: an album change saves the typing with it, so
 without that check it was a way round Save draft's refusals, a drafter's image keys among them.
 
@@ -1704,7 +1727,11 @@ title the draft holds, so a renamed or new item is called what its editor shows.
 **`src/admin/draft_checks.hpp` — Save draft's checks, with no form.** `page_draft_refusal(ctx, state,
 placements, base)` and `item_draft_refusal<Entry>(…)` (a robot, a sponsor or an event) say what a draft
 of that kind may hold: the slug, title or name and the kind's own fields, then every image key (a
-drafter only a key they may see, or one already kept; a tray photo with its alt text).
+drafter only a key they may see, or one already kept) and **every image place's description**
+(`places_refusal(placements, places)` over `page_image_places` / `item_image_places`: a placement for
+the image the place shows whose words are `described()`, else "Describe this image, or tick
+Decorative.", standing alone, marked on the place's Alt text; a kept image a drafter may not see is not
+theirs to describe, and Publish asks it again).
 `page_section_keys_refusal` is Add section's and Delete section's narrower question. Each answers a
 `draft_refusal`: `sentence` without a lead, `stands_alone` for the one that is its own sentence, and
 `marks` naming the fields at fault; `led("The draft was not saved")` punctuates it as the editors always

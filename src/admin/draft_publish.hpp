@@ -21,8 +21,13 @@ namespace admin
 		// Step 2 failed: step 1 was undone, nothing was published.
 		content_failed,
 		// Step 3 failed: the content is live, and the draft holds only its
-		// album changes, ready to be published again.
+		// album changes (and its placements), ready to be published again.
 		albums_failed,
+		// The places' words could not be written after the content went
+		// live: the content and its History entry stay, the places are
+		// undescribed (drawn as nothing) until the draft, which now holds
+		// only its placements and any album changes, is published again.
+		places_failed,
 	};
 
 	struct publish_result
@@ -47,6 +52,9 @@ namespace admin
 		std::function<void()> before_albums;
 		// Before the History entry is recorded (a throw: the record failed).
 		std::function<void()> before_record{};
+		// At the start of the place step (a throw: the words were not
+		// written).
+		std::function<void()> before_places{};
 		// After every step, before the published draft is deleted.
 		std::function<void()> before_discard{};
 	};
@@ -102,33 +110,19 @@ namespace admin
 		// visitor's page drops that line until it names the new address.
 		std::vector<std::string> pages_linking_old_address;
 		// The tray photos the publish lists: the file under media/tray/ (the
-		// confirmation draws each through /unlisted/tray/<file>) and the alt
-		// text and credit the draft wrote for it, which the confirmation
-		// prints beside it.
+		// confirmation draws each through /unlisted/tray/<file>) and the
+		// words the draft wrote for the place it is used, which the
+		// confirmation prints beside it.
 		struct new_photo
 		{
 			std::string file;
 			std::string alt_text;
 			std::string credit;
+			bool        decorative{false};
 
 			bool operator==(const new_photo&) const = default;
 		};
 		std::vector<new_photo> tray_photos;
-		// Listed images whose alt text this publish rewrites (the media
-		// step's rewrites): the image list's words now, the draft's, and
-		// every other published place that shows the image (the picker's
-		// "Also shown on" source, less this page's own sections), where the
-		// new words reach too.
-		struct alt_change
-		{
-			std::string              key;
-			std::string              old_alt;
-			std::string              new_alt;
-			std::vector<std::string> also_shown_on;
-
-			bool operator==(const alt_change&) const = default;
-		};
-		std::vector<alt_change> alt_changes;
 		// Image keys the draft's sections bring in that the image list does
 		// not hold (and the tray does not either), each as the sentence the
 		// confirmation shows.

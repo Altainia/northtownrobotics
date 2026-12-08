@@ -1508,8 +1508,10 @@ TEST_CASE("adopting strips metadata and lists the file under its key", "[media_e
 		const auto* entry = find_asset(doc, "found.photo");
 		REQUIRE(entry != nullptr);
 		CHECK(entry->path == "img/Found Photo.png");
-		CHECK(entry->alt_text == "A found photo");
-		CHECK(entry->credit == "A. Photographer");
+		// A manifest the first save creates is born migrated to per-place
+		// words, so an image keeps none of its own (Task 5 drops the fields).
+		CHECK(entry->alt_text.empty());
+		CHECK(entry->credit.empty());
 		const auto bytes = bytes_of(fixture.media_root / "img" / "Found Photo.png");
 		CHECK(bytes.find("eXIf") == std::string::npos);
 		CHECK(bytes.find("GPSLatitude") == std::string::npos);
