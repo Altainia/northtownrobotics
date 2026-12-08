@@ -2755,6 +2755,24 @@ TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the r
 		      "staff-photo-0-alt staff-photo-0-credit staff-photo-0-decorative");
 		CHECK(key->attributeValue("data-drawn-key") == "coach.photo");
 	}
+	SECTION("a pick, like a typed key, empties words typed before it")
+	{
+		// A typed key's words are emptied by the browser; a pick's by the
+		// server, whatever the fields held.
+		type_into(*widget, "staff-photo-0-alt", "Typed before choosing");
+		change_key("staff-asset-0", "spare.photo");
+		CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-alt")->valueText().empty());
+	}
+	SECTION("the key the fields were drawn for follows every change the server makes")
+	{
+		auto* const key = find_by_id<Wt::WFormWidget>(*widget, "alumni-asset-0");
+		change_key("alumni-asset-0", "spare.photo");
+		CHECK(key->attributeValue("data-drawn-key") == "spare.photo");
+		change_key("alumni-asset-0", "grad.photo");
+		CHECK(key->attributeValue("data-drawn-key") == "grad.photo");
+		change_key("alumni-asset-0", "");
+		CHECK(key->attributeValue("data-drawn-key").empty());
+	}
 	SECTION("an untouched change is refused with the image's sentence")
 	{
 		change_key("staff-asset-0", "spare.photo");

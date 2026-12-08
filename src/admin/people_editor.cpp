@@ -92,14 +92,26 @@ namespace admin
 
 			place_fields                 fields;
 			std::shared_ptr<drawn_words> drawn;
+			// The key field: its data-drawn-key is the browser's copy of
+			// drawn->key, kept in step so part_toggle.js empties the words
+			// at the next key typed that differs from it.
+			Wt::WFormWidget*             key_control{nullptr};
+
+			// The key the fields were last filled for, here and in the
+			// browser's copy.
+			void drawn_for(const std::string& key, media::place_words words) const
+			{
+				drawn->key   = key;
+				drawn->words = std::move(words);
+				key_control->setAttributeValue("data-drawn-key", Wt::WString::fromUTF8(key));
+			}
 
 			void follow(const std::string& key) const
 			{
 				const auto words = key == drawn->own_key ? drawn->own_words : media::place_words{};
 				fields.set(words);
 				fields.box->setHidden(key.empty());
-				drawn->key   = key;
-				drawn->words = words;
+				drawn_for(key, words);
 			}
 		};
 
@@ -107,9 +119,10 @@ namespace admin
 		                            const std::string& own_key, const media::place_words& own_words)
 		{
 			const auto  key = trim(own_key);
-			photo_place place{.fields = add_place_fields(row, prefix),
-			                  .drawn  = std::make_shared<photo_place::drawn_words>(
-                                   photo_place::drawn_words{.own_key = key, .own_words = own_words, .key = key, .words = own_words})};
+			photo_place place{.fields      = add_place_fields(row, prefix),
+			                  .drawn       = std::make_shared<photo_place::drawn_words>(photo_place::drawn_words{
+			                    .own_key = key, .own_words = own_words, .key = key, .words = own_words}),
+			                  .key_control = key_control};
 			place.fields.set(own_words);
 			place.fields.box->setHidden(key.empty());
 			// A key typed and left empties the words in the browser, before
@@ -123,25 +136,18 @@ namespace admin
 			                               [place, key_control]
 			                               {
 				                               const auto now = trim(key_control->valueText().toUTF8());
-				                               auto&      drawn = *place.drawn;
-				                               if(now == drawn.key)
+				                               if(now == place.drawn->key)
 				                               {
 					                               return;
 				                               }
-				                               // The words as drawn (a pick, which
-				                               // the browser did not see as typing):
-				                               // they follow the key here. Emptied
-				                               // by the browser, or typed since,
-				                               // they are left as they are.
-				                               if(now.empty() || now == drawn.own_key ||
-				                                  place.fields.get() == drawn.words)
-				                               {
-					                               place.follow(now);
-					                               return;
-				                               }
-				                               drawn.key   = now;
-				                               drawn.words = place.fields.get();
-				                               place.fields.box->show();
+				                               // A typed key and a pick agree: the
+				                               // words go. A typed key's were emptied
+				                               // by the browser before this was sent,
+				                               // so emptying them again changes no
+				                               // field and Wt sends the browser
+				                               // nothing that could overwrite typing;
+				                               // a pick's (no browser change) go here.
+				                               place.follow(now);
 			                               });
 			return place;
 		}
@@ -973,8 +979,7 @@ namespace admin
 				}
 				else
 				{
-					drawn.key   = asset_key;
-					drawn.words = place.fields.get();
+					place.drawn_for(asset_key, place.fields.get());
 					place.fields.box->setHidden(asset_key.empty());
 				}
 			}

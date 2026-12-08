@@ -1884,6 +1884,36 @@ TEST_CASE("Publish refuses a draft with an image place nothing describes, and wr
 	CHECK_FALSE(place_in_manifest(fx, section_place(section)).has_value());
 }
 
+TEST_CASE("live words written for another image do not describe a place at Publish")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-old-draft-other-image"};
+	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page    = fx.add_page("frc", true);
+	const auto                 section = add_text_section(fx, page, 1, "Robot");
+	{
+		auto live              = fx.content.load_sections(page);
+		live.front().asset_key = "robot.hero";
+		fx.content.update_section(live.front());
+	}
+	// The place's live words are for robot.hero; the draft shows pit.photo.
+	REQUIRE(fx.seed_described({"robot.hero", "pit.photo"},
+	                          {described(section_place(section), "robot.hero", "Words for the hero")})
+	          .ok);
+	auto snap                       = live_of(fx, page);
+	snap.sections.front().asset_key = "pit.photo";
+	save_draft(fx, page, snap, me);
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(ctx, page);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message == "Nothing was published: Section 1's image pit.photo has no description. Describe this "
+	                        "image, or tick Decorative.");
+	CHECK(live_of(fx, page).sections.front().asset_key == "robot.hero");
+	CHECK(place_in_manifest(fx, section_place(section))->words.alt_text == "Words for the hero");
+}
+
 TEST_CASE("a draft with no placement for a place whose live words describe its image publishes, keeping them")
 {
 	Wt::Test::WTestEnvironment env;

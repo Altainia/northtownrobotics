@@ -209,7 +209,9 @@ async function saveForm(page: Page, entries: FormEntry[], submitSelector: string
 
 // A person's photo key, typed and left, so the row's words fields show
 // (people_editor.cpp hides them while the row has no photo) and are emptied
-// for the new photo before any words are typed into them.
+// for the new photo before any words are typed into them. The saveForm that
+// follows fills the key again: the same value, so no change fires and
+// nothing is emptied twice, and setForm still checks the key with the words.
 async function typePhotoKey(page: Page, keySelector: string, key: string, altSelector: string) {
   await expect(async () => {
     await page.locator(keySelector).fill(key);

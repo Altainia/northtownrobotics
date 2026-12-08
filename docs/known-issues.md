@@ -2181,6 +2181,11 @@ Left after alt text per use (2026-12-08):
 - **A parse-level manifest error** (an array entry that is not an object, a duplicated top-level key)
   still refuses the migration, and the site shows no images until the file is fixed by hand; the stderr
   line says so. The CMS writer never produces such a file.
+- **People: a row's own key typed back is restored from the server** (`people_editor.cpp`, `follow`): the
+  browser empties the words, then the server's reply fills in the row's own words, so words typed into Alt
+  text within that one round trip are overwritten. Left because the browser does not hold the row's saved
+  words to restore them itself (putting them in an attribute is a second copy of tier-2 text on the page),
+  and what overwrites the typing is that photo's own saved words, which the person was returning to.
 - **Leftover places**: a section deleted by a publish whose place step failed, and then republished, keeps
   its `section:<id>` entry. None draws, since a section id is never reused; removing it would need the
   publish to remember the ids it dropped across a failed step, which is more machinery than a harmless
