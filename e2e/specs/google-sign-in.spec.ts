@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type Browser, type BrowserContext, type Page, type Response } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 import {
@@ -29,7 +29,8 @@ const NOT_LINKED =
   'or ask a coach for a claim link.';
 const CANCELLED = 'Google sign-in was cancelled. Nothing was changed.';
 const SET_UP = 'Your account is set up with Google, and you are signed in.';
-const NONCE_COOKIE = 'northtown_google';
+// Each press's nonce cookie is named after its handle.
+const NONCE_COOKIE = /^northtown_google_[0-9a-f]{16}$/;
 
 const made: string[] = [];
 
@@ -122,6 +123,41 @@ async function dropNonceAtFinish(context: BrowserContext) {
   );
 }
 
+// The finish step was reached, and refused: on to /members, the nonce
+// cleared, no sign-in cookie.
+async function expectRefusedAtFinish(finish: Response) {
+  expect(finish.status()).toBe(302);
+  expect(await finish.headerValue('location')).toBe('/members');
+  const cookies = (await finish.headersArray()).filter((h) => h.name.toLowerCase() === 'set-cookie');
+  expect(cookies.some((c) => c.value.startsWith('northtown_google_'))).toBe(true);
+  expect(cookies.some((c) => c.value.startsWith('northtown_session='))).toBe(false);
+}
+
+// Holds this page's next trip to Google until `release` is called, and
+// answers it then: on to the fake as usual, or, with `cancel`, straight back
+// with error=access_denied as Google's own Cancel does.
+async function holdGoogle(page: Page) {
+  let release!: (cancel: boolean) => void;
+  const released = new Promise<boolean>((resolve) => (release = resolve));
+  let state = '';
+  const reached = new Promise<void>((resolve) => {
+    void page.route('**/authorize**', async (route) => {
+      const url = new URL(route.request().url());
+      state = url.searchParams.get('state') ?? '';
+      resolve();
+      if (await released) {
+        const back = new URL(url.searchParams.get('redirect_uri') ?? '');
+        back.searchParams.set('error', 'access_denied');
+        back.searchParams.set('state', state);
+        await route.fulfill({ status: 302, headers: { location: back.toString() } });
+      } else {
+        await route.continue();
+      }
+    });
+  });
+  return { reached, release, state: () => state };
+}
+
 // A coach's new claim link for an account already set up, without scripts.
 async function newClaimLink(browser: Browser, username: string): Promise<string> {
   const admin = await adminPage(browser, false);
@@ -192,7 +228,7 @@ test.describe('Google', () => {
 
         const chosen = `Chosen ${account.displayName.slice(-12)}`;
         await claimWithGoogle(page, account.claim, chosen);
-        await expect(page).toHaveURL(/\/members\?google=set-up$/);
+        await expect(page).toHaveURL(/\/members$/);
         await expect(page.locator('#account-notice')).toContainText(SET_UP);
         await expect(page.locator('#signin-name')).toContainText(chosen);
 
@@ -269,7 +305,9 @@ test.describe('Google', () => {
         await dropNonceAtFinish(context);
         const page = await context.newPage();
         await gotoSettled(page, '/members');
+        const finish = page.waitForResponse((r) => r.url().includes('/oauth2callback/finish'));
         await clickSettled(page, '#signin-google');
+        await expectRefusedAtFinish(await finish);
         await expect(page).toHaveURL(/\/members$/);
         await expect(page.locator('#signin-username')).toBeVisible();
         await expect(page.locator('.account-panel')).toHaveCount(0);
@@ -287,7 +325,9 @@ test.describe('Google', () => {
         await useGoogleIdentity(context, googleFor(account.username));
         await dropNonceAtFinish(context);
         const page = await context.newPage();
+        const finish = page.waitForResponse((r) => r.url().includes('/oauth2callback/finish'));
         await claimWithGoogle(page, account.claim, account.displayName);
+        await expectRefusedAtFinish(await finish);
         await expect(page).toHaveURL(/\/members$/);
         await expect(page.locator('#signin-username')).toBeVisible();
         await expect(page.locator('.account-panel')).toHaveCount(0);
@@ -393,7 +433,42 @@ test.describe('Google', () => {
       await gotoSettled(page, '/tasks');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
-      // A coach's new claim link, set up with Google in another browser,
+      // The finish step was reached, and refused: on to /members, the nonce
+// cleared, no sign-in cookie.
+async function expectRefusedAtFinish(finish: Response) {
+  expect(finish.status()).toBe(302);
+  expect(await finish.headerValue('location')).toBe('/members');
+  const cookies = (await finish.headersArray()).filter((h) => h.name.toLowerCase() === 'set-cookie');
+  expect(cookies.some((c) => c.value.startsWith('northtown_google_'))).toBe(true);
+  expect(cookies.some((c) => c.value.startsWith('northtown_session='))).toBe(false);
+}
+
+// Holds this page's next trip to Google until `release` is called, and
+// answers it then: on to the fake as usual, or, with `cancel`, straight back
+// with error=access_denied as Google's own Cancel does.
+async function holdGoogle(page: Page) {
+  let release!: (cancel: boolean) => void;
+  const released = new Promise<boolean>((resolve) => (release = resolve));
+  let state = '';
+  const reached = new Promise<void>((resolve) => {
+    void page.route('**/authorize**', async (route) => {
+      const url = new URL(route.request().url());
+      state = url.searchParams.get('state') ?? '';
+      resolve();
+      if (await released) {
+        const back = new URL(url.searchParams.get('redirect_uri') ?? '');
+        back.searchParams.set('error', 'access_denied');
+        back.searchParams.set('state', state);
+        await route.fulfill({ status: 302, headers: { location: back.toString() } });
+      } else {
+        await route.continue();
+      }
+    });
+  });
+  return { reached, release, state: () => state };
+}
+
+// A coach's new claim link, set up with Google in another browser,
       // ends every sign-in of the account, this tab's among them.
       await setUpWithGoogle(browser, { ...account, claim: await newClaimLink(browser, account.username) }, google);
 
@@ -435,6 +510,113 @@ test.describe('Google', () => {
       await expect(page.locator('#notifications-heading')).toBeVisible();
     } finally {
       await context.close();
+    }
+  });
+
+  test('two tabs pressing at once keep their own presses', async ({ browser }) => {
+    const account = await unclaimed(browser, 'tabs');
+    const google = googleFor(account.username);
+    await setUpWithGoogle(browser, account, google);
+
+    const context = await newContext(browser);
+    try {
+      await useGoogleIdentity(context, google);
+      const tabA = await context.newPage();
+      const tabB = await context.newPage();
+      await gotoSettled(tabA, '/members');
+      await gotoSettled(tabB, '/members');
+
+      // A presses and is held at Google; B presses and goes all the way.
+      const heldA = await holdGoogle(tabA);
+      await tabA.locator('#signin-google').click();
+      await heldA.reached;
+      await clickSettled(tabB, '#signin-google');
+      await expect(tabB.locator('.account-panel')).toBeVisible();
+
+      // A comes back with Cancel: A says so, and B's sign-in stands.
+      heldA.release(true);
+      await expect(tabA.locator('#signin-summary')).toHaveText(CANCELLED);
+      await gotoSettled(tabB, '/members');
+      await expect(tabB.locator('.account-panel')).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a press finishes in its own tab while another tab of the browser presses too', async ({ browser }) => {
+    const account = await unclaimed(browser, 'tabs2');
+    const google = googleFor(account.username);
+    await setUpWithGoogle(browser, account, google);
+
+    const context = await newContext(browser);
+    try {
+      await useGoogleIdentity(context, google);
+      const tabA = await context.newPage();
+      const tabB = await context.newPage();
+      await gotoSettled(tabA, '/members');
+      await gotoSettled(tabB, '/members');
+      const heldA = await holdGoogle(tabA);
+      await tabA.locator('#signin-google').click();
+      await heldA.reached;
+      // B presses after A (its nonce cookie set after A's), and is held too.
+      const heldB = await holdGoogle(tabB);
+      await tabB.locator('#signin-google').click();
+      await heldB.reached;
+      // A finishes first, with its own nonce.
+      heldA.release(false);
+      await expect(tabA.locator('.account-panel')).toBeVisible();
+      heldB.release(false);
+      await expect(tabB.locator('.account-panel')).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a cross-site link carrying another press's state cancels nothing", async ({ browser }) => {
+    const account = await unclaimed(browser, 'forge');
+    const google = googleFor(account.username);
+    await setUpWithGoogle(browser, account, google);
+
+    // The attacker presses in a browser of their own and keeps the state.
+    const attacker = await newContext(browser);
+    let attackerState = '';
+    try {
+      await useGoogleIdentity(attacker, { sub: `sub-attacker-${stamp()}`, email: 'attacker@school.example' });
+      const page = await attacker.newPage();
+      await gotoSettled(page, '/members');
+      const held = await holdGoogle(page);
+      await page.locator('#signin-google').click();
+      await held.reached;
+      attackerState = held.state();
+      expect(attackerState).not.toBe('');
+
+      const victim = await newContext(browser);
+      try {
+        await useGoogleIdentity(victim, google);
+        const tab = await victim.newPage();
+        await gotoSettled(tab, '/members');
+        const heldVictim = await holdGoogle(tab);
+        await tab.locator('#signin-google').click();
+        await heldVictim.reached;
+
+        // The forged cancel, opened in the victim's browser: to the sign-in
+        // page, never into the attacker's session.
+        const forged = await victim.newPage();
+        const answer = await forged.request.get(
+          `/oauth2callback?state=${encodeURIComponent(attackerState)}&error=access_denied`,
+          { maxRedirects: 0 },
+        );
+        expect(answer.status()).toBe(302);
+        expect(answer.headers()['location']).toBe('/members');
+
+        // The victim's own press is untouched and signs in.
+        heldVictim.release(false);
+        await expect(tab.locator('.account-panel')).toBeVisible();
+      } finally {
+        await victim.close();
+      }
+    } finally {
+      await attacker.close();
     }
   });
 

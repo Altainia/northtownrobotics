@@ -1750,9 +1750,13 @@ void members_section::google_answered(const auth::google_answer& answer)
 	ui::add_paragraph(note, "Signing you in with Google…", "signin-google-continue-text");
 	if(m_google_attempt)
 	{
-		auto* const go = note->addNew<Wt::WAnchor>(ui::page_link(m_google_attempt->finish_path()));
+		// The finish step's own address (a resource, with the press's
+		// handle), never a page link: it is not one of the app's paths.
+		auto* const go =
+		  note->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::Url, m_google_attempt->finish_url()});
 		go->setId("signin-google-continue-link");
 		ui::set_plain_text(go, "Continue");
-		m_google_attempt->finish(candidate, landing);
+		m_google_attempt->finish(candidate, answer.identity, m_users.events_for(candidate.user_id).size(), landing,
+		                         false);
 	}
 }

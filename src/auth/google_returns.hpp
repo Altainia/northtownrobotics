@@ -1,28 +1,34 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "auth/session_data.hpp"
+#include "auth/user_db.hpp"
 
 namespace auth
 {
 	// What became of one press of a Google button, shared between the Wt
 	// session that pressed and the two static resources the browser comes back
-	// through (google_callback_resource, google_finish_resource). Keyed by the
-	// press's nonce, which only the presser's browser holds (an HttpOnly
-	// cookie set in the press's own response), never by anything in a URL.
+	// through (google_callback_resource, google_finish_resource).
+	//
+	// A press has a public handle (in the finish step's address and in its
+	// cookie's name) and a secret nonce (the cookie's value, HttpOnly, set in
+	// the press's own response), so two tabs of one browser pressing at once
+	// each keep their own. It also remembers the address the OAuth state names
+	// (the pressing session's process), so a callback acts only on the press
+	// its state belongs to, and only for the browser holding that press's
+	// nonce.
 	//
 	// The Wt session that pressed is never signed in: a Google sign-in is
-	// handed here as `ready`, and only a request carrying the nonce cookie can
-	// take it (google_finish_resource), which sets the sign-in cookie in its
-	// own response and sends the browser to a new Wt session. So no request
-	// that lacks the nonce, whoever sends it with whatever session id, can
-	// come away signed in (spec 2026-12-08-google-sign-in, Task 3 fix round 1).
+	// handed here as `ready`, and only a request carrying the press's nonce
+	// can take it (google_finish_resource), which checks it again, sets the
+	// sign-in cookie in its own response and sends the browser to a new Wt
+	// session (spec 2026-12-08-google-sign-in, Task 3 fix rounds 1 and 2).
 	class google_returns
 	{
 	public:
@@ -40,73 +46,120 @@ namespace auth
 			failed,
 		};
 
-		// A sign-in waiting for the presser's browser.
+		// A sign-in Google proved, waiting for the presser's browser. The
+		// finish step signs in again with `identity` and refuses when the
+		// account changed since (`events_seen`).
 		struct sign_in
 		{
-			session_data who;
+			google_identity identity;
+			long long       user_id{0};
+			// How many auth_event rows the account had when Google answered.
+			std::size_t     events_seen{0};
 			// Where the browser lands, signed in: a path on this site.
-			std::string landing;
+			std::string     landing;
+			// A claim set up with Google: the landing page says so.
+			bool            claimed{false};
+		};
+
+		// What the page the finish step lands on says, once.
+		enum class notice
+		{
+			set_up,
+			not_linked,
+			failed,
+		};
+
+		struct press
+		{
+			std::string handle; // 16 hex characters, public
+			std::string nonce;  // 64 hex characters, the cookie's value
 		};
 
 		// The server's one registry.
 		static google_returns& shared();
 
-		// A press: a fresh nonce (64 hex characters) for the presser's cookie,
-		// remembering `return_url`, the address of the page that pressed (its
-		// own Wt session), for a cancel to go back to.
-		std::string begin(std::string return_url, clock::time_point now = clock::now());
+		// A press: its handle and nonce, remembering `return_url` (the page
+		// that pressed, in its own Wt session) for a cancel to go back to, and
+		// `state_url` (what the press's OAuth state decodes to).
+		press begin(std::string return_url, std::string state_url, clock::time_point now = clock::now());
 
-		// Google answered with an error for the browser holding `nonce`
-		// (`cancelled` for access_denied, the person's own Cancel). Marks the
-		// press and answers its return address; nullopt for an unknown or
-		// expired nonce.
-		std::optional<std::string> come_back(std::string_view nonce, outcome how,
+		// The handle of the live press whose state decodes to `state_url`.
+		std::optional<std::string> handle_for_state(std::string_view state_url,
+		                                            clock::time_point now = clock::now()) const;
+
+		// Google answered the press `handle` with an error, for the browser
+		// presenting `nonce`. Marks the press (`cancelled` for access_denied)
+		// and answers its return address; nullopt, marking nothing, for an
+		// unknown or expired handle or a nonce that is not the press's.
+		std::optional<std::string> come_back(std::string_view handle, std::string_view nonce, outcome how,
 		                                     clock::time_point now = clock::now());
 
 		// The press's outcome, as the pressing session asks on its return.
-		outcome outcome_of(std::string_view nonce, clock::time_point now = clock::now()) const;
+		outcome outcome_of(std::string_view handle, clock::time_point now = clock::now()) const;
 
 		// The pressing session hands its sign-in over; replaces any earlier.
-		void ready(std::string_view nonce, sign_in what, clock::time_point now = clock::now());
+		void ready(std::string_view handle, sign_in what, clock::time_point now = clock::now());
 
-		// Whether a sign-in is waiting for this nonce.
-		bool is_ready(std::string_view nonce, clock::time_point now = clock::now()) const;
+		// The finish step: the sign-in waiting for `handle`, taken once, and
+		// only with the press's own nonce. Nullopt otherwise.
+		std::optional<sign_in> take(std::string_view handle, std::string_view nonce,
+		                            clock::time_point now = clock::now());
 
-		// The finish step: the sign-in waiting for this nonce, taken once.
-		// Nullopt for an unknown, expired or not-yet-ready nonce.
-		std::optional<sign_in> take(std::string_view nonce, clock::time_point now = clock::now());
+		// The sign-in waiting for `handle`, left in place: what a page
+		// handed over, for tests and for nothing that signs anyone in.
+		std::optional<sign_in> waiting_for(std::string_view handle, clock::time_point now = clock::now()) const;
 
 		// Forgets a press (a new press from the same widget, or its end).
-		void forget(std::string_view nonce);
+		void forget(std::string_view handle);
+
+		// A one-shot notice for the landing page's new Wt session: its token
+		// (the value of a short-lived cookie the finish step sets), and the
+		// notice, taken once.
+		std::string             tell(notice what, clock::time_point now = clock::now());
+		std::optional<notice> told(std::string_view token, clock::time_point now = clock::now());
 
 	private:
 		struct entry
 		{
 			clock::time_point      started;
+			std::string            nonce_hash;
 			std::string            return_url;
+			std::string            state_url;
 			outcome                how{outcome::waiting};
 			std::optional<sign_in> waiting_sign_in;
 		};
 
-		// Drops entries past `lifetime`. Caller holds the lock.
-		void sweep_locked(clock::time_point now);
-		const entry* find_locked(std::string_view nonce, clock::time_point now) const;
-		entry*       find_locked(std::string_view nonce, clock::time_point now);
+		struct told_entry
+		{
+			clock::time_point started;
+			notice            what;
+		};
 
-		mutable std::mutex                       m_mutex;
-		// Keyed by the nonce's SHA-256, so the map never holds what the cookie
-		// holds.
-		std::map<std::string, entry, std::less<>> m_entries;
+		// Drops entries past `lifetime`. Caller holds the lock.
+		void         sweep_locked(clock::time_point now);
+		entry*       find_locked(std::string_view handle, clock::time_point now);
+		const entry* find_locked(std::string_view handle, clock::time_point now) const;
+
+		mutable std::mutex                             m_mutex;
+		std::map<std::string, entry, std::less<>>      m_entries;
+		// Keyed by the token's SHA-256.
+		std::map<std::string, told_entry, std::less<>> m_notices;
 	};
 
-	// The nonce cookie: HttpOnly, SameSite=Lax (it must come back with the
-	// top-level navigation from Google), Path=/, 15 minutes, Secure and
-	// __Host- on HTTPS.
-	inline constexpr std::string_view google_nonce_cookie_name        = "northtown_google";
-	inline constexpr std::string_view secure_google_nonce_cookie_name = "__Host-northtown_google";
+	// The press's nonce cookie, named after its handle:
+	// northtown_google_<handle>, or __Host-northtown_google_<handle> over
+	// HTTPS. HttpOnly, SameSite=Lax (it must come back with the top-level
+	// navigation from Google), Path=/, 15 minutes.
+	std::string google_nonce_cookie_name(std::string_view handle, bool secure);
 
-	constexpr std::string_view google_nonce_cookie_name_for(bool secure)
+	// The landing page's one-shot notice cookie: northtown_google_said, or
+	// __Host-northtown_google_said over HTTPS. HttpOnly, SameSite=Lax, Path=/,
+	// one minute.
+	inline constexpr std::string_view google_notice_cookie_name        = "northtown_google_said";
+	inline constexpr std::string_view secure_google_notice_cookie_name = "__Host-northtown_google_said";
+
+	constexpr std::string_view google_notice_cookie_name_for(bool secure)
 	{
-		return secure ? secure_google_nonce_cookie_name : google_nonce_cookie_name;
+		return secure ? secure_google_notice_cookie_name : google_notice_cookie_name;
 	}
 } // namespace auth

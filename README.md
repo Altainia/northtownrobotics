@@ -198,9 +198,11 @@ Caddy's `reverse_proxy`**, never a `file_server` block or a redirect of Caddy's 
 sign-in ever completes; the `Caddyfile` has its own block for it, forcing the answer uncacheable,
 and `scripts/verify-deployment.sh` checks that the app answers it.
 
-Google is also off unless `wt_config.xml`'s `<log-config>` leaves out Wt's `Auth.OidcService`
-(the template's `* -debug -*:Auth.OidcService`): that category logs Google's answer, the member's
-Google account id and email with it, which never go in a log. Startup says so when it is missing.
+Google is also off unless `wt_config.xml`'s `<log-config>` leaves out Wt's `Auth.OidcService` and
+keeps debug off for `Http.Client` (the template's `* -debug -*:Auth.OidcService`): those log Google's
+answer, the member's Google account id and email with it, which never go in a log. Startup says so
+when the rule is missing. The check reads Wt's own logger only: a custom log sink installed in its
+place (`WServer::setCustomLogger`) is not checked and must drop those two categories itself.
 Everything under `/oauth2callback/` is the site's: `/oauth2callback/finish` is where the browser
 that pressed a Google button (and only it, by a short-lived cookie set at the press) is signed in.
 

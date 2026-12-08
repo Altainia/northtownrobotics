@@ -171,17 +171,17 @@ TEST_CASE("everything else is answered at once, so the reload never repeats and 
 
 TEST_CASE("the Google nonce cookie is HttpOnly, Lax, rooted and short-lived, Secure and __Host- on HTTPS")
 {
-	const auto plain = auth::set_cookie_header(auth::make_google_nonce_cookie("abc", false));
-	CHECK(plain == "northtown_google=abc; Path=/; Max-Age=900; HttpOnly; SameSite=Lax");
-	const auto secure = auth::set_cookie_header(auth::make_google_nonce_cookie("abc", true));
-	CHECK(secure == "__Host-northtown_google=abc; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Lax");
+	const auto plain = auth::set_cookie_header(auth::make_google_nonce_cookie("h1", "abc", false));
+	CHECK(plain == "northtown_google_h1=abc; Path=/; Max-Age=900; HttpOnly; SameSite=Lax");
+	const auto secure = auth::set_cookie_header(auth::make_google_nonce_cookie("h1", "abc", true));
+	CHECK(secure == "__Host-northtown_google_h1=abc; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Lax");
 }
 
 TEST_CASE("removing the Google nonce cookie expires it at once")
 {
-	const auto header = auth::set_cookie_header(auth::make_google_nonce_removal(true));
+	const auto header = auth::set_cookie_header(auth::make_google_nonce_removal("h1", true));
 	CHECK(header ==
-	      "__Host-northtown_google=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; "
+	      "__Host-northtown_google_h1=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; "
 	      "SameSite=Lax");
 }
 
@@ -191,4 +191,10 @@ TEST_CASE("a session cookie's Set-Cookie header carries every attribute it was b
 	CHECK(header.starts_with("__Host-northtown_session=tok; Path=/; Max-Age="));
 	CHECK(header.ends_with("; HttpOnly; Secure; SameSite=Strict"));
 	CHECK(header.find("Domain") == std::string::npos);
+}
+
+TEST_CASE("the Google notice cookie lives a minute, HttpOnly and Lax")
+{
+	CHECK(auth::set_cookie_header(auth::make_google_notice_cookie("t", true)) ==
+	      "__Host-northtown_google_said=t; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax");
 }

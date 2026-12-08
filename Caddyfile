@@ -172,20 +172,25 @@
 	}
 
 	# Google's redirect endpoint (wt_config.xml's google-oauth2-redirect-
-	# endpoint, paths::oauth_redirect_path): Wt's OAuth callback resource,
-	# which reads Google's one-time code and the state that names the
-	# session, then sends the tab back into the app. It must reach the app
-	# over reverse_proxy, never a file_server or a redirect of Caddy's own,
-	# or no Google sign-in ever completes. Its own block, rather than the
-	# catch-all's, so its answer is forced uncacheable: the address holds the
-	# code. Its Referrer-Policy is the site-wide strict-origin-when-cross-origin
-	# (which sends no path off this site); a header_down of its own was added
-	# BESIDE that one, not over it, measured by scripts/verify-deployment.sh.
-	# The catch-all would proxy it too; this block says so on purpose, and
-	# that script checks that the app answers it.
+	# endpoint, paths::oauth_redirect_path) and everything under it, all the
+	# site's own (auth/google_sign_in.hpp): /oauth2callback, the site's
+	# callback, which sends Google's one-time code on to the pressing Wt
+	# session's process (or, for a Cancel, the browser back to the page that
+	# pressed); /oauth2callback/finish, which takes a Google sign-in only for
+	# the browser holding the press's nonce cookie and sets the session
+	# cookie in its own response; and /oauth2callback/wt, Wt's own resource,
+	# moved there unused. They must reach the app over reverse_proxy, never a
+	# file_server or a redirect of Caddy's own, or no Google sign-in ever
+	# completes. Their own block so every answer is forced uncacheable and
+	# sends no referrer at all (the addresses hold Google's code and the
+	# press's handle): Referrer-Policy is no-referrer here and only here, the
+	# site-wide header below leaving these paths out (@not_oauth), because a
+	# header_down was measured arriving BESIDE the site-wide one rather than
+	# over it. scripts/verify-deployment.sh checks both.
 	handle /oauth2callback* {
 		reverse_proxy {$NORTHTOWN_UPSTREAM:northtown:8080} {
 			header_down Cache-Control "no-store, private"
+			header_down Referrer-Policy no-referrer
 		}
 	}
 
@@ -193,9 +198,13 @@
 		reverse_proxy {$NORTHTOWN_UPSTREAM:northtown:8080}
 	}
 
+	# Every path but Google's redirect endpoint and its children, which send
+	# no referrer at all (their block above).
+	@not_oauth not path /oauth2callback /oauth2callback/*
+	header @not_oauth Referrer-Policy strict-origin-when-cross-origin
+
 	header {
 		X-Content-Type-Options nosniff
-		Referrer-Policy strict-origin-when-cross-origin
 		# The app serves its own JS and CSS and loads nothing third-party.
 		#
 		# 'unsafe-eval' is NOT optional, and this line said so wrongly until it

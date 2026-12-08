@@ -264,11 +264,34 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 		              Wt::WString::fromUTF8("0; url=" + ui::bookmark_url(m_same_site_reload_path)));
 	}
 
-	// A claim set up with Google: its finish step lands here, signed in.
-	if(const auto* const google = env.getParameter("google");
-	   google != nullptr && *google == "set-up" && m_session.logged_in)
+	// What a Google finish step left to say, once (google_returns::told,
+	// through its short-lived cookie, never the address): a claim set up with
+	// Google, signed in; or why a Google sign-in did not happen.
+	if(const auto* const said = env.getCookie(std::string{auth::google_notice_cookie_name_for(m_secure_connection)}))
 	{
-		m_account_notice = "Your account is set up with Google, and you are signed in.";
+		removeCookie(auth::make_google_notice_removal(m_secure_connection));
+		const auto heard = auth::google_returns::shared().told(*said);
+		switch(heard.value_or(auth::google_returns::notice::set_up))
+		{
+		case auth::google_returns::notice::set_up:
+			if(heard.has_value() && m_session.logged_in)
+			{
+				m_account_notice = "Your account is set up with Google, and you are signed in.";
+			}
+			break;
+		case auth::google_returns::notice::not_linked:
+			if(!m_session.logged_in)
+			{
+				m_sign_in_notice = std::string{auth::google_not_linked_sentence};
+			}
+			break;
+		case auth::google_returns::notice::failed:
+			if(!m_session.logged_in)
+			{
+				m_sign_in_notice = std::string{auth::google_failed_sentence};
+			}
+			break;
+		}
 	}
 
 	// Before anything renders, for the reason the restore above is.

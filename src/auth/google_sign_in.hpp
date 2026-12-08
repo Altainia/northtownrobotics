@@ -12,7 +12,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "auth/google_returns.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
 
@@ -144,12 +146,14 @@ namespace auth
 	// Google), held by the widget that pressed from the press until its next
 	// press or its end.
 	//
-	// The press sets a nonce cookie (google_returns) in its own response and
-	// leaves for Google (a full-page redirect). Whatever Google answers,
-	// `answer` is called once, in this Wt session, with what the page should
-	// say: an identity, a cancel or a failure. A cancel comes back through
-	// google_callback_resource to the pressing page, as a failure Wt does not
-	// report does, and is answered when the session resumes.
+	// The press registers itself (google_returns: a public handle, a secret
+	// nonce, and the address its OAuth state decodes to), sets the nonce in a
+	// cookie named after the handle in its own response, and leaves for
+	// Google (a full-page redirect). Whatever Google answers, `answer` is
+	// called once, in this Wt session, with what the page should say: an
+	// identity, a cancel or a failure. A cancel comes back through
+	// google_callback_resource to the pressing page, and is answered when the
+	// session resumes.
 	//
 	// The session is never signed in here: a sign-in Google proved goes to
 	// finish(), which hands it to the finish step that only the presser's
@@ -165,11 +169,13 @@ namespace auth
 		// Hands a sign-in to the finish step and sends the browser there: at
 		// once with JavaScript; without it, when the browser comes back to
 		// this session (Wt answers inside its own redirect endpoint, whose
-		// response is already a refresh back to the page).
-		void finish(const session_data& who, std::string landing);
+		// response is already a refresh back to the page). `claimed` makes the
+		// landing page say the account was set up with Google.
+		void finish(const session_data& who, const google_identity& identity, std::size_t events_seen,
+		            std::string landing, bool claimed);
 
-		// The finish step's address, for a page's "Continue" link.
-		const std::string& finish_path() const { return m_finish_path; }
+		// The finish step's address for this press, for a page's "Continue".
+		const std::string& finish_url() const { return m_finish_url; }
 
 	private:
 		void answer_once(const google_answer& what);
@@ -177,20 +183,67 @@ namespace auth
 
 		std::unique_ptr<Wt::Auth::OAuthProcess>   m_process;
 		std::function<void(const google_answer&)> m_answer;
-		std::string                               m_nonce;
-		std::string                               m_finish_path;
+		std::string                               m_handle;
+		std::string                               m_finish_url;
 		bool                                      m_answered{false};
 		bool                                      m_finished{false};
 		bool                                      m_finish_on_return{false};
 		Wt::Signals::connection                   m_resumed;
 	};
 
-	// Google's redirect endpoint (callback_path()), in place of Wt's own: a
-	// code goes on to the pressing session's process as Wt's would; an error
-	// (Cancel at Google, access_denied, or any other) goes back to the
-	// pressing page, found by the browser's nonce cookie, which then says what
-	// happened. A request with no state, or one that does not decode, is
-	// Wt's 400 "OAuth Authentication error".
+	// What one of the Google resources answers, built without Wt's request
+	// and response types so it can be tested: a status, a Location, the
+	// Set-Cookie values and a body.
+	struct google_http_answer
+	{
+		int                      status{302};
+		std::string              location;
+		std::vector<std::string> set_cookies;
+		std::string              body;
+	};
+
+	// The browser's cookie of that name, or null.
+	using cookie_lookup = std::function<const std::string*(const std::string& name)>;
+
+	// Google's redirect endpoint (callback_path(), google_callback_resource),
+	// in place of Wt's own:
+	// - a code goes on to the pressing session's process, as Wt's endpoint
+	//   would (its state, HMAC-signed by Wt, names the process);
+	// - an error goes back to the page of the press the state names, and only
+	//   for the browser holding that press's nonce, which then says what
+	//   happened; any other error goes to /members, touching no press (a
+	//   cross-site link carrying someone else's state cancels nothing, and
+	//   never sends a browser into another session);
+	// - no state, or one that does not decode, is Wt's 400 "OAuth
+	//   Authentication error".
+	google_http_answer google_callback_answer(const google_sign_in& google, const std::string* state,
+	                                          const std::string* code, const std::string* error,
+	                                          const cookie_lookup& cookie, bool secure,
+	                                          google_returns& returns = google_returns::shared());
+
+	// What the finish step finds when it looks again at a waiting sign-in:
+	// the account's session when Google still signs it in and nothing about
+	// the account changed since Google answered (no new auth_event of a kind
+	// that ends or narrows a sign-in: a role, password, Google link or claim
+	// change, or the account removed); otherwise why not.
+	struct google_recheck
+	{
+		std::optional<session_data> who;
+		google_returns::notice      refusal{google_returns::notice::failed};
+	};
+	google_recheck recheck_google_sign_in(user_db& users, const google_returns::sign_in& waiting);
+
+	// The finish step (finish_path()?press=<handle>, google_finish_resource):
+	// only a request carrying the press's nonce cookie takes the waiting
+	// sign-in, which is checked again (recheck_google_sign_in). Then it mints
+	// the sign-in token, sets the session cookie, clears the nonce, leaves a
+	// one-shot notice for a claim, and sends the browser to the landing page
+	// (its segments percent-encoded) in a new Wt session. Anything else
+	// clears the nonce and goes to /members signed out, with a notice saying
+	// why when the press was found.
+	google_http_answer google_finish_answer(user_db& users, const std::string* press, const cookie_lookup& cookie,
+	                                        bool secure, google_returns& returns = google_returns::shared());
+
 	class google_callback_resource final: public Wt::WResource
 	{
 	public:
@@ -202,11 +255,6 @@ namespace auth
 		const google_sign_in& m_google;
 	};
 
-	// The finish step (finish_path()): only a request carrying the press's
-	// nonce cookie takes the waiting sign-in. It mints the sign-in token, sets
-	// the session cookie in its own response, clears the nonce, and sends the
-	// browser to the landing page in a new Wt session (which reads the
-	// cookie). Anything else clears the nonce and goes to /members signed out.
 	class google_finish_resource final: public Wt::WResource
 	{
 	public:

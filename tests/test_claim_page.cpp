@@ -675,7 +675,16 @@ TEST_CASE("setting up with Google spends the token, applies the typed name and s
 	CHECK(done->text().toUTF8() == "Your account is set up with Google. Signing you in…");
 	auto* const link = dynamic_cast<Wt::WAnchor*>(find_by_id(page.get(), "claim-done-link"));
 	REQUIRE(link != nullptr);
-	CHECK(link->link().url().ends_with("oauth2callback/finish"));
+	CHECK(link->link().url().starts_with("/oauth2callback/finish?press="));
+	// What was handed over: the claimed account, by this Google account, to
+	// land on My account saying it was set up.
+	const auto handle  = link->link().url().substr(link->link().url().find("?press=") + 7);
+	const auto waiting = auth::google_returns::shared().waiting_for(handle);
+	REQUIRE(waiting.has_value());
+	CHECK(waiting->user_id == created->user_id);
+	CHECK(waiting->identity.sub == "sub-alice");
+	CHECK(waiting->landing == "/members");
+	CHECK(waiting->claimed);
 }
 
 TEST_CASE("a Google account linked elsewhere refuses the claim, spends nothing and keeps the typed name")

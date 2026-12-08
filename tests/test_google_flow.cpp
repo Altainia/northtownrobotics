@@ -1,0 +1,317 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <map>
+#include <optional>
+#include <string>
+
+#include "auth/google_returns.hpp"
+#include "auth/google_sign_in.hpp"
+#include "auth/user_db.hpp"
+#include "google_config.hpp"
+
+// The two resources the browser comes back from Google through
+// (google_callback_resource, google_finish_resource), through the answers
+// they build, and the finish step's second look at a waiting sign-in.
+
+namespace
+{
+	struct cookies
+	{
+		std::map<std::string, std::string> jar;
+
+		auth::cookie_lookup lookup() const
+		{
+			return [this](const std::string& name) -> const std::string* {
+				const auto found = jar.find(name);
+				return found == jar.end() ? nullptr : &found->second;
+			};
+		}
+	};
+
+	struct google_fixture
+	{
+		Wt::Test::WTestEnvironment            env{"", test_support::google_config_file()};
+		std::unique_ptr<auth::google_sign_in> google{auth::google_sign_in::from_config(std::nullopt)};
+		auth::google_returns                  returns;
+	};
+
+	bool has_cookie(const auth::google_http_answer& answer, const std::string& prefix)
+	{
+		for(const auto& cookie: answer.set_cookies)
+		{
+			if(cookie.starts_with(prefix))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// An account linked to Google, set up with a password first.
+	long long linked_member(auth::user_db& db, const std::string& name)
+	{
+		const auto created = db.create_user(name, name, auth::role::student, auth::actor::system());
+		REQUIRE(created.has_value());
+		REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
+		REQUIRE(db.link_google(created->user_id, "a-fine-passphrase", {"sub-" + name, name + "@school.example"}).error ==
+		        auth::credential_error::none);
+		return created->user_id;
+	}
+
+	auth::google_returns::sign_in waiting(auth::user_db& db, long long id, const std::string& name,
+	                                      std::string landing = "/members")
+	{
+		auth::google_returns::sign_in what;
+		what.identity    = {"sub-" + name, name + "@school.example"};
+		what.user_id     = id;
+		what.events_seen = db.events_for(id).size();
+		what.landing     = std::move(landing);
+		return what;
+	}
+} // namespace
+
+// ── The callback ──
+
+TEST_CASE("the callback without a state, or with one that does not decode, is Wt's 400")
+{
+	google_fixture  f;
+	cookies         none;
+	const auto      bare = auth::google_callback_answer(*f.google, nullptr, nullptr, nullptr, none.lookup(), false, f.returns);
+	CHECK(bare.status == 400);
+	CHECK(bare.body.find("OAuth Authentication error") != std::string::npos);
+	const std::string junk{"not-a-state"};
+	CHECK(auth::google_callback_answer(*f.google, &junk, nullptr, nullptr, none.lookup(), false, f.returns).status ==
+	      400);
+}
+
+TEST_CASE("the callback sends a code on to the press's process, as Wt's own endpoint does")
+{
+	google_fixture    f;
+	cookies           none;
+	const std::string state = f.google->service().encodeState("http://localhost:9120/?wtd=weak&request=resource");
+	const std::string code  = "the code";
+	const auto answer = auth::google_callback_answer(*f.google, &state, &code, nullptr, none.lookup(), false, f.returns);
+	CHECK(answer.status == 302);
+	CHECK(answer.location.starts_with("http://localhost:9120/?wtd=weak&request=resource&state="));
+	CHECK(answer.location.ends_with("&code=the%20code"));
+}
+
+TEST_CASE("a cancel goes back only to the press its state names, for the browser holding that press's nonce")
+{
+	google_fixture    f;
+	const std::string victim_url   = "http://localhost:9120/?wtd=victim&request=resource";
+	const std::string attacker_url = "http://localhost:9120/?wtd=attacker&request=resource";
+	const auto        victim       = f.returns.begin("http://localhost:9120/claim/t?wtd=V", victim_url);
+	const auto        attacker     = f.returns.begin("http://localhost:9120/members?wtd=A", attacker_url);
+	const std::string denied       = "access_denied";
+
+	// A cross-site link carrying the attacker's own state, opened in the
+	// victim's browser: the victim's press is untouched, and the browser is
+	// never sent into the attacker's session.
+	cookies victim_browser;
+	victim_browser.jar[auth::google_nonce_cookie_name(victim.handle, false)] = victim.nonce;
+	const std::string attacker_state = f.google->service().encodeState(attacker_url);
+	const auto        forged =
+	  auth::google_callback_answer(*f.google, &attacker_state, nullptr, &denied, victim_browser.lookup(), false, f.returns);
+	CHECK(forged.status == 302);
+	CHECK(forged.location == "/members");
+	CHECK(f.returns.outcome_of(victim.handle) == auth::google_returns::outcome::waiting);
+	CHECK(f.returns.outcome_of(attacker.handle) == auth::google_returns::outcome::waiting);
+
+	// The victim's own cancel: back to the victim's page, marked cancelled.
+	const std::string victim_state = f.google->service().encodeState(victim_url);
+	const auto        own =
+	  auth::google_callback_answer(*f.google, &victim_state, nullptr, &denied, victim_browser.lookup(), false, f.returns);
+	CHECK(own.location == "http://localhost:9120/claim/t?wtd=V");
+	CHECK(f.returns.outcome_of(victim.handle) == auth::google_returns::outcome::cancelled);
+}
+
+TEST_CASE("two tabs pressing at once keep their own cancels")
+{
+	google_fixture    f;
+	const std::string url_a = "http://localhost:9120/?wtd=a&request=resource";
+	const std::string url_b = "http://localhost:9120/?wtd=b&request=resource";
+	const auto        a     = f.returns.begin("http://localhost:9120/members?wtd=A", url_a);
+	const auto        b     = f.returns.begin("http://localhost:9120/claim/x?wtd=B", url_b);
+	cookies           browser;
+	browser.jar[auth::google_nonce_cookie_name(a.handle, false)] = a.nonce;
+	browser.jar[auth::google_nonce_cookie_name(b.handle, false)] = b.nonce;
+
+	const std::string error   = "server_error";
+	const std::string state_a = f.google->service().encodeState(url_a);
+	const auto answer = auth::google_callback_answer(*f.google, &state_a, nullptr, &error, browser.lookup(), false, f.returns);
+	CHECK(answer.location == "http://localhost:9120/members?wtd=A");
+	CHECK(f.returns.outcome_of(a.handle) == auth::google_returns::outcome::failed);
+	CHECK(f.returns.outcome_of(b.handle) == auth::google_returns::outcome::waiting);
+}
+
+// ── The finish step ──
+
+TEST_CASE("the finish step signs in only the browser holding the press's nonce")
+{
+	google_fixture f;
+	auth::user_db  db{":memory:"};
+	const auto     id    = linked_member(db, "alice");
+	const auto     press = f.returns.begin("http://localhost/members", "state");
+	f.returns.ready(press.handle, waiting(db, id, "alice", "/tasks"));
+
+	// Without the nonce: nothing taken, /members, the nonce cleared, a notice.
+	cookies     stranger;
+	std::string handle = press.handle;
+	const auto  refused = auth::google_finish_answer(db, &handle, stranger.lookup(), true, f.returns);
+	CHECK(refused.status == 302);
+	CHECK(refused.location == "/members");
+	CHECK_FALSE(has_cookie(refused, "__Host-northtown_session="));
+	CHECK(has_cookie(refused, "__Host-northtown_google_" + press.handle + "=;"));
+
+	// With it: a sign-in cookie for this account, its own browser id, the
+	// landing page.
+	cookies browser;
+	browser.jar[auth::google_nonce_cookie_name(press.handle, true)] = press.nonce;
+	const auto signed_in = auth::google_finish_answer(db, &handle, browser.lookup(), true, f.returns);
+	CHECK(signed_in.status == 302);
+	CHECK(signed_in.location == "/tasks");
+	CHECK(has_cookie(signed_in, "__Host-northtown_session="));
+	CHECK(has_cookie(signed_in, "__Host-northtown_browser="));
+	std::string raw;
+	for(const auto& cookie: signed_in.set_cookies)
+	{
+		if(cookie.starts_with("__Host-northtown_session="))
+		{
+			raw = cookie.substr(std::string{"__Host-northtown_session="}.size());
+			raw = raw.substr(0, raw.find(';'));
+		}
+	}
+	auth::session_data verified;
+	REQUIRE(db.verify_session_token(raw, verified));
+	CHECK(verified.user_id == id);
+
+	// Taken once.
+	const auto again = auth::google_finish_answer(db, &handle, browser.lookup(), true, f.returns);
+	CHECK(again.location == "/members");
+	CHECK_FALSE(has_cookie(again, "__Host-northtown_session="));
+}
+
+TEST_CASE("the finish step's address is encoded")
+{
+	google_fixture f;
+	auth::user_db  db{":memory:"};
+	const auto     id    = linked_member(db, "alice");
+	const auto     press = f.returns.begin("http://localhost/members", "state");
+	f.returns.ready(press.handle, waiting(db, id, "alice", "/admin/accounts/find/O Briené"));
+	cookies browser;
+	browser.jar[auth::google_nonce_cookie_name(press.handle, false)] = press.nonce;
+	std::string handle = press.handle;
+	const auto  answer = auth::google_finish_answer(db, &handle, browser.lookup(), false, f.returns);
+	CHECK(answer.location == "/admin/accounts/find/O%20Brien%C3%A9");
+}
+
+TEST_CASE("the finish step looks again: an account unlinked since is told so, and not signed in")
+{
+	auth::user_db db{":memory:"};
+	const auto    id   = linked_member(db, "alice");
+	const auto    what = waiting(db, id, "alice");
+	REQUIRE(db.unlink_google(id, "", "", "a-fine-passphrase").error == auth::credential_error::none);
+	const auto again = auth::recheck_google_sign_in(db, what);
+	CHECK_FALSE(again.who.has_value());
+	CHECK(again.refusal == auth::google_returns::notice::not_linked);
+}
+
+TEST_CASE("the finish step looks again: an account removed since is not signed in")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    id    = linked_member(db, "alice");
+	const auto    what  = waiting(db, id, "alice");
+	REQUIRE(db.remove_user(id, auth::actor::user(admin)) == auth::admin_error::none);
+	CHECK_FALSE(auth::recheck_google_sign_in(db, what).who.has_value());
+}
+
+TEST_CASE("the finish step looks again: a password change or a role change since refuses it")
+{
+	SECTION("password changed, which ends every other sign-in")
+	{
+		auth::user_db db{":memory:"};
+		const auto    id   = linked_member(db, "alice");
+		const auto    what = waiting(db, id, "alice");
+		REQUIRE(db.change_password(id, "", "", "a-fine-passphrase", "another-fine-passphrase").error ==
+		        auth::change_password_error::none);
+		const auto again = auth::recheck_google_sign_in(db, what);
+		CHECK_FALSE(again.who.has_value());
+		CHECK(again.refusal == auth::google_returns::notice::failed);
+	}
+	SECTION("demoted")
+	{
+		auth::user_db db{":memory:"};
+		const auto    admin = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+		const auto    id    = linked_member(db, "alice");
+		REQUIRE(db.change_role(id, auth::role::mentor, auth::actor::user(admin)) == auth::admin_error::none);
+		const auto what = waiting(db, id, "alice");
+		REQUIRE(db.change_role(id, auth::role::parent, auth::actor::user(admin)) == auth::admin_error::none);
+		CHECK_FALSE(auth::recheck_google_sign_in(db, what).who.has_value());
+	}
+	SECTION("nothing changed: signed in")
+	{
+		auth::user_db db{":memory:"};
+		const auto    id    = linked_member(db, "alice");
+		const auto    what  = waiting(db, id, "alice");
+		const auto    again = auth::recheck_google_sign_in(db, what);
+		REQUIRE(again.who.has_value());
+		CHECK(again.who->user_id == id);
+	}
+}
+
+TEST_CASE("a refused finish leaves the landing page a notice to say why")
+{
+	google_fixture f;
+	auth::user_db  db{":memory:"};
+	const auto     id    = linked_member(db, "alice");
+	const auto     press = f.returns.begin("http://localhost/members", "state");
+	f.returns.ready(press.handle, waiting(db, id, "alice"));
+	REQUIRE(db.unlink_google(id, "", "", "a-fine-passphrase").error == auth::credential_error::none);
+	cookies browser;
+	browser.jar[auth::google_nonce_cookie_name(press.handle, false)] = press.nonce;
+	std::string handle = press.handle;
+	const auto  answer = auth::google_finish_answer(db, &handle, browser.lookup(), false, f.returns);
+	CHECK(answer.location == "/members");
+	CHECK_FALSE(has_cookie(answer, "northtown_session="));
+	std::string token;
+	for(const auto& cookie: answer.set_cookies)
+	{
+		if(cookie.starts_with("northtown_google_said="))
+		{
+			token = cookie.substr(std::string{"northtown_google_said="}.size());
+			token = token.substr(0, token.find(';'));
+		}
+	}
+	CHECK(f.returns.told(token) == auth::google_returns::notice::not_linked);
+}
+
+TEST_CASE("a claim's finish leaves the landing page its one-shot notice")
+{
+	google_fixture f;
+	auth::user_db  db{":memory:"};
+	const auto     id    = linked_member(db, "alice");
+	const auto     press = f.returns.begin("http://localhost/claim/x", "state");
+	auto           what  = waiting(db, id, "alice");
+	what.claimed         = true;
+	f.returns.ready(press.handle, what);
+	cookies browser;
+	browser.jar[auth::google_nonce_cookie_name(press.handle, false)] = press.nonce;
+	std::string handle = press.handle;
+	const auto  answer = auth::google_finish_answer(db, &handle, browser.lookup(), false, f.returns);
+	CHECK(answer.location == "/members");
+	CHECK(has_cookie(answer, "northtown_session="));
+	std::string token;
+	for(const auto& cookie: answer.set_cookies)
+	{
+		if(cookie.starts_with("northtown_google_said="))
+		{
+			token = cookie.substr(std::string{"northtown_google_said="}.size());
+			token = token.substr(0, token.find(';'));
+		}
+	}
+	CHECK(f.returns.told(token) == auth::google_returns::notice::set_up);
+}

@@ -88,9 +88,15 @@ namespace auth
 
 	// A Google press's nonce (auth/google_returns.hpp): HttpOnly,
 	// SameSite=Lax, Path=/, 15 minutes, Secure when the connection is; named
-	// by google_nonce_cookie_name_for(secure). And its removal.
-	Wt::Http::Cookie make_google_nonce_cookie(const std::string& nonce, bool secure);
-	Wt::Http::Cookie make_google_nonce_removal(bool secure);
+	// by google_nonce_cookie_name(handle, secure). And its removal.
+	Wt::Http::Cookie make_google_nonce_cookie(std::string_view handle, const std::string& nonce, bool secure);
+	Wt::Http::Cookie make_google_nonce_removal(std::string_view handle, bool secure);
+
+	// The finish step's one-shot notice for the landing page (a token for
+	// google_returns::told): HttpOnly, SameSite=Lax, Path=/, one minute. And
+	// its removal, which the landing page's session sends.
+	Wt::Http::Cookie make_google_notice_cookie(const std::string& token, bool secure);
+	Wt::Http::Cookie make_google_notice_removal(bool secure);
 
 	// Exactly 64 lowercase hex characters: what random_token_hex mints. A
 	// cookie that is anything else is replaced, never trusted.

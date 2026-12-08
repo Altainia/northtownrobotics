@@ -3,6 +3,7 @@
 #include <Wt/WApplication.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <fstream>
 #include <optional>
 #include <string>
 
@@ -111,4 +112,25 @@ TEST_CASE("the committed template leaves Wt's OIDC logging out")
 {
 	Wt::Test::WTestEnvironment env{"", std::string{NTR_SOURCE_DIR} + "/wt_config.template.xml"};
 	CHECK(auth::google_logging_is_quiet());
+}
+
+TEST_CASE("Google stays off while Wt's HTTP client logs at debug")
+{
+	// Http.Client logs each response body at debug, the token exchange's ID
+	// token (the Google account id and email) among them.
+	const auto path = test_support::unique_temp_path("ntr-google-debug").string() + ".xml";
+	{
+		std::ofstream out{path};
+		out << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+		       "<server><application-settings location=\"*\">\n"
+		       "<log-config>* -*:Auth.OidcService</log-config>\n"
+		       "<properties>\n"
+		       "<property name=\"google-oauth2-client-id\">test-client</property>\n"
+		       "<property name=\"google-oauth2-client-secret\">test-secret</property>\n"
+		       "<property name=\"google-oauth2-redirect-endpoint\">https://example.org/oauth2callback</property>\n"
+		       "</properties></application-settings></server>\n";
+	}
+	Wt::Test::WTestEnvironment env{"", path};
+	CHECK_FALSE(auth::google_logging_is_quiet());
+	CHECK(auth::google_sign_in::from_config(std::nullopt) == nullptr);
 }

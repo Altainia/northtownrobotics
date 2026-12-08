@@ -4667,8 +4667,17 @@ TEST_CASE("a linked Google account is handed to the finish step, never signed in
 	CHECK(f.landed.front() == id);
 	auto* const link = dynamic_cast<Wt::WAnchor*>(find_by_id(widget.get(), "signin-google-continue-link"));
 	REQUIRE(link != nullptr);
-	CHECK(link->link().url().ends_with("oauth2callback/finish"));
+	CHECK(link->link().url().starts_with("/oauth2callback/finish?press="));
 	CHECK(find_by_id(widget.get(), "signin-google-continue")->attributeValue("role").toUTF8() == "status");
+	// What was handed over: this account, by this Google account, landing on
+	// the return path's page.
+	const auto handle  = link->link().url().substr(link->link().url().find("?press=") + 7);
+	const auto waiting = auth::google_returns::shared().waiting_for(handle);
+	REQUIRE(waiting.has_value());
+	CHECK(waiting->user_id == id);
+	CHECK(waiting->identity.sub == "sub-alice");
+	CHECK(waiting->landing == "/tasks");
+	CHECK_FALSE(waiting->claimed);
 }
 
 TEST_CASE("a Google sign-in spends neither password limiter")

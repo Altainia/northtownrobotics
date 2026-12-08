@@ -163,7 +163,7 @@ private:
 	// "Opening this page…" notice for it once, then clears it.
 	std::string                         m_same_site_reload_path;
 	// Said at the top of My account on this session's first page: the
-	// finish step of a claim set up with Google lands on /members?google=set-up.
+	// finish step of a claim set up with Google left a one-shot notice.
 	std::string                         m_account_notice;
 
 	// Sign-in attempts, capped per-IP and per-username with two different

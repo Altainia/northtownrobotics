@@ -259,8 +259,9 @@ else
 fi
 
 echo "==> Google's redirect endpoint reaches the app"
-# /oauth2callback is Wt's OAuth callback resource (paths::oauth_redirect_path),
-# mounted only while wt_config.xml names Google's three settings. The
+# /oauth2callback is the site's own Google callback (paths::oauth_redirect_path,
+# auth::google_callback_resource), mounted only while wt_config.xml names
+# Google's three settings. The
 # seeded config names none, so this restarts the app with dummy ones in its
 # scratch config: nothing here talks to Google. With no state, Wt's own
 # resource answers 400 "OAuth Authentication error"; Caddy answering
@@ -290,21 +291,28 @@ if docker logs "$APP" 2>&1 | grep -q "Google sign-in is off"; then
 else
 	pass "the app starts with Google configured"
 fi
-[ "$(code /oauth2callback)" = 400 ] && pass "/oauth2callback without a state is Wt's 400" \
+[ "$(code /oauth2callback)" = 400 ] && pass "/oauth2callback without a state is the callback's 400" \
 	|| fail "/oauth2callback is $(code /oauth2callback), not 400"
 curl -s "$BASE/oauth2callback" | grep -q "OAuth Authentication error" \
-	&& pass "/oauth2callback reaches the app (Wt's callback resource answers)" \
-	|| fail "/oauth2callback was not answered by the app's OAuth resource"
+	&& pass "/oauth2callback reaches the app (the site's callback answers)" \
+	|| fail "/oauth2callback was not answered by the app's callback"
 [ "$(hdr /oauth2callback Cache-Control)" = "no-store, private" ] \
 	&& pass "/oauth2callback is never cached" || fail "/oauth2callback Cache-Control is '$(hdr /oauth2callback Cache-Control)'"
-# One Referrer-Policy, the site-wide one, which sends no path off the site:
-# the address holds Google's one-time code. Counted, not read with hdr (which
-# keeps the last): a header_down of the block's own once arrived BESIDE the
-# site-wide header rather than replacing it.
-oauth_referrer=$(curl -s -D- -o /dev/null "$BASE/oauth2callback" | tr -d '\r' | grep -i '^Referrer-Policy:' | cut -d' ' -f2- | paste -sd'|')
-[ "$oauth_referrer" = "strict-origin-when-cross-origin" ] \
-	&& pass "/oauth2callback sends one Referrer-Policy, strict-origin-when-cross-origin" \
-	|| fail "/oauth2callback Referrer-Policy is '$oauth_referrer', not one 'strict-origin-when-cross-origin'"
+# One Referrer-Policy, no-referrer, on the endpoint and everything under it:
+# the addresses hold Google's one-time code and the press's handle. Counted,
+# not read with hdr (which keeps the last): a header_down of the block's own
+# once arrived BESIDE the site-wide header rather than replacing it, so the
+# Caddyfile leaves these paths out of the site-wide one.
+for oauth_path in /oauth2callback /oauth2callback/finish /oauth2callback/wt; do
+	oauth_referrer=$(curl -s -D- -o /dev/null "$BASE$oauth_path" | tr -d '\r' | grep -i '^Referrer-Policy:' | cut -d' ' -f2- | paste -sd'|')
+	[ "$oauth_referrer" = "no-referrer" ] \
+		&& pass "$oauth_path sends one Referrer-Policy, no-referrer" \
+		|| fail "$oauth_path Referrer-Policy is '$oauth_referrer', not one 'no-referrer'"
+done
+# And the rest of the site keeps the site-wide one.
+[ "$(curl -s -D- -o /dev/null "$BASE/" | tr -d '\r' | grep -i '^Referrer-Policy:' | cut -d' ' -f2- | paste -sd'|')" = "strict-origin-when-cross-origin" ] \
+	&& pass "/ sends one Referrer-Policy, strict-origin-when-cross-origin" \
+	|| fail "/ does not send exactly the site-wide Referrer-Policy"
 
 echo "==> mail leaves the building"
 # A throwaway SMTP sink. This is the one thing no unit test can cover: that a

@@ -2308,11 +2308,9 @@ const states: PageState[] = [
       });
       await gotoSettled(page, claim);
       await clickSettled(page, '#claim-google');
-      await expect(page.locator('#account-notice')).toContainText('set up with Google');
-      // A direct load of the landing address, which is what is scanned (an
-      // internal-path change reports the false `region` violation the
-      // task-editor state's comment describes).
-      await gotoSettled(page, page.url());
+      // The finish step's redirect is itself a full page load of a new
+      // session, so this is a direct load; the notice is shown once, so it
+      // is scanned here and never reloaded.
       await expect(page.locator('#account-notice')).toContainText('set up with Google');
     },
     present: ['#account-notice', '.account-panel'],

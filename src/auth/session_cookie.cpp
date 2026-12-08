@@ -80,27 +80,41 @@ namespace auth
 		return cookie;
 	}
 
-	Wt::Http::Cookie make_google_nonce_cookie(const std::string& nonce, bool secure)
+	namespace
 	{
-		Wt::Http::Cookie cookie{std::string{google_nonce_cookie_name_for(secure)}, nonce,
-		                        std::chrono::duration_cast<std::chrono::seconds>(google_returns::lifetime)};
-		cookie.setPath(cookie_path);
-		cookie.setHttpOnly(true);
-		// Lax: it must come back on the top-level navigation from Google.
-		cookie.setSameSite(Wt::Http::Cookie::SameSite::Lax);
-		cookie.setSecure(secure);
-		return cookie;
+		Wt::Http::Cookie lax_cookie(std::string name, const std::string& value, std::chrono::seconds max_age,
+		                            bool secure)
+		{
+			Wt::Http::Cookie cookie{std::move(name), value, max_age};
+			cookie.setPath(cookie_path);
+			cookie.setHttpOnly(true);
+			// Lax: it must come back on the top-level navigation from Google.
+			cookie.setSameSite(Wt::Http::Cookie::SameSite::Lax);
+			cookie.setSecure(secure);
+			return cookie;
+		}
+	} // namespace
+
+	Wt::Http::Cookie make_google_nonce_cookie(std::string_view handle, const std::string& nonce, bool secure)
+	{
+		return lax_cookie(google_nonce_cookie_name(handle, secure), nonce,
+		                  std::chrono::duration_cast<std::chrono::seconds>(google_returns::lifetime), secure);
 	}
 
-	Wt::Http::Cookie make_google_nonce_removal(bool secure)
+	Wt::Http::Cookie make_google_nonce_removal(std::string_view handle, bool secure)
 	{
-		Wt::Http::Cookie cookie{std::string{google_nonce_cookie_name_for(secure)}, std::string{},
-		                        std::chrono::seconds{0}};
-		cookie.setPath(cookie_path);
-		cookie.setHttpOnly(true);
-		cookie.setSameSite(Wt::Http::Cookie::SameSite::Lax);
-		cookie.setSecure(secure);
-		return cookie;
+		return lax_cookie(google_nonce_cookie_name(handle, secure), std::string{}, std::chrono::seconds{0}, secure);
+	}
+
+	Wt::Http::Cookie make_google_notice_cookie(const std::string& token, bool secure)
+	{
+		return lax_cookie(std::string{google_notice_cookie_name_for(secure)}, token, std::chrono::seconds{60}, secure);
+	}
+
+	Wt::Http::Cookie make_google_notice_removal(bool secure)
+	{
+		return lax_cookie(std::string{google_notice_cookie_name_for(secure)}, std::string{}, std::chrono::seconds{0},
+		                  secure);
 	}
 
 	std::string set_cookie_header(const Wt::Http::Cookie& cookie)

@@ -266,7 +266,8 @@ void claim_page::google_answered(const auth::google_answer& answer)
 		this->answer(result, done_kind::google_sign_in);
 		return;
 	}
-	m_attempt->finish(session, std::string{paths::members_path} + "?google=set-up");
+	m_attempt->finish(session, answer.identity, m_users.events_for(session.user_id).size(),
+	                  std::string{paths::members_path}, true);
 	this->answer(result, done_kind::google_finishing);
 }
 
@@ -371,7 +372,9 @@ void claim_page::build_done(done_kind done)
 		// JavaScript, at the next page without); the link is for a browser
 		// that does not follow.
 		ui::set_plain_text(text, "Your account is set up with Google. Signing you in…");
-		auto* const link = wrap->addNew<Wt::WAnchor>(ui::page_link(m_attempt->finish_path()));
+		// The finish step's own address (a resource, with the press's
+		// handle), never a page link: it is not one of the app's paths.
+		auto* const link = wrap->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::Url, m_attempt->finish_url()});
 		ui::set_plain_text(link, "Continue");
 		link->setId("claim-done-link");
 		return;

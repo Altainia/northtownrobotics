@@ -304,6 +304,21 @@ target_include_directories(test_google_returns PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_google_returns PRIVATE Catch2::Catch2WithMain Wt::Wt OpenSSL::Crypto)
 catch_discover_tests(test_google_returns)
 
+# test_google_flow — the two resources a browser comes back from Google
+# through (the callback and the finish step), through the answers they build:
+# a code sent on, a cancel only for its own press and browser, two tabs kept
+# apart, the finish step's nonce, its second look at the account, its cookies,
+# its encoded address and its one-shot notice.
+add_executable(test_google_flow test_google_flow.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_google_flow PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_google_flow PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_google_flow)
+
 # test_google_sign_in — the Google service's startup guard, its test-only
 # endpoints (only ever on this machine), and the redirect flow, never Wt's popup
 add_executable(test_google_sign_in test_google_sign_in.cpp
@@ -929,6 +944,7 @@ catch_discover_tests(test_claim_page)
 # invisible from outside. Whether it is actually set is an e2e question.
 add_executable(test_session_cookie test_session_cookie.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/random_token.cpp)
 target_include_directories(test_session_cookie PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_session_cookie PRIVATE Catch2::Catch2WithMain Wt::Wt OpenSSL::Crypto)
