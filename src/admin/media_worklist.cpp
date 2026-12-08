@@ -96,6 +96,7 @@ namespace admin
 				  .key       = section.asset_key,
 				  .label     = std::format("Page: {}, section {}", page.title.empty() ? page.slug : page.title, section.ordinal),
 				  .view_path = page.published ? public_page_path(page.slug) : page_editor_path(page.slug),
+				  .edit_path = page_editor_path(page.slug),
 				  .owner_id  = section.id,
 				  .words     = content_place_words(doc, media::place_kind::section, section.id, section.asset_key),
 				});
@@ -118,6 +119,7 @@ namespace admin
 			  .label     = std::format("Robot: {} ({})", robot.name, robot.year),
 			  .view_path = robot.published ? std::string{paths::robot_prefix} + robot.slug
 			                               : std::format("{}/{}", path_for(screen::robots), robot.id),
+			  .edit_path = std::format("{}/{}", path_for(screen::robots), robot.id),
 			  .owner_id  = robot.id,
 			  .words     = content_place_words(doc, media::place_kind::robot, robot.id, robot.hero_asset_key),
 			});
@@ -136,6 +138,7 @@ namespace admin
 			  .view_path = sponsor.published && sponsors_page.has_value()
 			                 ? *sponsors_page
 			                 : std::format("{}/{}", path_for(screen::sponsors), sponsor.id),
+			  .edit_path = std::format("{}/{}", path_for(screen::sponsors), sponsor.id),
 			  .owner_id  = sponsor.id,
 			  .words     = content_place_words(doc, media::place_kind::sponsor, sponsor.id, sponsor.logo_asset_key),
 			});
@@ -154,6 +157,7 @@ namespace admin
 			  .key       = item.asset_key,
 			  .label     = "Gallery: " + (item.album.empty() ? std::to_string(item.year) : item.album),
 			  .view_path = std::string{path_for(screen::media)},
+			  .edit_path = std::string{path_for(screen::media)},
 			  .owner_id  = 0,
 			  .words     = item.words,
 			});
@@ -172,6 +176,7 @@ namespace admin
 			  .key       = person.asset_key,
 			  .label     = "Alumni photo",
 			  .view_path = std::string{path_for(screen::media)} + "/people",
+			  .edit_path = std::string{path_for(screen::media)} + "/people",
 			  .owner_id  = 0,
 			  .words     = person.words,
 			});
@@ -189,6 +194,7 @@ namespace admin
 			  .key       = person.asset_key,
 			  .label     = "Staff photo",
 			  .view_path = std::string{path_for(screen::media)} + "/people",
+			  .edit_path = std::string{path_for(screen::media)} + "/people",
 			  .owner_id  = 0,
 			  .words     = person.words,
 			});
@@ -346,6 +352,25 @@ namespace admin
 
 		std::ranges::stable_sort(missing, {}, &missing_image::key);
 		return missing;
+	}
+
+	std::vector<image_reference> find_undescribed_places(const std::vector<image_reference>& refs,
+	                                                     const media::manifest_document&     doc)
+	{
+		const auto listed = asset_keys(doc);
+
+		std::vector<image_reference> undescribed;
+		for(const auto& ref: refs)
+		{
+			// A draft's words are its placements; a key nothing holds is
+			// Missing; a described place is done.
+			if(!ref.words.has_value() || !listed.contains(ref.key) || ref.words->described())
+			{
+				continue;
+			}
+			undescribed.push_back(ref);
+		}
+		return undescribed;
 	}
 
 	std::vector<asset_entry> find_unused_images(const std::vector<image_reference>& refs,

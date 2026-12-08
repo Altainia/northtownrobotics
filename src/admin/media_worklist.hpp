@@ -62,6 +62,11 @@ namespace admin
 		// /admin/media for a gallery entry and /admin/media/people for an
 		// alumni or staff photo.
 		std::string view_path;
+		// Where this place is edited, whether or not it is on the site: a
+		// section's page editor, a robot's or sponsor's own editor, Media for
+		// a gallery entry and People for an alumnus or a coach; a draft's
+		// editor for a draft. Missing descriptions links here.
+		std::string edit_path{};
 		// The section, robot or sponsor id; the page id for a draft; 0 for
 		// the manifest-held kinds.
 		long long owner_id{0};
@@ -148,6 +153,17 @@ namespace admin
 	// "; " ("Page: FRC, section 2; Robot: Tim (2025)"). The dashboard's rows
 	// list the same labels one to a line; a select option has room for one.
 	std::string describe_uses(const std::vector<image_reference>& uses);
+
+	// Missing descriptions (alt text per use): every reference in `refs`
+	// whose image is in the image list (`doc`) and whose words are not
+	// described() — a content place with no "places" entry for this image, an
+	// album photo, alumnus or coach with blank words and Decorative unticked.
+	// A key the image list lacks is Missing, never this; a draft or unsaved
+	// copy (words nullopt) is never this either: its words are its
+	// placements, which Save draft and Publish already ask for. In `refs`
+	// order, each carrying its edit_path.
+	std::vector<image_reference> find_undescribed_places(const std::vector<image_reference>& refs,
+	                                                     const media::manifest_document&     doc);
 
 	// Image-list entries nothing in `refs` names, sorted by key. A gallery
 	// entry or a person's photo IS a use: an image only the gallery shows is

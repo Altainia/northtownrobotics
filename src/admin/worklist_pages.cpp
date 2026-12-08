@@ -75,6 +75,47 @@ namespace admin
 		}
 	}
 
+	void add_descriptions_list(Wt::WContainerWidget* parent, const std::vector<image_reference>& places)
+	{
+		auto* const section = add_section(parent, "dashboard-descriptions", "Images with no description");
+		if(places.empty())
+		{
+			add_paragraph(section, "Every image on the site is described.")->setId("dashboard-descriptions-empty");
+			return;
+		}
+
+		add_paragraph(section,
+		              "Each place below shows an image with no alt text and Decorative not ticked, so visitors "
+		              "see nothing there. Open its editor to say what the image shows in that place, or to tick "
+		              "Decorative.");
+
+		auto* const list = section->addNew<Wt::WContainerWidget>();
+		list->setHtmlTagName("ul");
+		list->setStyleClass("worklist-list");
+		for(const auto& place: places)
+		{
+			auto* const item = list->addNew<Wt::WContainerWidget>();
+			item->setHtmlTagName("li");
+			item->setStyleClass("worklist-row");
+
+			auto* const details = item->addNew<Wt::WContainerWidget>();
+			details->setStyleClass("worklist-details");
+			add_text(details, place.label, "worklist-key");
+			add_text(details, place.key, "worklist-meta");
+			add_text(details, words_summary(place.words.value_or(media::place_words{})), "worklist-meta");
+
+			auto* const action = item->addNew<Wt::WContainerWidget>();
+			action->setStyleClass("worklist-action");
+			// A page link: it works without JavaScript and in a new tab.
+			auto* const edit = action->addNew<Wt::WAnchor>(ui::page_link(place.edit_path));
+			ui::style_as_button(edit, ui::button_kind::secondary);
+			add_text(edit, "Edit");
+			// The visible word starts the accessible name (WCAG 2.5.3); the
+			// rest tells the list's Edit links apart.
+			add_text(edit, " " + place.label + ", " + place.key, "visually-hidden");
+		}
+	}
+
 	void add_drafts_list(Wt::WContainerWidget* parent, const std::vector<draft_row>& rows,
 	                     const display::date_format& formats)
 	{

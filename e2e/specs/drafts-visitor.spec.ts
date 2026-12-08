@@ -62,6 +62,7 @@ const COACH_ONLY = [
   '/admin/worklists/unused',
   '/admin/worklists/needs-input',
   '/admin/worklists/problems',
+  '/admin/worklists/descriptions',
   '/attendance/terminals',
 ];
 

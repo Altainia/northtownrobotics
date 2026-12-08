@@ -100,6 +100,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-07-team-documents-design.md` — team documents: `/documents` for
   every signed-in role, each document open to the roles a coach ticked, the Site admin Documents tab,
   and why `/document/<id>` is checked on every request and the files are stored byte for byte
+- `docs/superpowers/specs/2026-12-07-alt-text-per-use-design.md` — alt text per use: a description
+  belongs to the place an image is shown, never the image; the manifest's `places`, the one-time
+  migration, Decorative, deletes taking their words, and the Missing descriptions worklist
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -583,6 +586,34 @@ next transaction to flush) and answers `busy` ("nothing changed", the lock not h
 the file**: `remove_document` commits the row's delete (`document_db::remove_row`) and only then removes
 the file, so a failed commit keeps both, and a file that will not go is logged and left, an orphan no
 row names, while the delete answers success.
+
+Alt text per use (spec `2026-12-07-alt-text-per-use-design.md`) is complete. **Words belong to the place,
+never the image** (the hazard paragraph on descriptions below has the manifest's `places`, the startup gate
+and the migration): every editor of an image place (a page section, a robot's hero, a sponsor's logo, an
+album photo, a coach, an alumnus) has "Alt text", "Credit" and "Decorative (screen readers skip it)"
+(`admin::place_fields`), Save draft and Publish refuse an undescribed place ("Describe this image, or tick
+Decorative."), a publish writes only its own places' words, and Media, People and the picker edit places
+(the review popups' "Used in" fact, each place with its words, "Decorative" or "No description"; the
+picker's search reads the words of every place using an image, and choosing never copies them). **A
+delete takes its places**: a page's delete its sections', a robot's or sponsor's its own, a publish the
+sections it drops, and a page's History revert (which gives every section a new id) the old ids', each
+through `admin::remove_places` (`draft_publish_steps.hpp`), `write_place_words` with an empty image key,
+**after** the content delete commits; a removal that fails (the image list unreadable or holding an error
+elsewhere) is logged by place key and said beside the delete (`places_left_sentence`), never undone or
+blocking: a stale place draws nothing, because words count only for the image they were written for and
+ids are never reused. Over an image list not yet migrated there are no places to remove. A History revert
+restores content, never descriptions: the restored sections are undescribed. **A tray key is never one the
+image list still names** (`admin::tray_taken_keys`: every listed key, every place's `image_key`, and every
+album, coach and alumnus key), so a stale place cannot hand its words to a new photo given the same neutral
+key. **Missing descriptions** is the overview's tile (`#tile-descriptions`, `#count-undescribed`, "Images
+not shown until described") and `/admin/worklists/descriptions` (`admin::find_undescribed_places`, over the
+same references as the other worklists, each with its `edit_path`; `add_descriptions_list`, one row per
+place: where, the key, "No description" and an Edit link to its editor), listing every place whose image is
+in the image list but has neither alt text nor Decorative; a key the list lacks is Missing instead, and a
+draft's references never count (its words are its placements). `--export-content` writes no description,
+and the seed loader reads none. The Unused list's row shows the key and the file name, an image having no
+words of its own, and a missing key resolved by an upload or adoption says "The places that refer to it
+show it once each is described" when any of them has no words.
 
 ## Project-specific hazards
 

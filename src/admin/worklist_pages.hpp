@@ -9,6 +9,7 @@
 
 #include "admin/admin_routes.hpp"
 #include "admin/draft_worklists.hpp"
+#include "admin/media_worklist.hpp"
 #include "admin/needs_input.hpp"
 #include "display/date_format.hpp"
 #include "widgets/render_context.hpp"
@@ -33,6 +34,14 @@ namespace admin
 	// NEEDS-INPUT marker, saying where and how many, with a link to the
 	// editor that changes it; a sentence instead when there are none.
 	void add_needs_input_list(Wt::WContainerWidget* parent, const std::vector<needs_input_hit>& hits);
+
+	// The Missing descriptions page's list (alt text per use): one row per
+	// place whose image is listed but which has no words (find_undescribed_
+	// places), saying where, which image, and "No description", with an Edit
+	// link to the editor that describes it; a sentence instead when there are
+	// none. Never a description, an alt text or a person's name: a staff or
+	// alumni row is "Staff photo" or "Alumni photo".
+	void add_descriptions_list(Wt::WContainerWidget* parent, const std::vector<image_reference>& places);
 
 	// The Drafts waiting for review page's list (drafts spec §9): a table, one
 	// row per draft, newest saved first — the page's title linking its

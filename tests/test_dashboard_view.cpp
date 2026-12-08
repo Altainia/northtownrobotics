@@ -556,3 +556,61 @@ TEST_CASE("a drafter's read error does not mention an Export they never see", "[
 	CHECK(message.find("Export") == std::string::npos);
 	CHECK(find_by_id<Wt::WWidget>(*screen, "export-content") == nullptr);
 }
+
+TEST_CASE("the Missing descriptions tile appears only with work in it, and its page links each place's editor",
+          "[dashboard][descriptions]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture{"dashboard-descriptions"};
+	const auto                 page_id = fixture.add_page("frc", true);
+	const auto                 described_section = fixture.add_section(page_id, 1, "hero");
+	auto                       first = fixture.content.load_sections(page_id).front();
+	first.asset_key                  = "robot.hero";
+	REQUIRE(fixture.content.update_section(first));
+	REQUIRE(fixture.seed_described(
+	                 {"robot.hero"},
+	                 {media::place_entry{.key       = {.kind = media::place_kind::section, .id = described_section},
+	                                     .image_key = "robot.hero",
+	                                     .words     = {.alt_text = "The pit", .credit = {}, .decorative = false}}})
+	          .ok);
+
+	auto ctx = fixture.context();
+	{
+		// Every place described: no tile, and the page says so.
+		const auto screen = overview(ctx);
+		CHECK(find_by_id<Wt::WWidget>(*screen, "tile-descriptions") == nullptr);
+		const auto page =
+		  admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::descriptions)}, ctx);
+		REQUIRE(page != nullptr);
+		CHECK(text_of(*page, "dashboard-descriptions-empty") == "Every image on the site is described.");
+	}
+
+	// A second section showing the image with no words.
+	section_entry bare;
+	bare.page_id   = page_id;
+	bare.ordinal   = 2;
+	bare.type      = "hero";
+	bare.asset_key = "robot.hero";
+	fixture.content.add_section(bare);
+
+	const auto screen = overview(ctx);
+	CHECK(text_of(*screen, "count-undescribed") == "1");
+	auto* const tile = find_by_id<Wt::WAnchor>(*screen, "tile-descriptions");
+	REQUIRE(tile != nullptr);
+	CHECK(tile->link().url().ends_with("admin/worklists/descriptions"));
+	CHECK(render(*tile).find(">Missing descriptions<") != std::string::npos);
+
+	const auto page = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::descriptions)}, ctx);
+	REQUIRE(page != nullptr);
+	const auto list = html_of(*page, "dashboard-descriptions");
+	CHECK(occurrences(list, "<li") == 1);
+	CHECK(list.find(">Page: Title frc, section 2<") != std::string::npos);
+	CHECK(list.find(">No description<") != std::string::npos);
+	CHECK(list.find(">robot.hero<") != std::string::npos);
+	CHECK(list.find("href=\"admin/pages/frc\"") != std::string::npos);
+	CHECK(list.find("class=\"visually-hidden\"> Page: Title frc, section 2, robot.hero<") != std::string::npos);
+	auto* const current = find_by_id<Wt::WAnchor>(*page, "tile-descriptions");
+	REQUIRE(current != nullptr);
+	CHECK(current->attributeValue("aria-current") == "page");
+}

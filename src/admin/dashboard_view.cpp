@@ -16,6 +16,7 @@
 #include <list>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -108,6 +109,8 @@ namespace admin
 			std::vector<missing_image>        missing;
 			std::vector<media::unlisted_file> unlisted;
 			std::vector<asset_entry>          unused;
+			// Places shown with an image but no words (Missing descriptions).
+			std::vector<image_reference>      undescribed;
 		};
 
 		// One of the two lists whose rows a review can resolve, as it is on
@@ -210,6 +213,10 @@ namespace admin
 			// lists this page does not show are counted afresh for the tiles.
 			// Focus is the caller's: resolve_row the row acted on first.
 			void sync_after_adoption();
+			// After a missing key resolved: " Every place that refers to it
+			// shows it now.", or, when some of its places have no words, that
+			// they show it once described (from sync_after_adoption's read).
+			std::string shown_now(const std::string& key) const;
 			// The tiles, redrawn from the worklists as they are now: one for
 			// each count above zero, the image list's problems as one of their
 			// own, and one sentence when nothing needs attention. Called once
@@ -276,6 +283,14 @@ namespace admin
 			std::size_t m_missing_count{0};
 			std::size_t m_unlisted_count{0};
 			std::size_t m_unused_count{0};
+			// Missing descriptions: nothing on these pages describes a place,
+			// but an adoption can make a key resolve, so it is counted again
+			// with the rest.
+			std::size_t m_undescribed_count{0};
+			// The keys those undescribed places show, from the same read: an
+			// upload or adoption that resolves a missing key says whether its
+			// places draw it now or still wait for words.
+			std::set<std::string> m_undescribed_keys;
 
 			// The tiles' contents, cleared and refilled by rebuild_glance.
 			// Inside m_body, so build() clearing that takes it too.
@@ -427,6 +442,7 @@ namespace admin
 						const auto refs = collect_image_references(m_ctx, loaded.document);
 						images.missing  = find_missing_images(refs, loaded.document);
 						images.unused   = find_unused_images(refs, loaded.document);
+						images.undescribed = find_undescribed_places(refs, loaded.document);
 						// The other direction: a file on disk that no entry names.
 						// One under img/ is PUBLIC — served from disk without the
 						// manifest being consulted — and might be a photograph of
@@ -490,6 +506,7 @@ namespace admin
 			m_missing_count     = images.missing.size();
 			m_unlisted_count    = images.unlisted.size();
 			m_unused_count      = images.unused.size();
+			m_undescribed_count = images.undescribed.size();
 			m_glance_had_rows   = false;
 			m_glance_emptied    = false;
 
@@ -518,6 +535,17 @@ namespace admin
 			else if(m_page == worklist::problems)
 			{
 				add_image_list_problems(m_body, images.unreadable, image_errors);
+			}
+			else if(m_page == worklist::descriptions)
+			{
+				if(images.unreadable)
+				{
+					add_image_list_problems(m_body, images.unreadable, image_errors);
+				}
+				else
+				{
+					add_descriptions_list(m_body, images.undescribed);
+				}
 			}
 			else if(m_page.has_value())
 			{
@@ -726,9 +754,9 @@ namespace admin
 			// a broken image.
 			if(!media::is_pending_path(asset.path))
 			{
-				// Empty alt, deliberately: the key and the alt text are right
-				// beside it, so a screen reader would otherwise hear the alt
-				// text twice.
+				// Empty alt, deliberately: the key and the file name are right
+				// beside it. An image has no words of its own (alt text per
+				// use): its places do.
 				auto* const thumb = item->addNew<Wt::WImage>(
 				  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + asset.path}, "");
 				thumb->setStyleClass("worklist-thumb");
@@ -740,7 +768,7 @@ namespace admin
 			auto* const details = item->addNew<Wt::WContainerWidget>();
 			details->setStyleClass("worklist-details");
 			add_text(details, asset.key, "worklist-key");
-			add_text(details, asset.alt_text, "worklist-meta");
+			add_text(details, asset.path, "worklist-meta");
 
 			add_review_slot(m_unused, row, asset.key,
 			                "Reviewing \"" + asset.key +
@@ -881,7 +909,7 @@ namespace admin
 				                   std::string message;
 				                   if(adopted == key)
 				                   {
-					                   message = added + " Every place that refers to it shows it now.";
+					                   message = added + shown_now(adopted);
 				                   }
 				                   else if(was_missing)
 				                   {
@@ -912,12 +940,21 @@ namespace admin
 				                  // missing row was waiting for, or one nothing uses yet.
 				                  sync_after_adoption();
 				                  announce_change((uploaded == key
-				                              ? "Uploaded the image for \"" + key +
-				                                  "\". Every place that refers to it shows it now."
+				                              ? "Uploaded the image for \"" + key + "\"." + shown_now(key)
 				                              : "Uploaded the image for \"" + uploaded +
 				                                  "\". Nothing refers to it yet, so \"" + key + "\" is still missing.") +
 				                           (removed->empty() ? "" : " " + *removed));
 			                  });
+		}
+
+		std::string dashboard_screen::shown_now(const std::string& key) const
+		{
+			// A place draws an image only with its own words (alt text per
+			// use), so one with none waits for them.
+			return m_undescribed_keys.contains(key)
+			         ? " The places that refer to it show it once each is described: Missing descriptions lists "
+			           "those that are not."
+			         : " Every place that refers to it shows it now.";
 		}
 
 		void dashboard_screen::show_repoint_summary(const picker_review&             step,
@@ -1238,6 +1275,13 @@ namespace admin
 			const auto refs    = collect_image_references(m_ctx, loaded.document);
 			const auto missing = find_missing_images(refs, loaded.document);
 			const auto unused  = find_unused_images(refs, loaded.document);
+			const auto undescribed = find_undescribed_places(refs, loaded.document);
+			m_undescribed_count    = undescribed.size();
+			m_undescribed_keys.clear();
+			for(const auto& place: undescribed)
+			{
+				m_undescribed_keys.insert(place.key);
+			}
 
 			// A missing key that is listed now, or that nothing refers to any
 			// more, is no longer missing; one that still is shows its uses as
@@ -1342,6 +1386,9 @@ namespace admin
 					tiles.push_back({"count-unused", "tile-unused", "Unused images",
 					                 "In the image list but used nowhere", "Review them", list_path(worklist::unused),
 					                 count_of(m_unused, m_unused_count)});
+					tiles.push_back({"count-undescribed", "tile-descriptions", "Missing descriptions",
+					                 "Images not shown until described", "Describe them",
+					                 list_path(worklist::descriptions), m_undescribed_count});
 				}
 				tiles.push_back({"count-needs-input", "tile-needs-input", "Needs input", "Text still marked NEEDS-INPUT",
 				                 "See where", list_path(worklist::needs_input), static_cast<std::size_t>(m_markers)});

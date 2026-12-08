@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/draft_publish_steps.hpp"
 #include "admin/robot_album.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
@@ -493,6 +494,20 @@ namespace admin
 				}
 			}
 
+			// A page's revert replaces its sections, each under a new id
+			// (revert_to), so the sections it had are gone: their places go
+			// with them once it has run, words and all (alt text per use). The
+			// restored sections are undescribed until a coach describes them,
+			// which Missing descriptions lists.
+			std::vector<long long> sections_before;
+			if(revision.has_value() && revision->kind == entity_kind::page)
+			{
+				for(const auto& section: m_content.load_sections(revision->entity_id))
+				{
+					sections_before.push_back(section.id);
+				}
+			}
+
 			revert_error reason = revert_error::none;
 			if(!revert_to(revision_id, m_content, m_revisions, m_session.user_id, &reason))
 			{
@@ -521,6 +536,25 @@ namespace admin
 			                        entity_label(m_content, revision->kind, revision->entity_id).label +
 			                        " restored to revision " + std::to_string(revision->revision_no)
 			                    : std::string{"Content restored"};
+
+			std::vector<media::place_key> gone;
+			if(!sections_before.empty())
+			{
+				const auto now = m_content.load_sections(revision->entity_id);
+				for(const auto id: sections_before)
+				{
+					if(std::ranges::none_of(now, [id](const section_entry& s) { return s.id == id; }))
+					{
+						gone.push_back({.kind = media::place_kind::section, .id = id});
+					}
+				}
+			}
+			if(const auto left = remove_places(m_ctx, gone); !left.empty())
+			{
+				report(what + ". " + left);
+				build();
+				return;
+			}
 
 			if(const auto stayed = move_robot_album(m_ctx, album_from, album_to); !stayed.empty())
 			{

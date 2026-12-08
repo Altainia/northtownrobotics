@@ -9,6 +9,12 @@
 #include "admin_test_fixture.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_publish.hpp"
+#include "admin/history_view.hpp"
+#include "admin/media_worklist.hpp"
+#include "admin/page_editor.hpp"
+#include "admin/robot_editor.hpp"
+#include "admin/sponsor_editor.hpp"
+#include "media/image_source.hpp"
 #include "admin/revocation.hpp"
 #include "auth/capability.hpp"
 
@@ -2168,4 +2174,182 @@ TEST_CASE("Publish accepts a section, robot hero and sponsor logo whose key the 
 		CHECK(admin::publish_sponsor_draft(ctx, sponsor).outcome == admin::publish_outcome::published);
 		CHECK(fx.manifest.load().document.places.empty());
 	}
+}
+
+// ── Alt text per use: a deleted place takes its words ──────────────────────
+
+namespace
+{
+	media::place_entry described_as(media::place_kind kind, long long id, const std::string& alt)
+	{
+		return {.key = {.kind = kind, .id = id}, .image_key = "robot.hero",
+		        .words = {.alt_text = alt, .credit = {}, .decorative = false}};
+	}
+
+	long long add_image_section(editor_fixture& fx, long long page_id, int ordinal)
+	{
+		section_entry s;
+		s.page_id   = page_id;
+		s.ordinal   = ordinal;
+		s.type      = "hero";
+		s.heading   = "Hero " + std::to_string(ordinal);
+		s.asset_key = "robot.hero";
+		return fx.content.add_section(s);
+	}
+
+	bool has_place(editor_fixture& fx, media::place_kind kind, long long id)
+	{
+		return place_in_manifest(fx, {.kind = kind, .id = id}).has_value();
+	}
+} // namespace
+
+TEST_CASE("deleting a page removes its sections' places, and leaves another page's")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"delete-page-places"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page  = fx.add_page("frc", true);
+	const auto one   = add_image_section(fx, page, 1);
+	const auto two   = add_image_section(fx, page, 2);
+	const auto home  = fx.add_page("home", true);
+	const auto other = add_image_section(fx, home, 1);
+	REQUIRE(fx.seed_described({"robot.hero"}, {described_as(media::place_kind::section, one, "One"),
+	                                           described_as(media::place_kind::section, two, "Two"),
+	                                           described_as(media::place_kind::section, other, "Home")})
+	          .ok);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	click(*ed, "delete-page");
+	click(*ed, "delete-page-confirm");
+
+	CHECK_FALSE(fx.content.find_page_by_id(page).has_value());
+	CHECK_FALSE(has_place(fx, media::place_kind::section, one));
+	CHECK_FALSE(has_place(fx, media::place_kind::section, two));
+	CHECK(place_in_manifest(fx, section_place(other))->words.alt_text == "Home");
+}
+
+TEST_CASE("deleting a robot or a sponsor removes its place, and leaves another's")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"delete-item-places"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+
+	SECTION("a robot")
+	{
+		const auto doomed = add_robot(fx, "rex");
+		const auto kept   = add_robot(fx, "tim");
+		REQUIRE(fx.seed_described({"robot.hero"}, {described_as(media::place_kind::robot, doomed, "Rex"),
+		                                           described_as(media::place_kind::robot, kept, "Tim")})
+		          .ok);
+		auto ctx = fx.context();
+		auto ed  = admin::make_robot_editor(doomed, ctx);
+		REQUIRE(ed != nullptr);
+		click(*ed, "delete-robot");
+		click(*ed, "delete-robot-confirm");
+		CHECK_FALSE(fx.content.find_robot_by_id(doomed).has_value());
+		CHECK_FALSE(has_place(fx, media::place_kind::robot, doomed));
+		CHECK(has_place(fx, media::place_kind::robot, kept));
+	}
+	SECTION("a sponsor")
+	{
+		const auto doomed = add_sponsor(fx);
+		const auto kept   = add_sponsor(fx);
+		REQUIRE(fx.seed_described({"robot.hero"}, {described_as(media::place_kind::sponsor, doomed, "Acme"),
+		                                           described_as(media::place_kind::sponsor, kept, "Other")})
+		          .ok);
+		auto ctx = fx.context();
+		auto ed  = admin::make_sponsor_editor(doomed, ctx);
+		REQUIRE(ed != nullptr);
+		click(*ed, "delete-sponsor");
+		click(*ed, "delete-sponsor-confirm");
+		CHECK_FALSE(fx.content.find_sponsor_by_id(doomed).has_value());
+		CHECK_FALSE(has_place(fx, media::place_kind::sponsor, doomed));
+		CHECK(has_place(fx, media::place_kind::sponsor, kept));
+	}
+}
+
+TEST_CASE("a delete whose place cannot be removed still deletes, and says the words were left")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"delete-item-places-refused"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto doomed = add_robot(fx, "rex");
+	REQUIRE(fx.seed_described({"robot.hero", "gone.image"},
+	                          {described_as(media::place_kind::robot, doomed, "Rex")})
+	          .ok);
+	// An error elsewhere in the image list: a listed file removed by hand.
+	std::filesystem::remove(fx.media_root / "img" / "gone.image.png");
+	REQUIRE_FALSE(fx.manifest.load().errors.empty());
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(doomed, ctx);
+	REQUIRE(ed != nullptr);
+	click(*ed, "delete-robot");
+	click(*ed, "delete-robot-confirm");
+	CHECK_FALSE(fx.content.find_robot_by_id(doomed).has_value());
+	CHECK(has_place(fx, media::place_kind::robot, doomed));
+	const auto html = render(*ed);
+	CHECK(html.find("Deleted the robot") != std::string::npos);
+	CHECK(html.find("Its image descriptions could not be removed from the image list, but nothing shows them now.") !=
+	      std::string::npos);
+}
+
+TEST_CASE("deleting over an image list not yet migrated deletes the content and writes nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"delete-item-places-unmigrated"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto doomed = add_robot(fx, "rex");
+	seed_albums(fx, {});
+	const auto before = fx.manifest.load().on_disk_text;
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(doomed, ctx);
+	REQUIRE(ed != nullptr);
+	click(*ed, "delete-robot");
+	click(*ed, "delete-robot-confirm");
+	CHECK_FALSE(fx.content.find_robot_by_id(doomed).has_value());
+	CHECK(fx.manifest.load().on_disk_text == before);
+}
+
+TEST_CASE("a History revert gives a page's sections new ids: the old places go, the new ones are undescribed")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"revert-page-places"};
+	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page    = fx.add_page("frc", true);
+	const auto                 section = add_image_section(fx, page, 1);
+	REQUIRE(fx.seed_described({"robot.hero"}, {described_as(media::place_kind::section, section, "The pit")}).ok);
+	const auto rev =
+	  fx.revisions.record(admin::entity_kind::page, page, admin::to_json(live_of(fx, page)), me, "Changed title");
+	auto edited  = *fx.content.find_page_by_id(page);
+	edited.title = "Changed";
+	REQUIRE(fx.content.update_page(edited));
+
+	auto ctx  = fx.context();
+	auto view = admin::make_history_view(ctx);
+	REQUIRE(view != nullptr);
+	click(*view, "revert-" + std::to_string(rev));
+
+	const auto sections = fx.content.load_sections(page);
+	REQUIRE(sections.size() == 1);
+	CHECK(sections.front().id != section);
+	CHECK(sections.front().asset_key == "robot.hero");
+	CHECK_FALSE(has_place(fx, media::place_kind::section, section));
+	CHECK_FALSE(has_place(fx, media::place_kind::section, sections.front().id));
+
+	// Not drawn: no words for it. Listed: the worklist names it.
+	CHECK_FALSE(live_images{fx.media}.words_for(section_place(sections.front().id), "robot.hero").has_value());
+	const auto loaded      = fx.manifest.load();
+	const auto undescribed = admin::find_undescribed_places(admin::collect_image_references(fx.content, loaded.document),
+	                                                        loaded.document);
+	REQUIRE(undescribed.size() == 1);
+	CHECK(undescribed.front().owner_id == sections.front().id);
 }

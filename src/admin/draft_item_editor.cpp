@@ -4,6 +4,7 @@
 
 #include <format>
 
+#include "admin/draft_publish_steps.hpp"
 #include "admin/revocation.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/ui_text.hpp"
@@ -677,15 +678,23 @@ namespace admin
 		// either, and which would otherwise keep its images in use.
 		m_drafts.discard(traits::kind, m_id);
 		m_drafts.discard_unsaved_for_item(traits::kind, m_id);
+		// Its image's place goes with it, words and all (alt text per use),
+		// once the row is gone: a removal that fails leaves a stale place
+		// nothing draws, and is said here rather than on the list.
+		std::string left;
+		if constexpr(traits::has_image)
+		{
+			left = remove_places(m_ctx, {media::place_key{.kind = traits::place_kind, .id = m_id}});
+		}
 
-		if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+		if(auto* const app = Wt::WApplication::instance(); app != nullptr && left.empty())
 		{
 			m_frame->mark_clean();
 			app->setInternalPath(std::string{path_for(traits::list)}, true);
 			return;
 		}
 		rebuilt(false);
-		report(summary + ".");
+		report(left.empty() ? summary + "." : summary + ". " + left);
 	}
 
 	template class draft_item_editor<robot_entry>;

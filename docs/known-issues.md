@@ -4786,3 +4786,22 @@ font and padding (`caretPoint`). A field whose font differs from what `getComput
 text wrapped differently by the copy, puts the list a little off; it never leaves the field's box
 vertically and never the window sideways.
 
+
+## Alt text per use: deletes and stale places
+
+- **A delete removes its places after the content, never with it.** A page, robot or sponsor delete (and
+  a page's History revert, which gives every section a new id) commits the content first, then removes
+  the places in one image-list save (`admin::remove_places`). When that save cannot run (the image list
+  unreadable, or holding an error elsewhere such as a listed file removed by hand), the content stays
+  deleted, the editor says "Its image descriptions could not be removed from the image list, but
+  nothing shows them now." instead of going back to the list, and the place stays in
+  `media/manifest.json`. That is harmless to the site: a place's words draw only for the image they were
+  written for, and content ids are never reused (a History restore of a deleted robot or sponsor reuses
+  its id, but the delete already removed its place). The stale entry is left until someone removes it by
+  hand; nothing lists it.
+- **A History restore brings back content, not words.** A restored section, robot hero or sponsor logo
+  is undescribed, drawn as nothing and listed on Missing descriptions until a coach describes it.
+- **A neutral tray key avoids every key the image list names**, not only the listed ones
+  (`admin::tray_taken_keys`): a stale place, or an album, coach or alumnus entry whose image was removed,
+  would otherwise give its words or its use to the next photo given that key the same day. Places left
+  by deletes made before this change are the case it was found by.

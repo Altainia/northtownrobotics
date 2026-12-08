@@ -19,7 +19,14 @@ import { claimAccount } from '../claim-flow';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
-import { corruptUnsavedCopiesOf, storedUsesOfKey, trayCard, trayPhotosOf } from '../draft-fixtures';
+import {
+  corruptUnsavedCopiesOf,
+  plantUndescribedRobot,
+  removeRobotRow,
+  storedUsesOfKey,
+  trayCard,
+  trayPhotosOf,
+} from '../draft-fixtures';
 import { openSeededRobotEditor } from '../robot-editor';
 import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
@@ -221,6 +228,9 @@ const ORPHAN_UNRECOGNISED = 'a11y-half-an-upload.tmp';
 function orphanPath(name: string): string {
   return path.join(mediaDir, 'tasks', name);
 }
+
+// The robot rows the Missing descriptions state plants, by scheme.
+const undescribedRobots: Partial<Record<Scheme, number>> = {};
 
 // The stray image the dashboard state below plants under <mediaDir>/img/, so
 // the "Image files not in the image list" worklist renders a row. One name,
@@ -3879,7 +3889,7 @@ const states: PageState[] = [
       await gotoSettled(page, '/admin/worklists/unused');
     },
     present: [
-      // The decorative thumbnail: alt="" with the key and alt text beside it.
+      // The decorative thumbnail: alt="" with the key and file name beside it.
       '#dashboard-unused > ul > li img.worklist-thumb[alt=""]',
       '#tile-unused[aria-current="page"]',
     ],
@@ -3898,6 +3908,32 @@ const states: PageState[] = [
       '#dashboard-needs-input > ul > li a.button',
       '#tile-needs-input[aria-current="page"]',
     ],
+  },
+  {
+    // Missing descriptions (alt text per use): a place showing an image with
+    // no words. The shared server has none of its own (the migration gave every
+    // place its image's old words), so one robot, Not on site, is planted per
+    // scheme with a listed hero and no place, and removed again.
+    name: '/admin/worklists/descriptions with its rows',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      undescribedRobots[scheme] = plantUndescribedRobot(
+        `A11y undescribed robot ${scheme}`,
+        `a11y-undescribed-robot-${scheme}`,
+        'robot.robbie-2014.hero',
+      );
+      await gotoSettled(page, '/admin/worklists/descriptions');
+    },
+    present: [
+      `#dashboard-descriptions > ul > li:has-text("A11y undescribed robot")`,
+      '#dashboard-descriptions > ul > li a.button',
+      '#tile-descriptions[aria-current="page"]',
+    ],
+    cleanup: (scheme) => {
+      const id = undescribedRobots[scheme];
+      if (id !== undefined) removeRobotRow(id);
+      delete undescribedRobots[scheme];
+    },
   },
   {
     // The tab bar at a phone's width: one row that scrolls sideways, the

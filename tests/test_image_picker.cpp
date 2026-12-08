@@ -531,7 +531,10 @@ TEST_CASE("Add image on a missing key uploads under that key and the row leaves 
 	CHECK(missing.find("second.photo") != std::string::npos);
 	// Used the moment it exists, so it is not unused either.
 	CHECK(text_of(*screen, "count-unused").empty());
-	CHECK(render(*screen).find("Every place that refers to it shows it now.") != std::string::npos);
+	// Shown only once described (alt text per use): the section has no words
+	// yet, so the sentence says so, and Missing descriptions counts it.
+	CHECK(render(*screen).find("The places that refer to it show it once each is described") != std::string::npos);
+	CHECK(text_of(*screen, "count-undescribed") == "1");
 }
 
 TEST_CASE("Choose on a missing key re-points every reference after a summary", "[picker]")
@@ -876,8 +879,8 @@ TEST_CASE("Add image on a missing key says what an uploaded SVG lost", "[picker]
 	find_by_id<admin::image_picker>(*screen, "image-picker")->receive_upload(svg_with_picture);
 
 	CHECK(live_text(*screen) ==
-	      "Uploaded the image for \"team.logo\". Every place that refers to it shows it now. Removed from the SVG: an "
-	      "embedded picture. Nothing needs attention right now.");
+	      "Uploaded the image for \"team.logo\". The places that refer to it show it once each is described: Missing "
+	      "descriptions lists those that are not. Removed from the SVG: an embedded picture.");
 }
 
 // ── Unlisted files in the Choose tab ────────────────────────────────────
@@ -1432,8 +1435,10 @@ TEST_CASE("adopting from a missing key's picker resolves the row with no re-poin
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "review-dialog")->is_open());
 	CHECK(listed(fixture, "team.photo", "img/loose-photo.png"));
 	CHECK(text_of(*screen, "count-unresolved").empty());
-	CHECK(render(*screen).find("Added the file to the image list as \"team.photo\". Every place that refers to it "
-	                           "shows it now.") != std::string::npos);
+	// The place has no words yet (alt text per use), so it shows the image
+	// once described.
+	CHECK(render(*screen).find("Added the file to the image list as \"team.photo\". The places that refer to it "
+	                           "show it once each is described") != std::string::npos);
 	// And the file has left the unlisted list: its tile is gone, and so is
 	// its row on the unlisted page.
 	CHECK(text_of(*screen, "count-orphans").empty());

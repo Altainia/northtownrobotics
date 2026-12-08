@@ -27,6 +27,7 @@
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
 #include "admin/draft_publish.hpp"
+#include "admin/draft_publish_steps.hpp"
 #include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
@@ -1663,14 +1664,23 @@ namespace admin
 			m_drafts.discard_unsaved_for_item(entity_kind::page, m_page_id);
 			// A deleted page leaves the public nav in this tab now.
 			nav_changed();
+			// Its sections' places go with it, words and all (alt text per
+			// use), once the page is gone: a removal that fails leaves stale
+			// places nothing draws, and is said here rather than on the list.
+			std::vector<media::place_key> places;
+			for(const auto& section: before.sections)
+			{
+				places.push_back({.kind = media::place_kind::section, .id = section.id});
+			}
+			const auto left = remove_places(m_ctx, places);
 
-			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+			if(auto* const app = Wt::WApplication::instance(); app != nullptr && left.empty())
 			{
 				m_frame->mark_clean();
 				app->setInternalPath(std::string{path_for(screen::pages)}, true);
 				return;
 			}
-			report(summary + ".");
+			report(left.empty() ? summary + "." : summary + ". " + left);
 			rebuilt(false);
 		}
 

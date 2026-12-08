@@ -29,20 +29,6 @@ commit on a quiet branch (no other change in it), correct the alignment and brac
 known-issues entry lists, and format automatically from then on (a hook or a CI check). Then remove
 the warning at the top of `.clang-format` and the "By design" entry.
 
-## Alt text per use
-
-**From:** the drafts design (spec `2026-12-01-content-drafts-design.md`, option B), which kept alt
-text on the image (option A) to hold scope. Alt text depends on what an image is meant to convey
-where it is used, so one photo may need different descriptions on two pages. Move alt text (and
-credit) from the image list's entry onto each use: a section's image, a robot's hero, a sponsor's
-logo, an album photo. That changes every image renderer, the manifest format and the startup
-alt-text gate (which would check each use instead of each image), and needs a migration that copies
-each image's current alt text onto every place it is used.
-
-What is ready for it: drafts already store each placed photo's alt text with its placement
-(`placements_json`), and publishing copies it onto the image entry. Under per-use alt text,
-publishing keeps it on the placement instead, so the draft side does not change.
-
 ## Replying to a contact message from the site
 
 Today (spec `2026-12-02-admin-polish-design.md`) "Reply by email" opens the coach's own mail app. The

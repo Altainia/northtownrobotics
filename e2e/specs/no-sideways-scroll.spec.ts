@@ -379,6 +379,7 @@ test.describe.serial('no page scrolls sideways', () => {
     '/admin/worklists/needs-input',
     '/admin/worklists/problems',
     '/admin/worklists/drafts',
+    '/admin/worklists/descriptions',
     '/attendance/',
     '/attendance/by-day',
     '/attendance/by-day/days',

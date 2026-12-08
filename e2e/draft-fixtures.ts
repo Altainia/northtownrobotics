@@ -164,3 +164,28 @@ export async function placeFromTray(page: Page, key: string, alt: string) {
   await clickSettled(page, '#placement-done');
   await expect(picker).toHaveCount(0);
 }
+
+// A robot Not on site showing `imageKey` as its hero, with no place in the
+// image list: one row of Missing descriptions (alt text per use), which the
+// shared server otherwise never has, since every image place the migration
+// made carries its image's old words. Written straight into the database
+// under a fresh id, so the server holds nothing cached for it; returns the id.
+// Remove it with removeRobotRow (or through its editor's Delete robot…).
+export function plantUndescribedRobot(name: string, slug: string, imageKey: string): number {
+  return withDatabase((db) => {
+    db.prepare(
+      'insert into robot (version, year, name, slug, season, description, specs, awards, hero_asset_key, published) ' +
+        "values (0, 2030, ?, ?, '', '', '', '', ?, 0)",
+    ).run(name, slug, imageKey);
+    const row = db.prepare('select id from robot where slug = ?').get(slug) as { id: number } | undefined;
+    if (row === undefined) throw new Error(`the planted robot ${slug} is not there`);
+    return Number(row.id);
+  });
+}
+
+// Removes a robot row planted above, if it is still there.
+export function removeRobotRow(id: number) {
+  withDatabase((db) => {
+    db.prepare('delete from robot where id = ?').run(id);
+  });
+}

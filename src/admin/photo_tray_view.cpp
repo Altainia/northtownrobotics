@@ -503,10 +503,33 @@ namespace admin
 	std::set<std::string> tray_taken_keys(media::manifest_writer& manifest, draft_db& drafts)
 	{
 		std::set<std::string> taken = drafts.keys_in_use();
-		for(const auto& asset: manifest.load().document.assets)
+		const auto            doc   = manifest.load().document;
+		for(const auto& asset: doc.assets)
 		{
 			taken.insert(asset.key);
 		}
+		// Every key the image list still NAMES, listed or not: a place left
+		// behind (a removal that failed, or one from before deletes took
+		// their places) or an entry whose image was removed would otherwise
+		// hand its words, or its use, to the next tray photo given that
+		// neutral key.
+		for(const auto& place: doc.places)
+		{
+			taken.insert(place.image_key);
+		}
+		for(const auto& item: doc.media_items)
+		{
+			taken.insert(item.asset_key);
+		}
+		for(const auto& person: doc.alumni)
+		{
+			taken.insert(person.asset_key);
+		}
+		for(const auto& person: doc.staff)
+		{
+			taken.insert(person.asset_key);
+		}
+		taken.erase(std::string{});
 		return taken;
 	}
 

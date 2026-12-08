@@ -128,6 +128,7 @@ namespace admin
 		needs_input,
 		problems,
 		drafts,
+		descriptions,
 	};
 
 	struct worklist_info
@@ -138,13 +139,14 @@ namespace admin
 		std::string_view title;
 	};
 
-	inline constexpr std::array<worklist_info, 6> worklists{{
+	inline constexpr std::array<worklist_info, 7> worklists{{
 	  {worklist::missing, "/admin/worklists/missing", "Missing images"},
 	  {worklist::unlisted, "/admin/worklists/unlisted", "Unlisted files"},
 	  {worklist::unused, "/admin/worklists/unused", "Unused images"},
 	  {worklist::needs_input, "/admin/worklists/needs-input", "Needs input"},
 	  {worklist::problems, "/admin/worklists/problems", "Image list problems"},
 	  {worklist::drafts, "/admin/worklists/drafts", "Drafts waiting for review"},
+	  {worklist::descriptions, "/admin/worklists/descriptions", "Missing descriptions"},
 	}};
 
 	constexpr const worklist_info& worklist_for(worklist id)

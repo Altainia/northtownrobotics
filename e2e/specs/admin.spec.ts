@@ -34,6 +34,7 @@ import { placementWords, restorePlacementWords } from '../placement-words';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
+import { plantUndescribedRobot, removeRobotRow } from '../draft-fixtures';
 import {
   ALUMNUS_KEEPS_PHOTO_SCRIPTED,
   ALUMNUS_KEEPS_PHOTO_UNSCRIPTED,
@@ -1969,6 +1970,42 @@ test.describe('the editing cycle', () => {
     await expect(page.getByRole('heading', { level: 1, name: /^Edit / })).toBeVisible();
 
     await coach.close();
+  });
+
+  // Missing descriptions (alt text per use): a place showing a listed image
+  // with no words is a row with "No description" and an Edit link to the editor
+  // that describes it. The shared server has no such place of its own, so a
+  // robot Not on site is planted with a listed hero and no place.
+  test('Missing descriptions lists an undescribed place, and its Edit opens that editor', async ({ browser }) => {
+    const name = 'E2E undescribed robot';
+    const id = plantUndescribedRobot(name, 'e2e-undescribed-robot', 'robot.robbie-2014.hero');
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin');
+      const tile = page.locator('#tile-descriptions');
+      await expect(tile).toHaveAttribute('href', /admin\/worklists\/descriptions$/);
+      await expect(tile).toContainText('Missing descriptions');
+      await clickSettled(page, tile);
+      await expect(page.getByRole('heading', { level: 1, name: 'Missing descriptions' })).toBeVisible();
+      const rows = page.locator('#dashboard-descriptions > ul > li');
+      await expect(rows).toHaveCount(await glanceCount(page, 'count-undescribed'));
+      const row = rows.filter({ hasText: `Robot: ${name} (2030)` });
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText('No description');
+      const edit = row.getByRole('link', { name: /^Edit / });
+      await expect(edit).toHaveAttribute('href', new RegExp(`admin/robots/${id}$`));
+      await clickSettled(page, edit);
+      await expect(page).toHaveURL(new RegExp(`/admin/robots/${id}$`));
+      await expect(page.locator('#robot-name')).toHaveValue(name);
+
+      // Deleting the robot takes it off the list.
+      await deleteRobotAt(page, `/admin/robots/${id}`);
+      await gotoSettled(page, '/admin/worklists/descriptions');
+      await expect(page.locator('#dashboard-descriptions')).not.toContainText(name);
+    } finally {
+      removeRobotRow(id);
+      await coach.close();
+    }
   });
 
   // /unlisted/ is the admin-only preview of a file no image-list entry names —

@@ -1101,8 +1101,11 @@ TEST_CASE("an image list that only fails validation has its own glance row, neve
 	const auto tile = render(*link);
 	CHECK(tile.find("Image list has problems") != std::string::npos);
 	CHECK(tile.find("The image list has errors") != std::string::npos);
-	// The one tile: nothing else has a count to give.
-	CHECK(count_of(glance, "class=\"admin-tile-count\"") == 1);
+	// Two tiles: the problems, and the robot's place, whose malformed entry
+	// the gate dropped, so its image shows with no words (Missing
+	// descriptions). Nothing else has a count to give.
+	CHECK(count_of(glance, "class=\"admin-tile-count\"") == 2);
+	CHECK(find_by_id<Wt::WAnchor>(*screen, "tile-descriptions") != nullptr);
 }
 
 TEST_CASE("the dashboard's export button writes fixtures under the app root")

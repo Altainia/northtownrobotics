@@ -82,6 +82,21 @@ namespace admin
 	                              const std::vector<place_write>& writes,
 	                              std::vector<place_write>*       previous);
 
+	// A deleted page's sections', robot's or sponsor's places, words and all,
+	// out of the image list (alt text per use: deleting a place deletes its
+	// description): write_place_words with an empty image key for each, so
+	// the one place-removing write publish uses for a section it drops. Run
+	// after the content delete has committed, and never instead of it: a
+	// stale place is harmless (its words draw only for the image they were
+	// written for, and a section id is never reused), so a removal that fails
+	// is logged and reported, never undone or blocking. "" when every place
+	// is gone or none was held (an image list not yet migrated holds none),
+	// else places_left_sentence.
+	std::string remove_places(const render_context& ctx, const std::vector<media::place_key>& keys);
+
+	inline constexpr std::string_view places_left_sentence =
+	  "Its image descriptions could not be removed from the image list, but nothing shows them now.";
+
 	// Step 3: every album change in one save, each photo added with the words
 	// its "album:<name>" placement holds. "" on success, else a clause ("the
 	// image list refused the change") for the caller's sentence.

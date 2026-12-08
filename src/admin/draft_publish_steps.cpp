@@ -195,7 +195,24 @@ namespace admin
 		return {};
 	}
 
-	std::string apply_album_changes(const render_context& ctx, const draft_payload& payload)
+	std::string remove_places(const render_context& ctx, const std::vector<media::place_key>& keys)
+	{
+		std::vector<place_write> writes;
+		for(const auto& key: keys)
+		{
+			writes.push_back(place_write{.key = key, .image_key = {}, .words = {}});
+		}
+		if(const auto why = write_place_words(ctx, writes, nullptr); !why.empty())
+		{
+			// Place keys only: never the words, which are tier 2.
+			std::cerr << "admin: the places of a deleted item were left in the image list (" << keys.size()
+			          << " place(s)): " << why << "\n";
+			return std::string{places_left_sentence};
+		}
+		return {};
+	}
+
+		std::string apply_album_changes(const render_context& ctx, const draft_payload& payload)
 	{
 		const auto held   = ctx.manifest.hold_writes();
 		auto       loaded = ctx.manifest.load();

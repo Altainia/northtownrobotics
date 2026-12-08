@@ -208,6 +208,7 @@ test('At a glance empty has no accessibility violations', async ({ page }) => {
     ['/admin/worklists/unused', '#dashboard-unused-empty'],
     ['/admin/worklists/needs-input', '#dashboard-needs-input-empty'],
     ['/admin/worklists/problems', '#dashboard-problems-empty'],
+    ['/admin/worklists/descriptions', '#dashboard-descriptions-empty'],
   ] as const) {
     await gotoSettled(page, path);
     await expect(page.locator('#dashboard-glance-empty'), path).toHaveText('Nothing needs attention right now.');
