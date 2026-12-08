@@ -173,13 +173,16 @@ export async function placeFromTray(page: Page, key: string, alt: string) {
 // Remove it with removeRobotRow (or through its editor's Delete robot…).
 export function plantUndescribedRobot(name: string, slug: string, imageKey: string): number {
   return withDatabase((db) => {
-    db.prepare(
-      'insert into robot (version, year, name, slug, season, description, specs, awards, hero_asset_key, published) ' +
-        "values (0, 2030, ?, ?, '', '', '', '', ?, 0)",
-    ).run(name, slug, imageKey);
-    const row = db.prepare('select id from robot where slug = ?').get(slug) as { id: number } | undefined;
-    if (row === undefined) throw new Error(`the planted robot ${slug} is not there`);
-    return Number(row.id);
+    // The id the insert made, never one read back by slug: a slug another
+    // row already holds (a run that left one behind) would hand back that
+    // row, and the caller would test and then delete the wrong robot.
+    const inserted = db
+      .prepare(
+        'insert into robot (version, year, name, slug, season, description, specs, awards, hero_asset_key, published) ' +
+          "values (0, 2030, ?, ?, '', '', '', '', ?, 0)",
+      )
+      .run(name, slug, imageKey);
+    return Number(inserted.lastInsertRowid);
   });
 }
 

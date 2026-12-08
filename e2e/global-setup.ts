@@ -80,6 +80,12 @@ export const STAFF_KEEPS_PHOTO_SCRIPTED = 'Fixture Keeper Scripted';
 export const ALUMNUS_KEEPS_PHOTO_UNSCRIPTED = 'Fixture Changer Unscripted';
 export const ALUMNUS_KEEPS_PHOTO_SCRIPTED = 'Fixture Changer Scripted';
 
+// An alumnus with no photo, only for admin.spec.ts's test of a person's photo
+// words saved without JavaScript; nothing else names it. The test gives it a
+// photo and words, and takes the photo away again. Appended last, so no other
+// test's row index moves.
+export const ALUMNUS_DESCRIBED_UNSCRIPTED = 'Fixture Describer Unscripted';
+
 // Build a fixture media store from the asset keys the content fixtures
 // reference, so the suite runs on a machine that has never provisioned the
 // real media directory. Every key resolves, which is what lets the
@@ -211,6 +217,7 @@ export default function globalSetup() {
   for (const [name, grad_year] of [
     [ALUMNUS_KEEPS_PHOTO_UNSCRIPTED, 2016],
     [ALUMNUS_KEEPS_PHOTO_SCRIPTED, 2015],
+    [ALUMNUS_DESCRIBED_UNSCRIPTED, 2014],
   ] as const) {
     alumni.push({ name, grad_year, team_role: 'Builder', note: '', asset_key: '', published: true });
   }

@@ -696,7 +696,9 @@ candidate that would write it (`places` non-empty or `has_places_section`) as
 `save_result::unmigrated_on_disk`, saying `media::unmigrated_sentence` ("The image list has not been
 updated to per-place descriptions yet. Restart the site to update it, then try again."), because that save
 would drop every other image's words and mark the file migrated so the migration never ran; the migration
-passes `media::save_mode::alt_migration`. A screen that maps the writer's refusals maps that one too.
+passes `media::save_mode::alt_migration`. A screen that maps the writer's refusals maps that one too. The
+reverse is refused in every mode: a candidate without `"places"` over a file that has it would drop every
+place's words (`media::drops_places_sentence`).
 
 **The dev run command needs its docroot allow-list**, or deep paths 404 before reaching the
 app:

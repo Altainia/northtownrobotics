@@ -71,17 +71,6 @@ namespace admin
 			return out;
 		}
 
-		// A photo's words in an album as they are stored: trimmed, and no alt
-		// text under Decorative, as place_fields::get() reads them.
-		media::place_words album_words(const media::place_words& words)
-		{
-			media::place_words out;
-			out.decorative = words.decorative;
-			out.alt_text   = words.decorative ? std::string{} : text::trim_copy(words.alt_text);
-			out.credit     = text::trim_copy(words.credit);
-			return out;
-		}
-
 		// Both of the "the file cannot be parsed at all" refusals — a reload
 		// at the top of a mutation, and save()'s unreadable_on_disk — are the
 		// same failure caught at two different moments, and both need the
@@ -554,7 +543,7 @@ namespace admin
 				add_heading(row, "h3", key);
 				// The file it names, as the picker's tiles show it: a key alone
 				// does not say which file is on the server.
-				add_paragraph(row, "File: " + asset.path, "field-help")->setId("asset-file-" + key);
+				add_paragraph(row, "File: " + asset.path, "field-help")->setId("asset-file-" + form_id_part(key));
 
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
@@ -865,7 +854,7 @@ namespace admin
 
 			m_saving_form = row.form_id;
 			apply(
-			  [this, asset_key, original_album, caption, album, year_text, ordinal_text, words = album_words(words)](
+			  [this, asset_key, original_album, caption, album, year_text, ordinal_text, words](
 			    media::manifest_document& document) -> bool
 			  {
 				  for(auto& item: document.media_items)
@@ -1847,7 +1836,7 @@ namespace admin
 		entry.caption   = caption;
 		entry.year      = year;
 		entry.ordinal   = highest + 1;
-		entry.words     = album_words(words);
+		entry.words     = words.normalized();
 		loaded.document.media_items.push_back(std::move(entry));
 
 		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);

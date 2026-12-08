@@ -135,6 +135,14 @@ namespace
 
 	// The errors of `errors` that `baseline` does not account for, each
 	// baseline error covering one occurrence of the same sentence.
+	//
+	// Matching by exact sentence is sound only because the migration's
+	// candidate is the file on disk plus "places" and words moved onto
+	// entries: every entry the file had is still there under the same
+	// category, key and position, so an error it already had is spelled the
+	// same way twice. A migration that renamed, reordered or dropped entries
+	// would spell an old error differently (it would be refused as new), or
+	// could hide a new error behind an old one's sentence.
 	std::vector<std::string> errors_not_in(std::vector<std::string> errors, std::vector<std::string> baseline)
 	{
 		std::vector<std::string> beyond;
@@ -292,6 +300,15 @@ namespace media
 			result.errors.emplace_back(unmigrated_sentence);
 			return result;
 		}
+		// And the reverse: a candidate without the mark over a migrated file
+		// writes no place (serialise_manifest writes "places" only with the
+		// mark) and no image's words, so every place's words would be gone
+		// with nothing left for a migration to copy. No file at all has none.
+		if(exists && on_disk_migrated && !candidate.has_places_section)
+		{
+			result.errors.emplace_back(drops_places_sentence);
+			return result;
+		}
 
 		// 2. Validate in memory. The file is never where a bad document is
 		// discovered, because a single error anywhere in the manifest disables
@@ -324,9 +341,10 @@ namespace media
 		// to be written. validate_manifest above saw the in-memory candidate;
 		// this sees the actual bytes serialise_manifest produced from it. A
 		// serialiser bug that dropped a field (emitting valid JSON with, say,
-		// alt text silently blanked) would pass a re-parse but not a
-		// re-validate, and would otherwise be discovered by the next server
-		// start rather than here.
+		// an entry's file or a place's alt text silently blanked) would pass a
+		// re-parse but not a re-validate, and would otherwise be discovered by
+		// the next server start rather than here. It is no net for an image's
+		// own alt or credit: an image needs none, so a blanked one validates.
 		auto round_trip = parse_manifest(text, "the manifest about to be written");
 		if(!round_trip.errors.empty())
 		{

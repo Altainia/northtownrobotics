@@ -65,11 +65,10 @@ namespace admin
 
 	media::place_words place_fields::get() const
 	{
-		media::place_words words;
-		words.decorative = decorative->isChecked();
-		words.alt_text   = words.decorative ? std::string{} : trim(alt.control->valueText().toUTF8());
-		words.credit     = trim(credit.control->valueText().toUTF8());
-		return words;
+		return media::place_words{.alt_text   = alt.control->valueText().toUTF8(),
+		                          .credit     = credit.control->valueText().toUTF8(),
+		                          .decorative = decorative->isChecked()}
+		  .normalized();
 	}
 
 	bool place_fields::blank() const

@@ -990,9 +990,7 @@ namespace admin
 			auto words = place.fields.get();
 			// A missing image has nothing to describe; whatever was typed
 			// is kept for when it arrives.
-			const auto loaded = m_manifest.load();
-			if(!loaded.parse_failed &&
-			   std::ranges::none_of(loaded.document.assets, [&asset_key](const asset_entry& a) { return a.key == asset_key; }))
+			if(!media::has_image_to_describe(m_manifest.load(), asset_key))
 			{
 				return words;
 			}

@@ -884,6 +884,10 @@ TEST_CASE("the dashboard lists unused images with a thumbnail and unlisted files
 	const auto unused = section_html(*screen, "dashboard-unused");
 	CHECK(count_of(unused, "<li") == 1);
 	CHECK(unused.find("nobody.uses.this") != std::string::npos);
+	// Its key and file name, and never words of its own: an image has none
+	// (alt text per use), so the words an old manifest gave it are not shown.
+	CHECK(unused.find(">img/unused.png<") != std::string::npos);
+	CHECK(unused.find("An image nothing refers to") == std::string::npos);
 	CHECK(unused.find("src=\"/asset/img/unused.png\"") != std::string::npos);
 	CHECK(unused.find("alt=\"\"") != std::string::npos);
 

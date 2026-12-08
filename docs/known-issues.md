@@ -2175,9 +2175,6 @@ Left after team documents (2026-12-07):
 
 Left after alt text per use (2026-12-08):
 
-- **`manifest_writer::save` does not refuse an unmigrated candidate over a migrated file** (no caller can
-  build one today); one line in step 1c. And `alt_migration`'s exact-sentence error matching assumes the
-  migration only adds places: say so in a comment at `errors_not_in`.
 - **A parse-level manifest error** (an array entry that is not an object, a duplicated top-level key)
   still refuses the migration, and the site shows no images until the file is fixed by hand; the stderr
   line says so. The CMS writer never produces such a file.
@@ -2190,20 +2187,9 @@ Left after alt text per use (2026-12-08):
   its `section:<id>` entry. None draws, since a section id is never reused; removing it would need the
   publish to remember the ids it dropped across a failed step, which is more machinery than a harmless
   entry is worth.
-- **Tests**: the place-failure test does not cover remapping a new section's id (`before_places` now runs
-  after `ops.places()`, so a new-section case can be written); the missing-file publish tests cover pages
-  only; `claimers == 1` in `draft_publish_steps.cpp` is untested; no test migrates a Not-on-site page, robot or sponsor; no test of a
-  first save with no manifest; `draft_preview` keys the place on `live.id` where renderers use `entry.id`
-  (equal today); no `javaScriptEnabled: false` test for the gallery-row and People-row words;
-  `chooseInPicker` fills alt text when empty, so no e2e pins that the picker never fills words from another
-  place; `test_admin_shell` lost an alt assertion with nothing in its place; `plantUndescribedRobot` reads
-  its id back by a fixed slug.
-- **Small hygiene**: `media_db`'s `to_entry` turns an unreadable stored place key into `section:0`
-  silently; a stale "alt text silently blanked" round-trip comment in `manifest_writer`; the
-  `apply_place_writes` declaration sits inside `write_place_words`'s doc comment; the "is listed" rule is
-  written twice (`places_with_images`, `photo_words`); `asset-file-<key>` uses the raw key where the row
-  uses `form_id_part`; `album_words` repeats `place_fields::get()`'s normalisation; an indentation slip in
-  `admin.spec.ts`.
+- **`asset-delete-<key>`** (and its confirmation's ids) on `/admin/media` still use the raw key, where the
+  row and its file line use `form_id_part`: the e2e specs address the button by key, and a key of letters,
+  digits and `-` reads the same either way, so renaming them is a sweep of the specs for no reader's gain.
 
 ---
 

@@ -2045,6 +2045,51 @@ TEST_CASE("a place write that fails after the content step keeps History and the
 	CHECK(place_in_manifest(fx, section_place(section))->words.alt_text == "Rex at the pit");
 }
 
+TEST_CASE("a place write that fails keeps a new section's words in the draft under the id it was given")
+{
+	// The draft written back after a failed place step names each place as
+	// the live page now does: "section:new-1" has become the section's id,
+	// so publishing again writes the words to that section, not to nothing.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-places-fail-new-section"};
+	const auto                 me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page = fx.add_page("frc", true);
+	REQUIRE(fx.seed_described({"robot.hero"}).ok);
+
+	auto          snap = live_of(fx, page);
+	section_entry added;
+	added.id        = -1;
+	added.page_id   = page;
+	added.ordinal   = 1;
+	added.type      = "text";
+	added.heading   = "New";
+	added.asset_key = "robot.hero";
+	snap.sections.push_back(added);
+	save_draft(fx, page, snap, me,
+	           {admin::placement{.where = "section:new-1", .key = "robot.hero", .alt_text = "Tim lifting a crate"}});
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(
+	  ctx, page, {.during_content = {}, .before_albums = {}, .before_places = [] { throw std::runtime_error{"disk"}; }});
+	REQUIRE(result.outcome == admin::publish_outcome::places_failed);
+	const auto sections = fx.content.load_sections(page);
+	REQUIRE(sections.size() == 1);
+	const auto id = sections.front().id;
+	REQUIRE(id > 0);
+	CHECK_FALSE(place_in_manifest(fx, section_place(id)).has_value());
+
+	const auto kept = fx.drafts.find(admin::entity_kind::page, page);
+	REQUIRE(kept.has_value());
+	REQUIRE(kept->payload.placements.size() == 1);
+	CHECK(kept->payload.placements.front().where == "section:" + std::to_string(id));
+	CHECK(kept->payload.placements.front().alt_text == "Tim lifting a crate");
+
+	REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
+	CHECK(fx.content.load_sections(page).size() == 1);
+	CHECK(place_in_manifest(fx, section_place(id))->words.alt_text == "Tim lifting a crate");
+}
+
 TEST_CASE("a failed place write names only the images whose words it would have changed")
 {
 	Wt::Test::WTestEnvironment env;
@@ -2243,6 +2288,75 @@ TEST_CASE("an image list with an error refuses, before anything is written, a pu
 	CHECK(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::media_failed);
 	CHECK(fx.content.load_sections(page).size() == 1);
 	CHECK(fx.manifest.load().on_disk_text == before);
+}
+
+TEST_CASE("an image list with an error elsewhere: a robot or sponsor publish that changes no words goes ahead, one that does is refused")
+{
+	// The robot hero's and sponsor logo's own place, robot:<id> and
+	// sponsor:<id>, asked the same question as a page's sections.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-errors-items"};
+	const auto                 me  = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	auto                       ctx = fx.context();
+
+	SECTION("a robot")
+	{
+		const auto robot = add_robot(fx, "rex");
+		{
+			auto live           = *fx.content.find_robot_by_id(robot);
+			live.hero_asset_key = "robot.hero";
+			REQUIRE(fx.content.update_robot(live));
+		}
+		seed_with_missing_file(fx, {.kind = media::place_kind::robot, .id = robot}, "Rex at the pit");
+		const auto before = fx.manifest.load().on_disk_text;
+
+		auto snap        = *fx.content.find_robot_by_id(robot);
+		snap.description = "Rex lifts.";
+		save_robot_draft(fx, snap, me, {admin::placement{.where = "robot-hero", .key = "robot.hero",
+		                                                 .alt_text = "Rex at the pit"}});
+		CHECK(admin::publish_robot_draft(ctx, robot).outcome == admin::publish_outcome::published);
+		CHECK(fx.content.find_robot_by_id(robot)->description == "Rex lifts.");
+		CHECK(fx.manifest.load().on_disk_text == before);
+
+		snap.description = "Rex lifts higher.";
+		save_robot_draft(fx, snap, me, {admin::placement{.where = "robot-hero", .key = "robot.hero",
+		                                                 .alt_text = "Rex lifting a crate"}});
+		const auto refused = admin::publish_robot_draft(ctx, robot);
+		CHECK(refused.outcome == admin::publish_outcome::media_failed);
+		CHECK(refused.message.find("has errors") != std::string::npos);
+		CHECK(fx.content.find_robot_by_id(robot)->description == "Rex lifts.");
+		CHECK(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+		CHECK(fx.manifest.load().on_disk_text == before);
+	}
+	SECTION("a sponsor")
+	{
+		const auto sponsor = add_sponsor(fx);
+		{
+			auto live           = *fx.content.find_sponsor_by_id(sponsor);
+			live.logo_asset_key = "robot.hero";
+			REQUIRE(fx.content.update_sponsor(live));
+		}
+		seed_with_missing_file(fx, {.kind = media::place_kind::sponsor, .id = sponsor}, "The Acme logo");
+		const auto before = fx.manifest.load().on_disk_text;
+
+		auto snap = *fx.content.find_sponsor_by_id(sponsor);
+		snap.name = "Acme Tools";
+		save_sponsor_draft(fx, snap, me, {admin::placement{.where = "sponsor-logo", .key = "robot.hero",
+		                                                   .alt_text = "The Acme logo"}});
+		CHECK(admin::publish_sponsor_draft(ctx, sponsor).outcome == admin::publish_outcome::published);
+		CHECK(fx.content.find_sponsor_by_id(sponsor)->name == "Acme Tools");
+		CHECK(fx.manifest.load().on_disk_text == before);
+
+		snap.name = "Acme Tools and Dies";
+		save_sponsor_draft(fx, snap, me, {admin::placement{.where = "sponsor-logo", .key = "robot.hero",
+		                                                   .alt_text = "The new Acme logo"}});
+		const auto refused = admin::publish_sponsor_draft(ctx, sponsor);
+		CHECK(refused.outcome == admin::publish_outcome::media_failed);
+		CHECK(refused.message.find("has errors") != std::string::npos);
+		CHECK(fx.content.find_sponsor_by_id(sponsor)->name == "Acme Tools");
+		CHECK(fx.manifest.load().on_disk_text == before);
+	}
 }
 
 TEST_CASE("Publish accepts a section, robot hero and sponsor logo whose key the image list lacks, with no words")

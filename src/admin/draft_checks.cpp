@@ -313,16 +313,11 @@ namespace admin
 			return places;
 		}
 		const auto loaded = ctx.manifest.load();
-		if(loaded.parse_failed)
-		{
-			return places;
-		}
 		std::erase_if(places,
 		              [&](const image_place& place)
 		              {
-			              const bool listed = std::ranges::any_of(loaded.document.assets, [&place](const asset_entry& a)
-			                                                      { return a.key == place.key; });
-			              return !listed && !ctx.tray.find_by_key(place.key).has_value();
+			              return !media::has_image_to_describe(loaded, place.key) &&
+			                     !ctx.tray.find_by_key(place.key).has_value();
 		              });
 		return places;
 	}

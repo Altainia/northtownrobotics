@@ -150,7 +150,10 @@ TEST_CASE("an image's row on /admin/media has no alt text, credit or Save", "[me
 	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-alt-logo.site") == nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-credit-logo.site") == nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-save-logo.site") == nullptr);
-	CHECK(text_of(*widget, "asset-file-logo.site") == "File: img/logo.png");
+	// The row's own id spelling (form_id_part), as asset-form-<key> is:
+	// '.' is "_2e", so no key's id can be another's.
+	CHECK(text_of(*widget, "asset-file-logo_2esite") == "File: img/logo.png");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-file-logo.site") == nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-delete-logo.site") != nullptr);
 }
 

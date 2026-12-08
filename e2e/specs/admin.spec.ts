@@ -36,6 +36,7 @@ import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } fro
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { plantUndescribedRobot, removeRobotRow } from '../draft-fixtures';
 import {
+  ALUMNUS_DESCRIBED_UNSCRIPTED,
   ALUMNUS_KEEPS_PHOTO_SCRIPTED,
   ALUMNUS_KEEPS_PHOTO_UNSCRIPTED,
   MISSING_ALUMNI_PHOTO,
@@ -2688,12 +2689,10 @@ test.describe('the editing cycle', () => {
   // choosing fills the field and nothing else, which a fresh load of the
   // editor proves by showing the stored value unchanged.
 
-  // Picks `key` on the open picker's Choose tab and presses Use.
-  // `placed`: a page section's field, where Use goes on to the placement step
-  // (alt text as used here, drafts spec §4): the place's own words when it
-  // has some for this image, else written here (an image has none of its own
-  // to offer, and another place's are never copied in).
-  async function chooseInPicker(page: Page, key: string, placed = false) {
+  // Picks `key` on the open picker's Choose tab and presses Use, leaving a
+  // placed field (a page section, a robot hero, a sponsor logo) at its
+  // placement step (alt text as used here, drafts spec §4).
+  async function pickInPicker(page: Page, key: string) {
     const dialog = page.locator('dialog#picker-dialog[open]');
     await expect(dialog).toBeVisible();
     await page.locator('#picker-search').fill(key);
@@ -2702,11 +2701,16 @@ test.describe('the editing cycle', () => {
     await clickSettled(page, tile);
     await expect(tile).toHaveAttribute('aria-pressed', 'true');
     await clickSettled(page, dialog.getByRole('button', { name: `Use ${key}` }));
-    if (placed) {
-      const alt = dialog.locator('#placement-alt');
-      if ((await alt.inputValue()) === '') {
-        await alt.fill('Described where it is used');
-      }
+  }
+
+  // pickInPicker, then the placement step's words for a placed field: `alt`
+  // written over whatever the step shows (never read from it, so no test
+  // leans on words the step should not have offered), and Done.
+  async function chooseInPicker(page: Page, key: string, alt?: string) {
+    const dialog = page.locator('dialog#picker-dialog[open]');
+    await pickInPicker(page, key);
+    if (alt !== undefined) {
+      await dialog.locator('#placement-alt').fill(alt);
       await clickSettled(page, '#placement-done');
     }
     await expect(dialog).toHaveCount(0);
@@ -2727,7 +2731,7 @@ test.describe('the editing cycle', () => {
       const preview = page.locator('#robot-hero-asset-key-preview');
       await clickSettled(page, '#robot-hero-asset-key-choose');
       // The hero is placed: Done in its placement step.
-      await chooseInPicker(page, 'fixture.svg', true);
+      await chooseInPicker(page, 'fixture.svg', 'Described where it is used');
       await expect(page.locator('#robot-hero-asset-key')).toHaveValue('fixture.svg');
       await expect(preview.locator('img')).toBeVisible();
       // The picture's own alt text is all a screen reader gets: the caption is aria-hidden.
@@ -2776,7 +2780,7 @@ test.describe('the editing cycle', () => {
       await expect(chooseTab).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('#picker-panel-choose')).toBeVisible();
 
-      await chooseInPicker(page, 'fixture.svg', true);
+      await chooseInPicker(page, 'fixture.svg', 'Described where it is used');
       await expect(hero).toHaveValue('fixture.svg');
       await expect(hero).toBeFocused();
       await expect(season).toHaveValue('E2E typed and never saved');
@@ -2799,7 +2803,7 @@ test.describe('the editing cycle', () => {
       const before = await logo.inputValue();
       await clickSettled(page, '#sponsor-logo-asset-key-choose');
       // The logo's placement step: its words here, then Done.
-      await chooseInPicker(page, 'fixture.svg', true);
+      await chooseInPicker(page, 'fixture.svg', 'Described where it is used');
       await expect(logo).toHaveValue('fixture.svg');
       await gotoSettled(page, editor);
       await expect(logo).toHaveValue(before);
@@ -2811,6 +2815,12 @@ test.describe('the editing cycle', () => {
   test("the picker fills a page section's image field without saving it", async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
+      // A seeded robot's hero, described at the robot's own place.
+      await openSeededRobotEditor(page);
+      const describedHero = await page.locator('#robot-hero-asset-key').inputValue();
+      expect(describedHero).not.toBe('');
+      await expect(page.locator('#robot-hero-alt')).not.toHaveValue('');
+
       const live = await createPage(page, { slug: 'e2e-picker-section', title: 'E2E Picker Section' });
       await clickSettled(page, '#add-section');
       const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
@@ -2822,8 +2832,18 @@ test.describe('the editing cycle', () => {
       const field = page.locator(`#${prefix}-asset-key`);
       // A new section is a hero, whose key names an image.
       await clickSettled(page, `#${prefix}-asset-key-choose`);
-      await chooseInPicker(page, 'fixture.svg', true);
+      await chooseInPicker(page, 'fixture.svg', 'Described where it is used');
       await expect(field).toHaveValue('fixture.svg');
+
+      // An image another place already describes: the new place starts with
+      // no words, never that place's (alt text per use).
+      await clickSettled(page, `#${prefix}-asset-key-choose`);
+      await pickInPicker(page, describedHero);
+      await expect(page.locator('dialog#picker-dialog[open] #placement-alt')).toHaveValue('');
+      await page.locator('#placement-alt').fill('Described where it is used');
+      await clickSettled(page, '#placement-done');
+      await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
+      await expect(field).toHaveValue(describedHero);
       // A picked image is a change the browser did not type: it counts as
       // unsaved, so reloading asks first (accepted here).
       await expect(page.locator('#save-draft')).toBeEnabled();
@@ -3136,6 +3156,102 @@ test.describe('the editing cycle', () => {
       }
     });
   }
+
+  // Alt text per use without JavaScript: a gallery entry's words and a
+  // person's photo words are each saved from their own row by a plain form
+  // post, and a visitor's page draws them.
+  test("with JavaScript off, a gallery entry's and a person's photo words save from their rows", async ({
+    browser,
+  }) => {
+    const key = 'e2e-nojs-person-words';
+    const galleryWords = 'An e2e description of the 2025 album photo, written without JavaScript';
+    // The scripted coach uploads and cleans up (upload needs JavaScript).
+    const { context: coach, page: coachPage } = await coachBrowser(browser);
+    const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+    const anonymous = await browser.newContext();
+    let galleryBefore: { alt: string; credit: string } | null = null;
+    let row = '';
+    try {
+      await uploadImage(coachPage, key);
+      const visitor = await anonymous.newPage();
+
+      // The seeded 2025 album photo on /media (global-setup.ts).
+      await gotoSettled(page, '/admin/media');
+      const album = page.locator('input[id^="item-album-"][value="2025"]');
+      await expect(album).toHaveCount(1);
+      row = (await album.getAttribute('id'))!.replace(/^item-album-/, '');
+      galleryBefore = {
+        alt: await page.locator(`#item-${row}-alt`).inputValue(),
+        credit: await page.locator(`#item-${row}-credit`).inputValue(),
+      };
+      expect(galleryBefore.alt).not.toBe('');
+      // Blank and not Decorative: refused on the row's Alt text.
+      await page.locator(`#item-${row}-alt`).fill('');
+      await clickSettled(page, `#item-save-${row}`);
+      await expect(page.locator('#media-editor-summary')).toHaveText('Describe this photo, or tick Decorative.');
+      await expect(page.locator(`#item-${row}-alt`)).toHaveAttribute('aria-invalid', 'true');
+      await page.locator(`#item-${row}-alt`).fill(galleryWords);
+      await clickSettled(page, `#item-save-${row}`);
+      await expect(page.locator('#media-editor-live')).toContainText('Saved the gallery entry');
+      await gotoSettled(page, '/admin/media');
+      await expect(page.locator(`#item-${row}-alt`)).toHaveValue(galleryWords);
+      await gotoSettled(visitor, '/media');
+      await expect(visitor.locator(`.section-gallery img[alt="${galleryWords}"]`)).toHaveCount(1);
+
+      // A person with no photo: the words are asked for once a photo is.
+      await gotoSettled(page, '/admin/media/people');
+      const i = await peopleRowIndex(page, 'alumni', ALUMNUS_DESCRIBED_UNSCRIPTED);
+      await expect(page.locator(`#alumni-photo-${i}-alt`)).toBeHidden();
+      await page.locator(`#alumni-asset-${i}`).fill(key);
+      await clickSettled(page, `#alumni-save-${i}`);
+      const alt = page.locator(`#alumni-photo-${i}-alt`);
+      await expect(alt).toBeVisible();
+      await expect(alt).toHaveValue('');
+      await expect(alt).toHaveAttribute('aria-invalid', 'true');
+      await alt.fill(PERSON_PHOTO_WORDS);
+      await clickSettled(page, `#alumni-save-${i}`);
+      await expect(page.locator('.form-success')).toHaveText('Saved.');
+      await gotoSettled(visitor, '/alumni');
+      const card = visitor
+        .locator('.alumni-card')
+        .filter({ has: visitor.getByRole('heading', { name: ALUMNUS_DESCRIBED_UNSCRIPTED }) });
+      await expect(card.locator('img')).toHaveAttribute('alt', PERSON_PHOTO_WORDS);
+
+      // The words alone, changed on the row.
+      await gotoSettled(page, '/admin/media/people');
+      await page.locator(`#alumni-photo-${i}-alt`).fill(NEW_PERSON_PHOTO_WORDS);
+      await clickSettled(page, `#alumni-save-${i}`);
+      await expect(page.locator('.form-success')).toHaveText('Saved.');
+      await gotoSettled(visitor, '/alumni');
+      await expect(card.locator('img')).toHaveAttribute('alt', NEW_PERSON_PHOTO_WORDS);
+    } finally {
+      try {
+        if (galleryBefore !== null) {
+          await gotoSettled(coachPage, '/admin/media');
+          await saveForm(
+            coachPage,
+            [
+              [`#item-${row}-alt`, galleryBefore.alt],
+              [`#item-${row}-credit`, galleryBefore.credit],
+            ],
+            `#item-save-${row}`,
+          );
+        }
+        await gotoSettled(coachPage, '/admin/media/people');
+        const i = await peopleRowIndex(coachPage, 'alumni', ALUMNUS_DESCRIBED_UNSCRIPTED);
+        if ((await coachPage.locator(`#alumni-asset-${i}`).inputValue()) === key) {
+          // "Also delete their previous photo" is ticked on a fresh screen,
+          // so clearing the field deletes the photo too.
+          await saveForm(coachPage, [[`#alumni-asset-${i}`, '']], `#alumni-save-${i}`);
+        }
+        await removeUnusedImage(coachPage, key);
+      } finally {
+        await anonymous.close();
+        await context.close();
+        await coach.close();
+      }
+    }
+  });
 
   test('with JavaScript off, Unpublish… takes a page off the site and keeps it', async ({ browser }) => {
     const slug = 'e2e-nojs-unpublish';
@@ -3800,15 +3916,15 @@ test.describe('the editing cycle', () => {
   test('without JavaScript Choose image… and Add image are sentences', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     try {
-        await gotoSettled(page, '/admin/media/people');
-        await expect(page.locator('#alumni-asset-0-choose')).toHaveCount(0);
-        await expect(page.locator('.picker-open-slot .script-needed').first()).toContainText(
-          'Choosing an image needs JavaScript',
-        );
-        await gotoSettled(page, '/admin/worklists/missing');
-        const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: MISSING_ALUMNI_PHOTO });
-        await expect(row.getByRole('button')).toHaveCount(0);
-        await expect(row.locator('.script-needed')).toContainText('needs JavaScript');
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#alumni-asset-0-choose')).toHaveCount(0);
+      await expect(page.locator('.picker-open-slot .script-needed').first()).toContainText(
+        'Choosing an image needs JavaScript',
+      );
+      await gotoSettled(page, '/admin/worklists/missing');
+      const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: MISSING_ALUMNI_PHOTO });
+      await expect(row.getByRole('button')).toHaveCount(0);
+      await expect(row.locator('.script-needed')).toContainText('needs JavaScript');
     } finally {
       await context.close();
     }
@@ -4036,28 +4152,28 @@ test.describe('the editing cycle', () => {
 
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     try {
-    await gotoSettled(page, '/admin/inbox');
-    await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await gotoSettled(page, '/admin/inbox');
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
 
-    await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
-    await clickSettled(page, '#inbox-mark-handled');
-    await expect(page.locator('#inbox-status')).toHaveText('Handled');
+      await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
+      await clickSettled(page, '#inbox-mark-handled');
+      await expect(page.locator('#inbox-status')).toHaveText('Handled');
 
-    // The people editor: a plain form post, same as every other admin
-    // control's no-JS path. Fixture Coach's row (index 0, see the takedown
-    // test above for why the index is stable) rather than Fixture Mentor's,
-    // so this and the takedown test never touch the same row.
-    await gotoSettled(page, '/admin/media/people');
-    await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
-    await saveForm(page, [['#staff-role-0', 'Head coach (edited without JavaScript)']], '#staff-save-0');
+      // The people editor: a plain form post, same as every other admin
+      // control's no-JS path. Fixture Coach's row (index 0, see the takedown
+      // test above for why the index is stable) rather than Fixture Mentor's,
+      // so this and the takedown test never touch the same row.
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
+      await saveForm(page, [['#staff-role-0', 'Head coach (edited without JavaScript)']], '#staff-save-0');
 
-    // Only checks the notice is visible, not what it says — see the test's
-    // own name and the comment on its declaration above for why this stops
-    // here (that no upload form is offered is checked by the test below).
-    // This visibility check is still what would have caught Task 13's label defect had it been on
-    // the axe sweep from the start: the finding this task exists to close.
-    await gotoSettled(page, '/admin/media');
-    await expect(page.locator('#upload-nojs')).toBeVisible();
+      // Only checks the notice is visible, not what it says — see the test's
+      // own name and the comment on its declaration above for why this stops
+      // here (that no upload form is offered is checked by the test below).
+      // This visibility check is still what would have caught Task 13's label defect had it been on
+      // the axe sweep from the start: the finding this task exists to close.
+      await gotoSettled(page, '/admin/media');
+      await expect(page.locator('#upload-nojs')).toBeVisible();
     } finally {
       await context.close();
       const cleaner = await coachBrowser(browser);
@@ -4081,7 +4197,7 @@ test.describe('the editing cycle', () => {
     await expect(scripted.page.locator('#upload-key')).toBeVisible();
     // No words are asked: each place the image is shown describes it there.
     await expect(scripted.page.locator('#upload-alt')).toHaveCount(0);
-        await expect(scripted.page.locator('#upload-submit')).toBeVisible();
+    await expect(scripted.page.locator('#upload-submit')).toBeVisible();
     await expect(scripted.page.locator('input[type="file"]')).toHaveCount(1);
     await expect(scripted.page.locator('#upload-nojs')).toHaveCount(0);
     await scripted.context.close();
