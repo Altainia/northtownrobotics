@@ -573,9 +573,14 @@ holds the file to `tasks::attachment_ceiling_mb()` ("This file is larger than th
 then `documents::accept_document` and `add_document`; an edit is `document_db::update_document` and
 never offers a file. A request over `max-request-size` is `fileTooLarge`, said with
 `media::server_refused_sentence("uploaded")`. "+ Add document" with no heading yet says "Add a heading
-first." and opens nothing. `document_db`'s heading and update writes throw a `Wt::Dbo::Exception` when
-the lock is not had; the tab's presses turn that into `busy` ("nothing changed") through its own
-`guarded`, and a busy heading save keeps its popup and the typing.
+first." and opens nothing. **No `document_db` write throws**: each runs in `write_under_lock`, which
+catches a `Wt::Dbo::Exception` anywhere in it, a COMMIT that cannot get the exclusive lock among them,
+rolls back through `read_then_write::rollback` (so the long-lived session keeps nothing queued for its
+next transaction to flush) and answers `busy` ("nothing changed", the lock not had) or `failed`
+(anything else, logged); a busy heading save keeps its popup and the typing. **A delete is the row, then
+the file**: `remove_document` commits the row's delete (`document_db::remove_row`) and only then removes
+the file, so a failed commit keeps both, and a file that will not go is logged and left, an orphan no
+row names, while the delete answers success.
 
 ## Project-specific hazards
 

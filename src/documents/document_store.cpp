@@ -1,7 +1,5 @@
 #include "document_store.hpp"
 
-#include <Wt/Dbo/Exception.h>
-
 #include <array>
 #include <atomic>
 #include <fstream>
@@ -139,72 +137,80 @@ namespace documents
 		}
 		bool                  placed = false;
 		std::filesystem::path placed_at;
-		try
-		{
-			return db.insert_document(doc.fields, accepted.display_name, accepted.kind,
-			                          static_cast<std::int64_t>(accepted.bytes.size()), doc.uploaded_by,
-			                          [&](long long id) {
-				                          std::error_code ec;
-				                          std::filesystem::create_directories(media_dir / std::string{documents_dirname}, ec);
-				                          const auto path = media::resolve_within(media_dir, documents_dirname,
-				                                                                  relative_of(id, accepted.kind));
-				                          if(ec || !path.has_value() || !write_file(*path, accepted.bytes))
-				                          {
-					                          std::cerr << "documents: writing the file for document " << id
-					                                    << " failed\n";
-					                          return false;
-				                          }
-				                          placed    = true;
-				                          placed_at = *path;
-				                          return true;
-			                          });
-		}
-		catch(const Wt::Dbo::Exception& e)
-		{
-			// The lock not had within the busy timeout, or a failure otherwise;
-			// the row was never committed. A file already placed for it is
-			// removed, so nothing is left behind.
-			std::cerr << "documents: adding a document failed: " << e.what() << "\n";
-			if(placed)
+		const auto place_file = [&](long long id) {
+			std::error_code ec;
+			std::filesystem::create_directories(media_dir / std::string{documents_dirname}, ec);
+			const auto path = media::resolve_within(media_dir, documents_dirname, relative_of(id, accepted.kind));
+			if(ec || !path.has_value() || !write_file(*path, accepted.bytes))
 			{
-				std::error_code ec;
-				std::filesystem::remove(placed_at, ec);
+				std::cerr << "documents: writing the file for document " << id << " failed\n";
+				return false;
 			}
+			placed    = true;
+			placed_at = *path;
+			return true;
+		};
+		auto added = db.insert_document(doc.fields, accepted.display_name, accepted.kind,
+		                                static_cast<std::int64_t>(accepted.bytes.size()), doc.uploaded_by, place_file);
+		if(added)
+		{
+			return added;
+		}
+		if(placed)
+		{
+			// The row was rolled back after its file was placed (the commit
+			// not had): the file goes too, so nothing is left behind.
+			std::error_code ec;
+			std::filesystem::remove(placed_at, ec);
+		}
+		if(added.error() == document_error::busy || added.error() == document_error::failed)
+		{
+			// An uploader always reads "nothing was added".
 			return std::unexpected{document_error::file_failed};
 		}
+		return added;
 	}
 
 	std::expected<void, document_error> remove_document(document_db&                 db,
 	                                                    const std::filesystem::path& media_dir,
 	                                                    long long                    id)
 	{
-		try
+		// The row first, committed, and the file after it: a commit that
+		// fails leaves both, and a file that will not go leaves an orphan
+		// nobody can reach (no row names it, nothing lists it), which is
+		// logged, never a listed row pointing at nothing.
+		const auto removed = db.remove_row(id);
+		if(!removed)
 		{
-			return db.remove_after(id, [&](const document_entry& d) {
-				if(!media::is_served_kind(d.kind))
-				{
-					// A kind that names no stored file: nothing on disk to remove.
-					return true;
-				}
-				const auto path = media::resolve_within(media_dir, documents_dirname, relative_of(d.id, d.kind));
-				if(!path.has_value())
-				{
-					// A symlinked documents/ pointing out of media/, or the like:
-					// never delete through it. A missing directory resolves.
-					return false;
-				}
-				std::error_code ec;
-				std::filesystem::remove(*path, ec);
-				return !ec;
-			});
+			return std::unexpected{removed.error()};
 		}
-		catch(const Wt::Dbo::Exception& e)
+		if(!media::is_served_kind(removed->kind))
 		{
-			// Thrown before the file was touched, unless the row's delete
-			// itself failed: then the row stays, naming a file that is gone,
-			// and a second Delete drops it.
-			std::cerr << "documents: removing document " << id << " failed: " << e.what() << "\n";
-			return std::unexpected{document_error::busy};
+			// A kind that names no stored file: nothing on disk to remove.
+			return {};
 		}
+		const auto relative = relative_of(removed->id, removed->kind);
+		const auto path     = media::resolve_within(media_dir, documents_dirname, relative);
+		if(!path.has_value())
+		{
+			// A symlinked documents/ pointing out of media/, or the like:
+			// never delete through it. A file already gone resolves to
+			// nothing too, so only say so when something is there.
+			std::error_code ec;
+			if(std::filesystem::exists(media_dir / relative, ec))
+			{
+				std::cerr << "documents: document " << id << " was removed but its file " << relative
+				          << " was not: it is outside media/documents/\n";
+			}
+			return {};
+		}
+		std::error_code ec;
+		std::filesystem::remove(*path, ec);
+		if(ec)
+		{
+			std::cerr << "documents: document " << id << " was removed but its file " << relative
+			          << " was not: " << ec.message() << "\n";
+		}
+		return {};
 	}
 } // namespace documents

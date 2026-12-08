@@ -39,20 +39,25 @@ namespace documents
 	// media/documents/<id>.<kind> is written to a temporary and renamed, then
 	// the row is committed, so no row is ever visible without its file. A
 	// file that cannot be written rolls the row back; a commit that fails
-	// after the file was placed removes the file. Every failure to add (a
-	// Wt::Dbo::Exception, the lock not had within db::busy_timeout_ms among
-	// them) answers file_failed, never busy, so an uploader always reads
-	// "nothing was added". The fields' own refusals answer as they are.
-	// Never throws.
+	// after the file was placed (rolled back, with nothing left queued, by
+	// document_db) removes the file. Every failure to add (the lock not had
+	// within db::busy_timeout_ms, at BEGIN or at COMMIT, or any other
+	// database failure) answers file_failed, never busy, so an uploader
+	// always reads "nothing was added". The fields' own refusals answer as
+	// they are.
 	std::expected<long long, document_error> add_document(document_db&                 db,
 	                                                      const std::filesystem::path& media_dir,
 	                                                      const new_document&          doc,
 	                                                      const accepted_document&     accepted);
 
-	// Under the write lock: find the row, remove its file (contained by
-	// media::resolve_within; a missing file is fine), delete the row. A lock
-	// not had within db::busy_timeout_ms (or any Wt::Dbo::Exception) answers
-	// busy with the row and the file kept. Never throws.
+	// The row first: deleted and committed under the write lock
+	// (document_db::remove_row), and only then its file (contained by
+	// media::resolve_within; a missing file is fine). The lock not had within
+	// db::busy_timeout_ms, at BEGIN or at COMMIT, answers busy (any other
+	// database failure, failed) with the row and the file kept. A file that
+	// cannot be removed once the row is gone is logged and left, an orphan
+	// nobody can reach, and the delete has happened: members no longer see
+	// the document, so it answers success, never a row pointing at nothing.
 	std::expected<void, document_error> remove_document(document_db&                 db,
 	                                                    const std::filesystem::path& media_dir,
 	                                                    long long                    id);

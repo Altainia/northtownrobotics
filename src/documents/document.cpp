@@ -80,6 +80,8 @@ namespace documents
 			return "Choose at least one role.";
 		case document_error::busy:
 			return "That could not be done just now, so nothing changed. Try again in a moment.";
+		case document_error::failed:
+			return "That could not be done, so nothing changed.";
 		case document_error::file_failed:
 			return "The document could not be saved just now, so nothing was added. Try again in a moment.";
 		}

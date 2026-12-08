@@ -76,9 +76,13 @@ namespace documents
 		heading_not_empty,
 		empty_title,
 		no_roles,
-		// The database was held past db::busy_timeout_ms, or failed otherwise:
-		// nothing changed. Never add_document's answer (that is file_failed).
+		// The database was held past db::busy_timeout_ms (at BEGIN or at
+		// COMMIT): nothing changed. Never add_document's answer (that is
+		// file_failed).
 		busy,
+		// The database failed some other way (logged): nothing changed. Never
+		// add_document's answer either.
+		failed,
 		// A document could not be added (its file not written, or the
 		// database failed): no row and no file were kept.
 		file_failed,

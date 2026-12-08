@@ -1,10 +1,13 @@
 #include "document_db.hpp"
 
+#include <Wt/Dbo/Exception.h>
 #include <Wt/Dbo/Transaction.h>
 
 #include <algorithm>
+#include <iostream>
 #include <map>
 #include <memory>
+#include <string_view>
 #include <tuple>
 
 #include "db/collect.hpp"
@@ -50,6 +53,59 @@ namespace documents
 				return document_error::no_roles;
 			}
 			return std::nullopt;
+		}
+
+		// SQLITE_BUSY's and SQLITE_LOCKED's own words (sqlite3_errstr), which
+		// Wt's Sqlite3 backend puts in the message of everything it throws for
+		// them ("Sqlite3: commit transaction: database is locked"): its
+		// exceptions carry no code, so the words are the only way to tell the
+		// lock not had from any other fault.
+		bool is_lock_fault(const Wt::Dbo::Exception& e)
+		{
+			const std::string_view what = e.what();
+			return what.find("database is locked") != std::string_view::npos ||
+			       what.find("database table is locked") != std::string_view::npos;
+		}
+
+		// Every write: `body` under the write lock (db::read_then_write),
+		// committed when it answered a value and rolled back when it answered
+		// a refusal. A Wt::Dbo::Exception anywhere in it, the COMMIT's among
+		// them (the exclusive lock not had within db::busy_timeout_ms, after
+		// every statement has run), is caught HERE and rolled back through
+		// read_then_write::rollback, which also forgets what the session
+		// still queues: Wt::Dbo re-queues a rolled-back write, and this
+		// long-lived session's next transaction, even a read, would otherwise
+		// flush it, landing a write already reported as failed or ending the
+		// Wt session with an uncaught SQLITE_BUSY. busy for the lock, failed
+		// for anything else; nothing changed either way.
+		template<class Body>
+		auto write_under_lock(db::immediate_sqlite3& conn, Wt::Dbo::Session& session, std::string_view what, Body&& body)
+		  -> decltype(body())
+		{
+			db::read_then_write t{conn, session};
+			try
+			{
+				auto result = body();
+				if(result)
+				{
+					t.commit();
+				}
+				else
+				{
+					// A refusal: nothing should have been written, but a
+					// Wt::Dbo transaction left to its destructor commits.
+					t.rollback();
+				}
+				return result;
+			}
+			catch(const Wt::Dbo::Exception& e)
+			{
+				t.rollback();
+				const bool lock = is_lock_fault(e);
+				std::cerr << "documents: " << what << " failed" << (lock ? " (the database was busy)" : "") << ": "
+				          << e.what() << '\n';
+				return std::unexpected{lock ? document_error::busy : document_error::failed};
+			}
 		}
 	} // namespace
 
@@ -117,17 +173,16 @@ namespace documents
 		{
 			return std::unexpected{document_error::empty_title};
 		}
-		db::read_then_write t{*m_conn, m_dbo};
-		const int           last =
-		  m_dbo.query<int>("select coalesce(max(position), 0) from document_heading").resultValue();
-		auto row      = std::make_unique<heading_record>();
-		row->title    = std::move(trimmed);
-		row->position = last + 1;
-		auto ptr      = m_dbo.add(std::move(row));
-		m_dbo.flush();
-		const long long id = ptr.id();
-		t.commit();
-		return id;
+		return write_under_lock(*m_conn, m_dbo, "adding a heading", [&]() -> std::expected<long long, document_error> {
+			const int last =
+			  m_dbo.query<int>("select coalesce(max(position), 0) from document_heading").resultValue();
+			auto row      = std::make_unique<heading_record>();
+			row->title    = std::move(trimmed);
+			row->position = last + 1;
+			auto ptr      = m_dbo.add(std::move(row));
+			m_dbo.flush();
+			return ptr.id();
+		});
 	}
 
 	std::expected<void, document_error> document_db::rename_heading(long long id, std::string_view title)
@@ -137,130 +192,132 @@ namespace documents
 		{
 			return std::unexpected{document_error::empty_title};
 		}
-		db::read_then_write t{*m_conn, m_dbo};
-		auto                row = m_dbo.find<heading_record>().where("id = ?").bind(id).resultValue();
-		if(!row)
-		{
-			return std::unexpected{document_error::heading_not_found};
-		}
-		row.modify()->title = std::move(trimmed);
-		t.commit();
-		return {};
+		return write_under_lock(*m_conn, m_dbo, "renaming a heading", [&]() -> std::expected<void, document_error> {
+			auto row = m_dbo.find<heading_record>().where("id = ?").bind(id).resultValue();
+			if(!row)
+			{
+				return std::unexpected{document_error::heading_not_found};
+			}
+			row.modify()->title = std::move(trimmed);
+			return {};
+		});
 	}
 
 	std::expected<void, document_error> document_db::move_heading(long long id, move m)
 	{
-		db::read_then_write t{*m_conn, m_dbo};
-		auto                row = m_dbo.find<heading_record>().where("id = ?").bind(id).resultValue();
-		if(!row)
-		{
-			return std::unexpected{document_error::heading_not_found};
-		}
-		const bool up        = m == move::up;
-		auto       neighbour = m_dbo.find<heading_record>()
-		                   .where(up ? "position < ?" : "position > ?")
-		                   .bind(row->position)
-		                   .orderBy(up ? "position desc" : "position asc")
-		                   .limit(1)
-		                   .resultValue();
-		if(neighbour)
-		{
-			const int mine            = row->position;
-			row.modify()->position    = neighbour->position;
-			neighbour.modify()->position = mine;
-		}
-		t.commit();
-		return {};
+		return write_under_lock(*m_conn, m_dbo, "moving a heading", [&]() -> std::expected<void, document_error> {
+			auto row = m_dbo.find<heading_record>().where("id = ?").bind(id).resultValue();
+			if(!row)
+			{
+				return std::unexpected{document_error::heading_not_found};
+			}
+			const bool up        = m == move::up;
+			auto       neighbour = m_dbo.find<heading_record>()
+			                   .where(up ? "position < ?" : "position > ?")
+			                   .bind(row->position)
+			                   .orderBy(up ? "position desc" : "position asc")
+			                   .limit(1)
+			                   .resultValue();
+			if(neighbour)
+			{
+				const int mine               = row->position;
+				row.modify()->position       = neighbour->position;
+				neighbour.modify()->position = mine;
+			}
+			return {};
+		});
 	}
 
 	std::expected<void, document_error> document_db::delete_heading(long long id)
 	{
-		db::read_then_write t{*m_conn, m_dbo};
-		auto                row = m_dbo.find<heading_record>().where("id = ?").bind(id).resultValue();
-		if(!row)
-		{
-			return std::unexpected{document_error::heading_not_found};
-		}
-		const int held =
-		  m_dbo.query<int>("select count(*) from \"document\"").where("heading_id = ?").bind(id).resultValue();
-		if(held > 0)
-		{
-			return std::unexpected{document_error::heading_not_empty};
-		}
-		row.remove();
-		t.commit();
-		return {};
+		return write_under_lock(*m_conn, m_dbo, "deleting a heading", [&]() -> std::expected<void, document_error> {
+			auto row = m_dbo.find<heading_record>().where("id = ?").bind(id).resultValue();
+			if(!row)
+			{
+				return std::unexpected{document_error::heading_not_found};
+			}
+			const int held =
+			  m_dbo.query<int>("select count(*) from \"document\"").where("heading_id = ?").bind(id).resultValue();
+			if(held > 0)
+			{
+				return std::unexpected{document_error::heading_not_empty};
+			}
+			row.remove();
+			return {};
+		});
 	}
 
 	std::expected<void, document_error> document_db::update_document(long long id, const document_fields& f)
 	{
 		auto title = text::trim_copy(f.title);
-		db::read_then_write t{*m_conn, m_dbo};
-		auto                row = m_dbo.find<document_record>().where("id = ?").bind(id).resultValue();
-		if(!row)
-		{
-			return std::unexpected{document_error::not_found};
-		}
-		if(const auto refused = field_refusal(title, f.roles))
-		{
-			return std::unexpected{*refused};
-		}
-		const int heading_exists =
-		  m_dbo.query<int>("select count(*) from document_heading").where("id = ?").bind(f.heading_id).resultValue();
-		if(heading_exists == 0)
-		{
-			return std::unexpected{document_error::heading_not_found};
-		}
-		int position = row->position;
-		if(row->heading_id != f.heading_id)
-		{
-			position = m_dbo.query<int>("select coalesce(max(position), 0) from \"document\"")
-			             .where("heading_id = ?")
-			             .bind(f.heading_id)
-			             .resultValue() +
-			           1;
-		}
-		{
-			// Scoped: a Wt::Dbo mutator marks the row dirty again when it is
-			// destroyed, so one alive past the commit leaves the row dirty
-			// after it, and this session's next transaction writes the stale
-			// copy over whatever another coach saved since.
-			auto r         = row.modify();
-			r->heading_id  = f.heading_id;
-			r->title       = std::move(title);
-			r->description = f.description;
-			r->roles       = f.roles & all_roles_mask;
-			r->position    = position;
-		}
-		t.commit();
-		return {};
+		return write_under_lock(*m_conn, m_dbo, "saving a document", [&]() -> std::expected<void, document_error> {
+			auto row = m_dbo.find<document_record>().where("id = ?").bind(id).resultValue();
+			if(!row)
+			{
+				return std::unexpected{document_error::not_found};
+			}
+			if(const auto refused = field_refusal(title, f.roles))
+			{
+				return std::unexpected{*refused};
+			}
+			const int heading_exists = m_dbo.query<int>("select count(*) from document_heading")
+			                             .where("id = ?")
+			                             .bind(f.heading_id)
+			                             .resultValue();
+			if(heading_exists == 0)
+			{
+				return std::unexpected{document_error::heading_not_found};
+			}
+			int position = row->position;
+			if(row->heading_id != f.heading_id)
+			{
+				position = m_dbo.query<int>("select coalesce(max(position), 0) from \"document\"")
+				             .where("heading_id = ?")
+				             .bind(f.heading_id)
+				             .resultValue() +
+				           1;
+			}
+			{
+				// Scoped: a Wt::Dbo mutator marks the row dirty again when it
+				// is destroyed, so one alive past the commit leaves the row
+				// dirty after it, and this session's next transaction writes
+				// the stale copy over whatever another coach saved since.
+				auto r         = row.modify();
+				r->heading_id  = f.heading_id;
+				r->title       = std::move(title);
+				r->description = f.description;
+				r->roles       = f.roles & all_roles_mask;
+				r->position    = position;
+			}
+			return {};
+		});
 	}
 
 	std::expected<void, document_error> document_db::move_document(long long id, move m)
 	{
-		db::read_then_write t{*m_conn, m_dbo};
-		auto                row = m_dbo.find<document_record>().where("id = ?").bind(id).resultValue();
-		if(!row)
-		{
-			return std::unexpected{document_error::not_found};
-		}
-		const bool up        = m == move::up;
-		auto       neighbour = m_dbo.find<document_record>()
-		                   .where("heading_id = ?")
-		                   .bind(row->heading_id)
-		                   .where(up ? "position < ?" : "position > ?")
-		                   .bind(row->position)
-		                   .orderBy(up ? "position desc" : "position asc")
-		                   .limit(1)
-		                   .resultValue();
-		if(neighbour)
-		{
-			const int mine               = row->position;
-			row.modify()->position       = neighbour->position;
-			neighbour.modify()->position = mine;
-		}
-		t.commit();
-		return {};
+		return write_under_lock(*m_conn, m_dbo, "moving a document", [&]() -> std::expected<void, document_error> {
+			auto row = m_dbo.find<document_record>().where("id = ?").bind(id).resultValue();
+			if(!row)
+			{
+				return std::unexpected{document_error::not_found};
+			}
+			const bool up        = m == move::up;
+			auto       neighbour = m_dbo.find<document_record>()
+			                   .where("heading_id = ?")
+			                   .bind(row->heading_id)
+			                   .where(up ? "position < ?" : "position > ?")
+			                   .bind(row->position)
+			                   .orderBy(up ? "position desc" : "position asc")
+			                   .limit(1)
+			                   .resultValue();
+			if(neighbour)
+			{
+				const int mine               = row->position;
+				row.modify()->position       = neighbour->position;
+				neighbour.modify()->position = mine;
+			}
+			return {};
+		});
 	}
 
 	std::expected<long long, document_error> document_db::insert_document(const document_fields&               f,
@@ -275,58 +332,55 @@ namespace documents
 		{
 			return std::unexpected{*refused};
 		}
-		db::read_then_write t{*m_conn, m_dbo};
-		const int heading_exists =
-		  m_dbo.query<int>("select count(*) from document_heading").where("id = ?").bind(f.heading_id).resultValue();
-		if(heading_exists == 0)
-		{
-			return std::unexpected{document_error::heading_not_found};
-		}
-		const int last = m_dbo.query<int>("select coalesce(max(position), 0) from \"document\"")
-		                   .where("heading_id = ?")
-		                   .bind(f.heading_id)
-		                   .resultValue();
+		return write_under_lock(*m_conn, m_dbo, "adding a document", [&]() -> std::expected<long long, document_error> {
+			const int heading_exists = m_dbo.query<int>("select count(*) from document_heading")
+			                             .where("id = ?")
+			                             .bind(f.heading_id)
+			                             .resultValue();
+			if(heading_exists == 0)
+			{
+				return std::unexpected{document_error::heading_not_found};
+			}
+			const int last = m_dbo.query<int>("select coalesce(max(position), 0) from \"document\"")
+			                   .where("heading_id = ?")
+			                   .bind(f.heading_id)
+			                   .resultValue();
 
-		auto row          = std::make_unique<document_record>();
-		row->heading_id   = f.heading_id;
-		row->title        = std::move(title);
-		row->description  = f.description;
-		row->display_name = std::string{display_name};
-		row->kind         = std::string{kind};
-		row->size_bytes   = size_bytes;
-		row->roles        = f.roles & all_roles_mask;
-		row->position     = last + 1;
-		row->uploaded_at  = Wt::WDateTime::currentDateTime();
-		row->uploaded_by  = uploaded_by;
-		auto ptr          = m_dbo.add(std::move(row));
-		m_dbo.flush();
-		const long long id = ptr.id();
-		if(place_file && !place_file(id))
-		{
-			// Rolled back explicitly: a Wt::Dbo transaction left to its
-			// destructor would commit the row.
-			t.rollback();
-			return std::unexpected{document_error::file_failed};
-		}
-		t.commit();
-		return id;
+			auto row          = std::make_unique<document_record>();
+			row->heading_id   = f.heading_id;
+			row->title        = std::move(title);
+			row->description  = f.description;
+			row->display_name = std::string{display_name};
+			row->kind         = std::string{kind};
+			row->size_bytes   = size_bytes;
+			row->roles        = f.roles & all_roles_mask;
+			row->position     = last + 1;
+			row->uploaded_at  = Wt::WDateTime::currentDateTime();
+			row->uploaded_by  = uploaded_by;
+			auto ptr          = m_dbo.add(std::move(row));
+			m_dbo.flush();
+			const long long id = ptr.id();
+			if(place_file && !place_file(id))
+			{
+				// write_under_lock rolls a refusal back, row included.
+				return std::unexpected{document_error::file_failed};
+			}
+			return id;
+		});
 	}
 
-	std::expected<void, document_error>
-	document_db::remove_after(long long id, const std::function<bool(const document_entry&)>& before)
+	std::expected<document_entry, document_error> document_db::remove_row(long long id)
 	{
-		db::read_then_write t{*m_conn, m_dbo};
-		auto                row = m_dbo.find<document_record>().where("id = ?").bind(id).resultValue();
-		if(!row)
-		{
-			return std::unexpected{document_error::not_found};
-		}
-		if(!before(to_document(row)))
-		{
-			return std::unexpected{document_error::file_failed};
-		}
-		row.remove();
-		t.commit();
-		return {};
+		using answer = std::expected<document_entry, document_error>;
+		return write_under_lock(*m_conn, m_dbo, "removing a document", [&]() -> answer {
+			auto row = m_dbo.find<document_record>().where("id = ?").bind(id).resultValue();
+			if(!row)
+			{
+				return std::unexpected{document_error::not_found};
+			}
+			auto removed = to_document(row);
+			row.remove();
+			return removed;
+		});
 	}
 } // namespace documents

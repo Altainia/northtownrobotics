@@ -232,3 +232,72 @@ TEST_CASE("add_document under a write held past the busy timeout answers file_fa
 	const auto dir = e.root / "documents";
 	CHECK((!std::filesystem::exists(dir) || std::filesystem::is_empty(dir)));
 }
+
+TEST_CASE("remove_document refused at commit keeps the row and the file, and never removes them later",
+          "[document_store]")
+{
+	// The row's delete is written, and only its COMMIT is refused: the file
+	// must still be there (the row is deleted first and the file after the
+	// commit), and the delete must not ride this instance's next transaction.
+	env        e{"document-store-remove-commit"};
+	const auto accepted = *documents::accept_document("plan.pdf", "%PDF");
+	const auto id       = *documents::add_document(e.db, e.root, e.doc("Plan", "plan.pdf"), accepted);
+	const auto file     = documents::stored_path(e.root, id, "pdf");
+
+	std::expected<void, documents::document_error> result;
+	const auto outcome = run_under_held_read(
+	  e.db_path, [&] { result = documents::remove_document(e.db, e.root, id); },
+	  std::chrono::milliseconds{db::busy_timeout_ms + 1000});
+	INFO(outcome.what);
+	CHECK_FALSE(outcome.threw);
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error() == documents::document_error::busy);
+	CHECK(std::filesystem::exists(file));
+	CHECK_NOTHROW(e.db.documents());
+	CHECK(e.db.find(id).has_value());
+	CHECK_NOTHROW(e.db.add_heading("Later"));
+	documents::document_db fresh{e.db_path};
+	CHECK(fresh.find(id).has_value());
+	CHECK(std::filesystem::exists(file));
+}
+
+TEST_CASE("remove_document whose file cannot be removed still removes the row, and leaves the file",
+          "[document_store]")
+{
+	// The row first, then the file: a file that will not go is an orphan
+	// nobody can reach (logged), never a listed row pointing at nothing.
+	env        e{"document-store-remove-file-stuck"};
+	const auto accepted = *documents::accept_document("plan.pdf", "%PDF");
+	const auto id       = *documents::add_document(e.db, e.root, e.doc("Plan", "plan.pdf"), accepted);
+	const auto file     = documents::stored_path(e.root, id, "pdf");
+	const auto dir      = file.parent_path();
+	std::filesystem::permissions(dir, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+
+	const auto result = documents::remove_document(e.db, e.root, id);
+	std::filesystem::permissions(dir, std::filesystem::perms::owner_all);
+	CHECK(result.has_value());
+	CHECK_FALSE(e.db.find(id).has_value());
+	CHECK(std::filesystem::exists(file));
+}
+
+TEST_CASE("add_document refused at commit leaves no row and no file, now or later", "[document_store]")
+{
+	env        e{"document-store-add-commit"};
+	const auto accepted = *documents::accept_document("plan.pdf", "%PDF-1.7 the plan");
+
+	std::expected<long long, documents::document_error> result = 0;
+	const auto outcome = run_under_held_read(
+	  e.db_path, [&] { result = documents::add_document(e.db, e.root, e.doc("Plan", "plan.pdf"), accepted); },
+	  std::chrono::milliseconds{db::busy_timeout_ms + 1000});
+	INFO(outcome.what);
+	CHECK_FALSE(outcome.threw);
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error() == documents::document_error::file_failed);
+	CHECK_NOTHROW(e.db.documents());
+	CHECK(e.db.documents().empty());
+	CHECK_NOTHROW(e.db.add_heading("Later"));
+	documents::document_db fresh{e.db_path};
+	CHECK(fresh.documents().empty());
+	const auto dir = e.root / "documents";
+	CHECK((!std::filesystem::exists(dir) || std::filesystem::is_empty(dir)));
+}

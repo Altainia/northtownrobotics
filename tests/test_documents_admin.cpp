@@ -688,3 +688,32 @@ TEST_CASE("a heading delete refused for its documents shows the documents anothe
 	CHECK(summary(*screen) == "Move or delete its documents first.");
 	CHECK(has(render(*screen), "id=\"documents-row-" + std::to_string(slip) + "\""));
 }
+
+TEST_CASE("a document delete refused at commit says nothing changed, and keeps the row and the file",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	const auto                 trips = f.heading("Field trips");
+	const auto                 slip  = f.document(trips, "Permission slip");
+	const auto                 file  = documents::stored_path(f.fixture.media_root, slip, "pdf");
+	auto                       screen = f.open();
+
+	click(*screen, "documents-delete-" + std::to_string(slip));
+	{
+		// Another connection holds a read past the busy timeout: the delete
+		// takes the write lock and runs, and only its COMMIT is refused.
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(f.fixture.db_path.string()));
+		Wt::Dbo::Transaction held{other};
+		other.query<int>("select count(*) from sqlite_master").resultValue();
+		CHECK_NOTHROW(click(*screen, "documents-delete-document-action"));
+		held.commit();
+	}
+	CHECK(summary(*screen) == "That could not be done just now, so nothing changed. Try again in a moment.");
+	CHECK(has(render(*screen), "id=\"documents-row-" + std::to_string(slip) + "\""));
+	CHECK(std::filesystem::exists(file));
+	documents::document_db fresh{f.fixture.db_path.string()};
+	CHECK(fresh.find(slip).has_value());
+}

@@ -1,6 +1,5 @@
 #include "admin/documents_admin.hpp"
 
-#include <Wt/Dbo/Exception.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WCheckBox.h>
@@ -17,7 +16,6 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
-#include <iostream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -107,24 +105,6 @@ namespace admin
 				return access_changed_message(what_did_not_happen, std::string{permission_phrase});
 			}
 			return std::string{};
-		}
-
-		// A write to the documents store that cannot be had (the lock held
-		// past db::busy_timeout_ms, or any other database failure) answers
-		// busy, so a press says "nothing changed" rather than ending in an
-		// exception: document_db's heading and update writes throw.
-		template<class Write>
-		auto guarded(Write&& write) -> decltype(write())
-		{
-			try
-			{
-				return write();
-			}
-			catch(const Wt::Dbo::Exception& e)
-			{
-				std::cerr << "documents: a write failed: " << e.what() << '\n';
-				return std::unexpected{documents::document_error::busy};
-			}
 		}
 
 		std::optional<documents::heading_entry> find_heading(documents::document_db& db, long long id)
@@ -305,13 +285,9 @@ namespace admin
 				}
 				clear_field_error(m_field);
 				const auto typed  = m_field.control->valueText().toUTF8();
-				const auto result = guarded([&]() -> std::expected<void, documents::document_error> {
-					if(m_id.has_value())
-					{
-						return m_deps.db.rename_heading(*m_id, typed);
-					}
-					return m_deps.db.add_heading(typed).transform([](long long) {});
-				});
+				const auto result = m_id.has_value()
+				                      ? m_deps.db.rename_heading(*m_id, typed)
+				                      : m_deps.db.add_heading(typed).transform([](long long) {});
 				if(!result)
 				{
 					const auto sentence = documents::heading_sentence_for(result.error());
@@ -395,7 +371,7 @@ namespace admin
 					m_status.report(*refusal);
 					return;
 				}
-				const auto result = m_heading ? guarded([&] { return m_deps.db.delete_heading(m_id); })
+				const auto result = m_heading ? m_deps.db.delete_heading(m_id)
 				                              : documents::remove_document(m_deps.db, m_deps.media_dir, m_id);
 				if(!result)
 				{
@@ -739,7 +715,7 @@ namespace admin
 		else
 		{
 			const auto id = *m_options.editing;
-			result = guarded([&] { return m_deps.db.update_document(id, fields); }).transform([id] { return id; });
+			result = m_deps.db.update_document(id, fields).transform([id] { return id; });
 		}
 
 		if(!result)
@@ -1072,7 +1048,7 @@ namespace admin
 		{
 			return;
 		}
-		const auto result = guarded([&] { return m_deps.db.move_heading(id, m); });
+		const auto result = m_deps.db.move_heading(id, m);
 		reload();
 		if(!result)
 		{
@@ -1092,7 +1068,7 @@ namespace admin
 		{
 			return;
 		}
-		const auto result = guarded([&] { return m_deps.db.move_document(id, m); });
+		const auto result = m_deps.db.move_document(id, m);
 		reload();
 		if(!result)
 		{
@@ -1166,9 +1142,9 @@ namespace admin
 		std::expected<void, documents::document_error> result;
 		if(m_editing.has_value())
 		{
-			result = guarded([&] { return m_deps.db.rename_heading(*m_editing, typed); });
+			result = m_deps.db.rename_heading(*m_editing, typed);
 		}
-		else if(const auto added = guarded([&] { return m_deps.db.add_heading(typed); }); added)
+		else if(const auto added = m_deps.db.add_heading(typed); added)
 		{
 			saved = *added;
 		}
@@ -1260,7 +1236,7 @@ namespace admin
 		{
 			return;
 		}
-		const auto result = guarded([&] { return m_deps.db.delete_heading(id); });
+		const auto result = m_deps.db.delete_heading(id);
 		reload();
 		if(!result)
 		{

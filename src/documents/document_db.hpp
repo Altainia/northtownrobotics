@@ -66,8 +66,14 @@ namespace documents
 	// the first column added needs the pragma_table_info guard). Every
 	// read-then-write takes the write lock first (db::read_then_write), so it
 	// waits out another writer for db::busy_timeout_ms rather than failing at
-	// once on promoting a read lock. Positions are unique within their scope
-	// (the headings; a heading's documents) and may have gaps.
+	// once on promoting a read lock. **No write throws a Wt::Dbo::Exception**:
+	// one raised anywhere in it, a COMMIT that cannot get the exclusive lock
+	// among them, is rolled back with the session's queued changes forgotten
+	// (db::read_then_write::rollback) and answered busy (the lock not had) or
+	// failed (anything else), so a write reported as failed is never flushed
+	// by this long-lived session's next transaction. Positions are unique
+	// within their scope (the headings; a heading's documents) and may have
+	// gaps.
 	// Selects document_db's read-only constructor: find() only, no
 	// migration. A tag a call site must name, as auth::read_only_session_lookup.
 	struct read_only_lookup_t
@@ -114,8 +120,9 @@ namespace documents
 		// commits only when it answered true. A false answers file_failed and
 		// rolls the row back, so no other connection ever sees a row without
 		// its file. Without `place_file`, just the row. A database failure
-		// (the commit's among them) throws Wt::Dbo::Exception; the caller
-		// removes a file `place_file` already placed.
+		// after `place_file` ran (the commit's among them) answers busy or
+		// failed with the row rolled back; the caller removes the file
+		// `place_file` placed.
 		std::expected<long long, document_error> insert_document(const document_fields&               f,
 		                                                         std::string_view                     display_name,
 		                                                         std::string_view                     kind,
@@ -123,15 +130,11 @@ namespace documents
 		                                                         long long                            uploaded_by,
 		                                                         const std::function<bool(long long)>& place_file = {});
 
-		// Removes row `id` once `before` has answered true for it, all under
-		// the write lock, taken before the row is read: what `before` does
-		// (removing the file) happens only while no other writer can come
-		// between it and the row's delete. not_found when there is no row;
-		// file_failed when `before` answered false (the row is kept). A
-		// database failure throws Wt::Dbo::Exception before `before` runs, or
-		// after it with the row kept.
-		std::expected<void, document_error> remove_after(long long                                       id,
-		                                                 const std::function<bool(const document_entry&)>& before);
+		// The row half of document_store's remove_document: deletes row `id`
+		// and commits, answering the row as it was so the caller can remove
+		// its file AFTER the commit (a row is never left naming a file already
+		// gone). not_found when there is no row.
+		std::expected<document_entry, document_error> remove_row(long long id);
 
 	private:
 		Wt::Dbo::Session       m_dbo;
