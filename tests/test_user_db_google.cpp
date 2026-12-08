@@ -626,3 +626,67 @@ TEST_CASE("verify_password answers only the account's current password, and neve
 	// Changes nothing: no event, no notice.
 	CHECK(f.notices.empty());
 }
+
+// ── Proved once, changed later (Task 4 fix round 1): a check of the password
+// yields the stored hash it matched; each change takes that hash in place of
+// the password, and compares it inside its own write. ──
+
+TEST_CASE("prove_password answers the stored hash it matched, and nothing for a wrong password")
+{
+	fixture    f;
+	const auto id = f.password_user("alice", "Alice");
+	const auto proof = f.db.prove_password(id, password);
+	REQUIRE(proof.has_value());
+	CHECK_FALSE(proof->empty());
+	CHECK(proof->find(password) == std::string::npos);
+	CHECK_FALSE(f.db.prove_password(id, "not-the-passphrase").has_value());
+	CHECK_FALSE(f.db.prove_password(id + 1000, password).has_value());
+	const auto google = f.google_user("bob", "Bob", "sub-bob");
+	CHECK_FALSE(f.db.prove_password(google, "").has_value());
+}
+
+TEST_CASE("each proved change goes through with a fresh proof")
+{
+	fixture    f;
+	const auto id = f.password_user("alice", "Alice");
+	CHECK(f.db.link_google_proved(id, *f.db.prove_password(id, password), {"sub-alice", "a@school.example"}).error ==
+	      auth::credential_error::none);
+	CHECK(f.db.unlink_google_proved(id, "", "", *f.db.prove_password(id, password)).error ==
+	      auth::credential_error::none);
+	REQUIRE(f.db.link_google(id, password, {"sub-alice", "a@school.example"}).error == auth::credential_error::none);
+	CHECK(f.db.remove_password_proved(id, "", "", *f.db.prove_password(id, password)).error ==
+	      auth::credential_error::none);
+	CHECK_FALSE(f.db.find_user_by_id(id)->password_set);
+}
+
+TEST_CASE("a proof made before the password changed is refused by every proved change, and changes nothing")
+{
+	fixture    f;
+	const auto id    = f.password_user("alice", "Alice");
+	const auto proof = f.db.prove_password(id, password);
+	REQUIRE(proof.has_value());
+	REQUIRE(f.db.change_password(id, "", "", password, "another-fine-passphrase").error ==
+	        auth::change_password_error::none);
+
+	const auto linked = f.db.link_google_proved(id, *proof, {"sub-alice", "a@school.example"});
+	CHECK(linked.error == auth::credential_error::stale_proof);
+	CHECK_FALSE(linked.sentence.empty());
+	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
+
+	const auto fresh = f.db.prove_password(id, "another-fine-passphrase");
+	REQUIRE(fresh.has_value());
+	REQUIRE(f.db.link_google_proved(id, *fresh, {"sub-alice", "a@school.example"}).error == auth::credential_error::none);
+	CHECK(f.db.unlink_google_proved(id, "", "", *proof).error == auth::credential_error::stale_proof);
+	CHECK(f.db.remove_password_proved(id, "", "", *proof).error == auth::credential_error::stale_proof);
+	CHECK(f.db.find_user_by_id(id)->password_set);
+	CHECK(f.db.find_by_google("sub-alice").has_value());
+}
+
+TEST_CASE("an empty proof is refused, whatever the account holds")
+{
+	fixture    f;
+	const auto id = f.google_user("gina", "Gina", "sub-gina");
+	CHECK(f.db.remove_password_proved(id, "", "", "").error == auth::credential_error::stale_proof);
+	CHECK(f.db.unlink_google_proved(id, "", "", "").error == auth::credential_error::stale_proof);
+	CHECK(f.db.find_by_google("sub-gina").has_value());
+}

@@ -4803,3 +4803,33 @@ TEST_CASE("a Google-only account has no Change password, says how to add one, an
 	REQUIRE(summary != nullptr);
 	CHECK(summary->text().toUTF8().find("password not set") != std::string::npos);
 }
+
+TEST_CASE("signing out on the tab forgets a Link Google press, so a late answer links nothing")
+{
+	google_account_fixture f;
+	const auto             widget  = f.render();
+	auto* const            section = dynamic_cast<members_section*>(widget.get());
+	REQUIRE(section != nullptr);
+	auto mark = ui::prove(ui::sign_in_methods_deps{.users                  = f.db,
+	                                               .session                = f.session,
+	                                               .login_ip_limiter       = f.ip_limiter,
+	                                               .login_username_limiter = f.username_limiter,
+	                                               .source_ip              = "203.0.113.10",
+	                                               .mail                   = f.mail_service,
+	                                               .check                  = {},
+	                                               .google                 = f.google.get(),
+	                                               .clock                  = {}},
+	                      "a-fine-passphrase");
+	REQUIRE(mark.has_value());
+	bool called = false;
+	section->link_runner_for_test().start_for_test(*mark, [&](bool, std::string_view) { called = true; });
+
+	REQUIRE(section->link_runner_for_test().pending());
+	click(widget.get(), "account-sign-out");
+	CHECK_FALSE(f.session.logged_in);
+	// The proof is gone with the sign-in, not merely unusable.
+	CHECK_FALSE(section->link_runner_for_test().pending());
+	section->link_runner_for_test().answered({auth::google_answer::kind::identity, {"sub-alice", "a@school.example"}});
+	CHECK_FALSE(called);
+	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
+}

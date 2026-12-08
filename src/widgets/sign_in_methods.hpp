@@ -69,6 +69,26 @@ namespace ui
 	inline constexpr std::string_view method_unavailable_message =
 	  "That isn't available for this account now. Nothing was changed.";
 
+	inline constexpr std::string_view proof_expired_message =
+	  "Your password check has expired. Enter your current password again.";
+
+	// How long a password check stands: past it, the confirmation or Google's
+	// answer asks for the password again.
+	inline constexpr auto proof_lifetime = std::chrono::minutes{5};
+
+	// What Continue keeps once the current password is checked, in place of
+	// the password (no plaintext outlives the press that typed it): whose
+	// account, which sign-in (its token hash), the stored hash the password
+	// matched (each change compares it inside its own write:
+	// user_db::*_proved) and when.
+	struct proved_mark
+	{
+		long long                             user_id{0};
+		std::string                           token_hash;
+		std::string                           password_hash;
+		std::chrono::steady_clock::time_point at{};
+	};
+
 	// "Linked to alex@school.org".
 	std::string linked_to(const std::string& google_email);
 
@@ -126,6 +146,20 @@ namespace ui
 
 	sign_in_methods_deps sign_in_methods_deps_from(const render_context& ctx);
 
+	// This session's proof of `typed` (nullopt for a wrong password).
+	std::optional<proved_mark> prove(const sign_in_methods_deps& deps, const std::string& typed);
+
+	// Whether `mark` may be used now: by the account and sign-in that made
+	// it, within proof_lifetime.
+	enum class mark_use
+	{
+		good,
+		// Another account, or another sign-in of it, holds the session now.
+		other_sign_in,
+		expired,
+	};
+	mark_use judge(const proved_mark& mark, const sign_in_methods_deps& deps);
+
 	// The rows of the Signing in card's list (`list` is its <ul>): Password,
 	// then Google. Each control is a button with JavaScript (calling `open`)
 	// and a link to its page without.
@@ -136,11 +170,13 @@ namespace ui
 	};
 	void add_sign_in_rows(Wt::WContainerWidget* list, const sign_in_offer& offer, const sign_in_row_actions& actions);
 
-	// Linking: holds the proved password while the person is at Google, and
-	// links the account Google answers for this press (auth::google_attempt,
-	// which answers only in the session that pressed). Owned by something that
-	// outlives the redirect (members_section, the link page), never by a popup's
-	// content.
+	// Linking: holds the password's proof (never the password) while the
+	// person is at Google, and links the account Google answers for this
+	// press (auth::google_attempt, which answers only in the session that
+	// pressed) to the account that pressed, while its sign-in is the one that
+	// pressed and within proof_lifetime. Owned by something that outlives the
+	// redirect (members_section, the link page), never by a popup's content;
+	// cleared by a rebuild of My account (a sign-in or sign-out on the tab).
 	class google_link_runner
 	{
 	public:
@@ -153,20 +189,27 @@ namespace ui
 		google_link_runner(const google_link_runner&)            = delete;
 		google_link_runner& operator=(const google_link_runner&) = delete;
 
-		// Leaves for Google (a full-page redirect); `password` was proved by
-		// the caller and is checked again by link_google.
-		void start(std::string password, done_fn done);
+		// Leaves for Google (a full-page redirect) holding `mark`.
+		void start(proved_mark mark, done_fn done);
 
 		// Google's answer for this press. Public so tests can answer for Google.
 		void answered(const auth::google_answer& answer);
 
-		// Tests: hold the password and the callback without leaving for Google.
-		void start_for_test(std::string password, done_fn done);
+		// Forgets the press: a later answer does nothing. The attempt is kept
+		// alive until the next start, in case this runs inside its answer.
+		void clear();
+
+		// Tests: hold the mark and the callback without leaving for Google.
+		void start_for_test(proved_mark mark, done_fn done);
+
+		// Whether a press is waiting for Google's answer (holding its proof).
+		bool pending() const { return m_mark.has_value(); }
 
 	private:
 		sign_in_methods_deps                  m_deps;
 		std::unique_ptr<auth::google_attempt> m_attempt;
-		std::optional<std::string>            m_password;
+		std::unique_ptr<auth::google_attempt> m_retired;
+		std::optional<proved_mark>            m_mark;
 		done_fn                               m_done;
 	};
 
@@ -182,10 +225,12 @@ namespace ui
 
 	// One change's proof and question: "Current password", then Continue
 	// (Continue to Google for a link). A wrong password, or the sign-in
-	// limiters, refuse on the field; the right one hands a link to
-	// `to_google` (the form's last act), or asks "are you sure?" for the
-	// others and, confirmed, makes the change and hands its sentence to
-	// `on_done` (the form's last act: the popup closes, destroying it).
+	// limiters, refuse on the field; the right one becomes a proved_mark
+	// (the field emptied) and hands a link to `to_google` (the form's last
+	// act), or asks "are you sure?" for the others and, confirmed within
+	// proof_lifetime by the same sign-in, makes the change and hands its
+	// sentence to `on_done` (the form's last act: the popup closes,
+	// destroying it).
 	class method_change_form: public Wt::WContainerWidget
 	{
 	public:
@@ -193,7 +238,7 @@ namespace ui
 		                   method_change                           change,
 		                   method_form_mode                        mode,
 		                   confirm_popup*                          popup,
-		                   std::function<void(std::string)>        to_google,
+		                   std::function<void(proved_mark)>        to_google,
 		                   std::function<void(std::string_view)>   on_done);
 
 		status_region& status() { return m_status; }
@@ -216,15 +261,15 @@ namespace ui
 		method_change                         m_change;
 		method_form_mode                      m_mode;
 		confirm_popup*                        m_popup{nullptr};
-		std::function<void(std::string)>      m_to_google;
+		std::function<void(proved_mark)>      m_to_google;
 		std::function<void(std::string_view)> m_on_done;
 		status_region                         m_status;
 		form_field                            m_current;
 		Wt::WContainerWidget*                 m_actions{nullptr};
 		Wt::WPushButton*                      m_continue{nullptr};
 		Wt::WContainerWidget*                 m_inline{nullptr};
-		// The password Continue proved, until the question is answered.
-		std::optional<std::string>            m_proved;
+		// Continue's proof, until the question is answered or kept.
+		std::optional<proved_mark>            m_proved;
 		std::chrono::steady_clock::time_point m_asked_at{};
 	};
 

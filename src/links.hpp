@@ -177,13 +177,6 @@ namespace links
 		return colon == std::string_view::npos || colon > url.find_first_of("/?#");
 	}
 
-	// True when `url` is an address on the web a visitor's browser can open:
-	// http:// or https:// (any case) with a host (host_of). Not javascript:,
-	// data:, mailto: or any other scheme, not a path, not protocol-relative,
-	// and not a bare "acme.com", which a browser resolves against this site.
-	// What a field that holds another site's address must hold before it is
-	// drawn as a link: an href passes through Wt as written, so a javascript:
-	// one would run on this site's origin when clicked.
 	// Whether `url` holds a byte a header or an address must never carry
 	// as written: a space or a control character (0x00 to 0x20), or DEL. A
 	// caller sending a browser somewhere by an address it was handed refuses
@@ -201,6 +194,13 @@ namespace links
 		return false;
 	}
 
+	// True when `url` is an address on the web a visitor's browser can open:
+	// http:// or https:// (any case) with a host (host_of). Not javascript:,
+	// data:, mailto: or any other scheme, not a path, not protocol-relative,
+	// and not a bare "acme.com", which a browser resolves against this site.
+	// What a field that holds another site's address must hold before it is
+	// drawn as a link: an href passes through Wt as written, so a javascript:
+	// one would run on this site's origin when clicked.
 	inline bool is_web_address(std::string_view url)
 	{
 		url = text::trim(url);

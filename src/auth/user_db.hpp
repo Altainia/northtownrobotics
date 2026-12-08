@@ -187,6 +187,9 @@ namespace auth
 		weak_password,
 		// A transaction already open, or the account changed underneath.
 		busy,
+		// A *_proved change: the proof is empty, or the password has changed
+		// since it was proved.
+		stale_proof,
 	};
 
 	struct credential_result
@@ -540,6 +543,14 @@ namespace auth
 		// remove; each change checks it again inside its own write.
 		bool verify_password(long long user_id, const std::string& password);
 
+		// The proof a change takes in place of the password: the stored hash
+		// `password` matched (nullopt for a wrong one, no password or no
+		// account, at a password check's cost whatever the answer). My account
+		// checks the password once, at the press that typed it, and keeps
+		// only this, never the password, until the change runs (spec
+		// 2026-12-08-google-sign-in, Task 4 fix round 1).
+		std::optional<std::string> prove_password(long long user_id, const std::string& password);
+
 		// ── Google (spec 2026-12-08-google-sign-in) ──────────────────────────
 		// Every change is proved by the current password; Google is never a
 		// proof (spec revised 2026-12-08: Google does not support
@@ -588,6 +599,23 @@ namespace auth
 		                                  const std::string& keep_token_hash,
 		                                  const std::string& keep_browser_id,
 		                                  const std::string& current_password);
+
+		// The three changes above, proved by prove_password's answer in
+		// place of the password: each compares it with the stored hash inside
+		// its own write, and refuses an empty one or one the password has
+		// changed since as stale_proof. Otherwise the same rules, events,
+		// notices and sign-ins ended.
+		credential_result link_google_proved(long long              user_id,
+		                                     const std::string&     proved_hash,
+		                                     const google_identity& google);
+		credential_result unlink_google_proved(long long          user_id,
+		                                       const std::string& keep_token_hash,
+		                                       const std::string& keep_browser_id,
+		                                       const std::string& proved_hash);
+		credential_result remove_password_proved(long long          user_id,
+		                                         const std::string& keep_token_hash,
+		                                         const std::string& keep_browser_id,
+		                                         const std::string& proved_hash);
 
 		// Called for each of the three changes above, inside its transaction,
 		// when the account has a verified address. Unset (the default, and
@@ -1026,6 +1054,9 @@ namespace auth
 		// public function is the wrapper. Assumes the caller holds a
 		// transaction.
 		bool                      has_usable_credential_locked(long long user_id);
+		// The password checked for a change: not_found, wrong_password, or
+		// none with the stored hash it matched in `proved`.
+		credential_result proof_for_change(long long user_id, const std::string& password, std::string& proved);
 		// Writes by.stored_id(): 0 for the system, as auth_event has always stored it.
 		void                      record_event_locked(const actor&       by,
 		                                              long long          subject_id,

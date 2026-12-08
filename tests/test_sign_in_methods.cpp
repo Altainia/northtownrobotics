@@ -127,7 +127,7 @@ namespace
 		ui::actor_check check{live_actor()};
 
 		std::vector<std::string> done;
-		std::vector<std::string> to_google;
+		std::vector<ui::proved_mark> to_google;
 
 		explicit fixture(bool ajax = true)
 		{
@@ -173,6 +173,14 @@ namespace
 			return db.verify_session_token(other_browser_token, out);
 		}
 
+		// This session's proof of `password`, as Continue makes it.
+		ui::proved_mark mark()
+		{
+			auto made = ui::prove(deps(), password);
+			REQUIRE(made.has_value());
+			return *made;
+		}
+
 		bool this_browser_signed_in()
 		{
 			auth::session_data out;
@@ -197,7 +205,7 @@ namespace
 				popup = root->addNew<ui::confirm_popup>("account-page-confirm");
 			}
 			form = root->addNew<ui::method_change_form>(
-			  f.deps(), change, mode, popup, [this](std::string typed) { f.to_google.push_back(std::move(typed)); },
+			  f.deps(), change, mode, popup, [this](ui::proved_mark mark) { f.to_google.push_back(std::move(mark)); },
 			  [this](std::string_view sentence) { f.done.emplace_back(sentence); });
 		}
 
@@ -394,7 +402,7 @@ TEST_CASE("the sign-in limiters refuse a press before the password is checked")
 	                           .check                  = f.check,
 	                           .google                 = f.google,
 	                           .clock                  = deps.clock},
-	  ui::method_change::remove_password, ui::method_form_mode::page, nullptr, [](std::string) {},
+	  ui::method_change::remove_password, ui::method_form_mode::page, nullptr, [](ui::proved_mark) {},
 	  [](std::string_view) {});
 	dynamic_cast<Wt::WLineEdit*>(form->password_field())->setText(password);
 	form->submit();
@@ -518,6 +526,13 @@ TEST_CASE("without JavaScript the question is drawn in place, Keep it first and 
 	CHECK(dynamic_cast<Wt::WPushButton*>(safe)->text().toUTF8() == "Keep it");
 	const auto html = render(*h.root);
 	CHECK(html.find("id=\"password-remove-safe\"") < html.find("id=\"password-remove-action\""));
+	// A native submit without scripts, past the emptied required field.
+	for(const auto* const id: {"password-remove-safe", "password-remove-action"})
+	{
+		auto* const answer = dynamic_cast<Wt::WWebWidget*>(find_by_id(h.root, id));
+		REQUIRE(answer != nullptr);
+		CHECK(answer->attributeValue("formnovalidate") == "formnovalidate");
+	}
 	// The Continue button is gone while asking, so a second press where it
 	// was never lands on the action.
 	auto* const go = find_by_id(h.root, "password-remove-submit");
@@ -563,14 +578,20 @@ TEST_CASE("Link refuses a wrong password and never leaves for Google")
 	CHECK(error->text().toUTF8() == "That isn't your current password.");
 }
 
-TEST_CASE("Link with the right password leaves for Google holding it, and asks nothing")
+TEST_CASE("Link with the right password leaves for Google holding a proof, never the password")
 {
 	fixture   f;
 	form_host h{f, ui::method_change::link_google, ui::method_form_mode::popup};
 	h.type(password);
 	h.form->submit();
 	REQUIRE(f.to_google.size() == 1);
-	CHECK(f.to_google[0] == password);
+	const auto& mark = f.to_google[0];
+	CHECK(mark.user_id == f.user_id);
+	CHECK(mark.token_hash == f.session.token_hash);
+	CHECK_FALSE(mark.password_hash.empty());
+	CHECK(mark.password_hash != password);
+	CHECK(mark.at == f.clock_now);
+	CHECK(h.form->password_field()->valueText().empty());
 	CHECK_FALSE(h.popup->is_open());
 }
 
@@ -580,7 +601,7 @@ TEST_CASE("Google's answer for this press links that account, ends nothing and s
 	ui::google_link_runner  runner{f.deps()};
 	std::vector<std::string> said;
 	bool                     linked = false;
-	runner.start_for_test(password, [&](bool ok, std::string_view s) {
+	runner.start_for_test(f.mark(), [&](bool ok, std::string_view s) {
 		linked = ok;
 		said.emplace_back(s);
 	});
@@ -607,7 +628,7 @@ TEST_CASE("a Google account linked to another account is refused with the data l
 	ui::google_link_runner runner{f.deps()};
 	std::string            said;
 	bool                   linked = true;
-	runner.start_for_test(password, [&](bool ok, std::string_view s) {
+	runner.start_for_test(f.mark(), [&](bool ok, std::string_view s) {
 		linked = ok;
 		said   = s;
 	});
@@ -624,11 +645,11 @@ TEST_CASE("a cancel or a failure at Google links nothing and says so")
 	fixture                f;
 	ui::google_link_runner runner{f.deps()};
 	std::string            said;
-	runner.start_for_test(password, [&](bool, std::string_view s) { said = s; });
+	runner.start_for_test(f.mark(), [&](bool, std::string_view s) { said = s; });
 	runner.answered({auth::google_answer::kind::cancelled, {}});
 	CHECK(said == auth::google_cancelled_sentence);
 
-	runner.start_for_test(password, [&](bool, std::string_view s) { said = s; });
+	runner.start_for_test(f.mark(), [&](bool, std::string_view s) { said = s; });
 	runner.answered({auth::google_answer::kind::failed, {}});
 	CHECK(said == auth::google_failed_sentence);
 	CHECK_FALSE(f.db.find_user_by_id(f.user_id)->google_linked);
@@ -640,7 +661,7 @@ TEST_CASE("an answer after the sign-in ended links nothing and says nothing")
 	f.check = signed_out_actor();
 	ui::google_link_runner runner{f.deps()};
 	bool                   called = false;
-	runner.start_for_test(password, [&](bool, std::string_view) { called = true; });
+	runner.start_for_test(f.mark(), [&](bool, std::string_view) { called = true; });
 	runner.answered({auth::google_answer::kind::identity, {"sub-alice", "alice@school.example"}});
 	CHECK_FALSE(called);
 	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
@@ -704,4 +725,120 @@ TEST_CASE("the sign-in notice is queued in the change's transaction for a confir
 	CHECK(contains(pending[0].msg.body, "linked a Google account"));
 	CHECK_FALSE(contains(pending[0].msg.body, "alice@school.example"));
 	CHECK_FALSE(contains(pending[0].msg.body, "sub-alice"));
+}
+
+// ── Fix round 1: a proof, never the password; bound to the account and
+// sign-in that pressed; five minutes at most ──
+
+TEST_CASE("Continue empties the password field for every change")
+{
+	fixture   f;
+	f.link();
+	form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::popup};
+	h.type(password);
+	h.form->submit();
+	REQUIRE(h.popup->is_open());
+	CHECK(h.form->password_field()->valueText().empty());
+}
+
+TEST_CASE("an answer after the presser signed out and someone else signed in links nothing")
+{
+	fixture    f;
+	const auto pressed = f.mark();
+	ui::google_link_runner runner{f.deps()};
+	bool                   called = false;
+	runner.start_for_test(pressed, [&](bool, std::string_view) { called = true; });
+
+	// Alice signs out on the shared computer; Bob signs in on the same tab.
+	const auto bob = f.db.create_user("bob", "Bob", auth::role::student, auth::actor::system());
+	REQUIRE(bob.has_value());
+	REQUIRE(f.db.redeem_claim(bob->claim_token, password).error == auth::claim_error::none);
+	auth::clear_sign_in(f.session);
+	REQUIRE(f.db.authenticate("bob", password, f.session));
+	f.db.create_session_token(f.session);
+
+	runner.answered({auth::google_answer::kind::identity, {"sub-alice", "alice@school.example"}});
+	CHECK_FALSE(called);
+	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
+	CHECK_FALSE(f.db.find_user_by_id(bob->user_id)->google_linked);
+	CHECK_FALSE(f.db.find_user_by_id(f.user_id)->google_linked);
+}
+
+TEST_CASE("an answer after the same account signed in again (a new sign-in) links nothing")
+{
+	fixture    f;
+	const auto pressed = f.mark();
+	ui::google_link_runner runner{f.deps()};
+	bool                   called = false;
+	runner.start_for_test(pressed, [&](bool, std::string_view) { called = true; });
+	auth::clear_sign_in(f.session);
+	REQUIRE(f.db.authenticate("alice", password, f.session));
+	f.db.create_session_token(f.session);
+	runner.answered({auth::google_answer::kind::identity, {"sub-alice", "alice@school.example"}});
+	CHECK_FALSE(called);
+	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
+}
+
+TEST_CASE("a cleared runner answers nothing")
+{
+	fixture                f;
+	ui::google_link_runner runner{f.deps()};
+	bool                   called = false;
+	runner.start_for_test(f.mark(), [&](bool, std::string_view) { called = true; });
+	runner.clear();
+	runner.answered({auth::google_answer::kind::identity, {"sub-alice", "alice@school.example"}});
+	CHECK_FALSE(called);
+	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
+}
+
+TEST_CASE("an answer more than five minutes after the check says it expired and links nothing")
+{
+	fixture                f;
+	ui::google_link_runner runner{f.deps()};
+	std::string            said;
+	bool                   linked = true;
+	runner.start_for_test(f.mark(), [&](bool ok, std::string_view s) {
+		linked = ok;
+		said   = s;
+	});
+	f.clock_now += std::chrono::minutes{5} + 1s;
+	runner.answered({auth::google_answer::kind::identity, {"sub-alice", "alice@school.example"}});
+	CHECK_FALSE(linked);
+	CHECK(said == ui::proof_expired_message);
+	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
+}
+
+TEST_CASE("a confirmation more than five minutes after the check says it expired and asks again")
+{
+	fixture f{false};
+	f.link();
+	form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::page};
+	h.type(password);
+	h.form->submit();
+	REQUIRE(find_by_id(h.root, "google-unlink-question") != nullptr);
+	f.clock_now += std::chrono::minutes{5} + 1s;
+	h.form->confirm();
+	CHECK(f.db.find_by_google("sub-alice").has_value());
+	CHECK(f.done.empty());
+	CHECK(find_by_id(h.root, "google-unlink-question") == nullptr);
+	CHECK(h.form->status().summary()->text().toUTF8() == ui::proof_expired_message);
+	// Pressing the action again (a forged post) does nothing.
+	h.form->confirm();
+	CHECK(f.db.find_by_google("sub-alice").has_value());
+}
+
+TEST_CASE("a confirmation after the password changed elsewhere is refused and changes nothing")
+{
+	fixture   f;
+	f.link();
+	form_host h{f, ui::method_change::remove_password, ui::method_form_mode::popup};
+	h.type(password);
+	h.form->submit();
+	REQUIRE(f.db.change_password(f.user_id, "", "", password, "another-fine-passphrase").error ==
+	        auth::change_password_error::none);
+	f.clock_now += 2s;
+	h.form->confirm();
+	CHECK(f.db.find_user_by_id(f.user_id)->password_set);
+	CHECK(f.done.empty());
+	CHECK_FALSE(h.form->status().summary()->isHidden());
 }

@@ -260,6 +260,27 @@ async function expectRetiredAtNextPress(page: Page) {
   await expect(page.locator('[role="status"][aria-live="polite"]', { hasText: SIGNED_OUT })).toBeVisible();
 }
 
+// A second tab of the acting browser on the task board: it stays signed in
+// after an unlink or a removal (this browser's sign-ins are kept).
+async function siblingTab(context: BrowserContext, javaScriptEnabled: boolean) {
+  const tab = await context.newPage();
+  await gotoSettled(tab, '/tasks');
+  if (javaScriptEnabled) await tab.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  await expect(tab.locator('#tasks-tab-archive')).toBeVisible();
+  return tab;
+}
+
+async function expectStillSignedIn(tab: Page, javaScriptEnabled: boolean) {
+  if (javaScriptEnabled) {
+    await clickSettled(tab, '#tasks-tab-archive');
+  } else {
+    await gotoSettled(tab, '/tasks/archive');
+  }
+  await expect(tab).toHaveURL(/\/tasks\/archive$/);
+  await expect(tab.locator('#tasks-tab-archive')).toHaveAttribute('aria-current', 'page');
+  await expect(tab.locator('#signin-username')).toHaveCount(0);
+}
+
 // Unlink Google… or Remove password…: the password, then the question, a
 // hasty press ignored, then the change. Leaves the page on the sentence.
 async function removeWay(
@@ -828,8 +849,13 @@ test.describe('Google', () => {
         await linkInMyAccount(page, javaScriptEnabled);
         await expectLinked(page, javaScriptEnabled, google.email);
         const other = await otherBrowser(browser, account.username);
+        // Without scripts Wt tracks a tab's session by a cookie the browser's
+        // tabs share, so a second tab opened mid-change would take over the
+        // first's Wt session: it is opened after the change instead.
+        const before = javaScriptEnabled ? await siblingTab(context, true) : undefined;
         try {
           await removeWay(page, javaScriptEnabled, 'google-unlink', "You won't be able to sign in with Google.");
+          // This browser's other tab stays signed in.
           if (javaScriptEnabled) {
             await expect(page.locator('#signin-card-status')).toHaveText(UNLINKED);
             await expect(page.locator('#signin-card-heading')).toBeFocused();
@@ -839,6 +865,7 @@ test.describe('Google', () => {
           }
           await expect(page.locator('#signin-google-status')).toHaveText('not linked');
           await expect(page.locator('.account-panel')).toBeVisible();
+          await expectStillSignedIn(before ?? (await siblingTab(context, false)), javaScriptEnabled);
 
           // The other browser's tab finds out at its next press.
           await expectRetiredAtNextPress(other.page);
@@ -875,8 +902,13 @@ test.describe('Google', () => {
         await linkInMyAccount(page, javaScriptEnabled);
         await expectLinked(page, javaScriptEnabled, google.email);
         const other = await otherBrowser(browser, account.username);
+        // Without scripts Wt tracks a tab's session by a cookie the browser's
+        // tabs share, so a second tab opened mid-change would take over the
+        // first's Wt session: it is opened after the change instead.
+        const before = javaScriptEnabled ? await siblingTab(context, true) : undefined;
         try {
           await removeWay(page, javaScriptEnabled, 'password-remove', "You'll sign in with Google only.");
+          // This browser's other tab stays signed in.
           if (javaScriptEnabled) {
             await expect(page.locator('#signin-card-status')).toHaveText(REMOVED);
           } else {
@@ -889,6 +921,7 @@ test.describe('Google', () => {
           await expect(page.locator('#change-password-open, #change-password-link')).toHaveCount(0);
           await expect(page.locator('#google-unlink-open, #google-unlink-page')).toHaveCount(0);
           await expect(page.locator('.account-summary')).toContainText('password not set');
+          await expectStillSignedIn(before ?? (await siblingTab(context, false)), javaScriptEnabled);
 
           await expectRetiredAtNextPress(other.page);
         } finally {
@@ -956,9 +989,10 @@ test.describe('Google', () => {
       await clickSettled(page, '#google-unlink-safe');
       await expect(page.locator('dialog#account-page-confirm[open]')).toHaveCount(0);
       await expect(page.locator('#google-unlink-submit')).toBeFocused();
-      // The password is still typed, so closing asks first.
+      // Continue emptied the password field, so nothing typed is left and
+      // closing asks nothing.
+      await expect(page.locator('#google-unlink-current')).toHaveValue('');
       await page.keyboard.press('Escape');
-      await clickSettled(page, '#signin-method-dialog-discard');
       await expect(page.locator('dialog#signin-method-dialog[open]')).toHaveCount(0);
       await gotoSettled(page, '/members');
       await expect(page.locator('#signin-google-status')).toHaveText(`Linked to ${google.email}`);

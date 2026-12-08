@@ -2335,6 +2335,50 @@ const states: PageState[] = [
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('removed', scheme))),
   },
   {
+    // A link refused after the trip to Google (Cancel at Google here): the
+    // card's summary says so, focused, and the card is as it was.
+    name: '/members, a refused Link Google account said on the card',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = waysStudent('linkrefused', scheme);
+      await signedInOnMembers(page, username);
+      await useGoogleIdentity(page.context(), {
+        sub: `sub-${username}-${randomUUID().slice(0, 8)}`,
+        email: `${username}@school.example`,
+        refuse: true,
+      });
+      await clickSettled(page, '#google-link-open');
+      await page.locator('#google-link-current').fill(A11Y_BELL_STUDENT_PASSWORD);
+      await clickSettled(page, '#google-link-submit');
+      await expect(page.locator('#signin-card-summary')).toContainText('Google sign-in was cancelled.');
+    },
+    present: ['#signin-card-summary', '#google-link-open', '#signin-google-status'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('linkrefused', scheme))),
+  },
+  {
+    // /account/google/link without JavaScript, done: the sentence and the
+    // link back.
+    name: '/account/google/link without JavaScript, linked',
+    session: 'signed out',
+    scripted: false,
+    posted: true,
+    reach: async (page, scheme) => {
+      const username = waysStudent('linkdone', scheme);
+      await signedInOnMembers(page, username);
+      await useGoogleIdentity(page.context(), {
+        sub: `sub-${username}-${randomUUID().slice(0, 8)}`,
+        email: `${username}@school.example`,
+      });
+      await gotoSettled(page, '/account/google/link');
+      await submitForm(page, [['#google-link-current', A11Y_BELL_STUDENT_PASSWORD]], '#google-link-submit');
+      await expect(page.locator('#method-change-done')).toHaveText('Google account linked.');
+    },
+    present: ['#method-change-done[role="status"]', '#method-change-back'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('linkdone', scheme))),
+  },
+  {
     // Without JavaScript the card links to /account/google/link.
     name: '/account/google/link without JavaScript',
     session: 'signed out',

@@ -338,6 +338,12 @@ void members_section::rebuild()
 	}
 	m_digest_offered.clear();
 	m_signin_summary = nullptr;
+	// A Link Google press belongs to the sign-in that made it: a sign-in or
+	// sign-out on this tab forgets it, so a later answer links nothing.
+	if(m_link)
+	{
+		m_link->clear();
+	}
 	m_body->clear();
 	update_page_heading();
 
@@ -1003,11 +1009,11 @@ void members_section::open_method(ui::method_change change)
 	auto* const holder = content->addNew<Wt::WContainerWidget>();
 	auto* const form   = holder->addNew<ui::method_change_form>(
     methods_deps(), change, ui::method_form_mode::popup, m_confirm,
-    [this](std::string password) {
+    [this](ui::proved_mark mark) {
       // The form's press is still running: leave for Google, then close
       // the popup (emptying it destroys the form) as its last act. The
       // answer comes back to this session (link_answered).
-      m_link->start(std::move(password),
+      m_link->start(std::move(mark),
                     [this](bool linked, std::string_view sentence) { link_answered(linked, sentence); });
       m_methods_dialog->close();
     },

@@ -164,6 +164,45 @@ namespace ui
 		                            .clock                  = {}};
 	}
 
+	namespace
+	{
+		std::chrono::steady_clock::time_point now_of(const sign_in_methods_deps& deps)
+		{
+			return deps.clock ? deps.clock() : std::chrono::steady_clock::now();
+		}
+	} // namespace
+
+	std::optional<proved_mark> prove(const sign_in_methods_deps& deps, const std::string& typed)
+	{
+		auto hash = deps.users.prove_password(deps.session.user_id, typed);
+		if(!hash)
+		{
+			return std::nullopt;
+		}
+		return proved_mark{.user_id       = deps.session.user_id,
+		                   .token_hash    = deps.session.token_hash,
+		                   .password_hash = std::move(*hash),
+		                   .at            = now_of(deps)};
+	}
+
+	mark_use judge(const proved_mark& mark, const sign_in_methods_deps& deps)
+	{
+		// The account that pressed, in the sign-in that pressed: a sign-out
+		// and another sign-in on the tab (or the same account signing in
+		// again) is not the press's.
+		const auto& session = deps.session;
+		if(!session.logged_in || session.user_id != mark.user_id || session.token_hash.empty() ||
+		   session.token_hash != mark.token_hash)
+		{
+			return mark_use::other_sign_in;
+		}
+		if(now_of(deps) - mark.at > proof_lifetime)
+		{
+			return mark_use::expired;
+		}
+		return mark_use::good;
+	}
+
 	void add_sign_in_rows(Wt::WContainerWidget* list, const sign_in_offer& offer, const sign_in_row_actions& actions)
 	{
 		auto* const password_row = list->addNew<Wt::WContainerWidget>();
@@ -245,39 +284,63 @@ namespace ui
 
 	google_link_runner::~google_link_runner() = default;
 
-	void google_link_runner::start(std::string password, done_fn done)
+	void google_link_runner::start(proved_mark mark, done_fn done)
 	{
 		if(m_deps.google == nullptr)
 		{
 			done(false, method_unavailable_message);
 			return;
 		}
-		m_password = std::move(password);
-		m_done     = std::move(done);
+		clear();
+		m_mark = std::move(mark);
+		m_done = std::move(done);
 		// A fresh process per press, replacing any earlier one (never from
 		// inside its own answer: start runs from a press).
+		m_retired.reset();
 		m_attempt = std::make_unique<auth::google_attempt>(
 		  *m_deps.google, [this](const auth::google_answer& answer) { answered(answer); });
 	}
 
-	void google_link_runner::start_for_test(std::string password, done_fn done)
+	void google_link_runner::start_for_test(proved_mark mark, done_fn done)
 	{
-		m_password = std::move(password);
-		m_done     = std::move(done);
+		m_mark = std::move(mark);
+		m_done = std::move(done);
+	}
+
+	void google_link_runner::clear()
+	{
+		m_mark.reset();
+		m_done = {};
+		if(m_attempt)
+		{
+			// Kept alive, not destroyed: a clear may run inside its answer.
+			m_retired = std::move(m_attempt);
+		}
 	}
 
 	void google_link_runner::answered(const auth::google_answer& answer)
 	{
-		// One answer per press, and the password held no longer than that.
-		if(!m_password)
+		// One answer per press, and the proof held no longer than that.
+		if(!m_mark)
 		{
 			return;
 		}
-		const auto password = *std::exchange(m_password, std::nullopt);
-		const auto done     = m_done;
+		const auto mark = *std::exchange(m_mark, std::nullopt);
+		const auto done = std::exchange(m_done, done_fn{});
 		// The sign-in may have ended while the person was at Google.
 		if(!m_deps.check())
 		{
+			return;
+		}
+		switch(judge(mark, m_deps))
+		{
+		case mark_use::good:
+			break;
+		case mark_use::other_sign_in:
+			// Not this sign-in's press: nothing to link and nothing to say.
+			return;
+		case mark_use::expired:
+			done(false, proof_expired_message);
 			return;
 		}
 		switch(answer.what)
@@ -291,9 +354,10 @@ namespace ui
 		case auth::google_answer::kind::identity:
 			break;
 		}
-		// The Google account that answered this press, in this session; the
-		// password is checked again inside the link's own write.
-		const auto result = m_deps.users.link_google(m_deps.session.user_id, password, answer.identity);
+		// The Google account that answered this press, to the account that
+		// pressed; the proof is compared with the stored hash inside the
+		// link's own write.
+		const auto result = m_deps.users.link_google_proved(mark.user_id, mark.password_hash, answer.identity);
 		if(result.error != auth::credential_error::none)
 		{
 			done(false, result.sentence);
@@ -309,7 +373,7 @@ namespace ui
 	                                       method_change                         change,
 	                                       method_form_mode                      mode,
 	                                       confirm_popup*                        popup,
-	                                       std::function<void(std::string)>      to_google,
+	                                       std::function<void(proved_mark)>      to_google,
 	                                       std::function<void(std::string_view)> on_done):
 	  m_deps{std::move(deps)},
 	  m_change{change},
@@ -406,6 +470,12 @@ namespace ui
 		}
 
 		const auto typed = m_current.control->valueText().toUTF8();
+		// The password is not kept past this press, in the field either: a
+		// later Continue asks for it again.
+		if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_current.control))
+		{
+			edit->setText("");
+		}
 		// Blank is wrong on its face, and costs no attempt.
 		if(typed.empty())
 		{
@@ -424,7 +494,8 @@ namespace ui
 			report(false, method_rate_limited_message);
 			return;
 		}
-		if(!m_deps.users.verify_password(m_deps.session.user_id, typed))
+		auto mark = prove(m_deps, typed);
+		if(!mark)
 		{
 			report(true, method_wrong_password_message);
 			return;
@@ -432,19 +503,15 @@ namespace ui
 
 		if(m_change == method_change::link_google)
 		{
-			if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_current.control))
-			{
-				edit->setText("");
-			}
 			// Last: in the popup the host closes it, destroying this form.
 			const auto go = m_to_google;
 			if(go)
 			{
-				go(typed);
+				go(std::move(*mark));
 			}
 			return;
 		}
-		m_proved = typed;
+		m_proved = std::move(*mark);
 		ask();
 	}
 
@@ -462,6 +529,17 @@ namespace ui
 		m_actions->hide();
 		m_inline = add_inline_confirmation(this, question(), inline_focus::safe);
 		m_inline->setId(prefix_of(m_change) + "-ask");
+		// Without JavaScript each answer is a native submit of the page-wide
+		// Wt form, which the browser refuses while the (now emptied, and
+		// required) Current password is blank: the answers skip validation,
+		// as Continue does.
+		for(const auto& suffix: {"-safe", "-action"})
+		{
+			if(auto* const answer = dynamic_cast<Wt::WWebWidget*>(m_inline->findById(prefix_of(m_change) + suffix)))
+			{
+				answer->setAttributeValue("formnovalidate", "formnovalidate");
+			}
+		}
 	}
 
 	void method_change_form::back_to_password()
@@ -527,11 +605,29 @@ namespace ui
 			return;
 		}
 
-		const auto password = *std::exchange(m_proved, std::nullopt);
-		const auto& s       = m_deps.session;
-		const auto  result  = m_change == method_change::unlink_google
-		                        ? m_deps.users.unlink_google(s.user_id, s.token_hash, s.browser_id, password)
-		                        : m_deps.users.remove_password(s.user_id, s.token_hash, s.browser_id, password);
+		const auto mark = *std::exchange(m_proved, std::nullopt);
+		switch(judge(mark, m_deps))
+		{
+		case mark_use::good:
+			break;
+		case mark_use::other_sign_in:
+			back_to_password();
+			return;
+		case mark_use::expired:
+			back_to_password();
+			report(false, proof_expired_message);
+			if(m_mode == method_form_mode::popup && m_popup != nullptr)
+			{
+				m_popup->focus_after(m_status, nullptr);
+			}
+			return;
+		}
+		const auto& s      = m_deps.session;
+		const auto  result = m_change == method_change::unlink_google
+		                       ? m_deps.users.unlink_google_proved(mark.user_id, s.token_hash, s.browser_id,
+		                                                           mark.password_hash)
+		                       : m_deps.users.remove_password_proved(mark.user_id, s.token_hash, s.browser_id,
+		                                                             mark.password_hash);
 		if(result.error != auth::credential_error::none)
 		{
 			back_to_password();
@@ -543,10 +639,6 @@ namespace ui
 			return;
 		}
 
-		if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_current.control))
-		{
-			edit->setText("");
-		}
 		// The notice was queued in the change's own transaction.
 		m_deps.mail.wake();
 		// Last: in the popup the host closes it, destroying this form.
@@ -577,8 +669,8 @@ namespace ui
 		m_after = addNew<Wt::WContainerWidget>();
 		m_form  = insertNew<method_change_form>(
       indexOf(m_after), std::move(deps), change, method_form_mode::page, nullptr,
-      [this](std::string password) {
-        m_runner.start(std::move(password), [this](bool linked, std::string_view sentence) {
+      [this](proved_mark mark) {
+        m_runner.start(std::move(mark), [this](bool linked, std::string_view sentence) {
           if(linked)
           {
             done(sentence);

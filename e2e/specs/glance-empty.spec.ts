@@ -306,3 +306,53 @@ test('At a glance with the image list failing validation has no accessibility vi
   await expect(page.locator('#dashboard-problems-list li')).not.toHaveCount(0);
   await scanBothSchemes(page, 'Image list problems, failing validation');
 });
+
+// My account's Signing in card on a server with Google off (this one: its
+// wt_config has no google-oauth2 settings) for an account whose Google link
+// is still stored: "Google (off)" and the address, for information, and no
+// Google control at all (spec 2026-12-08-google-sign-in, "Google turned off
+// later"). The link is written straight into this server's own database.
+test('My account with Google off and a stored link has no accessibility violations', async ({ page }) => {
+  test.setTimeout(120_000);
+  const db = new (loadSqlite().DatabaseSync)(joinPath(ROOT, 'app', 'northtown.db'));
+  try {
+    db.exec('PRAGMA busy_timeout = 10000');
+    db.prepare("update auth_user set google_sub = 'sub-glance-admin', google_email = ? where username = ?").run(
+      'glance-admin@school.example',
+      ADMIN.username,
+    );
+  } finally {
+    db.close();
+  }
+  await signInAdmin(page);
+  await gotoSettled(page, '/members');
+  await expect(page.locator('.signin-google-row')).toContainText('Google (off)');
+  await expect(page.locator('#signin-google-status')).toHaveText('Linked to glance-admin@school.example');
+  await expect(page.locator('#google-link-open, #google-unlink-open, #password-remove-open')).toHaveCount(0);
+  await expect(page.locator('#signin-google')).toHaveCount(0);
+  await scanBothSchemes(page, 'My account, Google off with a stored link');
+});
+
+// node:sqlite, loaded without its "SQLite is an experimental feature" warning
+// (document-fixtures.ts does the same).
+type Sqlite = typeof import('node:sqlite');
+let sqlite: Sqlite | undefined;
+function loadSqlite(): Sqlite {
+  if (sqlite === undefined) {
+    const emitWarning = process.emitWarning;
+    process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
+      const text = typeof warning === 'string' ? warning : warning.message;
+      if (text.includes('SQLite is an experimental feature')) {
+        return;
+      }
+      (emitWarning as (...args: unknown[]) => void).call(process, warning, ...rest);
+    }) as typeof process.emitWarning;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      sqlite = require('node:sqlite') as Sqlite;
+    } finally {
+      process.emitWarning = emitWarning;
+    }
+  }
+  return sqlite;
+}

@@ -89,6 +89,9 @@ public:
 	// never signed in here. Public so tests can answer for Google.
 	void google_answered(const auth::google_answer& answer);
 
+	// The Link Google press in flight, for tests that answer for Google.
+	ui::google_link_runner& link_runner_for_test() { return *m_link; }
+
 	// The heading's text for this session: "My account" signed in.
 	static constexpr const char* signed_in_title = "My account";
 
