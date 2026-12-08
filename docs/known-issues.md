@@ -630,6 +630,11 @@ because a redirect inherits the cross-site start and arrives without the cookie 
   its `section:<id>` entry. None draws, since a section id is never reused; removing it would need the
   publish to remember the ids it dropped across a failed step, which is more machinery than a harmless
   entry is worth.
+- **A parse-level manifest error stops the migration until the file is fixed by hand** (an array entry
+  that is not an object, a duplicated top-level key): the site boots, shows no images, and says on stderr
+  that images are not shown until the migration succeeds; it runs again at every start. The CMS writer
+  never produces such a file, and an automatic repair would have to drop the parts it cannot read, so a
+  hand fix is the remedy (the partner's decision, 2026-12-08).
 
 ### `clang-format`
 
@@ -2145,12 +2150,6 @@ Both `/upcoming-events` and `/schedule` render their empty states until events a
 
 Work that has to be done at some point. An entry leaves this list when it is paid; a deliberate rule
 or an accepted limit goes under "By design" instead, and agreed new work in `docs/future-work.md`.
-
-Left after alt text per use (2026-12-08):
-
-- **A parse-level manifest error** (an array entry that is not an object, a duplicated top-level key)
-  still refuses the migration, and the site shows no images until the file is fixed by hand; the stderr
-  line says so. The CMS writer never produces such a file.
 
 Left after the deferred minors (2026-12-08):
 
