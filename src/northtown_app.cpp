@@ -17,6 +17,7 @@
 #include "admin/revocation.hpp"
 #include "attendance/attendance_routes.hpp"
 #include "content/needs_input.hpp"
+#include "documents/documents_view.hpp"
 #include "attendance/attendance_view.hpp"
 #include "attendance/correct_day.hpp"
 #include "attendance/student_record_view.hpp"
@@ -136,6 +137,7 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
                                                                                        m_drafts{std::make_unique<admin::draft_db>(db_path)},
                                                                                        m_tasks{std::make_unique<tasks::task_db>(db_path)},
                                                                                        m_attendance{std::make_unique<attendance::attendance_db>(db_path)},
+                                                                                       m_documents{std::make_unique<documents::document_db>(db_path)},
                                                                                        m_manifest{manifest},
                                                                                        m_media_dir{std::move(media_dir)},
                                                                                        m_mail{mail_service},
@@ -549,6 +551,11 @@ void northtown_app::handle_path(const std::string& path)
 		return;
 	}
 
+	if(try_documents_path(path))
+	{
+		return;
+	}
+
 	if(try_account_path(path))
 	{
 		return;
@@ -734,6 +741,13 @@ void northtown_app::populate_member_area()
 		link->setId(id);
 		m_member_controls.push_back({id, link});
 	};
+	// Documents for every signed-in role, first: for a parent it is the
+	// only link here. try_documents_path's check is the sign-in alone (each
+	// document's own roles decide what the page lists).
+	if(m_session.logged_in)
+	{
+		add_link(paths::documents_path, "Documents", "member-documents");
+	}
 	if(auth::can(m_session.capabilities, auth::capability::use_task_board))
 	{
 		add_link(paths::tasks_path, "Tasks", "member-tasks");
@@ -1217,6 +1231,32 @@ bool northtown_app::try_notifications_path(const std::string& path)
 	}
 
 	show_not_found();
+	return true;
+}
+
+bool northtown_app::try_documents_path(const std::string& path)
+{
+	if(path != paths::documents_path && !path.starts_with(paths::documents_prefix))
+	{
+		return false;
+	}
+
+	// Signed out, or any address under /documents/: the site's ordinary 404,
+	// never a sign-in prompt or a 403, and true either way, so no page
+	// slugged "documents" can answer (the prefix is in
+	// paths::claimed_prefixes). Nothing is mounted under /documents/, which
+	// is what lets Wt's httpd hand the bare /documents to the app at all.
+	if(!m_session.logged_in || path != paths::documents_path)
+	{
+		show_not_found();
+		return true;
+	}
+
+	auto ctx = make_render_context();
+	setTitle("Documents | Northtown Robotics");
+	setInternalPathValid(true);
+	m_shell->content()->addNew<documents::documents_view>(ctx, *m_documents);
+	m_shell->set_active("");
 	return true;
 }
 

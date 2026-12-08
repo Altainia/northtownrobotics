@@ -92,3 +92,24 @@ TEST_CASE("a rebuild that drops the mail icon under the focus follows the icon's
 	      std::optional<ui::focus_target>{ui::focus_target{"mail-toggle"}});
 }
 
+
+TEST_CASE("the Documents link keeps the focus through a rebuild, for every signed-in role", "[member_area][focus]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	auto* const area      = app.root()->addNew<Wt::WContainerWidget>();
+	auto* const documents = area->addNew<Wt::WAnchor>();
+	documents->setId("member-documents");
+	const std::vector<ui::header_control> controls{{"member-documents", documents}};
+
+	CHECK(ui::control_holding("member-documents", controls) == std::optional<std::string>{"member-documents"});
+
+	// A coach demoted to parent keeps Documents, their only link now.
+	const std::vector<std::string> parent_header{"member-documents"};
+	CHECK(ui::focus_after_rebuild(std::string{"member-documents"}, parent_header) ==
+	      std::optional<ui::focus_target>{ui::focus_target{"member-documents"}});
+	// Signed out, it goes: the heading.
+	CHECK(ui::focus_after_rebuild(std::string{"member-documents"}, {}) ==
+	      std::optional<ui::focus_target>{ui::focus_target{}});
+}

@@ -599,7 +599,18 @@ answers only `documents::may_open`, everyone else the ordinary 404 byte for byte
 an uncleaned SVG included, as `Content-Disposition: attachment` with `media::private_file_headers()`
 (`src/media/download_headers.hpp`: the CSP, `nosniff` and `no-store, private` that `/attachment/` and
 `/unlisted/` send too) and a name from `media::disposition_fallback_name` and `rfc5987_encode`, the one
-filename rule. `notifications` is `/notifications` and
+filename rule. **`/documents` is `northtown_app::try_documents_path`**, dispatched before page lookup beside
+`try_notifications_path`: signed in, any role, `documents::documents_view` (`src/documents/documents_view.cpp`:
+one `h1` "Documents", `#documents-heading`; an `h2` per heading holding anything `documents::may_open`
+lets the viewer open, `#documents-group-<id>`; each document its title as a `ui::page_link` to
+`/document/<id>` (a download, never a new tab), its description, "<type label>, <size>" through
+`media::type_label` and `text::human_size`, and for an `administer_site` holder whose own role is not
+ticked, `documents::visible_to_line`; nothing to open, `#documents-empty` "There are no documents for you
+yet."); signed out, and every address under `/documents/` (the bare `/documents/` too), the ordinary 404.
+The bare `/documents` reaches the app only because nothing is mounted under `/documents/`, and nothing
+may be (the `/attendance` trap). The member area's **Documents** link (`#member-documents`) is its first,
+for every signed-in role (a parent's only one), and a rebuild refocuses it like the others
+(`ui::member_area_focus`). `notifications` is `/notifications` and
 `/notifications/before/<id>`, the notifications page, dispatched before page lookup
 (`try_notifications_path`) and answering anyone without `use_task_board` with the ordinary 404; the
 bare `/notifications` reaches the app because nothing is mounted under it, and nothing may be.
@@ -1694,7 +1705,10 @@ pass.
 (`e2e/serial-after-all/`) depends on it, so it runs alone once `main` has finished, and is skipped
 when a `main` test fails. It holds states global to the shared server: today the empty-inbox axe
 scan, whose setup deletes only messages from the suite's `@example.invalid` senders and fails on
-any other. The admin overview with no tiles ("Nothing needs attention right now.") cannot be
+any other, and the empty `/documents` scan for a parent (`empty-documents.spec.ts`), whose setup removes
+only documents under the suite's "E2E …" headings and fails on any other. Specs seed documents straight
+into the server's database and `media/documents/` (`e2e/document-fixtures.ts`, until the coaches' upload
+screen exists) and remove them when done. The admin overview with no tiles ("Nothing needs attention right now.") cannot be
 reached on the shared server at all, so
 `e2e/specs/glance-empty.spec.ts` starts a second server of its own, on port 9121.
 A third project, `webkit-iphone`, runs `board-drag.spec.ts` alone again in WebKit (Safari's

@@ -1,0 +1,36 @@
+@use 'variables' as v;
+
+// /documents (src/documents/documents_view.cpp): the members' documents, a
+// list per heading. Roles only, on the page's own background; the muted line
+// is text-muted on page-bg, a pair every page already measures.
+
+.documents-page {
+  padding: v.$space-lg;
+  max-width: 48rem;
+  margin: 0 auto;
+}
+
+.documents-list {
+  list-style: none;
+  margin: 0 0 v.$space-lg;
+  padding: 0;
+}
+
+.document-item {
+  margin: 0 0 v.$space-md;
+  // A long title or file name wraps rather than widening the page.
+  overflow-wrap: anywhere;
+
+  p {
+    margin: v.$space-xs 0 0;
+  }
+}
+
+.document-title {
+  font-weight: 600;
+}
+
+.document-meta,
+.document-visible-to {
+  color: v.role(text-muted);
+}

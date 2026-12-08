@@ -12,6 +12,7 @@
 #include "attendance/attendance_db.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_db.hpp"
+#include "documents/document_db.hpp"
 #include "content/content_db.hpp"
 #include "mail/mail_service.hpp"
 #include "media/manifest_writer.hpp"
@@ -66,6 +67,8 @@ private:
 	// writes here.
 	// Declared after m_users: its person lookup reads m_users.
 	std::unique_ptr<attendance::attendance_db> m_attendance;
+	// Team documents' headings and rows, read by /documents.
+	std::unique_ptr<documents::document_db> m_documents;
 	// One writer for the whole process, constructed once in main() and handed
 	// in by reference — northtown_app is constructed per session, and a
 	// per-session writer would give every browser tab its own mutex, which is
@@ -294,6 +297,9 @@ private:
 	// gets the ordinary 404. The old /tasks/notifications addresses are
 	// try_tasks_path's redirect here.
 	bool try_notifications_path(const std::string& path);
+	// /documents: the documents a signed-in member's role may open. Signed
+	// out, and anything under /documents/, the ordinary 404.
+	bool try_documents_path(const std::string& path);
 	// /account/password: a signed-in member's change-password page, the
 	// popup's no-JavaScript twin. Anyone else gets the ordinary 404.
 	bool try_account_path(const std::string& path);

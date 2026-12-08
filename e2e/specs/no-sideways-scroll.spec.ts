@@ -333,6 +333,7 @@ test.describe.serial('no page scrolls sideways', () => {
     '/notifications',
     // The page below a row: the same row again (before/<its id + 1>).
     `/notifications/before/${Number(notificationId) + 1}`,
+    '/documents',
     '/tasks/archive',
     '/tasks/settings',
     '/tasks/settings/types/new',

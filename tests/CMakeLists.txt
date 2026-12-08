@@ -1349,6 +1349,18 @@ target_link_libraries(test_document_resource PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_document_resource)
 
+# test_documents_view — /documents: the documents a member's role may open,
+# under the headings that have any, the empty sentence, and a coach's
+# "Visible to" line. Stands up a render_context, so the admin screen group.
+add_executable(test_documents_view test_documents_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/documents_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_db.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_documents_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_documents_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_documents_view)
+
 # test_image_shrink — media::shrink_image against libvips-made fixtures.
 add_executable(test_image_shrink test_image_shrink.cpp
   ${NTR_IMAGE_GUARD_SRC})

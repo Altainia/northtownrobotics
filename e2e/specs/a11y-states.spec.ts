@@ -9,6 +9,8 @@ import {
   a11yAdminStateFile,
   a11yCoachCredentials,
   a11yCoachStateFile,
+  a11yParentCredentials,
+  a11yParentStateFile,
   mediaDir,
   serverStderrLog,
 } from '../playwright.config';
@@ -16,6 +18,7 @@ import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
+import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
 import { corruptUnsavedCopiesOf, storedUsesOfKey, trayCard, trayPhotosOf } from '../draft-fixtures';
 import { openSeededRobotEditor } from '../robot-editor';
 import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
@@ -105,7 +108,14 @@ const A11Y_BELL_STUDENT_PASSWORD = 'northtown-a11y-bell-student';
 //
 // 'admin' is for the few controls only an admin is shown (the attendance-editor
 // grant on /members): a coach session would scan a page without them.
-type Session = 'signed out' | 'coach' | 'admin';
+//
+// 'parent' is /documents as a parent sees it: no task board, no Site admin,
+// only the documents a parent's role may open.
+type Session = 'signed out' | 'coach' | 'admin' | 'parent';
+
+// The document "documents page, with documents" seeds, per scheme, for its
+// cleanup().
+const seededDocuments = new Map<string, SeededDocument>();
 
 // The finger the phone mid-drag state keeps down between reach() and undo().
 let heldFinger: CDPSession | null = null;
@@ -5137,6 +5147,35 @@ const states: PageState[] = [
     },
     present: ['h1', '#same-site-continue'],
   },
+  {
+    // /documents as a parent sees it, with a document to download: an h2 per
+    // heading, the list, the description and the type-and-size line. The
+    // document is seeded straight into the server (../document-fixtures.ts)
+    // under a heading of its own, and removed again in cleanup().
+    name: 'documents page, with documents',
+    session: 'parent',
+    reach: async (page, scheme) => {
+      const doc = seedDocument({
+        heading: `E2E a11y documents (${scheme})`,
+        title: `E2E a11y permission slip (${scheme})`,
+        description: 'Sign and return by Friday.',
+        roles: ['parent'],
+        bytes: pdfBytes(`a11y ${scheme}`),
+      });
+      seededDocuments.set(scheme, doc);
+      await gotoSettled(page, '/documents');
+      await expect(page.locator(`#document-link-${doc.id}`)).toBeVisible();
+    },
+    present: ['#documents-heading', '.documents-group h2', '.documents-list a.document-title', '.document-description', '.document-meta', '#member-documents'],
+    cleanup: (scheme) => {
+      removeSeededDocument(seededDocuments.get(scheme));
+      seededDocuments.delete(scheme);
+    },
+  },
+  // "documents page, empty" is not here: a parent with nothing to open is
+  // global state that documents.spec.ts changes from another worker. It is
+  // scanned by the serial-after-all project (empty-documents.spec.ts).
+  //
   // The EMPTY inbox is not here: "no unhandled messages" is global state that
   // the other workers change at any moment. It is scanned by the
   // serial-after-all project (e2e/serial-after-all/), which runs alone after
@@ -5314,7 +5353,7 @@ test.describe('a11y state fixtures', () => {
     // A claim, an account create, a second claim, two sign-ins, a task and two
     // comments. The suite's 30s default was budgeted for "load a page, assert
     // an h1".
-    test.setTimeout(120_000);
+    test.setTimeout(150_000);
     const pageErrors: string[] = [];
     const recordErrors = (who: string, p: Page) => {
       p.on('pageerror', (error) => pageErrors.push(`${who} pageerror: ${error.message}`));
@@ -5438,6 +5477,28 @@ test.describe('a11y state fixtures', () => {
       // states sign in as is left without it.
       await createAccount(page, A11Y_STUDENT, A11Y_STUDENT, 'Student');
       await allowAttendanceEditing(page, a11yAdminCredentials.username);
+
+      // A parent, for the documents states: claimed and signed in in a
+      // context of its own, and saved, so nothing after signs it in again.
+      const parentClaimPath = await createAccount(
+        page,
+        a11yParentCredentials.username,
+        a11yParentCredentials.username,
+        'Parent',
+      );
+      const parentContext = await context.browser()!.newContext();
+      try {
+        const parentPage = await parentContext.newPage();
+        recordErrors('parent', parentPage);
+        await claimAccount(parentPage, parentClaimPath, a11yParentCredentials.password, {
+          spentAfterPendingIsClaimed: true,
+        });
+        await signIn(parentPage, a11yParentCredentials);
+        await expect(parentPage.locator('#member-documents')).toHaveText('Documents');
+        await parentContext.storageState({ path: a11yParentStateFile });
+      } finally {
+        await parentContext.close();
+      }
 
       // Last, for the same reason the coach's is: nothing after this signs the
       // admin in again.
@@ -5599,11 +5660,16 @@ async function openFor(browser: Browser, session: Session, scheme: Scheme = 'lig
   //
   // This does NOT make the gate optional: it still fails, loudly, six times.
   // It only says which failure to read first.
-  if ((session === 'coach' && !existsSync(a11yCoachStateFile)) ||
-      (session === 'admin' && !existsSync(a11yAdminStateFile))) {
+  const stateFiles: Partial<Record<Session, string>> = {
+    coach: a11yCoachStateFile,
+    admin: a11yAdminStateFile,
+    parent: a11yParentStateFile,
+  };
+  const stateFile = stateFiles[session];
+  if (stateFile !== undefined && !existsSync(stateFile)) {
     throw new Error(
       `e2e: the a11y fixture did not run — no ${session} storage state at ` +
-        `${session === 'admin' ? a11yAdminStateFile : a11yCoachStateFile}. ` +
+        `${stateFile}. ` +
         `This is a CONSEQUENCE, not the failure: read "provisions a coach, a task, and an ` +
         `unread notification" in the beforeAll-style fixture test above, which writes this ` +
         `file as its last act. Nothing here was scanned, and nothing here is broken.`,
@@ -5614,8 +5680,7 @@ async function openFor(browser: Browser, session: Session, scheme: Scheme = 'lig
     colorScheme: scheme,
     javaScriptEnabled: scripted,
     ...(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {}),
-    ...(session === 'coach' ? { storageState: a11yCoachStateFile } : {}),
-    ...(session === 'admin' ? { storageState: a11yAdminStateFile } : {}),
+    ...(stateFile !== undefined ? { storageState: stateFile } : {}),
   });
   if (!scripted) markUnscripted(context);
   return { context, page: await context.newPage() };
