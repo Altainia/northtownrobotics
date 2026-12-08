@@ -7,6 +7,9 @@
 #include <iterator>
 #include <string>
 
+#include <Wt/Dbo/Exception.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
 #include "db/immediate_sqlite3.hpp"
 #include "held_write.hpp"
 #include "media/image_shrink.hpp"
@@ -180,6 +183,105 @@ TEST_CASE("delete_tray_photo waits for a short write and then removes the file a
 	CHECK_FALSE(outcome.threw);
 	CHECK(error.empty());
 	CHECK_FALSE(std::filesystem::exists(e.root / "tray" / p.file));
+	CHECK_FALSE(e.db.find(p.id).has_value());
+}
+
+// Not the lock: another connection takes the table away, so the delete's read
+// is a "no such table". It is said as a failure, never as "try again in a
+// moment", and nothing was touched.
+TEST_CASE("delete_tray_photo failing for anything but the lock says so, and keeps the file", "[tray_store]")
+{
+	env               e{"tray-store-fault"};
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
+	{
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(e.root.string() + ".sqlite3"));
+		Wt::Dbo::Transaction t{other};
+		other.execute("alter table photo_tray rename to photo_tray_gone");
+		t.commit();
+	}
+	std::string error;
+	CHECK_NOTHROW(error = media::delete_tray_photo(e.db, e.root, p.id));
+	CHECK(error == "That photo could not be deleted, so nothing was removed.");
+	CHECK(std::filesystem::exists(e.root / "tray" / p.file));
+}
+
+// The lock had and the file removed, then the commit gives up (another
+// session's read outlasts the busy timeout): the row stays, so the answer
+// says the file went and the photo is still listed, never "nothing was
+// removed". The rolled-back delete is not left queued for this session's next
+// transaction to apply, and a second Delete clears the row.
+TEST_CASE("delete_tray_photo whose commit fails after the file went says what was removed", "[tray_store]")
+{
+	env               e{"tray-store-commit"};
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
+
+	std::string error;
+	const auto  outcome =
+	  run_under_held_read(e.root.string() + ".sqlite3", [&] { error = media::delete_tray_photo(e.db, e.root, p.id); },
+	                      std::chrono::milliseconds{db::busy_timeout_ms + 1000});
+	INFO("delete: " << outcome.what);
+	CHECK_FALSE(outcome.threw);
+	CHECK(error == "That photo's file was deleted, but the tray could not be updated, so it is still listed. "
+	               "Delete it again to remove it.");
+	CHECK_FALSE(std::filesystem::exists(e.root / "tray" / p.file));
+	CHECK(e.db.find(p.id).has_value());
+
+	CHECK(media::delete_tray_photo(e.db, e.root, p.id).empty());
+	CHECK_FALSE(e.db.find(p.id).has_value());
+}
+
+namespace
+{
+	// Whether another connection could take the write lock right now, waiting
+	// for nothing.
+	bool write_lock_free(const std::string& db_path)
+	{
+		Wt::Dbo::backend::Sqlite3 probe{db_path};
+		probe.executeSql("pragma busy_timeout = 0");
+		try
+		{
+			probe.executeSql("begin immediate");
+			probe.executeSql("rollback");
+			return true;
+		}
+		catch(const Wt::Dbo::Exception&)
+		{
+			return false;
+		}
+	}
+} // namespace
+
+// The Photos tab asks whether a draft uses the photo inside the delete's write
+// lock: drafts live in the same database file, so no draft can be saved between
+// that answer and the row's delete. A use found keeps the file and the row.
+TEST_CASE("delete_tray_photo asks whether the photo is in use under the write lock", "[tray_store]")
+{
+	env               e{"tray-store-in-use"};
+	media::tray_photo p;
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
+	const auto path = e.root.string() + ".sqlite3";
+
+	bool        asked     = false;
+	bool        lock_free = true;
+	std::string asked_key;
+	const auto  error = media::delete_tray_photo(e.db, e.root, p.id, [&](const media::tray_photo& photo) {
+		asked     = true;
+		asked_key = photo.key;
+		lock_free = write_lock_free(path);
+		return std::string{"Nothing was deleted. It is used in the draft of the FRC page."};
+	});
+	CHECK(asked);
+	CHECK(asked_key == p.key);
+	CHECK_FALSE(lock_free);
+	CHECK(error == "Nothing was deleted. It is used in the draft of the FRC page.");
+	CHECK(std::filesystem::exists(e.root / "tray" / p.file));
+	CHECK(e.db.find(p.id).has_value());
+
+	// Not in use: deleted.
+	CHECK(media::delete_tray_photo(e.db, e.root, p.id, [](const media::tray_photo&) { return std::string{}; }).empty());
 	CHECK_FALSE(e.db.find(p.id).has_value());
 }
 

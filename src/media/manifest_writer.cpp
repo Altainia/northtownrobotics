@@ -306,6 +306,7 @@ namespace media
 		// with nothing left for a migration to copy. No file at all has none.
 		if(exists && on_disk_migrated && !candidate.has_places_section)
 		{
+			result.drops_places = true;
 			result.errors.emplace_back(drops_places_sentence);
 			return result;
 		}

@@ -74,25 +74,28 @@ export function trayPhotosOf(username: string): { id: number; key: string; file:
   );
 }
 
-// Which drafts and unsaved copies name `key` anywhere in what they hold, as
-// "content_draft 12 (sponsor 3)" and "unsaved_copy 4 (robot 1, owner e2e-x)":
-// for a failure message, when a tray photo's delete is refused as in use.
+// Which drafts and unsaved copies name `key` as a whole JSON string in what
+// they hold, as "content_draft 12 (sponsor 3)" and "unsaved_copy 4 (robot 1,
+// owner e2e-x)": for a failure message, when a tray photo's delete is refused
+// as in use. The key is matched with its quotes by instr(), never LIKE, so
+// photo.2026-12-07-1 does not find photo.2026-12-07-10 and no character in a
+// key is a wildcard.
 export function storedUsesOfKey(key: string): string[] {
   return withDatabase((db) => {
-    const like = `%${key}%`;
+    const quoted = JSON.stringify(key);
     const drafts = db
       .prepare(
         'select id, entity_kind as kind, entity_id as entity from content_draft where ' +
-          'snapshot_json like ? or placements_json like ? or album_changes_json like ?',
+          'instr(snapshot_json, ?) > 0 or instr(placements_json, ?) > 0 or instr(album_changes_json, ?) > 0',
       )
-      .all(like, like, like) as { id: number; kind: string; entity: number }[];
+      .all(quoted, quoted, quoted) as { id: number; kind: string; entity: number }[];
     const copies = db
       .prepare(
         'select c.id as id, c.entity_kind as kind, c.entity_id as entity, u.username as owner from unsaved_copy c ' +
           'left join auth_user u on u.id = c.owner_id where ' +
-          'c.snapshot_json like ? or c.placements_json like ? or c.album_changes_json like ?',
+          'instr(c.snapshot_json, ?) > 0 or instr(c.placements_json, ?) > 0 or instr(c.album_changes_json, ?) > 0',
       )
-      .all(like, like, like) as { id: number; kind: string; entity: number; owner: string | null }[];
+      .all(quoted, quoted, quoted) as { id: number; kind: string; entity: number; owner: string | null }[];
     return [
       ...drafts.map((d) => `content_draft ${d.id} (${d.kind} ${d.entity})`),
       ...copies.map((c) => `unsaved_copy ${c.id} (${c.kind} ${c.entity}, owner ${c.owner ?? 'gone'})`),

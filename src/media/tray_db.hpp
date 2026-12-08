@@ -81,7 +81,8 @@ namespace media
 		// from `before` keeps the row and is answered as it is; nullopt when no
 		// row has that id. A database failure (the lock not had within the busy
 		// timeout among them) throws Wt::Dbo::Exception before `before` runs,
-		// or after it with the row kept.
+		// or after it with the row kept, rolled back first so the session
+		// holds nothing queued for its next transaction.
 		std::optional<std::string> remove_after(long long                                         id,
 		                                        const std::function<std::string(const tray_photo&)>& before);
 

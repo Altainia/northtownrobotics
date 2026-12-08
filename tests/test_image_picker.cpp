@@ -1892,7 +1892,18 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 
 	SECTION("an image already in the album is refused inside the popup")
 	{
-		REQUIRE(admin::add_gallery_entry(ctx, "sponsor.atlas", "Robot reveal", "", 2025, media::place_words{.alt_text = "A robot reveal photo", .credit = "", .decorative = false}).empty());
+		{
+			// sponsor.atlas already in the album, as /admin/media would put it.
+			auto             doc = fixture.manifest.load();
+			media_item_entry item;
+			item.asset_key      = "sponsor.atlas";
+			item.album          = "Robot reveal";
+			item.year           = 2025;
+			item.ordinal        = 99;
+			item.words.alt_text = "A robot reveal photo";
+			doc.document.media_items.push_back(item);
+			REQUIRE(fixture.manifest.save(doc.document, doc.on_disk_text).ok);
+		}
 		const auto listed = fixture.manifest.load().on_disk_text;
 		press(root, tile_for(root, "sponsor.atlas"));
 		click(root, "picker-use");

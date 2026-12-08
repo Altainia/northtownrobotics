@@ -647,6 +647,7 @@ TEST_CASE("a save that would add places to an unmigrated manifest is refused, th
 	const auto result = fixture.writer.save(candidate, loaded.on_disk_text);
 	CHECK_FALSE(result.ok);
 	CHECK(result.unmigrated_on_disk);
+	CHECK_FALSE(result.drops_places);
 	REQUIRE(result.errors.size() == 1);
 	CHECK(result.errors[0] ==
 	      "The image list has not been updated to per-place descriptions yet. Restart the site to update it, then "
@@ -705,7 +706,10 @@ TEST_CASE("a save that would drop places from a migrated manifest is refused, th
 
 	const auto result = fixture.writer.save(candidate, loaded.on_disk_text);
 	CHECK_FALSE(result.ok);
+	CHECK(result.drops_places);
 	CHECK_FALSE(result.unmigrated_on_disk);
+	CHECK_FALSE(result.changed_on_disk);
+	CHECK_FALSE(result.unreadable_on_disk);
 	REQUIRE(result.errors.size() == 1);
 	CHECK(result.errors[0] == media::drops_places_sentence);
 	CHECK(fixture.read_manifest() == before);
@@ -715,6 +719,7 @@ TEST_CASE("a save that would drop places from a migrated manifest is refused, th
 	unmarked.has_places_section = false;
 	const auto unmarked_result  = fixture.writer.save(unmarked, loaded.on_disk_text);
 	CHECK_FALSE(unmarked_result.ok);
+	CHECK(unmarked_result.drops_places);
 	CHECK(fixture.read_manifest() == before);
 
 	// The migration's mode is no way round it.

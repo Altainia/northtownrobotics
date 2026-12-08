@@ -63,6 +63,12 @@ namespace media
 		// holds the sentence for a person, unmigrated_sentence. The remedy is
 		// a restart, which runs the migration.
 		bool                     unmigrated_on_disk{false};
+		// True when the refusal was specifically "this would write no
+		// \"places\" over a manifest that has them" (save step 1c's reverse),
+		// dropping every place's words. errors holds drops_places_sentence.
+		// The remedy is a reload: the candidate was built from something
+		// other than the file as loaded.
+		bool                     drops_places{false};
 		std::vector<std::string> errors;
 		scan_result              rescan;
 		// True when the write itself succeeded (ok is ALSO true when this is

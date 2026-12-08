@@ -426,19 +426,23 @@ namespace admin
 				finish(true, "Nothing was deleted: you can delete only photos you uploaded.");
 				return;
 			}
-			std::set<std::string> copy_only;
-			const auto            used_by = draft_uses(&copy_only);
-			if(copy_only.contains(photo->key))
-			{
-				finish(true, "Nothing was deleted. " + std::string{copies_use_sentence});
-				return;
-			}
-			if(const auto used = used_by.find(photo->key); used != used_by.end())
-			{
-				finish(true, "Nothing was deleted. It is used in " + used->second + ".");
-				return;
-			}
-			if(const auto error = media::delete_tray_photo(m_tray, m_media_dir, id); !error.empty())
+			// Asked under the delete's write lock: drafts and unsaved copies
+			// are in the same database file, so none can start using the
+			// photo between this answer and the delete.
+			const auto in_use = [this](const media::tray_photo& held) -> std::string {
+				std::set<std::string> copy_only;
+				const auto            used_by = draft_uses(&copy_only);
+				if(copy_only.contains(held.key))
+				{
+					return "Nothing was deleted. " + std::string{copies_use_sentence};
+				}
+				if(const auto used = used_by.find(held.key); used != used_by.end())
+				{
+					return "Nothing was deleted. It is used in " + used->second + ".";
+				}
+				return {};
+			};
+			if(const auto error = media::delete_tray_photo(m_tray, m_media_dir, id, in_use); !error.empty())
 			{
 				finish(true, error);
 				return;

@@ -17,10 +17,11 @@
 // Runs `write` on a thread of its own while another session holds the
 // database's write lock (an uncommitted write), releases the lock `hold`
 // later (200 ms unless asked), and reports what the write did. A hold longer
-// than db::busy_timeout_ms is how a test sees a writer that gives up waiting. A write that reads first under a
-// deferred BEGIN cannot promote its read lock while the other session holds
-// the write lock, and SQLite answers SQLITE_BUSY ("database is locked") at
-// once — the session-ending exception db::read_then_write exists to prevent.
+// than db::busy_timeout_ms is how a test sees a writer that gives up waiting.
+// A write that reads first under a deferred BEGIN cannot promote its read
+// lock while the other session holds the write lock, and SQLite answers
+// SQLITE_BUSY ("database is locked") at once — the session-ending exception
+// db::read_then_write exists to prevent.
 // The thread only records; the caller asserts after this returns, because
 // Catch2's assertions are not thread-safe.
 struct held_write_outcome
