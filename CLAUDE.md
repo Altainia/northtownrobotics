@@ -712,9 +712,11 @@ loudly at seed time. `paths::claimed_prefixes` is the single list; add a line th
 resource or adding a static prefix. `paths::reserved_slugs` also holds the retired GoDaddy robot
 paths (`paths::legacy_robot_paths`,
 each a 301 mounted at its own path, so a page slugged `tim-16` would be shadowed). `claimed_prefixes`
-currently holds eighteen entries: `asset`, `claim`, `verify`,
+currently holds nineteen entries: `asset`, `claim`, `verify`,
 `robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `account`, `notifications`,
-`documents`, `document`, `css`, `js`, `fonts` and `wt-resources`. `documents` is `/documents`, the team
+`documents`, `document`, `oauth2callback`, `css`, `js`, `fonts` and `wt-resources`. `oauth2callback` is
+Google sign-in's return address, Wt's own resource, which must reach the app over the reverse proxy
+(the `Caddyfile`'s `handle /oauth2callback*` block). `documents` is `/documents`, the team
 documents page, routed before page lookup, and `document` is `/document/<id>`, a document's download, a
 mounted resource: two first segments so that nothing is ever mounted under `/documents/` (the
 `/attendance` trap), and `/document/` must reach the app over the reverse proxy and never be
