@@ -183,6 +183,8 @@ TEST_CASE("the migration copies each image's words onto every place that uses it
 	CHECK(result.errors.empty());
 	CHECK(result.ran);
 	CHECK(result.places_written == 4);
+	CHECK(result.entries_written == 3);
+	CHECK(result.saved);
 
 	const auto loaded = f.writer.load();
 	REQUIRE(loaded.errors.empty());
@@ -333,20 +335,85 @@ TEST_CASE("a manifest changed on disk during the migration is not overwritten", 
 	CHECK(f.read_manifest() == interloper);
 }
 
-TEST_CASE("a save the writer refuses leaves the manifest as it was and says why", "[alt_migration]")
+TEST_CASE("an error already in the manifest does not block the migration, and is still listed after it",
+          "[alt_migration]")
 {
-	full_fixture fx{"alt-migration-refused"};
+	full_fixture fx{"alt-migration-existing-error"};
 	auto&        f = fx.f;
-	const auto   before = f.read_manifest();
 
-	// An image's file gone: the writer's validation refuses the save.
+	// An image's file gone by hand: validate_manifest refuses that entry
+	// before and after the migration alike.
 	std::filesystem::remove(f.root / "img" / "b.jpg");
+	const auto before = f.writer.load();
+	REQUIRE_FALSE(before.errors.empty());
 
 	const auto result = media::migrate_alt_to_places(f.writer, f.content);
 	CHECK(result.ran);
-	CHECK(result.places_written == 0);
-	CHECK_FALSE(result.errors.empty());
+	CHECK(result.saved);
+	CHECK(result.errors.empty());
+	CHECK(result.places_written == 4);
+
+	const auto loaded = f.writer.load();
+	CHECK(loaded.document.has_places_section);
+	const auto hero = place_for(loaded.document, media::place_kind::section, fx.first_section);
+	REQUIRE(hero.has_value());
+	CHECK(hero->words.alt_text == "Students at the pit");
+	// The problem is not hidden by the migration: the image list still
+	// reports it, and the scan still drops that entry.
+	CHECK(loaded.errors == before.errors);
+	CHECK(std::ranges::any_of(loaded.errors, [](const std::string& e) {
+		return e.find("'img.b' file not found on disk") != std::string::npos;
+	}));
+}
+
+TEST_CASE("a migration save that would add an error of its own is still refused, and the file kept",
+          "[alt_migration]")
+{
+	full_fixture fx{"alt-migration-new-error"};
+	auto&        f = fx.f;
+	std::filesystem::remove(f.root / "img" / "b.jpg");
+
+	const auto loaded = f.writer.load();
+	REQUIRE_FALSE(loaded.errors.empty());
+	const auto before = f.read_manifest();
+
+	auto candidate               = loaded.document;
+	candidate.has_places_section = true;
+	// A place with no words and Decorative unticked: an error the file on
+	// disk does not have.
+	candidate.places.push_back({.key = {media::place_kind::section, fx.first_section}, .image_key = "img.a"});
+
+	const auto saved = f.writer.save(candidate, loaded.on_disk_text, media::save_mode::alt_migration);
+	CHECK_FALSE(saved.ok);
+	CHECK(std::ranges::any_of(saved.errors, [](const std::string& e) {
+		return e.find("place 'section:") != std::string::npos;
+	}));
 	CHECK(f.read_manifest() == before);
+}
+
+TEST_CASE("an ordinary save over a manifest with an error is still refused", "[alt_migration]")
+{
+	full_fixture fx{"alt-migration-ordinary-refused"};
+	auto&        f = fx.f;
+	std::filesystem::remove(f.root / "img" / "b.jpg");
+
+	const auto loaded = f.writer.load();
+	const auto before = f.read_manifest();
+	const auto saved  = f.writer.save(loaded.document, loaded.on_disk_text);
+	CHECK_FALSE(saved.ok);
+	CHECK(f.read_manifest() == before);
+}
+
+TEST_CASE("a migration refused by the writer says images are not shown until it succeeds", "[alt_migration]")
+{
+	full_fixture fx{"alt-migration-refused-wording"};
+	auto&        f = fx.f;
+
+	const auto result = media::migrate_alt_to_places(f.writer, f.content, [&] { f.write_manifest(R"({"assets": []})"); });
+	CHECK(result.ran);
+	CHECK_FALSE(result.saved);
+	REQUIRE_FALSE(result.errors.empty());
+	CHECK(result.errors[0].find("not shown") != std::string::npos);
 }
 
 TEST_CASE("no manifest at all is nothing to migrate", "[alt_migration]")

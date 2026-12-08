@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
@@ -131,6 +132,23 @@ namespace
 
 		return {};
 	}
+
+	// The errors of `errors` that `baseline` does not account for, each
+	// baseline error covering one occurrence of the same sentence.
+	std::vector<std::string> errors_not_in(std::vector<std::string> errors, std::vector<std::string> baseline)
+	{
+		std::vector<std::string> beyond;
+		for(auto& error: errors)
+		{
+			if(const auto found = std::ranges::find(baseline, error); found != baseline.end())
+			{
+				baseline.erase(found);
+				continue;
+			}
+			beyond.push_back(std::move(error));
+		}
+		return beyond;
+	}
 } // namespace
 
 namespace media
@@ -222,11 +240,17 @@ namespace media
 		// manifest is documented and supported, so this precondition is
 		// expected, not exotic — it is exactly what a stray trailing comma
 		// produces.
-		bool on_disk_migrated = true;
+		bool                     on_disk_migrated = true;
+		std::vector<std::string> on_disk_errors;
 		if(exists)
 		{
 			auto current_parsed = parse_manifest(current, manifest_path().string());
 			on_disk_migrated    = current_parsed.document.has_places_section;
+			if(current_parsed.errors.empty() && mode == save_mode::alt_migration)
+			{
+				manifest_document current_accepted;
+				on_disk_errors = validate_manifest(current_parsed.document, m_media_dir, current_accepted);
+			}
 			if(!current_parsed.errors.empty())
 			{
 				result.unreadable_on_disk = true;
@@ -273,8 +297,22 @@ namespace media
 		// discovered, because a single error anywhere in the manifest disables
 		// reconciliation for every category — a broken manifest is a silently
 		// disabled takedown.
+		//
+		// The migration alone may keep errors the file on disk already has
+		// (an image's file gone by hand, a duplicated album row): refusing
+		// them would leave the manifest unmigrated at every start, and an
+		// unmigrated manifest draws no image anywhere. It adds no invalidity
+		// of its own, and the scan drops the bad entry and reports it as it
+		// always has. An error the file does not have is still refused.
+		const auto beyond_on_disk = [&](std::vector<std::string> errors) {
+			if(mode == save_mode::alt_migration)
+			{
+				errors = errors_not_in(std::move(errors), on_disk_errors);
+			}
+			return errors;
+		};
 		manifest_document accepted;
-		result.errors = validate_manifest(candidate, m_media_dir, accepted);
+		result.errors = beyond_on_disk(validate_manifest(candidate, m_media_dir, accepted));
 		if(!result.errors.empty())
 		{
 			return result;
@@ -297,7 +335,8 @@ namespace media
 		}
 
 		manifest_document round_trip_accepted;
-		auto              round_trip_errors = validate_manifest(round_trip.document, m_media_dir, round_trip_accepted);
+		auto              round_trip_errors =
+		  beyond_on_disk(validate_manifest(round_trip.document, m_media_dir, round_trip_accepted));
 		if(!round_trip_errors.empty())
 		{
 			result.errors = std::move(round_trip_errors);

@@ -79,6 +79,11 @@ namespace media
 	// any other save that would is refused (save_result::unmigrated_on_disk),
 	// or every other image's words would be dropped and the migration, seeing
 	// "places", would never run to copy them.
+	//
+	// The migration's save also accepts a validation error the file on disk
+	// already has (an image's file gone, a duplicated row), refusing only one
+	// it would add: otherwise one bad entry keeps the manifest unmigrated, and
+	// so every image undrawn, at every start. An ordinary save refuses any.
 	enum class save_mode
 	{
 		ordinary,

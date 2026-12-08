@@ -14,9 +14,14 @@ namespace media
 		// True when the manifest needed migrating (it exists and has no
 		// "places"), whether or not the save then succeeded.
 		bool                     ran{false};
+		// True when the migrated manifest was written.
+		bool                     saved{false};
 		// The content places written ("places" entries); 0 when the save
 		// failed.
 		int                      places_written{0};
+		// The album items, coaches and alumni given their image's old words;
+		// 0 when the save failed.
+		int                      entries_written{0};
 		std::vector<std::string> errors;
 	};
 
@@ -37,9 +42,15 @@ namespace media
 	// is what marks it done; once "places" is written no image writes its
 	// own alt or credit (serialise_manifest). The save is the writer's
 	// compare-and-set save, so it takes a backup, and a refusal (the file
-	// changed on disk, unreadable, or a validation error) leaves the file as
-	// it was, with the old words intact, reported in `errors`; the next boot
-	// tries again.
+	// changed on disk, or unreadable) leaves the file as it was, with the old
+	// words intact, reported in `errors`; the next boot tries again. Until it
+	// succeeds no image is shown on the site. A validation error the file on
+	// disk already has (an image's file gone, a duplicated row) does not
+	// refuse it (save_mode::alt_migration): the scan reports and drops that
+	// entry as before. One the migration would add is still refused.
+	// `errors` holds only the migration's own refusal: the rescan after a
+	// successful save is not repeated there, because the startup scan that
+	// follows reports the same errors.
 	//
 	// `before_save` is a test seam only: it runs between the load and the
 	// save, so a test can change the file in that window.

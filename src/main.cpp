@@ -420,7 +420,8 @@ int main(int argc, char** argv)
 			media_db media{db_path};
 			// Alt text per use: an old manifest's image words copied onto every
 			// place that uses it, once, before the scan reads the result. A
-			// refusal leaves the file as it was and tries again next start.
+			// refusal leaves the file as it was and tries again next start;
+			// until then no image is shown, which its error line says.
 			{
 				media::manifest_writer migration_writer{media, media_dir};
 				const auto             migrated = media::migrate_alt_to_places(migration_writer, db);
@@ -428,10 +429,11 @@ int main(int argc, char** argv)
 				{
 					std::cerr << error << "\n";
 				}
-				if(migrated.ran && migrated.errors.empty())
+				if(migrated.saved)
 				{
-					std::cout << "media: alt text copied onto " << migrated.places_written
-					          << " content place(s) and every album, coach and alumni photo\n";
+					std::cout << "media: the image list now holds a description per place: "
+					          << migrated.places_written << " content place(s) and " << migrated.entries_written
+					          << " album, coach or alumni photo(s) took their image's old alt text\n";
 				}
 			}
 			const auto scanned = media::scan(media, media_dir);

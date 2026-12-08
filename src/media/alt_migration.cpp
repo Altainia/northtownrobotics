@@ -28,9 +28,11 @@ namespace media
 			return place_words{.alt_text = found->alt_text, .credit = found->credit, .decorative = false};
 		}
 
+		// The number of entries given words.
 		template<class Entry>
-		void copy_onto(const manifest_document& doc, std::vector<Entry>& entries)
+		int copy_onto(const manifest_document& doc, std::vector<Entry>& entries)
 		{
+			int copied = 0;
 			for(auto& entry: entries)
 			{
 				// Words already on the entry were written for it (a gallery
@@ -43,13 +45,16 @@ namespace media
 				if(const auto words = old_words_of(doc, entry.asset_key))
 				{
 					entry.words = *words;
+					++copied;
 				}
 			}
+			return copied;
 		}
 
 		std::string refusal_of(const save_result& saved)
 		{
-			const std::string lead = "media: the alt text migration was not saved, and runs again at the next start: ";
+			const std::string lead = "media: the alt text migration was not saved, so images are not shown on the site "
+			                         "until it succeeds. It runs again at the next start: ";
 			if(saved.changed_on_disk)
 			{
 				return lead + "media/manifest.json changed on disk while it ran.";
@@ -77,8 +82,9 @@ namespace media
 		result.ran = true;
 		if(loaded.parse_failed)
 		{
-			result.errors.push_back("media: the alt text migration did not run, and runs again at the next start: "
-			                        "media/manifest.json cannot be read. Fix it by hand first.");
+			result.errors.push_back("media: the alt text migration did not run, so images are not shown on the site "
+			                        "until it succeeds. It runs again at the next start: media/manifest.json cannot "
+			                        "be read. Fix it by hand first.");
 			result.errors.insert(result.errors.end(), loaded.errors.begin(), loaded.errors.end());
 			return result;
 		}
@@ -113,9 +119,8 @@ namespace media
 			add_place(place_kind::sponsor, sponsor.id, sponsor.logo_asset_key);
 		}
 
-		copy_onto(old, migrated.media_items);
-		copy_onto(old, migrated.staff);
-		copy_onto(old, migrated.alumni);
+		const int entries_copied = copy_onto(old, migrated.media_items) + copy_onto(old, migrated.staff) +
+		                           copy_onto(old, migrated.alumni);
 
 		// Words first, then the mark: with "places" present the serialiser
 		// writes no image's alt or credit, so these copies are now the only
@@ -139,8 +144,11 @@ namespace media
 			result.errors.insert(result.errors.end(), saved.errors.begin(), saved.errors.end());
 			return result;
 		}
+		result.saved          = true;
 		result.places_written = static_cast<int>(migrated.places.size());
-		result.errors.insert(result.errors.end(), saved.rescan.errors.begin(), saved.rescan.errors.end());
+		result.entries_written = entries_copied;
+		// The rescan's errors are not repeated here: the scan main runs next
+		// reports them, once (an entry the file already had wrong is one).
 		return result;
 	}
 } // namespace media
