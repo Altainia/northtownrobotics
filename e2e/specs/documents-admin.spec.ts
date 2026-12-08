@@ -382,6 +382,65 @@ test('with scripts, a refused add says each sentence on its field and keeps the 
   }
 });
 
+// A refused add after the file has gone up: with scripts, Save starts the
+// upload and the refusal is found once it arrives. Saving again must post the
+// same file again and add exactly one document, holding those bytes (review
+// I2: the reading of WFileUpload.C that says it does, as a test).
+test('with scripts, an add refused for its roles after the upload saves once a role is ticked', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const stamp = Date.now().toString(36);
+  const headingTitle = `E2E tab resave ${stamp}`;
+  const title = `E2E tab resaved ${stamp}`;
+  const bytes = pdfBytes(`documents-admin.spec resave ${stamp}`);
+  const { context, page } = await signedIn(browser, coach!);
+  let headingId = '';
+  try {
+    await gotoSettled(page, '/admin/documents');
+    await clickSettled(page, '#documents-add-heading');
+    await page.locator('#documents-heading-title').fill(headingTitle);
+    await clickSettled(page, '#documents-heading-save');
+    await expect(page.locator('dialog#documents-heading-dialog[open]')).toHaveCount(0);
+    headingId = await headingIdNamed(page, headingTitle);
+
+    await clickSettled(page, '#documents-add');
+    await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+    await page
+      .locator('#documents-file-group input[type="file"]')
+      .setInputFiles({ name: 'Resaved.pdf', mimeType: 'application/pdf', buffer: bytes });
+    await submitForm(
+      page,
+      [
+        ['#documents-title', title],
+        ['#documents-heading-select', { option: headingTitle }],
+      ],
+      '#documents-save',
+    );
+    await expect(page.locator('#documents-roles-error')).toHaveText('Choose at least one role.');
+    await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+    await expect(page.locator(`#documents-heading-${headingId} tr[id^="documents-row-"]`)).toHaveCount(0);
+
+    await submitForm(page, [['#documents-role-parent', { checked: true }]], '#documents-save');
+    await expect(page.locator('dialog#documents-dialog[open]')).toHaveCount(0);
+    await expect(page.locator('#documents-admin-live')).toHaveText(`Added ${title}.`);
+    await expect(page.locator(`#documents-heading-${headingId} tr[id^="documents-row-"]`)).toHaveCount(1);
+    const id = await documentIdUnder(page, headingId, title);
+    const asParent = await downloadAs(browser, parent!, id);
+    expect(asParent.status).toBe(200);
+    expect(asParent.body.equals(bytes)).toBe(true);
+
+    await clickSettled(page, `#documents-delete-${id}`);
+    await clickSettled(page, '#documents-delete-document-action');
+    await expect(page.locator(`#documents-row-${id}`)).toHaveCount(0);
+    await clickSettled(page, `#documents-heading-delete-${headingId}`);
+    await clickSettled(page, '#documents-delete-heading-action');
+    await expect(page.locator(`#documents-heading-${headingId}`)).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('the tab and every page under it is the ordinary 404 for a drafter, and not in their tab bar', async ({
   browser,
 }) => {
