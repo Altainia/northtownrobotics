@@ -113,10 +113,13 @@ namespace admin
 		m_base            = m_saved;
 		// The image's place starts from its own live words when the draft
 		// holds none for the image (alt text per use), and the fields show
-		// them. What is saved is the draft's placements as stored, or, with
-		// no draft, those live words: Save is no change until something is.
-		m_saved_placements = m_draft.has_value() ? m_draft->payload.placements
-		                                         : with_live_words(m_ctx, {}, item_image_places(m_saved));
+		// them. What is saved is the draft's placements (none with no draft)
+		// seeded the same way, so an untouched form, a draft saved before
+		// every place carried words included, is no change: Publish keeps
+		// the place's live words when the draft has none.
+		m_saved_placements = with_live_words(
+		  m_ctx, m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{},
+		  item_image_places(m_saved));
 		m_placements       = with_live_words(m_ctx, std::move(m_placements), item_image_places(m_base));
 
 		// This person's unsaved copy, kept by an earlier Preview: the form
@@ -684,7 +687,11 @@ namespace admin
 		std::string left;
 		if constexpr(traits::has_image)
 		{
-			left = remove_places(m_ctx, {media::place_key{.kind = traits::place_kind, .id = m_id}});
+			// Only an item showing an image holds a place.
+			if(!traits::image_key(*current).empty())
+			{
+				left = remove_places(m_ctx, {media::place_key{.kind = traits::place_kind, .id = m_id}});
+			}
 		}
 
 		if(auto* const app = Wt::WApplication::instance(); app != nullptr && left.empty())

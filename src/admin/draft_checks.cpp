@@ -251,7 +251,8 @@ namespace admin
 			}
 			out.push_back(image_place{.where = placement_where(section.id),
 			                          .key   = section.asset_key,
-			                          .place = {.kind = media::place_kind::section, .id = section.id}});
+			                          .place = {.kind = media::place_kind::section, .id = section.id},
+			                          .label = "Section " + std::to_string(section.ordinal)});
 		}
 		return out;
 	}

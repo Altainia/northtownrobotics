@@ -1878,3 +1878,39 @@ TEST_CASE("Save draft accepts a section image whose key the image list lacks, wi
 	REQUIRE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 	CHECK(placements_of(fx, page).empty());
 }
+
+TEST_CASE("an untouched draft saved before per-place words is no change, and Publish keeps the place's live words")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me      = fx.sign_in_as(auth::role::coach);
+	const auto     page    = fx.add_page("frc", true);
+	const auto     section = add_image_section(fx, page, 1, "frc.hero");
+	REQUIRE(fx.seed_described({"frc.hero"}, {section_words(section, "frc.hero", "Live words")}).ok);
+
+	// Saved before every place had to be described: no placement for it.
+	auto snap       = admin::page_snapshot{*fx.content.find_page_by_id(page), fx.content.load_sections(page)};
+	snap.page.title = "FRC, drafted";
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(snap);
+	REQUIRE(fx.drafts.save(admin::entity_kind::page, page, payload, std::nullopt, me, 0) == admin::draft_save::saved);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	// Untouched, Preview stores no copy of it.
+	click(*ed, "preview-draft");
+	CHECK(app.internalPath() == "/admin/pages/frc/preview");
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+
+	ed = admin::make_page_editor("frc", ctx);
+	click(*ed, "publish-page");
+	click(*ed, "publish-confirm");
+	CHECK(fx.content.find_page_by_id(page)->title == "FRC, drafted");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	const auto place = fx.media.find_place({.kind = media::place_kind::section, .id = section});
+	REQUIRE(place.has_value());
+	CHECK(place->words.alt_text == "Live words");
+}

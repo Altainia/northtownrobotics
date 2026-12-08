@@ -207,6 +207,17 @@ async function saveForm(page: Page, entries: FormEntry[], submitSelector: string
   }).toPass({ timeout: 60_000, intervals: [500, 1_000, 2_000] });
 }
 
+// A person's photo key, typed and left, so the row's words fields show
+// (people_editor.cpp hides them while the row has no photo) and are emptied
+// for the new photo before any words are typed into them.
+async function typePhotoKey(page: Page, keySelector: string, key: string, altSelector: string) {
+  await expect(async () => {
+    await page.locator(keySelector).fill(key);
+    await page.locator(keySelector).blur();
+    await expect(page.locator(altSelector)).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 // Every link on the page that points INTO the admin surface.
 //
 // Two kinds of link are excluded, and neither is a loophole.
@@ -2923,6 +2934,7 @@ test.describe('the editing cycle', () => {
       await gotoSettled(page, '/admin/media/people');
       await expect(page.locator('#alumni-name-1')).toHaveValue('Second Graduate');
       await expect(page.getByLabel('Photo for alumni row 2', { exact: true })).toHaveAttribute('id', 'alumni-asset-1');
+      await typePhotoKey(page, '#alumni-asset-1', oldKey, '#alumni-photo-1-alt');
       await saveForm(page, [['#alumni-asset-1', oldKey], ['#alumni-photo-1-alt', PERSON_PHOTO_WORDS]], '#alumni-save-1');
 
       const visitor = await anonymous.newPage();
@@ -2943,15 +2955,18 @@ test.describe('the editing cycle', () => {
         "The previous photo stays in the image list's backups until a takedown purges them.",
       );
       await page.locator('#alumni-asset-1').fill(newKey);
-      // Words for the new photo: the old ones were written for the old one.
-      await page.locator('#alumni-photo-1-alt').fill(NEW_PERSON_PHOTO_WORDS);
+      await page.locator('#alumni-asset-1').blur();
+      // The old words were written for the old photo, so a new key empties
+      // them; the same words typed again are the coach's choice for the new one.
+      await expect(page.locator('#alumni-photo-1-alt')).toHaveValue('');
+      await page.locator('#alumni-photo-1-alt').fill(PERSON_PHOTO_WORDS);
       await clickSettled(page, '#alumni-save-1');
       await expect(page.locator('.form-success')).toHaveText('Saved. Their previous photo was deleted.');
       await expect(page.locator('#alumni-asset-1')).toHaveValue(newKey);
 
       expect((await anonymous.request.get(oldUrl)).status()).toBe(404);
       await gotoSettled(visitor, '/alumni');
-      await expect(card.locator('img')).toHaveAttribute('alt', NEW_PERSON_PHOTO_WORDS);
+      await expect(card.locator('img')).toHaveAttribute('alt', PERSON_PHOTO_WORDS);
     } finally {
       try {
         await gotoSettled(page, '/admin/media/people');
@@ -2995,6 +3010,7 @@ test.describe('the editing cycle', () => {
         await uploadImage(page, key);
         await gotoSettled(page, '/admin/media/people');
         const i = await peopleRowIndex(page, 'staff', name);
+        await typePhotoKey(page, `#staff-asset-${i}`, key, `#staff-photo-${i}-alt`);
         await saveForm(page, [[`#staff-asset-${i}`, key], [`#staff-photo-${i}-alt`, PERSON_PHOTO_WORDS]], `#staff-save-${i}`);
 
         const visitor = await anonymous.newPage();
@@ -3070,6 +3086,7 @@ test.describe('the editing cycle', () => {
         }
         await gotoSettled(page, '/admin/media/people');
         const i = await peopleRowIndex(page, 'alumni', name);
+        await typePhotoKey(page, `#alumni-asset-${i}`, oldKey, `#alumni-photo-${i}-alt`);
         await saveForm(page, [[`#alumni-asset-${i}`, oldKey], [`#alumni-photo-${i}-alt`, PERSON_PHOTO_WORDS]], `#alumni-save-${i}`);
 
         const visitor = await anonymous.newPage();
@@ -3938,6 +3955,7 @@ test.describe('the editing cycle', () => {
       // array in file order, and nothing before this test adds or removes a
       // staff row.
       await expect(page.locator('#staff-name-1')).toHaveValue('Fixture Mentor');
+      await typePhotoKey(page, '#staff-asset-1', key, '#staff-photo-1-alt');
       await saveForm(page, [['#staff-asset-1', key], ['#staff-photo-1-alt', PERSON_PHOTO_WORDS]], '#staff-save-1');
 
       await gotoSettled(visitor, '/frc');

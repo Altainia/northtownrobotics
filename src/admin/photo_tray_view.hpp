@@ -18,9 +18,10 @@ namespace admin
 
 	// What a tray upload is given, wherever it is made (this screen, the
 	// drafters' picker): the keys a new tray key must avoid (every key the
-	// image list lists or still names, a place's or an entry's, and every
-	// draft's; accept_tray_upload checks the tray itself), and
-	// today's date in the team's zone, YYYY-MM-DD.
-	std::set<std::string> tray_taken_keys(media::manifest_writer& manifest, draft_db& drafts);
+	// image list lists or still names, a place's or an entry's, every key
+	// live content names, listed or not, and every draft's;
+	// accept_tray_upload checks the tray itself), and today's date in the
+	// team's zone, YYYY-MM-DD.
+	std::set<std::string> tray_taken_keys(media::manifest_writer& manifest, draft_db& drafts, content_db& content);
 	std::string           tray_upload_date();
 } // namespace admin

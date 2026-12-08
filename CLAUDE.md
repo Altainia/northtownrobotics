@@ -337,7 +337,8 @@ and asks before any way out. **Preview** is `/admin/pages/<slug>/preview` (`draf
 public renderer over `draft_images`; a drafter sees images outside `drafter_visible_keys`
 (`image_picker.hpp`: what published content shows, plus the tray) as a stand-in with no picture or
 alt text (`withholding_images`). **Publish** (`admin::publish_page_draft`, `draft_publish.cpp`,
-`administer_site` only) refuses a draft with an image place no placement describes, lists the draft's
+`administer_site` only) refuses a draft with an image place neither a placement nor the place's live words
+describe, lists the draft's
 tray photos in the image list (media, with no words of their own), records History, writes the content,
 then writes the draft's places' words (each to its own place only) and applies album changes, undoing
 the media step if History or the content step fails; the nav of
@@ -633,9 +634,12 @@ held to 8 MB, and an SVG 1 MB; no alt text asked, since each place that shows an
 there; every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
 through `/admin/media/people`, where each person's photo is described on their own row (Alt text,
 Credit, Decorative; "Describe this photo, or tick Decorative." refuses a save of a photo with neither, a
-photo changed with the words left as drawn is refused with "Describe this image, or tick Decorative."
-because words are for the photo they were written for, and a photo whose key the image list lacks is
-asked nothing),
+photo's words follow its key, because words are for the photo they were written for: a new key empties
+them (in the browser, `part_toggle.js`'s `data-key-clears`; without JavaScript at the save, when they
+are still as drawn, refused with "Describe this image, or tick Decorative." and shown empty), so the same
+words typed again or Decorative ticked again is accepted, the row's own key typed back brings its own
+words back, the fields are hidden while the row has no photo, and a photo whose key the image list lacks
+is asked nothing),
 as each gallery entry on `/admin/media` is described in its album on its row. An image row on
 `/admin/media` has no words and no Save, only its file and Delete…. The startup gate refuses only a malformed place (see the
 descriptions paragraph below), dropping it with an error line; an image needs no alt text. A key that names nothing renders **nothing** on a public page (no
@@ -1686,9 +1690,12 @@ forget to forward it.
 **`src/admin/draft_publish.hpp` — publishing a draft.** `publish_page_draft`, `publish_robot_draft`,
 `publish_sponsor_draft` and `publish_event_draft` (and an `unpublish_*` each) are the only paths from a
 draft to the live site, and each is a kind's `publish_kind_ops` handed to the one sequence below: re-check
-the sign-in and `publish_refusal`, refuse a draft with an image place no placement describes
-(`places_refusal`, Save draft's own check, so an old draft or unsaved copy is refused with "Describe
-this image, or tick Decorative."; an album add likewise with "… photo …"), list the draft's tray photos
+the sign-in and `publish_refusal`, refuse a draft with an image place no placement describes, the place's
+live words for its image counting as one (`places_refusal` over `with_live_words`, Save draft's own check
+as the editor seeds it, so an old draft or unsaved copy with an undescribed place is refused with "Nothing
+was published: Section 1's image <key> has no description. Describe this image, or tick Decorative."; an
+album add likewise, naming the photo and album, with "… photo …"; undoing an album removal asks for no
+words), list the draft's tray photos
 in the image list (media, no words of their own), record History (a publish it cannot record does not
 happen, and the media step is undone), apply the snapshot (content, one immediate transaction; a failure
 undoes the media step and leaves the History entry), the kind's `after_content` (a robot's album move),

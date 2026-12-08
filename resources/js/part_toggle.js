@@ -90,6 +90,24 @@
     });
   });
 
+  // An image key whose place's words sit beside it (a People row): the
+  // server marks the key field with data-key-clears="<id> …", the words'
+  // fields, and data-drawn-key, the key they were drawn for. Words are for
+  // the photo they describe, so a change to another key empties them, in
+  // the capture phase, before Wt sends the change: the server then has
+  // nothing to empty, and no reply of its can overwrite words typed next.
+  document.addEventListener('change', function (event) {
+    var field = event.target;
+    if (!(field instanceof HTMLInputElement) || !field.hasAttribute('data-key-clears')) return;
+    var key = field.value.trim();
+    if (key === (field.getAttribute('data-drawn-key') || '')) return;
+    field.setAttribute('data-drawn-key', key);
+    ids(field, 'data-key-clears').forEach(function (id) {
+      var el = control(id);
+      if (el) clear(el);
+    });
+  }, true);
+
   // A form already on the page, and every one Wt draws or redraws later.
   markWithin(document);
   new MutationObserver(function (records) {

@@ -711,11 +711,13 @@ namespace admin
 			m_base = m_saved;
 			// Each image place starts from its own live words when the draft
 			// holds none for its image (alt text per use), and its fields
-			// show them. What is saved is the draft's placements as stored,
-			// or, with no draft, those live words: Save is no change until
-			// something is.
-			m_saved_placements = m_draft.has_value() ? m_draft->payload.placements
-			                                         : with_live_words(m_ctx, {}, page_image_places(m_saved));
+			// show them. What is saved is the draft's placements (none with
+			// no draft) seeded the same way, so an untouched form, a draft
+			// saved before every place carried words included, is no change:
+			// Publish keeps a place's live words when the draft has none.
+			m_saved_placements = with_live_words(
+			  m_ctx, m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{},
+			  page_image_places(m_saved));
 			m_placements       = with_live_words(m_ctx, std::move(m_placements), page_image_places(m_base));
 
 			// This person's unsaved copy, kept by an earlier Preview: the
@@ -1667,10 +1669,12 @@ namespace admin
 			// Its sections' places go with it, words and all (alt text per
 			// use), once the page is gone: a removal that fails leaves stale
 			// places nothing draws, and is said here rather than on the list.
+			// Only the sections that show an image hold a place, so a page of
+			// words alone writes nothing and reports nothing.
 			std::vector<media::place_key> places;
-			for(const auto& section: before.sections)
+			for(const auto& place: page_image_places(before))
 			{
-				places.push_back({.kind = media::place_kind::section, .id = section.id});
+				places.push_back(place.place);
 			}
 			const auto left = remove_places(m_ctx, places);
 

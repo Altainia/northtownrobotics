@@ -88,6 +88,9 @@ namespace admin
 		std::string      where;
 		std::string      key;
 		media::place_key place;
+		// What a sentence calls the place ("Section 2"), or empty for an
+		// item's one image.
+		std::string      label{};
 	};
 
 	// The refusal for a place in a draft or an editor with no description.

@@ -400,8 +400,8 @@ TEST_CASE("a file the server refused on the Photos tab names the server's limit"
 
 TEST_CASE("a tray key is never one the image list's places or entries still name", "[photo_tray][descriptions]")
 {
-	// A place left naming a key whose image was removed (a page deleted
-	// before deletes took their places, or one whose removal failed) must not
+	// A place left naming a key whose image was removed (one whose removal
+	// failed) must not
 	// hand its old words to the next tray photo given that neutral key.
 	editor_fixture fx{"tray-taken-places"};
 	media::manifest_document doc;
@@ -415,7 +415,38 @@ TEST_CASE("a tray key is never one the image list's places or entries still name
 	doc.staff.push_back(coach);
 	REQUIRE(fx.seed_manifest(doc).ok);
 
-	const auto taken = admin::tray_taken_keys(fx.manifest, fx.drafts);
+	const auto taken = admin::tray_taken_keys(fx.manifest, fx.drafts, fx.content);
 	CHECK(taken.contains("photo.2026-12-08-1"));
 	CHECK(taken.contains("photo.2026-12-08-2"));
+}
+
+TEST_CASE("a tray key is never one live content still names, listed or not", "[photo_tray][descriptions]")
+{
+	// A section, robot or sponsor whose photo.* entry was deleted still names
+	// the key: a tray photo given it would become that image once published.
+	editor_fixture fx{"tray-taken-content"};
+	REQUIRE(fx.seed_manifest(media::manifest_document{}).ok);
+	const auto page = fx.add_page("frc", true);
+	section_entry section;
+	section.page_id   = page;
+	section.ordinal   = 1;
+	section.type      = "hero";
+	section.asset_key = "photo.2026-12-08-3";
+	fx.content.add_section(section);
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Rex";
+	robot.slug           = "rex";
+	robot.hero_asset_key = "photo.2026-12-08-4";
+	fx.content.add_robot(robot);
+	sponsor_entry sponsor;
+	sponsor.name           = "Acme";
+	sponsor.tier           = "Business";
+	sponsor.logo_asset_key = "photo.2026-12-08-5";
+	fx.content.add_sponsor(sponsor);
+
+	const auto taken = admin::tray_taken_keys(fx.manifest, fx.drafts, fx.content);
+	CHECK(taken.contains("photo.2026-12-08-3"));
+	CHECK(taken.contains("photo.2026-12-08-4"));
+	CHECK(taken.contains("photo.2026-12-08-5"));
 }

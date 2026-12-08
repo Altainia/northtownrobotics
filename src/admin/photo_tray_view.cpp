@@ -22,6 +22,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_worklists.hpp"
+#include "admin/media_worklist.hpp"
 #include "admin/revocation.hpp"
 #include "admin/upload_form.hpp"
 #include "attendance/team_clock.hpp"
@@ -265,7 +266,7 @@ namespace admin
 
 		std::set<std::string> photo_tray_screen::taken_keys()
 		{
-			return tray_taken_keys(m_manifest, m_drafts);
+			return tray_taken_keys(m_manifest, m_drafts, m_content);
 		}
 
 		void photo_tray_screen::build_list()
@@ -500,7 +501,7 @@ namespace admin
 		}
 	} // namespace
 
-	std::set<std::string> tray_taken_keys(media::manifest_writer& manifest, draft_db& drafts)
+	std::set<std::string> tray_taken_keys(media::manifest_writer& manifest, draft_db& drafts, content_db& content)
 	{
 		std::set<std::string> taken = drafts.keys_in_use();
 		const auto            doc   = manifest.load().document;
@@ -509,25 +510,19 @@ namespace admin
 			taken.insert(asset.key);
 		}
 		// Every key the image list still NAMES, listed or not: a place left
-		// behind (a removal that failed, or one from before deletes took
-		// their places) or an entry whose image was removed would otherwise
+		// behind (a removal that failed) or an entry whose image was removed would otherwise
 		// hand its words, or its use, to the next tray photo given that
 		// neutral key.
 		for(const auto& place: doc.places)
 		{
 			taken.insert(place.image_key);
 		}
-		for(const auto& item: doc.media_items)
+		// And every key live content or an entry names, listed or not: a
+		// section, robot or sponsor whose photo.* entry was deleted would
+		// otherwise show the next tray photo given that key once published.
+		for(const auto& ref: collect_image_references(content, doc))
 		{
-			taken.insert(item.asset_key);
-		}
-		for(const auto& person: doc.alumni)
-		{
-			taken.insert(person.asset_key);
-		}
-		for(const auto& person: doc.staff)
-		{
-			taken.insert(person.asset_key);
+			taken.insert(ref.key);
 		}
 		taken.erase(std::string{});
 		return taken;
