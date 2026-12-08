@@ -4,6 +4,7 @@
 #include <Wt/Dbo/WtSqlTraits.h>
 #include <Wt/WDateTime.h>
 
+#include <optional>
 #include <string>
 
 // An account.
@@ -80,6 +81,15 @@ struct user_record
 	// change_role otherwise.
 	bool          task_creator{false};
 
+	// The Google link (spec 2026-12-08-google-sign-in), added by the auth
+	// domain's version-8 migration. google_sub is Google's permanent account
+	// id: NULL when unlinked, never empty, unique among the rows that have
+	// one (idx_auth_user_google_sub). google_email is only shown, refreshed
+	// at each Google sign-in, empty when unlinked. Both tier 2. Written only
+	// by user_db; ask has_usable_credential, not these.
+	std::optional<std::string> google_sub;
+	std::string                google_email;
+
 	template<class Action>
 	void persist(Action& a)
 	{
@@ -98,5 +108,7 @@ struct user_record
 		Wt::Dbo::field(a, display_name_key, "display_name_key");
 		Wt::Dbo::field(a, name_self_service, "name_self_service");
 		Wt::Dbo::field(a, task_creator, "task_creator");
+		Wt::Dbo::field(a, google_sub, "google_sub");
+		Wt::Dbo::field(a, google_email, "google_email");
 	}
 };

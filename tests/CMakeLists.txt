@@ -786,6 +786,20 @@ target_include_directories(test_user_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_user_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_user_db)
 
+# test_user_db_google — each account's Google link and the rules for adding
+# and removing a way to sign in (spec 2026-12-08-google-sign-in): the proof
+# each change needs, "never no way in", the sessions a removal ends, claims
+# with Google, and the notice written into the outbox in the change's own
+# transaction (hence mail_queue.cpp and the composer).
+add_executable(test_user_db_google test_user_db_google.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sign_in_changed_mail.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_user_db_google PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_user_db_google PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_user_db_google)
+
 # test_members_section — which controls render for which session. A rendering
 # bug in this widget is an authorization bug, so it is pinned at unit level
 # rather than left to the e2e suite.

@@ -72,6 +72,16 @@ namespace mail
 		}
 	};
 
+	// Writes one outbox row through ANOTHER domain's session, inside whatever
+	// transaction that session holds, so a message is queued in the same
+	// transaction as the change it reports (auth::user_db's sign-in notices)
+	// and rolls back with it. A statement, not a mapped object: the caller's
+	// session does not map the outbox, and cannot after its first
+	// transaction. The table must exist, which it does once mail::queue has
+	// opened the file: only install a caller of this when mail is configured.
+	// The row reads back exactly as queue::enqueue's would.
+	void enqueue_on(Wt::Dbo::Session& session, const message& m);
+
 	// The outbox. enqueue() writes a row and returns; that is the entire cost
 	// a request thread pays, because Wt::Mail::Client::send() blocks and a Wt
 	// session handles its events on one thread — a dead SMTP server must not

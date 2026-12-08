@@ -314,6 +314,38 @@ namespace auth
 			session.execute(std::string{"create unique index if not exists "} + display_name_key_index +
 			                " on auth_user (display_name_key)");
 		}
+
+		// auth_user gains the Google link (spec 2026-12-08-google-sign-in).
+		// Each column guarded on pragma_table_info and the index on
+		// sqlite_master, as version 7's are, so a re-run or a database stuck
+		// between one statement and the stamp raises neither "duplicate
+		// column name" nor "already exists". Every existing account starts
+		// unlinked: google_sub NULL (never ''), google_email empty.
+		void apply_version_8(Wt::Dbo::Session& session)
+		{
+			const auto has_column = [&session](const char* name) {
+				return session
+				         .query<int>("select count(*) from pragma_table_info('auth_user') where name = ?")
+				         .bind(std::string{name})
+				         .resultValue() != 0;
+			};
+			if(!has_column("google_sub"))
+			{
+				session.execute("alter table \"auth_user\" add column \"google_sub\" text");
+			}
+			if(!has_column("google_email"))
+			{
+				session.execute("alter table \"auth_user\" add column \"google_email\" text not null default ''");
+			}
+			const auto has_index =
+			  session.query<int>("select count(*) from sqlite_master where type = 'index' and name = ?")
+			    .bind(std::string{google_sub_index})
+			    .resultValue() != 0;
+			if(!has_index)
+			{
+				session.execute(google_sub_index_sql);
+			}
+		}
 	} // namespace
 
 	std::vector<db::migrator::migration> part_b_migrations()
@@ -332,6 +364,7 @@ namespace auth
 		  db::migrator::migration{7,
 		                          "auth_user gains the display name key and the change_own_name and create_tasks "
 		                          "grants; auth gains the name history",
-		                          &apply_version_7}};
+		                          &apply_version_7},
+		  db::migrator::migration{8, "auth_user gains the Google link", &apply_version_8}};
 	}
 } // namespace auth
