@@ -394,8 +394,11 @@ export default function globalSetup() {
   if (!template.includes(anchor)) {
     throw new Error('wt_config.template.xml no longer holds the resourcesURL property global-setup adds after');
   }
+  // Written aside and renamed into place, as the directories above are
+  // published: a reader never sees a half-written file.
+  const configScratch = `${e2eWtConfigFile}.tmp-${process.pid}-${Date.now()}`;
   writeFileSync(
-    e2eWtConfigFile,
+    configScratch,
     template.replace(
       anchor,
       [
@@ -406,6 +409,7 @@ export default function globalSetup() {
       ].join('\n'),
     ),
   );
+  renameSync(configScratch, e2eWtConfigFile);
 
   console.log('e2e: published /contact, /schedule and /alumni in the test content copy, with fixture events');
 }

@@ -147,12 +147,6 @@ namespace
 	constexpr std::string_view google_missing_sentence =
 	  "Google didn't say which account signed in. Nothing was changed.";
 	constexpr std::string_view already_linked_sentence  = "Unlink the Google account first.";
-	constexpr std::string_view password_exists_sentence =
-	  "This account already has a password. Use Change password instead.";
-	constexpr std::string_view google_mismatch_sentence =
-	  "That Google account isn't the one linked to your account. Nothing was changed.";
-	constexpr std::string_view stale_google_sentence =
-	  "Google didn't ask you to sign in just now, so nothing was changed. Try again.";
 	constexpr std::string_view not_found_sentence = "Your account could not be found. Nothing was changed.";
 	constexpr std::string_view busy_sentence      = "Nothing was changed. Try again in a moment.";
 	constexpr std::string_view last_credential_sentence =
@@ -1388,8 +1382,6 @@ namespace auth
 			return "linked a Google account";
 		case sign_in_change::google_unlinked:
 			return "unlinked Google";
-		case sign_in_change::password_set:
-			return "set a password";
 		case sign_in_change::password_removed:
 			return "removed your password";
 		}
@@ -1450,33 +1442,6 @@ namespace auth
 			std::cerr << "auth: could not queue the sign-in notice for user " << user_id << ": " << e.what()
 			          << '\n';
 		}
-	}
-
-	credential_result user_db::judge_proof_locked(long long user_id, const google_proof& proof)
-	{
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
-		if(!user)
-		{
-			return refused(credential_error::not_found, not_found_sentence);
-		}
-		// What the database holds now, not what the session cached.
-		user.reread();
-		if(proof.sub.empty())
-		{
-			return refused(credential_error::google_missing, google_missing_sentence);
-		}
-		if(!user->google_sub.has_value() || *user->google_sub != proof.sub)
-		{
-			return refused(credential_error::google_mismatch, google_mismatch_sentence);
-		}
-		// Older than the limit, or later than now by more than it (no honest
-		// answer is): either way not the fresh sign-in the proof needs.
-		const auto age = now() - proof.auth_time;
-		if(age > google_proof_max_age || age < -google_proof_max_age)
-		{
-			return refused(credential_error::stale_google, stale_google_sentence);
-		}
-		return {};
 	}
 
 	std::optional<user_entry> user_db::find_by_google(const std::string& sub)
@@ -1690,79 +1655,51 @@ namespace auth
 		return {};
 	}
 
-	credential_result user_db::set_password_with_google(long long           user_id,
-	                                                    const google_proof& proof,
-	                                                    const std::string&  replacement)
+	credential_result user_db::remove_password(long long          user_id,
+	                                           const std::string& keep_token_hash,
+	                                           const std::string& keep_browser_id,
+	                                           const std::string& current_password)
 	{
+		// The password checked outside the write lock, which bcrypt would
+		// otherwise hold; unlink_google's shape.
+		std::string old_hash;
 		{
 			Wt::Dbo::Transaction read{m_dbo};
-			if(auto judged = judge_proof_locked(user_id, proof); judged.error != credential_error::none)
+			const auto           user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+			if(!user)
 			{
-				return judged;
+				return refused(credential_error::not_found, not_found_sentence);
 			}
-			const auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
-			// Before the bcrypt; asked again inside the write.
-			if(!user->password_hash.empty())
+			if(user->password_hash.empty())
 			{
-				return refused(credential_error::password_exists, password_exists_sentence);
+				// None to match: the same answer, at the same cost.
+				(void)verify_stored_hash(current_password, dummy_password_hash());
+				return refused(credential_error::wrong_password, wrong_password_sentence);
 			}
-			if(const auto problem = check_password(replacement, user->username); problem != password_problem::none)
+			if(!verify_stored_hash(current_password, user->password_hash))
 			{
-				return refused(credential_error::weak_password, password_message(problem));
+				return refused(credential_error::wrong_password, wrong_password_sentence);
 			}
+			old_hash = user->password_hash;
 		}
-		// Outside the write lock, which bcrypt would otherwise hold.
-		const auto new_hash = hash_password(replacement);
 
 		auto guard = db::begin_immediate(*m_conn, m_dbo);
 		if(!guard)
 		{
 			return refused(credential_error::busy, busy_sentence);
 		}
-		// Again inside the write: the link may have changed meanwhile.
-		if(auto judged = judge_proof_locked(user_id, proof); judged.error != credential_error::none)
-		{
-			return judged;
-		}
 		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return refused(credential_error::not_found, not_found_sentence);
+		}
 		user.reread();
-		// Set elsewhere meanwhile (a reset, another tab): replacing it is
-		// Change password's, proved by that password.
-		if(!user->password_hash.empty())
+		// Changed since the check (another tab, a reset): the password typed
+		// is no longer the one being removed.
+		if(user->password_hash != old_hash)
 		{
-			return refused(credential_error::password_exists, password_exists_sentence);
+			return refused(credential_error::wrong_password, wrong_password_sentence);
 		}
-		user.modify()->password_hash = new_hash;
-		// A pending claim or reset link must not outlive a new password, as
-		// change_password rules.
-		for(auto row: m_dbo.find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
-		{
-			row.remove();
-		}
-
-		record_event_locked(actor::user(user_id), user_id, "password_set");
-		notify_locked(user_id, sign_in_change::password_set);
-		guard->commit();
-		return {};
-	}
-
-	credential_result user_db::remove_password(long long           user_id,
-	                                           const std::string&  keep_token_hash,
-	                                           const std::string&  keep_browser_id,
-	                                           const google_proof& proof)
-	{
-		// No bcrypt, so one transaction from the proof to the write.
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
-		if(!guard)
-		{
-			return refused(credential_error::busy, busy_sentence);
-		}
-		if(auto judged = judge_proof_locked(user_id, proof); judged.error != credential_error::none)
-		{
-			return judged;
-		}
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
-		user.reread();
 		// Never no way in, asked inside the write.
 		if(!both_credentials(*user))
 		{

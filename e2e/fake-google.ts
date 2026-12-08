@@ -13,16 +13,16 @@ import * as http from 'node:http';
 // It is just enough OAuth for Wt's exchange: /authorize redirects straight
 // back to the app's redirect endpoint with a code and the state (no sign-in
 // page), /token answers that code with an access token and an UNSIGNED ID
-// token (alg none) carrying `sub` and `auth_time`, and /userinfo answers the
-// access token with `sub` and `email`. Wt reads the identity from the ID
+// token (alg none) carrying `sub` and `email`, and /userinfo answers the
+// access token with the same. Wt reads the identity from the ID
 // token when it can decode it, else from /userinfo: both say the same.
 //
 // The identity handed out is the last one a test set with POST /__set
 // (setGoogleIdentity below). It is ONE identity for the whole server, so a
 // spec that sets one and then signs in must not race another worker doing
-// the same: such specs run serially in one file. GET /__last says what the
-// last /authorize asked for: whether it carried prompt=login and max_age=0,
-// the fresh sign-in a proof requires.
+// the same: such specs run serially in one file. Nothing here records how
+// the request was made: Google is never a proof on this site (spec revised
+// 2026-12-08), so there is no fresh sign-in to check.
 //
 // Imported by playwright.config.ts and specs for the helpers alone; it listens
 // only when run with --serve.
@@ -33,21 +33,9 @@ export const fakeGoogleBase = `http://127.0.0.1:${FAKE_GOOGLE_PORT}`;
 export type FakeGoogleIdentity = {
   sub: string;
   email: string;
-  // When Google says the person signed in, epoch seconds. Defaults to the
-  // moment of /token, a fresh sign-in.
-  auth_time?: number;
   // Answer /authorize with error=access_denied, as Google does when the
   // person cancels.
   refuse?: boolean;
-};
-
-export type FakeGoogleAuthorization = {
-  // How many /authorize requests the fake has seen.
-  count: number;
-  prompt_login: boolean;
-  max_age_zero: boolean;
-  prompt: string | null;
-  max_age: string | null;
 };
 
 // Sets the identity the next exchanges hand out.
@@ -60,15 +48,6 @@ export async function setGoogleIdentity(identity: FakeGoogleIdentity): Promise<v
   if (!response.ok) {
     throw new Error(`fake Google refused /__set: ${response.status} ${await response.text()}`);
   }
-}
-
-// What the last /authorize request asked for.
-export async function lastAuthorization(): Promise<FakeGoogleAuthorization> {
-  const response = await fetch(`${fakeGoogleBase}/__last`);
-  if (!response.ok) {
-    throw new Error(`fake Google refused /__last: ${response.status}`);
-  }
-  return (await response.json()) as FakeGoogleAuthorization;
 }
 
 function base64url(text: string): string {
@@ -103,20 +82,12 @@ function isIdentity(value: unknown): value is FakeGoogleIdentity {
     typeof v.sub === 'string' &&
     v.sub !== '' &&
     typeof v.email === 'string' &&
-    (v.auth_time === undefined || (typeof v.auth_time === 'number' && Number.isFinite(v.auth_time))) &&
     (v.refuse === undefined || typeof v.refuse === 'boolean')
   );
 }
 
 export function startFakeGoogle(port: number): http.Server {
   let identity: FakeGoogleIdentity = { sub: 'fake-google-default', email: 'default@example.invalid' };
-  let last: FakeGoogleAuthorization = {
-    count: 0,
-    prompt_login: false,
-    max_age_zero: false,
-    prompt: null,
-    max_age: null,
-  };
   // code -> the identity it was issued for (snapshotted, so a /__set between
   // the redirect and the token request does not change the answer).
   const codes = new Map<string, FakeGoogleIdentity>();
@@ -136,7 +107,7 @@ export function startFakeGoogle(port: number): http.Server {
       if (url.pathname === '/__set' && request.method === 'POST') {
         const parsed: unknown = JSON.parse(await readBody(request));
         if (!isIdentity(parsed)) {
-          sendJson(response, 400, { error: 'expected {sub, email, auth_time?, refuse?}' });
+          sendJson(response, 400, { error: 'expected {sub, email, refuse?}' });
           return;
         }
         identity = { ...parsed };
@@ -144,21 +115,7 @@ export function startFakeGoogle(port: number): http.Server {
         return;
       }
 
-      if (url.pathname === '/__last') {
-        sendJson(response, 200, last);
-        return;
-      }
-
       if (url.pathname === '/authorize') {
-        const prompt = url.searchParams.get('prompt');
-        const maxAge = url.searchParams.get('max_age');
-        last = {
-          count: last.count + 1,
-          prompt_login: prompt === 'login',
-          max_age_zero: maxAge === '0',
-          prompt,
-          max_age: maxAge,
-        };
         const redirectUri = url.searchParams.get('redirect_uri');
         const state = url.searchParams.get('state');
         if (redirectUri === null || state === null || url.searchParams.get('response_type') !== 'code') {
@@ -203,7 +160,6 @@ export function startFakeGoogle(port: number): http.Server {
               email_verified: true,
               iat: now,
               exp: now + 3600,
-              auth_time: who.auth_time ?? now,
             }),
           ),
           '',

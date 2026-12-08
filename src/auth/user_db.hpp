@@ -165,20 +165,6 @@ namespace auth
 		std::string email;
 	};
 
-	// What a fresh Google answer carries, for a change proved by "Google
-	// again": the account that signed in, and when Google says it signed in
-	// (the ID token's auth_time).
-	struct google_proof
-	{
-		std::string              sub;
-		std::chrono::sys_seconds auth_time;
-	};
-
-	// How old a Google sign-in may be and still prove a change: an auth_time
-	// more than this before now (or after it, which no honest answer gives)
-	// is stale_google.
-	inline constexpr std::chrono::seconds google_proof_max_age{300};
-
 	// Why a change to an account's ways in was refused. Each comes with its
 	// sentence in credential_result, plain words that never name another
 	// account.
@@ -189,18 +175,12 @@ namespace auth
 		not_found,
 		// The current password did not match, or there is none to match.
 		wrong_password,
-		// The Google answer is not the linked Google account, or none is linked.
-		google_mismatch,
-		// The Google sign-in is older than google_proof_max_age.
-		stale_google,
 		// That Google account is linked to another account here.
 		google_taken,
 		// Google's answer named no account.
 		google_missing,
 		// link_google: the account already has a Google link.
 		already_linked,
-		// set_password_with_google: the account already has a password.
-		password_exists,
 		// The change would leave the account no way to sign in.
 		last_credential,
 		// The new password breaks a password rule.
@@ -216,18 +196,18 @@ namespace auth
 		std::string      sentence;
 	};
 
-	// The four changes a notice mail reports.
+	// The three changes a notice mail reports. (No "set a password": a
+	// Google-only account gains one only through a reset email or a claim
+	// link, spec revised 2026-12-08.)
 	enum class sign_in_change
 	{
 		google_linked,
 		google_unlinked,
-		password_set,
 		password_removed,
 	};
 
 	// The change as the member did it, for mail::compose_sign_in_changed:
-	// "linked a Google account", "unlinked Google", "set a password",
-	// "removed your password".
+	// "linked a Google account", "unlinked Google", "removed your password".
 	std::string_view sign_in_change_words(sign_in_change change);
 
 	// One notice to write: whose account, the verified address it goes to,
@@ -553,13 +533,14 @@ namespace auth
 		bool can_remove_credential(long long user_id);
 
 		// ── Google (spec 2026-12-08-google-sign-in) ──────────────────────────
-		// Each change is proved with a way in that still works afterwards:
-		// linking and unlinking by the current password, setting and
-		// removing a password by a fresh Google sign-in of the linked account
-		// (google_proof, no older than google_proof_max_age). Each runs in one
-		// immediate transaction with its event and its notice (to a verified
-		// address only, through the writer below), and the removals re-check
-		// "never no way in" inside it.
+		// Every change is proved by the current password; Google is never a
+		// proof (spec revised 2026-12-08: Google does not support
+		// re-authentication, so it could not tell the owner of a lab
+		// computer's still-signed-in browser from a passer-by). A Google-only
+		// account gains a password only through a reset email or a claim
+		// link. Each change runs in one immediate transaction with its event
+		// and its notice (to a verified address only, through the writer
+		// below), and the removals re-check "never no way in" inside it.
 
 		// The account linked to this Google account id; nullopt for none (or
 		// an empty id).
@@ -589,32 +570,25 @@ namespace auth
 		                                const std::string& keep_browser_id,
 		                                const std::string& current_password);
 
-		// Set a password on an account that has none (Google only), proved by
-		// a fresh Google sign-in of the linked account; password_exists for
-		// one that has a password, asked again inside the write. The proof is
-		// judged before the password rules. Ends no sign-in, but ends any
-		// pending claim or reset link, as change_password does. Records
-		// password_set.
-		credential_result set_password_with_google(long long          user_id,
-		                                           const google_proof& proof,
-		                                           const std::string& replacement);
-
-		// Remove the password, proved by a fresh Google sign-in of the linked
-		// account; last_credential unless both are present. Ends every other
-		// sign-in by change_password's rule. Records password_removed.
+		// Remove the password, proved by that password (wrong_password for a
+		// wrong one, or on an account with none, at a password check's cost
+		// either way); last_credential unless Google is linked too, asked
+		// again inside the write, as is that the password is still the one
+		// checked. Ends every other sign-in by change_password's rule.
+		// Records password_removed.
 		credential_result remove_password(long long          user_id,
 		                                  const std::string& keep_token_hash,
 		                                  const std::string& keep_browser_id,
-		                                  const google_proof& proof);
+		                                  const std::string& current_password);
 
-		// Called for each of the four changes above, inside its transaction,
+		// Called for each of the three changes above, inside its transaction,
 		// when the account has a verified address. Unset (the default, and
 		// with mail off): no notice. A writer that throws is logged and the
 		// change still commits: mail is optional, the change is not.
 		void set_sign_in_notice_writer(sign_in_notice_writer writer);
 
-		// The clock the freshness rule and a notice's time read. The system
-		// clock by default; tests fix it.
+		// The clock a notice's time reads. The system clock by default; tests
+		// fix it.
 		void set_clock(std::function<std::chrono::sys_seconds()> now);
 
 		// ── Email ─────────────────────────────────────────────────────────────
@@ -1015,8 +989,6 @@ namespace auth
 		claim_precheck precheck_claim_locked(const std::string&                raw_token,
 		                                     const std::string*                password,
 		                                     const std::optional<std::string>& display_name);
-		// The checks of a Google proof against the stored link and the clock.
-		credential_result judge_proof_locked(long long user_id, const google_proof& proof);
 		// Deletes every session row of the account except `keep_token_hash`'s
 		// and every row of `keep_browser_id` (non-empty). change_password's rule.
 		void end_other_sign_ins_locked(long long          user_id,

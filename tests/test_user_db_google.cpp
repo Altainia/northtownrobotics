@@ -25,7 +25,7 @@ namespace
 
 	constexpr auto password = "a-fine-passphrase";
 
-	// A fixed "now" for the freshness rule.
+	// A fixed "now", for a notice's time.
 	const std::chrono::sys_seconds fixed_now{std::chrono::sys_days{std::chrono::year{2026} / 12 / 8} + 15h};
 
 	struct fixture
@@ -98,8 +98,6 @@ namespace
 			return out;
 		}
 	};
-
-	auth::google_proof fresh(const std::string& sub) { return {sub, fixed_now - 10s}; }
 } // namespace
 
 // ── Signing in ─────────────────────────────────────────────────────────────
@@ -245,121 +243,80 @@ TEST_CASE("unlink_google unlinks and ends every other sign-in but this browser's
 }
 
 // ── Removing the password ──────────────────────────────────────────────────
+// Proved by the current password; Google is never a proof (spec revised
+// 2026-12-08: Google does not support re-authentication).
 
-TEST_CASE("remove_password refuses a proof from another Google account")
+TEST_CASE("remove_password refuses a wrong password, and nothing changes")
 {
 	fixture    f;
 	const auto id = f.both_user("alice", "Alice", "sub-alice");
+	f.notices.clear();
 
-	const auto r = f.db.remove_password(id, "", "", fresh("sub-someone-else"));
-	CHECK(r.error == auth::credential_error::google_mismatch);
-	CHECK_FALSE(r.sentence.empty());
+	const auto r = f.db.remove_password(id, "", "", "not-the-passphrase");
+	CHECK(r.error == auth::credential_error::wrong_password);
+	CHECK(r.sentence == "That isn't your current password.");
 	auth::session_data out;
 	CHECK(f.db.authenticate("alice", password, out));
+	CHECK(f.events(id, "password_removed") == 0);
+	CHECK(f.notices.empty());
 }
 
-TEST_CASE("remove_password refuses a Google sign-in older than five minutes")
-{
-	fixture    f;
-	const auto id = f.both_user("alice", "Alice", "sub-alice");
-
-	const auto r = f.db.remove_password(id, "", "", {"sub-alice", fixed_now - 301s});
-	CHECK(r.error == auth::credential_error::stale_google);
-	CHECK_FALSE(r.sentence.empty());
-	auth::session_data out;
-	CHECK(f.db.authenticate("alice", password, out));
-
-	// Exactly five minutes is still fresh.
-	CHECK(f.db.remove_password(id, "", "", {"sub-alice", fixed_now - 300s}).error == auth::credential_error::none);
-}
-
-TEST_CASE("remove_password refuses the last credential")
+TEST_CASE("remove_password on a Google-only account is a wrong password: there is none to match")
 {
 	fixture    f;
 	const auto id = f.google_user("alice", "Alice", "sub-alice");
 
-	const auto r = f.db.remove_password(id, "", "", fresh("sub-alice"));
-	CHECK(r.error == auth::credential_error::last_credential);
+	const auto r = f.db.remove_password(id, "", "", "");
+	CHECK(r.error == auth::credential_error::wrong_password);
+	CHECK(f.db.has_usable_credential(id));
 	CHECK(f.events(id, "password_removed") == 0);
 }
 
-TEST_CASE("remove_password removes it and ends every other sign-in but this browser's")
+TEST_CASE("remove_password refuses the last credential, even with the right password")
+{
+	fixture    f;
+	const auto id = f.password_user("alice", "Alice");
+
+	const auto r = f.db.remove_password(id, "", "", password);
+	CHECK(r.error == auth::credential_error::last_credential);
+	CHECK_FALSE(r.sentence.empty());
+	auth::session_data out;
+	CHECK(f.db.authenticate("alice", password, out));
+	CHECK(f.events(id, "password_removed") == 0);
+}
+
+TEST_CASE("remove_password with the right password removes it when Google is linked, ending every other sign-in")
 {
 	fixture    f;
 	const auto id   = f.both_user("alice", "Alice", "sub-alice");
 	auto       keep = f.signed_in(id, "browser-1");
 	auto       away = f.signed_in(id, "browser-2");
 
-	const auto r = f.db.remove_password(id, keep.token_hash, keep.browser_id, fresh("sub-alice"));
+	const auto r = f.db.remove_password(id, keep.token_hash, keep.browser_id, password);
 	REQUIRE(r.error == auth::credential_error::none);
+	CHECK(r.sentence.empty());
 	auth::session_data out;
 	CHECK_FALSE(f.db.authenticate("alice", password, out));
 	CHECK(f.db.has_usable_credential(id));
+	CHECK(f.db.find_by_google("sub-alice")->id == id);
 	CHECK_FALSE(f.db.find_user("alice")->password_set);
 	CHECK(f.db.refresh_session(keep) == auth::refresh_result::refreshed);
 	CHECK(f.db.refresh_session(away) == auth::refresh_result::sign_in_ended);
 	CHECK(f.events(id, "password_removed") == 1);
+	CHECK_FALSE(f.db.can_remove_credential(id));
 }
 
-// ── Setting a password ─────────────────────────────────────────────────────
-
-TEST_CASE("set_password_with_google refuses another Google account, a stale sign-in and a weak password")
+TEST_CASE("remove_password refuses a password that has since been changed")
 {
-	fixture    f;
-	const auto id = f.google_user("alice", "Alice", "sub-alice");
-
-	CHECK(f.db.set_password_with_google(id, fresh("sub-other"), "another-fine-passphrase").error ==
-	      auth::credential_error::google_mismatch);
-	CHECK(f.db.set_password_with_google(id, {"sub-alice", fixed_now - 301s}, "another-fine-passphrase").error ==
-	      auth::credential_error::stale_google);
-	const auto weak = f.db.set_password_with_google(id, fresh("sub-alice"), "short");
-	CHECK(weak.error == auth::credential_error::weak_password);
-	CHECK(weak.sentence == auth::password_message(auth::password_problem::too_short));
-	CHECK_FALSE(f.db.find_user("alice")->password_set);
-	CHECK(f.events(id, "password_set") == 0);
-}
-
-TEST_CASE("set_password_with_google sets one and ends no sign-in")
-{
-	fixture    f;
-	const auto id     = f.google_user("alice", "Alice", "sub-alice");
-	auto       other  = f.signed_in(id, "browser-2");
-	const auto tokens = f.db.session_token_count();
-
-	REQUIRE(f.db.set_password_with_google(id, fresh("sub-alice"), "another-fine-passphrase").error ==
-	        auth::credential_error::none);
-	auth::session_data out;
-	CHECK(f.db.authenticate("alice", "another-fine-passphrase", out));
-	CHECK(f.db.session_token_count() == tokens + 0);
-	CHECK(f.db.refresh_session(other) == auth::refresh_result::refreshed);
-	CHECK(f.events(id, "password_set") == 1);
-	CHECK(f.db.can_remove_credential(id));
-}
-
-TEST_CASE("set_password_with_google refuses an account that already has a password")
-{
+	// The old password proves nothing once another tab has changed it.
 	fixture    f;
 	const auto id = f.both_user("alice", "Alice", "sub-alice");
+	REQUIRE(f.db.change_password(id, "", "", password, "another-fine-passphrase").error ==
+	        auth::change_password_error::none);
 
-	const auto r = f.db.set_password_with_google(id, fresh("sub-alice"), "another-fine-passphrase");
-	CHECK(r.error == auth::credential_error::password_exists);
-	CHECK(r.sentence == "This account already has a password. Use Change password instead.");
+	CHECK(f.db.remove_password(id, "", "", password).error == auth::credential_error::wrong_password);
 	auth::session_data out;
-	CHECK(f.db.authenticate("alice", password, out));
-	CHECK_FALSE(f.db.authenticate("alice", "another-fine-passphrase", out));
-	CHECK(f.events(id, "password_set") == 0);
-}
-
-TEST_CASE("set_password_with_google ends a pending claim or reset link, as change_password does")
-{
-	fixture    f;
-	const auto id  = f.google_user("alice", "Alice", "sub-alice");
-	const auto raw = f.db.mint_claim_token(id, auth::actor::system());
-	REQUIRE(raw.has_value());
-
-	REQUIRE(f.db.set_password_with_google(id, fresh("sub-alice"), "another-fine-passphrase").error ==
-	        auth::credential_error::none);
-	CHECK_FALSE(f.db.claim_token_user(*raw).has_value());
+	CHECK(f.db.authenticate("alice", "another-fine-passphrase", out));
 }
 
 TEST_CASE("link_google refuses an account already linked, and nothing changes")
@@ -379,18 +336,12 @@ TEST_CASE("link_google refuses an account already linked, and nothing changes")
 TEST_CASE("an answer naming no Google account says so, everywhere")
 {
 	fixture         f;
-	const auto      both    = f.both_user("alice", "Alice", "sub-alice");
 	const auto      pw      = f.password_user("bob", "Bob");
 	constexpr auto  missing = "Google didn't say which account signed in. Nothing was changed.";
 
 	const auto linked = f.db.link_google(pw, password, {"", "x@school.example"});
 	CHECK(linked.error == auth::credential_error::google_missing);
 	CHECK(linked.sentence == missing);
-	const auto removed = f.db.remove_password(both, "", "", fresh(""));
-	CHECK(removed.error == auth::credential_error::google_missing);
-	CHECK(removed.sentence == missing);
-	CHECK(f.db.set_password_with_google(both, fresh(""), "another-fine-passphrase").error ==
-	      auth::credential_error::google_missing);
 
 	const auto created = f.db.create_user("carol", "Carol", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
@@ -398,16 +349,6 @@ TEST_CASE("an answer naming no Google account says so, everywhere")
 	CHECK(claimed.error == auth::claim_error::google_missing);
 	CHECK(claimed.sentence == "Google didn't say which account signed in. Nothing was changed.");
 	CHECK(f.db.claim_token_user(created->claim_token) == created->user_id);
-}
-
-TEST_CASE("a Google sign-in from the future is stale too")
-{
-	fixture    f;
-	const auto id = f.both_user("alice", "Alice", "sub-alice");
-
-	CHECK(f.db.remove_password(id, "", "", {"sub-alice", fixed_now + 301s}).error ==
-	      auth::credential_error::stale_google);
-	CHECK(f.db.find_user("alice")->password_set);
 }
 
 TEST_CASE("each change to an account that is gone is not_found")
@@ -419,9 +360,7 @@ TEST_CASE("each change to an account that is gone is not_found")
 	CHECK(linked.error == auth::credential_error::not_found);
 	CHECK_FALSE(linked.sentence.empty());
 	CHECK(f.db.unlink_google(gone, "", "", password).error == auth::credential_error::not_found);
-	CHECK(f.db.set_password_with_google(gone, fresh("sub-x"), "another-fine-passphrase").error ==
-	      auth::credential_error::not_found);
-	CHECK(f.db.remove_password(gone, "", "", fresh("sub-x")).error == auth::credential_error::not_found);
+	CHECK(f.db.remove_password(gone, "", "", password).error == auth::credential_error::not_found);
 }
 
 TEST_CASE("a notice writer that throws is logged, and the change still commits")
@@ -475,16 +414,15 @@ TEST_CASE("each change queues one notice to a verified address, and none without
 	f.notices.clear();
 
 	REQUIRE(f.db.link_google(id, password, {"sub-alice", "a@school.example"}).error == auth::credential_error::none);
-	REQUIRE(f.db.remove_password(id, "", "", fresh("sub-alice")).error == auth::credential_error::none);
-	REQUIRE(f.db.set_password_with_google(id, fresh("sub-alice"), "another-fine-passphrase").error ==
-	        auth::credential_error::none);
-	REQUIRE(f.db.unlink_google(id, "", "", "another-fine-passphrase").error == auth::credential_error::none);
+	REQUIRE(f.db.unlink_google(id, "", "", password).error == auth::credential_error::none);
+	REQUIRE(f.db.link_google(id, password, {"sub-alice", "a@school.example"}).error == auth::credential_error::none);
+	REQUIRE(f.db.remove_password(id, "", "", password).error == auth::credential_error::none);
 
 	REQUIRE(f.notices.size() == 4);
 	const std::vector<auth::sign_in_change> expected{auth::sign_in_change::google_linked,
-	                                                 auth::sign_in_change::password_removed,
-	                                                 auth::sign_in_change::password_set,
-	                                                 auth::sign_in_change::google_unlinked};
+	                                                 auth::sign_in_change::google_unlinked,
+	                                                 auth::sign_in_change::google_linked,
+	                                                 auth::sign_in_change::password_removed};
 	for(std::size_t i = 0; i < 4; ++i)
 	{
 		CHECK(f.notices[i].user_id == id);
@@ -511,7 +449,6 @@ TEST_CASE("the words for each change")
 {
 	CHECK(auth::sign_in_change_words(auth::sign_in_change::google_linked) == "linked a Google account");
 	CHECK(auth::sign_in_change_words(auth::sign_in_change::google_unlinked) == "unlinked Google");
-	CHECK(auth::sign_in_change_words(auth::sign_in_change::password_set) == "set a password");
 	CHECK(auth::sign_in_change_words(auth::sign_in_change::password_removed) == "removed your password");
 }
 

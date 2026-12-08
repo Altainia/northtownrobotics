@@ -1,10 +1,8 @@
 #include <Wt/Auth/OAuthService.h>
 #include <Wt/Test/WTestEnvironment.h>
-#include <Wt/Utils.h>
 #include <Wt/WApplication.h>
 
 #include <catch2/catch_test_macros.hpp>
-#include <chrono>
 #include <fstream>
 #include <optional>
 #include <string>
@@ -29,38 +27,6 @@ namespace
 		    << "</property>\n"
 		       "</properties></application-settings></server>\n";
 		return path;
-	}
-
-	// The payload segment of a JWT: base64url, no padding.
-	std::string base64url(const std::string& raw)
-	{
-		auto encoded = Wt::Utils::base64Encode(raw, false);
-		for(auto& c: encoded)
-		{
-			if(c == '+')
-			{
-				c = '-';
-			}
-			else if(c == '/')
-			{
-				c = '_';
-			}
-		}
-		while(!encoded.empty() && encoded.back() == '=')
-		{
-			encoded.pop_back();
-		}
-		return encoded;
-	}
-
-	Wt::Auth::OAuthAccessToken token_with_id_token(const std::string& id_token)
-	{
-		return Wt::Auth::OAuthAccessToken{"access", Wt::WDateTime{}, "", id_token};
-	}
-
-	std::string id_token_with_payload(const std::string& payload_json)
-	{
-		return base64url(R"({"alg":"none"})") + "." + base64url(payload_json) + ".";
 	}
 } // namespace
 
@@ -89,80 +55,53 @@ TEST_CASE("from_config builds the service with a distinct redirect path, with no
 	REQUIRE(google != nullptr);
 	CHECK(google->service().redirectEndpointPath() == "/oauth2callback");
 	CHECK(google->service().authorizationEndpoint().starts_with("https://accounts.google.com/"));
-	// The fresh proof's prompt=login reaches Google only in the redirect flow:
-	// with a popup, Wt bakes the authorization URL into script inside
-	// OAuthProcess's constructor, before the override exists.
+	// The redirect flow, never Wt's popup: the popup's start is
+	// implementJavaScript, which CLAUDE.md's JSlot hazard says does not
+	// survive a progressive page load.
 	CHECK_FALSE(google->service().popupEnabled());
 }
 
 TEST_CASE("the test-only base points every Google endpoint at it")
 {
 	Wt::Test::WTestEnvironment env{"", config_with("http://127.0.0.1:9120/oauth2callback")};
-	const auto google = auth::google_sign_in::from_config(std::string{"http://127.0.0.1:9122"});
+	const auto google = auth::google_sign_in::from_config(std::string{"http://127.0.0.1:9123"});
 	REQUIRE(google != nullptr);
-	CHECK(google->service().authorizationEndpoint() == "http://127.0.0.1:9122/authorize");
-	CHECK(google->service().tokenEndpoint() == "http://127.0.0.1:9122/token");
-	CHECK(google->service().userInfoEndpoint() == "http://127.0.0.1:9122/userinfo");
+	CHECK(google->service().authorizationEndpoint() == "http://127.0.0.1:9123/authorize");
+	CHECK(google->service().tokenEndpoint() == "http://127.0.0.1:9123/token");
+	CHECK(google->service().userInfoEndpoint() == "http://127.0.0.1:9123/userinfo");
 }
 
-TEST_CASE("a fresh process asks Google for a fresh sign-in, an ordinary one does not")
+TEST_CASE("start makes a process for the current application")
 {
 	Wt::Test::WTestEnvironment env{"", config_with("https://example.org/oauth2callback")};
 	Wt::WApplication           app{env};
 	const auto                 google = auth::google_sign_in::from_config(std::nullopt);
 	REQUIRE(google != nullptr);
-
-	const auto fresh = google->start(true);
-	REQUIRE(fresh != nullptr);
-	const auto fresh_url = auth::google_sign_in::authorization_request(*fresh);
-	CHECK(fresh_url.starts_with("https://accounts.google.com/"));
-	CHECK(fresh_url.find("prompt=login") != std::string::npos);
-	CHECK(fresh_url.find("max_age=0") != std::string::npos);
-
-	const auto ordinary = google->start(false);
-	REQUIRE(ordinary != nullptr);
-	const auto ordinary_url = auth::google_sign_in::authorization_request(*ordinary);
-	CHECK(ordinary_url.starts_with("https://accounts.google.com/"));
-	CHECK(ordinary_url.find("prompt=") == std::string::npos);
-	CHECK(ordinary_url.find("max_age") == std::string::npos);
+	const auto process = google->start();
+	REQUIRE(process != nullptr);
+	CHECK(process->scope() == google->service().authenticationScope());
 }
 
-TEST_CASE("auth_time_of reads the ID token's auth_time claim")
+TEST_CASE("the test-only base is honored only on this machine")
 {
-	const auto token = token_with_id_token(id_token_with_payload(R"({"sub":"1234","auth_time":1765000000})"));
-	const auto when  = auth::google_sign_in::auth_time_of(token);
-	REQUIRE(when.has_value());
-	CHECK(when->time_since_epoch() == std::chrono::seconds{1765000000});
-}
-
-TEST_CASE("auth_time_of decodes base64url, not only base64")
-{
-	// "??>" and "~~~" encode to characters only base64url spells ('-', '_').
-	const auto token = token_with_id_token(
-	    id_token_with_payload(R"({"note":"??>~~~??>~~~","sub":"x","auth_time":1765000001})"));
-	REQUIRE(id_token_with_payload(R"({"note":"??>~~~??>~~~"})").find_first_of("-_") != std::string::npos);
-	const auto when = auth::google_sign_in::auth_time_of(token);
-	REQUIRE(when.has_value());
-	CHECK(when->time_since_epoch() == std::chrono::seconds{1765000001});
-}
-
-TEST_CASE("auth_time_of answers nullopt for a malformed or incomplete ID token")
-{
-	for(const auto& id_token: {
-	        std::string{},
-	        std::string{"not-a-jwt"},
-	        std::string{"a.b"},
-	        std::string{"a.b.c.d"},
-	        base64url(R"({"alg":"none"})") + ".%%%." ,
-	        id_token_with_payload("not json"),
-	        id_token_with_payload(R"(["auth_time",1765000000])"),
-	        id_token_with_payload(R"({"sub":"1234"})"),
-	        id_token_with_payload(R"({"auth_time":"1765000000"})"),
-	        id_token_with_payload(R"({"auth_time":-5})"),
-	        id_token_with_payload(R"({"auth_time":null})"),
-	    })
+	for(const auto* base: {"http://127.0.0.1:9123", "http://localhost:9123", "http://localhost", "http://127.0.0.1/"})
 	{
-		CAPTURE(id_token);
-		CHECK_FALSE(auth::google_sign_in::auth_time_of(token_with_id_token(id_token)).has_value());
+		CAPTURE(base);
+		CHECK(auth::is_local_test_base(base));
 	}
+	for(const auto* base: {"https://evil.example", "http://127.0.0.1.evil.example", "http://localhost.evil.example:1",
+	                       "http://localhost@evil.example", "http://evil.example@127.0.0.1", "localhost:9123",
+	                       "ftp://localhost", "http://", "http://127.0.0.2:9123", "http://[::1]:9123", ""})
+	{
+		CAPTURE(base);
+		CHECK_FALSE(auth::is_local_test_base(base));
+	}
+}
+
+TEST_CASE("a test-only base naming another host leaves Google off")
+{
+	// A stray NORTHTOWN_E2E_GOOGLE_BASE in production would send the token
+	// exchange, the client secret with it, to that host.
+	Wt::Test::WTestEnvironment env{"", config_with("https://example.org/oauth2callback")};
+	CHECK(auth::google_sign_in::from_config(std::string{"https://evil.example"}) == nullptr);
 }

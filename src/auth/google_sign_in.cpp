@@ -1,12 +1,5 @@
 #include "auth/google_sign_in.hpp"
 
-#include <Wt/Auth/OidcService.h>
-#include <Wt/Json/Object.h>
-#include <Wt/Json/Parser.h>
-#include <Wt/Json/Value.h>
-#include <Wt/Utils.h>
-
-#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
@@ -17,80 +10,6 @@ namespace auth
 {
 	namespace
 	{
-		// Every process the service makes is one of these, so
-		// authorization_request can read what it will send. A fresh one adds
-		// Google's "sign in again" parameters to the authorization request:
-		// prompt=login makes Google ask for the password even with a Google
-		// session in the browser, and max_age=0 makes it report auth_time,
-		// which the proof then checks is recent.
-		class google_process final: public Wt::Auth::OidcProcess
-		{
-		public:
-			google_process(const Wt::Auth::OidcService& service, const std::string& scope, bool fresh):
-			    Wt::Auth::OidcProcess(service, scope),
-			    m_fresh(fresh)
-			{
-			}
-
-			std::string request() const { return authorizationEndpoint(); }
-
-		protected:
-			// Called by Wt when it builds the authorization URL in
-			// startAuthorize() (the redirect flow), after construction.
-			std::string authorizationEndpoint() const override
-			{
-				auto url = Wt::Auth::OidcProcess::authorizationEndpoint();
-				if(m_fresh)
-				{
-					url += url.find('?') == std::string::npos ? '?' : '&';
-					url += "prompt=login&max_age=0";
-				}
-				return url;
-			}
-
-		private:
-			bool m_fresh;
-		};
-
-		// A JWT segment is base64url without padding (RFC 7515 §2). Wt's
-		// decoder reads only the base64 alphabet and skips anything else, so
-		// the segment is checked and translated first: a character outside
-		// base64url is a malformed token, never a skipped one.
-		std::optional<std::string> decode_base64url(std::string_view segment)
-		{
-			if(segment.empty() || segment.size() % 4 == 1)
-			{
-				return std::nullopt;
-			}
-			std::string translated;
-			translated.reserve(segment.size() + 3);
-			for(const char c: segment)
-			{
-				const bool alnum = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
-				if(alnum)
-				{
-					translated += c;
-				}
-				else if(c == '-')
-				{
-					translated += '+';
-				}
-				else if(c == '_')
-				{
-					translated += '/';
-				}
-				else
-				{
-					return std::nullopt;
-				}
-			}
-			while(translated.size() % 4 != 0)
-			{
-				translated += '=';
-			}
-			return Wt::Utils::base64Decode(translated);
-		}
-
 		std::optional<std::string> blank_as_none(const char* value)
 		{
 			if(value == nullptr || text::is_blank(value))
@@ -99,18 +18,60 @@ namespace auth
 			}
 			return std::string{text::trim(std::string_view{value})};
 		}
+
+		std::string without_trailing_slashes(std::string base)
+		{
+			while(!base.empty() && base.back() == '/')
+			{
+				base.pop_back();
+			}
+			return base;
+		}
 	} // namespace
+
+	bool is_local_test_base(std::string_view base)
+	{
+		std::string_view rest;
+		if(base.starts_with("http://"))
+		{
+			rest = base.substr(7);
+		}
+		else if(base.starts_with("https://"))
+		{
+			rest = base.substr(8);
+		}
+		else
+		{
+			return false;
+		}
+		// The authority ends at the path; the host at its port. A user-info
+		// part ("localhost@elsewhere") names another host, so any '@' is out.
+		const auto authority = rest.substr(0, rest.find('/'));
+		if(authority.find('@') != std::string_view::npos)
+		{
+			return false;
+		}
+		const auto colon = authority.find(':');
+		const auto host  = authority.substr(0, colon);
+		if(host != "localhost" && host != "127.0.0.1")
+		{
+			return false;
+		}
+		if(colon == std::string_view::npos)
+		{
+			return true;
+		}
+		const auto port = authority.substr(colon + 1);
+		return !port.empty() && port.size() <= 5 &&
+		       port.find_first_not_of("0123456789") == std::string_view::npos;
+	}
 
 	google_sign_in::google_sign_in(const std::optional<std::string>& e2e_base):
 	    m_service(std::make_unique<Wt::Auth::GoogleService>(m_auth))
 	{
 		if(e2e_base.has_value())
 		{
-			auto base = *e2e_base;
-			while(!base.empty() && base.back() == '/')
-			{
-				base.pop_back();
-			}
+			const auto base = without_trailing_slashes(*e2e_base);
 			m_service->setAuthEndpoint(base + "/authorize");
 			m_service->setTokenEndpoint(base + "/token");
 			m_service->setUserInfoEndpoint(base + "/userinfo");
@@ -125,6 +86,16 @@ namespace auth
 		{
 			std::cerr << "Google sign-in is off: wt_config.xml does not set all of google-oauth2-client-id, "
 			             "google-oauth2-client-secret and google-oauth2-redirect-endpoint.\n";
+			return nullptr;
+		}
+
+		// Never the address itself on stderr: it is whatever was set, and a
+		// production log is the wrong place to repeat it.
+		if(e2e_base.has_value() && !is_local_test_base(*e2e_base))
+		{
+			std::cerr << "Google sign-in is off: " << google_e2e_base_variable
+			          << " is set to an address that is not this machine (it must be http://localhost or "
+			             "http://127.0.0.1, and only for the e2e suite). Unset it.\n";
 			return nullptr;
 		}
 
@@ -166,62 +137,8 @@ namespace auth
 		return *m_service;
 	}
 
-	std::unique_ptr<Wt::Auth::OAuthProcess> google_sign_in::start(bool fresh) const
+	std::unique_ptr<Wt::Auth::OAuthProcess> google_sign_in::start() const
 	{
-		return std::make_unique<google_process>(*m_service, m_service->authenticationScope(), fresh);
-	}
-
-	std::string google_sign_in::authorization_request(const Wt::Auth::OAuthProcess& process)
-	{
-		const auto* ours = dynamic_cast<const google_process*>(&process);
-		return ours == nullptr ? std::string{} : ours->request();
-	}
-
-	std::optional<std::chrono::sys_seconds> google_sign_in::auth_time_of(const Wt::Auth::OAuthAccessToken& token)
-	{
-		const std::string_view id_token = token.idToken();
-		const auto             first    = id_token.find('.');
-		if(first == std::string_view::npos)
-		{
-			return std::nullopt;
-		}
-		const auto second = id_token.find('.', first + 1);
-		if(second == std::string_view::npos || id_token.find('.', second + 1) != std::string_view::npos)
-		{
-			return std::nullopt;
-		}
-
-		const auto payload = decode_base64url(id_token.substr(first + 1, second - first - 1));
-		if(!payload.has_value())
-		{
-			return std::nullopt;
-		}
-
-		Wt::Json::Object     claims;
-		Wt::Json::ParseError error;
-		try
-		{
-			if(!Wt::Json::parse(*payload, claims, error))
-			{
-				return std::nullopt;
-			}
-		}
-		catch(const std::exception&)
-		{
-			// A payload that is valid JSON but not an object.
-			return std::nullopt;
-		}
-
-		const auto& claim = claims.get("auth_time");
-		if(claim.type() != Wt::Json::Type::Number)
-		{
-			return std::nullopt;
-		}
-		const double seconds = claim;
-		if(!std::isfinite(seconds) || seconds < 0 || seconds > 1e12)
-		{
-			return std::nullopt;
-		}
-		return std::chrono::sys_seconds{std::chrono::seconds{static_cast<long long>(seconds)}};
+		return m_service->createProcess(m_service->authenticationScope());
 	}
 } // namespace auth

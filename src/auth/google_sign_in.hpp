@@ -4,7 +4,6 @@
 #include <Wt/Auth/GoogleService.h>
 #include <Wt/Auth/OAuthService.h>
 
-#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -18,32 +17,40 @@ namespace auth
 	// says so on stderr when it is.
 	inline constexpr std::string_view google_e2e_base_variable = "NORTHTOWN_E2E_GOOGLE_BASE";
 
+	// Whether `base` may stand in for Google: http:// or https:// on exactly
+	// localhost or 127.0.0.1, any port, any path. Anything else (another host,
+	// a user-info part, a look-alike such as 127.0.0.1.example) is refused, so
+	// a stray NORTHTOWN_E2E_GOOGLE_BASE in production cannot send the token
+	// exchange, client secret and all, off this machine.
+	bool is_local_test_base(std::string_view base);
+
 	// Signing in with Google (spec 2026-12-08-google-sign-in), held for the
 	// server's lifetime and shared by every session, as altinf holds its
 	// GoogleService. Wt runs the exchange (Wt::Auth::GoogleService and its
 	// OAuthProcess), checks Google's answer and hands back an Identity; this
-	// class adds only what the site needs on top: the startup guard, the
-	// fresh-sign-in proof and reading the proof's sign-in time.
+	// class adds the startup guard and the test-only endpoints. Google is
+	// never a proof of anything here: a change to how someone signs in is
+	// proved by the current password (spec revised 2026-12-08), because
+	// Google does not support re-authentication requests.
 	//
 	// The flow is always Wt's redirect, never its popup (Wt's default since
-	// 4.8, and kept so on purpose): with a popup, OAuthProcess's constructor
-	// bakes the authorization URL into script before a subclass's override
-	// of authorizationEndpoint() exists, so a proof's prompt=login would never
-	// reach Google. The popup's script is also a JSlot-like implementJavaScript,
-	// which CLAUDE.md's hazard says does not survive a progressive page load.
+	// 4.8, and kept so on purpose): the popup's start is implementJavaScript,
+	// which CLAUDE.md's JSlot hazard says does not survive a progressive page
+	// load.
 	class google_sign_in
 	{
 	public:
 		// The service from wt_config.xml's google-oauth2-client-id,
 		// -client-secret and -redirect-endpoint, or null when Google is off:
-		// any of the three unset, or a redirect endpoint whose path is empty
-		// or "/" (Wt would deploy its callback over the application and every
-		// Google sign-in would crash its session). Says which once on stderr.
-		// `e2e_base`, when given, points the auth, token and userinfo
-		// endpoints at <base>/authorize, /token and /userinfo and says so on
-		// stderr. Needs a WServer instance (it reads the configuration), and
-		// deploys Wt's callback resource at once, so the redirect path answers
-		// from the first request.
+		// any of the three unset, a redirect endpoint whose path is empty or
+		// "/" (Wt would deploy its callback over the application and every
+		// Google sign-in would crash its session), or an `e2e_base` that is
+		// not is_local_test_base. Says which once on stderr. `e2e_base`, when
+		// given and local, points the auth, token and userinfo endpoints at
+		// <base>/authorize, /token and /userinfo and says so on stderr. Needs
+		// a WServer instance (it reads the configuration), and deploys Wt's
+		// callback resource at once, so the redirect path answers from the
+		// first request.
 		static std::unique_ptr<google_sign_in> from_config(std::optional<std::string> e2e_base);
 
 		// from_config(NORTHTOWN_E2E_GOOGLE_BASE when set and not blank).
@@ -56,25 +63,9 @@ namespace auth
 		const Wt::Auth::OAuthService& service() const;
 
 		// A new process for the current WApplication, its scope the service's
-		// authentication scope. `fresh` asks Google for a fresh sign-in
-		// (prompt=login&max_age=0 on the authorization request), never its
-		// one-click account chooser: a proof ("Google again") must not pass on
-		// a lab computer still signed in to Google. Signing in uses fresh =
-		// false, Google's ordinary flow. The caller connects authenticated()
-		// (or authorized(), for the token and its auth_time) and starts it.
-		std::unique_ptr<Wt::Auth::OAuthProcess> start(bool fresh) const;
-
-		// The authorization endpoint, with its fresh-sign-in parameters, that
-		// a process made by start() sends the browser to (before Wt adds the
-		// client id, redirect, scope, response type and state). For tests,
-		// which cannot read Wt's redirect.
-		static std::string authorization_request(const Wt::Auth::OAuthProcess& process);
-
-		// When Google says the person signed in: the ID token's auth_time
-		// claim, decoded but not re-verified (the token came straight from
-		// Google's token endpoint over TLS, in Wt's exchange). nullopt for a
-		// missing or malformed token or claim.
-		static std::optional<std::chrono::sys_seconds> auth_time_of(const Wt::Auth::OAuthAccessToken& token);
+		// authentication scope: Google's ordinary flow. The caller connects
+		// authenticated() and starts it.
+		std::unique_ptr<Wt::Auth::OAuthProcess> start() const;
 
 	private:
 		// Only from_config makes one: Wt's GoogleService reads its settings

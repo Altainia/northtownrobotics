@@ -297,6 +297,14 @@ curl -s "$BASE/oauth2callback" | grep -q "OAuth Authentication error" \
 	|| fail "/oauth2callback was not answered by the app's OAuth resource"
 [ "$(hdr /oauth2callback Cache-Control)" = "no-store, private" ] \
 	&& pass "/oauth2callback is never cached" || fail "/oauth2callback Cache-Control is '$(hdr /oauth2callback Cache-Control)'"
+# One Referrer-Policy, the site-wide one, which sends no path off the site:
+# the address holds Google's one-time code. Counted, not read with hdr (which
+# keeps the last): a header_down of the block's own once arrived BESIDE the
+# site-wide header rather than replacing it.
+oauth_referrer=$(curl -s -D- -o /dev/null "$BASE/oauth2callback" | tr -d '\r' | grep -i '^Referrer-Policy:' | cut -d' ' -f2- | paste -sd'|')
+[ "$oauth_referrer" = "strict-origin-when-cross-origin" ] \
+	&& pass "/oauth2callback sends one Referrer-Policy, strict-origin-when-cross-origin" \
+	|| fail "/oauth2callback Referrer-Policy is '$oauth_referrer', not one 'strict-origin-when-cross-origin'"
 
 echo "==> mail leaves the building"
 # A throwaway SMTP sink. This is the one thing no unit test can cover: that a
