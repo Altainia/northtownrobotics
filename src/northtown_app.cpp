@@ -75,6 +75,14 @@ namespace
 		return value;
 	}
 
+	// Set once by main.cpp, before the server runs (set_google); null while
+	// Google is off.
+	std::atomic<const auth::google_sign_in*>& shared_google()
+	{
+		static std::atomic<const auth::google_sign_in*> value{nullptr};
+		return value;
+	}
+
 	contact::rate_limiter& shared_login_ip_limiter_impl()
 	{
 		static contact::rate_limiter limiter{sign_in_max_per_hour().load()};
@@ -862,6 +870,11 @@ void northtown_app::set_sign_in_max_per_hour(int max_per_hour)
 	sign_in_max_per_hour().store(max_per_hour);
 }
 
+void northtown_app::set_google(const auth::google_sign_in* google)
+{
+	shared_google().store(google);
+}
+
 render_context northtown_app::make_render_context()
 {
 	return render_context{
@@ -957,7 +970,8 @@ render_context northtown_app::make_render_context()
 			                      m_mail_badge->refresh();
 		                      }
 	                      },
-	                      .documents = m_documents.get()};
+	                      .documents = m_documents.get(),
+	                      .google = shared_google().load()};
 }
 
 void northtown_app::show_not_found()

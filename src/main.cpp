@@ -14,6 +14,7 @@
 #include "media/image_shrink.hpp"
 #include "attendance/team_clock.hpp"
 #include "attendance/terminal_resource.hpp"
+#include "auth/google_sign_in.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_guard.hpp"
 #include "content/seed_loader.hpp"
@@ -605,6 +606,16 @@ int main(int argc, char** argv)
 			std::cerr << *sign_in_limit.message << "\n";
 		}
 		northtown_app::set_sign_in_max_per_hour(sign_in_limit.max_per_hour);
+
+		// Signing in with Google (spec 2026-12-08-google-sign-in), from
+		// wt_config.xml's three google-oauth2 settings. Null, said once on
+		// stderr, while they are unset or the redirect path is empty or "/";
+		// then no Google control renders and nothing answers but the 404.
+		// NORTHTOWN_E2E_GOOGLE_BASE points it at the e2e suite's fake Google
+		// (test-only, and said on stderr). Held here, for the server's
+		// lifetime: every session's render_context points at it.
+		const auto google = auth::google_sign_in::from_config();
+		northtown_app::set_google(google.get());
 
 		// Constructed here, before the entry point is registered, so the entry
 		// point lambda can capture it by reference the same way it already

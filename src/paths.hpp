@@ -108,13 +108,22 @@ namespace paths
 	inline constexpr std::string_view documents_prefix = "/documents/";
 	inline constexpr std::string_view document_prefix  = "/document/";
 
+	// Google's redirect endpoint (spec 2026-12-08-google-sign-in), the path of
+	// wt_config.xml's google-oauth2-redirect-endpoint. Wt's OAuthService
+	// mounts its callback resource here (auth::google_sign_in::from_config
+	// mounts it at startup), so a page slugged "oauth2callback" would be
+	// unreachable. Like /attachment/, it must reach the app through Caddy
+	// (the Caddyfile's own handle block), never be file-served.
+	inline constexpr std::string_view oauth_redirect_path = "/oauth2callback";
+	inline constexpr std::string_view oauth_prefix        = "/oauth2callback/";
+
 	// Every path prefix something other than a content page answers on.
 	//
-	// Two sources, one list. The first fourteen are mounted or routed by the
+	// Two sources, one list. The first fifteen are mounted or routed by the
 	// application (the media resource, claim links, robot pages, the admin
 	// surface, tasks, task attachments, the theme switch, the unlisted-file
 	// preview, attendance, the account pages, notifications, the documents
-	// page and a document's download); the last four are served straight from the docroot
+	// page, a document's download and Google's redirect endpoint); the last four are served straight from the docroot
 	// allow-list README.md documents. Both kinds fail the same way: Wt's
 	// built-in httpd answers under a mounted resource's or a static
 	// directory's prefix before the request reaches the application, so a
@@ -126,7 +135,7 @@ namespace paths
 	// of sync twice — once with paths::media_prefix, once by omitting
 	// wt-resources until a final review caught it. Adding a static prefix or
 	// mounting a resource means adding one line here and nothing else.
-	inline constexpr std::array<std::string_view, 18> claimed_prefixes{
+	inline constexpr std::array<std::string_view, 19> claimed_prefixes{
 	  media_prefix,         // "/asset/"
 	  claim_prefix,         // "/claim/"
 	  verify_prefix,        // "/verify/"
@@ -141,6 +150,7 @@ namespace paths
 	  notifications_prefix, // "/notifications/"
 	  documents_prefix,     // "/documents/"
 	  document_prefix,      // "/document/"
+	  oauth_prefix,         // "/oauth2callback/"
 	  "/css/",
 	  "/js/",
 	  "/fonts/",

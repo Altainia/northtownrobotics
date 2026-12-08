@@ -1055,14 +1055,17 @@ namespace auth
 
 		user.modify()->password_hash = hash;
 
-		const long long user_id = row->user_id;
+		// Read before the row is removed: a removed Dbo object is not one to
+		// read from.
+		const long long   user_id = row->user_id;
+		const std::string purpose = row->purpose;
 		row.remove();
 
 		// A claim resets the ways in to the one chosen (spec
 		// 2026-12-08-google-sign-in): a claim link is a coach's remedy for a
 		// lost or compromised account, so a Google account linked before it
 		// no longer signs in. A reset by email only adds a password.
-		const bool had_google = row->purpose != "reset" && user->google_sub.has_value();
+		const bool had_google = purpose != "reset" && user->google_sub.has_value();
 		if(had_google)
 		{
 			user.modify()->google_sub.reset();
@@ -1278,7 +1281,7 @@ namespace auth
 		// OUTERMOST ever reaches the connection (Wt/Dbo/Transaction.C,
 		// Transaction::Impl::open(); also documented on
 		// db::immediate_sqlite3) — so the Transaction each of
-		// verified_email(), mint_claim_token() and record_event_locked()'s
+		// verified_email(), mint_claim_token_for() and record_event_locked()'s
 		// callers open internally becomes a no-op that defers to this one.
 		// That closes the gap where a throw between the mint and the audit
 		// row would have left a live takeover token with no trail of it:
@@ -1320,7 +1323,7 @@ namespace auth
 		// account has already proved the address the link will go to. It
 		// would not be safe in a function whose caller supplied the id.
 		//
-		// mint_claim_token already replaces any previous claim token for the
+		// mint_claim_token_for already replaces any previous claim token for the
 		// account before minting this one, so a second request leaves ONE
 		// live link rather than two, and it records its own "claim_reissued"
 		// event, itself as the system for the same reason below.
@@ -1334,7 +1337,7 @@ namespace auth
 		// The system, not the account: an unauthenticated stranger who typed
 		// a username into a form is not the account holder acting. Stored as
 		// actor 0 (see auth_event.hpp), matching the claim_reissued row
-		// mint_claim_token() just wrote.
+		// mint_claim_token_for() just wrote.
 		record_event_locked(actor::system(), user_id, "reset_requested");
 
 		t.commit();

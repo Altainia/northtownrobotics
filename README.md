@@ -181,6 +181,46 @@ production **`/document/*` must reach the app through Caddy's `reverse_proxy`, n
 `file_server` block**, exactly as `/attachment/*`, or none of those checks runs; the `Caddyfile`
 has its own block for it with the hardened headers forced by `header_down`.
 
+### Signing in with Google
+
+Members can sign in with a Google account linked to their account here; Google never creates an
+account. It is **off until `wt_config.xml` names all three of these**, and off is a supported way
+to run (no Google control renders and nothing answers but the 404):
+
+    <property name="google-oauth2-client-id">….apps.googleusercontent.com</property>
+    <property name="google-oauth2-client-secret">…</property>
+    <property name="google-oauth2-redirect-endpoint">https://northtownrobotics.com/oauth2callback</property>
+
+The redirect endpoint must have a path of its own, `/oauth2callback`; an empty path or `/` would put
+Wt's callback over the site itself, so the server refuses it and runs with Google off. Startup says
+on stderr when Google is off and why. In production **`/oauth2callback` must reach the app through
+Caddy's `reverse_proxy`**, never a `file_server` block or a redirect of Caddy's own, or no Google
+sign-in ever completes; the `Caddyfile` has its own block for it, forcing the answer uncacheable,
+and `scripts/verify-deployment.sh` checks that the app answers it.
+
+Setting it up, once, in the [Google Cloud console](https://console.cloud.google.com/):
+
+1. Create a project (or pick the team's), then **APIs & Services → OAuth consent screen**: user type
+   External, the app's name, the team's support address, and the scopes `openid`, `email` and
+   `profile` (nothing else is asked for).
+2. **Publish the consent screen** ("Publish app", status In production). While it says Testing,
+   only the test users listed there can sign in, and their sign-ins expire after seven days.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID**, type Web application,
+   with the authorised redirect URI exactly the `google-oauth2-redirect-endpoint` above. Copy its
+   client ID and secret into `wt_config.xml` (mode 600 already, because of the SMTP password) and
+   restart.
+4. **The school's Google Workspace**: Workspace for Education blocks users under 18 from outside
+   apps until the school's administrator marks this app trusted (Admin console → Security → Access
+   and data control → API controls → Manage third-party app access → configure the app by its client
+   ID → Trusted). Until then a student's sign-in is refused by Google with "Access blocked", which
+   nothing on this site can change.
+
+`NORTHTOWN_E2E_GOOGLE_BASE` is the e2e suite's, like `NORTHTOWN_SIGNIN_MAX_PER_HOUR`, and **never
+set in production**: it points Google's authorization, token and userinfo endpoints at
+`<base>/authorize`, `/token` and `/userinfo`, the suite's fake Google (`e2e/fake-google.ts`), and
+the server says so on stderr ("Google endpoints overridden (test-only; must not be set in
+production)").
+
 ## Prerequisites
 
 - Wt 4.15.0 (WPasswordEdit::setTextVisible, the password show/hide toggle, is new in 4.15)

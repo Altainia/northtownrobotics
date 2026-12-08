@@ -176,6 +176,11 @@ public:
 	// The sign-in per-address hourly cap, the same way, from
 	// NORTHTOWN_SIGNIN_MAX_PER_HOUR (contact::resolve_sign_in_max_per_hour).
 	static void                         set_sign_in_max_per_hour(int max_per_hour);
+	// Signing in with Google, built once by main.cpp from wt_config.xml
+	// (auth::google_sign_in::from_config) and set before the server starts;
+	// null while Google is off. Lives for the server's lifetime, so every
+	// session's render_context::google may point at it.
+	static void                         set_google(const auth::google_sign_in* google);
 
 private:
 	static contact::rate_limiter&       shared_login_username_limiter();

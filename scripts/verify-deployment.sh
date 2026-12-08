@@ -258,6 +258,46 @@ else
 	printf '  SKIP  interaction check (run: cd e2e && npm install)\n'
 fi
 
+echo "==> Google's redirect endpoint reaches the app"
+# /oauth2callback is Wt's OAuth callback resource (paths::oauth_redirect_path),
+# mounted only while wt_config.xml names Google's three settings. The
+# seeded config names none, so this restarts the app with dummy ones in its
+# scratch config: nothing here talks to Google. With no state, Wt's own
+# resource answers 400 "OAuth Authentication error"; Caddy answering
+# instead (a file_server, a redirect) would mean no Google sign-in ever
+# completes. The rest of this script runs with these settings in place.
+chmod u+w "$WORK/data/wt_config.xml" 2>/dev/null || true
+python3 - "$WORK/data/wt_config.xml" "$BASE" <<'PYGOOGLE' || true
+import sys
+p, base = sys.argv[1], sys.argv[2]
+s = open(p).read()
+props = (f'      <property name="google-oauth2-client-id">verify-client</property>\n'
+         f'      <property name="google-oauth2-client-secret">verify-secret</property>\n'
+         f'      <property name="google-oauth2-redirect-endpoint">{base}/oauth2callback</property>\n')
+s = s.replace('      <property name="resourcesURL">wt-resources/</property>',
+              '      <property name="resourcesURL">wt-resources/</property>\n' + props.rstrip('\n'), 1)
+open(p, "w").write(s)
+PYGOOGLE
+docker rm -f "$APP" >/dev/null 2>&1
+docker run -d --name "$APP" --network "$NET" \
+	-v "$WORK/data":/app/data -v "$WORK/media":/app/media "$IMAGE" >/dev/null
+for _ in $(seq 1 30); do
+	curl -sf -o /dev/null "$BASE/" && break
+	sleep 1
+done
+if docker logs "$APP" 2>&1 | grep -q "Google sign-in is off"; then
+	fail "the app did not read the Google settings from wt_config.xml"
+else
+	pass "the app starts with Google configured"
+fi
+[ "$(code /oauth2callback)" = 400 ] && pass "/oauth2callback without a state is Wt's 400" \
+	|| fail "/oauth2callback is $(code /oauth2callback), not 400"
+curl -s "$BASE/oauth2callback" | grep -q "OAuth Authentication error" \
+	&& pass "/oauth2callback reaches the app (Wt's callback resource answers)" \
+	|| fail "/oauth2callback was not answered by the app's OAuth resource"
+[ "$(hdr /oauth2callback Cache-Control)" = "no-store, private" ] \
+	&& pass "/oauth2callback is never cached" || fail "/oauth2callback Cache-Control is '$(hdr /oauth2callback Cache-Control)'"
+
 echo "==> mail leaves the building"
 # A throwaway SMTP sink. This is the one thing no unit test can cover: that a
 # real server on the other end accepts what Wt::Mail::Client sends. The
@@ -456,14 +496,14 @@ VALUES (0, 'Deployment Verification', 'verify@example.org', 'Deployment check',
 	if ! sqlite_exec "
 INSERT INTO auth_user (version, username, display_name, password_hash, role_name, created_at, email, email_verified_at,
                        attendance_editor, photo_uploader, content_drafter, clock_24h, date_order,
-                       display_name_key, name_self_service, task_creator)
+                       display_name_key, name_self_service, task_creator, google_email)
 VALUES (0, 'digest-watcher', 'Digest Watcher', '', 'student', '2026-01-01T00:00:00.000',
-        '${DIGEST_TO}', '2026-01-01T00:00:00.000', 0, 0, 0, 0, 'browser', 'digest watcher', 1, 0);
+        '${DIGEST_TO}', '2026-01-01T00:00:00.000', 0, 0, 0, 0, 'browser', 'digest watcher', 1, 0, '');
 INSERT INTO auth_user (version, username, display_name, password_hash, role_name, created_at, email, email_verified_at,
                        attendance_editor, photo_uploader, content_drafter, clock_24h, date_order,
-                       display_name_key, name_self_service, task_creator)
+                       display_name_key, name_self_service, task_creator, google_email)
 VALUES (0, 'digest-teammate', 'Digest Teammate', '', 'coach', '2026-01-01T00:00:00.000', '', NULL, 0, 0, 0, 0,
-        'browser', 'digest teammate', 1, 0);
+        'browser', 'digest teammate', 1, 0, '');
 INSERT INTO task (version, status, title, description, type_id, start_date, end_date, sort_order, is_archived, created_at)
 VALUES (0, 'todo', 'Deployment check: the daily digest', '', 0, NULL, NULL, 0, 0, '2026-01-01T00:00:00.000');
 INSERT INTO task_watch (version, user_id, task_id, is_watching)

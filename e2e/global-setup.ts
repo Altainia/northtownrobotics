@@ -1,6 +1,12 @@
 import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, cpSync, renameSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 
+// The e2e server's wt_config.xml, written below, and the redirect endpoint
+// it names: the e2e server's own address (playwright.config.ts's PORT and
+// baseURL host), since Google's redirect sends the tab back to it.
+export const e2eWtConfigFile = join(__dirname, '.wt_config.xml');
+export const e2eGoogleRedirectEndpoint = 'http://localhost:9120/oauth2callback';
+
 // Publishes a freshly-built scratch directory at `target`, tolerating a
 // concurrent caller doing the exact same thing at the exact same time (see
 // the comment on globalSetup below for why that happens). The scratch
@@ -375,6 +381,31 @@ export default function globalSetup() {
   writeFileSync(pagesPath, JSON.stringify(pages, null, 2));
 
   publishDirectory(contentScratch, contentDst);
+
+  // The server's wt_config.xml: the committed template with Google's three
+  // settings added, so Google is ON for the suite (spec 2026-12-08-google-
+  // sign-in). The endpoints themselves point at e2e/fake-google.ts through
+  // NORTHTOWN_E2E_GOOGLE_BASE (playwright.config.ts's webServer env); the
+  // client id and secret are the fake's, and the redirect endpoint is the
+  // e2e server's own /oauth2callback. Written beside .content and .media,
+  // outside the test directory the webServer command empties.
+  const template = readFileSync(join(__dirname, '..', 'wt_config.template.xml'), 'utf8');
+  const anchor = '      <property name="resourcesURL">wt-resources/</property>';
+  if (!template.includes(anchor)) {
+    throw new Error('wt_config.template.xml no longer holds the resourcesURL property global-setup adds after');
+  }
+  writeFileSync(
+    e2eWtConfigFile,
+    template.replace(
+      anchor,
+      [
+        anchor,
+        '      <property name="google-oauth2-client-id">e2e-client</property>',
+        '      <property name="google-oauth2-client-secret">e2e-secret</property>',
+        `      <property name="google-oauth2-redirect-endpoint">${e2eGoogleRedirectEndpoint}</property>`,
+      ].join('\n'),
+    ),
+  );
 
   console.log('e2e: published /contact, /schedule and /alumni in the test content copy, with fixture events');
 }

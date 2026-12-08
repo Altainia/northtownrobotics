@@ -171,6 +171,23 @@
 		}
 	}
 
+	# Google's redirect endpoint (wt_config.xml's google-oauth2-redirect-
+	# endpoint, paths::oauth_redirect_path): Wt's OAuth callback resource,
+	# which reads Google's one-time code and the state that names the
+	# session, then sends the tab back into the app. It must reach the app
+	# over reverse_proxy, never a file_server or a redirect of Caddy's own,
+	# or no Google sign-in ever completes. Its own block, rather than the
+	# catch-all's, so its answer is forced uncacheable and carries no
+	# Referer onward: the address holds the code. The catch-all would proxy
+	# it too; this block says so on purpose, and scripts/verify-deployment.sh
+	# checks that the app answers it.
+	handle /oauth2callback* {
+		reverse_proxy {$NORTHTOWN_UPSTREAM:northtown:8080} {
+			header_down Cache-Control "no-store, private"
+			header_down Referrer-Policy no-referrer
+		}
+	}
+
 	handle {
 		reverse_proxy {$NORTHTOWN_UPSTREAM:northtown:8080}
 	}

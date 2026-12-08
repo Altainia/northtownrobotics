@@ -290,6 +290,14 @@ target_include_directories(test_paths PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_paths PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_paths)
 
+# test_google_sign_in — the Google service's startup guard, the fresh-sign-in
+# proof's authorization request, and reading an ID token's auth_time
+add_executable(test_google_sign_in test_google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp)
+target_include_directories(test_google_sign_in PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_google_sign_in PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_google_sign_in)
+
 # test_text — the shared string utilities in src/text.hpp. Header-only, so
 # this target compiles nothing but the test itself. Worth its own target
 # rather than folding these checks into test_paths: paths.hpp now forwards
