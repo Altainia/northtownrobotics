@@ -4708,11 +4708,13 @@ const states: PageState[] = [
       const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
       await expect(row.locator('input[id^="staff-photo-"][id$="-alt"]')).toBeVisible();
     },
+    // Within that row: a row with no photo hides its words' fields, and the
+    // first row on the page need not be this one.
     present: [
-      'label[for^="staff-photo-"][for$="-alt"]',
-      '[id^="staff-photo-"][id$="-alt-hint"]',
-      'label[for^="staff-photo-"][for$="-credit"]',
-      '[id^="staff-photo-"][id$="-placement"] .place-decorative-box input[type="checkbox"]',
+      `.people-row:has(input[value="${STAFF_WITH_PHOTO}"]) label[for^="staff-photo-"][for$="-alt"]`,
+      `.people-row:has(input[value="${STAFF_WITH_PHOTO}"]) [id^="staff-photo-"][id$="-alt-hint"]`,
+      `.people-row:has(input[value="${STAFF_WITH_PHOTO}"]) label[for^="staff-photo-"][for$="-credit"]`,
+      `.people-row:has(input[value="${STAFF_WITH_PHOTO}"]) [id^="staff-photo-"][id$="-placement"] .place-decorative-box input[type="checkbox"]`,
     ],
   },
   {
