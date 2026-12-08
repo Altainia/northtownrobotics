@@ -842,3 +842,86 @@ TEST_CASE("a confirmation after the password changed elsewhere is refused and ch
 	CHECK(f.done.empty());
 	CHECK_FALSE(h.form->status().summary()->isHidden());
 }
+
+// ── Leftovers from the Task 4 re-review ──
+
+TEST_CASE("Continue empties the field even when the change is no longer offered")
+{
+	// Another tab unlinked Google between drawing the form and the press:
+	// the typed password must not stay in the field (minor 2).
+	fixture   f;
+	f.link();
+	form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::popup};
+	REQUIRE(f.db.unlink_google(f.user_id, f.session.token_hash, f.session.browser_id, password).error ==
+	        auth::credential_error::none);
+	h.type(password);
+	h.form->submit();
+	CHECK(h.form->password_field()->valueText().empty());
+	CHECK(h.form->status().summary()->text().toUTF8() == ui::method_unavailable_message);
+	CHECK_FALSE(h.popup->is_open());
+}
+
+TEST_CASE("a confirmation after the tab signed in again says so, and changes nothing")
+{
+	// other_sign_in at confirm says a sentence, not silence (minor 3).
+	fixture   f;
+	f.link();
+	form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::popup};
+	h.type(password);
+	h.form->submit();
+	REQUIRE(h.popup->is_open());
+	REQUIRE(f.db.authenticate("alice", password, f.session));
+	f.db.create_session_token(f.session);
+	f.clock_now += 2s;
+	h.form->confirm();
+	CHECK(f.db.find_by_google("sub-alice").has_value());
+	CHECK(f.done.empty());
+	CHECK(h.form->status().summary()->text().toUTF8() == ui::proof_sign_in_changed_message);
+	CHECK_FALSE(h.form->status().summary()->isHidden());
+}
+
+TEST_CASE("a confirmation whose sign-in ended inside the write says so, or leaves for the retired tab")
+{
+	// The write itself finds the proof's sign-in gone (minor 1): with a
+	// sign-in still found by the screen's check, a sentence; with none, the
+	// check has retired the tab and nothing more is said.
+	SECTION("the screen's check still finds a sign-in")
+	{
+		fixture   f;
+		f.link();
+		form_host h{f, ui::method_change::remove_password, ui::method_form_mode::popup};
+		h.type(password);
+		h.form->submit();
+		f.db.end_browser_sign_in(f.session.token_hash, "");
+		f.clock_now += 2s;
+		h.form->confirm();
+		CHECK(f.db.find_user_by_id(f.user_id)->password_set);
+		CHECK(f.done.empty());
+		CHECK(h.form->status().summary()->text().toUTF8() == auth::sign_in_ended_sentence);
+	}
+	SECTION("the screen's check, asked again, finds it ended")
+	{
+		fixture f;
+		f.link();
+		int  asked = 0;
+		bool ended = false;
+		f.check    = [&]() -> std::optional<auth::capability_set> {
+            if(ended && asked++ > 0)
+            {
+                return std::nullopt;
+            }
+            return auth::capabilities_for(auth::role::student);
+		};
+		form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::popup};
+		h.type(password);
+		h.form->submit();
+		f.db.end_browser_sign_in(f.session.token_hash, "");
+		ended = true;
+		f.clock_now += 2s;
+		h.form->confirm();
+		CHECK(asked == 2);
+		CHECK(f.db.find_by_google("sub-alice").has_value());
+		CHECK(f.done.empty());
+		CHECK(h.form->status().summary()->isHidden());
+	}
+}

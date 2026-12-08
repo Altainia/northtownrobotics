@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "admin/admin_routes.hpp"
 #include "admin/revocation.hpp"
@@ -165,6 +166,23 @@ namespace admin
 		return "Not yet: link created " + display::short_date(day, formats, day.year() != today.year());
 	}
 
+	std::string signs_in_with_text(const auth::user_entry& user, bool google_on)
+	{
+		// The two ways in apart: password_set, never has_password ("either").
+		std::vector<std::string> ways;
+		if(user.password_set)
+		{
+			ways.emplace_back("Password");
+		}
+		if(user.google_linked)
+		{
+			// A stored link still counts while Google is off, and cannot be
+			// used: the coach's cue that this account needs a claim link.
+			ways.emplace_back(google_on ? "Google" : "Google (off)");
+		}
+		return ways.empty() ? std::string{"Not set up"} : text::join(ways, ", ");
+	}
+
 	void add_claim_link(Wt::WContainerWidget* parent, const std::string& claim_url)
 	{
 		auto* const link = parent->addNew<Wt::WText>();
@@ -311,6 +329,7 @@ namespace admin
 
 		auto* const controls = add_div(m_body, "account-manage-controls");
 		build_name(controls, *user);
+		build_signs_in(controls, *user);
 		build_role(controls, *user);
 		build_number(controls, *user);
 		build_grant(controls, *user);
@@ -373,6 +392,19 @@ namespace admin
 		auto* const change = ui::add_button(action, "", ui::button_kind::secondary, "manage-name-open-" + id);
 		ui::set_button_label(change, "Change…", "display name");
 		change->clicked().connect([this] { show_name_form(); });
+	}
+
+	void account_manage::build_signs_in(Wt::WContainerWidget* parent, const auth::user_entry& user)
+	{
+		// How the account signs in, for a coach deciding on a claim link. A
+		// coach never links or unlinks: the claim link is the remedy.
+		const auto  id  = std::to_string(user.id);
+		auto* const row = add_div(parent, "account-manage-row");
+		ui::add_text(row, "Signs in with", "account-manage-label");
+		ui::add_text(add_div(row, "account-manage-value"), signs_in_with_text(user, m_deps.google_on))
+		  ->setId("manage-signs-in-value-" + id);
+		// The empty third cell keeps the grid's columns (build_name).
+		add_div(row, "account-manage-action");
 	}
 
 	void account_manage::build_name_history(Wt::WContainerWidget* parent, const auth::user_entry& user)

@@ -190,7 +190,16 @@ namespace auth
 		// A *_proved change: the proof is empty, or the password has changed
 		// since it was proved.
 		stale_proof,
+		// unlink_google_proved / remove_password_proved: the sign-in the
+		// proof was made in has ended (its token row is gone, expired, or
+		// another account's), asked inside the write.
+		signed_out,
 	};
+
+	// signed_out's sentence, for a screen whose own re-check still finds a
+	// sign-in (a new one, made after the proof).
+	inline constexpr std::string_view sign_in_ended_sentence =
+	  "Your sign-in ended before the change was made. Nothing was changed. Sign in again and try once more.";
 
 	struct credential_result
 	{
@@ -351,6 +360,8 @@ namespace auth
 	// removed account leaves no trace of who it belonged to.
 	struct auth_event_entry
 	{
+		// The row's id: events are numbered in the order they were recorded.
+		long long     id{0};
 		long long     actor_id{0};
 		long long     subject_id{0};
 		std::string   event_type;
@@ -603,8 +614,10 @@ namespace auth
 		// The three changes above, proved by prove_password's answer in
 		// place of the password: each compares it with the stored hash inside
 		// its own write, and refuses an empty one or one the password has
-		// changed since as stale_proof. Otherwise the same rules, events,
-		// notices and sign-ins ended.
+		// changed since as stale_proof. Unlink and remove also require
+		// keep_token_hash to name a live sign-in of the account, inside the
+		// write, and refuse as signed_out when it does not. Otherwise the
+		// same rules, events, notices and sign-ins ended.
 		credential_result link_google_proved(long long              user_id,
 		                                     const std::string&     proved_hash,
 		                                     const google_identity& google);
@@ -967,6 +980,21 @@ namespace auth
 		// Oldest first.
 		std::vector<auth_event_entry> events_for(long long subject_id);
 
+		// How many accounts have a Google link and no password: those with
+		// no way in while Google is off. A count only (startup's warning).
+		std::size_t google_only_count();
+
+		// The newest auth_event row's id, any account's; 0 with none.
+		long long latest_event_id();
+
+		// Runs `body` inside one immediate write transaction on this
+		// user_db's session, so the user_db calls it makes (each then an
+		// ordinary nested transaction) read and write as one. Commits when
+		// `body` answers true, rolls back otherwise (an exception rolls back
+		// and goes on). False without calling `body` when a transaction is
+		// already open on this connection.
+		bool in_one_write(const std::function<bool()>& body);
+
 		// Present for tests and for operational inspection.
 		std::size_t session_token_count();
 		std::size_t claim_token_count();
@@ -1005,6 +1033,19 @@ namespace auth
 		// redeem_claim's body, for the same reason: a name the key's index
 		// refuses throws out of its write, which has rolled back (password,
 		// token and all) before redeem_claim answers name_refused.
+		// unlink_google_proved and remove_password_proved, and the
+		// password-taking forms, which have no sign-in to require (their
+		// callers are tests and pass none): `require_sign_in` asks, inside
+		// the write, that keep_token_hash still names a live sign-in of
+		// user_id's.
+		credential_result unlink_google_write(long long user_id, const std::string& keep_token_hash,
+		                                      const std::string& keep_browser_id, const std::string& proved_hash,
+		                                      bool require_sign_in);
+		credential_result remove_password_write(long long user_id, const std::string& keep_token_hash,
+		                                        const std::string& keep_browser_id, const std::string& proved_hash,
+		                                        bool require_sign_in);
+		bool sign_in_live_locked(long long user_id, const std::string& token_hash);
+
 		claim_result redeem_claim_attempt(const std::string&                raw_token,
 		                                  const std::string&                password,
 		                                  const std::optional<std::string>& display_name);

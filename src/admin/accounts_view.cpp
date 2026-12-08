@@ -84,6 +84,7 @@ namespace admin
 			  .formats    = ctx.formats,
 			  .zone          = attendance::team_zone().value_or(nullptr),
 			  .on_signed_out = ctx.on_signed_out,
+			  .google_on     = ctx.google != nullptr,
 			};
 		}
 

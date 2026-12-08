@@ -1823,12 +1823,13 @@ void members_section::google_answered(const auth::google_answer& answer)
 	// No password limiter is spent: Google is the one throttling guesses
 	// (spec, "Rate limiting"). A refusal is logged by sign_in_google,
 	// without the Google account's id or address.
-	auth::session_data candidate;
-	if(!m_users.sign_in_google(answer.identity, candidate))
+	const auto found = auth::google_candidate_for(m_users, answer.identity);
+	if(!found)
 	{
 		say(auth::google_not_linked_sentence);
 		return;
 	}
+	const auto& candidate = found->who;
 
 	// Handed to the finish step, which only this browser (its nonce cookie)
 	// can take: it sets the sign-in cookie in its own response and opens a
@@ -1849,7 +1850,6 @@ void members_section::google_answered(const auth::google_answer& answer)
 		  note->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::Url, m_google_attempt->finish_url()});
 		go->setId("signin-google-continue-link");
 		ui::set_plain_text(go, "Continue");
-		m_google_attempt->finish(candidate, answer.identity, m_users.events_for(candidate.user_id).size(), landing,
-		                         false);
+		m_google_attempt->finish(candidate, answer.identity, found->event_baseline, landing, false);
 	}
 }

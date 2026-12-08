@@ -69,6 +69,11 @@ namespace ui
 	inline constexpr std::string_view method_unavailable_message =
 	  "That isn't available for this account now. Nothing was changed.";
 
+	// The confirmation found the tab in another sign-in than the one that
+	// checked the password (a sign-out and a sign-in, or signing in again).
+	inline constexpr std::string_view proof_sign_in_changed_message =
+	  "You've signed in again since you entered your password. Nothing was changed.";
+
 	inline constexpr std::string_view proof_expired_message =
 	  "Your password check has expired. Enter your current password again.";
 

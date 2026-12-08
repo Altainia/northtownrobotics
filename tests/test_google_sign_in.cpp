@@ -134,3 +134,17 @@ TEST_CASE("Google stays off while Wt's HTTP client logs at debug")
 	CHECK_FALSE(auth::google_logging_is_quiet());
 	CHECK(auth::google_sign_in::from_config(std::nullopt) == nullptr);
 }
+
+TEST_CASE("startup with Google off warns once, naming how many accounts sign in only with Google")
+{
+	CHECK_FALSE(auth::google_off_warning(0).has_value());
+	const auto one = auth::google_off_warning(1);
+	REQUIRE(one.has_value());
+	CHECK(one->find("1 account signs in only with Google") != std::string::npos);
+	const auto three = auth::google_off_warning(3);
+	REQUIRE(three.has_value());
+	CHECK(three->find("3 accounts sign in only with Google") != std::string::npos);
+	CHECK(three->find("claim link") != std::string::npos);
+	// One line.
+	CHECK(three->find('\n') == std::string::npos);
+}

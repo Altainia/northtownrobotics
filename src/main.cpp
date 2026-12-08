@@ -616,6 +616,17 @@ int main(int argc, char** argv)
 		// lifetime: every session's render_context points at it.
 		const auto google = auth::google_sign_in::from_config();
 		northtown_app::set_google(google.get());
+		if(!google)
+		{
+			// Turned off with accounts linked: each Google-only one has no
+			// way in until a claim link, a reset or Google again. One line,
+			// a count only (who is tier 2).
+			auth::user_db users{db_path};
+			if(const auto warning = auth::google_off_warning(users.google_only_count()))
+			{
+				std::cerr << *warning << "\n";
+			}
+		}
 		// The site's own answer at Google's redirect path (a cancel comes
 		// back to the page that pressed), and the finish step, which only the
 		// pressing browser's nonce cookie can take (Task 3 fix round 1). Like

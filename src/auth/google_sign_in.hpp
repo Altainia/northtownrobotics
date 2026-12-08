@@ -172,7 +172,7 @@ namespace auth
 		// this session (Wt answers inside its own redirect endpoint, whose
 		// response is already a refresh back to the page). `claimed` makes the
 		// landing page say the account was set up with Google.
-		void finish(const session_data& who, const google_identity& identity, std::size_t events_seen,
+		void finish(const session_data& who, const google_identity& identity, long long event_baseline,
 		            std::string landing, bool claimed);
 
 		// The finish step's address for this press, for a page's "Continue".
@@ -238,6 +238,29 @@ namespace auth
 		google_returns::notice      refusal{google_returns::notice::failed};
 	};
 	google_recheck recheck_google_sign_in(user_db& users, const google_returns::sign_in& waiting);
+
+	// The one startup line while Google is off and some accounts sign in
+	// only with Google (user_db::google_only_count): how many, never who,
+	// and the remedy. None for zero.
+	std::optional<std::string> google_off_warning(std::size_t google_only);
+
+	// Google's answer for a sign-in, made ready for the finish step: the
+	// event baseline read first, then the account Google signs in. Null for
+	// a Google account linked to no account (sign_in_google's refusal). So
+	// a change recorded while the answer is handled is above the baseline,
+	// and the finish refuses it.
+	struct google_candidate
+	{
+		session_data who;
+		long long    event_baseline{0};
+	};
+	std::optional<google_candidate> google_candidate_for(user_db& users, const google_identity& identity);
+
+	// Test seams: run between google_candidate_for's baseline and its
+	// sign-in, and inside the finish step's write between the re-check and
+	// the mint. Unset outside tests.
+	inline std::function<void()> google_candidate_between_for_test;
+	inline std::function<void()> google_finish_after_recheck_for_test;
 
 	// The finish step (finish_path()?press=<handle>, google_finish_resource):
 	// only a request carrying the press's nonce cookie takes the waiting

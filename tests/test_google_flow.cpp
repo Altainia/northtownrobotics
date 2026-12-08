@@ -66,7 +66,7 @@ namespace
 		auth::google_returns::sign_in what;
 		what.identity    = {"sub-" + name, name + "@school.example"};
 		what.user_id     = id;
-		what.events_seen = db.events_for(id).size();
+		what.event_baseline = db.latest_event_id();
 		what.landing     = std::move(landing);
 		return what;
 	}
@@ -362,4 +362,58 @@ TEST_CASE("a refused cookie is logged by its name alone, never its value, and on
 
 	const Wt::Http::Cookie long_name{std::string(500, 'a'), "v"};
 	CHECK(auth::refused_cookie_note(long_name).size() < 200);
+}
+
+// ── The re-check's baseline and the mint (Task 3 round-2 re-review, minor 4) ──
+
+TEST_CASE("the answer's baseline is taken before its sign-in, so a change between the two refuses the finish")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto    id    = linked_member(db, "alice");
+	// A coach demotes Alice while the answer is being handled, after the
+	// baseline and before the answer's own sign-in reads the account.
+	auth::google_candidate_between_for_test = [&] {
+		REQUIRE(db.change_role(id, auth::role::parent, auth::actor::user(admin)) == auth::admin_error::none);
+	};
+	const auto candidate = auth::google_candidate_for(db, {"sub-alice", "alice@school.example"});
+	auth::google_candidate_between_for_test = nullptr;
+	REQUIRE(candidate.has_value());
+	CHECK(candidate->who.user_id == id);
+
+	auth::google_returns::sign_in what;
+	what.identity       = {"sub-alice", "alice@school.example"};
+	what.user_id        = id;
+	what.event_baseline = candidate->event_baseline;
+	what.landing        = "/members";
+	CHECK_FALSE(auth::recheck_google_sign_in(db, what).who.has_value());
+}
+
+TEST_CASE("an unlinked Google account has no candidate")
+{
+	auth::user_db db{":memory:"};
+	linked_member(db, "alice");
+	CHECK_FALSE(auth::google_candidate_for(db, {"sub-nobody", "nobody@school.example"}).has_value());
+}
+
+TEST_CASE("the finish step re-checks and mints in one immediate transaction")
+{
+	google_fixture f;
+	auth::user_db  db{":memory:"};
+	const auto     id    = linked_member(db, "alice");
+	const auto     press = f.returns.begin("http://localhost/members", "state");
+	f.returns.ready(press.handle, waiting(db, id, "alice"));
+
+	bool in_one_write = false;
+	auth::google_finish_after_recheck_for_test = [&] {
+		in_one_write = db.in_transaction() && db.last_transaction_was_immediate();
+	};
+	cookies browser;
+	browser.jar[auth::google_nonce_cookie_name(press.handle, true)] = press.nonce;
+	std::string handle = press.handle;
+	const auto  signed_in = auth::google_finish_answer(db, &handle, browser.lookup(), true, f.returns);
+	auth::google_finish_after_recheck_for_test = nullptr;
+	CHECK(has_cookie(signed_in, "__Host-northtown_session="));
+	CHECK(in_one_write);
+	CHECK_FALSE(db.in_transaction());
 }

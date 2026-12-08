@@ -226,6 +226,11 @@ Google is only a way in, never a proof: removing the password, and linking or un
 each ask for the current password. A Google-only member gains a password through "Forgot your
 password?" (a verified address) or a coach's claim link.
 
+**Turning Google off later** (removing a setting) deletes no link: each still counts, and turning
+Google back on restores it. Meanwhile a Google-only account has no way in; startup prints how many
+there are, Manage in `/admin/accounts` shows "Google (off)", and the remedy is a claim link or a
+password reset (`docs/known-issues.md`, "Google turned off with Google-only accounts").
+
 `NORTHTOWN_E2E_GOOGLE_BASE` is the e2e suite's, like `NORTHTOWN_SIGNIN_MAX_PER_HOUR`, and **never
 set in production**: it points Google's authorization, token and userinfo endpoints at
 `<base>/authorize`, `/token` and `/userinfo`, the suite's fake Google (`e2e/fake-google.ts`), and

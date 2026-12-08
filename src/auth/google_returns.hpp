@@ -48,13 +48,15 @@ namespace auth
 
 		// A sign-in Google proved, waiting for the presser's browser. The
 		// finish step signs in again with `identity` and refuses when the
-		// account changed since (`events_seen`).
+		// account changed since (`event_baseline`).
 		struct sign_in
 		{
 			google_identity identity;
 			long long       user_id{0};
-			// How many auth_event rows the account had when Google answered.
-			std::size_t     events_seen{0};
+			// The newest auth_event row's id (any account's), read before
+			// the answer's sign-in looked at the account: an event of the
+			// account's above it refuses the finish.
+			long long       event_baseline{0};
 			// Where the browser lands, signed in: a path on this site.
 			std::string     landing;
 			// A claim set up with Google: the landing page says so.

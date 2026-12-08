@@ -947,6 +947,34 @@ test.describe('Google', () => {
     });
   }
 
+  test('Manage says how each account signs in: Google, and Password, Google', async ({ browser }) => {
+    const googleOnly = await unclaimed(browser, 'mgo');
+    await setUpWithGoogle(browser, googleOnly, googleFor(googleOnly.username));
+    const both = await withPassword(browser, 'mgb');
+    const google = googleFor(both.username);
+    const context = await newContext(browser);
+    try {
+      await useGoogleIdentity(context, google);
+      const page = await context.newPage();
+      await signInWithPassword(page, both.username);
+      await linkInMyAccount(page, true);
+      await expectLinked(page, true, google.email);
+    } finally {
+      await context.close();
+    }
+    const admin = await adminPage(browser);
+    try {
+      const onlyId = await openManagePage(admin.page, googleOnly.username);
+      await expect(admin.page.locator(`#manage-signs-in-value-${onlyId}`)).toHaveText('Google');
+      const bothId = await openManagePage(admin.page, both.username);
+      await expect(admin.page.locator(`#manage-signs-in-value-${bothId}`)).toHaveText('Password, Google');
+      // Never the Google address: Manage says how, not which account.
+      await expect(admin.page.locator('main')).not.toContainText(google.email);
+    } finally {
+      await admin.context.close();
+    }
+  });
+
   test('linking a Google account already linked to another account is refused, naming nobody', async ({
     browser,
   }) => {

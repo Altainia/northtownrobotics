@@ -460,6 +460,15 @@ namespace ui
 		clear_field_error(m_current);
 		m_status.clear();
 
+		const auto typed = m_current.control->valueText().toUTF8();
+		// The password is not kept past this press, in the field either: a
+		// later Continue asks for it again. First, so no refusal below
+		// leaves it there.
+		if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_current.control))
+		{
+			edit->setText("");
+		}
+
 		// The account as it is now (another tab may have changed it), and
 		// Google as it is on this server.
 		const auto offer = offer_for(m_deps.users, m_deps.session.user_id, m_deps.google != nullptr);
@@ -467,14 +476,6 @@ namespace ui
 		{
 			report(false, method_unavailable_message);
 			return;
-		}
-
-		const auto typed = m_current.control->valueText().toUTF8();
-		// The password is not kept past this press, in the field either: a
-		// later Continue asks for it again.
-		if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_current.control))
-		{
-			edit->setText("");
 		}
 		// Blank is wrong on its face, and costs no attempt.
 		if(typed.empty())
@@ -612,6 +613,11 @@ namespace ui
 			break;
 		case mark_use::other_sign_in:
 			back_to_password();
+			report(false, proof_sign_in_changed_message);
+			if(m_mode == method_form_mode::popup && m_popup != nullptr)
+			{
+				m_popup->focus_after(m_status, nullptr);
+			}
 			return;
 		case mark_use::expired:
 			back_to_password();
@@ -628,6 +634,13 @@ namespace ui
 		                                                           mark.password_hash)
 		                       : m_deps.users.remove_password_proved(mark.user_id, s.token_hash, s.browser_id,
 		                                                             mark.password_hash);
+		if(result.error == auth::credential_error::signed_out && !m_deps.check())
+		{
+			// The proof's sign-in ended inside the write, and the screen's
+			// check agrees: it has sent the tab to sign in and retired this
+			// screen, so nothing more may follow.
+			return;
+		}
 		if(result.error != auth::credential_error::none)
 		{
 			back_to_password();

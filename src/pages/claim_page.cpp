@@ -257,8 +257,8 @@ void claim_page::google_answered(const auth::google_answer& answer)
 	// signing in with it now finds that account. The sign-in is handed to
 	// the finish step, which only this browser can take; this Wt session
 	// stays as it was.
-	auth::session_data session;
-	if(m_attempt == nullptr || !m_users.sign_in_google(answer.identity, session))
+	const auto found = m_attempt == nullptr ? std::nullopt : auth::google_candidate_for(m_users, answer.identity);
+	if(!found)
 	{
 		// The account went between the two (a coach deleted it), or there
 		// is no browser to finish in: the claim happened, and the page says
@@ -266,8 +266,7 @@ void claim_page::google_answered(const auth::google_answer& answer)
 		this->answer(result, done_kind::google_sign_in);
 		return;
 	}
-	m_attempt->finish(session, answer.identity, m_users.events_for(session.user_id).size(),
-	                  std::string{paths::members_path}, true);
+	m_attempt->finish(found->who, answer.identity, found->event_baseline, std::string{paths::members_path}, true);
 	this->answer(result, done_kind::google_finishing);
 }
 

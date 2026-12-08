@@ -70,6 +70,20 @@ function provision() {
     throw new Error(`e2e: no claim link in --create-admin output:\n${output}`);
   }
   claimPath = match[0];
+
+  // The admin, not yet claimed, given a Google link straight in the
+  // database: an account whose only way in is Google, on a server with
+  // Google off, so the startup warns with the count (the claim below sets a
+  // password and removes the link, as a claim does).
+  const db = new (loadSqlite().DatabaseSync)(joinPath(ROOT, 'app', 'northtown.db'));
+  try {
+    db.prepare("update auth_user set google_sub = 'sub-glance-only', google_email = ? where username = ?").run(
+      'glance-only@school.example',
+      ADMIN.username,
+    );
+  } finally {
+    db.close();
+  }
 }
 
 async function answering(): Promise<boolean> {
@@ -82,8 +96,12 @@ async function answering(): Promise<boolean> {
 
 // The last of the server's output, kept so a server that dies says why.
 let serverOutput = '';
+// The startup's own lines, kept whole: serverOutput keeps only the last.
+let startupOutput = '';
+let started = false;
 function keepOutput(chunk: Buffer) {
   serverOutput = (serverOutput + chunk.toString('utf8')).slice(-8_000);
+  if (!started) startupOutput += chunk.toString('utf8');
 }
 
 // Signs in the bootstrap admin, claiming its link the first time only: the
@@ -128,6 +146,8 @@ test.beforeAll(async () => {
   provision();
   claimed = false;
   serverOutput = '';
+  startupOutput = '';
+  started = false;
   const child = spawn(
     BINARY,
     [
@@ -170,6 +190,7 @@ test.beforeAll(async () => {
       { timeout: 15_000 },
     )
     .toBe(true);
+  started = true;
 });
 
 test.afterAll(async () => {
@@ -331,6 +352,42 @@ test('My account with Google off and a stored link has no accessibility violatio
   await expect(page.locator('#google-link-open, #google-unlink-open, #password-remove-open')).toHaveCount(0);
   await expect(page.locator('#signin-google')).toHaveCount(0);
   await scanBothSchemes(page, 'My account, Google off with a stored link');
+});
+
+test('with Google off, startup counts the Google-only accounts and nothing Google answers', async ({ page }) => {
+  // Said once, at startup, before the admin's claim below took the link away.
+  expect(startupOutput).toContain('Google sign-in is off, and 1 account signs in only with Google');
+  expect(startupOutput).not.toContain('glance-only@school.example');
+  expect(startupOutput).not.toContain('sub-glance-only');
+
+  for (const path of ['/oauth2callback', '/oauth2callback/finish?press=0123456789abcdef', '/oauth2callback/wt']) {
+    const answer = await page.request.get(path, { maxRedirects: 0 });
+    expect(answer.status(), path).toBe(404);
+  }
+  await gotoSettled(page, '/members');
+  await expect(page.locator('#signin-username')).toBeVisible();
+  await expect(page.locator('#signin-google')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('Google');
+});
+
+test('Manage says Google (off) for a stored link while Google is off', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signInAdmin(page);
+  const db = new (loadSqlite().DatabaseSync)(joinPath(ROOT, 'app', 'northtown.db'));
+  let id = 0;
+  try {
+    db.exec('PRAGMA busy_timeout = 10000');
+    db.prepare("update auth_user set google_sub = 'sub-glance-admin', google_email = ? where username = ?").run(
+      'glance-admin@school.example',
+      ADMIN.username,
+    );
+    id = Number((db.prepare('select id from auth_user where username = ?').get(ADMIN.username) as { id: number }).id);
+  } finally {
+    db.close();
+  }
+  await gotoSettled(page, `/admin/accounts/${id}`);
+  await expect(page.locator(`#manage-signs-in-value-${id}`)).toHaveText('Password, Google (off)');
+  await scanBothSchemes(page, 'Manage, Google off with a stored link');
 });
 
 // node:sqlite, loaded without its "SQLite is an experimental feature" warning

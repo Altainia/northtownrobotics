@@ -648,14 +648,15 @@ TEST_CASE("prove_password answers the stored hash it matched, and nothing for a 
 TEST_CASE("each proved change goes through with a fresh proof")
 {
 	fixture    f;
-	const auto id = f.password_user("alice", "Alice");
+	const auto id   = f.password_user("alice", "Alice");
+	const auto keep = f.signed_in(id, "browser-1");
 	CHECK(f.db.link_google_proved(id, *f.db.prove_password(id, password), {"sub-alice", "a@school.example"}).error ==
 	      auth::credential_error::none);
-	CHECK(f.db.unlink_google_proved(id, "", "", *f.db.prove_password(id, password)).error ==
+	CHECK(f.db.unlink_google_proved(id, keep.token_hash, keep.browser_id, *f.db.prove_password(id, password)).error ==
 	      auth::credential_error::none);
 	REQUIRE(f.db.link_google(id, password, {"sub-alice", "a@school.example"}).error == auth::credential_error::none);
-	CHECK(f.db.remove_password_proved(id, "", "", *f.db.prove_password(id, password)).error ==
-	      auth::credential_error::none);
+	CHECK(f.db.remove_password_proved(id, keep.token_hash, keep.browser_id, *f.db.prove_password(id, password))
+	        .error == auth::credential_error::none);
 	CHECK_FALSE(f.db.find_user_by_id(id)->password_set);
 }
 
@@ -676,8 +677,11 @@ TEST_CASE("a proof made before the password changed is refused by every proved c
 	const auto fresh = f.db.prove_password(id, "another-fine-passphrase");
 	REQUIRE(fresh.has_value());
 	REQUIRE(f.db.link_google_proved(id, *fresh, {"sub-alice", "a@school.example"}).error == auth::credential_error::none);
-	CHECK(f.db.unlink_google_proved(id, "", "", *proof).error == auth::credential_error::stale_proof);
-	CHECK(f.db.remove_password_proved(id, "", "", *proof).error == auth::credential_error::stale_proof);
+	const auto keep = f.signed_in(id, "browser-1");
+	CHECK(f.db.unlink_google_proved(id, keep.token_hash, keep.browser_id, *proof).error ==
+	      auth::credential_error::stale_proof);
+	CHECK(f.db.remove_password_proved(id, keep.token_hash, keep.browser_id, *proof).error ==
+	      auth::credential_error::stale_proof);
 	CHECK(f.db.find_user_by_id(id)->password_set);
 	CHECK(f.db.find_by_google("sub-alice").has_value());
 }
@@ -689,4 +693,55 @@ TEST_CASE("an empty proof is refused, whatever the account holds")
 	CHECK(f.db.remove_password_proved(id, "", "", "").error == auth::credential_error::stale_proof);
 	CHECK(f.db.unlink_google_proved(id, "", "", "").error == auth::credential_error::stale_proof);
 	CHECK(f.db.find_by_google("sub-gina").has_value());
+}
+
+TEST_CASE("a proved unlink or removal whose sign-in has ended since is refused, and changes nothing")
+{
+	// The proof was made in a sign-in; a sign-out, an expiry or another
+	// browser's change ending it between the screen's check and the write
+	// leaves nobody to make the change for (Task 4 re-review, minor 1).
+	fixture    f;
+	const auto id    = f.both_user("alice", "Alice", "sub-alice");
+	const auto keep  = f.signed_in(id, "browser-1");
+	const auto proof = f.db.prove_password(id, password);
+	REQUIRE(proof.has_value());
+	f.db.end_browser_sign_in(keep.token_hash, "");
+	f.notices.clear();
+
+	const auto unlinked = f.db.unlink_google_proved(id, keep.token_hash, keep.browser_id, *proof);
+	CHECK(unlinked.error == auth::credential_error::signed_out);
+	CHECK(unlinked.sentence == auth::sign_in_ended_sentence);
+	const auto removed = f.db.remove_password_proved(id, keep.token_hash, keep.browser_id, *proof);
+	CHECK(removed.error == auth::credential_error::signed_out);
+	CHECK(f.db.find_by_google("sub-alice").has_value());
+	CHECK(f.db.find_user_by_id(id)->password_set);
+	CHECK(f.events(id, "google_unlinked") == 0);
+	CHECK(f.events(id, "password_removed") == 0);
+	CHECK(f.notices.empty());
+
+	SECTION("an empty token is no sign-in either")
+	{
+		CHECK(f.db.unlink_google_proved(id, "", "", *proof).error == auth::credential_error::signed_out);
+		CHECK(f.db.remove_password_proved(id, "", "", *proof).error == auth::credential_error::signed_out);
+	}
+	SECTION("another account's sign-in is not this one's")
+	{
+		const auto bob  = f.password_user("bob", "Bob");
+		const auto bobs = f.signed_in(bob, "browser-1");
+		CHECK(f.db.unlink_google_proved(id, bobs.token_hash, "", *proof).error == auth::credential_error::signed_out);
+		CHECK(f.db.find_by_google("sub-alice").has_value());
+	}
+}
+
+TEST_CASE("google_only_count counts accounts whose one way in is Google")
+{
+	fixture f;
+	CHECK(f.db.google_only_count() == 0);
+	f.password_user("pat", "Pat");
+	f.both_user("bo", "Bo", "sub-bo");
+	f.google_user("gina", "Gina", "sub-gina");
+	f.google_user("gus", "Gus", "sub-gus");
+	// Not set up: no way in at all, which is not Google's to restore.
+	REQUIRE(f.db.create_user("una", "Una", auth::role::student, auth::actor::system()).has_value());
+	CHECK(f.db.google_only_count() == 2);
 }

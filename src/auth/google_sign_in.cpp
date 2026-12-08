@@ -314,11 +314,11 @@ namespace auth
 		}
 	}
 
-	void google_attempt::finish(const session_data& who, const google_identity& identity, std::size_t events_seen,
+	void google_attempt::finish(const session_data& who, const google_identity& identity, long long event_baseline,
 	                            std::string landing, bool claimed)
 	{
 		m_finished = true;
-		google_returns::shared().ready(m_handle, {identity, who.user_id, events_seen, std::move(landing), claimed});
+		google_returns::shared().ready(m_handle, {identity, who.user_id, event_baseline, std::move(landing), claimed});
 		auto* const app = Wt::WApplication::instance();
 		if(app->environment().ajax())
 		{
@@ -468,15 +468,43 @@ namespace auth
 		{
 			return {std::nullopt, google_returns::notice::failed};
 		}
-		const auto events = users.events_for(who.user_id);
-		for(std::size_t i = waiting.events_seen; i < events.size(); ++i)
+		for(const auto& event: users.events_for(who.user_id))
 		{
-			if(ends_a_waiting_sign_in(events[i].event_type))
+			if(event.id > waiting.event_baseline && ends_a_waiting_sign_in(event.event_type))
 			{
 				return {std::nullopt, google_returns::notice::failed};
 			}
 		}
 		return {std::move(who), google_returns::notice::failed};
+	}
+
+	std::optional<std::string> google_off_warning(std::size_t google_only)
+	{
+		if(google_only == 0)
+		{
+			return std::nullopt;
+		}
+		return "Google sign-in is off, and " + std::to_string(google_only) +
+		       (google_only == 1 ? " account signs in only with Google: it has" : " accounts sign in only with Google: they have") +
+		       " no way in until Google is on again, a password reset by email, or a coach's claim link "
+		       "(Manage in /admin/accounts shows \"Google (off)\").";
+	}
+
+	std::optional<google_candidate> google_candidate_for(user_db& users, const google_identity& identity)
+	{
+		// The baseline first: an event recorded while this answer is handled
+		// is then above it, and the finish step refuses the sign-in.
+		google_candidate candidate;
+		candidate.event_baseline = users.latest_event_id();
+		if(google_candidate_between_for_test)
+		{
+			google_candidate_between_for_test();
+		}
+		if(!users.sign_in_google(identity, candidate.who))
+		{
+			return std::nullopt;
+		}
+		return candidate;
 	}
 
 	google_http_answer google_finish_answer(user_db& users, const std::string* press, const cookie_lookup& cookie,
@@ -501,19 +529,36 @@ namespace auth
 		const auto tell = [&](google_returns::notice what) {
 			add_cookie(answer, make_google_notice_cookie(returns.tell(what), secure));
 		};
-		auto again = recheck_google_sign_in(users, *taken);
-		if(!again.who)
+		const auto     choice = browser_id_for(cookie(std::string{browser_cookie_name_for(secure)}));
+		google_recheck again;
+		std::string    raw;
+		// The second look and the token it mints are one immediate write, so
+		// no change to the account can land between them.
+		const bool minted = users.in_one_write([&] {
+			again = recheck_google_sign_in(users, *taken);
+			if(google_finish_after_recheck_for_test)
+			{
+				google_finish_after_recheck_for_test();
+			}
+			if(!again.who)
+			{
+				return false;
+			}
+			again.who->browser_id = choice.id;
+			raw                   = users.create_session_token(*again.who);
+			return true;
+		});
+		if(!minted)
 		{
-			tell(again.refusal);
+			// Refused, or the write lock not had (nothing was taken but the
+			// press, which is spent: the person presses again).
+			tell(again.who ? google_returns::notice::failed : again.refusal);
 			return answer;
 		}
-		const auto choice = browser_id_for(cookie(std::string{browser_cookie_name_for(secure)}));
 		if(choice.minted)
 		{
 			add_cookie(answer, make_browser_cookie(choice.id, secure));
 		}
-		again.who->browser_id = choice.id;
-		const auto raw        = users.create_session_token(*again.who);
 		add_cookie(answer, make_session_cookie(raw, secure));
 		if(taken->claimed)
 		{

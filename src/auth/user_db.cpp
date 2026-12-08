@@ -1660,7 +1660,7 @@ namespace auth
 		{
 			return proof;
 		}
-		auto result = unlink_google_proved(user_id, keep_token_hash, keep_browser_id, old_hash);
+		auto result = unlink_google_write(user_id, keep_token_hash, keep_browser_id, old_hash, false);
 		if(result.error == credential_error::stale_proof)
 		{
 			return refused(credential_error::busy, busy_sentence);
@@ -1672,6 +1672,26 @@ namespace auth
 	                                         const std::string& keep_token_hash,
 	                                         const std::string& keep_browser_id,
 	                                         const std::string& old_hash)
+	{
+		return unlink_google_write(user_id, keep_token_hash, keep_browser_id, old_hash, true);
+	}
+
+	bool user_db::sign_in_live_locked(long long user_id, const std::string& token_hash)
+	{
+		// refresh_session's rule: the row, this account's, not expired.
+		if(token_hash.empty())
+		{
+			return false;
+		}
+		const auto token = m_dbo.find<session_token_record>().where("token_hash = ?").bind(token_hash).resultValue();
+		return token && token->user_id == user_id && token->expires_at >= Wt::WDateTime::currentDateTime();
+	}
+
+	credential_result user_db::unlink_google_write(long long          user_id,
+	                                               const std::string& keep_token_hash,
+	                                               const std::string& keep_browser_id,
+	                                               const std::string& old_hash,
+	                                               bool               require_sign_in)
 	{
 		if(old_hash.empty())
 		{
@@ -1691,6 +1711,12 @@ namespace auth
 		if(user->password_hash != old_hash)
 		{
 			return refused(credential_error::stale_proof, stale_proof_sentence);
+		}
+		// The sign-in the proof was made in, asked inside the write: one
+		// ended since the screen's check has nobody to make the change for.
+		if(require_sign_in && !sign_in_live_locked(user_id, keep_token_hash))
+		{
+			return refused(credential_error::signed_out, sign_in_ended_sentence);
 		}
 		// Never no way in, asked inside the write.
 		if(!both_credentials(*user))
@@ -1719,7 +1745,7 @@ namespace auth
 		{
 			return proof;
 		}
-		auto result = remove_password_proved(user_id, keep_token_hash, keep_browser_id, old_hash);
+		auto result = remove_password_write(user_id, keep_token_hash, keep_browser_id, old_hash, false);
 		if(result.error == credential_error::stale_proof)
 		{
 			return refused(credential_error::wrong_password, wrong_password_sentence);
@@ -1731,6 +1757,15 @@ namespace auth
 	                                         const std::string& keep_token_hash,
 	                                         const std::string& keep_browser_id,
 	                                         const std::string& old_hash)
+	{
+		return remove_password_write(user_id, keep_token_hash, keep_browser_id, old_hash, true);
+	}
+
+	credential_result user_db::remove_password_write(long long          user_id,
+	                                                 const std::string& keep_token_hash,
+	                                                 const std::string& keep_browser_id,
+	                                                 const std::string& old_hash,
+	                                                 bool               require_sign_in)
 	{
 		if(old_hash.empty())
 		{
@@ -1752,6 +1787,11 @@ namespace auth
 		if(user->password_hash != old_hash)
 		{
 			return refused(credential_error::stale_proof, stale_proof_sentence);
+		}
+		// As unlink_google_write: the proof's sign-in, inside the write.
+		if(require_sign_in && !sign_in_live_locked(user_id, keep_token_hash))
+		{
+			return refused(credential_error::signed_out, sign_in_ended_sentence);
 		}
 		// Never no way in, asked inside the write.
 		if(!both_credentials(*user))
@@ -2889,6 +2929,7 @@ namespace auth
 		    m_dbo.find<auth_event_record>().where("subject_id = ?").bind(subject_id).orderBy("id").resultList())
 		{
 			auth_event_entry entry;
+			entry.id          = r.id();
 			entry.actor_id    = r->actor_id;
 			entry.subject_id  = r->subject_id;
 			entry.event_type  = r->event_type;
@@ -2896,6 +2937,47 @@ namespace auth
 			out.push_back(std::move(entry));
 		}
 		return out;
+	}
+
+	std::size_t user_db::google_only_count()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return static_cast<std::size_t>(
+		  m_dbo
+		    .query<long long>("select count(1) from auth_user where google_sub is not null and "
+		                      "(password_hash is null or password_hash = '')")
+		    .resultValue());
+	}
+
+	long long user_db::latest_event_id()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return m_dbo.query<long long>("select coalesce(max(id), 0) from auth_event").resultValue();
+	}
+
+	bool user_db::in_one_write(const std::function<bool()>& body)
+	{
+		const discard_on_unwind discard{m_dbo};
+		auto                    guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			return false;
+		}
+		try
+		{
+			if(body())
+			{
+				guard->commit();
+				return true;
+			}
+		}
+		catch(...)
+		{
+			guard->rollback();
+			throw;
+		}
+		guard->rollback();
+		return false;
 	}
 
 	std::size_t user_db::session_token_count()
