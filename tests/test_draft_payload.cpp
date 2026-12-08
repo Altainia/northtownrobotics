@@ -7,7 +7,7 @@ TEST_CASE("placements round-trip through JSON", "[draft_payload]")
 	std::vector<admin::placement> v;
 	v.push_back({"section:12", "photo.2026-12-01-1", "A \"robot\"\nin a pit", "Credit <b>", "", true});
 	v.push_back({"album:frc-2026", "robot.frc.2026.a", "Alt", "", "Caption text", false});
-	v.push_back({"section:3", "robot.hero", "New words", "", "", false, "The words it was chosen with"});
+	v.push_back({"section:3", "robot.hero", "", "", "", false, true});
 	CHECK(admin::placements_from_json(admin::placements_to_json(v)) == v);
 	CHECK(admin::placements_from_json(admin::placements_to_json({})).empty());
 }
