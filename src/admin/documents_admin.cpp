@@ -28,6 +28,7 @@
 #include "auth/capability.hpp"
 #include "auth/role.hpp"
 #include "documents/document_store.hpp"
+#include "media/file_types.hpp"
 #include "media/request_limit.hpp"
 #include "tasks/attachment_limits.hpp"
 #include "text.hpp"
@@ -433,8 +434,8 @@ namespace admin
 			hide_upload_iframe(group, m_file);
 
 			ui::add_paragraph(this,
-			                  "PDF, Word, Excel, PowerPoint, CSV, text, STEP, STL, F3D or an image (JPEG, PNG, WebP, "
-			                  "SVG), up to " +
+			                  media::kind_list(media::file_kinds, ", ") + " or an image (" +
+			                    media::kind_list(media::image_file_kinds, ", ") + "), up to " +
 			                    std::to_string(tasks::attachment_ceiling_mb()) + " MB.",
 			                  "field-help")
 			  ->setId("documents-file-hint");
@@ -444,10 +445,12 @@ namespace admin
 			m_file_error->setId("documents-file-error");
 			m_file_error->setInline(false);
 			m_file_error->setStyleClass("field-error");
-			if(Wt::WApplication::instance()->environment().ajax())
-			{
-				add_upload_preview(this, group, "documents-file");
-			}
+			// A scripted_slot, so /admin/documents/new loaded as plain HTML
+			// gains the preview when the page upgrades; without scripts there
+			// is nothing to say in its place.
+			addNew<ui::scripted_slot>([group](Wt::WContainerWidget* slot)
+			                          { add_upload_preview(slot, group, "documents-file"); },
+			                          [](Wt::WContainerWidget*) {});
 
 			m_file->changed().connect([this] { m_file_chosen = true; });
 			m_file->uploaded().connect([this] { uploaded(); });
@@ -475,18 +478,8 @@ namespace admin
 
 		auto combo = std::make_unique<Wt::WComboBox>();
 		auto* const select = combo.get();
-		int current = 0;
-		for(const auto& h: headings)
-		{
-			if(editing.has_value() && h.id == editing->heading_id)
-			{
-				current = static_cast<int>(m_heading_ids.size());
-			}
-			m_heading_ids.push_back(h.id);
-			select->addItem(Wt::WString::fromUTF8(h.title));
-		}
-		select->setCurrentIndex(current);
 		m_heading = add_form_field(this, "documents-heading-select", "Heading", std::move(combo), false);
+		fill_headings(select, headings, editing.has_value() ? std::optional{editing->heading_id} : std::nullopt);
 
 		m_roles = addNew<Wt::WContainerWidget>();
 		m_roles->setHtmlTagName("fieldset");
@@ -541,6 +534,24 @@ namespace admin
 			return {};
 		}
 		return text::read_file(m_file->spoolFileName()).value_or(std::string{});
+	}
+
+	void document_form::fill_headings(Wt::WComboBox* select, const std::vector<documents::heading_entry>& headings,
+	                                  std::optional<long long> selected)
+	{
+		select->clear();
+		m_heading_ids.clear();
+		int current = 0;
+		for(const auto& h: headings)
+		{
+			if(selected.has_value() && h.id == *selected)
+			{
+				current = static_cast<int>(m_heading_ids.size());
+			}
+			m_heading_ids.push_back(h.id);
+			select->addItem(Wt::WString::fromUTF8(h.title));
+		}
+		select->setCurrentIndex(headings.empty() ? -1 : current);
 	}
 
 	void document_form::press_save()
@@ -734,6 +745,9 @@ namespace admin
 			}
 			if(result.error() == documents::document_error::heading_not_found)
 			{
+				// Offered again from what is there now, so the select no
+				// longer holds the heading another session deleted.
+				fill_headings(static_cast<Wt::WComboBox*>(m_heading.control), m_deps.db.headings(), std::nullopt);
 				set_field_error(m_heading, sentence);
 			}
 			m_status.report(sentence);
@@ -1221,6 +1235,12 @@ namespace admin
 		}
 		auto question       = delete_heading_question(*heading);
 		question.on_confirm = [this, id, title = heading->title](const std::string&) {
+			// Copied out of the closure before anything is called: the
+			// closure must not be read once a call could destroy it. The
+			// popup runs it from a local copy, so none does today; an inline
+			// box's handler destroys the running closure when its caller
+			// removes the box (confirm_popup.cpp), and these copies keep this
+			// safe if it is ever asked that way.
 			auto* const self = this;
 			const auto  t    = title;
 			self->delete_heading(id, t);
@@ -1261,6 +1281,7 @@ namespace admin
 		}
 		auto question       = delete_document_question(*entry);
 		question.on_confirm = [this, id, title = entry->title](const std::string&) {
+			// Copied out of the closure first, as in ask_delete_heading.
 			auto* const self = this;
 			const auto  t    = title;
 			self->delete_document(id, t);

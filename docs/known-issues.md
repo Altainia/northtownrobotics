@@ -608,6 +608,17 @@ because a redirect inherits the cross-site start and arrives without the cookie 
   on a host of its own and follows its link, with and without JavaScript; `a11y-states.spec.ts` holds
   the notice still with a 204 for the reload and scans it.
 
+### Team documents
+
+- **A document file whose removal fails** after its row is deleted is only logged to stderr; nothing in
+  Site admin shows the leftover file. Members cannot reach it (no row names it, and `/document/<id>` serves
+  only a row's file). Listing such files in Site admin would be new UI, which a file nobody can open does
+  not earn.
+- **A locked database is recognised by SQLite's message text** ("database is locked", "database table is
+  locked") in `document_db`, because Wt's SQLite errors carry no code. A reworded message would answer
+  "That could not be done, so nothing changed." instead of "Try again in a moment." (the rollback is the
+  same either way). It stays until Wt exposes the SQLite result code.
+
 ### `clang-format`
 
 **`clang-format` is not run on this tree, by decision.** `.clang-format` says so at its top. A
@@ -2146,32 +2157,12 @@ Left after the editors leftovers, round 3 (2026-12-07). None of it reaches a vis
 
 Left after team documents (2026-12-07):
 
-- **A stale Heading select** (`documents_admin.cpp`, the document form): on "That heading no longer exists."
-  the form marks the field and stays open, but the `<select>` still offers the deleted heading until the
-  popup is closed and reopened. Refill its items from `headings()` on that refusal.
-- **The accepted-types sentence is written out by hand in four places**: the document form's hint
-  (`documents_admin.cpp`), `accept_document`'s refusal (`document_store.cpp`) and both task-attachment
-  sentences (`comment_thread.cpp`); and `named_as_image` (`document_store.cpp`) keeps its own image
-  extensions. Build them from `media::file_kinds`, `image_file_kinds` and `type_label`.
-- **A document file whose removal fails** after its row is deleted is only logged to stderr; nothing in
-  Site admin shows the leftover file. Members cannot reach it.
-- **A locked database is recognised by SQLite's message text** ("database is locked", "database table is
-  locked") in `document_db`, because Wt's SQLite errors carry no code. A reworded message would answer
-  "That could not be done, so nothing changed." instead of "Try again in a moment." (the rollback is the
-  same either way).
-- **e2e honesty in the documents specs**: the no-script `describe` in `documents.spec.ts` uses the
-  scripted one's `beforeAll` (it fails under `-g` alone); the member-area focus case for
-  `member-documents` passes without any code (the logic is by id); `documents-admin.spec.ts` accepts
-  either Move button after a move rather than the exact one (no exact refocus-after-Move check, unit or
-  e2e); `test_documents_view.cpp`'s target check only rules out `NewWindow`.
-- **`scripts/verify-deployment.sh` does not check `/document/*`**: that the request reaches the app (not
-  `file_server`) and carries the hardened headers. A cutover blocker like `/attachment/`, so worth adding
-  before the next deployment.
-- **Comments**: `db::rollback_and_forget`'s overstates what happens to a never-flushed add behind two
-  flush failures, and `discardUnflushed` invalidating `C&` references is not said; `documents_admin.cpp`'s
-  `on_confirm` lambdas copy `self` and `t` without saying why.
-- **No upload preview** on `/admin/documents/new` when that page loads without scripts and then gains them
-  (the popup always has one); `ui::scripted_slot` is the tool for it.
+- **e2e honesty: the member-area focus case for `member-documents`** (`test_member_area_focus.cpp`) passes
+  without any Documents code, because `control_holding` and `focus_after_rebuild` decide by id over the
+  list the test hands them. Left: an honest check is a rebuild of the real header with the focus on
+  Documents, which is an e2e demotion like `admin.spec.ts`'s "the header rebuilt under the focus" (one more
+  minted account and two demotions in that spec), and the mechanism it would test is the id rule that
+  spec already drives for `member-tasks`.
 
 Left after alt text per use (2026-12-08):
 

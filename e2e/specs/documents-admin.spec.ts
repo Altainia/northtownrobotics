@@ -139,7 +139,11 @@ test('with scripts, a coach adds two headings, reorders them, renames one and de
         return after.indexOf(secondId) === after.indexOf(firstId) - 1;
       })
       .toBe(true);
-    await expect(page.locator(':focus')).toHaveAttribute('id', new RegExp(`^documents-heading-(up|down)-${secondId}$`));
+    // On its Move up, unless it is now the first heading, where Move up is
+    // gone and Move down takes the focus (documents_admin::refocus_after_move).
+    const moved = await headingOrder(page);
+    const expected = moved.indexOf(secondId) === 0 ? 'down' : 'up';
+    await expect(page.locator(':focus')).toHaveAttribute('id', `documents-heading-${expected}-${secondId}`);
 
     // Rename the first.
     const renamed = `E2E tab renamed ${stamp}`;

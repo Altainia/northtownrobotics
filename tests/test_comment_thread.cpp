@@ -1844,7 +1844,15 @@ TEST_CASE("the refusal reads 'This file is larger than the board's limit of N MB
 	// The form says the limits before anything is chosen.
 	const auto form = render(thread);
 	CHECK(form.find("Images (JPEG, PNG, WebP or SVG) up to 40 MB") != std::string::npos);
-	CHECK(form.find("Other files (PDF, Word, Excel, PowerPoint, CSV, TXT, STEP, STL or F3D) up to 2 MB.") != std::string::npos);
+	CHECK(form.find("Other files (PDF, Word, Excel, PowerPoint, CSV, Text, STEP, STL or F3D) up to 2 MB.") != std::string::npos);
+
+	// A type not on the list, and a name that claims an image the bytes are not.
+	CHECK(thread.upload_attachment_for_test("setup.exe", "MZ", "") ==
+	      "That file's type isn't on the allow-list for task attachments (PDF, Word, Excel, PowerPoint, CSV, Text, "
+	      "STEP, STL, F3D, JPEG, PNG, WebP, SVG). Nothing was attached.");
+	CHECK(thread.upload_attachment_for_test("photo.JPG", "not a picture", "") ==
+	      "That file's name says it is an image (JPEG, PNG, WebP or SVG), but its contents are not one. "
+	      "Nothing was attached.");
 
 	const std::size_t two_mb = 2u * 1024u * 1024u;
 	CHECK(thread.upload_attachment_for_test("bracket.step", std::string(two_mb + 1, 's'), "") ==

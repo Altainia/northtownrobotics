@@ -1818,8 +1818,12 @@ csv, txt, step, stl, f3d) and `image_file_kinds` (jpeg, png, webp, svg), with `i
 `is_served_kind`, `file_kind_for_name` (the last extension of a client's name, any case, only for a
 non-image kind: an image is judged by its bytes, never its name), `mime_for_kind` (the three Office
 kinds their real types; CAD and anything unknown `application/octet-stream`) and `type_label` ("Word",
-"Excel", "PowerPoint"…). Header-only, no Wt. Task attachments (`accept_attachment`, `attachment_resource`)
-read it; growing the list is one deliberate edit here, never a second table.
+"Excel", "PowerPoint"…), `kind_list(kinds, last)` (the labels in order, "JPEG, PNG, WebP or SVG": every
+sentence saying what is accepted, the documents form's hint and refusal and the task attachments' among
+them, is built from it) and `is_image_extension` (an image kind's extension or "jpg", any case: a name
+claiming an image the bytes are not). Header-only, no Wt. Task attachments (`accept_attachment`,
+`attachment_resource`) and team documents read it; growing the list is one deliberate edit here, never a
+second table or a sentence written out by hand.
 
 **`src/media/download_headers.hpp` — what a member's file is served with, and its download name.**
 `media::private_file_headers()` is the media CSP, `nosniff` and `Cache-Control: no-store, private`, set

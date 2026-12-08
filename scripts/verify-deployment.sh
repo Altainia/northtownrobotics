@@ -214,6 +214,25 @@ echo "==> the attachment block (CUTOVER BLOCKER gating)"
 [ "$(docker logs "$APP" 2>&1 | grep -c 'attachment/1.png')" != 0 ] \
 	&& pass "/attachment/* reaches the app (the membership check runs)" || fail "/attachment/* was answered by Caddy — the membership check is unreachable"
 
+echo "==> the document block (CUTOVER BLOCKER gating)"
+# /document/<id> is a team document's download, gated on the session and the
+# document's roles in the app (src/documents/document_resource.cpp). An id no
+# document has: the app answers its own 404, body "Not found", and logs the
+# request; a file_server block would answer first with an empty 404 and no
+# app log line, and the role check would never run.
+DOC=/document/999999999
+[ "$(hdr $DOC Content-Security-Policy)" = "$HARD" ] \
+	&& pass "/document/* carries the hardened CSP" || fail "/document/* got the permissive site-wide CSP"
+[ "$(hdr $DOC X-Content-Type-Options)" = nosniff ] \
+	&& pass "/document/* carries nosniff" || fail "/document/* is missing nosniff"
+[ "$(hdr $DOC Cache-Control)" = "no-store, private" ] \
+	&& pass "/document/* is never cached" || fail "/document/* Cache-Control is '$(hdr $DOC Cache-Control)', not 'no-store, private'"
+[ "$(code $DOC)" = 404 ] && pass "/document/* is gated for an anonymous visitor" || fail "/document/* is $(code $DOC) for an anonymous visitor"
+[ "$(curl -s "$BASE$DOC")" = "Not found" ] \
+	&& pass "/document/*'s 404 is the app's own" || fail "/document/*'s 404 is not the app's 'Not found' body"
+[ "$(docker logs "$APP" 2>&1 | grep -c 'document/999999999')" != 0 ] \
+	&& pass "/document/* reaches the app (the role check runs)" || fail "/document/* was answered by Caddy — the role check is unreachable"
+
 echo "==> the attendance terminal endpoint (CUTOVER BLOCKER gating)"
 # A keyless POST: the app answers 401 before opening any store. A 401 that
 # Caddy invented, or a 404/405 from a file_server, would mean the key check

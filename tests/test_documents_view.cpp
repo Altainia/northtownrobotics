@@ -102,7 +102,22 @@ TEST_CASE("a parent sees only the documents parents may open, under their headin
 	REQUIRE(link != nullptr);
 	CHECK(link->text().toUTF8() == "Permission slip");
 	CHECK(link->link().url().ends_with("document/" + std::to_string(slip)));
-	CHECK(link->link().target() != Wt::LinkTarget::NewWindow);
+	// Self, never NewWindow or Download (Wt's hidden-frame download), and no
+	// target or download attribute in the markup: the resource's
+	// Content-Disposition is what makes it a download.
+	CHECK(link->link().target() == Wt::LinkTarget::Self);
+	{
+		const auto start = at(html, "id=\"document-link-" + std::to_string(slip) + "\"");
+		const auto open  = html.rfind('<', start);
+		const auto close = html.find('>', start);
+		REQUIRE(open != std::string::npos);
+		REQUIRE(close != std::string::npos);
+		const auto tag = html.substr(open, close - open);
+		INFO(tag);
+		CHECK(tag.starts_with("<a "));
+		CHECK(tag.find("target=") == std::string::npos);
+		CHECK(tag.find("download") == std::string::npos);
+	}
 
 	// The description, then "<type>, <size>".
 	CHECK(text_of(*view, "document-description-" + std::to_string(slip)) == "Sign and return by Friday.");

@@ -38,6 +38,11 @@ namespace db
 	// immediate_transaction::rollback and read_then_write::rollback: flush
 	// what is queued (best effort), roll back, then forget the session's
 	// cached changes. See immediate_transaction::rollback.
+	//
+	// discardUnflushed() deletes the C object behind every loaded ptr (it is
+	// read again at the next access), so a C& or C* taken from a ptr before
+	// this call (operator*, operator->, modify()) dangles after it: hold
+	// ptrs, never references, across a rollback.
 	inline void rollback_and_forget(Wt::Dbo::Transaction& transaction, Wt::Dbo::Session& session) noexcept
 	{
 		try
@@ -104,7 +109,14 @@ namespace db
 		// discardUnflushed() re-reads every loaded object, because Wt::Dbo
 		// marks a rolled-back modify() as needing a save again
 		// (MetaDbo::doTransactionDone) and the session's next transaction
-		// would otherwise write it anyway. Never throws.
+		// would otherwise write it anyway. When that first flush fails too
+		// (the caller's own flush failing is often why it rolls back), a
+		// never-flushed add() never reaches the database at all: it is not
+		// pruned by the rollback but dropped from the session's queue by
+		// discardUnflushed(), and its ptr stays a new, unsaved object that
+		// nothing writes unless it is add()ed again. Either way the database
+		// holds none of it. References taken from a ptr dangle afterwards
+		// (rollback_and_forget says why). Never throws.
 		void rollback() { db::rollback_and_forget(m_transaction, m_session); }
 
 		// The session, for the (many) calls that still need to name it.

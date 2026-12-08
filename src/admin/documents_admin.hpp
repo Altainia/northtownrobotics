@@ -103,6 +103,10 @@ namespace admin
 		void deliver(const std::string& client_filename, const std::string& bytes);
 
 	private:
+		// The Heading select's items and m_heading_ids from `headings`, in
+		// that order, `selected` chosen when it is among them, else the first.
+		void fill_headings(Wt::WComboBox* select, const std::vector<documents::heading_entry>& headings,
+		                   std::optional<long long> selected);
 		void press_save();
 		void uploaded();
 		void server_refused();
