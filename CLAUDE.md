@@ -100,6 +100,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-07-team-documents-design.md` — team documents: `/documents` for
   every signed-in role, each document open to the roles a coach ticked, the Site admin Documents tab,
   and why `/document/<id>` is checked on every request and the files are stored byte for byte
+- `docs/superpowers/specs/2026-12-08-google-sign-in-design.md` — signing in with Google beside the password,
+  linking at claim or in My account, why Google is never a proof, and why a Google sign-in is finished on
+  its own page (`/oauth2callback/finish`) rather than in the session that pressed
 - `docs/superpowers/specs/2026-12-07-alt-text-per-use-design.md` — alt text per use: a description
   belongs to the place an image is shown, never the image; the manifest's `places`, the one-time
   migration, Decorative, deletes taking their words, and the Missing descriptions worklist
@@ -626,6 +629,30 @@ and the seed loader reads none. The Unused list's row shows the key and the file
 words of its own, and a missing key resolved by an upload or adoption says "The places that refer to it
 show it once each is described" when any of them has no words.
 
+Signing in with Google (spec `2026-12-08-google-sign-in-design.md`) is complete (auth migration version 8).
+**Google is optional, like mail**: `auth::google_sign_in::from_config()` reads `wt_config.xml`'s
+`google-oauth2-client-id`, `-client-secret` and `-redirect-endpoint`, and is null (said once on stderr) when
+any is unset, the redirect path is empty or `/`, `log-config` would log Google's answer, or
+`NORTHTOWN_E2E_GOOGLE_BASE` names another machine; then no Google control renders anywhere and
+`/oauth2callback*` is the ordinary 404. **An account has a password, a Google link, or both, never neither**
+(`auth_user.google_sub`, unique over non-null, and `google_email`, tier 2, shown only); Google never
+creates or finds an account by email. **Google is never a proof**: Link Google account, Unlink Google… and
+Remove password… are each proved by the current password (`user_db::prove_password`, then the
+`*_proved` write comparing that hash and requiring the proof's sign-in (its token row, this account's,
+unexpired), each inside its immediate transaction, refusing as `signed_out`, after which the screen's
+re-check retires the tab or says `auth::sign_in_ended_sentence`), through `ui::method_change_form` (`src/widgets/sign_in_methods.{hpp,cpp}`) in
+`#signin-method-dialog`, or `/account/google/link`, `/account/google/unlink`, `/account/password/remove`
+without JavaScript; the proof is a `ui::proved_mark` (account, sign-in, hash, 5 minutes), never the
+password. Unlink and Remove end every other browser's sign-in; a Google-only account gains a password only
+by "Forgot your password?" (a verified address) or a coach's claim link, and a claim resets the ways in to
+the one chosen. The claim page offers "Set up with a password" then "or set up with Google"
+(`auth::claim_google_first`). **Manage's "Signs in with"** (`admin::signs_in_with_text`,
+`#manage-signs-in-value-<id>`) says Password, Google, "Password, Google" or Not set up, and "Google (off)"
+for a stored link while Google is off; a coach never links or unlinks. **Turned off later**, nothing is
+deleted, a link still counts, and startup prints one line with the number of Google-only accounts
+(`auth::google_off_warning`, `user_db::google_only_count`); "Remove password…" is never offered while Google
+is off. The notice mail for each change is `ui::install_sign_in_notices` (`mail::compose_sign_in_changed`).
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
@@ -715,8 +742,9 @@ each a 301 mounted at its own path, so a page slugged `tim-16` would be shadowed
 currently holds nineteen entries: `asset`, `claim`, `verify`,
 `robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `account`, `notifications`,
 `documents`, `document`, `oauth2callback`, `css`, `js`, `fonts` and `wt-resources`. `oauth2callback` is
-Google sign-in's return address, Wt's own resource, which must reach the app over the reverse proxy
-(the `Caddyfile`'s `handle /oauth2callback*` block). `documents` is `/documents`, the team
+Google sign-in's return address: our `google_callback_resource` and, under it, `/oauth2callback/finish`
+(and Wt's unused `/wt`), which must reach the app over the reverse proxy (the `Caddyfile`'s `handle @oauth`
+block) and must never be file-served. `documents` is `/documents`, the team
 documents page, routed before page lookup, and `document` is `/document/<id>`, a document's download, a
 mounted resource: two first segments so that nothing is ever mounted under `/documents/` (the
 `/attendance` trap), and `/document/` must reach the app over the reverse proxy and never be
@@ -771,6 +799,40 @@ lookup, with the ordinary 404 for anyone else. **The coach table is `/attendance
 slash**: because a resource is mounted beneath it, Wt's httpd never hands a bare `/attendance` to
 the application (it gets Wt's stock 404). Link to `attendance::table_root` / `table_path`, never
 `paths::attendance_path`; the `Caddyfile` redirects the bare form. See `docs/known-issues.md`.
+
+**A Google sign-in is never made in the Wt session that pressed.** A press (`auth::google_attempt`)
+registers itself in the server-wide `auth::google_returns` under a public 16-hex handle and sets a one-time
+nonce cookie named after it (`northtown_google_<handle>`, `__Host-` over HTTPS) in its own response.
+Google's answer only hands the sign-in to the registry (`finish`), with the event baseline read **before**
+the answer's sign-in (`auth::google_candidate_for`). `/oauth2callback/finish?press=<handle>`
+(`google_finish_resource`) is the only place a session cookie is minted, only for a request carrying that
+press's nonce, after `recheck_google_sign_in` (Google still signs that account in, and no sign-in-ending
+event above the baseline) **in one immediate transaction with the mint** (`user_db::in_one_write`); it
+lands in a new Wt session, with a one-shot server-side notice (`google_returns::tell` / `told`), never a
+query string. Never call `changeSessionId()`, set a cookie or `on_signed_in` from a Google answer: without
+JavaScript Wt runs it inside its own redirect endpoint, whose refresh is already written with the old id.
+`/oauth2callback` is our `google_callback_resource` (a cancel acts only on the press its decoded state
+names, captured through `service_type::encodeState`, and only with that press's nonce); Wt's own resource
+sits unused at `/oauth2callback/wt` (`redirectEndpointPath`). **Wt does not verify the ID token's
+signature or claims** (`OidcProcess::parseIdToken`): the TLS response of Google's token endpoint, called
+with the client secret, is the authority, so the image needs Wt built with SSL and a CA bundle
+(`verify-deployment.sh` checks both), and nothing may accept an ID token from anywhere else. **Anything from a request that names a cookie
+or goes into a header is checked against a closed alphabet first** (`is_press_handle`: exactly
+`[0-9a-f]{16}`), and every cookie a resource writes by hand goes through `set_cookie_header`, which refuses
+anything outside RFC 6265, because neither `Wt::Http::Cookie` nor Wt's reply rejects CR or LF.
+`/oauth2callback*` sends exactly `Referrer-Policy: no-referrer` (the `Caddyfile`'s `@oauth` / `@not_oauth`)
+and must reach the app over the reverse proxy. **On any Wt upgrade re-check the four Wt internals**
+listed in `docs/known-issues.md`, "The press, the registry and the finish step lean on Wt internals".
+
+**`wt_config.xml`'s `log-config` must leave out `Auth.OidcService` and `Http.Client`'s debug** (the
+template's `* -debug -*:Auth.OidcService`): they log Google's answer, email and account id with it. Google
+stays off otherwise (`auth::google_logging_is_quiet`); a custom log sink is not checked.
+
+**`NORTHTOWN_E2E_GOOGLE_BASE` is test-only and never set in production**, like
+`NORTHTOWN_SIGNIN_MAX_PER_HOUR`: it points Google's three endpoints at the suite's fake Google
+(`e2e/fake-google.ts`, port 9123, `useGoogleIdentity` per browser context), is honored only for
+`http(s)://localhost` or `127.0.0.1` (anything else turns Google off), and the server says on stderr
+whenever it is set.
 
 **`docs/attendance-terminal-protocol.md` is a contract with a separate project.** It is written for
 the builders of the Raspberry Pi door terminal and must stand alone. A change to the endpoint's
@@ -975,7 +1037,7 @@ holds the team's entire task board — every task, its full edit history, the se
 change log, every comment and its edit history, every watch row, notification preference and
 digest time, every notification and whether it was read, every attachment row, and every blocker link — alongside every
 contact submission, every contact read mark, every account's email address and verification
-state, every member's Dates and times setting, every draft of a page, robot, sponsor and event, every
+state, every account's Google link, every member's Dates and times setting, every draft of a page, robot, sponsor and event, every
 person's unsaved copies of them (`unsaved_copy`), and the photo tray's rows (without
 which the files in `media/tray/` are nobody's), every team document's row and heading (without which
 the files in `media/documents/` are nobody's), the mail outbox, and attendance: every student's
@@ -984,7 +1046,7 @@ through), every entry the terminal sent and every correction to them, which forg
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Seven domains carry real migrations; `tasks` is at version 7 and `auth` at version 7.** Two newer
+**Seven domains carry real migrations; `tasks` is at version 7 and `auth` at version 8.** Two newer
 domains, `draft` (`content_draft`, `unsaved_copy`, `admin::draft_db`) and `tray` (`photo_tray`,
 `media::tray_db`), come from `createTables()` at their baseline. `tray` has no migration yet; the first
 column added to it needs the `pragma_table_info` guard. An eighth domain, `documents`
@@ -1010,7 +1072,7 @@ member's unread set under the old per-task watermark backfilled into `task_notif
 `task_read_mark` dropped, guarded on that table existing) and version 7
 (`task_settings.max_attachment_mb`, Board settings' "Largest task attachment (MB)", default 40,
 guarded on `pragma_table_info`); `auth` has
-six (version 2, the account email columns and the verification-token table; version 3,
+seven (version 2, the account email columns and the verification-token table; version 3,
 `auth_user.attendance_editor`, the per-person `edit_attendance` grant, guarded on
 `pragma_table_info`; version 4, `auth_user.clock_24h` and `auth_user.date_order`, a member's
 Dates and times setting, each guarded on `pragma_table_info`; version 5,
@@ -1023,7 +1085,11 @@ that groups one browser's sign-ins, guarded on `pragma_table_info`; version 6,
 with its key and the unique key index built: **a name still refused after normalizing, or two names
 with one key, fails the migration loudly, naming the accounts**, and leaves the database at 6 for the
 names to be fixed by hand; `main` opens `auth::user_db` in its front-loaded startup block so that
-refusal stops the boot rather than every request); `contact` has one (version 2,
+refusal stops the boot rather than every request; version 8, `auth_user.google_sub` (text, NULL when unlinked, never '') and `google_email` (not null, default
+''), each guarded on `pragma_table_info`, the unique index `idx_auth_user_google_sub` over non-null
+`google_sub`, guarded on `sqlite_master`, and `auth_claim_token.purpose` (`claim` or `reset`, default
+`claim`, guarded on `pragma_table_info`), so a reset adds a password and keeps the Google link while a
+claim resets the ways in); `contact` has one (version 2,
 `contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
 4 is); `media` has two (version 2, `staff.asset_key`, a coach's photo, guarded on
 `pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,
@@ -1070,7 +1136,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Forty-seven headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Forty-nine headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1116,7 +1182,9 @@ so that every upload's "larger than the server accepts" sentence says the runnin
 rather than a size written in. The forty-fifth, `file_types`, came with the team documents page, so that task attachments and the documents page share one list of file kinds, MIME types and labels. The forty-sixth, `download_headers`, came with
 the documents' download, when `/document/` needed the headers `/attachment/` and `/unlisted/` each wrote
 out and a download name. The forty-seventh, `lock_fault`, came with the deferred minors, when the tray's
-delete needed the documents' test for a busy database. Adding another copy of any of these is the specific mistake
+delete needed the documents' test for a busy database. The forty-eighth and forty-ninth, `sign_in_methods`
+and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
+guard on every hand-written cookie. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1845,6 +1913,18 @@ its message ("database is locked", "database table is locked"), which is how a s
 a moment" from any other fault. Header-only. `document_db`'s `write_under_lock` and the tray's delete
 (`media::delete_tray_photo`) ask it; **a third write that must say "busy" asks it too**, never a third
 substring match.
+
+**`src/widgets/sign_in_methods.hpp` — a change to how someone signs in.** `ui::offer_for` is what the card
+offers in the account's current state (Change password while `password_set`, never `has_password`), and
+`ui::prove` / `ui::judge` are the proof: a `proved_mark` made at the press that typed the password (the
+field emptied in that press), judged `good`, `other_sign_in` or `expired` at the confirm or Google's
+answer, and the `user_db::*_proved` write compares it again inside its transaction. A new sign-in method
+change goes through these, never a password held between presses.
+
+**`set_cookie_header` (`src/auth/session_cookie.hpp`) — every cookie a resource writes by hand.** It
+answers nullopt for a name that is not an RFC 6265 token or a value or path outside the cookie-octets, and
+the resources add a cookie only through `add_cookie`, which skips a refused one. A header built from
+request data any other way is the copy that lets CR LF through.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a
