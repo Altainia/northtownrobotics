@@ -560,7 +560,7 @@ namespace admin
 			if(!confirming)
 			{
 				auto* const delete_button =
-				  ui::add_button(actions, "Delete…", ui::button_kind::destructive, "asset-delete-" + key);
+				  ui::add_button(actions, "Delete…", ui::button_kind::destructive, "asset-delete-" + form_id_part(key));
 				delete_button->clicked().connect(
 				  [this, actions, delete_button, key]
 				  {
@@ -594,7 +594,7 @@ namespace admin
 			  .safe_label   = "Cancel",
 			  .action_label = "Delete permanently",
 			  .action_kind  = ui::button_kind::destructive,
-			  .id           = "asset-delete-confirm-" + key,
+			  .id           = "asset-delete-confirm-" + form_id_part(key),
 			  .must_type    = std::nullopt,
 			  .on_confirm   = [this, key](const std::string&)
 			  {

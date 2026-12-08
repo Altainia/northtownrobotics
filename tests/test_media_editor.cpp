@@ -149,7 +149,7 @@ TEST_CASE("an image's row on /admin/media has no alt text, credit or Save", "[me
 	// '.' is "_2e", so no key's id can be another's.
 	CHECK(text_of(*widget, "asset-file-logo_2esite") == "File: img/logo.png");
 	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-file-logo.site") == nullptr);
-	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-delete-logo.site") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-delete-logo_2esite") != nullptr);
 }
 
 TEST_CASE("deleting an asset removes it from the manifest and from the store", "[media_editor]")
@@ -182,8 +182,8 @@ TEST_CASE("deleting an asset removes it from the manifest and from the store", "
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 
 	const auto reloaded = fixture.manifest.load();
 	CHECK(reloaded.document.assets.empty());
@@ -510,8 +510,8 @@ TEST_CASE("deleting an asset announces the gallery count actually on disk, not t
 	reduced.media_items.pop_back();
 	REQUIRE(fixture.manifest.save(reduced, fixture.manifest.load().on_disk_text).ok);
 
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 
 	// The confirmation has to name what the fresh reload actually found
 	// (one entry) at the moment of deletion, not what this screen was
@@ -793,7 +793,7 @@ TEST_CASE("one press of an image's Delete asks first, and Cancel keeps it", "[me
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "asset-delete-logo.site");
+	click(*widget, "asset-delete-logo_2esite");
 	CHECK(fixture.manifest.load().document.assets.size() == 1);
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
 	// In the screen's popup, the question its heading, Cancel first.
@@ -803,18 +803,18 @@ TEST_CASE("one press of an image's Delete asks first, and Cancel keeps it", "[me
 	CHECK(dialog->title() ==
 	      "Delete \"logo.site\" from the image list, with its gallery entries and its image file?");
 	CHECK(render(*dialog).find("There is no undo.") != std::string::npos);
-	auto* const action = find_by_id<Wt::WPushButton>(*widget, "asset-delete-confirm-logo.site-action");
+	auto* const action = find_by_id<Wt::WPushButton>(*widget, "asset-delete-confirm-logo_2esite-action");
 	REQUIRE(action != nullptr);
 	CHECK(action->text().toUTF8() == "Delete permanently");
 	CHECK(action->hasStyleClass("button-destructive"));
-	CHECK(find_by_id<Wt::WPushButton>(*widget, "asset-delete-confirm-logo.site-safe")->text().toUTF8() == "Cancel");
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "asset-delete-confirm-logo_2esite-safe")->text().toUTF8() == "Cancel");
 
-	click(*widget, "asset-delete-confirm-logo.site-safe");
+	click(*widget, "asset-delete-confirm-logo_2esite-safe");
 	CHECK_FALSE(dialog->is_open());
 	CHECK(fixture.manifest.load().document.assets.size() == 1);
 
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 	CHECK(fixture.manifest.load().document.assets.empty());
 }
 
@@ -833,20 +833,20 @@ TEST_CASE("without JavaScript an image's Delete asks in its row, with the same i
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "asset-delete-logo.site");
+	click(*widget, "asset-delete-logo_2esite");
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "media-confirm")->is_open());
 	auto* const row = find_by_id<Wt::WWidget>(*widget, "asset-form-logo_2esite");
 	REQUIRE(row != nullptr);
-	CHECK(text_of(*row, "asset-delete-confirm-logo.site-question") ==
+	CHECK(text_of(*row, "asset-delete-confirm-logo_2esite-question") ==
 	      "Delete \"logo.site\" from the image list, with its gallery entries and its image file?");
-	CHECK(find_by_id<Wt::WPushButton>(*row, "asset-delete-logo.site") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*row, "asset-delete-logo_2esite") == nullptr);
 
-	click(*widget, "asset-delete-confirm-logo.site-safe");
-	CHECK(find_by_id<Wt::WPushButton>(*widget, "asset-delete-logo.site") != nullptr);
+	click(*widget, "asset-delete-confirm-logo_2esite-safe");
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "asset-delete-logo_2esite") != nullptr);
 	CHECK(fixture.manifest.load().document.assets.size() == 1);
 
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 	CHECK(fixture.manifest.load().document.assets.empty());
 	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
 }
@@ -1323,8 +1323,8 @@ TEST_CASE("a failure clears the confirmation from the press before it", "[media_
 	REQUIRE(widget != nullptr);
 
 	// A success first, so the live region has something in it.
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 	REQUIRE_FALSE(text_of(*widget, "media-editor-live").empty());
 
 	// Then a failure, on the other asset. Someone else empties the manifest
@@ -1365,8 +1365,8 @@ TEST_CASE("deleting an asset deletes its file", "[media_editor]")
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 
 	CHECK(fixture.manifest.load().document.assets.empty());
 	// img/ is served straight from disk, so a file left behind would still be
@@ -1406,8 +1406,8 @@ TEST_CASE("deleting an image removes every place whose words were written for it
 	auto ctx    = fixture.context();
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 
 	const auto loaded = fixture.manifest.load();
 	CHECK(loaded.errors.empty());
@@ -1450,8 +1450,8 @@ TEST_CASE("a file another entry names is kept", "[media_editor]")
 	REQUIRE(fixture.manifest.save(again, reloaded.on_disk_text).ok);
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
-	click(*widget, "asset-delete-logo.footer");
-	click(*widget, "asset-delete-confirm-logo.footer-action");
+	click(*widget, "asset-delete-logo_2efooter");
+	click(*widget, "asset-delete-confirm-logo_2efooter-action");
 	CHECK(std::filesystem::exists(fixture.media_root / "img/logo.png"));
 	CHECK(text_of(*widget, "media-editor-live").find("kept") != std::string::npos);
 }

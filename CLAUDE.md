@@ -612,9 +612,11 @@ place and exactly one restored section have that image; anything else is undescr
 counts them ("N images on this page now need a description: Missing descriptions lists them."). Otherwise
 a History revert restores content, never descriptions: a restored robot hero or sponsor logo keeps only
 the words its place still holds for that image. **A tray key is never one the
-image list still names** (`admin::tray_taken_keys`: every listed key, every place's `image_key`, and every
-album, coach and alumnus key), so a stale place cannot hand its words to a new photo given the same neutral
-key. **Missing descriptions** is the overview's tile (`#tile-descriptions`, `#count-undescribed`, "Images
+image list or live content still names** (`admin::tray_taken_keys`: every listed key, every place's
+`image_key`, every album, coach and alumnus key, every key a draft or unsaved copy uses, and every key a
+live section, robot or sponsor names, listed or not), so a stale place cannot hand its words to a new photo
+given the same neutral key, and content whose `photo.*` image was deleted cannot show the next photo given
+it once published. **Missing descriptions** is the overview's tile (`#tile-descriptions`, `#count-undescribed`, "Images
 not shown until described") and `/admin/worklists/descriptions` (`admin::find_undescribed_places`, over the
 same references as the other worklists, each with its `edit_path`; `add_descriptions_list`, one row per
 place: where, the key, "No description" and an Edit link to its editor), listing every place whose image is
@@ -945,7 +947,7 @@ attachment is added. **An image attachment goes through the site's image path**:
 sniffs as JPEG, PNG, WebP or SVG is `media::prepare_upload`'s (40 MB received, shrunk, 8 MB stored,
 an SVG rebuilt by `clean_svg`, its notes said through `media::notes_sentence` on the new row), never
 a copy of it in `src/tasks`, and is served under the media CSP; anything else is the allow-list
-(`media::file_kinds`: PDF, Word, Excel, PowerPoint, CSV, TXT, STEP, STL, F3D) up to Board settings' "Largest task attachment (MB)"
+(`media::file_kinds`: PDF, Word, Excel, PowerPoint, CSV, Text, STEP, STL, F3D) up to Board settings' "Largest task attachment (MB)"
 (`task_settings.max_attachment_mb`, 1 to `tasks::attachment_ceiling_mb()`, which is the running
 server's `max-request-size` less 2 MB, `src/tasks/attachment_limits.hpp`), refused with "This file is
 larger than the board's limit of N MB."; a file over `max-request-size` itself, which Wt refuses first
@@ -1066,7 +1068,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Forty-six headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Forty-seven headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1111,7 +1113,8 @@ stopped being a copy of its own. The forty-fourth, `request_limit`, came with th
 so that every upload's "larger than the server accepts" sentence says the running server's limit
 rather than a size written in. The forty-fifth, `file_types`, came with the team documents page, so that task attachments and the documents page share one list of file kinds, MIME types and labels. The forty-sixth, `download_headers`, came with
 the documents' download, when `/document/` needed the headers `/attachment/` and `/unlisted/` each wrote
-out and a download name. Adding another copy of any of these is the specific mistake
+out and a download name. The forty-seventh, `lock_fault`, came with the deferred minors, when the tray's
+delete needed the documents' test for a busy database. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1833,6 +1836,13 @@ on every response of `/attachment/`, `/unlisted/` and `/document/`, refusals inc
 200 bytes; empty is the caller's to default), and `media::rfc5987_encode` the `filename*=UTF-8''…` value
 that keeps the real name. Header-only, no Wt. **A resource serving a member's file, or offering a
 download name, uses these**, never its own header list or sanitizer.
+
+**`src/db/lock_fault.hpp` — `db::is_lock_fault`, whether a write failed for want of the lock.** A
+`Wt::Dbo::Exception` carries no SQLite code, so this reads the words SQLITE_BUSY and SQLITE_LOCKED put in
+its message ("database is locked", "database table is locked"), which is how a screen tells "try again in
+a moment" from any other fault. Header-only. `document_db`'s `write_under_lock` and the tray's delete
+(`media::delete_tray_photo`) ask it; **a third write that must say "busy" asks it too**, never a third
+substring match.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a

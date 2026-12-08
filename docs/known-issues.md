@@ -619,6 +619,18 @@ because a redirect inherits the cross-site start and arrives without the cookie 
   "That could not be done, so nothing changed." instead of "Try again in a moment." (the rollback is the
   same either way). It stays until Wt exposes the SQLite result code.
 
+### Alt text per use
+
+- **People: a row's own key typed back is restored from the server** (`people_editor.cpp`, `follow`): the
+  browser empties the words, then the server's reply fills in the row's own words, so words typed into Alt
+  text within that one round trip are overwritten. The browser does not hold the row's saved words to
+  restore them itself (putting them in an attribute is a second copy of tier-2 text on the page), and what
+  overwrites the typing is that photo's own saved words, which the person was returning to.
+- **Leftover places**: a section deleted by a publish whose place step failed, and then republished, keeps
+  its `section:<id>` entry. None draws, since a section id is never reused; removing it would need the
+  publish to remember the ids it dropped across a failed step, which is more machinery than a harmless
+  entry is worth.
+
 ### `clang-format`
 
 **`clang-format` is not run on this tree, by decision.** `.clang-format` says so at its top. A
@@ -2134,32 +2146,29 @@ Both `/upcoming-events` and `/schedule` render their empty states until events a
 Work that has to be done at some point. An entry leaves this list when it is paid; a deliberate rule
 or an accepted limit goes under "By design" instead, and agreed new work in `docs/future-work.md`.
 
-Left after team documents (2026-12-07):
-
-- **e2e honesty: the member-area focus case for `member-documents`** (`test_member_area_focus.cpp`) passes
-  without any Documents code, because `control_holding` and `focus_after_rebuild` decide by id over the
-  list the test hands them. Left: an honest check is a rebuild of the real header with the focus on
-  Documents, which is an e2e demotion like `admin.spec.ts`'s "the header rebuilt under the focus" (one more
-  minted account and two demotions in that spec), and the mechanism it would test is the id rule that
-  spec already drives for `member-tasks`.
-
 Left after alt text per use (2026-12-08):
 
 - **A parse-level manifest error** (an array entry that is not an object, a duplicated top-level key)
   still refuses the migration, and the site shows no images until the file is fixed by hand; the stderr
   line says so. The CMS writer never produces such a file.
-- **People: a row's own key typed back is restored from the server** (`people_editor.cpp`, `follow`): the
-  browser empties the words, then the server's reply fills in the row's own words, so words typed into Alt
-  text within that one round trip are overwritten. Left because the browser does not hold the row's saved
-  words to restore them itself (putting them in an attribute is a second copy of tier-2 text on the page),
-  and what overwrites the typing is that photo's own saved words, which the person was returning to.
-- **Leftover places**: a section deleted by a publish whose place step failed, and then republished, keeps
-  its `section:<id>` entry. None draws, since a section id is never reused; removing it would need the
-  publish to remember the ids it dropped across a failed step, which is more machinery than a harmless
-  entry is worth.
-- **`asset-delete-<key>`** (and its confirmation's ids) on `/admin/media` still use the raw key, where the
-  row and its file line use `form_id_part`: the e2e specs address the button by key, and a key of letters,
-  digits and `-` reads the same either way, so renaming them is a sweep of the specs for no reader's gain.
+
+Left after the deferred minors (2026-12-08):
+
+- **A drafter's Save draft can name a tray photo a coach deletes in the same moment.** Save draft checks
+  that each key it names is one the drafter may see (a tray photo among them) before its write; a coach's
+  Delete on the Photos tab can take the write lock between that check and the save, find no draft using
+  the key, and remove the photo; the save then commits naming a key that is gone. The image becomes a
+  Missing key: the preview draws nothing for it, the Missing worklist lists it, and the drafter chooses
+  another. The Delete's own direction is closed (it reads the drafts under its lock). Closing this one
+  means re-checking inside `draft_db::save`'s BEGIN IMMEDIATE that each tray key the check relied on is
+  still in `photo_tray`, and it is not done because the save cannot tell those keys from its payload: a
+  key that is not in the tray may be listed, published from the tray by another draft since, or a coach's
+  typed missing key, which only the image list (a file outside the transaction) tells apart. The set
+  would have to come from Save draft's checks themselves (`page_draft_refusal` / `item_draft_refusal`,
+  the same read that accepted it), carried through the page editor, the three item editors, the album
+  host's write and the preview of unsaved changes to the save, with a new refusal at each of its seven
+  callers; computed at the save instead, a Delete between the check and that read still slips through.
+  It needs two people in the same second, and is recoverable.
 
 ---
 
@@ -3553,26 +3562,18 @@ editable. The row leaves the list only when nothing still refers to the key.
 
 ### Adding a photo to an album from the page editor
 
-A section **saved** as a gallery shows its album's photos under the Album field (a fresh manifest
-read for whatever the field names now) and **Add image to this album**, which opens the picker and
-ends on a step with the picture, a **Caption** and **Add to album**. Since drafts (sub-project 14) an
-album add is a draft change (`admin::album_draft_editor`), and the direct write this section describes
-(`admin::add_gallery_entry`) has been removed; the notes below are kept as the record of it.
+A gallery section's album, and a robot's, is edited inside the draft (`admin::album_draft_editor`): its
+photos as the draft has them, **Add image to this album** (the picker, the tray included, ending on the
+photo's words in this album) and each photo's **Remove from this album**. Every add and remove is a
+draft write, saving what is typed with it under Save draft's own checks; only Publish changes the album
+on the site.
 
-- **An album add takes effect immediately, outside the page's Save.** Add to album writes the
-  gallery entry to the manifest there and then, as every gallery-entry edit on `/admin/media`
-  does; the public gallery shows it at once and the success announcement says the page's Save is
-  not needed. Discarding the page's other unsaved edits does not undo it — `/admin/media` does. An
-  album name typed but not yet saved on the page is still the album written to; if the page is
-  then never saved, the album exists in the image list and no section shows it.
-- **An abandoned flow after an upload or adopt leaves an unused listed image.** The image is in
-  the image list as soon as the upload or adopt succeeds, before the caption step (whose copy
-  says so: "<key> is now in the image list. Add it to <album>?"). Closing the popup there leaves
-  that image listed and used by nothing; the dashboard's Unused list shows it, and removes it.
-- **Only for gallery sections already saved as galleries.** A section switched to gallery in the
-  type dropdown gets the album controls after the page is saved.
-- **Not recorded in the admin history**, like every gallery-entry edit; the manifest backups are
-  the record. The year is the server's current local calendar year, editable on `/admin/media`.
+- **An abandoned flow after an upload or adopt leaves an unused listed image.** A coach's upload or
+  adopt in the picker lists the image as soon as it succeeds, before the step that adds it to the
+  album. Closing the popup there leaves that image listed and used by nothing; the dashboard's Unused
+  list shows it, and removes it. (A drafter's upload goes to the photo tray instead.)
+- **Only for sections saved as galleries.** The album controls follow the section's saved type, so a
+  section switched to gallery in the type dropdown gets them once the draft is saved and rebuilt.
 
 ## Admin polish
 
@@ -4806,7 +4807,8 @@ vertically and never the window sideways.
 - **A History restore otherwise brings back content, not words.** A restored robot hero or sponsor logo
   draws only with words its place still holds for that image; a restored section with no certain match
   is undescribed, drawn as nothing and listed on Missing descriptions until a coach describes it.
-- **A neutral tray key avoids every key the image list names**, not only the listed ones
-  (`admin::tray_taken_keys`): a stale place, or an album, coach or alumnus entry whose image was removed,
-  would otherwise give its words or its use to the next photo given that key the same day. Places left
-  by deletes made before this change are the case it was found by.
+- **A neutral tray key avoids every key the image list or live content names**, not only the listed
+  ones (`admin::tray_taken_keys`): a stale place, or an album, coach or alumnus entry whose image was
+  removed, would otherwise give its words or its use to the next photo given that key the same day, and
+  a live section, robot or sponsor still naming a deleted `photo.*` image would show that next photo once
+  it was published. Keys a draft or an unsaved copy uses are avoided as well.

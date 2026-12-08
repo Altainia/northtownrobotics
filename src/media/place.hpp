@@ -40,8 +40,7 @@ namespace media
 
 		// The words as they are stored: trimmed, and no alt text under
 		// Decorative. The one spelling of it: admin::place_fields::get()
-		// reads its fields through it, and a write handed words from
-		// elsewhere stores them through it.
+		// reads its fields through it.
 		place_words normalized() const
 		{
 			return place_words{.alt_text   = decorative ? std::string{} : text::trim_copy(alt_text),
