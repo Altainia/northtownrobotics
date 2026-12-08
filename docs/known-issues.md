@@ -4833,8 +4833,9 @@ removes any password.
 Google is off when `wt_config.xml` leaves out any of the three `google-oauth2-*` settings, names the
 site's root as the redirect endpoint, lets `log-config` log `Auth.OidcService` or `Http.Client`'s debug,
 or `NORTHTOWN_E2E_GOOGLE_BASE` names another machine; each says why on stderr. Nothing is deleted: a
-stored link still counts as a way in (so a later "Remove password" is refused as the last credential),
-and turning Google back on restores every link as it was. Meanwhile:
+stored link still counts as a way in (so the account is still "set up", and Remove password would pass
+the never-none rule; it is kept only because "Remove password…" is not offered while Google is off, and
+Continue asks the offer again), and turning Google back on restores every link as it was. Meanwhile:
 
 - **A Google-only account has no visible way in.** The startup prints one line with how many there are
   (`auth::google_off_warning`, from `user_db::google_only_count`), never who: "Google sign-in is off, and
@@ -4856,10 +4857,10 @@ Google-only later is not counted until the next start.
 Google cannot be reached from the suite. `e2e/fake-google.ts` is a fake (port 9123) that the
 Playwright `webServer` starts beside the app, and `NORTHTOWN_E2E_GOOGLE_BASE` points `GoogleService`'s
 three endpoints at it. The variable is **test-only and must never be set in production**: the server
-says on stderr whenever it is set, and refuses it (Google stays off) unless it is `http://localhost` or
-`http://127.0.0.1`. The fake answers `/authorize` at once with a code (no sign-in page), and `/token`
-with an **unsigned** ID token (`alg: none`) that Wt accepts, because Wt takes the token endpoint's TLS
-answer as the authority rather than a signature. Each browser context is its own Google account
+says on stderr whenever it is set, and refuses it (Google stays off) unless it is an `http://` or `https://`
+address on `localhost` or `127.0.0.1` (any port). The fake answers `/authorize` at once with a code (no sign-in page), and `/token`
+with an **unsigned** ID token (`alg: none`) that Wt accepts, because Wt checks no ID token's signature
+(see the Wt list below). Each browser context is its own Google account
 (`useGoogleIdentity`, a cookie on the fake's origin), so parallel workers never share one. What the
 suite therefore cannot see, and a person checks by hand before a release that changes the flow: Google's
 real consent screen, the OAuth consent screen being published, Google Workspace for Education's block on
@@ -4869,8 +4870,8 @@ under-18 users until the school's admin marks the app trusted (README), and Goog
 
 The flow (a press sets a nonce cookie and registers itself in `auth::google_returns`; Google's answer
 only hands the sign-in to the registry; `/oauth2callback/finish?press=<handle>` alone mints the session
-cookie, for the browser holding the nonce) works around four things Wt 4.15 does, none of them API
-promises. **On any Wt upgrade, re-check each**, then run `test_google_flow`, `test_google_sign_in`,
+cookie, for the browser holding the nonce) works around and relies on five things Wt 4.15 does, none
+of them API promises. **On any Wt upgrade, re-check each**, then run `test_google_flow`, `test_google_sign_in`,
 `google-sign-in.spec.ts` (it covers both modes, a cancel, two tabs and the line-break handle) and
 `scripts/verify-deployment.sh`:
 
@@ -4894,6 +4895,19 @@ promises. **On any Wt upgrade, re-check each**, then run `test_google_flow`, `te
    both and keeps Google off otherwise. A new logger name in Wt, or a custom log sink
    (`WServer::setCustomLogger`, not checked), would put a Google address in the log.
 
+5. **Wt does not verify the ID token.** `OidcProcess::getIdentity` (`Auth/OidcService.C`) takes
+   `id_token` from the token endpoint's JSON and `parseIdToken` base64-decodes its middle part, checking
+   no signature, `alg`, `iss`, `aud`, `exp` or `nonce`. Trust therefore rests on the server-to-server TLS
+   call to Google's token endpoint (which `Http::Client` verifies against the CA store when Wt is built
+   with SSL), authenticated with the client secret, so a code exchanged with our secret yields a token
+   for our client only (OIDC Core §3.1.3.7 allows TLS validation in place of the signature for a token
+   from the token endpoint). Production therefore needs **Wt built with SSL and a CA bundle in the
+   runtime image** (`ca-certificates`); without either, Google fails closed. `verify-deployment.sh`
+   checks both (the image's `libwt` links `libssl`; `/etc/ssl/certs/ca-certificates.crt` is there). No
+   code here may ever accept an ID token from anywhere but the token endpoint's response. A Wt that starts
+   verifying signatures would refuse the fake's `alg: none` tokens: the e2e suite then fails at every
+   Google sign-in, and the fake must sign its tokens.
+
 Also Wt's, and relied on: neither `Wt::Http::Cookie` nor Wt's reply refuses a CR or LF in a header, so
 every cookie the resources write by hand goes through `set_cookie_header`, which refuses anything
 outside RFC 6265, and the press handle is checked as exactly 16 lowercase hex characters
@@ -4908,5 +4922,7 @@ baseline. The baseline is the newest `auth_event` id of any account, read **befo
 sign-in (`auth::google_candidate_for`), and the re-check and the token it mints are one immediate
 transaction (`user_db::in_one_write`), so no change can fall between them. Inside that transaction
 `sign_in_google` cannot store a changed Google address (its own write would nest); the answer's sign-in
-already stored it, so nothing is lost. A grant revoked meanwhile (`*_revoked`, `task_grant_removed`) is
+already stored it, so nothing is lost. A write that cannot get the lock (`SQLITE_BUSY` after the busy
+timeout) mints nothing and lands on `/members` saying the sign-in failed; the press is spent, so the
+person presses again. A grant revoked meanwhile (`*_revoked`, `task_grant_removed`) is
 not on the list and need not be: the minted sign-in's capabilities are read fresh.

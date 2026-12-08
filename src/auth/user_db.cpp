@@ -1574,7 +1574,7 @@ namespace auth
 		{
 			return proof;
 		}
-		auto result = link_google_proved(user_id, old_hash, google);
+		auto result = link_google_write(user_id, std::string{}, old_hash, google, false);
 		if(result.error == credential_error::stale_proof)
 		{
 			// Changed since it was verified (another browser, a reset).
@@ -1584,8 +1584,18 @@ namespace auth
 	}
 
 	credential_result user_db::link_google_proved(long long              user_id,
+	                                              const std::string&     keep_token_hash,
 	                                              const std::string&     old_hash,
 	                                              const google_identity& google)
+	{
+		return link_google_write(user_id, keep_token_hash, old_hash, google, true);
+	}
+
+	credential_result user_db::link_google_write(long long              user_id,
+	                                             const std::string&     keep_token_hash,
+	                                             const std::string&     old_hash,
+	                                             const google_identity& google,
+	                                             bool                   require_sign_in)
 	{
 		if(google.sub.empty())
 		{
@@ -1613,6 +1623,13 @@ namespace auth
 			{
 				// Changed since it was proved (another browser, a reset).
 				return refused(credential_error::stale_proof, stale_proof_sentence);
+			}
+			// The sign-in the proof was made in, asked inside the write: the
+			// answer comes after a Google round trip, and an Unlink elsewhere,
+			// a sign-out or an expiry ends it without changing the password.
+			if(require_sign_in && !sign_in_live_locked(user_id, keep_token_hash))
+			{
+				return refused(credential_error::signed_out, sign_in_ended_sentence);
 			}
 			// Swapping one Google account for another is an unlink, then a
 			// link, each with its own record and notice.

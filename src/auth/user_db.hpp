@@ -190,7 +190,7 @@ namespace auth
 		// A *_proved change: the proof is empty, or the password has changed
 		// since it was proved.
 		stale_proof,
-		// unlink_google_proved / remove_password_proved: the sign-in the
+		// The *_proved writes: the sign-in the
 		// proof was made in has ended (its token row is gone, expired, or
 		// another account's), asked inside the write.
 		signed_out,
@@ -614,11 +614,12 @@ namespace auth
 		// The three changes above, proved by prove_password's answer in
 		// place of the password: each compares it with the stored hash inside
 		// its own write, and refuses an empty one or one the password has
-		// changed since as stale_proof. Unlink and remove also require
-		// keep_token_hash to name a live sign-in of the account, inside the
-		// write, and refuse as signed_out when it does not. Otherwise the
+		// changed since as stale_proof. Each also requires keep_token_hash
+		// (the proof's sign-in) to name a live sign-in of the account, inside
+		// the write, and refuses as signed_out when it does not. Otherwise the
 		// same rules, events, notices and sign-ins ended.
 		credential_result link_google_proved(long long              user_id,
+		                                     const std::string&     keep_token_hash,
 		                                     const std::string&     proved_hash,
 		                                     const google_identity& google);
 		credential_result unlink_google_proved(long long          user_id,
@@ -1033,11 +1034,14 @@ namespace auth
 		// redeem_claim's body, for the same reason: a name the key's index
 		// refuses throws out of its write, which has rolled back (password,
 		// token and all) before redeem_claim answers name_refused.
-		// unlink_google_proved and remove_password_proved, and the
+		// The three *_proved writes, and the
 		// password-taking forms, which have no sign-in to require (their
 		// callers are tests and pass none): `require_sign_in` asks, inside
 		// the write, that keep_token_hash still names a live sign-in of
 		// user_id's.
+		credential_result link_google_write(long long user_id, const std::string& keep_token_hash,
+		                                    const std::string& proved_hash, const google_identity& google,
+		                                    bool require_sign_in);
 		credential_result unlink_google_write(long long user_id, const std::string& keep_token_hash,
 		                                      const std::string& keep_browser_id, const std::string& proved_hash,
 		                                      bool require_sign_in);

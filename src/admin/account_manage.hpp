@@ -169,8 +169,9 @@ namespace admin
 		void build_header(const auth::user_entry& user);
 		// "Display name": the name, and Change… for a manage_users holder on
 		// any account but their own.
-		void build_signs_in(Wt::WContainerWidget* parent, const auth::user_entry& user);
 		void build_name(Wt::WContainerWidget* parent, const auth::user_entry& user);
+		// "Signs in with": signs_in_with_text, with no action.
+		void build_signs_in(Wt::WContainerWidget* parent, const auth::user_entry& user);
 		// "Name history" under the grid, newest first, for a manage_users
 		// holder; "No changes." with none.
 		void build_name_history(Wt::WContainerWidget* parent, const auth::user_entry& user);

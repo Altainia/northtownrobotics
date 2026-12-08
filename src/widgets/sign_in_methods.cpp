@@ -357,7 +357,13 @@ namespace ui
 		// The Google account that answered this press, to the account that
 		// pressed; the proof is compared with the stored hash inside the
 		// link's own write.
-		const auto result = m_deps.users.link_google_proved(mark.user_id, mark.password_hash, answer.identity);
+		const auto result = m_deps.users.link_google_proved(mark.user_id, mark.token_hash, mark.password_hash, answer.identity);
+		if(result.error == auth::credential_error::signed_out && !m_deps.check())
+		{
+			// The press's sign-in ended inside the write, and the screen's
+			// check agrees: it has retired the tab, so nothing may follow.
+			return;
+		}
 		if(result.error != auth::credential_error::none)
 		{
 			done(false, result.sentence);

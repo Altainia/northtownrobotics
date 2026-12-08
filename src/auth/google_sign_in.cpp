@@ -168,8 +168,8 @@ namespace auth
 		if(e2e_base.has_value() && !is_local_test_base(*e2e_base))
 		{
 			std::cerr << "Google sign-in is off: " << google_e2e_base_variable
-			          << " is set to an address that is not this machine (it must be http://localhost or "
-			             "http://127.0.0.1, and only for the e2e suite). Unset it.\n";
+			          << " is set to an address that is not this machine (it must be http:// or https:// "
+			             "localhost or 127.0.0.1, any port, and only for the e2e suite). Unset it.\n";
 			return nullptr;
 		}
 
@@ -534,24 +534,37 @@ namespace auth
 		std::string    raw;
 		// The second look and the token it mints are one immediate write, so
 		// no change to the account can land between them.
-		const bool minted = users.in_one_write([&] {
-			again = recheck_google_sign_in(users, *taken);
-			if(google_finish_after_recheck_for_test)
-			{
-				google_finish_after_recheck_for_test();
-			}
-			if(!again.who)
-			{
-				return false;
-			}
-			again.who->browser_id = choice.id;
-			raw                   = users.create_session_token(*again.who);
-			return true;
-		});
+		bool minted = false;
+		try
+		{
+			minted = users.in_one_write([&] {
+				again = recheck_google_sign_in(users, *taken);
+				if(google_finish_after_recheck_for_test)
+				{
+					google_finish_after_recheck_for_test();
+				}
+				if(!again.who)
+				{
+					return false;
+				}
+				again.who->browser_id = choice.id;
+				raw                   = users.create_session_token(*again.who);
+				return true;
+			});
+		}
+		catch(const std::exception& e)
+		{
+			// SQLITE_BUSY at BEGIN IMMEDIATE, or any other failure of the
+			// write: rolled back, no token. The press is spent, so the
+			// landing page says it failed and the person presses again.
+			std::cerr << "auth: a Google sign-in could not be finished: " << e.what() << '\n';
+			tell(google_returns::notice::failed);
+			return answer;
+		}
 		if(!minted)
 		{
-			// Refused, or the write lock not had (nothing was taken but the
-			// press, which is spent: the person presses again).
+			// Refused by the second look, or (only with a transaction
+			// already open, never on the finish's own user_db) not run.
 			tell(again.who ? google_returns::notice::failed : again.refusal);
 			return answer;
 		}

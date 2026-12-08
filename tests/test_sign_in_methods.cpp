@@ -925,3 +925,46 @@ TEST_CASE("a confirmation whose sign-in ended inside the write says so, or leave
 		CHECK(h.form->status().summary()->isHidden());
 	}
 }
+
+TEST_CASE("a Google answer whose sign-in ended inside the link's write says so, or leaves for the retired tab")
+{
+	// Task 5 review, Important 1: the runner as the confirmation does.
+	SECTION("the screen's check still finds a sign-in")
+	{
+		fixture                f;
+		ui::google_link_runner runner{f.deps()};
+		std::string            said;
+		bool                   linked = true;
+		runner.start_for_test(f.mark(), [&](bool ok, std::string_view s) {
+			linked = ok;
+			said   = s;
+		});
+		f.db.end_browser_sign_in(f.session.token_hash, "");
+		runner.answered({auth::google_answer::kind::identity, {"sub-alice", "alice@school.example"}});
+		CHECK_FALSE(linked);
+		CHECK(said == auth::sign_in_ended_sentence);
+		CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
+	}
+	SECTION("the screen's check, asked again, finds it ended")
+	{
+		fixture f;
+		int     asked = 0;
+		bool    ended = false;
+		f.check       = [&]() -> std::optional<auth::capability_set> {
+            if(ended && asked++ > 0)
+            {
+                return std::nullopt;
+            }
+            return auth::capabilities_for(auth::role::student);
+		};
+		ui::google_link_runner runner{f.deps()};
+		bool                   called = false;
+		runner.start_for_test(f.mark(), [&](bool, std::string_view) { called = true; });
+		f.db.end_browser_sign_in(f.session.token_hash, "");
+		ended = true;
+		runner.answered({auth::google_answer::kind::identity, {"sub-alice", "alice@school.example"}});
+		CHECK(asked == 2);
+		CHECK_FALSE(called);
+		CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
+	}
+}

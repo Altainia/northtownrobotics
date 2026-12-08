@@ -1,3 +1,4 @@
+#include <Wt/Dbo/Exception.h>
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
 
@@ -415,5 +416,36 @@ TEST_CASE("the finish step re-checks and mints in one immediate transaction")
 	auth::google_finish_after_recheck_for_test = nullptr;
 	CHECK(has_cookie(signed_in, "__Host-northtown_session="));
 	CHECK(in_one_write);
+	CHECK_FALSE(db.in_transaction());
+}
+
+TEST_CASE("a finish step that cannot get the write lock lands on /members saying it failed")
+{
+	// SQLITE_BUSY at BEGIN IMMEDIATE throws; the press is spent, so the
+	// person must be told (Task 5 review, minor 4).
+	google_fixture f;
+	auth::user_db  db{":memory:"};
+	const auto     id    = linked_member(db, "alice");
+	const auto     press = f.returns.begin("http://localhost/members", "state");
+	f.returns.ready(press.handle, waiting(db, id, "alice", "/tasks"));
+	auth::google_finish_after_recheck_for_test = [] { throw Wt::Dbo::Exception("database is locked"); };
+	cookies browser;
+	browser.jar[auth::google_nonce_cookie_name(press.handle, false)] = press.nonce;
+	std::string handle = press.handle;
+	const auto  answer = auth::google_finish_answer(db, &handle, browser.lookup(), false, f.returns);
+	auth::google_finish_after_recheck_for_test = nullptr;
+	CHECK(answer.status == 302);
+	CHECK(answer.location == "/members");
+	CHECK_FALSE(has_cookie(answer, "northtown_session="));
+	std::string token;
+	for(const auto& cookie: answer.set_cookies)
+	{
+		if(cookie.starts_with("northtown_google_said="))
+		{
+			token = cookie.substr(std::string{"northtown_google_said="}.size());
+			token = token.substr(0, token.find(';'));
+		}
+	}
+	CHECK(f.returns.told(token) == auth::google_returns::notice::failed);
 	CHECK_FALSE(db.in_transaction());
 }

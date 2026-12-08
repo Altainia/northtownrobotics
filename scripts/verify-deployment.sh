@@ -291,6 +291,16 @@ if docker logs "$APP" 2>&1 | grep -q "Google sign-in is off"; then
 else
 	pass "the app starts with Google configured"
 fi
+# Wt never checks the ID token's signature (OidcProcess::parseIdToken): the
+# trust is the TLS connection to Google's token endpoint, so the image's Wt
+# must be built with SSL and the runtime must hold a CA bundle, or every
+# Google sign-in fails (docs/known-issues.md, "Signing in with Google").
+docker exec "$APP" sh -c 'ldd /usr/local/lib/libwt.so* 2>/dev/null | grep -q libssl' \
+	&& pass "the image's Wt is built with SSL (it can call Google's token endpoint)" \
+	|| fail "the image's Wt does not link libssl: Google's token endpoint cannot be reached"
+docker exec "$APP" sh -c 'test -s /etc/ssl/certs/ca-certificates.crt' \
+	&& pass "the image holds the CA bundle Wt verifies Google's certificate against" \
+	|| fail "the image has no /etc/ssl/certs/ca-certificates.crt: Google's certificate cannot be verified"
 [ "$(code /oauth2callback)" = 400 ] && pass "/oauth2callback without a state is the callback's 400" \
 	|| fail "/oauth2callback is $(code /oauth2callback), not 400"
 curl -s "$BASE/oauth2callback" | grep -q "OAuth Authentication error" \
