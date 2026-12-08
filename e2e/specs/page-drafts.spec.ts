@@ -152,6 +152,9 @@ async function deletePageAt(page: Page, slug: string) {
 
 test.describe('Page drafts', () => {
   let coach: { username: string; password: string };
+  // A second coach for the two-pages test: the server allows ten sign-ins per
+  // username an hour, and `coach` already spends all ten in this file.
+  let wordsCoach: { username: string; password: string };
   let drafter: { username: string; password: string };
   const drafted = `FRC drafted ${Date.now().toString(36)}`;
 
@@ -186,6 +189,7 @@ test.describe('Page drafts', () => {
   test('a coach and a drafter are made', async ({ browser }) => {
     test.setTimeout(120_000);
     coach = await members.create(browser, 'coach', 'Coach');
+    wordsCoach = await members.create(browser, 'words-coach', 'Coach');
     drafter = await drafterAccount(browser);
   });
 
@@ -1218,7 +1222,7 @@ test.describe('Page drafts', () => {
     const page = await context.newPage();
     const made: string[] = [];
     try {
-      await signIn(page, coach);
+      await signIn(page, wordsCoach);
       for (const target of pages) {
         await gotoSettled(page, '/admin/pages');
         await clickSettled(page, '#new-page');
