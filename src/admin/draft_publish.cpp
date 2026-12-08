@@ -657,11 +657,12 @@ namespace admin
 				ops.image_places = [&] { return item_image_places(read->snap); };
 				// Its own place only, robot:<id> or sponsor:<id>: never
 				// another item's showing the same image.
+				ops.planned_places = [&] { return ops.places().writes; };
 				ops.places = [&]
 				{
 					place_step       step{.writes = {}, .placements = read->draft.payload.placements};
 					const media::place_key key{.kind = traits::place_kind, .id = id};
-					const auto&      image = traits::image_key(*after);
+					const auto&      image = traits::image_key(read->snap);
 					if(image.empty())
 					{
 						step.writes.push_back({key, {}, {}});
@@ -813,6 +814,21 @@ namespace admin
 		ops.write_content = [&](const publish_hooks& h) { write_content(ctx, page_id, *after, h, ids); };
 		ops.image_places  = [&] { return page_image_places(pd->snap); };
 		ops.places        = [&] { return page_places(*after, pd->draft.payload.placements, ids); };
+		// Before the content step: the live sections the draft drops are the
+		// ones it will delete; a new section has no place yet (and counts
+		// as a change on its own).
+		ops.planned_places = [&]
+		{
+			section_ids planned;
+			for(const auto& live: ctx.content.load_sections(page_id))
+			{
+				if(std::ranges::find(pd->snap.sections, live.id, &section_entry::id) == pd->snap.sections.end())
+				{
+					planned.deleted.push_back(live.id);
+				}
+			}
+			return page_places(pd->snap, pd->draft.payload.placements, planned).writes;
+		};
 		ops.live_json     = [&]
 		{
 			const auto live_now = ctx.content.find_page_by_id(page_id);

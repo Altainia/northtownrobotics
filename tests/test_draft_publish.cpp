@@ -2022,3 +2022,107 @@ TEST_CASE("publishing one sponsor's logo words leaves another sponsor's words fo
 	CHECK(place_in_manifest(fx, other_place)->words.alt_text == "The Beta logo");
 	CHECK(fx.manifest.load().document.assets.front().alt_text.empty());
 }
+
+// ── Fix round 1: an image list with an error elsewhere ─────────────────────
+
+namespace
+{
+	// A migrated image list holding robot.hero, with `place` described as
+	// `alt`, and an entry whose file is gone: a validation error that blocks
+	// any save, written by hand as a coach's hand edit would leave it.
+	void seed_with_missing_file(editor_fixture& fx, media::place_key place, const std::string& alt)
+	{
+		REQUIRE(fx.seed_described({"robot.hero"}, {described(place, "robot.hero", alt)}).ok);
+		auto doc = fx.manifest.load().document;
+		doc.assets.push_back(asset_entry{.id = 0, .key = "gone.photo", .path = "img/gone.png", .alt_text = {},
+		                                 .credit = {}, .width = 0, .height = 0});
+		std::ofstream out{fx.manifest.manifest_path(), std::ios::trunc};
+		out << media::serialise_manifest(doc);
+		out.close();
+		REQUIRE_FALSE(fx.manifest.load().errors.empty());
+		REQUIRE_FALSE(fx.manifest.load().parse_failed);
+	}
+} // namespace
+
+TEST_CASE("an image list with an error elsewhere does not stop a publish that changes no words")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-errors-no-words"};
+	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page    = fx.add_page("frc", true);
+	const auto                 section = add_text_section(fx, page, 1, "Robot");
+	{
+		auto live              = fx.content.load_sections(page);
+		live.front().asset_key = "robot.hero";
+		REQUIRE(fx.content.update_section(live.front()));
+	}
+	seed_with_missing_file(fx, section_place(section), "Rex at the pit");
+	const auto before = fx.manifest.load().on_disk_text;
+
+	auto snap       = live_of(fx, page);
+	snap.page.title = "FRC, retitled";
+	save_draft(fx, page, snap, me,
+	           {admin::placement{.where = "section:" + std::to_string(section), .key = "robot.hero",
+	                             .alt_text = "Rex at the pit"}});
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(ctx, page);
+	CHECK(result.outcome == admin::publish_outcome::published);
+	CHECK(live_of(fx, page).page.title == "FRC, retitled");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(fx.manifest.load().on_disk_text == before);
+}
+
+TEST_CASE("an image list with an error refuses, before anything is written, a publish that changes words")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-errors-words"};
+	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page    = fx.add_page("frc", true);
+	const auto                 section = add_text_section(fx, page, 1, "Robot");
+	{
+		auto live              = fx.content.load_sections(page);
+		live.front().asset_key = "robot.hero";
+		REQUIRE(fx.content.update_section(live.front()));
+	}
+	seed_with_missing_file(fx, section_place(section), "Rex at the pit");
+	const auto before = fx.manifest.load().on_disk_text;
+
+	auto snap       = live_of(fx, page);
+	snap.page.title = "FRC, retitled";
+	save_draft(fx, page, snap, me,
+	           {admin::placement{.where = "section:" + std::to_string(section), .key = "robot.hero",
+	                             .alt_text = "Rex lifting a crate"}});
+	const auto version = fx.drafts.find(admin::entity_kind::page, page)->version;
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(ctx, page);
+	CHECK(result.outcome == admin::publish_outcome::media_failed);
+	CHECK(result.message.find("has errors") != std::string::npos);
+	CHECK(result.message.find("nothing was published") != std::string::npos);
+	CHECK(live_of(fx, page).page.title == "Title frc");
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).empty());
+	REQUIRE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(fx.drafts.find(admin::entity_kind::page, page)->version == version);
+	CHECK(fx.manifest.load().on_disk_text == before);
+
+	// A new section's words are a change too.
+	auto          added = live_of(fx, page);
+	section_entry fresh;
+	fresh.id        = -1;
+	fresh.page_id   = page;
+	fresh.ordinal   = 2;
+	fresh.type      = "text";
+	fresh.heading   = "New";
+	fresh.asset_key = "robot.hero";
+	added.sections.push_back(fresh);
+	save_draft(fx, page, added, me,
+	           {admin::placement{.where = "section:" + std::to_string(section), .key = "robot.hero",
+	                             .alt_text = "Rex at the pit"},
+	            admin::placement{.where = "section:new-1", .key = "robot.hero", .alt_text = "Rex again"}});
+	CHECK(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::media_failed);
+	CHECK(fx.content.load_sections(page).size() == 1);
+	CHECK(fx.manifest.load().on_disk_text == before);
+}

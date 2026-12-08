@@ -67,11 +67,17 @@ namespace admin
 	};
 
 	// Every write in one manifest save, and nothing else: no other place's
-	// words, and no image's, change. `previous` receives what each place held
+	// words, and no image's, change. Writes that change nothing save nothing
+	// and succeed even over an image list with an error elsewhere. `previous` receives what each place held
 	// before (an empty image_key where it had no entry), for an undo. A write
 	// that changes nothing saves nothing. "" on success, else the sentence to
 	// show: the manifest unreadable, or not yet migrated to per-place words
 	// (media::unmigrated_sentence), or the save refused.
+	// `writes` applied to `places` in memory; true when anything changed.
+	// `previous`, when given, receives what each place held before.
+	bool apply_place_writes(std::vector<media::place_entry>& places, const std::vector<place_write>& writes,
+	                        std::vector<place_write>* previous);
+
 	std::string write_place_words(const render_context&           ctx,
 	                              const std::vector<place_write>& writes,
 	                              std::vector<place_write>*       previous);
@@ -182,6 +188,11 @@ namespace admin
 		// the places the publish writes, and the placements as the live item
 		// names their places.
 		std::function<place_step()> places{};
+		// Optional. The writes `places` would make to places that exist
+		// before the content step (a new section's are not among them),
+		// asked before any step when the image list has errors: a change
+		// there refuses the publish, since it could not be saved later.
+		std::function<std::vector<place_write>()> planned_places{};
 		// Optional. Runs once the content is live, BEFORE the album step:
 		// what the content's change obliges elsewhere (a robot's slug change
 		// moves its album, and the draft's album changes already name the

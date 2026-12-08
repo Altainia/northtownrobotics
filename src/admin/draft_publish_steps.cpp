@@ -114,28 +114,18 @@ namespace admin
 		return plan;
 	}
 
-	std::string write_place_words(const render_context&           ctx,
-	                              const std::vector<place_write>& writes,
-	                              std::vector<place_write>*       previous)
+	bool apply_place_writes(std::vector<media::place_entry>& places, const std::vector<place_write>& writes,
+	                        std::vector<place_write>* previous)
 	{
-		if(writes.empty())
-		{
-			return {};
-		}
-		const auto held   = ctx.manifest.hold_writes();
-		auto       loaded = ctx.manifest.load();
-		if(!loaded.errors.empty())
-		{
-			return "The image list could not be read or has errors, so the images' descriptions were not saved.";
-		}
-		auto&                    places = loaded.document.places;
-		std::vector<place_write> before;
-		bool                     changed = false;
+		bool changed = false;
 		for(const auto& write: writes)
 		{
 			const auto entry = std::ranges::find(places, write.key, &media::place_entry::key);
-			before.push_back(entry != places.end() ? place_write{write.key, entry->image_key, entry->words}
-			                                       : place_write{write.key, {}, {}});
+			if(previous != nullptr)
+			{
+				previous->push_back(entry != places.end() ? place_write{write.key, entry->image_key, entry->words}
+				                                          : place_write{write.key, {}, {}});
+			}
 			if(write.image_key.empty())
 			{
 				if(entry != places.end())
@@ -157,17 +147,46 @@ namespace admin
 				changed = true;
 			}
 		}
-		if(changed)
+		return changed;
+	}
+
+	std::string write_place_words(const render_context&           ctx,
+	                              const std::vector<place_write>& writes,
+	                              std::vector<place_write>*       previous)
+	{
+		if(writes.empty())
 		{
-			const auto saved = ctx.manifest.save(loaded.document, loaded.on_disk_text);
-			if(saved.unmigrated_on_disk)
+			return {};
+		}
+		const auto held   = ctx.manifest.hold_writes();
+		auto       loaded = ctx.manifest.load();
+		if(loaded.parse_failed)
+		{
+			return "The image list could not be read, so the images' descriptions were not saved.";
+		}
+		std::vector<place_write> before;
+		// What is stored already is no change, and needs no save: an error
+		// elsewhere in the list (a file gone) blocks only a real write.
+		if(!apply_place_writes(loaded.document.places, writes, &before))
+		{
+			if(previous != nullptr)
 			{
-				return std::string{media::unmigrated_sentence};
+				*previous = std::move(before);
 			}
-			if(!saved.ok)
-			{
-				return "The image list was not updated, so the images' descriptions were not saved.";
-			}
+			return {};
+		}
+		if(!loaded.errors.empty())
+		{
+			return "The image list has errors, so the images' descriptions were not saved.";
+		}
+		const auto saved = ctx.manifest.save(loaded.document, loaded.on_disk_text);
+		if(saved.unmigrated_on_disk)
+		{
+			return std::string{media::unmigrated_sentence};
+		}
+		if(!saved.ok)
+		{
+			return "The image list was not updated, so the images' descriptions were not saved.";
 		}
 		if(previous != nullptr)
 		{
@@ -360,6 +379,25 @@ namespace admin
 		if(!image_places.empty() && loaded.exists && !loaded.document.has_places_section)
 		{
 			return refused(std::string{media::unmigrated_sentence}, publish_outcome::media_failed);
+		}
+		// An image list with an error anywhere (a file gone) refuses every
+		// save. Words this publish would change cannot be written once the
+		// content is live, so it is refused now; words already stored need no
+		// save and block nothing. A new section's place is always a change.
+		if(!source->from_live && !loaded.errors.empty())
+		{
+			bool changes = std::ranges::any_of(image_places, [](const image_place& p) { return p.place.id <= 0; });
+			if(!changes && ops.planned_places)
+			{
+				auto places = loaded.document.places;
+				changes     = apply_place_writes(places, ops.planned_places(), nullptr);
+			}
+			if(changes)
+			{
+				return refused("The image list has errors, so the images' descriptions cannot be saved and nothing "
+				               "was published. Fix the image list on the Media screen first.",
+				               publish_outcome::media_failed);
+			}
 		}
 		const auto plan = plan_media(ctx, payload, ops.used_keys(), loaded.document);
 		if(!plan.refusal.empty())
