@@ -269,6 +269,8 @@ set(NTR_PUBLIC_RENDER_SRC
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   # The members gate's Sign in with Google.
   ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
@@ -292,12 +294,27 @@ target_include_directories(test_paths PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_paths PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_paths)
 
+# test_google_returns — what became of a Google press, shared between the
+# pressing session and the resources the browser comes back through: the
+# nonce, taking a sign-in once, a cancel's way back, the lifetime.
+add_executable(test_google_returns test_google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/random_token.cpp)
+target_include_directories(test_google_returns PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_google_returns PRIVATE Catch2::Catch2WithMain Wt::Wt OpenSSL::Crypto)
+catch_discover_tests(test_google_returns)
+
 # test_google_sign_in — the Google service's startup guard, its test-only
 # endpoints (only ever on this machine), and the redirect flow, never Wt's popup
 add_executable(test_google_sign_in test_google_sign_in.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp)
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_google_sign_in PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_google_sign_in PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+target_compile_definitions(test_google_sign_in PRIVATE NTR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(test_google_sign_in PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_google_sign_in)
 
 # test_text — the shared string utilities in src/text.hpp. Header-only, so
@@ -818,6 +835,8 @@ add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   # Sign in with Google, above the form.
   ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
   # The Signing in card's Change password popup and its form, and the notice
   # the form queues.
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
@@ -896,6 +915,8 @@ add_executable(test_claim_page test_claim_page.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/claim_page.cpp
   # "or set up with Google".
   ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${NTR_AUTH_SRC}

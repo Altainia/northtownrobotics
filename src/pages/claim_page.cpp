@@ -28,9 +28,8 @@ namespace
 } // namespace
 
 claim_page::claim_page(const std::string& raw_token, auth::user_db& users, std::function<void()> on_redeemed,
-                       const auth::google_sign_in* google, std::function<void(const auth::session_data&)> on_signed_in):
-  m_raw_token{raw_token}, m_users{users}, m_on_redeemed{std::move(on_redeemed)}, m_google{google},
-  m_on_signed_in{std::move(on_signed_in)}
+                       const auth::google_sign_in* google):
+  m_raw_token{raw_token}, m_users{users}, m_on_redeemed{std::move(on_redeemed)}, m_google{google}
 {
 	setStyleClass("claim-page");
 
@@ -145,7 +144,7 @@ void claim_page::build_form(long long user_id)
 			clear_errors();
 			const auto result =
 			  m_users.redeem_claim(m_raw_token, m_password->control->valueText().toUTF8(), typed_name());
-			answer(result, false);
+			answer(result, done_kind::password);
 		});
 	};
 	const auto add_google_way = [this, form] {
@@ -226,10 +225,10 @@ void claim_page::start_google()
 	// A fresh process per press: someone who came back without finishing
 	// (Back from Google) and presses again starts over.
 	m_attempt = std::make_unique<auth::google_attempt>(
-	  *m_google, [this](const Wt::Auth::Identity& identity) { google_answered(identity); });
+	  *m_google, [this](const auth::google_answer& answer) { google_answered(answer); });
 }
 
-void claim_page::google_answered(const Wt::Auth::Identity& identity)
+void claim_page::google_answered(const auth::google_answer& answer)
 {
 	// Only the form asks Google anything.
 	if(m_summary == nullptr)
@@ -237,35 +236,41 @@ void claim_page::google_answered(const Wt::Auth::Identity& identity)
 		return;
 	}
 	clear_errors();
-	if(!identity.isValid())
+	// A cancel or a failure spends nothing: the token is unspent and the
+	// typed name still in its field.
+	if(answer.what != auth::google_answer::kind::identity)
 	{
-		ui::set_plain_text(m_summary, std::string{auth::google_failed_sentence});
+		ui::set_plain_text(m_summary, std::string{answer.what == auth::google_answer::kind::cancelled
+		                                            ? auth::google_cancelled_sentence
+		                                            : auth::google_failed_sentence});
 		m_summary->show();
 		m_summary->setFocus();
 		return;
 	}
-	const auto result =
-	  m_users.redeem_claim_with_google(m_raw_token, {identity.id(), identity.email()}, m_google_name);
-	if(result.error == auth::claim_error::none && m_on_signed_in)
+	const auto result = m_users.redeem_claim_with_google(m_raw_token, answer.identity, m_google_name);
+	if(result.error != auth::claim_error::none)
 	{
-		// The claim linked this Google account to the claimed account, so
-		// signing in with it now finds that account.
-		auth::session_data session;
-		if(!m_users.sign_in_google({identity.id(), identity.email()}, session))
-		{
-			// The account went between the two (a coach deleted it): the
-			// claim happened, and the done page says to sign in.
-			answer(result, false);
-			return;
-		}
-		answer(result, true);
-		m_on_signed_in(session);
+		this->answer(result, done_kind::password);
 		return;
 	}
-	answer(result, false);
+	// The claim linked this Google account to the claimed account, so
+	// signing in with it now finds that account. The sign-in is handed to
+	// the finish step, which only this browser can take; this Wt session
+	// stays as it was.
+	auth::session_data session;
+	if(m_attempt == nullptr || !m_users.sign_in_google(answer.identity, session))
+	{
+		// The account went between the two (a coach deleted it), or there
+		// is no browser to finish in: the claim happened, and the page says
+		// to sign in.
+		this->answer(result, done_kind::google_sign_in);
+		return;
+	}
+	m_attempt->finish(session, std::string{paths::members_path} + "?google=set-up");
+	this->answer(result, done_kind::google_finishing);
 }
 
-void claim_page::answer(const auth::claim_result& result, bool signed_in)
+void claim_page::answer(const auth::claim_result& result, done_kind done)
 {
 	switch(result.error)
 	{
@@ -276,7 +281,7 @@ void claim_page::answer(const auth::claim_result& result, bool signed_in)
 		}
 		reset_form();
 		clear();
-		build_done(signed_in);
+		build_done(done);
 		return;
 	case auth::claim_error::invalid_token:
 		// The link expired while the form sat open, or the account was
@@ -339,25 +344,46 @@ void claim_page::show_refusal(const auth::claim_result& result)
 	m_summary->setFocus();
 }
 
-void claim_page::build_done(bool with_google)
+void claim_page::build_done(done_kind done)
 {
 	add_heading();
 
-	auto* const done = addNew<Wt::WText>();
-	done->setInline(false);
-	done->setStyleClass("prose form-success");
-	done->setAttributeValue("role", "status");
-	done->setAttributeValue("aria-live", "polite");
-	ui::set_plain_text(done, with_google
-	                           ? "Your account is set up with Google, and you are signed in. Any other browser "
-	                             "signed in to this account has been signed out."
-	                           : "Your password is set. You can now sign in from the Members page. Any other "
-	                             "browser signed in to this account has been signed out.");
+	auto* const text = addNew<Wt::WText>();
+	text->setInline(false);
+	text->setStyleClass("prose form-success");
+	text->setAttributeValue("role", "status");
+	text->setAttributeValue("aria-live", "polite");
+	text->setId("claim-done");
 
 	auto* const wrap = addNew<Wt::WContainerWidget>();
-	auto* const link = wrap->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::members_path}));
-	ui::set_plain_text(link, with_google ? "Go to My account" : "Go to the Members page");
-	link->setId("claim-done-link");
+	switch(done)
+	{
+	case done_kind::password: {
+		ui::set_plain_text(text, "Your password is set. You can now sign in from the Members page. Any other "
+		                         "browser signed in to this account has been signed out.");
+		auto* const link = wrap->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::members_path}));
+		ui::set_plain_text(link, "Go to the Members page");
+		link->setId("claim-done-link");
+		return;
+	}
+	case done_kind::google_finishing: {
+		// The browser is on its way to the finish step (at once with
+		// JavaScript, at the next page without); the link is for a browser
+		// that does not follow.
+		ui::set_plain_text(text, "Your account is set up with Google. Signing you in…");
+		auto* const link = wrap->addNew<Wt::WAnchor>(ui::page_link(m_attempt->finish_path()));
+		ui::set_plain_text(link, "Continue");
+		link->setId("claim-done-link");
+		return;
+	}
+	case done_kind::google_sign_in: {
+		ui::set_plain_text(text, "Your account is set up with Google. Sign in from the Members page.");
+		auto* const link = wrap->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::members_path}));
+		ui::set_plain_text(link, "Go to the Members page");
+		link->setId("claim-done-link");
+		return;
+	}
+	}
 }
 
 claim_page::~claim_page() = default;

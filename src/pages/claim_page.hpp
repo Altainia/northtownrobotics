@@ -1,6 +1,5 @@
 #pragma once
 
-#include <Wt/Auth/Identity.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WText.h>
 
@@ -9,21 +8,9 @@
 #include <optional>
 #include <string>
 
-#include "auth/session_data.hpp"
+#include "auth/google_sign_in.hpp"
 #include "auth/user_db.hpp"
 #include "widgets/form_field.hpp"
-
-#include "auth/google_sign_in.hpp"
-
-namespace auth
-{
-	// The claim page's order (spec 2026-12-08-google-sign-in, Goal 2): false
-	// puts "Set up with a password" first and "or set up with Google" after
-	// it; true swaps them, the words following. The partner put the password
-	// first until the school's Google Workspace admin trusts the app; this is
-	// the one place to change when that is done.
-	inline constexpr bool claim_google_first = false;
-} // namespace auth
 
 // Redeem a claim link and establish a credential.
 //
@@ -40,19 +27,19 @@ public:
 	// claimed account's other sign-ins have just been ended.
 	//
 	// `google`, when set (render_context::google), offers "or set up with
-	// Google" for a claim token. on_signed_in runs after a claim with Google,
-	// with the claimed account's session: the app signs this tab in as it
-	// does a sign-in on /members. A password claim signs nobody in.
+	// Google" (auth::claim_google_first) for a claim token. A claim with
+	// Google hands its sign-in to the finish step, which only the pressing
+	// browser can take, landing on My account; a password claim signs nobody
+	// in.
 	claim_page(const std::string& raw_token, auth::user_db& users, std::function<void()> on_redeemed,
-	           const auth::google_sign_in*                        google       = nullptr,
-	           std::function<void(const auth::session_data&)> on_signed_in = {});
+	           const auth::google_sign_in* google = nullptr);
 	~claim_page() override;
 
-	// What Google's process answers with (its authenticated() signal), in
-	// the Wt session that started it: the token and the name typed before
+	// What a press of "or set up with Google" came to (auth::google_attempt),
+	// in the Wt session that pressed: the token and the name typed before
 	// leaving for Google are this widget's, so they survive the redirect
 	// with or without JavaScript. Public so tests can answer for Google.
-	void google_answered(const Wt::Auth::Identity& identity);
+	void google_answered(const auth::google_answer& answer);
 
 private:
 	// Every one of the three states below opens with this and nothing else
@@ -64,7 +51,15 @@ private:
 	void add_heading();
 	void build_invalid();
 	void build_form(long long user_id);
-	void build_done(bool with_google);
+	// What the done state says: a password set; a claim with Google on its
+	// way to the finish step; or one that cannot sign in from here.
+	enum class done_kind
+	{
+		password,
+		google_finishing,
+		google_sign_in,
+	};
+	void build_done(done_kind done);
 	// "or set up with Google" pressed: keeps the typed name, then leaves for
 	// Google (a full-page redirect, never Wt's popup).
 	void start_google();
@@ -72,7 +67,7 @@ private:
 	void clear_errors();
 	// A claim's outcome, by either way: the done state (signed in after a
 	// claim with Google), the invalid state, or the refusal.
-	void answer(const auth::claim_result& result, bool signed_in);
+	void answer(const auth::claim_result& result, done_kind done);
 	// Forgets the form's parts before a rebuild destroys them.
 	void reset_form();
 	// Says a refused claim in the summary (and on the fields at fault). The
@@ -86,7 +81,6 @@ private:
 	auth::user_db&                                 m_users;
 	std::function<void()>                          m_on_redeemed;
 	const auth::google_sign_in*                    m_google{nullptr};
-	std::function<void(const auth::session_data&)> m_on_signed_in;
 	// The form's parts, while the form is shown; null otherwise.
 	Wt::WText*                                     m_summary{nullptr};
 	std::optional<form_field>                      m_password;

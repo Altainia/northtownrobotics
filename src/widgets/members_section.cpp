@@ -171,7 +171,9 @@ members_section::members_section(const section_entry&                    section
                                  std::function<void()>                   on_display_prefs_saved,
                                  std::string                             sign_in_notice,
                                  std::function<void()>                   on_signed_out,
-                                 const auth::google_sign_in*             google):
+                                 const auth::google_sign_in*             google,
+                                 std::function<std::string(long long)>   google_landing,
+                                 std::string                             account_notice):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
@@ -188,7 +190,9 @@ members_section::members_section(const section_entry&                    section
   m_on_display_prefs_saved{std::move(on_display_prefs_saved)},
   m_sign_in_notice{std::move(sign_in_notice)},
   m_check{ui::make_actor_check(users, session, std::move(on_signed_out))},
-  m_google{google}
+  m_google{google},
+  m_google_landing{std::move(google_landing)},
+  m_account_notice{std::move(account_notice)}
 {
 	setHtmlTagName("section");
 	setStyleClass("section section-members");
@@ -366,7 +370,7 @@ void members_section::build_signin_form()
 			// A fresh process per press: a person who came back without
 			// finishing (Back from Google) and presses again starts over.
 			m_google_attempt = std::make_unique<auth::google_attempt>(
-			  *m_google, [this](const Wt::Auth::Identity& identity) { google_answered(identity); });
+			  *m_google, [this](const auth::google_answer& answer) { google_answered(answer); });
 		});
 	}
 
@@ -718,6 +722,15 @@ void members_section::build_account_panel()
 {
 	auto* const panel = m_body->addNew<Wt::WContainerWidget>();
 	panel->setStyleClass("account-panel");
+
+	// Once, on the page the finish step of a claim set up with Google lands
+	// on: what just happened, above everything else.
+	if(!m_account_notice.empty())
+	{
+		auto* const notice = ui::add_paragraph(panel, std::exchange(m_account_notice, std::string{}), "form-success");
+		notice->setId("account-notice");
+		notice->setAttributeValue("role", "status");
+	}
 
 	build_header_card(panel);
 
@@ -1634,7 +1647,9 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::function<void()>                   on_display_prefs_saved,
                                                   std::string                             sign_in_notice,
                                                   std::function<void()>                   on_signed_out,
-                                                  const auth::google_sign_in*             google)
+                                                  const auth::google_sign_in*             google,
+                                                  std::function<std::string(long long)>   google_landing,
+                                                  std::string                             account_notice)
 {
 	return std::make_unique<members_section>(section,
 	                                         users,
@@ -1652,7 +1667,9 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         std::move(on_display_prefs_saved),
 	                                         std::move(sign_in_notice),
 	                                         std::move(on_signed_out),
-	                                         google);
+	                                         google,
+	                                         std::move(google_landing),
+	                                         std::move(account_notice));
 }
 
 members_section::~members_section() = default;
@@ -1682,7 +1699,7 @@ void members_section::finish_sign_in(auth::session_data candidate)
 	rebuild();
 }
 
-void members_section::google_answered(const Wt::Auth::Identity& identity)
+void members_section::google_answered(const auth::google_answer& answer)
 {
 	// Only the sign-in form asks Google anything; signed in (another tab of
 	// this session cannot be, but a rebuild may have happened) there is no
@@ -1698,20 +1715,44 @@ void members_section::google_answered(const Wt::Auth::Identity& identity)
 		summary->setFocus();
 	};
 
-	if(!identity.isValid())
+	switch(answer.what)
 	{
+	case auth::google_answer::kind::cancelled:
+		say(auth::google_cancelled_sentence);
+		return;
+	case auth::google_answer::kind::failed:
 		say(auth::google_failed_sentence);
 		return;
+	case auth::google_answer::kind::identity:
+		break;
 	}
 
 	// No password limiter is spent: Google is the one throttling guesses
 	// (spec, "Rate limiting"). A refusal is logged by sign_in_google,
 	// without the Google account's id or address.
 	auth::session_data candidate;
-	if(!m_users.sign_in_google({identity.id(), identity.email()}, candidate))
+	if(!m_users.sign_in_google(answer.identity, candidate))
 	{
 		say(auth::google_not_linked_sentence);
 		return;
 	}
-	finish_sign_in(std::move(candidate));
+
+	// Handed to the finish step, which only this browser (its nonce cookie)
+	// can take: it sets the sign-in cookie in its own response and opens a
+	// new Wt session on the landing page. This session stays signed out.
+	const auto landing =
+	  m_google_landing ? m_google_landing(candidate.user_id) : std::string{paths::members_path};
+	summary->hide();
+	ui::set_plain_text(summary, "");
+	auto* const note = m_body->insertNew<Wt::WContainerWidget>(0);
+	note->setId("signin-google-continue");
+	note->setAttributeValue("role", "status");
+	ui::add_paragraph(note, "Signing you in with Google…", "signin-google-continue-text");
+	if(m_google_attempt)
+	{
+		auto* const go = note->addNew<Wt::WAnchor>(ui::page_link(m_google_attempt->finish_path()));
+		go->setId("signin-google-continue-link");
+		ui::set_plain_text(go, "Continue");
+		m_google_attempt->finish(candidate, landing);
+	}
 }

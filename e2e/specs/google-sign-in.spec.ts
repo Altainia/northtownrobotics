@@ -1,10 +1,15 @@
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
-import { googleAdminClaimLinkFile, googleAdminCredentials, googleAdminStateFile } from '../playwright.config';
+import {
+  googleAdminClaimLinkFile,
+  googleAdminCredentials,
+  googleAdminStateFile,
+  serverStderrLog,
+} from '../playwright.config';
 import { CLAIM_LINK, createAccount, deleteAccountIfPresent, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
-import { useGoogleIdentity } from '../fake-google';
+import { useGoogleIdentity, type FakeGoogleIdentity } from '../fake-google';
 import { newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, markUnscripted, submitForm } from '../wt-helpers';
 
@@ -12,12 +17,19 @@ import { clickSettled, gotoSettled, markUnscripted, submitForm } from '../wt-hel
 // page (spec 2026-12-08-google-sign-in), through the fake Google the suite
 // runs beside the server. Each browser context is its own Google account
 // (useGoogleIdentity), so nothing here races another worker's identity.
+//
+// A Google sign-in never signs the pressing Wt session in: the finish step
+// (/oauth2callback/finish) takes it only with the press's nonce cookie, sets
+// the sign-in cookie in its own response and lands in a new Wt session.
 
 test.describe.configure({ mode: 'serial', retries: 0 });
 
 const NOT_LINKED =
   "That Google account isn't linked to an account here. Sign in with your password and link it in My account, " +
   'or ask a coach for a claim link.';
+const CANCELLED = 'Google sign-in was cancelled. Nothing was changed.';
+const SET_UP = 'Your account is set up with Google, and you are signed in.';
+const NONCE_COOKIE = 'northtown_google';
 
 const made: string[] = [];
 
@@ -25,10 +37,9 @@ function stamp() {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 }
 
-async function adminPage(browser: Browser) {
-  const context = await browser.newContext({
-    storageState: googleAdminStateFile,
-  });
+async function adminPage(browser: Browser, javaScriptEnabled = true) {
+  const context = await browser.newContext({ storageState: googleAdminStateFile, javaScriptEnabled });
+  if (!javaScriptEnabled) markUnscripted(context);
   return { context, page: await context.newPage() };
 }
 
@@ -40,17 +51,13 @@ async function unclaimed(browser: Browser, name: string) {
   made.push(username);
   const admin = await adminPage(browser);
   try {
-    return {
-      username,
-      displayName,
-      claim: await createAccount(admin.page, username, displayName, 'Student'),
-    };
+    return { username, displayName, claim: await createAccount(admin.page, username, displayName, 'Student') };
   } finally {
     await admin.context.close();
   }
 }
 
-function googleFor(username: string) {
+function googleFor(username: string): FakeGoogleIdentity {
   return { sub: `sub-${username}`, email: `${username}@school.example` };
 }
 
@@ -65,24 +72,69 @@ async function claimWithGoogle(page: Page, claim: string, name: string) {
 // browser closes.
 async function setUpWithGoogle(
   browser: Browser,
-  account: { username: string; claim: string; displayName: string },
-  google: { sub: string; email: string },
+  account: { claim: string; displayName: string },
+  google: FakeGoogleIdentity,
 ) {
   const setup = await newContext(browser);
   try {
     await useGoogleIdentity(setup, google);
     const page = await setup.newPage();
     await claimWithGoogle(page, account.claim, account.displayName);
-    await expect(page.locator('main')).toContainText('Your account is set up with Google');
+    await expect(page.locator('#account-notice')).toContainText(SET_UP);
   } finally {
     await setup.close();
   }
 }
 
-async function expectSignedInAs(page: Page, displayName: string) {
-  await gotoSettled(page, '/members');
-  await expect(page.locator('.account-panel')).toBeVisible();
-  await expect(page.locator('#signin-name')).toContainText(displayName);
+// Every Wt session id this page is seen using, in order: each request's
+// ?wtd=, and each id Wt hands the browser as its session cookie (a session
+// without JavaScript that keeps cookies is tracked by that cookie, which Wt
+// names with the empty string, and its requests carry no ?wtd=).
+function watchSessionIds(page: Page): string[] {
+  const ids: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    const id = url.port === '9120' ? url.searchParams.get('wtd') : null;
+    if (id) ids.push(id);
+  });
+  page.on('response', async (response) => {
+    if (new URL(response.url()).port !== '9120') return;
+    for (const header of await response.headersArray()) {
+      const cookie = header.name.toLowerCase() === 'set-cookie' ? /^=([^;]+)/.exec(header.value) : null;
+      if (cookie) ids.push(cookie[1]);
+    }
+  });
+  return ids;
+}
+
+// The browser loses the press's nonce cookie on its way to and back from
+// Google, so the finish step's request comes without it, as one from another
+// browser would. Cleared at every step of the way (the press's Set-Cookie
+// lands in the cookie jar at a moment the test cannot see, so no one step
+// is certain to come after it), the finish step's own request last.
+async function dropNonceAtFinish(context: BrowserContext) {
+  await context.route(
+    (url) => url.pathname === '/authorize' || url.pathname === '/oauth2callback' || url.searchParams.has('wtd'),
+    async (route) => {
+      await context.clearCookies({ name: NONCE_COOKIE });
+      await route.continue();
+    },
+  );
+}
+
+// A coach's new claim link for an account already set up, without scripts.
+async function newClaimLink(browser: Browser, username: string): Promise<string> {
+  const admin = await adminPage(browser, false);
+  try {
+    const id = await openManagePage(admin.page, username);
+    await gotoSettled(admin.page, `/admin/accounts/${id}/claim-link`);
+    await clickSettled(admin.page, '#account-claim-action');
+    const link = ((await admin.page.locator('#claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
+    expect(link).toMatch(CLAIM_LINK);
+    return link;
+  } finally {
+    await admin.context.close();
+  }
 }
 
 test.describe('Google', () => {
@@ -100,9 +152,7 @@ test.describe('Google', () => {
   test('the Google admin claims the account and signs in', async ({ page }) => {
     const claim = readFileSync(googleAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
     expect(claim, 'no claim link in the --create-admin output').toMatch(CLAIM_LINK);
-    await claimAccount(page, claim, googleAdminCredentials.password, {
-      spentAfterPendingIsClaimed: true,
-    });
+    await claimAccount(page, claim, googleAdminCredentials.password, { spentAfterPendingIsClaimed: true });
     await gotoSettled(page, '/members');
     await submitForm(
       page,
@@ -142,8 +192,9 @@ test.describe('Google', () => {
 
         const chosen = `Chosen ${account.displayName.slice(-12)}`;
         await claimWithGoogle(page, account.claim, chosen);
-        await expect(page.locator('main')).toContainText('Your account is set up with Google, and you are signed in.');
-        await expectSignedInAs(page, chosen);
+        await expect(page).toHaveURL(/\/members\?google=set-up$/);
+        await expect(page.locator('#account-notice')).toContainText(SET_UP);
+        await expect(page.locator('#signin-name')).toContainText(chosen);
 
         // The link is spent.
         await gotoSettled(page, account.claim);
@@ -170,18 +221,126 @@ test.describe('Google', () => {
       }
     });
 
+    test(`a Google sign-in issues a new Wt session id, and the old one stays signed out, ${how}`, async ({
+      browser,
+    }) => {
+      const account = await unclaimed(browser, javaScriptEnabled ? 'idjs' : 'idnojs');
+      await setUpWithGoogle(browser, account, googleFor(account.username));
+
+      const context = await newContext(browser, javaScriptEnabled);
+      try {
+        await useGoogleIdentity(context, googleFor(account.username));
+        const page = await context.newPage();
+        const ids = watchSessionIds(page);
+        await gotoSettled(page, '/members');
+        const before = ids.at(-1);
+        expect(before, 'no session id seen before the press').toBeTruthy();
+        await clickSettled(page, '#signin-google');
+        await expect(page.locator('.account-panel')).toBeVisible();
+        // A press in the signed-in page, so the id it runs in is seen.
+        await clickSettled(page, page.getByRole('button', { name: 'Sign out' }));
+        await expect(page.locator('#signin-username')).toBeVisible();
+        const after = ids.at(-1);
+        expect(after, 'no session id seen after the sign-in').toBeTruthy();
+        expect(after, 'the session id survived the Google sign-in').not.toBe(before);
+
+        // Another browser, same user agent, at the pressing session's own
+        // address: never signed in.
+        const other = await newContext(browser, false);
+        try {
+          const intruder = await other.newPage();
+          await intruder.goto(`/members?wtd=${before}`);
+          await expect(intruder.locator('.account-panel')).toHaveCount(0);
+        } finally {
+          await other.close();
+        }
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`the finish step without the press's nonce signs nobody in, ${how}`, async ({ browser }) => {
+      const account = await unclaimed(browser, javaScriptEnabled ? 'nnjs' : 'nnnojs');
+      await setUpWithGoogle(browser, account, googleFor(account.username));
+
+      const context = await newContext(browser, javaScriptEnabled);
+      try {
+        await useGoogleIdentity(context, googleFor(account.username));
+        await dropNonceAtFinish(context);
+        const page = await context.newPage();
+        await gotoSettled(page, '/members');
+        await clickSettled(page, '#signin-google');
+        await expect(page).toHaveURL(/\/members$/);
+        await expect(page.locator('#signin-username')).toBeVisible();
+        await expect(page.locator('.account-panel')).toHaveCount(0);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`a claim's finish step without the nonce spends the link but signs nobody in, ${how}`, async ({
+      browser,
+    }) => {
+      const account = await unclaimed(browser, javaScriptEnabled ? 'cnnjs' : 'cnnnojs');
+      const context = await newContext(browser, javaScriptEnabled);
+      try {
+        await useGoogleIdentity(context, googleFor(account.username));
+        await dropNonceAtFinish(context);
+        const page = await context.newPage();
+        await claimWithGoogle(page, account.claim, account.displayName);
+        await expect(page).toHaveURL(/\/members$/);
+        await expect(page.locator('#signin-username')).toBeVisible();
+        await expect(page.locator('.account-panel')).toHaveCount(0);
+        // Set up all the same: Google signs it in from here, nonce and all.
+        await context.unrouteAll();
+        await clickSettled(page, '#signin-google');
+        await expect(page.locator('.account-panel')).toBeVisible();
+      } finally {
+        await context.close();
+      }
+    });
+
     test(`an unlinked Google account is refused, ${how}`, async ({ browser }) => {
       const context = await newContext(browser, javaScriptEnabled);
       try {
-        await useGoogleIdentity(context, {
-          sub: `sub-nobody-${stamp()}`,
-          email: 'nobody@school.example',
-        });
+        await useGoogleIdentity(context, { sub: `sub-nobody-${stamp()}`, email: 'nobody@school.example' });
         const page = await context.newPage();
         await gotoSettled(page, '/members');
         await clickSettled(page, '#signin-google');
         await expect(page.locator('#signin-summary')).toHaveText(NOT_LINKED);
         await expect(page.locator('.account-panel')).toHaveCount(0);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`Cancel at Google comes back to the sign-in page and says so, ${how}`, async ({ browser }) => {
+      const context = await newContext(browser, javaScriptEnabled);
+      try {
+        await useGoogleIdentity(context, { sub: `sub-cancel-${stamp()}`, email: 'cancel@school.example', refuse: true });
+        const page = await context.newPage();
+        await gotoSettled(page, '/members');
+        await clickSettled(page, '#signin-google');
+        await expect(page.locator('#signin-summary')).toHaveText(CANCELLED);
+        await expect(page).toHaveURL(/\/members(\?|$)/);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`Cancel at Google on the claim page spends nothing and keeps the name, ${how}`, async ({ browser }) => {
+      const account = await unclaimed(browser, javaScriptEnabled ? 'xjs' : 'xnojs');
+      const context = await newContext(browser, javaScriptEnabled);
+      try {
+        await useGoogleIdentity(context, { ...googleFor(account.username), refuse: true });
+        const page = await context.newPage();
+        const typed = `Kept ${account.displayName.slice(-12)}`;
+        await claimWithGoogle(page, account.claim, typed);
+        await expect(page.locator('#claim-summary')).toHaveText(CANCELLED);
+        await expect(page.locator('#claim-name-field')).toHaveValue(typed);
+        // The link still works.
+        await gotoSettled(page, account.claim);
+        await expect(page.locator('#claim-google')).toBeVisible();
       } finally {
         await context.close();
       }
@@ -236,20 +395,7 @@ test.describe('Google', () => {
 
       // A coach's new claim link, set up with Google in another browser,
       // ends every sign-in of the account, this tab's among them.
-      const admin = await browser.newContext({ storageState: googleAdminStateFile, javaScriptEnabled: false });
-      markUnscripted(admin);
-      let again = '';
-      try {
-        const adminTab = await admin.newPage();
-        const id = await openManagePage(adminTab, account.username);
-        await gotoSettled(adminTab, `/admin/accounts/${id}/claim-link`);
-        await clickSettled(adminTab, '#account-claim-action');
-        again = ((await adminTab.locator('#claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
-        expect(again).toMatch(CLAIM_LINK);
-      } finally {
-        await admin.close();
-      }
-      await setUpWithGoogle(browser, { ...account, claim: again }, google);
+      await setUpWithGoogle(browser, { ...account, claim: await newClaimLink(browser, account.username) }, google);
 
       // The tab's next press finds out, and is sent to sign in.
       await clickSettled(page, '#tasks-tab-timeline');
@@ -258,8 +404,58 @@ test.describe('Google', () => {
       // Signing in with Google takes it back there.
       await clickSettled(page, '#signin-google');
       await expect(page).toHaveURL(/\/tasks\/timeline/);
+      await expect(page.locator('#signin-google')).toHaveCount(0);
     } finally {
       await context.close();
     }
+  });
+
+  test('a Google sign-in returns to the page the tab was on, without JavaScript', async ({ browser }) => {
+    const account = await unclaimed(browser, 'backnojs');
+    const google = googleFor(account.username);
+    await setUpWithGoogle(browser, account, google);
+
+    const context = await newContext(browser, false);
+    try {
+      await useGoogleIdentity(context, google);
+      const page = await context.newPage();
+      await gotoSettled(page, '/members');
+      await clickSettled(page, '#signin-google');
+      await expect(page.locator('.account-panel')).toBeVisible();
+      await gotoSettled(page, '/notifications');
+      await expect(page.locator('#notifications-show-read-save')).toBeVisible();
+
+      await setUpWithGoogle(browser, { ...account, claim: await newClaimLink(browser, account.username) }, google);
+
+      // A press on the page (a plain form post) finds the sign-in ended.
+      await clickSettled(page, '#notifications-show-read-save');
+      await expect(page.locator('#signin-google')).toBeVisible();
+      await clickSettled(page, '#signin-google');
+      await expect(page).toHaveURL(/\/notifications$/);
+      await expect(page.locator('#notifications-heading')).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("Google's answer never reaches the server's log", async ({ browser }) => {
+    // No ID token, so Wt reads the identity from /userinfo, whose body it
+    // would log at INFO: the server's log-config leaves that category out.
+    const account = await unclaimed(browser, 'log');
+    const google = { ...googleFor(account.username), noIdToken: true };
+    await setUpWithGoogle(browser, account, google);
+    const context = await newContext(browser);
+    try {
+      await useGoogleIdentity(context, google);
+      const page = await context.newPage();
+      await gotoSettled(page, '/members');
+      await clickSettled(page, '#signin-google');
+      await expect(page.locator('.account-panel')).toBeVisible();
+    } finally {
+      await context.close();
+    }
+    const log = readFileSync(serverStderrLog, 'utf8');
+    expect(log).not.toContain(google.email);
+    expect(log).not.toContain(google.sub);
   });
 });

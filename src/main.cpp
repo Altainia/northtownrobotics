@@ -616,6 +616,19 @@ int main(int argc, char** argv)
 		// lifetime: every session's render_context points at it.
 		const auto google = auth::google_sign_in::from_config();
 		northtown_app::set_google(google.get());
+		// The site's own answer at Google's redirect path (a cancel comes
+		// back to the page that pressed), and the finish step, which only the
+		// pressing browser's nonce cookie can take (Task 3 fix round 1). Like
+		// /attachment/, both must reach the app through Caddy.
+		std::shared_ptr<auth::google_callback_resource> google_callback;
+		std::shared_ptr<auth::google_finish_resource>   google_finish;
+		if(google)
+		{
+			google_callback = std::make_shared<auth::google_callback_resource>(*google);
+			server.addResource(google_callback, google->callback_path());
+			google_finish = std::make_shared<auth::google_finish_resource>(db_path);
+			server.addResource(google_finish, google->finish_path());
+		}
 
 		// Constructed here, before the entry point is registered, so the entry
 		// point lambda can capture it by reference the same way it already

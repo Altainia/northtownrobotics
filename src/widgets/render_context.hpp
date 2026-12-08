@@ -195,4 +195,9 @@ struct render_context
 	// lifetime; null while Google is off, and then no Google control renders
 	// anywhere. Last and defaulted like `documents`.
 	const auth::google_sign_in* google{nullptr};
+	// Where a Google sign-in lands (the return path's rule), for the finish
+	// step's new Wt session. Consumes the return path.
+	std::function<std::string(long long user_id)> google_landing{};
+	// Said at the top of My account (northtown_app's m_account_notice).
+	std::string account_notice{};
 };

@@ -1,4 +1,3 @@
-#include <Wt/Auth/Identity.h>
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
@@ -4534,6 +4533,7 @@ namespace
 		mail::config                             mail_cfg;
 		mail::service                            mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 		std::vector<std::string>                 tokens;
+		std::vector<long long>                   landed;
 
 		std::unique_ptr<Wt::WWidget> render(bool with_google = true)
 		{
@@ -4542,7 +4542,10 @@ namespace
 			                            email_limiter, reset_limiter, "203.0.113.10",
 			                            [this](const std::string& token) { tokens.push_back(token); }, [] {},
 			                            tasks_store, mail_service, "https://northtownrobotics.com", {}, {}, {},
-			                            with_google ? google.get() : nullptr);
+			                            with_google ? google.get() : nullptr, [this](long long user_id) {
+				                            landed.push_back(user_id);
+				                            return std::string{"/tasks"};
+			                            });
 		}
 	};
 
@@ -4553,9 +4556,14 @@ namespace
 		  .count();
 	}
 
-	Wt::Auth::Identity google_answer(const std::string& sub, const std::string& email)
+	auth::google_answer google_said(const std::string& sub, const std::string& email)
 	{
-		return Wt::Auth::Identity{"google", sub, Wt::WString::fromUTF8("Someone"), email, true};
+		return {auth::google_answer::kind::identity, {sub, email}};
+	}
+
+	auth::google_answer google_said(auth::google_answer::kind what)
+	{
+		return {what, {}};
 	}
 } // namespace
 
@@ -4589,7 +4597,7 @@ TEST_CASE("an unlinked Google account is refused in the sign-in form's summary")
 	auto* const section = dynamic_cast<members_section*>(widget.get());
 	REQUIRE(section != nullptr);
 
-	section->google_answered(google_answer("sub-nobody", "nobody@school.example"));
+	section->google_answered(google_said("sub-nobody", "nobody@school.example"));
 
 	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-summary"));
 	REQUIRE(summary != nullptr);
@@ -4610,7 +4618,7 @@ TEST_CASE("a Google answer that failed says so and signs nobody in")
 	auto* const section = dynamic_cast<members_section*>(widget.get());
 	REQUIRE(section != nullptr);
 
-	section->google_answered(Wt::Auth::Identity::Invalid);
+	section->google_answered(google_said(auth::google_answer::kind::failed));
 
 	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-summary"));
 	REQUIRE(summary != nullptr);
@@ -4620,33 +4628,47 @@ TEST_CASE("a Google answer that failed says so and signs nobody in")
 	CHECK(f.tokens.empty());
 }
 
-TEST_CASE("a linked Google account signs in as a password sign-in does")
+TEST_CASE("a cancel at Google says so and signs nobody in")
+{
+	google_gate_fixture f;
+	const auto widget = f.render();
+	auto* const section = dynamic_cast<members_section*>(widget.get());
+	REQUIRE(section != nullptr);
+
+	section->google_answered(google_said(auth::google_answer::kind::cancelled));
+
+	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	CHECK(summary->text().toUTF8() == "Google sign-in was cancelled. Nothing was changed.");
+	CHECK_FALSE(f.session.logged_in);
+	CHECK(f.tokens.empty());
+}
+
+TEST_CASE("a linked Google account is handed to the finish step, never signed in on this session")
 {
 	google_gate_fixture f;
 	const auto id = make_signed_up_user(f.db, "alice", auth::role::student, "a-fine-passphrase");
 	REQUIRE(f.db.link_google(id, "a-fine-passphrase", {"sub-alice", "alice@school.example"}).error ==
 	        auth::credential_error::none);
-	f.session.browser_id = "browser-one";
-	const auto widget    = f.render();
-	auto* const section  = dynamic_cast<members_section*>(widget.get());
+	const auto widget   = f.render();
+	auto* const section = dynamic_cast<members_section*>(widget.get());
 	REQUIRE(section != nullptr);
 
-	section->google_answered(google_answer("sub-alice", "alice@school.example"));
+	click(widget.get(), "signin-google");
+	section->google_answered(google_said("sub-alice", "alice@school.example"));
 
-	CHECK(f.session.logged_in);
-	CHECK(f.session.user_id == id);
-	CHECK(f.session.username == "alice");
-	// The browser stays the one this tab is in.
-	CHECK(f.session.browser_id == "browser-one");
-	// One sign-in, with a real token the application stores in its cookie.
-	REQUIRE(f.tokens.size() == 1);
-	auth::session_data verified;
-	CHECK(f.db.verify_session_token(f.tokens.front(), verified));
-	CHECK(verified.user_id == id);
-	// The member area: My account, and no sign-in form.
-	CHECK(find_by_style_class(widget.get(), "account-panel") != nullptr);
-	CHECK(find_by_id(widget.get(), "signin-username") == nullptr);
-	CHECK(find_by_id(widget.get(), "signin-google") == nullptr);
+	// This Wt session stays signed out, and no token is made here: only the
+	// browser holding the press's nonce takes the sign-in, in a new session.
+	CHECK_FALSE(f.session.logged_in);
+	CHECK(f.tokens.empty());
+	// Where it lands follows the return path's rule, asked for this account.
+	REQUIRE(f.landed.size() == 1);
+	CHECK(f.landed.front() == id);
+	auto* const link = dynamic_cast<Wt::WAnchor*>(find_by_id(widget.get(), "signin-google-continue-link"));
+	REQUIRE(link != nullptr);
+	CHECK(link->link().url().ends_with("oauth2callback/finish"));
+	CHECK(find_by_id(widget.get(), "signin-google-continue")->attributeValue("role").toUTF8() == "status");
 }
 
 TEST_CASE("a Google sign-in spends neither password limiter")
@@ -4664,7 +4686,8 @@ TEST_CASE("a Google sign-in spends neither password limiter")
 	                                         [&f](const std::string& token) { f.tokens.push_back(token); }, [] {},
 	                                         f.tasks_store, f.mail_service, "https://northtownrobotics.com", {}, {}, {},
 	                                         f.google.get());
-	dynamic_cast<members_section*>(widget.get())->google_answered(google_answer("sub-alice", "alice@school.example"));
-	CHECK(f.session.logged_in);
-	CHECK(f.tokens.size() == 1);
+	click(widget.get(), "signin-google");
+	dynamic_cast<members_section*>(widget.get())->google_answered(google_said("sub-alice", "alice@school.example"));
+	CHECK(find_by_id(widget.get(), "signin-google-continue-link") != nullptr);
+	CHECK(find_by_id(widget.get(), "signin-summary")->isHidden());
 }

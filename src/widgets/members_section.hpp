@@ -1,7 +1,5 @@
 #pragma once
 
-#include <Wt/Auth/Identity.h>
-#include <Wt/Auth/OAuthService.h>
 #include <Wt/WApplication.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WJavaScript.h>
@@ -66,7 +64,9 @@ public:
 	                std::function<void()>                     on_display_prefs_saved = {},
 	                std::string                               sign_in_notice = {},
 	                std::function<void()>                     on_signed_out = {},
-	                const auth::google_sign_in*               google        = nullptr);
+	                const auth::google_sign_in*               google        = nullptr,
+	                std::function<std::string(long long)>     google_landing = {},
+	                std::string                               account_notice = {});
 	~members_section() override;
 
 	// The page's own <h1> (content_page's), which reads "My account" while
@@ -80,11 +80,13 @@ public:
 	// have "Email removed." announced into the card's rebuilt status region.
 	Wt::JSignal<>& email_removed_signal_for_test() { return m_email_removed; }
 
-	// What Google's process answers with (its authenticated() signal), in
-	// the Wt session that pressed Sign in with Google: an account linked to
-	// it signs in as a password sign-in does; anything else is said in the
-	// sign-in form's summary. Public so tests can answer for Google.
-	void google_answered(const Wt::Auth::Identity& identity);
+	// What a press of Sign in with Google came to (auth::google_attempt),
+	// in the Wt session that pressed: an account linked to the Google
+	// account is handed to the finish step, which only this browser can
+	// take, and the form says "Signing you in"; a cancel, a failure or an
+	// unlinked account is said in the sign-in form's summary. This session is
+	// never signed in here. Public so tests can answer for Google.
+	void google_answered(const auth::google_answer& answer);
 
 	// The heading's text for this session: "My account" signed in.
 	static constexpr const char* signed_in_title = "My account";
@@ -243,6 +245,11 @@ private:
 	// and the attempt answers in it (google_answered).
 	const auth::google_sign_in*             m_google{nullptr};
 	std::unique_ptr<auth::google_attempt>   m_google_attempt;
+	// Where a Google sign-in lands (render_context::google_landing); empty
+	// in most tests, which land on /members.
+	std::function<std::string(long long)>   m_google_landing;
+	// Said at the top of My account once (render_context::account_notice).
+	std::string                             m_account_notice;
 	// The sign-in form's error summary, where Google's refusal is said;
 	// null while signed in. Reset by every rebuild, which destroys it.
 	Wt::WText*                              m_signin_summary{nullptr};
@@ -298,4 +305,6 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::function<void()>                   on_display_prefs_saved = {},
                                                   std::string                             sign_in_notice = {},
                                                   std::function<void()>                   on_signed_out = {},
-                                                  const auth::google_sign_in*             google        = nullptr);
+                                                  const auth::google_sign_in*             google        = nullptr,
+                                                  std::function<std::string(long long)>   google_landing = {},
+                                                  std::string                             account_notice = {});

@@ -198,6 +198,12 @@ Caddy's `reverse_proxy`**, never a `file_server` block or a redirect of Caddy's 
 sign-in ever completes; the `Caddyfile` has its own block for it, forcing the answer uncacheable,
 and `scripts/verify-deployment.sh` checks that the app answers it.
 
+Google is also off unless `wt_config.xml`'s `<log-config>` leaves out Wt's `Auth.OidcService`
+(the template's `* -debug -*:Auth.OidcService`): that category logs Google's answer, the member's
+Google account id and email with it, which never go in a log. Startup says so when it is missing.
+Everything under `/oauth2callback/` is the site's: `/oauth2callback/finish` is where the browser
+that pressed a Google button (and only it, by a short-lived cookie set at the press) is signed in.
+
 Setting it up, once, in the [Google Cloud console](https://console.cloud.google.com/):
 
 1. Create a project (or pick the team's), then open **Google Auth Platform**. Under **Branding**,

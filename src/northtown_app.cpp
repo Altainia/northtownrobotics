@@ -264,6 +264,13 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 		              Wt::WString::fromUTF8("0; url=" + ui::bookmark_url(m_same_site_reload_path)));
 	}
 
+	// A claim set up with Google: its finish step lands here, signed in.
+	if(const auto* const google = env.getParameter("google");
+	   google != nullptr && *google == "set-up" && m_session.logged_in)
+	{
+		m_account_notice = "Your account is set up with Google, and you are signed in.";
+	}
+
 	// Before anything renders, for the reason the restore above is.
 	recompute_formats();
 
@@ -293,20 +300,6 @@ void northtown_app::notify(const Wt::WEvent& event)
 	// screens retired during it can go.
 	m_retired.clear();
 	m_member_area_freshness.event_started();
-	// A Google sign-in without JavaScript put this off (see
-	// m_renew_session_id): this is the refresh back to the page, in which the
-	// new id reaches every link and form the page renders.
-	if(std::exchange(m_renew_session_id, false))
-	{
-		changeSessionId();
-	}
-	// And the page the tab was on when its last sign-in ended, the same way:
-	// navigated to before Wt applies the refresh's own path, so the answer
-	// is a redirect there.
-	if(auto target = std::exchange(m_return_after_redirect, std::string{}); !target.empty())
-	{
-		navigate_now(target);
-	}
 	Wt::WApplication::notify(event);
 }
 
@@ -917,20 +910,7 @@ render_context northtown_app::make_render_context()
 		                      // which is what used to make the call awkward to adopt.
 		                      // It is a no-op until the page has rendered, which a
 		                      // sign-in always follows.
-		                      //
-		                      // Without JavaScript a Google sign-in answers inside Wt's
-		                      // redirect endpoint, whose refresh back to the page already
-		                      // names this id: renewing it there would send that refresh
-		                      // to a session that no longer has it. It is renewed at the
-		                      // refresh itself instead (notify).
-		                      if(auth::google_attempt::answering_in_redirect())
-		                      {
-			                      m_renew_session_id = true;
-		                      }
-		                      else
-		                      {
-			                      changeSessionId();
-		                      }
+		                      changeSessionId();
 		                      m_session_token = raw_session_token;
 		                      setCookie(auth::make_session_cookie(raw_session_token, m_secure_connection));
 		                      // members_section has already set m_session to the new
@@ -952,17 +932,7 @@ render_context northtown_app::make_render_context()
 		                      const auto target_id = std::exchange(m_return_user_id, 0);
 		                      if(!target.empty() && target_id == m_session.user_id)
 		                      {
-			                      // Inside Google's redirect endpoint (no JavaScript) the
-			                      // refresh back to the page is already written: the move
-			                      // waits for that refresh, as the id renewal does.
-			                      if(auth::google_attempt::answering_in_redirect())
-			                      {
-				                      m_return_after_redirect = target;
-			                      }
-			                      else
-			                      {
-				                      navigate_now(target);
-			                      }
+			                      navigate_now(target);
 		                      }
 	                      },
 	                      .on_signed_out = [this] { end_sign_in(); },
@@ -1009,7 +979,17 @@ render_context northtown_app::make_render_context()
 		                      }
 	                      },
 	                      .documents = m_documents.get(),
-	                      .google = shared_google().load()};
+	                      .google = shared_google().load(),
+	                      // Where a Google sign-in lands, in the new Wt session the
+	                      // finish step opens: the page this tab was on when its last
+	                      // sign-in ended, for the same account (as on_signed_in's
+	                      // rule), else /members.
+	                      .google_landing = [this](long long user_id) {
+		                      const auto target    = std::exchange(m_return_path, std::string{});
+		                      const auto target_id = std::exchange(m_return_user_id, 0);
+		                      return !target.empty() && target_id == user_id ? target : std::string{paths::members_path};
+	                      },
+	                      .account_notice = m_account_notice};
 }
 
 void northtown_app::show_not_found()
@@ -1090,16 +1070,7 @@ bool northtown_app::try_claim_path(const std::string& path)
 			  forget_session(ending::sign_out);
 		  }
 	  },
-	  context.google,
-	  // A claim with Google signs this tab in as the claimed account, the
-	  // way a sign-in on /members does: the browser stays this tab's, a new
-	  // token, and on_signed_in's rotation, cookie and member area.
-	  [this, on_signed_in = context.on_signed_in](const auth::session_data& claimed) {
-		  auth::session_data candidate = claimed;
-		  candidate.browser_id         = m_session.browser_id;
-		  m_session                    = std::move(candidate);
-		  on_signed_in(m_users->create_session_token(m_session));
-	  });
+	  context.google);
 	return true;
 }
 

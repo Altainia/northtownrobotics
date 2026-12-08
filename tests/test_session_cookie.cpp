@@ -166,3 +166,29 @@ TEST_CASE("everything else is answered at once, so the reload never repeats and 
 	CHECK_FALSE(auth::needs_same_site_reload(false, "cross-site", "/schedule"));
 	CHECK_FALSE(auth::needs_same_site_reload(false, "cross-site", "/claim/abc"));
 }
+
+// ── The Google press's nonce (Task 3 fix round 1) ──
+
+TEST_CASE("the Google nonce cookie is HttpOnly, Lax, rooted and short-lived, Secure and __Host- on HTTPS")
+{
+	const auto plain = auth::set_cookie_header(auth::make_google_nonce_cookie("abc", false));
+	CHECK(plain == "northtown_google=abc; Path=/; Max-Age=900; HttpOnly; SameSite=Lax");
+	const auto secure = auth::set_cookie_header(auth::make_google_nonce_cookie("abc", true));
+	CHECK(secure == "__Host-northtown_google=abc; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Lax");
+}
+
+TEST_CASE("removing the Google nonce cookie expires it at once")
+{
+	const auto header = auth::set_cookie_header(auth::make_google_nonce_removal(true));
+	CHECK(header ==
+	      "__Host-northtown_google=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; "
+	      "SameSite=Lax");
+}
+
+TEST_CASE("a session cookie's Set-Cookie header carries every attribute it was built with")
+{
+	const auto header = auth::set_cookie_header(auth::make_session_cookie("tok", true));
+	CHECK(header.starts_with("__Host-northtown_session=tok; Path=/; Max-Age="));
+	CHECK(header.ends_with("; HttpOnly; Secure; SameSite=Strict"));
+	CHECK(header.find("Domain") == std::string::npos);
+}

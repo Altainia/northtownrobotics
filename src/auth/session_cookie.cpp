@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 
+#include "auth/google_returns.hpp"
 #include "auth/random_token.hpp"
 #include "paths.hpp"
 #include "user_db.hpp"
@@ -77,5 +78,64 @@ namespace auth
 		cookie.setPath(cookie_path);
 		cookie.setSecure(secure);
 		return cookie;
+	}
+
+	Wt::Http::Cookie make_google_nonce_cookie(const std::string& nonce, bool secure)
+	{
+		Wt::Http::Cookie cookie{std::string{google_nonce_cookie_name_for(secure)}, nonce,
+		                        std::chrono::duration_cast<std::chrono::seconds>(google_returns::lifetime)};
+		cookie.setPath(cookie_path);
+		cookie.setHttpOnly(true);
+		// Lax: it must come back on the top-level navigation from Google.
+		cookie.setSameSite(Wt::Http::Cookie::SameSite::Lax);
+		cookie.setSecure(secure);
+		return cookie;
+	}
+
+	Wt::Http::Cookie make_google_nonce_removal(bool secure)
+	{
+		Wt::Http::Cookie cookie{std::string{google_nonce_cookie_name_for(secure)}, std::string{},
+		                        std::chrono::seconds{0}};
+		cookie.setPath(cookie_path);
+		cookie.setHttpOnly(true);
+		cookie.setSameSite(Wt::Http::Cookie::SameSite::Lax);
+		cookie.setSecure(secure);
+		return cookie;
+	}
+
+	std::string set_cookie_header(const Wt::Http::Cookie& cookie)
+	{
+		std::string header = cookie.name() + "=" + cookie.value();
+		header += "; Path=" + (cookie.path().empty() ? std::string{"/"} : cookie.path());
+		const auto max_age = cookie.maxAge().count();
+		if(max_age >= 0)
+		{
+			header += "; Max-Age=" + std::to_string(max_age);
+			if(max_age == 0)
+			{
+				header += "; Expires=Thu, 01 Jan 1970 00:00:00 GMT";
+			}
+		}
+		if(cookie.httpOnly())
+		{
+			header += "; HttpOnly";
+		}
+		if(cookie.secure())
+		{
+			header += "; Secure";
+		}
+		switch(cookie.sameSite())
+		{
+		case Wt::Http::Cookie::SameSite::Strict:
+			header += "; SameSite=Strict";
+			break;
+		case Wt::Http::Cookie::SameSite::Lax:
+			header += "; SameSite=Lax";
+			break;
+		case Wt::Http::Cookie::SameSite::None:
+			header += "; SameSite=None";
+			break;
+		}
+		return header;
 	}
 } // namespace auth

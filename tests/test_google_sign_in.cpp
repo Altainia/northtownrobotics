@@ -40,7 +40,12 @@ TEST_CASE("from_config builds the service with a distinct redirect path, with no
 	Wt::Test::WTestEnvironment env{"", config_with("https://example.org/oauth2callback")};
 	const auto google = auth::google_sign_in::from_config(std::nullopt);
 	REQUIRE(google != nullptr);
-	CHECK(google->service().redirectEndpointPath() == "/oauth2callback");
+	// Google comes back to the configured path, where the site's own
+	// callback answers; Wt's resource sits beneath it, unused.
+	CHECK(google->callback_path() == "/oauth2callback");
+	CHECK(google->finish_path() == "/oauth2callback/finish");
+	CHECK(google->service().redirectEndpoint() == "https://example.org/oauth2callback");
+	CHECK(google->service().redirectEndpointPath() == "/oauth2callback/wt");
 	CHECK(google->service().authorizationEndpoint().starts_with("https://accounts.google.com/"));
 	// The redirect flow, never Wt's popup: the popup's start is
 	// implementJavaScript, which CLAUDE.md's JSlot hazard says does not
@@ -91,4 +96,19 @@ TEST_CASE("a test-only base naming another host leaves Google off")
 	// exchange, the client secret with it, to that host.
 	Wt::Test::WTestEnvironment env{"", config_with("https://example.org/oauth2callback")};
 	CHECK(auth::google_sign_in::from_config(std::string{"https://evil.example"}) == nullptr);
+}
+
+TEST_CASE("Google stays off while Wt would log what Google answers")
+{
+	// Wt's Auth.OidcService logs the userinfo body (the Google account id and
+	// email) at INFO, and an ID token it cannot read at ERROR: the server's
+	// log-config must leave the category out (wt_config.template.xml).
+	Wt::Test::WTestEnvironment env{"", test_support::google_config_file("https://example.org/oauth2callback", false)};
+	CHECK(auth::google_sign_in::from_config(std::nullopt) == nullptr);
+}
+
+TEST_CASE("the committed template leaves Wt's OIDC logging out")
+{
+	Wt::Test::WTestEnvironment env{"", std::string{NTR_SOURCE_DIR} + "/wt_config.template.xml"};
+	CHECK(auth::google_logging_is_quiet());
 }

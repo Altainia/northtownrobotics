@@ -4,13 +4,17 @@
 #include <Wt/Auth/GoogleService.h>
 #include <Wt/Auth/Identity.h>
 #include <Wt/Auth/OAuthService.h>
+#include <Wt/Signals/signals.hpp>
+#include <Wt/WResource.h>
 
 #include <functional>
-
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+
+#include "auth/session_data.hpp"
+#include "auth/user_db.hpp"
 
 namespace auth
 {
@@ -27,6 +31,18 @@ namespace auth
 	  "That Google account isn't linked to an account here. Sign in with your password and link it in My "
 	  "account, or ask a coach for a claim link.";
 
+	// The claim page's order (spec 2026-12-08-google-sign-in, Goal 2): false
+	// puts "Set up with a password" first and "or set up with Google" after
+	// it; true swaps them, the words following. The partner put the password
+	// first until the school's Google Workspace admin trusts the app; this is
+	// the one place to change when that is done.
+	inline constexpr bool claim_google_first = false;
+
+	// What the sign-in and claim pages say when the person pressed Cancel at
+	// Google (Google's access_denied).
+	inline constexpr std::string_view google_cancelled_sentence =
+	  "Google sign-in was cancelled. Nothing was changed.";
+
 	// What the sign-in and claim pages say when Google's answer could not be
 	// read (Wt's process ended without an identity).
 	inline constexpr std::string_view google_failed_sentence =
@@ -38,6 +54,13 @@ namespace auth
 	// a stray NORTHTOWN_E2E_GOOGLE_BASE in production cannot send the token
 	// exchange, client secret and all, off this machine.
 	bool is_local_test_base(std::string_view base);
+
+	// Whether the running server's log leaves out Wt's Auth.OidcService, at
+	// every level: it logs the userinfo body and unreadable ID tokens, which
+	// hold the Google account id and email (never in a log: spec
+	// 2026-12-08-google-sign-in, anti-goals). from_config leaves Google off
+	// while it is false; wt_config.template.xml's log-config makes it true.
+	bool google_logging_is_quiet();
 
 	// Signing in with Google (spec 2026-12-08-google-sign-in), held for the
 	// server's lifetime and shared by every session, as altinf holds its
@@ -77,48 +100,121 @@ namespace auth
 
 		const Wt::Auth::OAuthService& service() const;
 
+		// The path Google sends the browser back to (wt_config.xml's
+		// google-oauth2-redirect-endpoint), where google_callback_resource is
+		// mounted; Wt's own resource is moved beneath it, unused.
+		std::string callback_path() const;
+		// Where google_finish_resource is mounted: callback_path() + "/finish".
+		std::string finish_path() const;
+
 		// A new process for the current WApplication, its scope the service's
 		// authentication scope: Google's ordinary flow. The caller connects
 		// authenticated() and starts it.
 		std::unique_ptr<Wt::Auth::OAuthProcess> start() const;
 
 	private:
+		class service_type;
+
 		// Only from_config makes one: Wt's GoogleService reads its settings
 		// unchecked, so the guard comes first.
 		explicit google_sign_in(const std::optional<std::string>& e2e_base);
 
-		Wt::Auth::AuthService                    m_auth;
-		std::unique_ptr<Wt::Auth::GoogleService> m_service;
+		Wt::Auth::AuthService         m_auth;
+		std::unique_ptr<service_type> m_service;
+	};
+
+	// What one press of a Google button came to.
+	struct google_answer
+	{
+		enum class kind
+		{
+			// Google named an account: `identity`.
+			identity,
+			// The person pressed Cancel at Google.
+			cancelled,
+			// Anything else: the exchange failed, or Google's answer named no
+			// account.
+			failed,
+		};
+		kind            what{kind::failed};
+		google_identity identity{};
 	};
 
 	// One press of a Google button (Sign in with Google, or set up with
-	// Google): starts Google's process for the current application and
-	// answers once, with the Identity Google gave, in this Wt session. Held
-	// by the widget that pressed, from the press until its next press or its
-	// end; destroying it drops any answer still to come.
+	// Google), held by the widget that pressed from the press until its next
+	// press or its end.
+	//
+	// The press sets a nonce cookie (google_returns) in its own response and
+	// leaves for Google (a full-page redirect). Whatever Google answers,
+	// `answer` is called once, in this Wt session, with what the page should
+	// say: an identity, a cancel or a failure. A cancel comes back through
+	// google_callback_resource to the pressing page, as a failure Wt does not
+	// report does, and is answered when the session resumes.
+	//
+	// The session is never signed in here: a sign-in Google proved goes to
+	// finish(), which hands it to the finish step that only the presser's
+	// browser (its nonce cookie) can take.
 	class google_attempt
 	{
 	public:
-		google_attempt(const google_sign_in& google, std::function<void(const Wt::Auth::Identity&)> answer);
+		google_attempt(const google_sign_in& google, std::function<void(const google_answer&)> answer);
 		~google_attempt();
 		google_attempt(const google_attempt&)            = delete;
 		google_attempt& operator=(const google_attempt&) = delete;
 
-		// True while an answer runs inside Wt's own redirect endpoint, which
-		// is where Wt answers a session without JavaScript: that request's
-		// response is only a refresh back to the page, already written with
-		// the session's id before the answer runs. A sign-in there must not
-		// renew the Wt session id (changeSessionId) in that request, or the
-		// refresh names an id that no longer exists and lands in a new,
-		// empty session; northtown_app renews it at the session's next event
-		// instead (the refresh itself). With JavaScript Wt answers in the
-		// page's own load event, and this is false.
-		static bool answering_in_redirect();
+		// Hands a sign-in to the finish step and sends the browser there: at
+		// once with JavaScript; without it, when the browser comes back to
+		// this session (Wt answers inside its own redirect endpoint, whose
+		// response is already a refresh back to the page).
+		void finish(const session_data& who, std::string landing);
+
+		// The finish step's address, for a page's "Continue" link.
+		const std::string& finish_path() const { return m_finish_path; }
 
 	private:
-		void returned(const Wt::Auth::Identity& identity);
+		void answer_once(const google_answer& what);
+		void resumed();
 
-		std::unique_ptr<Wt::Auth::OAuthProcess>          m_process;
-		std::function<void(const Wt::Auth::Identity&)> m_answer;
+		std::unique_ptr<Wt::Auth::OAuthProcess>   m_process;
+		std::function<void(const google_answer&)> m_answer;
+		std::string                               m_nonce;
+		std::string                               m_finish_path;
+		bool                                      m_answered{false};
+		bool                                      m_finished{false};
+		bool                                      m_finish_on_return{false};
+		Wt::Signals::connection                   m_resumed;
+	};
+
+	// Google's redirect endpoint (callback_path()), in place of Wt's own: a
+	// code goes on to the pressing session's process as Wt's would; an error
+	// (Cancel at Google, access_denied, or any other) goes back to the
+	// pressing page, found by the browser's nonce cookie, which then says what
+	// happened. A request with no state, or one that does not decode, is
+	// Wt's 400 "OAuth Authentication error".
+	class google_callback_resource final: public Wt::WResource
+	{
+	public:
+		explicit google_callback_resource(const google_sign_in& google);
+		~google_callback_resource() override;
+		void handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response) override;
+
+	private:
+		const google_sign_in& m_google;
+	};
+
+	// The finish step (finish_path()): only a request carrying the press's
+	// nonce cookie takes the waiting sign-in. It mints the sign-in token, sets
+	// the session cookie in its own response, clears the nonce, and sends the
+	// browser to the landing page in a new Wt session (which reads the
+	// cookie). Anything else clears the nonce and goes to /members signed out.
+	class google_finish_resource final: public Wt::WResource
+	{
+	public:
+		explicit google_finish_resource(std::string db_path);
+		~google_finish_resource() override;
+		void handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response) override;
+
+	private:
+		std::string m_db_path;
 	};
 } // namespace auth

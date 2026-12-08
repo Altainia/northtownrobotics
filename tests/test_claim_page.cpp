@@ -1,7 +1,7 @@
-#include <Wt/Auth/Identity.h>
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WAnchor.h>
 #include <Wt/WEvent.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPasswordEdit.h>
@@ -567,19 +567,17 @@ namespace
 		std::unique_ptr<auth::google_sign_in> google{auth::google_sign_in::from_config(std::nullopt)};
 		auth::user_db                         db{":memory:"};
 		int                                   redeemed{0};
-		std::vector<auth::session_data>       signed_in;
 
 		std::unique_ptr<claim_page> open(const std::string& token)
 		{
 			REQUIRE(google != nullptr);
-			return std::make_unique<claim_page>(token, db, [this] { ++redeemed; }, google.get(),
-			                                    [this](const auth::session_data& s) { signed_in.push_back(s); });
+			return std::make_unique<claim_page>(token, db, [this] { ++redeemed; }, google.get());
 		}
 	};
 
-	Wt::Auth::Identity google_answer(const std::string& sub, const std::string& email)
+	auth::google_answer google_said(const std::string& sub, const std::string& email)
 	{
-		return Wt::Auth::Identity{"google", sub, Wt::WString::fromUTF8("Someone"), email, true};
+		return {auth::google_answer::kind::identity, {sub, email}};
 	}
 
 	Wt::WPushButton* google_button(Wt::WWidget* page)
@@ -596,7 +594,7 @@ TEST_CASE("the claim page offers Google only when Google is on")
 	const auto                 created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
-	claim_page page{created->claim_token, db, [] {}, nullptr, {}};
+	claim_page page{created->claim_token, db, [] {}, nullptr};
 	CHECK(google_button(&page) == nullptr);
 	CHECK(rendered(page).find("Google") == std::string::npos);
 }
@@ -661,7 +659,7 @@ TEST_CASE("setting up with Google spends the token, applies the typed name and s
 	// The process is under way: nothing is spent until Google answers.
 	CHECK(f.db.claim_token_user(created->claim_token) == created->user_id);
 
-	page->google_answered(google_answer("sub-alice", "alice@school.example"));
+	page->google_answered(google_said("sub-alice", "alice@school.example"));
 
 	CHECK_FALSE(f.db.claim_token_user(created->claim_token).has_value());
 	const auto linked = f.db.find_by_google("sub-alice");
@@ -669,12 +667,15 @@ TEST_CASE("setting up with Google spends the token, applies the typed name and s
 	CHECK(linked->id == created->user_id);
 	CHECK(linked->display_name == "Alice Moss");
 	CHECK(f.redeemed == 1);
-	REQUIRE(f.signed_in.size() == 1);
-	CHECK(f.signed_in.front().logged_in);
-	CHECK(f.signed_in.front().user_id == created->user_id);
 	CHECK(count_headings(page.get(), "h1") == 1);
 	CHECK(find_by_id(page.get(), "claim-password") == nullptr);
-	CHECK(rendered(*page).find("set up with Google") != std::string::npos);
+	// On its way to the finish step, which signs this browser in.
+	auto* const done = dynamic_cast<Wt::WText*>(find_by_id(page.get(), "claim-done"));
+	REQUIRE(done != nullptr);
+	CHECK(done->text().toUTF8() == "Your account is set up with Google. Signing you in…");
+	auto* const link = dynamic_cast<Wt::WAnchor*>(find_by_id(page.get(), "claim-done-link"));
+	REQUIRE(link != nullptr);
+	CHECK(link->link().url().ends_with("oauth2callback/finish"));
 }
 
 TEST_CASE("a Google account linked elsewhere refuses the claim, spends nothing and keeps the typed name")
@@ -690,11 +691,10 @@ TEST_CASE("a Google account linked elsewhere refuses the claim, spends nothing a
 
 	line_edit(page.get(), "claim-name-field")->setValueText("Alice Moss");
 	google_button(page.get())->clicked().emit(Wt::WMouseEvent{});
-	page->google_answered(google_answer("sub-taken", "bob@school.example"));
+	page->google_answered(google_said("sub-taken", "bob@school.example"));
 
 	CHECK(f.db.claim_token_user(created->claim_token) == created->user_id);
 	CHECK(f.redeemed == 0);
-	CHECK(f.signed_in.empty());
 	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(page.get(), "claim-summary"));
 	REQUIRE(summary != nullptr);
 	CHECK_FALSE(summary->isHidden());
@@ -714,11 +714,10 @@ TEST_CASE("a refused name refuses a Google claim, marked on the name field")
 
 	line_edit(page.get(), "claim-name-field")->setValueText("alice@school");
 	google_button(page.get())->clicked().emit(Wt::WMouseEvent{});
-	page->google_answered(google_answer("sub-alice", "alice@school.example"));
+	page->google_answered(google_said("sub-alice", "alice@school.example"));
 
 	CHECK(f.db.claim_token_user(created->claim_token) == created->user_id);
 	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
-	CHECK(f.signed_in.empty());
 	CHECK(line_edit(page.get(), "claim-name-field")->attributeValue("aria-invalid").toUTF8() == "true");
 	CHECK(line_edit(page.get(), "claim-name-field")->valueText().toUTF8() == "alice@school");
 }
@@ -731,12 +730,48 @@ TEST_CASE("a Google answer that failed spends nothing and says so")
 	const auto page = f.open(created->claim_token);
 
 	google_button(page.get())->clicked().emit(Wt::WMouseEvent{});
-	page->google_answered(Wt::Auth::Identity::Invalid);
+	page->google_answered({auth::google_answer::kind::failed, {}});
 
 	CHECK(f.db.claim_token_user(created->claim_token) == created->user_id);
-	CHECK(f.signed_in.empty());
 	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(page.get(), "claim-summary"));
 	REQUIRE(summary != nullptr);
 	CHECK_FALSE(summary->isHidden());
 	CHECK(summary->text().toUTF8() == std::string{auth::google_failed_sentence});
+}
+
+TEST_CASE("a cancel at Google spends nothing, keeps the typed name and says so")
+{
+	google_claim_fixture f;
+	const auto           created = f.db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+	const auto page = f.open(created->claim_token);
+
+	line_edit(page.get(), "claim-name-field")->setValueText("Alice Moss");
+	google_button(page.get())->clicked().emit(Wt::WMouseEvent{});
+	page->google_answered({auth::google_answer::kind::cancelled, {}});
+
+	CHECK(f.db.claim_token_user(created->claim_token) == created->user_id);
+	CHECK(f.redeemed == 0);
+	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(page.get(), "claim-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	CHECK(summary->text().toUTF8() == "Google sign-in was cancelled. Nothing was changed.");
+	CHECK(line_edit(page.get(), "claim-name-field")->valueText().toUTF8() == "Alice Moss");
+}
+
+TEST_CASE("a claim with Google that cannot sign in from here says to sign in, never that a password is set")
+{
+	google_claim_fixture f;
+	const auto           created = f.db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+	const auto page = f.open(created->claim_token);
+
+	// Answered with no press behind it: there is no browser to finish in.
+	page->google_answered(google_said("sub-alice", "alice@school.example"));
+
+	CHECK_FALSE(f.db.claim_token_user(created->claim_token).has_value());
+	auto* const done = dynamic_cast<Wt::WText*>(find_by_id(page.get(), "claim-done"));
+	REQUIRE(done != nullptr);
+	CHECK(done->text().toUTF8() == "Your account is set up with Google. Sign in from the Members page.");
+	CHECK(rendered(*page).find("password is set") == std::string::npos);
 }

@@ -18,13 +18,12 @@ import type { BrowserContext } from '@playwright/test';
 // access token with the same. Wt reads the identity from the ID
 // token when it can decode it, else from /userinfo: both say the same.
 //
-// The identity handed out is the browser's own when it has one: a cookie on
-// the fake's origin, set by useGoogleIdentity(context, ...) below, so each
-// browser context is its own Google account and specs in parallel workers
-// never race. Without the cookie it is the last one POST /__set chose
-// (setGoogleIdentity), ONE identity for the whole server, which a spec may
-// use only if nothing else runs beside it. Nothing here records how
-// the request was made: Google is never a proof on this site (spec revised
+// The identity handed out is the browser's own: a cookie on the fake's
+// origin, set by useGoogleIdentity(context, ...) below, so each browser
+// context is its own Google account and specs in parallel workers never race.
+// A browser with no identity is refused (error=access_denied), never handed a
+// shared one: there is deliberately no server-wide identity to race over.
+// Nothing here records how the request was made: Google is never a proof on this site (spec revised
 // 2026-12-08), so there is no fresh sign-in to check.
 //
 // Imported by playwright.config.ts and specs for the helpers alone; it listens
@@ -39,26 +38,18 @@ export type FakeGoogleIdentity = {
   // Answer /authorize with error=access_denied, as Google does when the
   // person cancels.
   refuse?: boolean;
+  // Leave the ID token out of /token, so Wt reads the identity from
+  // /userinfo instead (and would log its body at INFO, which the server's
+  // log-config must stop).
+  noIdToken?: boolean;
 };
-
-// Sets the identity the next exchanges hand out.
-export async function setGoogleIdentity(identity: FakeGoogleIdentity): Promise<void> {
-  const response = await fetch(`${fakeGoogleBase}/__set`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(identity),
-  });
-  if (!response.ok) {
-    throw new Error(`fake Google refused /__set: ${response.status} ${await response.text()}`);
-  }
-}
 
 // The cookie that carries a browser context's own identity to /authorize.
 const IDENTITY_COOKIE = 'fake_google_identity';
 
 // Makes `context` a browser signed in to Google as `identity`: every Google
 // exchange started in it hands this identity out, whatever any other context
-// or /__set chose. Call again to change it.
+// chose. Call again to change it.
 export async function useGoogleIdentity(context: BrowserContext, identity: FakeGoogleIdentity): Promise<void> {
   await context.addCookies([
     {
@@ -115,14 +106,15 @@ function isIdentity(value: unknown): value is FakeGoogleIdentity {
     typeof v.sub === 'string' &&
     v.sub !== '' &&
     typeof v.email === 'string' &&
-    (v.refuse === undefined || typeof v.refuse === 'boolean')
+    (v.refuse === undefined || typeof v.refuse === 'boolean') &&
+    (v.noIdToken === undefined || typeof v.noIdToken === 'boolean')
   );
 }
 
 export function startFakeGoogle(port: number): http.Server {
-  let identity: FakeGoogleIdentity = { sub: 'fake-google-default', email: 'default@example.invalid' };
-  // code -> the identity it was issued for (snapshotted, so a /__set between
-  // the redirect and the token request does not change the answer).
+  // code -> the identity it was issued for (snapshotted, so a context that
+  // changes its identity between the redirect and the token request does not
+  // change the answer).
   const codes = new Map<string, FakeGoogleIdentity>();
   // access token -> identity, for /userinfo.
   const tokens = new Map<string, FakeGoogleIdentity>();
@@ -137,17 +129,6 @@ export function startFakeGoogle(port: number): http.Server {
         return;
       }
 
-      if (url.pathname === '/__set' && request.method === 'POST') {
-        const parsed: unknown = JSON.parse(await readBody(request));
-        if (!isIdentity(parsed)) {
-          sendJson(response, 400, { error: 'expected {sub, email, refuse?}' });
-          return;
-        }
-        identity = { ...parsed };
-        sendJson(response, 200, { ok: true });
-        return;
-      }
-
       if (url.pathname === '/authorize') {
         const redirectUri = url.searchParams.get('redirect_uri');
         const state = url.searchParams.get('state');
@@ -156,8 +137,8 @@ export function startFakeGoogle(port: number): http.Server {
           return;
         }
         const back = new URL(redirectUri);
-        const who = identityFromCookie(request) ?? identity;
-        if (who.refuse) {
+        const who = identityFromCookie(request);
+        if (who === undefined || who.refuse) {
           back.searchParams.set('error', 'access_denied');
         } else {
           serial += 1;
@@ -203,7 +184,7 @@ export function startFakeGoogle(port: number): http.Server {
           token_type: 'Bearer',
           expires_in: 3600,
           scope: 'openid email profile',
-          id_token: idToken,
+          ...(who.noIdToken ? {} : { id_token: idToken }),
         });
         return;
       }

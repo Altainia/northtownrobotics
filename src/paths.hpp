@@ -116,6 +116,12 @@ namespace paths
 	// (the Caddyfile's own handle block), never be file-served.
 	inline constexpr std::string_view oauth_redirect_path = "/oauth2callback";
 	inline constexpr std::string_view oauth_prefix        = "/oauth2callback/";
+	// Under it (Task 3 fix round 1): the site's own callback answers the
+	// redirect path itself, Wt's per-service resource is moved to "/wt"
+	// beneath it, unused by Google, and "/finish" is where only the presser's
+	// browser (its nonce cookie) takes a Google sign-in.
+	inline constexpr std::string_view oauth_wt_suffix     = "/wt";
+	inline constexpr std::string_view oauth_finish_suffix = "/finish";
 
 	// Every path prefix something other than a content page answers on.
 	//

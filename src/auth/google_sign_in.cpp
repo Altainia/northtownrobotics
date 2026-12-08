@@ -1,12 +1,20 @@
 #include "auth/google_sign_in.hpp"
 
+#include <Wt/Http/Request.h>
+#include <Wt/Http/Response.h>
+#include <Wt/Utils.h>
 #include <Wt/WApplication.h>
 #include <Wt/WEnvironment.h>
+#include <Wt/WLogger.h>
+#include <Wt/WServer.h>
 
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
 
+#include "auth/google_returns.hpp"
+#include "auth/session_cookie.hpp"
+#include "paths.hpp"
 #include "text.hpp"
 
 namespace auth
@@ -69,8 +77,43 @@ namespace auth
 		       port.find_first_not_of("0123456789") == std::string_view::npos;
 	}
 
+	// Wt's GoogleService, with its own redirect resource moved beneath the
+	// configured path: google_callback_resource answers the path itself, so
+	// a Cancel at Google comes back to the page rather than to Wt's bare 500.
+	// Wt deploys its resource at redirectEndpointPath(); the URL Google is
+	// sent back to (redirectEndpoint()) is unchanged.
+	class google_sign_in::service_type final: public Wt::Auth::GoogleService
+	{
+	public:
+		using Wt::Auth::GoogleService::GoogleService;
+
+		std::string callback_path() const { return Wt::Auth::GoogleService::redirectEndpointPath(); }
+
+		std::string redirectEndpointPath() const override
+		{
+			return callback_path() + std::string{paths::oauth_wt_suffix};
+		}
+	};
+
+	bool google_logging_is_quiet()
+	{
+		auto* const server = Wt::WServer::instance();
+		if(server == nullptr)
+		{
+			return false;
+		}
+		for(const auto* level: {"debug", "info", "warning", "secure", "error", "fatal"})
+		{
+			if(server->logger().logging(level, "Auth.OidcService"))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	google_sign_in::google_sign_in(const std::optional<std::string>& e2e_base):
-	    m_service(std::make_unique<Wt::Auth::GoogleService>(m_auth))
+	    m_service(std::make_unique<service_type>(m_auth))
 	{
 		if(e2e_base.has_value())
 		{
@@ -92,6 +135,13 @@ namespace auth
 			return nullptr;
 		}
 
+		if(!google_logging_is_quiet())
+		{
+			std::cerr << "Google sign-in is off: wt_config.xml's log-config must leave out Auth.OidcService "
+			             "(\"* -debug -*:Auth.OidcService\"), which logs Google's answer, email and all.\n";
+			return nullptr;
+		}
+
 		// Never the address itself on stderr: it is whatever was set, and a
 		// production log is the wrong place to repeat it.
 		if(e2e_base.has_value() && !is_local_test_base(*e2e_base))
@@ -108,7 +158,7 @@ namespace auth
 		// Google sign-in would crash its session, so Google stays off instead
 		// (altinf's startup guard).
 		std::unique_ptr<google_sign_in> google{new google_sign_in{e2e_base}};
-		const auto                      path = google->m_service->redirectEndpointPath();
+		const auto                      path = google->m_service->callback_path();
 		if(path.empty() || path == "/")
 		{
 			std::cerr << "Google sign-in is off: google-oauth2-redirect-endpoint must name a path of its own "
@@ -123,9 +173,10 @@ namespace auth
 			          << " is set: Google endpoints overridden (test-only; must not be set in production)\n";
 		}
 
-		// Mount the callback now rather than at the first process, so the
-		// path answers (Wt's own 400 without a state) from the first request
-		// and scripts/verify-deployment.sh can see it reach the app.
+		// Wt's own resource, now beneath the path (service_type), mounted now
+		// rather than at the first process. main mounts the site's own
+		// google_callback_resource at callback_path() and
+		// google_finish_resource at finish_path().
 		google->m_service->configureRedirectEndpoint();
 		return google;
 	}
@@ -140,46 +191,230 @@ namespace auth
 		return *m_service;
 	}
 
+	std::string google_sign_in::callback_path() const
+	{
+		return m_service->callback_path();
+	}
+
+	std::string google_sign_in::finish_path() const
+	{
+		return callback_path() + std::string{paths::oauth_finish_suffix};
+	}
+
 	std::unique_ptr<Wt::Auth::OAuthProcess> google_sign_in::start() const
 	{
 		return m_service->createProcess(m_service->authenticationScope());
 	}
 
-	namespace
+	google_attempt::google_attempt(const google_sign_in& google, std::function<void(const google_answer&)> answer):
+	  m_process{google.start()}, m_answer{std::move(answer)}, m_finish_path{google.finish_path()}
 	{
-		thread_local bool answering_in_redirect_now = false;
-	} // namespace
+		auto* const app    = Wt::WApplication::instance();
+		const bool  secure = app->environment().urlScheme() == "https";
+		// Where a cancel comes back to: this page, in this Wt session.
+		m_nonce = google_returns::shared().begin(app->makeAbsoluteUrl(app->url(app->internalPath())));
+		// In this press's own response, which only the presser receives.
+		app->setCookie(make_google_nonce_cookie(m_nonce, secure));
 
-	google_attempt::google_attempt(const google_sign_in& google, std::function<void(const Wt::Auth::Identity&)> answer):
-	  m_process{google.start()}, m_answer{std::move(answer)}
-	{
-		m_process->authenticated().connect([this](const Wt::Auth::Identity& identity) { returned(identity); });
+		// A failed exchange: Wt reports an invalid token and never asks for
+		// an identity.
+		m_process->authorized().connect([this](const Wt::Auth::OAuthAccessToken& token) {
+			if(!token.isValid())
+			{
+				answer_once({google_answer::kind::failed, {}});
+			}
+		});
+		m_process->authenticated().connect([this](const Wt::Auth::Identity& identity) {
+			if(!identity.isValid() || identity.id().empty())
+			{
+				answer_once({google_answer::kind::failed, {}});
+				return;
+			}
+			answer_once({google_answer::kind::identity, {identity.id(), identity.email()}});
+		});
+		// The session resuming: a cancel or an error the callback saw, and,
+		// without JavaScript, the moment to send the browser to the finish
+		// step. Connected before Wt's own resume handler, so it runs first.
+		m_resumed = app->unsuspended().connect([this] { resumed(); });
 		m_process->startAuthenticate();
 	}
 
-	google_attempt::~google_attempt() = default;
-
-	bool google_attempt::answering_in_redirect()
+	google_attempt::~google_attempt()
 	{
-		return answering_in_redirect_now;
+		m_resumed.disconnect();
+		if(!m_finished)
+		{
+			google_returns::shared().forget(m_nonce);
+		}
 	}
 
-	void google_attempt::returned(const Wt::Auth::Identity& identity)
+	void google_attempt::answer_once(const google_answer& what)
 	{
+		if(m_answered)
+		{
+			return;
+		}
+		m_answered = true;
+		m_answer(what);
+	}
+
+	void google_attempt::resumed()
+	{
+		if(m_finish_on_return)
+		{
+			m_finish_on_return = false;
+			Wt::WApplication::instance()->redirect(m_finish_path);
+			return;
+		}
+		if(m_answered)
+		{
+			return;
+		}
+		switch(google_returns::shared().outcome_of(m_nonce))
+		{
+		case google_returns::outcome::cancelled:
+			answer_once({google_answer::kind::cancelled, {}});
+			return;
+		case google_returns::outcome::failed:
+			answer_once({google_answer::kind::failed, {}});
+			return;
+		case google_returns::outcome::waiting:
+			// A code is on its way to Wt's process, which answers next.
+			return;
+		}
+	}
+
+	void google_attempt::finish(const session_data& who, std::string landing)
+	{
+		m_finished = true;
+		google_returns::shared().ready(m_nonce, {who, std::move(landing)});
 		auto* const app = Wt::WApplication::instance();
-		// Without JavaScript, Wt answers inside its redirect endpoint's
-		// request (OAuthProcess::handleToken); see answering_in_redirect.
-		const bool in_redirect = app != nullptr && !app->environment().ajax();
-		answering_in_redirect_now = in_redirect;
-		try
+		if(app->environment().ajax())
 		{
-			m_answer(identity);
+			app->redirect(m_finish_path);
 		}
-		catch(...)
+		else
 		{
-			answering_in_redirect_now = false;
-			throw;
+			// Inside Wt's redirect endpoint: its refresh back to the page is
+			// already written, so the browser is sent on when it arrives.
+			m_finish_on_return = true;
 		}
-		answering_in_redirect_now = false;
+	}
+
+	namespace
+	{
+		void no_store(Wt::Http::Response& response)
+		{
+			response.addHeader("Cache-Control", "no-store, private");
+			response.addHeader("Referrer-Policy", "no-referrer");
+		}
+
+		void oauth_error_page(Wt::Http::Response& response)
+		{
+			// Wt's own answer, kept word for word: scripts/verify-deployment.sh
+			// reads it to know the path reached the app.
+			response.setStatus(400);
+			response.setMimeType("text/html");
+			response.out() << "<html><body><h1>OAuth Authentication error</h1></body></html>";
+		}
+
+		std::string cookie_value(const Wt::Http::Request& request, std::string_view name)
+		{
+			const auto* const value = request.getCookieValue(std::string{name});
+			return value == nullptr ? std::string{} : *value;
+		}
+	} // namespace
+
+	google_callback_resource::google_callback_resource(const google_sign_in& google): m_google{google} {}
+
+	google_callback_resource::~google_callback_resource()
+	{
+		beingDeleted();
+	}
+
+	void google_callback_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
+	{
+		no_store(response);
+		const auto* const state = request.getParameter("state");
+		if(state == nullptr)
+		{
+			oauth_error_page(response);
+			return;
+		}
+		auto onward = m_google.service().decodeState(*state);
+		if(onward.empty())
+		{
+			oauth_error_page(response);
+			return;
+		}
+
+		if(const auto* const error = request.getParameter("error"))
+		{
+			// Back to the page that pressed, which says what happened; found
+			// by this browser's nonce, so nobody else's page. Without one
+			// (the cookie gone), the sign-in page.
+			const bool secure = request.urlScheme() == "https";
+			const auto how    = *error == "access_denied" ? google_returns::outcome::cancelled
+			                                              : google_returns::outcome::failed;
+			const auto back =
+			  google_returns::shared().come_back(cookie_value(request, google_nonce_cookie_name_for(secure)), how);
+			response.setStatus(302);
+			response.addHeader("Location", back.value_or(std::string{paths::members_path}));
+			return;
+		}
+
+		// As Wt's own endpoint does: on to the pressing session's process,
+		// which checks the state and exchanges the code.
+		onward += onward.find('?') == std::string::npos ? '?' : '&';
+		onward += "state=" + Wt::Utils::urlEncode(*state);
+		if(const auto* const code = request.getParameter("code"))
+		{
+			onward += "&code=" + Wt::Utils::urlEncode(*code);
+		}
+		response.setStatus(302);
+		response.addHeader("Location", onward);
+	}
+
+	google_finish_resource::google_finish_resource(std::string db_path): m_db_path{std::move(db_path)} {}
+
+	google_finish_resource::~google_finish_resource()
+	{
+		beingDeleted();
+	}
+
+	void google_finish_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
+	{
+		no_store(response);
+		const bool secure = request.urlScheme() == "https";
+		const auto nonce  = cookie_value(request, google_nonce_cookie_name_for(secure));
+		// The nonce is spent whatever happens next.
+		response.addHeader("Set-Cookie", set_cookie_header(make_google_nonce_removal(secure)));
+
+		std::string landing{paths::members_path};
+		if(auto taken = google_returns::shared().take(nonce))
+		{
+			try
+			{
+				const auto choice = browser_id_for([&]() -> const std::string* {
+					const auto* const value = request.getCookieValue(std::string{browser_cookie_name_for(secure)});
+					return value;
+				}());
+				if(choice.minted)
+				{
+					response.addHeader("Set-Cookie", set_cookie_header(make_browser_cookie(choice.id, secure)));
+				}
+				taken->who.browser_id = choice.id;
+				user_db    users{m_db_path};
+				const auto raw = users.create_session_token(taken->who);
+				response.addHeader("Set-Cookie", set_cookie_header(make_session_cookie(raw, secure)));
+				landing = taken->landing;
+			}
+			catch(const std::exception& e)
+			{
+				std::cerr << "auth: a Google sign-in could not be finished: " << e.what() << '\n';
+			}
+		}
+		response.setStatus(302);
+		response.addHeader("Location", landing);
 	}
 } // namespace auth

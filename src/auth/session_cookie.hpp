@@ -37,6 +37,12 @@ namespace auth
 	// it carries Secure, without which a __Host- Set-Cookie is ignored.
 	Wt::Http::Cookie make_removal_cookie(bool secure);
 
+	// A Set-Cookie header's value for `cookie`, for a static resource that
+	// answers before any Wt session (google_finish_resource): name=value,
+	// Path, Max-Age (and an Expires in the past for a removal, Max-Age 0),
+	// HttpOnly, Secure and SameSite as set. Never a Domain.
+	std::string set_cookie_header(const Wt::Http::Cookie& cookie);
+
 	// Whether this first request should be answered with a page that reloads
 	// the same address from the site itself. The cookie is Strict, so the
 	// browser leaves it off a navigation another site started — a digest's
@@ -79,6 +85,12 @@ namespace auth
 	// joins this browser), Secure when the connection is, rooted at "/", no
 	// Domain; named by browser_cookie_name_for(secure).
 	Wt::Http::Cookie make_browser_cookie(const std::string& browser_id, bool secure);
+
+	// A Google press's nonce (auth/google_returns.hpp): HttpOnly,
+	// SameSite=Lax, Path=/, 15 minutes, Secure when the connection is; named
+	// by google_nonce_cookie_name_for(secure). And its removal.
+	Wt::Http::Cookie make_google_nonce_cookie(const std::string& nonce, bool secure);
+	Wt::Http::Cookie make_google_nonce_removal(bool secure);
 
 	// Exactly 64 lowercase hex characters: what random_token_hex mints. A
 	// cookie that is anything else is replaced, never trusted.
