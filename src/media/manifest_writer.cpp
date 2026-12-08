@@ -194,7 +194,9 @@ namespace media
 		return std::unique_lock<std::recursive_mutex>{m_write_lock};
 	}
 
-	save_result manifest_writer::save(const manifest_document& candidate, const std::string& expected_on_disk_text)
+	save_result manifest_writer::save(const manifest_document& candidate,
+	                                  const std::string&       expected_on_disk_text,
+	                                  save_mode                mode)
 	{
 		const std::lock_guard<std::recursive_mutex> guard{m_write_lock};
 
@@ -216,9 +218,11 @@ namespace media
 		// manifest is documented and supported, so this precondition is
 		// expected, not exotic — it is exactly what a stray trailing comma
 		// produces.
+		bool on_disk_migrated = true;
 		if(exists)
 		{
 			auto current_parsed = parse_manifest(current, manifest_path().string());
+			on_disk_migrated    = current_parsed.document.has_places_section;
 			if(!current_parsed.errors.empty())
 			{
 				result.unreadable_on_disk = true;
@@ -245,6 +249,19 @@ namespace media
 			result.errors.push_back(
 			  "The media manifest changed on disk since this screen loaded it — someone edited it by hand, or "
 			  "in another window. Nothing was written. Reload to see what it says now.");
+			return result;
+		}
+
+		// 1c. The first "places" is the migration's to write. Once written,
+		// no image writes its own alt or credit and the migration never runs
+		// again, so any other save writing it would drop every other image's
+		// words for good (see save_mode). No file at all has no words to
+		// lose.
+		const bool writes_places = candidate.has_places_section || !candidate.places.empty();
+		if(writes_places && !on_disk_migrated && mode != save_mode::alt_migration)
+		{
+			result.unmigrated_on_disk = true;
+			result.errors.emplace_back(unmigrated_sentence);
 			return result;
 		}
 

@@ -634,7 +634,13 @@ credit, every album item, coach and alumnus with a photo gets them on its entry,
 alt gives nothing (undescribed, never a blank entry), and it saves with `"places"` present (empty when
 nothing uses an image) through `manifest_writer::save`, which takes a backup. A refused save (changed on
 disk, unreadable, any validation error in the file) leaves the file as it was, prints why to stderr, and
-runs again at the next start; until it succeeds the manifest stays unmigrated.
+runs again at the next start; until it succeeds the manifest stays unmigrated. **Only the migration may
+write the first `"places"`**: while the file on disk has none, `manifest_writer::save` refuses any other
+candidate that would write it (`places` non-empty or `has_places_section`) as
+`save_result::unmigrated_on_disk`, saying `media::unmigrated_sentence` ("The image list has not been
+updated to per-place descriptions yet. Restart the site to update it, then try again."), because that save
+would drop every other image's words and mark the file migrated so the migration never ran; the migration
+passes `media::save_mode::alt_migration`. A screen that maps the writer's refusals maps that one too.
 
 **The dev run command needs its docroot allow-list**, or deep paths 404 before reaching the
 app:

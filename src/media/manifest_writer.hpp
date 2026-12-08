@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "manifest_document.hpp"
@@ -43,6 +44,11 @@ namespace media
 		// also different — there is nothing to reload to, the file itself
 		// needs a hand fix first.
 		bool                     unreadable_on_disk{false};
+		// True when the refusal was specifically "this would write the first
+		// \"places\" over an unmigrated manifest" (see save_mode). errors
+		// holds the sentence for a person, unmigrated_sentence. The remedy is
+		// a restart, which runs the migration.
+		bool                     unmigrated_on_disk{false};
 		std::vector<std::string> errors;
 		scan_result              rescan;
 		// True when the write itself succeeded (ok is ALSO true when this is
@@ -64,6 +70,25 @@ namespace media
 		// Empty when there was nothing to back up.
 		std::filesystem::path backup;
 	};
+
+	// Who is saving. Writing "places" (even an empty one) marks a manifest
+	// migrated to alt text per use, and from then on serialise_manifest
+	// writes no image's own alt or credit. So while the manifest on disk has
+	// no "places", only the migration (media::migrate_alt_to_places, which
+	// first copies those words onto every place) may write the first one;
+	// any other save that would is refused (save_result::unmigrated_on_disk),
+	// or every other image's words would be dropped and the migration, seeing
+	// "places", would never run to copy them.
+	enum class save_mode
+	{
+		ordinary,
+		alt_migration,
+	};
+
+	// The sentence for an unmigrated_on_disk refusal.
+	inline constexpr std::string_view unmigrated_sentence =
+	  "The image list has not been updated to per-place descriptions yet. Restart the site to update it, then "
+	  "try again.";
 
 	// The ONLY thing that writes media/manifest.json.
 	//
@@ -119,7 +144,12 @@ namespace media
 		//      fact — but so does rescan_incomplete, and the caller must
 		//      treat that as "written, not yet reflected on the site" rather
 		//      than as an ordinary success.
-		save_result save(const manifest_document& candidate, const std::string& expected_on_disk_text);
+		//   (1c, between 1b and 2: a candidate that would write "places" over
+		//   an unmigrated manifest is refused unless `mode` is alt_migration;
+		//   see save_mode.)
+		save_result save(const manifest_document& candidate,
+		                 const std::string&       expected_on_disk_text,
+		                 save_mode                mode = save_mode::ordinary);
 
 		// Hold this from a change's load() to its save(), so no other CMS save
 		// lands in between. Every CMS change is load-fresh, mutate, save, and

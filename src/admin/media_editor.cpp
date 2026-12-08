@@ -92,6 +92,10 @@ namespace admin
 			{
 				return hand_repair_message(result.errors);
 			}
+			if(result.unmigrated_on_disk)
+			{
+				return std::string{media::unmigrated_sentence};
+			}
 			if(result.changed_on_disk)
 			{
 				return "The manifest changed on disk since this screen loaded it — someone edited it by hand, "

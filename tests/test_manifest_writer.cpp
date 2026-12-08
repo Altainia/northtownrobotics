@@ -623,3 +623,61 @@ TEST_CASE("a save reports an incomplete rescan instead of throwing, and does not
 	buffer << in.rdbuf();
 	CHECK(buffer.str().find("logo.site") != std::string::npos);
 }
+
+TEST_CASE("a save that would add places to an unmigrated manifest is refused, the file untouched", "[manifest_writer][places]")
+{
+	// Writing "places" stops every image writing its own alt and credit, and
+	// marks the manifest migrated, so the migration would never run to copy
+	// them: every other place's old words would be lost. Only the migration
+	// may write the first "places".
+	writer_fixture fixture{"writer-unmigrated-place"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": [{"key": "logo.site", "file": "img/logo.png", "alt": "The team logo",
+	  "credit": "A designer", "width": 0, "height": 0}]})");
+	const auto before = fixture.read_manifest();
+
+	const auto loaded = fixture.writer.load();
+	REQUIRE(loaded.errors.empty());
+	REQUIRE_FALSE(loaded.document.has_places_section);
+
+	auto candidate = loaded.document;
+	candidate.places.push_back({.key = {media::place_kind::section, 4}, .image_key = "logo.site",
+	                            .words = {.alt_text = "Our logo", .credit = "", .decorative = false}});
+
+	const auto result = fixture.writer.save(candidate, loaded.on_disk_text);
+	CHECK_FALSE(result.ok);
+	CHECK(result.unmigrated_on_disk);
+	REQUIRE(result.errors.size() == 1);
+	CHECK(result.errors[0] ==
+	      "The image list has not been updated to per-place descriptions yet. Restart the site to update it, then "
+	      "try again.");
+	CHECK(fixture.read_manifest() == before);
+
+	// An empty "places" marks it migrated just the same.
+	auto marked                = loaded.document;
+	marked.has_places_section  = true;
+	const auto marked_result   = fixture.writer.save(marked, loaded.on_disk_text);
+	CHECK_FALSE(marked_result.ok);
+	CHECK(marked_result.unmigrated_on_disk);
+	CHECK(fixture.read_manifest() == before);
+
+	// The migration's own save is the one that may.
+	const auto migrated = fixture.writer.save(candidate, loaded.on_disk_text, media::save_mode::alt_migration);
+	CHECK(migrated.ok);
+	CHECK(fixture.read_manifest().find(R"("places")") != std::string::npos);
+}
+
+TEST_CASE("a save adding a place to a migrated manifest is an ordinary save", "[manifest_writer][places]")
+{
+	writer_fixture fixture{"writer-migrated-place"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": [{"key": "logo.site", "file": "img/logo.png", "width": 0, "height": 0}],
+	  "places": []})");
+
+	const auto loaded = fixture.writer.load();
+	REQUIRE(loaded.errors.empty());
+	auto candidate = loaded.document;
+	candidate.places.push_back({.key = {media::place_kind::section, 4}, .image_key = "logo.site",
+	                            .words = {.alt_text = "Our logo", .credit = "", .decorative = false}});
+	CHECK(fixture.writer.save(candidate, loaded.on_disk_text).ok);
+}

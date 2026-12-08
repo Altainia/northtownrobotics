@@ -125,7 +125,7 @@ namespace media
 		{
 			before_save();
 		}
-		const auto saved = writer.save(migrated, loaded.on_disk_text);
+		const auto saved = writer.save(migrated, loaded.on_disk_text, save_mode::alt_migration);
 		if(!saved.ok)
 		{
 			result.errors.push_back(refusal_of(saved));

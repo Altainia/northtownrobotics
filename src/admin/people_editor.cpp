@@ -1582,6 +1582,10 @@ namespace admin
 				{
 					report_needs_hand_repair(result.errors);
 				}
+				else if(result.unmigrated_on_disk)
+				{
+					report(std::string{media::unmigrated_sentence});
+				}
 				else if(result.changed_on_disk)
 				{
 					report("The manifest changed on disk since this screen loaded it — someone edited it by hand, "
