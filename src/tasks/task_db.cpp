@@ -899,9 +899,10 @@ namespace tasks
 			// producing two indistinguishable rows.
 			if(text::iequals(row->name, name))
 			{
-				// Nothing written; the transaction rolls back on scope exit
-				// without commit(), same as every other validation refusal
-				// in this file.
+				// Nothing written. The transaction commits on scope exit
+				// (Wt::Dbo commits unless an exception is in flight), which is
+				// harmless with nothing written, as for every other validation
+				// refusal in this file.
 				return std::unexpected{task_type_error::duplicate_name};
 			}
 		}
@@ -1198,8 +1199,9 @@ namespace tasks
 		}
 		if(row.version() != expected_version)
 		{
-			// Nothing is written. The transaction rolls back when `t` goes out
-			// of scope without commit().
+			// Nothing is written. The transaction commits when `t` goes out
+			// of scope (Wt::Dbo commits unless an exception is in flight),
+			// which is harmless with nothing written.
 			return std::unexpected{task_error::stale};
 		}
 

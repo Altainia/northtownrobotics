@@ -1,0 +1,719 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+#include <Wt/WApplication.h>
+#include <Wt/WCheckBox.h>
+#include <Wt/WComboBox.h>
+#include <Wt/WFileUpload.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WWidget.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "admin/documents_admin.hpp"
+#include "admin_test_fixture.hpp"
+#include "auth/role.hpp"
+#include "documents/document_db.hpp"
+#include "documents/document_store.hpp"
+#include "media/request_limit.hpp"
+#include "request_limit_guard.hpp"
+#include "widgets/modal_dialog.hpp"
+
+// The Site admin Documents tab (spec 2026-12-07-team-documents-design.md,
+// "The Site admin tab"): headings and their documents in order, moved,
+// renamed and deleted, every press re-checked, and a row or heading another
+// session removed answered with its sentence.
+namespace
+{
+	using documents::role_bit;
+
+	struct documents_admin_fixture
+	{
+		editor_fixture         fixture{"documents-admin"};
+		documents::document_db db{fixture.db_path.string()};
+		long long              coach_id{0};
+
+		documents_admin_fixture() { coach_id = fixture.sign_in_as(auth::role::coach, "coach", "Coach Rivera"); }
+
+		std::unique_ptr<Wt::WWidget> open(const std::string& path = "/admin/documents")
+		{
+			auto ctx      = fixture.context();
+			ctx.documents = &db;
+			auto widget   = admin::make_documents_screen(path, ctx);
+			REQUIRE(widget != nullptr);
+			return widget;
+		}
+
+		long long heading(const std::string& title)
+		{
+			const auto id = db.add_heading(title);
+			REQUIRE(id.has_value());
+			return *id;
+		}
+
+		// A document with its file, as an upload leaves it.
+		long long document(long long heading_id, const std::string& title)
+		{
+			const auto id = db.insert_document(
+			  documents::document_fields{.heading_id = heading_id, .title = title, .description = {},
+			                             .roles = role_bit(auth::role::parent)},
+			  title + ".pdf", "pdf", 2048, coach_id);
+			REQUIRE(id.has_value());
+			const auto path = documents::stored_path(fixture.media_root, *id, "pdf");
+			std::filesystem::create_directories(path.parent_path());
+			std::ofstream{path, std::ios::binary} << "%PDF-1.4";
+			return *id;
+		}
+	};
+
+	// Where `needle` first appears in `html`, failing the test when it does not.
+	std::size_t at(const std::string& html, const std::string& needle)
+	{
+		const auto pos = html.find(needle);
+		INFO(needle);
+		REQUIRE(pos != std::string::npos);
+		return pos;
+	}
+
+	bool has(const std::string& html, const std::string& needle) { return html.find(needle) != std::string::npos; }
+
+	std::string summary(Wt::WWidget& root) { return text_of(root, "documents-admin-summary"); }
+} // namespace
+
+TEST_CASE("the tab lists headings and their documents in order, with their ids", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+
+	const auto trips = f.heading("Field trips");
+	const auto forms = f.heading("Forms");
+	const auto slip  = f.document(trips, "Permission slip");
+	const auto list  = f.document(trips, "Packing list");
+	const auto med   = f.document(forms, "Medical form");
+
+	auto       screen = f.open();
+	const auto html   = render(*screen);
+	const auto t      = std::to_string(trips);
+	const auto o      = std::to_string(forms);
+
+	// One h1, the frame's, and Documents the current tab.
+	CHECK(has(html, ">Documents</h1>"));
+	CHECK(at(html, "id=\"documents-heading-" + t + "\"") < at(html, "id=\"documents-heading-" + o + "\""));
+	CHECK(at(html, "id=\"documents-row-" + std::to_string(slip) + "\"") <
+	      at(html, "id=\"documents-row-" + std::to_string(list) + "\""));
+	CHECK(at(html, "id=\"documents-row-" + std::to_string(list) + "\"") < at(html, "id=\"documents-heading-" + o + "\""));
+	CHECK(at(html, "id=\"documents-heading-" + o + "\"") < at(html, "id=\"documents-row-" + std::to_string(med) + "\""));
+
+	for(const auto* suffix: {"up-", "down-", "rename-", "delete-"})
+	{
+		CHECK(has(html, "id=\"documents-heading-" + std::string{suffix} + t + "\""));
+	}
+	for(const auto* suffix: {"up-", "down-", "edit-", "delete-"})
+	{
+		CHECK(has(html, "id=\"documents-" + std::string{suffix} + std::to_string(slip) + "\""));
+	}
+	CHECK(has(html, "id=\"documents-add-heading\""));
+	CHECK(has(html, "id=\"documents-add\""));
+	// Each table is captioned, and the roles are drawn as labels.
+	CHECK(has(html, "<caption"));
+	CHECK(has(html, "Documents under Field trips"));
+	CHECK(has(html, ">Parents<"));
+	CHECK(has(html, "PDF, 2.0 KB"));
+}
+
+TEST_CASE("Move down then Move up restores the order of headings and of documents", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+
+	const auto first  = f.heading("First");
+	const auto second = f.heading("Second");
+	const auto a      = f.document(first, "Alpha");
+	const auto b      = f.document(first, "Beta");
+	auto       screen = f.open();
+
+	const auto heading_order = [&] {
+		std::vector<long long> ids;
+		for(const auto& h: f.db.headings())
+		{
+			ids.push_back(h.id);
+		}
+		return ids;
+	};
+	const auto document_order = [&] {
+		std::vector<long long> ids;
+		for(const auto& d: f.db.documents())
+		{
+			ids.push_back(d.id);
+		}
+		return ids;
+	};
+
+	click(*screen, "documents-heading-down-" + std::to_string(first));
+	CHECK(heading_order() == std::vector<long long>{second, first});
+	CHECK(at(render(*screen), "documents-heading-" + std::to_string(second)) <
+	      at(render(*screen), "documents-heading-" + std::to_string(first)));
+	click(*screen, "documents-heading-up-" + std::to_string(first));
+	CHECK(heading_order() == std::vector<long long>{first, second});
+
+	click(*screen, "documents-down-" + std::to_string(a));
+	CHECK(document_order() == std::vector<long long>{b, a});
+	click(*screen, "documents-up-" + std::to_string(a));
+	CHECK(document_order() == std::vector<long long>{a, b});
+
+	// At an end the move that would leave it is not offered.
+	auto* const top = find_by_id<Wt::WPushButton>(*screen, "documents-heading-up-" + std::to_string(first));
+	REQUIRE(top != nullptr);
+	CHECK_FALSE(top->isEnabled());
+}
+
+TEST_CASE("a heading with documents under it is not deleted", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+
+	const auto trips = f.heading("Field trips");
+	f.document(trips, "Permission slip");
+	auto screen = f.open();
+
+	click(*screen, "documents-heading-delete-" + std::to_string(trips));
+	CHECK(summary(*screen) == "Move or delete its documents first.");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-confirm")->is_open());
+	CHECK(f.db.headings().size() == 1);
+}
+
+TEST_CASE("an empty heading is deleted behind its question", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+
+	const auto empty = f.heading("Old heading");
+	auto       screen = f.open();
+
+	click(*screen, "documents-heading-delete-" + std::to_string(empty));
+	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-confirm")->is_open());
+	click(*screen, "documents-delete-heading-action");
+	CHECK(f.db.headings().empty());
+	CHECK_FALSE(has(render(*screen), "documents-heading-" + std::to_string(empty) + "\""));
+}
+
+TEST_CASE("a document deleted elsewhere before Delete is confirmed says so, and its row is gone",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+
+	const auto trips = f.heading("Field trips");
+	const auto slip  = f.document(trips, "Permission slip");
+	auto       screen = f.open();
+
+	click(*screen, "documents-delete-" + std::to_string(slip));
+	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-confirm")->is_open());
+	CHECK(has(render(*screen), "Delete Permission slip?"));
+	CHECK(has(render(*screen), "Members will no longer be able to download it."));
+
+	// Another coach's session deletes it first.
+	REQUIRE(documents::remove_document(f.db, f.fixture.media_root, slip).has_value());
+
+	click(*screen, "documents-delete-document-action");
+	CHECK(summary(*screen) == "That document no longer exists.");
+	CHECK_FALSE(has(render(*screen), "documents-row-" + std::to_string(slip)));
+}
+
+TEST_CASE("a document is deleted, row and file", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+
+	const auto trips = f.heading("Field trips");
+	const auto slip  = f.document(trips, "Permission slip");
+	const auto file  = documents::stored_path(f.fixture.media_root, slip, "pdf");
+	REQUIRE(std::filesystem::exists(file));
+	auto screen = f.open();
+
+	click(*screen, "documents-delete-" + std::to_string(slip));
+	click(*screen, "documents-delete-document-action");
+	CHECK_FALSE(f.db.find(slip).has_value());
+	CHECK_FALSE(std::filesystem::exists(file));
+	CHECK_FALSE(has(render(*screen), "documents-row-" + std::to_string(slip)));
+}
+
+TEST_CASE("a heading is added and renamed in the popup", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	auto                       screen = f.open();
+
+	click(*screen, "documents-add-heading");
+	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-heading-dialog")->is_open());
+	// Nothing typed: the heading's own sentence, and the popup stays.
+	click(*screen, "documents-heading-save");
+	CHECK(text_of(*screen, "documents-heading-dialog-summary") == "Give the heading a title.");
+	CHECK(f.db.headings().empty());
+
+	type_into(*screen, "documents-heading-title", "  Field trips ");
+	click(*screen, "documents-heading-save");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-heading-dialog")->is_open());
+	REQUIRE(f.db.headings().size() == 1);
+	const auto id = f.db.headings().front().id;
+	CHECK(f.db.headings().front().title == "Field trips");
+	CHECK(has(render(*screen), "documents-heading-" + std::to_string(id) + "\""));
+
+	click(*screen, "documents-heading-rename-" + std::to_string(id));
+	type_into(*screen, "documents-heading-title", "Trips");
+	click(*screen, "documents-heading-save");
+	CHECK(f.db.headings().front().title == "Trips");
+	CHECK(has(render(*screen), ">Trips<"));
+}
+
+TEST_CASE("a heading renamed after another session deleted it says so, and is gone", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+
+	const auto old   = f.heading("Old heading");
+	auto       screen = f.open();
+
+	click(*screen, "documents-heading-rename-" + std::to_string(old));
+	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-heading-dialog")->is_open());
+	REQUIRE(f.db.delete_heading(old).has_value());
+
+	type_into(*screen, "documents-heading-title", "New name");
+	click(*screen, "documents-heading-save");
+	CHECK(summary(*screen) == "That heading no longer exists.");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-heading-dialog")->is_open());
+	CHECK_FALSE(has(render(*screen), "documents-heading-" + std::to_string(old) + "\""));
+}
+
+TEST_CASE("a press after the viewer lost administer_site changes nothing", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+
+	const auto first  = f.heading("First");
+	const auto second = f.heading("Second");
+	auto       screen = f.open();
+
+	f.fixture.demote(f.coach_id, auth::role::mentor);
+	click(*screen, "documents-heading-down-" + std::to_string(first));
+	CHECK(f.db.headings().front().id == first);
+	CHECK(f.db.headings().back().id == second);
+	CHECK(summary(*screen).find("you are no longer permitted to manage team documents") != std::string::npos);
+}
+
+TEST_CASE("a press after the account is gone signs out and changes nothing", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+
+	const auto first = f.heading("First");
+	f.heading("Second");
+	auto screen = f.open();
+
+	f.fixture.remove_account(f.coach_id);
+	click(*screen, "documents-heading-down-" + std::to_string(first));
+	CHECK(f.fixture.signed_out);
+	CHECK(f.db.headings().front().id == first);
+}
+
+TEST_CASE("the no-JavaScript pages answer on their paths and nowhere else", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+
+	const auto trips = f.heading("Field trips");
+	const auto slip  = f.document(trips, "Permission slip");
+	const auto t     = std::to_string(trips);
+	const auto s     = std::to_string(slip);
+
+	CHECK(has(render(*f.open("/admin/documents/headings/new")), "id=\"documents-heading-title\""));
+	CHECK(has(render(*f.open("/admin/documents/headings/" + t)), "value=\"Field trips\""));
+	CHECK(has(render(*f.open("/admin/documents/headings/" + t + "/delete")), "Move or delete its documents first."));
+	CHECK(has(render(*f.open("/admin/documents/" + s + "/delete")), "id=\"documents-delete-document-action\""));
+
+	auto ctx      = f.fixture.context();
+	ctx.documents = &f.db;
+	for(const auto* path: {"/admin/documents/", "/admin/documents/headings", "/admin/documents/headings/x",
+	                       "/admin/documents/headings/" "1/x", "/admin/documents/x/delete", "/admin/documents/1/delete/x"})
+	{
+		INFO(path);
+		CHECK(admin::make_documents_screen(path, ctx) == nullptr);
+	}
+	// No store, no screen: routing's 404.
+	CHECK(admin::make_documents_screen("/admin/documents", f.fixture.context()) == nullptr);
+}
+
+TEST_CASE("the delete page deletes the document and the heading page renames", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+
+	const auto trips = f.heading("Field trips");
+	const auto slip  = f.document(trips, "Permission slip");
+
+	auto page = f.open("/admin/documents/" + std::to_string(slip) + "/delete");
+	click(*page, "documents-delete-document-action");
+	CHECK_FALSE(f.db.find(slip).has_value());
+
+	auto rename = f.open("/admin/documents/headings/" + std::to_string(trips));
+	type_into(*rename, "documents-heading-title", "Trips");
+	click(*rename, "documents-heading-save");
+	CHECK(f.db.headings().front().title == "Trips");
+
+	auto heading_delete = f.open("/admin/documents/headings/" + std::to_string(trips) + "/delete");
+	click(*heading_delete, "documents-delete-heading-action");
+	CHECK(f.db.headings().empty());
+}
+
+// ── Adding and editing a document (Task 6) ──────────────────────────────────
+
+namespace
+{
+	void tick(Wt::WWidget& root, const std::string& id, bool on = true)
+	{
+		auto* const box = find_by_id<Wt::WCheckBox>(root, id);
+		REQUIRE(box != nullptr);
+		box->setChecked(on);
+	}
+
+	admin::document_form& form_in(Wt::WWidget& root)
+	{
+		auto* const form = find_by_id<admin::document_form>(root, "documents-form");
+		REQUIRE(form != nullptr);
+		return *form;
+	}
+
+	std::string read_bytes(const std::filesystem::path& path)
+	{
+		std::ifstream in{path, std::ios::binary};
+		return std::string{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+	}
+
+	std::string value_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const control = find_by_id<Wt::WFormWidget>(root, id);
+		REQUIRE(control != nullptr);
+		return control->valueText().toUTF8();
+	}
+
+	const std::string pdf = "%PDF-1.4 the permission slip";
+} // namespace
+
+TEST_CASE("+ Add document with no heading yet says so and opens nothing", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	auto                       screen = f.open();
+
+	click(*screen, "documents-add");
+	CHECK(summary(*screen) == "Add a heading first.");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+}
+
+TEST_CASE("the add popup holds every field, and each refusal is said on its field with the rest kept",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	f.heading("Field trips");
+	auto screen = f.open();
+
+	click(*screen, "documents-add");
+	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	const auto html = render(*screen);
+	for(const auto* id: {"documents-file", "documents-title", "documents-description", "documents-heading-select",
+	                     "documents-role-student", "documents-role-parent", "documents-role-mentor",
+	                     "documents-role-coach", "documents-role-admin", "documents-upload-note", "documents-save"})
+	{
+		INFO(id);
+		CHECK(has(html, "id=\"" + std::string{id} + "\""));
+	}
+	CHECK(has(html, "Files are shared exactly as uploaded, including any location a camera saved in a photo."));
+	CHECK(has(html, ">Who can open it<"));
+	CHECK(at(html, ">Students<") < at(html, ">Parents<"));
+	CHECK(at(html, ">Parents<") < at(html, ">Mentors<"));
+	CHECK(at(html, ">Mentors<") < at(html, ">Coaches<"));
+	CHECK(at(html, ">Coaches<") < at(html, ">Admins<"));
+
+	// No file: said on the file, and the title and the tick kept.
+	type_into(*screen, "documents-title", "Permission slip");
+	tick(*screen, "documents-role-parent");
+	click(*screen, "documents-save");
+	CHECK(text_of(*screen, "documents-file-error") == "Choose a file to upload.");
+	CHECK(value_of(*screen, "documents-title") == "Permission slip");
+	CHECK(find_by_id<Wt::WCheckBox>(*screen, "documents-role-parent")->isChecked());
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+
+	// No title.
+	type_into(*screen, "documents-title", "   ");
+	form_in(*screen).deliver("slip.pdf", pdf);
+	CHECK(text_of(*screen, "documents-title-error") == "Give the document a title.");
+	CHECK(text_of(*screen, "documents-file-error").empty());
+	CHECK(find_by_id<Wt::WCheckBox>(*screen, "documents-role-parent")->isChecked());
+
+	// No role.
+	type_into(*screen, "documents-title", "Permission slip");
+	tick(*screen, "documents-role-parent", false);
+	form_in(*screen).deliver("slip.pdf", pdf);
+	CHECK(text_of(*screen, "documents-roles-error") == "Choose at least one role.");
+	CHECK(text_of(*screen, "documents-title-error").empty());
+	CHECK(value_of(*screen, "documents-title") == "Permission slip");
+
+	// A file of a kind not taken, and one named as an image that is not one.
+	tick(*screen, "documents-role-parent");
+	form_in(*screen).deliver("setup.exe", "MZ");
+	CHECK(text_of(*screen, "documents-file-error") ==
+	      "That file type is not accepted. Accepted: PDF, Word, Excel, PowerPoint, CSV, text, STEP, STL, F3D and "
+	      "images (JPEG, PNG, WebP, SVG).");
+	form_in(*screen).deliver("photo.jpg", "not a picture");
+	CHECK(text_of(*screen, "documents-file-error") == "That file is named as an image but is not one.");
+
+	CHECK(f.db.documents().empty());
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+}
+
+TEST_CASE("a valid add creates the row and the file, byte for byte, and closes the popup", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	f.heading("Forms");
+	const auto trips = f.heading("Field trips");
+	auto       screen = f.open();
+
+	click(*screen, "documents-add");
+	type_into(*screen, "documents-title", "  Permission slip ");
+	type_into(*screen, "documents-description", "Sign and return by Friday.");
+	find_by_id<Wt::WComboBox>(*screen, "documents-heading-select")->setCurrentIndex(1);
+	tick(*screen, "documents-role-parent");
+	tick(*screen, "documents-role-mentor");
+	form_in(*screen).deliver("C:\\fakepath\\slip.pdf", pdf);
+
+	const auto docs = f.db.documents();
+	REQUIRE(docs.size() == 1);
+	const auto& d = docs.front();
+	CHECK(d.title == "Permission slip");
+	CHECK(d.description == "Sign and return by Friday.");
+	CHECK(d.heading_id == trips);
+	CHECK(d.roles == (role_bit(auth::role::parent) | role_bit(auth::role::mentor)));
+	CHECK(d.kind == "pdf");
+	CHECK(d.uploaded_by == f.coach_id);
+	CHECK(read_bytes(documents::stored_path(f.fixture.media_root, d.id, "pdf")) == pdf);
+
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	CHECK(has(render(*screen), "id=\"documents-row-" + std::to_string(d.id) + "\""));
+	CHECK(text_of(*screen, "documents-admin-live") == "Added Permission slip.");
+}
+
+TEST_CASE("a file over the limit is refused with the limit, and one the server refused with the server's",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(4LL * 1024 * 1024);
+
+	documents_admin_fixture f;
+	f.heading("Field trips");
+	auto screen = f.open();
+	click(*screen, "documents-add");
+	type_into(*screen, "documents-title", "Plan");
+	tick(*screen, "documents-role-parent");
+
+	// 4 MB less the 2 MB margin: 2 MB is the largest.
+	form_in(*screen).deliver("plan.pdf", "%PDF" + std::string(2 * 1024 * 1024, 'x'));
+	CHECK(text_of(*screen, "documents-file-error") == "This file is larger than the limit of 2 MB.");
+	CHECK(f.db.documents().empty());
+
+	media::set_max_request_bytes(20LL * 1024 * 1024);
+	auto* const upload = find_by_id<Wt::WFileUpload>(*screen, "documents-file");
+	REQUIRE(upload != nullptr);
+	upload->fileTooLarge().emit(21LL * 1024 * 1024);
+	CHECK(text_of(*screen, "documents-file-error") ==
+	      "That file is larger than the server accepts (20 MB). Nothing was uploaded.");
+	CHECK(value_of(*screen, "documents-title") == "Plan");
+}
+
+TEST_CASE("edit changes title, description, heading and roles, and never offers a file", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	f.heading("Field trips");
+	const auto forms = f.heading("Forms");
+	const auto slip  = f.document(f.db.headings().front().id, "Permission slip");
+	auto       screen = f.open();
+
+	click(*screen, "documents-edit-" + std::to_string(slip));
+	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	const auto html = render(*screen);
+	CHECK_FALSE(has(html, "id=\"documents-file\""));
+	CHECK_FALSE(has(html, "id=\"documents-upload-note\""));
+	CHECK(value_of(*screen, "documents-title") == "Permission slip");
+	CHECK(find_by_id<Wt::WCheckBox>(*screen, "documents-role-parent")->isChecked());
+	CHECK_FALSE(find_by_id<Wt::WCheckBox>(*screen, "documents-role-student")->isChecked());
+
+	type_into(*screen, "documents-title", "Signed slip");
+	type_into(*screen, "documents-description", "Bring it Monday.");
+	find_by_id<Wt::WComboBox>(*screen, "documents-heading-select")->setCurrentIndex(1);
+	tick(*screen, "documents-role-student");
+	click(*screen, "documents-save");
+
+	const auto d = f.db.find(slip);
+	REQUIRE(d.has_value());
+	CHECK(d->title == "Signed slip");
+	CHECK(d->description == "Bring it Monday.");
+	CHECK(d->heading_id == forms);
+	CHECK(d->roles == (role_bit(auth::role::student) | role_bit(auth::role::parent)));
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	CHECK(text_of(*screen, "documents-admin-live") == "Saved Signed slip.");
+}
+
+TEST_CASE("an edit saved after another session deleted the document says so, and closes", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	const auto                 trips = f.heading("Field trips");
+	const auto                 slip  = f.document(trips, "Permission slip");
+	auto                       screen = f.open();
+
+	click(*screen, "documents-edit-" + std::to_string(slip));
+	REQUIRE(documents::remove_document(f.db, f.fixture.media_root, slip).has_value());
+	click(*screen, "documents-save");
+	CHECK(summary(*screen) == "That document no longer exists.");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	CHECK_FALSE(has(render(*screen), "documents-row-" + std::to_string(slip)));
+}
+
+TEST_CASE("the no-JavaScript add and edit pages", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication        app{environment};
+	documents_admin_fixture f;
+
+	// No heading yet: said, and no form.
+	{
+		const auto html = render(*f.open("/admin/documents/new"));
+		CHECK(has(html, "Add a heading first."));
+		CHECK_FALSE(has(html, "id=\"documents-file\""));
+	}
+
+	const auto trips = f.heading("Field trips");
+	const auto slip  = f.document(trips, "Permission slip");
+	{
+		const auto html = render(*f.open("/admin/documents/new"));
+		CHECK(has(html, "id=\"documents-file\""));
+		CHECK(has(html, "id=\"documents-upload-note\""));
+		CHECK(has(html, "id=\"documents-back\""));
+	}
+	auto edit = f.open("/admin/documents/" + std::to_string(slip));
+	CHECK_FALSE(has(render(*edit), "id=\"documents-file\""));
+	type_into(*edit, "documents-title", "Signed slip");
+	tick(*edit, "documents-role-student");
+	click(*edit, "documents-save");
+	CHECK(f.db.find(slip)->title == "Signed slip");
+	CHECK(f.db.find(slip)->roles == (role_bit(auth::role::student) | role_bit(auth::role::parent)));
+
+	// Saving with no file, without JavaScript: said on the file.
+	auto add = f.open("/admin/documents/new");
+	type_into(*add, "documents-title", "Plan");
+	tick(*add, "documents-role-parent");
+	click(*add, "documents-save");
+	CHECK(text_of(*add, "documents-file-error") == "Choose a file to upload.");
+
+	// A document that is gone.
+	CHECK(has(render(*f.open("/admin/documents/999999")), "That document no longer exists."));
+}
+
+TEST_CASE("a heading rename held up by a busy database keeps the popup and the typing", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	const auto                 trips = f.heading("Field trips");
+	auto                       screen = f.open();
+
+	click(*screen, "documents-heading-rename-" + std::to_string(trips));
+	type_into(*screen, "documents-heading-title", "Trips");
+	{
+		// Another connection holds the write past the busy timeout.
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(f.fixture.db_path.string()));
+		Wt::Dbo::Transaction held{other};
+		other.execute("create table if not exists held_write_probe (x integer)");
+		other.execute("insert into held_write_probe (x) values (1)");
+		click(*screen, "documents-heading-save");
+		held.commit();
+	}
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "documents-heading-dialog")->is_open());
+	CHECK(text_of(*screen, "documents-heading-dialog-summary") == documents::heading_sentence_for(documents::document_error::busy));
+	CHECK(value_of(*screen, "documents-heading-title") == "Trips");
+	CHECK(f.db.headings().front().title == "Field trips");
+}
+
+TEST_CASE("a heading delete refused for its documents shows the documents another session added",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	const auto                 trips = f.heading("Field trips");
+	auto                       screen = f.open();
+
+	const auto slip = f.document(trips, "Permission slip");
+	click(*screen, "documents-heading-delete-" + std::to_string(trips));
+	CHECK(summary(*screen) == "Move or delete its documents first.");
+	CHECK(has(render(*screen), "id=\"documents-row-" + std::to_string(slip) + "\""));
+}
+
+TEST_CASE("a document delete refused at commit says nothing changed, and keeps the row and the file",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	const auto                 trips = f.heading("Field trips");
+	const auto                 slip  = f.document(trips, "Permission slip");
+	const auto                 file  = documents::stored_path(f.fixture.media_root, slip, "pdf");
+	auto                       screen = f.open();
+
+	click(*screen, "documents-delete-" + std::to_string(slip));
+	{
+		// Another connection holds a read past the busy timeout: the delete
+		// takes the write lock and runs, and only its COMMIT is refused.
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(f.fixture.db_path.string()));
+		Wt::Dbo::Transaction held{other};
+		other.query<int>("select count(*) from sqlite_master").resultValue();
+		CHECK_NOTHROW(click(*screen, "documents-delete-document-action"));
+		held.commit();
+	}
+	CHECK(summary(*screen) == "That could not be done just now, so nothing changed. Try again in a moment.");
+	CHECK(has(render(*screen), "id=\"documents-row-" + std::to_string(slip) + "\""));
+	CHECK(std::filesystem::exists(file));
+	documents::document_db fresh{f.fixture.db_path.string()};
+	CHECK(fresh.find(slip).has_value());
+}

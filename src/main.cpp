@@ -17,6 +17,8 @@
 #include "auth/user_db.hpp"
 #include "contact/contact_guard.hpp"
 #include "content/seed_loader.hpp"
+#include "documents/document_db.hpp"
+#include "documents/document_resource.hpp"
 #include "mail/config.hpp"
 #include "mail/mail_service.hpp"
 #include "media/manifest_writer.hpp"
@@ -374,6 +376,13 @@ int main(int argc, char** argv)
 			{
 				auth::user_db users{db_path};
 			}
+			// The documents domain too, migrated here before the server takes
+			// a request: /document/<id> opens it per request through
+			// documents::read_only_lookup, which never migrates, so its
+			// tables must already be there.
+			{
+				documents::document_db documents_store{db_path};
+			}
 			content_db db{db_path};
 			// seed_from_directory silently no-ops on a non-empty database (see its
 			// own comment on why: staging semantics need that guard so a bad
@@ -488,6 +497,15 @@ int main(int argc, char** argv)
 		// against it.
 		auto attachment_serving = std::make_shared<attachment_resource>(media_dir, db_path);
 		server.addResource(attachment_serving, std::string{paths::attachment_prefix});
+
+		// Team documents' downloads, from <media_dir>/documents. Like
+		// attachment_serving: its own read-only user_db per request for the
+		// session cookie, and the document's row read fresh (its roles) on
+		// every request too. /document/, never /documents/: a resource under
+		// that would stop Wt's httpd handing the bare /documents page to the
+		// app (the /attendance trap).
+		auto document_serving = std::make_shared<document_resource>(media_dir, db_path);
+		server.addResource(document_serving, std::string{paths::document_prefix});
 
 		// The admin-only preview of image files no image-list entry names,
 		// for the dashboard's thumbnails. Like attachment_serving it opens its

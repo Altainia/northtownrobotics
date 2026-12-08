@@ -1,0 +1,114 @@
+@use 'variables' as v;
+
+// /documents (src/documents/documents_view.cpp): the members' documents, a
+// list per heading. Roles only, on the page's own background; the muted line
+// is text-muted on page-bg, a pair every page already measures.
+
+.documents-page {
+  padding: v.$space-lg;
+  max-width: 48rem;
+  margin: 0 auto;
+}
+
+.documents-list {
+  list-style: none;
+  margin: 0 0 v.$space-lg;
+  padding: 0;
+}
+
+.document-item {
+  margin: 0 0 v.$space-md;
+  // A long title or file name wraps rather than widening the page.
+  overflow-wrap: anywhere;
+
+  p {
+    margin: v.$space-xs 0 0;
+  }
+}
+
+.document-title {
+  font-weight: 600;
+}
+
+.document-meta,
+.document-visible-to {
+  color: v.role(text-muted);
+}
+
+// /admin/documents (src/admin/documents_admin.cpp): a section per heading,
+// its title opposite its actions, and a table of its documents. Layout only;
+// the buttons are the button system's.
+
+.documents-admin-intro {
+  max-width: 35rem;
+}
+
+.documents-admin-heading {
+  margin: v.$space-lg 0;
+}
+
+.documents-admin-heading-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-sm;
+
+  h2 {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+// The actions, and the scripted slots holding Rename… and Delete…, in one
+// row that wraps on a phone rather than widening the page.
+.documents-admin-heading-actions,
+.documents-admin-row-actions,
+.documents-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+}
+
+.documents-admin-actions {
+  gap: v.$space-sm;
+  margin-top: v.$space-lg;
+}
+
+.documents-role-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+}
+
+.documents-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+  margin-top: v.$space-md;
+}
+
+// The add and edit form (documents_admin.cpp's document_form): the roles a
+// fieldset of five boxes, each with its label beside it.
+.documents-roles {
+  border: 0;
+  margin: v.$space-md 0 0;
+  padding: 0;
+
+  legend {
+    font-weight: 600;
+    padding: 0;
+    margin-bottom: v.$space-xs;
+  }
+}
+
+.documents-role-option {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+  padding: v.$space-xs 0;
+}

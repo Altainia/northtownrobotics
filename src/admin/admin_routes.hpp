@@ -21,6 +21,7 @@ namespace admin
 		media,
 		photos,
 		people,
+		documents,
 		accounts,
 		terminals,
 		history,
@@ -29,7 +30,7 @@ namespace admin
 
 	// Which row of the admin bar a screen's tab sits in. The top row is
 	// Overview, Content, Accounts, Terminals, History and Inbox; Content is
-	// not a screen but the group of the seven content screens, whose tabs
+	// not a screen but the group of the eight content screens, whose tabs
 	// make a second row drawn only inside one of them (navigation spec, "The
 	// admin bar: six tabs and a Content row").
 	enum class tab_group
@@ -52,11 +53,12 @@ namespace admin
 	};
 
 	// The tab bar's order: Overview, then the content group in its row's
-	// order (Pages, Robots, Sponsors, Events, Photos, Media, People), whose
+	// order (Pages, Robots, Sponsors, Events, Photos, Media, People,
+	// Documents), whose
 	// place in the top row the Content tab takes, then Accounts and
 	// Terminals, then History, and Inbox last, set apart at the end of the
 	// top row.
-	inline constexpr std::array<screen_info, 12> admin_screens{{
+	inline constexpr std::array<screen_info, 13> admin_screens{{
 	  {screen::dashboard, "/admin", "Overview", true, tab_group::top},
 	  {screen::pages, "/admin/pages", "Pages", true, tab_group::content},
 	  {screen::robots, "/admin/robots", "Robots", true, tab_group::content},
@@ -67,6 +69,11 @@ namespace admin
 	  {screen::media, "/admin/media", "Media", true, tab_group::content},
 	  // Under /admin/media in the URL, its own tab in the bar.
 	  {screen::people, "/admin/media/people", "People", true, tab_group::content},
+	  // The team documents (spec 2026-12-07-team-documents-design.md):
+	  // administer_site's alone. may_open's `full` is the only access that
+	  // answers true for it, so a drafter or an uploader never sees the tab
+	  // and gets the site's 404 at every path under it.
+	  {screen::documents, "/admin/documents", "Documents", true, tab_group::content},
 	  // Gated on manage_users rather than administer_site, and routed by
 	  // northtown_app ahead of render_admin_screen (admin/accounts_view.cpp);
 	  // every role that reaches the admin frame holds both.

@@ -208,6 +208,12 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/terminals_view.cpp
+  # /admin/documents: the team documents' headings and rows, and the store
+  # that deletes a row with its file.
+  ${CMAKE_SOURCE_DIR}/src/admin/documents_admin.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_store.cpp
   # /admin/accounts: the table and its Manage and Create bodies, the record
   # link (attendance::record_path) and the claim link's QR.
   ${CMAKE_SOURCE_DIR}/src/admin/accounts_view.cpp
@@ -337,6 +343,13 @@ add_executable(test_migrator test_migrator.cpp
 target_include_directories(test_migrator PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_migrator PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_migrator)
+
+# test_immediate_transaction — rollback() on db::immediate_transaction and
+# db::read_then_write. Header-only under test, no extra sources.
+add_executable(test_immediate_transaction test_immediate_transaction.cpp)
+target_include_directories(test_immediate_transaction PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_immediate_transaction PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_immediate_transaction)
 
 # test_content_db — tier 1 entities and queries
 add_executable(test_content_db test_content_db.cpp
@@ -1302,6 +1315,64 @@ add_executable(test_tray_store test_tray_store.cpp
 target_include_directories(test_tray_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_tray_store PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_tray_store)
+
+# test_document_db — the documents domain's rows and the visibility rule.
+add_executable(test_document_db test_document_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_document_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_document_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_document_db)
+
+# test_document_store — accept_document, and a document's row and file together.
+add_executable(test_document_store test_document_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
+  ${NTR_IMAGE_GUARD_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_document_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_document_store PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_document_store)
+
+# test_document_resource — /document/<id>: the id path, the visibility rule read
+# fresh on every request, the file, and the download's headers and name. The
+# auth chain is there for the reason test_attachment_resource's stanza gives
+# (handleRequest opens a read-only user_db per request).
+add_executable(test_document_resource test_document_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
+  ${NTR_IMAGE_GUARD_SRC}
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_document_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_document_resource PRIVATE
+  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_document_resource)
+
+# test_documents_view — /documents: the documents a member's role may open,
+# under the headings that have any, the empty sentence, and a coach's
+# "Visible to" line. Stands up a render_context, so the admin screen group.
+add_executable(test_documents_view test_documents_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/documents_view.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_documents_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_documents_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_documents_view)
+
+# test_documents_admin — /admin/documents: headings and documents in order,
+# moved, renamed and deleted, each press re-checked, and the no-JavaScript
+# pages. The admin screen group carries the documents sources.
+add_executable(test_documents_admin test_documents_admin.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_documents_admin PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_documents_admin PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_documents_admin)
 
 # test_image_shrink — media::shrink_image against libvips-made fixtures.
 add_executable(test_image_shrink test_image_shrink.cpp
@@ -2423,3 +2494,10 @@ add_executable(test_request_limit test_request_limit.cpp)
 target_include_directories(test_request_limit PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_request_limit PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_request_limit)
+
+# test_file_types — the one file-type list shared by task attachments and
+# the team documents page. Header-only, no Wt.
+add_executable(test_file_types test_file_types.cpp)
+target_include_directories(test_file_types PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_file_types PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_file_types)

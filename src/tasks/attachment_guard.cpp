@@ -5,6 +5,7 @@
 #include <ranges>
 #include <stdexcept>
 
+#include "media/file_types.hpp"
 #include "media/image_shrink.hpp"
 #include "text.hpp"
 
@@ -64,7 +65,7 @@ namespace tasks
 
 		bool on_allow_list(const std::string& ext)
 		{
-			return std::ranges::contains(allowed_extensions, ext);
+			return media::is_file_kind(ext);
 		}
 	} // namespace
 

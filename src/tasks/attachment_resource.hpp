@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "auth/session_data.hpp"
+#include "media/file_types.hpp"
 
 // Serves task attachments -- member-uploaded files attached to a task,
 // stored under <media-dir>/tasks/ (outside git, like all of media/, per
@@ -47,18 +48,13 @@ public:
 	// anything client-supplied, per the brief's containment requirement.
 	static std::string stored_name_for(long long id, std::string_view kind);
 
-	// The closed set of `kind` values this store can ever hold, because
-	// nothing writes anything else into it: the four image kinds
-	// attachment_guard sniffs (the site's own: JPEG, PNG, WebP, SVG), plus
-	// its document allow-list.
-	static constexpr std::array<std::string_view, 10> allowed_kinds{
-	  "jpeg", "png", "webp", "svg", "pdf", "csv", "txt", "step", "stl", "f3d",
-	};
-
+	// The closed set of `kind` values this store can ever hold is
+	// media::file_kinds plus media::image_file_kinds (media/file_types.hpp),
+	// because nothing writes anything else into it.
 	static bool is_allowed_kind(std::string_view kind);
 
 	// Parses "<positive-integer>.<kind>" from a request path -- one leading
-	// '/' tolerated, kind checked against allowed_kinds -- and returns kind
+	// '/' tolerated, kind checked against media::is_served_kind -- and returns kind
 	// on success. Anything else is refused here, before the path ever
 	// reaches safe_resolve: an extra path segment, a missing or a second
 	// dot, a non-digit id, an id-only or kind-only string, an unknown kind,
@@ -105,21 +101,13 @@ public:
 	// (/attachment/2.step?name=setup.bat), Caddy's file_server ignores
 	// query strings in production so it did nothing there anyway, and
 	// Task 15 has the real, row-sourced display_name for this job.
+	//
+	// A filename, should this ever offer one, goes through
+	// media::disposition_fallback_name and media::rfc5987_encode
+	// (media/download_headers.hpp), as /document/'s does: never a second
+	// sanitizer here.
 	static std::optional<std::string> disposition_for_kind(std::string_view kind);
 
-	// The quoted-string form of a Content-Disposition filename parameter is
-	// broken by a literal '"' or '\', and any control character -- CR/LF
-	// most importantly -- injects a second header line if placed there
-	// unsanitized (attachment_guard's base-name reduction strips path
-	// separators only; it does not touch these). This keeps printable ASCII
-	// other than '"' and '\' verbatim, drops every control character
-	// (CR/LF included) rather than substituting something that could itself
-	// be structurally significant, and replaces non-ASCII bytes with '_'
-	// rather than attempting RFC 5987 filename* encoding, which this
-	// suggested-name-only feature does not need. An input that is empty, or
-	// becomes empty after sanitization, comes back as nullopt: no filename
-	// parameter at all beats a fabricated one.
-	//
 	// True when session may reach this resource at all: a live, unexpired
 	// token (verified against the database in handleRequest) belonging to a
 	// user whose role currently holds use_task_board -- the same capability
@@ -132,10 +120,12 @@ public:
 	// rather than a reason code a caller might be tempted to surface.
 	static bool authorized(const auth::session_data& session);
 
-	// The two headers set on EVERY response from this resource, refusals
-	// included -- identical to media_resource's hardened CSP and nosniff,
-	// for the same reason: the store holds member-uploaded bytes and a
-	// document opened at a URL must be inert.
+	// The headers set on EVERY response from this resource, refusals
+	// included: media::private_file_headers() (media/download_headers.hpp),
+	// the one set /unlisted/ and /document/ send too -- media_resource's
+	// hardened CSP and nosniff, and no-store, private, for the same reason:
+	// the store holds member-uploaded bytes and a document opened at a URL
+	// must be inert.
 	//
 	// Exposed as pure data, taking no request or outcome, because
 	// Wt::Http::Response cannot be constructed outside Wt itself in 4.13.1

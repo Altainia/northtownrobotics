@@ -22,9 +22,10 @@ namespace ui
 		bool operator==(const focus_target&) const = default;
 	};
 
-	// One control in the member area (a link, the mail icon, the bell): the id
-	// the focus is given back to, and the widget whose subtree may hold it
-	// (the bell's toggle, or a row of its open panel).
+	// One control in the member area (a link: member-documents, member-tasks,
+	// member-attendance, member-admin; the mail icon; the bell): the id the
+	// focus is given back to, and the widget whose subtree may hold it (the
+	// bell's toggle, or a row of its open panel).
 	struct header_control
 	{
 		std::string  focus_id;

@@ -228,9 +228,16 @@
     column-gap: v.$space-sm;
   }
 
+  // With Documents first for every member, an administrator's area
+  // ("Documents", "Tasks", "Attendance", "Admin", the mail icon and the bell)
+  // is wider than a 390px row on its own; wrapping lets it shrink to what fits
+  // and take a second line inside its band, never the page sideways.
   .member-area {
     margin-left: 0;
     padding: v.$space-xs;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
   // A coach's area ("Tasks", "Attendance", "Admin" and the bell) is wider

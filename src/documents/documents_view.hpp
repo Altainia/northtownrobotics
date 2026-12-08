@@ -1,0 +1,27 @@
+#pragma once
+
+#include <Wt/WContainerWidget.h>
+
+#include "documents/document_db.hpp"
+
+struct render_context; // widgets/render_context.hpp
+
+namespace documents
+{
+	// /documents (spec 2026-12-07-team-documents-design.md, "Who sees what"
+	// and "The member area"): one h1, "Documents" (#documents-heading); an h2
+	// per heading holding anything the viewer may open (documents::may_open),
+	// in the headings' order, and a list of those documents in theirs. Each is
+	// its title as a page link to /document/<id> (a download, never a new
+	// tab), its description when it has one, "<type label>, <size>", and, for
+	// an administer_site holder whose own role is not in the document's set,
+	// its "Visible to: …" line. With nothing to open, #documents-empty says so.
+	//
+	// Read once, at construction: a role or a set changed since shows at the
+	// next load, and the download itself re-checks on every request.
+	class documents_view : public Wt::WContainerWidget
+	{
+	public:
+		documents_view(const render_context& ctx, document_db& db);
+	};
+} // namespace documents

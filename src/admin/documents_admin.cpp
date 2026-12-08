@@ -1,0 +1,1417 @@
+#include "admin/documents_admin.hpp"
+
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WCheckBox.h>
+#include <Wt/WComboBox.h>
+#include <Wt/WEnvironment.h>
+#include <Wt/WFileUpload.h>
+#include <Wt/WLabel.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+
+#include <algorithm>
+#include <charconv>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+#include "admin/admin_routes.hpp"
+#include "admin/admin_shell.hpp"
+#include "admin/revocation.hpp"
+#include "admin/upload_form.hpp"
+#include "auth/capability.hpp"
+#include "auth/role.hpp"
+#include "documents/document_store.hpp"
+#include "media/request_limit.hpp"
+#include "tasks/attachment_limits.hpp"
+#include "text.hpp"
+#include "widgets/button.hpp"
+#include "widgets/confirm_popup.hpp"
+#include "widgets/dirty_form.hpp"
+#include "widgets/focus.hpp"
+#include "widgets/form_checkbox.hpp"
+#include "widgets/modal_dialog.hpp"
+#include "widgets/page_link.hpp"
+#include "widgets/render_context.hpp"
+#include "widgets/scripted_slot.hpp"
+#include "widgets/scroll_region.hpp"
+#include "widgets/ui_text.hpp"
+
+namespace admin
+{
+	namespace
+	{
+		constexpr std::string_view list_path      = "/admin/documents";
+		constexpr std::string_view headings_path  = "/admin/documents/headings";
+		constexpr std::string_view heading_form_id = "documents-heading-form";
+		// The document form's id, and its dirty-form id.
+		constexpr std::string_view document_form_id = "documents-form";
+		constexpr std::string_view no_heading_yet   = "Add a heading first.";
+		constexpr std::string_view upload_note =
+		  "Files are shared exactly as uploaded, including any location a camera saved in a photo.";
+		// What a refusal of administer_site says it may no longer do.
+		constexpr std::string_view permission_phrase = "manage team documents";
+
+		std::string heading_path(long long id) { return std::string{headings_path} + "/" + std::to_string(id); }
+		std::string heading_delete_path(long long id) { return heading_path(id) + "/delete"; }
+		std::string document_path(long long id) { return std::string{list_path} + "/" + std::to_string(id); }
+		std::string document_delete_path(long long id) { return document_path(id) + "/delete"; }
+
+		// A whole path segment as an id: digits only, no sign, no trailing
+		// junk, never an exception on what a visitor typed.
+		std::optional<long long> parse_id(std::string_view text)
+		{
+			if(text.empty() || !std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; }))
+			{
+				return std::nullopt;
+			}
+			long long  value  = 0;
+			const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+			if(result.ec != std::errc{} || result.ptr != text.data() + text.size())
+			{
+				return std::nullopt;
+			}
+			return value;
+		}
+
+		documents_admin_deps deps_from(const render_context& ctx)
+		{
+			return documents_admin_deps{
+			  .db            = *ctx.documents,
+			  .media_dir     = ctx.media_dir,
+			  .users         = ctx.users,
+			  .session       = ctx.session,
+			  .on_signed_out = ctx.on_signed_out,
+			};
+		}
+
+		// The re-check every press runs before it acts: nullopt when the
+		// sign-in has ended (the caller returns at once and does nothing
+		// more), empty to go ahead, else the sentence to report.
+		std::optional<std::string> press_refusal(documents_admin_deps& deps, const std::string& what_did_not_happen)
+		{
+			if(refresh_actor(deps.users, deps.session, deps.on_signed_out) == actor_state::signed_out)
+			{
+				return std::nullopt;
+			}
+			if(!auth::can(deps.session.capabilities, auth::capability::administer_site))
+			{
+				return access_changed_message(what_did_not_happen, std::string{permission_phrase});
+			}
+			return std::string{};
+		}
+
+		std::optional<documents::heading_entry> find_heading(documents::document_db& db, long long id)
+		{
+			for(auto& h: db.headings())
+			{
+				if(h.id == id)
+				{
+					return std::move(h);
+				}
+			}
+			return std::nullopt;
+		}
+
+		bool heading_has_documents(documents::document_db& db, long long id)
+		{
+			return std::ranges::any_of(db.documents(), [id](const auto& d) { return d.heading_id == id; });
+		}
+
+		// Back to the list: a redirect without JavaScript, so the address
+		// names the list it shows.
+		void go_to_list()
+		{
+			auto* const app = Wt::WApplication::instance();
+			if(app->environment().ajax())
+			{
+				app->setInternalPath(std::string{list_path}, true);
+				return;
+			}
+			// Absolute: bookmarkUrl is relative to this page.
+			app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(std::string{list_path})));
+		}
+
+		Wt::WAnchor* add_back_link(Wt::WContainerWidget* parent)
+		{
+			auto* const back = parent->addNew<Wt::WAnchor>(ui::page_link(std::string{list_path}));
+			ui::set_plain_text(back, "Back to documents");
+			back->setId("documents-back");
+			back->setStyleClass("documents-back");
+			return back;
+		}
+
+		// A page link drawn as a button, for a control that opens a popup
+		// with JavaScript and a page without.
+		void add_link_button(Wt::WContainerWidget* parent, const std::string& label, const std::string& path,
+		                     const std::string& id, ui::button_kind kind, ui::button_size size,
+		                     const std::string& accessible_name)
+		{
+			auto* const link = parent->addNew<Wt::WAnchor>(ui::page_link(path));
+			ui::set_plain_text(link, label);
+			link->setId(id);
+			ui::style_as_button(link, kind, size);
+			if(!accessible_name.empty())
+			{
+				link->setAttributeValue("aria-label", Wt::WString::fromUTF8(accessible_name));
+			}
+		}
+
+		// The heading form, the popup's and the page's: the title field, Save
+		// following the form, and Cancel (a close request) in the popup or
+		// "Back to documents" on the page.
+		form_field build_heading_form(Wt::WContainerWidget* parent, const std::string& title, bool is_new, bool popup,
+		                              const std::string& summary_id, const std::function<void()>& on_save)
+		{
+			auto* const form = parent->addNew<Wt::WContainerWidget>();
+			form->setStyleClass("documents-heading-form");
+			ui::track_dirty(form, std::string{heading_form_id});
+
+			auto edit = std::make_unique<Wt::WLineEdit>();
+			edit->setAttributeValue("autocomplete", "off");
+			auto* const raw   = edit.get();
+			auto        field = add_form_field(form, "documents-heading-title", "Heading", std::move(edit), true);
+			raw->setValueText(Wt::WString::fromUTF8(title));
+			raw->enterPressed().connect([on_save] { on_save(); });
+
+			auto* const actions = form->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("documents-form-actions");
+			const std::string label = is_new ? "Add heading" : "Save heading";
+			auto* const save = ui::add_button(actions, label, ui::button_kind::primary, "documents-heading-save");
+			// Without JavaScript the page is one form: the browser's own
+			// required check would stop the press before the server could say
+			// what is missing in the site's words.
+			save->setAttributeValue("formnovalidate", "formnovalidate");
+			ui::follow_dirty(save, std::string{heading_form_id}, label, summary_id);
+			save->clicked().connect([on_save] { on_save(); });
+
+			if(popup)
+			{
+				auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "documents-heading-cancel");
+				cancel->setAttributeValue("type", "button");
+				cancel->setAttributeValue("data-dialog-action", "request-close");
+			}
+			else
+			{
+				add_back_link(actions);
+			}
+			return field;
+		}
+
+		ui::confirmation delete_document_question(const documents::document_entry& d)
+		{
+			return ui::confirmation{
+			  .question     = "Delete " + d.title + "?",
+			  .explanation  = "Members will no longer be able to download it.",
+			  .safe_label   = "Cancel",
+			  .action_label = "Delete document",
+			  .action_kind  = ui::button_kind::destructive,
+			  .id           = "documents-delete-document",
+			  .must_type    = std::nullopt,
+			  .on_confirm   = {},
+			  .on_cancel    = {},
+			  .details      = {},
+			};
+		}
+
+		ui::confirmation delete_heading_question(const documents::heading_entry& h)
+		{
+			return ui::confirmation{
+			  .question     = "Delete the heading " + h.title + "?",
+			  .explanation  = "It has no documents under it, so nothing else is removed.",
+			  .safe_label   = "Cancel",
+			  .action_label = "Delete heading",
+			  .action_kind  = ui::button_kind::destructive,
+			  .id           = "documents-delete-heading",
+			  .must_type    = std::nullopt,
+			  .on_confirm   = {},
+			  .on_cancel    = {},
+			  .details      = {},
+			};
+		}
+
+		// ── The no-JavaScript pages ─────────────────────────────────────────
+
+		// /admin/documents/headings/new and /admin/documents/headings/<id>:
+		// the popup's form as a page. A save goes back to the list.
+		class heading_page: public Wt::WContainerWidget
+		{
+		public:
+			heading_page(documents_admin_deps deps, std::optional<long long> id):
+			  m_deps{std::move(deps)},
+			  m_id{id}
+			{
+				setStyleClass("documents-page-form");
+				m_status.attach(this, "documents-admin-summary");
+				std::string title;
+				if(m_id.has_value())
+				{
+					const auto heading = find_heading(m_deps.db, *m_id);
+					if(!heading.has_value())
+					{
+						ui::add_paragraph(this, documents::heading_sentence_for(documents::document_error::heading_not_found))
+						  ->setId("documents-gone");
+						add_back_link(this);
+						return;
+					}
+					title = heading->title;
+				}
+				m_field = build_heading_form(this, title, !m_id.has_value(), false, "documents-admin-summary",
+				                             [this] { save(); });
+			}
+
+		private:
+			void save()
+			{
+				if(m_field.control == nullptr)
+				{
+					return;
+				}
+				const auto refusal = press_refusal(m_deps, "saved");
+				if(!refusal.has_value())
+				{
+					return;
+				}
+				if(!refusal->empty())
+				{
+					m_status.report(*refusal);
+					return;
+				}
+				clear_field_error(m_field);
+				const auto typed  = m_field.control->valueText().toUTF8();
+				const auto result = m_id.has_value()
+				                      ? m_deps.db.rename_heading(*m_id, typed)
+				                      : m_deps.db.add_heading(typed).transform([](long long) {});
+				if(!result)
+				{
+					const auto sentence = documents::heading_sentence_for(result.error());
+					if(result.error() == documents::document_error::empty_title)
+					{
+						set_field_error(m_field, sentence);
+					}
+					m_status.report(sentence);
+					return;
+				}
+				go_to_list();
+			}
+
+			documents_admin_deps     m_deps;
+			std::optional<long long> m_id;
+			status_region            m_status;
+			form_field               m_field;
+		};
+
+		// /admin/documents/<id>/delete and /admin/documents/headings/<id>/delete:
+		// the popup's question in place, with its ids. Cancel and a delete go
+		// back to the list; a refusal is said here.
+		class delete_page: public Wt::WContainerWidget
+		{
+		public:
+			delete_page(documents_admin_deps deps, long long id, bool heading):
+			  m_deps{std::move(deps)},
+			  m_id{id},
+			  m_heading{heading}
+			{
+				setStyleClass("documents-page-form");
+				m_status.attach(this, "documents-admin-summary");
+
+				ui::confirmation question;
+				if(m_heading)
+				{
+					const auto found = find_heading(m_deps.db, m_id);
+					if(!found.has_value())
+					{
+						gone(documents::document_error::heading_not_found);
+						return;
+					}
+					if(heading_has_documents(m_deps.db, m_id))
+					{
+						gone(documents::document_error::heading_not_empty);
+						return;
+					}
+					question = delete_heading_question(*found);
+				}
+				else
+				{
+					const auto found = m_deps.db.find(m_id);
+					if(!found.has_value())
+					{
+						gone(documents::document_error::not_found);
+						return;
+					}
+					question = delete_document_question(*found);
+				}
+				question.on_confirm = [this](const std::string&) { confirm(); };
+				question.on_cancel  = [] { go_to_list(); };
+				ui::add_inline_confirmation(this, std::move(question));
+			}
+
+		private:
+			void gone(documents::document_error e)
+			{
+				ui::add_paragraph(this, documents::heading_sentence_for(e))->setId("documents-gone");
+				add_back_link(this);
+			}
+
+			void confirm()
+			{
+				const auto refusal = press_refusal(m_deps, "deleted");
+				if(!refusal.has_value())
+				{
+					return;
+				}
+				if(!refusal->empty())
+				{
+					m_status.report(*refusal);
+					return;
+				}
+				const auto result = m_heading ? m_deps.db.delete_heading(m_id)
+				                              : documents::remove_document(m_deps.db, m_deps.media_dir, m_id);
+				if(!result)
+				{
+					m_status.report(documents::heading_sentence_for(result.error()));
+					return;
+				}
+				go_to_list();
+			}
+
+			documents_admin_deps m_deps;
+			long long            m_id;
+			bool                 m_heading;
+			status_region        m_status;
+		};
+	} // namespace
+
+	// ── document_form ────────────────────────────────────────────────────────
+
+	document_form::document_form(documents_admin_deps deps, options opts):
+	  m_deps{std::move(deps)},
+	  m_options{std::move(opts)}
+	{
+		setStyleClass("documents-form");
+		const auto headings = m_deps.db.headings();
+		std::optional<documents::document_entry> editing;
+		if(m_options.editing.has_value())
+		{
+			editing = m_deps.db.find(*m_options.editing);
+			if(!editing.has_value())
+			{
+				m_sentence = documents::sentence_for(documents::document_error::not_found);
+				return;
+			}
+		}
+		if(headings.empty())
+		{
+			m_sentence = std::string{no_heading_yet};
+			return;
+		}
+		m_ready = true;
+
+		ui::track_dirty(this, std::string{document_form_id});
+		m_status.attach(this, m_options.summary_id, false);
+
+		if(!editing.has_value())
+		{
+			// WFileUpload is not a WFormWidget, so add_form_field cannot label
+			// it; a <label> around it does, whatever element its Ajax upgrade
+			// puts the real <input> in (upload_form.cpp says why at length).
+			auto* const group = addNew<Wt::WContainerWidget>();
+			group->setHtmlTagName("label");
+			group->setStyleClass("field");
+			// Named first: the scripts below capture its id.
+			group->setId("documents-file-group");
+			auto* const caption = group->addNew<Wt::WText>("File");
+			caption->setStyleClass("field-caption");
+			m_file = group->addNew<Wt::WFileUpload>();
+			m_file->setId("documents-file");
+			hide_upload_iframe(group, m_file);
+
+			ui::add_paragraph(this,
+			                  "PDF, Word, Excel, PowerPoint, CSV, text, STEP, STL, F3D or an image (JPEG, PNG, WebP, "
+			                  "SVG), up to " +
+			                    std::to_string(tasks::attachment_ceiling_mb()) + " MB.",
+			                  "field-help")
+			  ->setId("documents-file-hint");
+			ui::add_paragraph(this, std::string{upload_note}, "field-help")->setId("documents-upload-note");
+			m_file_error = addNew<Wt::WText>();
+			m_file_error->setTextFormat(Wt::TextFormat::Plain);
+			m_file_error->setId("documents-file-error");
+			m_file_error->setInline(false);
+			m_file_error->setStyleClass("field-error");
+			if(Wt::WApplication::instance()->environment().ajax())
+			{
+				add_upload_preview(this, group, "documents-file");
+			}
+
+			m_file->changed().connect([this] { m_file_chosen = true; });
+			m_file->uploaded().connect([this] { uploaded(); });
+			m_file->fileTooLarge().connect([this](::int64_t) { server_refused(); });
+		}
+
+		auto title = std::make_unique<Wt::WLineEdit>();
+		title->setAttributeValue("autocomplete", "off");
+		auto* const title_edit = title.get();
+		m_title = add_form_field(this, "documents-title", "Title", std::move(title), true);
+		if(editing.has_value())
+		{
+			title_edit->setValueText(Wt::WString::fromUTF8(editing->title));
+		}
+
+		auto description = std::make_unique<Wt::WLineEdit>();
+		description->setAttributeValue("autocomplete", "off");
+		auto* const description_edit = description.get();
+		m_description =
+		  add_form_field(this, "documents-description", "Description (optional)", std::move(description), false);
+		if(editing.has_value())
+		{
+			description_edit->setValueText(Wt::WString::fromUTF8(editing->description));
+		}
+
+		auto combo = std::make_unique<Wt::WComboBox>();
+		auto* const select = combo.get();
+		int current = 0;
+		for(const auto& h: headings)
+		{
+			if(editing.has_value() && h.id == editing->heading_id)
+			{
+				current = static_cast<int>(m_heading_ids.size());
+			}
+			m_heading_ids.push_back(h.id);
+			select->addItem(Wt::WString::fromUTF8(h.title));
+		}
+		select->setCurrentIndex(current);
+		m_heading = add_form_field(this, "documents-heading-select", "Heading", std::move(combo), false);
+
+		m_roles = addNew<Wt::WContainerWidget>();
+		m_roles->setHtmlTagName("fieldset");
+		m_roles->setId("documents-roles");
+		m_roles->setStyleClass("field documents-roles");
+		m_roles->setAttributeValue("aria-describedby", "documents-roles-error");
+		ui::add_tagged(m_roles, "legend", "Who can open it");
+		for(const auto r: auth::all_roles)
+		{
+			auto* const row = m_roles->addNew<Wt::WContainerWidget>();
+			row->setStyleClass("documents-role-option");
+			auto* const box = row->addWidget(std::make_unique<ui::form_checkbox>());
+			box->setId("documents-role-" + std::string{auth::to_string(r)});
+			box->setChecked(editing.has_value() && (editing->roles & documents::role_bit(r)) != 0);
+			auto* const label = row->addNew<Wt::WLabel>();
+			ui::set_plain_text(label, std::string{documents::audience_label(r)});
+			label->setBuddy(box);
+			m_role_boxes.emplace_back(r, box);
+		}
+		m_roles_error = m_roles->addNew<Wt::WText>();
+		m_roles_error->setTextFormat(Wt::TextFormat::Plain);
+		m_roles_error->setId("documents-roles-error");
+		m_roles_error->setInline(false);
+		m_roles_error->setStyleClass("field-error");
+
+		auto* const actions = addNew<Wt::WContainerWidget>();
+		actions->setStyleClass("documents-form-actions");
+		const std::string label = editing.has_value() ? "Save document" : "Add document";
+		auto* const save = ui::add_button(actions, label, ui::button_kind::primary, "documents-save");
+		// Without JavaScript the page is one form: the browser's own required
+		// check would stop the press before the server could say what is
+		// missing in the site's words.
+		save->setAttributeValue("formnovalidate", "formnovalidate");
+		ui::follow_dirty(save, std::string{document_form_id}, label, m_options.summary_id);
+		save->clicked().connect([this] { press_save(); });
+		if(m_options.popup)
+		{
+			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "documents-cancel");
+			cancel->setAttributeValue("type", "button");
+			cancel->setAttributeValue("data-dialog-action", "request-close");
+		}
+		else
+		{
+			add_back_link(actions);
+		}
+	}
+
+	std::string document_form::read_spool()
+	{
+		if(m_file == nullptr || m_file->empty())
+		{
+			return {};
+		}
+		return text::read_file(m_file->spoolFileName()).value_or(std::string{});
+	}
+
+	void document_form::press_save()
+	{
+		if(!m_ready)
+		{
+			return;
+		}
+		if(m_file == nullptr)
+		{
+			deliver({}, {});
+			return;
+		}
+		// With JavaScript the file is sent now, and uploaded() delivers it.
+		// Without, it came with this post (Wt sets a WFileUpload's files
+		// before it runs the click), so it is here already.
+		if(Wt::WApplication::instance()->environment().ajax() && (m_file_chosen || !m_file->empty()))
+		{
+			m_awaiting_upload = true;
+			m_file->upload();
+			return;
+		}
+		deliver(m_file->empty() ? std::string{} : m_file->clientFileName().toUTF8(), read_spool());
+	}
+
+	void document_form::uploaded()
+	{
+		// Without JavaScript uploaded() fires while the post's values are
+		// still being set, before Save's click: that click delivers.
+		if(!m_awaiting_upload)
+		{
+			return;
+		}
+		m_awaiting_upload = false;
+		deliver(m_file->empty() ? std::string{} : m_file->clientFileName().toUTF8(), read_spool());
+	}
+
+	void document_form::server_refused()
+	{
+		// Over max-request-size: Wt refused the request before any of it
+		// arrived, so the signal carries a size and no name.
+		m_awaiting_upload = false;
+		const auto sentence = media::server_refused_sentence("uploaded");
+		clear_errors();
+		set_file_error(sentence);
+		m_status.report(sentence);
+	}
+
+	void document_form::clear_errors()
+	{
+		m_status.clear();
+		clear_field_error(m_title);
+		clear_field_error(m_heading);
+		m_roles_error->setText("");
+		m_roles->removeStyleClass("has-error");
+		if(m_file_error != nullptr)
+		{
+			m_file_error->setText("");
+		}
+	}
+
+	void document_form::set_roles_error(const std::string& sentence)
+	{
+		m_roles_error->setText(Wt::WString::fromUTF8(sentence));
+		m_roles->addStyleClass("has-error");
+	}
+
+	void document_form::set_file_error(const std::string& sentence)
+	{
+		if(m_file_error != nullptr)
+		{
+			m_file_error->setText(Wt::WString::fromUTF8(sentence));
+		}
+	}
+
+	void document_form::deliver(const std::string& client_filename, const std::string& bytes)
+	{
+		if(!m_ready)
+		{
+			return;
+		}
+		const bool adding  = !m_options.editing.has_value();
+		const auto refusal = press_refusal(m_deps, adding ? "added" : "saved");
+		if(!refusal.has_value())
+		{
+			// Signed out: the screen is retired. Nothing more.
+			return;
+		}
+		clear_errors();
+		if(!refusal->empty())
+		{
+			m_status.report(*refusal);
+			return;
+		}
+
+		std::vector<std::string> refusals;
+		const auto title = m_title.control->valueText().toUTF8();
+		if(text::is_blank(title))
+		{
+			const auto sentence = documents::sentence_for(documents::document_error::empty_title);
+			set_field_error(m_title, sentence);
+			refusals.push_back(sentence);
+		}
+		documents::role_set roles = 0;
+		for(const auto& [r, box]: m_role_boxes)
+		{
+			if(box->isChecked())
+			{
+				roles |= documents::role_bit(r);
+			}
+		}
+		if(roles == 0)
+		{
+			const auto sentence = documents::sentence_for(documents::document_error::no_roles);
+			set_roles_error(sentence);
+			refusals.push_back(sentence);
+		}
+		const auto index = static_cast<Wt::WComboBox*>(m_heading.control)->currentIndex();
+		std::optional<long long> heading;
+		if(index >= 0 && static_cast<std::size_t>(index) < m_heading_ids.size())
+		{
+			heading = m_heading_ids[static_cast<std::size_t>(index)];
+		}
+		else
+		{
+			const std::string sentence = "Choose a heading.";
+			set_field_error(m_heading, sentence);
+			refusals.push_back(sentence);
+		}
+
+		std::optional<documents::accepted_document> accepted;
+		if(adding)
+		{
+			const auto limit_mb = tasks::attachment_ceiling_mb();
+			std::expected<documents::accepted_document, std::string> file =
+			  std::unexpected{"This file is larger than the limit of " + std::to_string(limit_mb) + " MB."};
+			if(bytes.size() <= limit_mb * tasks::bytes_per_mb || text::is_blank(client_filename))
+			{
+				file = documents::accept_document(client_filename, bytes);
+			}
+			if(file)
+			{
+				accepted = std::move(*file);
+			}
+			else
+			{
+				set_file_error(file.error());
+				refusals.push_back(file.error());
+			}
+		}
+		if(!refusals.empty())
+		{
+			m_status.report(text::join(refusals, " "));
+			return;
+		}
+
+		const documents::document_fields fields{
+		  .heading_id  = *heading,
+		  .title       = title,
+		  .description = text::trim_copy(m_description.control->valueText().toUTF8()),
+		  .roles       = roles,
+		};
+		std::expected<long long, documents::document_error> result = std::unexpected{documents::document_error::busy};
+		if(adding)
+		{
+			result = documents::add_document(
+			  m_deps.db, m_deps.media_dir,
+			  documents::new_document{
+			    .fields = fields, .client_filename = accepted->display_name, .uploaded_by = m_deps.session.user_id},
+			  *accepted);
+		}
+		else
+		{
+			const auto id = *m_options.editing;
+			result = m_deps.db.update_document(id, fields).transform([id] { return id; });
+		}
+
+		if(!result)
+		{
+			const auto sentence = documents::sentence_for(result.error());
+			if(result.error() == documents::document_error::not_found)
+			{
+				if(m_options.gone)
+				{
+					// Last: the receiver may close the popup holding this form.
+					m_options.gone(sentence);
+					return;
+				}
+				m_status.report(sentence);
+				return;
+			}
+			if(result.error() == documents::document_error::heading_not_found)
+			{
+				set_field_error(m_heading, sentence);
+			}
+			m_status.report(sentence);
+			return;
+		}
+
+		ui::mark_clean(std::string{document_form_id});
+		const auto saved = text::trim_copy(title);
+		if(m_options.saved)
+		{
+			// Last, as gone above.
+			m_options.saved((adding ? "Added " : "Saved ") + saved + ".", *result);
+		}
+	}
+
+	namespace
+	{
+		// /admin/documents/new and /admin/documents/<id>: the popup's form as
+		// a page. A save goes back to the list.
+		class document_page: public Wt::WContainerWidget
+		{
+		public:
+			document_page(documents_admin_deps deps, std::optional<long long> id)
+			{
+				setStyleClass("documents-page-form");
+				auto* const form = addNew<document_form>(
+				  std::move(deps), document_form::options{
+				                     .editing    = id,
+				                     .popup      = false,
+				                     .summary_id = "documents-admin-summary",
+				                     .saved      = [](const std::string&, long long) { go_to_list(); },
+				                     .gone       = {},
+				                   });
+				if(!form->ready())
+				{
+					const auto sentence = form->sentence();
+					removeWidget(form);
+					ui::add_paragraph(this, sentence)->setId("documents-gone");
+					add_back_link(this);
+				}
+			}
+		};
+	} // namespace
+
+	// ── documents_admin ──────────────────────────────────────────────────────
+
+	documents_admin::documents_admin(documents_admin_deps deps):
+	  m_deps{std::move(deps)}
+	{
+		setStyleClass("documents-admin");
+		m_status.attach(this, "documents-admin-summary");
+		m_status.live()->setId("documents-admin-live");
+
+		ui::add_paragraph(this,
+		                  "Files members download from their Documents page, under headings. Each document opens "
+		                  "only for the roles ticked for it; coaches and admins can open every one.",
+		                  "documents-admin-intro");
+
+		m_list = addNew<Wt::WContainerWidget>();
+		m_list->setId("documents-admin-list");
+
+		auto* const actions = addNew<Wt::WContainerWidget>();
+		actions->setStyleClass("documents-admin-actions");
+		actions->addNew<ui::scripted_slot>(
+		  [this](Wt::WContainerWidget* slot) {
+			  auto* const add = ui::add_button(slot, "+ Add heading", ui::button_kind::secondary, "documents-add-heading");
+			  add->clicked().connect([this] { open_heading_form(std::nullopt); });
+			  m_add_heading = add;
+		  },
+		  [this](Wt::WContainerWidget* slot) {
+			  add_link_button(slot, "+ Add heading", std::string{headings_path} + "/new", "documents-add-heading",
+			                  ui::button_kind::secondary, ui::button_size::normal, {});
+			  m_add_heading = slot->widget(0);
+		  });
+		// With JavaScript a popup, and without, /admin/documents/new.
+		actions->addNew<ui::scripted_slot>(
+		  [this](Wt::WContainerWidget* slot) {
+			  auto* const add = ui::add_button(slot, "+ Add document", ui::button_kind::primary, "documents-add");
+			  add->clicked().connect([this] { open_document_form(std::nullopt); });
+			  m_add_document = add;
+		  },
+		  [this](Wt::WContainerWidget* slot) {
+			  add_link_button(slot, "+ Add document", std::string{list_path} + "/new", "documents-add",
+			                  ui::button_kind::primary, ui::button_size::normal, {});
+			  m_add_document = slot->widget(0);
+		  });
+
+		// Built once with the screen: a <dialog> is not a tag Wt can create
+		// in an Ajax update.
+		m_dialog  = addNew<ui::modal_dialog>("documents-heading-dialog", "Add a heading");
+		m_confirm = addNew<ui::confirm_popup>("documents-confirm");
+		m_document_dialog = addNew<ui::modal_dialog>("documents-dialog", "Add a document");
+
+		reload();
+	}
+
+	void documents_admin::reload()
+	{
+		m_list->clear();
+		m_heading_order.clear();
+		m_document_order.clear();
+		m_heading_of.clear();
+		m_rename_buttons.clear();
+
+		const auto headings = m_deps.db.headings();
+		std::map<long long, std::vector<documents::document_entry>> under;
+		for(auto& d: m_deps.db.documents())
+		{
+			m_document_order[d.heading_id].push_back(d.id);
+			m_heading_of[d.id] = d.heading_id;
+			under[d.heading_id].push_back(std::move(d));
+		}
+
+		if(headings.empty())
+		{
+			ui::add_paragraph(m_list, "No headings yet. Add a heading, then add documents under it.")
+			  ->setId("documents-admin-empty");
+			return;
+		}
+		for(std::size_t i = 0; i < headings.size(); ++i)
+		{
+			m_heading_order.push_back(headings[i].id);
+			add_heading_section(headings[i], under[headings[i].id], i, headings.size());
+		}
+	}
+
+	void documents_admin::add_heading_section(const documents::heading_entry&               heading,
+	                                          const std::vector<documents::document_entry>& docs,
+	                                          std::size_t index, std::size_t count)
+	{
+		const auto id      = heading.id;
+		const auto key     = std::to_string(id);
+		auto* const section = m_list->addNew<Wt::WContainerWidget>();
+		section->setHtmlTagName("section");
+		section->setId("documents-heading-" + key);
+		section->setStyleClass("documents-admin-heading");
+
+		auto* const bar = section->addNew<Wt::WContainerWidget>();
+		bar->setStyleClass("documents-admin-heading-bar");
+		auto* const title = ui::add_heading(bar, "h2", heading.title);
+		title->setId("documents-heading-name-" + key);
+		section->setAttributeValue("aria-labelledby", "documents-heading-name-" + key);
+
+		auto* const actions = bar->addNew<Wt::WContainerWidget>();
+		actions->setStyleClass("documents-admin-heading-actions");
+
+		auto* const up = ui::add_button(actions, "Move up", ui::button_kind::secondary, "documents-heading-up-" + key,
+		                                ui::button_size::small);
+		ui::set_button_label(up, "Move up", heading.title);
+		up->setDisabled(index == 0);
+		up->clicked().connect([this, id] { move_heading(id, documents::move::up); });
+
+		auto* const down = ui::add_button(actions, "Move down", ui::button_kind::secondary,
+		                                  "documents-heading-down-" + key, ui::button_size::small);
+		ui::set_button_label(down, "Move down", heading.title);
+		down->setDisabled(index + 1 == count);
+		down->clicked().connect([this, id] { move_heading(id, documents::move::down); });
+
+		const auto rename_name = "Rename… " + heading.title;
+		const auto delete_name = "Delete… " + heading.title;
+		actions->addNew<ui::scripted_slot>(
+		  [this, id, key, title = heading.title](Wt::WContainerWidget* slot) {
+			  auto* const rename = ui::add_button(slot, "Rename…", ui::button_kind::secondary,
+			                                      "documents-heading-rename-" + key, ui::button_size::small);
+			  ui::set_button_label(rename, "Rename…", title);
+			  rename->clicked().connect([this, id] { open_heading_form(id); });
+			  m_rename_buttons[id] = rename;
+		  },
+		  [id, key, rename_name](Wt::WContainerWidget* slot) {
+			  add_link_button(slot, "Rename…", heading_path(id), "documents-heading-rename-" + key,
+			                  ui::button_kind::secondary, ui::button_size::small, rename_name);
+		  });
+		actions->addNew<ui::scripted_slot>(
+		  [this, id, key, title = heading.title](Wt::WContainerWidget* slot) {
+			  auto* const remove = ui::add_button(slot, "Delete…", ui::button_kind::destructive,
+			                                      "documents-heading-delete-" + key, ui::button_size::small);
+			  ui::set_button_label(remove, "Delete…", title);
+			  remove->clicked().connect([this, id] { ask_delete_heading(id); });
+		  },
+		  [id, key, delete_name](Wt::WContainerWidget* slot) {
+			  add_link_button(slot, "Delete…", heading_delete_path(id), "documents-heading-delete-" + key,
+			                  ui::button_kind::destructive, ui::button_size::small, delete_name);
+		  });
+
+		if(docs.empty())
+		{
+			ui::add_paragraph(section, "No documents under this heading yet.", "documents-admin-none")
+			  ->setId("documents-heading-empty-" + key);
+			return;
+		}
+		auto* const rows = ui::add_scrolling_table(section, "Documents under " + heading.title,
+		                                           {"Document", "Type and size", "Who can open it", "Actions"});
+		for(std::size_t i = 0; i < docs.size(); ++i)
+		{
+			add_document_row(rows, docs[i], i, docs.size());
+		}
+	}
+
+	void documents_admin::add_document_row(Wt::WContainerWidget* rows, const documents::document_entry& d,
+	                                       std::size_t index, std::size_t count)
+	{
+		const auto id  = d.id;
+		const auto key = std::to_string(id);
+		auto* const row = ui::add_row(rows);
+		row->setId("documents-row-" + key);
+
+		ui::add_row_header(row, d.title);
+		ui::add_cell(row, documents::type_and_size(d));
+
+		auto* const roles = ui::add_data_cell(row, "documents-admin-roles");
+		auto* const list  = roles->addNew<Wt::WContainerWidget>();
+		list->setHtmlTagName("ul");
+		list->setStyleClass("documents-role-list");
+		for(const auto r: auth::all_roles)
+		{
+			if((d.roles & documents::role_bit(r)) != 0)
+			{
+				ui::add_tagged(list, "li", documents::audience_label(r), "documents-role");
+			}
+		}
+
+		auto* const actions = ui::add_data_cell(row, "documents-admin-row-actions");
+		auto* const up = ui::add_button(actions, "Move up", ui::button_kind::secondary, "documents-up-" + key,
+		                                ui::button_size::small);
+		ui::set_button_label(up, "Move up", d.title);
+		up->setDisabled(index == 0);
+		up->clicked().connect([this, id] { move_document(id, documents::move::up); });
+
+		auto* const down = ui::add_button(actions, "Move down", ui::button_kind::secondary, "documents-down-" + key,
+		                                  ui::button_size::small);
+		ui::set_button_label(down, "Move down", d.title);
+		down->setDisabled(index + 1 == count);
+		down->clicked().connect([this, id] { move_document(id, documents::move::down); });
+
+		const auto edit_name   = "Edit… " + d.title;
+		const auto delete_name = "Delete… " + d.title;
+		actions->addNew<ui::scripted_slot>(
+		  [this, id, key, title = d.title](Wt::WContainerWidget* slot) {
+			  auto* const edit = ui::add_button(slot, "Edit…", ui::button_kind::secondary, "documents-edit-" + key,
+			                                    ui::button_size::small);
+			  ui::set_button_label(edit, "Edit…", title);
+			  edit->clicked().connect([this, id] { open_document_form(id); });
+		  },
+		  [id, key, edit_name](Wt::WContainerWidget* slot) {
+			  add_link_button(slot, "Edit…", document_path(id), "documents-edit-" + key, ui::button_kind::secondary,
+			                  ui::button_size::small, edit_name);
+		  });
+		actions->addNew<ui::scripted_slot>(
+		  [this, id, key, title = d.title](Wt::WContainerWidget* slot) {
+			  auto* const remove = ui::add_button(slot, "Delete…", ui::button_kind::destructive,
+			                                      "documents-delete-" + key, ui::button_size::small);
+			  ui::set_button_label(remove, "Delete…", title);
+			  remove->clicked().connect([this, id] { ask_delete_document(id); });
+		  },
+		  [id, key, delete_name](Wt::WContainerWidget* slot) {
+			  add_link_button(slot, "Delete…", document_delete_path(id), "documents-delete-" + key,
+			                  ui::button_kind::destructive, ui::button_size::small, delete_name);
+		  });
+	}
+
+	bool documents_admin::may_act(const std::string& what_did_not_happen)
+	{
+		const auto refusal = press_refusal(m_deps, what_did_not_happen);
+		if(!refusal.has_value())
+		{
+			// Signed out: northtown_app has already moved the tab on and
+			// retired this screen. Nothing more.
+			return false;
+		}
+		if(!refusal->empty())
+		{
+			reload();
+			m_status.report(*refusal);
+			return false;
+		}
+		m_status.clear();
+		return true;
+	}
+
+	void documents_admin::refocus_after_move(const std::string& prefix_up, const std::string& prefix_down,
+	                                         const std::string& fallback, long long id, documents::move m,
+	                                         const std::vector<long long>& order)
+	{
+		const auto found = std::ranges::find(order, id);
+		if(found == order.end())
+		{
+			return;
+		}
+		const auto index = static_cast<std::size_t>(found - order.begin());
+		const bool first = index == 0;
+		const bool last  = index + 1 == order.size();
+		const auto key   = std::to_string(id);
+		std::string target;
+		if(first && last)
+		{
+			target = fallback + key;
+		}
+		else if(m == documents::move::up)
+		{
+			target = (first ? prefix_down : prefix_up) + key;
+		}
+		else
+		{
+			target = (last ? prefix_up : prefix_down) + key;
+		}
+		ui::focus_in_place({target});
+	}
+
+	void documents_admin::move_heading(long long id, documents::move m)
+	{
+		if(!may_act("moved"))
+		{
+			return;
+		}
+		const auto result = m_deps.db.move_heading(id, m);
+		reload();
+		if(!result)
+		{
+			m_status.report(documents::heading_sentence_for(result.error()));
+			return;
+		}
+		refocus_after_move("documents-heading-up-", "documents-heading-down-", "documents-heading-rename-", id, m,
+		                   m_heading_order);
+		const auto heading = find_heading(m_deps.db, id);
+		m_status.announce("Moved " + (heading.has_value() ? heading->title : std::string{"the heading"}) +
+		                  (m == documents::move::up ? " up." : " down."));
+	}
+
+	void documents_admin::move_document(long long id, documents::move m)
+	{
+		if(!may_act("moved"))
+		{
+			return;
+		}
+		const auto result = m_deps.db.move_document(id, m);
+		reload();
+		if(!result)
+		{
+			m_status.report(documents::sentence_for(result.error()));
+			return;
+		}
+		const auto heading = m_heading_of.find(id);
+		if(heading != m_heading_of.end())
+		{
+			refocus_after_move("documents-up-", "documents-down-", "documents-edit-", id, m,
+			                   m_document_order[heading->second]);
+		}
+		const auto entry = m_deps.db.find(id);
+		m_status.announce("Moved " + (entry.has_value() ? entry->title : std::string{"the document"}) +
+		                  (m == documents::move::up ? " up." : " down."));
+	}
+
+	void documents_admin::open_heading_form(std::optional<long long> id)
+	{
+		if(!may_act("changed"))
+		{
+			return;
+		}
+		std::string title;
+		if(id.has_value())
+		{
+			const auto heading = find_heading(m_deps.db, *id);
+			if(!heading.has_value())
+			{
+				reload();
+				m_status.report(documents::heading_sentence_for(documents::document_error::heading_not_found));
+				return;
+			}
+			title = heading->title;
+		}
+
+		m_editing           = id;
+		auto* const content = m_dialog->content();
+		content->clear();
+		// One new div, so everything below it is written as HTML.
+		auto* const holder = content->addNew<Wt::WContainerWidget>();
+		m_dialog_status.attach(holder, "documents-heading-dialog-summary", false);
+		m_heading_title = build_heading_form(holder, title, !id.has_value(), true, "documents-heading-dialog-summary",
+		                                     [this] { save_heading(); });
+		m_dialog->set_title(id.has_value() ? "Rename heading" : "Add a heading");
+		m_dialog->open();
+		m_heading_title.control->setFocus();
+	}
+
+	void documents_admin::save_heading()
+	{
+		if(m_heading_title.control == nullptr || !m_dialog->is_open())
+		{
+			return;
+		}
+		const auto refusal = press_refusal(m_deps, "saved");
+		if(!refusal.has_value())
+		{
+			return;
+		}
+		if(!refusal->empty())
+		{
+			m_dialog_status.report(*refusal);
+			return;
+		}
+		m_dialog_status.clear();
+		clear_field_error(m_heading_title);
+
+		const auto typed = m_heading_title.control->valueText().toUTF8();
+		long long  saved = m_editing.value_or(0);
+		std::expected<void, documents::document_error> result;
+		if(m_editing.has_value())
+		{
+			result = m_deps.db.rename_heading(*m_editing, typed);
+		}
+		else if(const auto added = m_deps.db.add_heading(typed); added)
+		{
+			saved = *added;
+		}
+		else
+		{
+			result = std::unexpected{added.error()};
+		}
+
+		if(!result)
+		{
+			const auto sentence = documents::heading_sentence_for(result.error());
+			if(result.error() == documents::document_error::empty_title)
+			{
+				set_field_error(m_heading_title, sentence);
+				m_dialog_status.report(sentence);
+				return;
+			}
+			if(result.error() != documents::document_error::heading_not_found)
+			{
+				// Busy: nothing changed, and the typing is still worth
+				// saving, so the popup stays with it.
+				m_dialog_status.report(sentence);
+				return;
+			}
+			// The heading went while the popup was open: nothing here to
+			// fix, so the popup closes and the list says why.
+			reload();
+			m_heading_title = form_field{};
+			if(m_add_heading != nullptr)
+			{
+				m_dialog->return_focus_to(*m_add_heading);
+			}
+			m_dialog->close();
+			m_status.report(sentence);
+			return;
+		}
+
+		const bool added = !m_editing.has_value();
+		reload();
+		m_heading_title = form_field{};
+		ui::mark_clean(std::string{heading_form_id});
+		const auto rename = m_rename_buttons.find(saved);
+		if(rename != m_rename_buttons.end() && rename->second != nullptr)
+		{
+			m_dialog->return_focus_to(*rename->second);
+		}
+		m_dialog->close();
+		const auto title = text::trim_copy(typed);
+		m_status.announce(added ? "Added the heading " + title + "." : "Renamed the heading to " + title + ".");
+	}
+
+	void documents_admin::ask_delete_heading(long long id)
+	{
+		if(!may_act("deleted"))
+		{
+			return;
+		}
+		const auto heading = find_heading(m_deps.db, id);
+		if(!heading.has_value())
+		{
+			reload();
+			m_status.report(documents::heading_sentence_for(documents::document_error::heading_not_found));
+			return;
+		}
+		// Asked only of an empty heading: a question whose answer is always
+		// "no" is worse than saying so at once.
+		if(heading_has_documents(m_deps.db, id))
+		{
+			// Redrawn first: the documents may be ones another session added
+			// since this list was drawn.
+			reload();
+			m_status.report(documents::heading_sentence_for(documents::document_error::heading_not_empty));
+			return;
+		}
+		auto question       = delete_heading_question(*heading);
+		question.on_confirm = [this, id, title = heading->title](const std::string&) {
+			auto* const self = this;
+			const auto  t    = title;
+			self->delete_heading(id, t);
+			self->m_confirm->focus_after(self->m_status, self->m_add_heading);
+		};
+		const auto* const opener = findById("documents-heading-delete-" + std::to_string(id));
+		m_confirm->ask(std::move(question), opener != nullptr ? *opener : static_cast<const Wt::WWidget&>(*this));
+	}
+
+	void documents_admin::delete_heading(long long id, const std::string& title)
+	{
+		if(!may_act("deleted"))
+		{
+			return;
+		}
+		const auto result = m_deps.db.delete_heading(id);
+		reload();
+		if(!result)
+		{
+			m_status.report(documents::heading_sentence_for(result.error()));
+			return;
+		}
+		m_status.announce("Deleted the heading " + title + ".");
+	}
+
+	void documents_admin::ask_delete_document(long long id)
+	{
+		if(!may_act("deleted"))
+		{
+			return;
+		}
+		const auto entry = m_deps.db.find(id);
+		if(!entry.has_value())
+		{
+			reload();
+			m_status.report(documents::sentence_for(documents::document_error::not_found));
+			return;
+		}
+		auto question       = delete_document_question(*entry);
+		question.on_confirm = [this, id, title = entry->title](const std::string&) {
+			auto* const self = this;
+			const auto  t    = title;
+			self->delete_document(id, t);
+			self->m_confirm->focus_after(self->m_status, self->m_add_heading);
+		};
+		const auto* const opener = findById("documents-delete-" + std::to_string(id));
+		m_confirm->ask(std::move(question), opener != nullptr ? *opener : static_cast<const Wt::WWidget&>(*this));
+	}
+
+	void documents_admin::delete_document(long long id, const std::string& title)
+	{
+		if(!may_act("deleted"))
+		{
+			return;
+		}
+		const auto result = documents::remove_document(m_deps.db, m_deps.media_dir, id);
+		reload();
+		if(!result)
+		{
+			m_status.report(documents::sentence_for(result.error()));
+			return;
+		}
+		m_status.announce("Deleted " + title + ".");
+	}
+
+	void documents_admin::open_document_form(std::optional<long long> id)
+	{
+		if(!may_act(id.has_value() ? "changed" : "added"))
+		{
+			return;
+		}
+		auto* const content = m_document_dialog->content();
+		content->clear();
+		// One new div, so everything below it is written as HTML.
+		auto* const holder = content->addNew<Wt::WContainerWidget>();
+		auto* const form   = holder->addNew<document_form>(
+		  m_deps, document_form::options{
+		              .editing    = id,
+		              .popup      = true,
+		              .summary_id = "documents-dialog-summary",
+		              .saved      = [this, editing = id.has_value()](const std::string& sentence,
+		                                                         long long          saved) {
+			              reload();
+			              const auto* const edit = findById("documents-edit-" + std::to_string(saved));
+			              if(editing && edit != nullptr)
+			              {
+				              m_document_dialog->return_focus_to(*edit);
+			              }
+			              else if(m_add_document != nullptr)
+			              {
+				              m_document_dialog->return_focus_to(*m_add_document);
+			              }
+			              m_document_dialog->close();
+			              m_status.announce(sentence);
+		              },
+		              .gone =
+		                [this](const std::string& sentence) {
+			                reload();
+			                if(m_add_document != nullptr)
+			                {
+				                m_document_dialog->return_focus_to(*m_add_document);
+			                }
+			                m_document_dialog->close();
+			                m_status.report(sentence);
+		                },
+		            });
+		if(!form->ready())
+		{
+			const auto sentence = form->sentence();
+			content->clear();
+			reload();
+			m_status.report(sentence);
+			return;
+		}
+		m_document_dialog->set_title(id.has_value() ? "Edit document" : "Add a document");
+		m_document_dialog->open();
+		form->title_field()->setFocus();
+	}
+
+	std::unique_ptr<Wt::WWidget> make_documents_screen(const std::string& path, const render_context& ctx)
+	{
+		if(ctx.documents == nullptr || (path != list_path && !path.starts_with(std::string{list_path} + "/")))
+		{
+			return nullptr;
+		}
+		const auto frame = [&ctx](const std::string& title) {
+			return std::make_unique<admin_shell>(screen::documents, title, access_of(ctx.session));
+		};
+
+		if(path == list_path)
+		{
+			auto shell = frame("Documents");
+			shell->body()->addNew<documents_admin>(deps_from(ctx));
+			return shell;
+		}
+
+		const std::string_view rest = std::string_view{path}.substr(list_path.size() + 1);
+		constexpr std::string_view headings = "headings/";
+		constexpr std::string_view del      = "/delete";
+		if(rest.starts_with(headings))
+		{
+			const auto tail = rest.substr(headings.size());
+			if(tail == "new")
+			{
+				auto shell = frame("Add a heading");
+				shell->body()->addNew<heading_page>(deps_from(ctx), std::nullopt);
+				return shell;
+			}
+			if(tail.ends_with(del))
+			{
+				const auto id = parse_id(tail.substr(0, tail.size() - del.size()));
+				if(!id.has_value())
+				{
+					return nullptr;
+				}
+				auto shell = frame("Delete a heading");
+				shell->body()->addNew<delete_page>(deps_from(ctx), *id, true);
+				return shell;
+			}
+			const auto id = parse_id(tail);
+			if(!id.has_value())
+			{
+				return nullptr;
+			}
+			auto shell = frame("Rename heading");
+			shell->body()->addNew<heading_page>(deps_from(ctx), *id);
+			return shell;
+		}
+		if(rest == "new")
+		{
+			auto shell = frame("Add a document");
+			shell->body()->addNew<document_page>(deps_from(ctx), std::nullopt);
+			return shell;
+		}
+		if(const auto id = parse_id(rest); id.has_value())
+		{
+			auto shell = frame("Edit document");
+			shell->body()->addNew<document_page>(deps_from(ctx), *id);
+			return shell;
+		}
+		if(rest.ends_with(del))
+		{
+			const auto id = parse_id(rest.substr(0, rest.size() - del.size()));
+			if(!id.has_value())
+			{
+				return nullptr;
+			}
+			auto shell = frame("Delete a document");
+			shell->body()->addNew<delete_page>(deps_from(ctx), *id, false);
+			return shell;
+		}
+		return nullptr;
+	}
+} // namespace admin

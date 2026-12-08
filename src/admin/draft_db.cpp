@@ -481,7 +481,10 @@ namespace admin
 		catch(const std::exception& e)
 		{
 			std::cerr << "draft_db: storing an unsaved copy failed: " << e.what() << "\n";
-			forget_unflushed(m_dbo);
+			// Caught here, so the guard would COMMIT on scope exit whatever
+			// was flushed before the failure: roll it back (which also
+			// forgets the session's cached changes).
+			guard->rollback();
 			return false;
 		}
 	}
@@ -644,7 +647,10 @@ namespace admin
 		catch(const std::exception& e)
 		{
 			std::cerr << "draft_db: removing an image from unsaved copies failed: " << e.what() << "\n";
-			forget_unflushed(m_dbo);
+			// Caught here, so the guard would COMMIT on scope exit whatever
+			// was flushed before the failure: roll it back (which also
+			// forgets the session's cached changes).
+			guard->rollback();
 			return false;
 		}
 	}

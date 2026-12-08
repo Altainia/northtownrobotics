@@ -333,6 +333,7 @@ test.describe.serial('no page scrolls sideways', () => {
     '/notifications',
     // The page below a row: the same row again (before/<its id + 1>).
     `/notifications/before/${Number(notificationId) + 1}`,
+    '/documents',
     '/tasks/archive',
     '/tasks/settings',
     '/tasks/settings/types/new',
@@ -359,6 +360,9 @@ test.describe.serial('no page scrolls sideways', () => {
     `/admin/events/${eventId}/preview/unsaved`,
     '/admin/media',
     '/admin/media/people',
+    '/admin/documents',
+    '/admin/documents/headings/new',
+    '/admin/documents/new',
     '/admin/media/tasks',
     '/admin/photos',
     '/admin/accounts',

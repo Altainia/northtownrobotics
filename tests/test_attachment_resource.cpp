@@ -4,11 +4,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <string>
 #include <system_error>
 
 #include "auth/capability.hpp"
 #include "auth/session_data.hpp"
+#include "media/file_types.hpp"
 #include "tasks/attachment_resource.hpp"
 
 namespace
@@ -94,11 +96,15 @@ TEST_CASE("an unknown id is a 404, not a directory listing", "[attachment_resour
 
 // ── parse_attachment_kind / is_allowed_kind ─────────────────────────────────
 
-TEST_CASE("is_allowed_kind checks against the closed ten-value set", "[attachment_resource]")
+TEST_CASE("is_allowed_kind checks against the closed thirteen-value set", "[attachment_resource]")
 {
-	for(const auto kind: attachment_resource::allowed_kinds)
+	for(const auto kinds: {std::span<const std::string_view>{media::file_kinds},
+	                       std::span<const std::string_view>{media::image_file_kinds}})
 	{
-		CHECK(attachment_resource::is_allowed_kind(kind));
+		for(const auto kind: kinds)
+		{
+			CHECK(attachment_resource::is_allowed_kind(kind));
+		}
 	}
 	CHECK_FALSE(attachment_resource::is_allowed_kind("exe"));
 	CHECK_FALSE(attachment_resource::is_allowed_kind("html"));
@@ -223,6 +229,7 @@ TEST_CASE("a WebP and an SVG are images, served inline with their own content ty
 TEST_CASE("mime_for_kind maps the document allow-list, and falls back for CAD formats", "[attachment_resource]")
 {
 	CHECK(attachment_resource::mime_for_kind("pdf") == "application/pdf");
+	CHECK(attachment_resource::mime_for_kind("docx") == "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
 	CHECK(attachment_resource::mime_for_kind("csv") == "text/csv");
 	CHECK(attachment_resource::mime_for_kind("txt") == "text/plain");
 	CHECK(attachment_resource::mime_for_kind("step") == "application/octet-stream");

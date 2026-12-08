@@ -1,0 +1,472 @@
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+import {
+  documentsTabAdminClaimLinkFile,
+  documentsTabAdminCredentials,
+  documentsTabAdminStateFile,
+} from '../playwright.config';
+import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
+import { claimAccount } from '../claim-flow';
+import { removeSeededDocument, seedDocument, pdfBytes, type SeededDocument } from '../document-fixtures';
+import { freshMembers, newContext } from '../fresh-member';
+import { clickSettled, gotoSettled, submitForm } from '../wt-helpers';
+
+// The Site admin Documents tab (spec 2026-12-07-team-documents-design.md, "The
+// Site admin tab"): a coach adds headings, reorders them, renames one and
+// deletes the empty ones, with scripts (popups) and without (pages); a heading
+// with a document under it is not deleted; and the tab is the ordinary 404 for
+// a drafter. Then documents: a coach uploads a PDF for Parents only, a parent
+// downloads it and a student cannot, the coach adds Students and the student
+// can, and once the coach deletes it the parent's link is the 404, with scripts
+// and without. Headings are this file's own ("E2E tab …") and gone at the end.
+
+test.describe.configure({ mode: 'serial', retries: 0 });
+
+const PASSWORD = 'northtown-documents-tab-secret';
+const members = freshMembers({
+  prefix: 'e2e-doctab-',
+  adminStateFile: documentsTabAdminStateFile,
+  password: PASSWORD,
+});
+
+let coach: { username: string; password: string } | undefined;
+let drafter: { username: string; password: string } | undefined;
+let parent: { username: string; password: string } | undefined;
+let student: { username: string; password: string } | undefined;
+let full: SeededDocument | undefined;
+
+async function signIn(page: Page, who: { username: string; password: string }) {
+  await gotoSettled(page, '/members');
+  await submitForm(
+    page,
+    [
+      ['#signin-username', who.username],
+      ['#signin-password', who.password],
+    ],
+    'main .button-primary',
+  );
+  await expect(page.locator('.account-panel')).toBeVisible();
+}
+
+async function signedIn(browser: Browser, who: { username: string; password: string }, javaScriptEnabled = true) {
+  const context = await newContext(browser, javaScriptEnabled);
+  const page = await context.newPage();
+  await signIn(page, who);
+  return { context, page };
+}
+
+// The ids of the headings drawn, in order.
+async function headingOrder(page: Page): Promise<string[]> {
+  return page
+    .locator('#documents-admin-list > section')
+    .evaluateAll((sections) => sections.map((s) => s.id.replace('documents-heading-', '')));
+}
+
+async function headingIdNamed(page: Page, title: string): Promise<string> {
+  const heading = page.locator('#documents-admin-list h2', { hasText: title });
+  await expect(heading).toHaveCount(1);
+  return ((await heading.getAttribute('id')) ?? '').replace('documents-heading-name-', '');
+}
+
+test('the documents tab admin claims the account; a coach and a drafter are made', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const claim = readFileSync(documentsTabAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
+    expect(claim, 'no claim link in the --create-admin output').toMatch(CLAIM_LINK);
+    await claimAccount(page, claim, documentsTabAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+    await signIn(page, documentsTabAdminCredentials);
+    await context.storageState({ path: documentsTabAdminStateFile });
+  } finally {
+    await context.close();
+  }
+  coach = await members.create(browser, 'coach', 'Coach');
+  drafter = await members.create(browser, 'drafter');
+  parent = await members.create(browser, 'parent', 'Parent');
+  student = await members.create(browser, 'student', 'Student');
+  const admin = await members.adminPage(browser);
+  try {
+    const id = await openManagePage(admin.page, drafter.username);
+    await clickSettled(admin.page, `#content-drafter-${id}`);
+    await expect(manageStatus(admin.page)).toContainText('can now draft site content.');
+  } finally {
+    await admin.context.close();
+  }
+  full = seedDocument({
+    heading: `E2E tab full ${Date.now().toString(36)}`,
+    title: 'E2E tab document',
+    roles: ['coach'],
+    bytes: pdfBytes('documents-admin.spec'),
+  });
+});
+
+test('with scripts, a coach adds two headings, reorders them, renames one and deletes the empty ones', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const { context, page } = await signedIn(browser, coach!);
+  try {
+    const stamp = Date.now().toString(36);
+    const first = `E2E tab first ${stamp}`;
+    const second = `E2E tab second ${stamp}`;
+    await gotoSettled(page, '/admin/documents');
+    await expect(page.locator('h1')).toHaveText('Documents');
+    await expect(page.locator('nav[aria-label="Admin sections"] a[aria-current="page"] .admin-tab-label')).toHaveText(
+      'Documents',
+    );
+
+    for (const title of [first, second]) {
+      await clickSettled(page, '#documents-add-heading');
+      const dialog = page.locator('dialog#documents-heading-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await page.locator('#documents-heading-title').fill(title);
+      await clickSettled(page, '#documents-heading-save');
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator('#documents-admin-live')).toContainText(`Added the heading ${title}.`);
+    }
+    const firstId = await headingIdNamed(page, first);
+    const secondId = await headingIdNamed(page, second);
+    const before = await headingOrder(page);
+    expect(before.indexOf(firstId)).toBe(before.indexOf(secondId) - 1);
+
+    // The second up past the first, and the focus stays on the moved heading.
+    await clickSettled(page, `#documents-heading-up-${secondId}`);
+    await expect
+      .poll(async () => {
+        const after = await headingOrder(page);
+        return after.indexOf(secondId) === after.indexOf(firstId) - 1;
+      })
+      .toBe(true);
+    await expect(page.locator(':focus')).toHaveAttribute('id', new RegExp(`^documents-heading-(up|down)-${secondId}$`));
+
+    // Rename the first.
+    const renamed = `E2E tab renamed ${stamp}`;
+    await clickSettled(page, `#documents-heading-rename-${firstId}`);
+    await expect(page.locator('#documents-heading-title')).toHaveValue(first);
+    await page.locator('#documents-heading-title').fill(renamed);
+    await clickSettled(page, '#documents-heading-save');
+    await expect(page.locator(`#documents-heading-name-${firstId}`)).toHaveText(renamed);
+
+    // A heading with a document under it is not deleted, and nothing asks.
+    await clickSettled(page, `#documents-heading-delete-${full!.headingId}`);
+    await expect(page.locator('#documents-admin-summary')).toHaveText('Move or delete its documents first.');
+    await expect(page.locator('dialog#documents-confirm[open]')).toHaveCount(0);
+
+    // The empty ones go, behind their question.
+    for (const id of [secondId, firstId]) {
+      await clickSettled(page, `#documents-heading-delete-${id}`);
+      await expect(page.locator('dialog#documents-confirm[open]')).toBeVisible();
+      await clickSettled(page, '#documents-delete-heading-action');
+      await expect(page.locator(`#documents-heading-${id}`)).toHaveCount(0);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('without scripts, the same on pages of their own', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await signedIn(browser, coach!, false);
+  try {
+    const stamp = Date.now().toString(36);
+    const first = `E2E tab plain one ${stamp}`;
+    const second = `E2E tab plain two ${stamp}`;
+    for (const title of [first, second]) {
+      await gotoSettled(page, '/admin/documents');
+      await page.locator('#documents-add-heading').click();
+      await expect(page).toHaveURL(/\/admin\/documents\/headings\/new$/);
+      await submitForm(page, [['#documents-heading-title', title]], '#documents-heading-save');
+      await expect(page).toHaveURL(/\/admin\/documents$/);
+    }
+    const firstId = await headingIdNamed(page, first);
+    const secondId = await headingIdNamed(page, second);
+
+    await submitForm(page, [], `#documents-heading-down-${firstId}`);
+    await expect
+      .poll(async () => {
+        const after = await headingOrder(page);
+        return after.indexOf(secondId) === after.indexOf(firstId) - 1;
+      })
+      .toBe(true);
+
+    const renamed = `E2E tab plain renamed ${stamp}`;
+    await page.locator(`#documents-heading-rename-${firstId}`).click();
+    await expect(page).toHaveURL(new RegExp(`/admin/documents/headings/${firstId}$`));
+    await submitForm(page, [['#documents-heading-title', renamed]], '#documents-heading-save');
+    await expect(page.locator(`#documents-heading-name-${firstId}`)).toHaveText(renamed);
+
+    for (const id of [firstId, secondId]) {
+      await page.locator(`#documents-heading-delete-${id}`).click();
+      await expect(page).toHaveURL(new RegExp(`/admin/documents/headings/${id}/delete$`));
+      await submitForm(page, [], '#documents-delete-heading-action');
+      await expect(page).toHaveURL(/\/admin\/documents$/);
+      await expect(page.locator(`#documents-heading-${id}`)).toHaveCount(0);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+// The document's row id under a heading, once it is drawn there.
+async function documentIdUnder(page: Page, headingId: string, title: string): Promise<string> {
+  const row = page.locator(`#documents-heading-${headingId} tr[id^="documents-row-"]`, { hasText: title });
+  await expect(row).toHaveCount(1);
+  return ((await row.getAttribute('id')) ?? '').replace('documents-row-', '');
+}
+
+// What `who` gets at a document's address, as their own signed-in browser asks.
+async function downloadAs(browser: Browser, who: { username: string; password: string }, id: string) {
+  const { context, page } = await signedIn(browser, who);
+  try {
+    const response = await page.request.get(`/document/${id}`);
+    return { status: response.status(), body: response.status() === 200 ? await response.body() : Buffer.alloc(0) };
+  } finally {
+    await context.close();
+  }
+}
+
+for (const javaScriptEnabled of [true, false]) {
+  const how = javaScriptEnabled ? 'with scripts' : 'without scripts';
+
+  test(`${how}, a coach uploads a document for parents, opens it to students, then deletes it`, async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const stamp = Date.now().toString(36);
+    const headingTitle = `E2E tab documents ${javaScriptEnabled ? 'scripted' : 'plain'} ${stamp}`;
+    const title = `E2E tab permission slip ${stamp}`;
+    const bytes = pdfBytes(`documents-admin.spec ${how} ${stamp}`);
+    const { context, page } = await signedIn(browser, coach!, javaScriptEnabled);
+    let headingId = '';
+    try {
+      // A heading to put it under.
+      if (javaScriptEnabled) {
+        await gotoSettled(page, '/admin/documents');
+        await clickSettled(page, '#documents-add-heading');
+        await page.locator('#documents-heading-title').fill(headingTitle);
+        await clickSettled(page, '#documents-heading-save');
+        await expect(page.locator('dialog#documents-heading-dialog[open]')).toHaveCount(0);
+      } else {
+        await gotoSettled(page, '/admin/documents/headings/new');
+        await submitForm(page, [['#documents-heading-title', headingTitle]], '#documents-heading-save');
+        await expect(page).toHaveURL(/\/admin\/documents$/);
+      }
+      headingId = await headingIdNamed(page, headingTitle);
+
+      // Upload and save, one press: Parents only.
+      if (javaScriptEnabled) {
+        await clickSettled(page, '#documents-add');
+        await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+      } else {
+        await page.locator('#documents-add').click();
+        await expect(page).toHaveURL(/\/admin\/documents\/new$/);
+      }
+      await expect(page.locator('#documents-upload-note')).toHaveText(
+        'Files are shared exactly as uploaded, including any location a camera saved in a photo.',
+      );
+      await page
+        .locator('#documents-file-group input[type="file"]')
+        .setInputFiles({ name: 'Permission slip.pdf', mimeType: 'application/pdf', buffer: bytes });
+      await submitForm(
+        page,
+        [
+          ['#documents-title', title],
+          ['#documents-heading-select', { option: headingTitle }],
+          ['#documents-role-parent', { checked: true }],
+        ],
+        '#documents-save',
+      );
+      if (javaScriptEnabled) {
+        await expect(page.locator('dialog#documents-dialog[open]')).toHaveCount(0);
+        await expect(page.locator('#documents-admin-live')).toHaveText(`Added ${title}.`);
+      } else {
+        await expect(page).toHaveURL(/\/admin\/documents$/);
+      }
+      const id = await documentIdUnder(page, headingId, title);
+      await expect(page.locator(`#documents-row-${id}`)).toContainText('Parents');
+
+      // A parent downloads it, byte for byte, from /documents.
+      {
+        const viewer = await signedIn(browser, parent!, javaScriptEnabled);
+        try {
+          await gotoSettled(viewer.page, '/documents');
+          const link = viewer.page.locator(`#document-link-${id}`);
+          await expect(link).toHaveText(title);
+          const response = await viewer.page.request.get(`/document/${id}`);
+          expect(response.status()).toBe(200);
+          expect((await response.body()).equals(bytes)).toBe(true);
+          expect(response.headers()['content-disposition']).toContain('attachment');
+        } finally {
+          await viewer.context.close();
+        }
+      }
+      // A student does not see it, and its address is the 404.
+      {
+        const viewer = await signedIn(browser, student!, javaScriptEnabled);
+        try {
+          await gotoSettled(viewer.page, '/documents');
+          await expect(viewer.page.locator(`#document-link-${id}`)).toHaveCount(0);
+          expect((await viewer.page.request.get(`/document/${id}`)).status()).toBe(404);
+        } finally {
+          await viewer.context.close();
+        }
+      }
+
+      // The coach adds Students.
+      if (javaScriptEnabled) {
+        await clickSettled(page, `#documents-edit-${id}`);
+        await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+        await expect(page.locator('#documents-file-group')).toHaveCount(0);
+        await expect(page.locator('#documents-title')).toHaveValue(title);
+        await submitForm(page, [['#documents-role-student', { checked: true }]], '#documents-save');
+        await expect(page.locator('dialog#documents-dialog[open]')).toHaveCount(0);
+        await expect(page.locator('#documents-admin-live')).toHaveText(`Saved ${title}.`);
+      } else {
+        await page.locator(`#documents-edit-${id}`).click();
+        await expect(page).toHaveURL(new RegExp(`/admin/documents/${id}$`));
+        await expect(page.locator('#documents-file-group')).toHaveCount(0);
+        await submitForm(page, [['#documents-role-student', { checked: true }]], '#documents-save');
+        await expect(page).toHaveURL(/\/admin\/documents$/);
+      }
+      await expect(page.locator(`#documents-row-${id}`)).toContainText('Students');
+      const asStudent = await downloadAs(browser, student!, id);
+      expect(asStudent.status).toBe(200);
+      expect(asStudent.body.equals(bytes)).toBe(true);
+
+      // Deleted: the parent's link is now the 404.
+      if (javaScriptEnabled) {
+        await clickSettled(page, `#documents-delete-${id}`);
+        await expect(page.locator('dialog#documents-confirm[open]')).toBeVisible();
+        await clickSettled(page, '#documents-delete-document-action');
+      } else {
+        await page.locator(`#documents-delete-${id}`).click();
+        await expect(page).toHaveURL(new RegExp(`/admin/documents/${id}/delete$`));
+        await submitForm(page, [], '#documents-delete-document-action');
+        await expect(page).toHaveURL(/\/admin\/documents$/);
+      }
+      await expect(page.locator(`#documents-row-${id}`)).toHaveCount(0);
+      expect((await downloadAs(browser, parent!, id)).status).toBe(404);
+    } finally {
+      await context.close();
+    }
+
+    // The heading goes too.
+    const cleanup = await signedIn(browser, coach!);
+    try {
+      await gotoSettled(cleanup.page, '/admin/documents');
+      await clickSettled(cleanup.page, `#documents-heading-delete-${headingId}`);
+      await clickSettled(cleanup.page, '#documents-delete-heading-action');
+      await expect(cleanup.page.locator(`#documents-heading-${headingId}`)).toHaveCount(0);
+    } finally {
+      await cleanup.context.close();
+    }
+  });
+}
+
+test('with scripts, a refused add says each sentence on its field and keeps the typing', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { context, page } = await signedIn(browser, coach!);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    await clickSettled(page, '#documents-add');
+    await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+    await submitForm(page, [['#documents-title', 'E2E tab refused']], '#documents-save');
+    await expect(page.locator('#documents-file-error')).toHaveText('Choose a file to upload.');
+    await expect(page.locator('#documents-roles-error')).toHaveText('Choose at least one role.');
+    await expect(page.locator('#documents-title')).toHaveValue('E2E tab refused');
+    await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+// A refused add after the file has gone up: with scripts, Save starts the
+// upload and the refusal is found once it arrives. Saving again must post the
+// same file again and add exactly one document, holding those bytes (review
+// I2: the reading of WFileUpload.C that says it does, as a test).
+test('with scripts, an add refused for its roles after the upload saves once a role is ticked', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const stamp = Date.now().toString(36);
+  const headingTitle = `E2E tab resave ${stamp}`;
+  const title = `E2E tab resaved ${stamp}`;
+  const bytes = pdfBytes(`documents-admin.spec resave ${stamp}`);
+  const { context, page } = await signedIn(browser, coach!);
+  let headingId = '';
+  try {
+    await gotoSettled(page, '/admin/documents');
+    await clickSettled(page, '#documents-add-heading');
+    await page.locator('#documents-heading-title').fill(headingTitle);
+    await clickSettled(page, '#documents-heading-save');
+    await expect(page.locator('dialog#documents-heading-dialog[open]')).toHaveCount(0);
+    headingId = await headingIdNamed(page, headingTitle);
+
+    await clickSettled(page, '#documents-add');
+    await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+    await page
+      .locator('#documents-file-group input[type="file"]')
+      .setInputFiles({ name: 'Resaved.pdf', mimeType: 'application/pdf', buffer: bytes });
+    await submitForm(
+      page,
+      [
+        ['#documents-title', title],
+        ['#documents-heading-select', { option: headingTitle }],
+      ],
+      '#documents-save',
+    );
+    await expect(page.locator('#documents-roles-error')).toHaveText('Choose at least one role.');
+    await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+    await expect(page.locator(`#documents-heading-${headingId} tr[id^="documents-row-"]`)).toHaveCount(0);
+
+    await submitForm(page, [['#documents-role-parent', { checked: true }]], '#documents-save');
+    await expect(page.locator('dialog#documents-dialog[open]')).toHaveCount(0);
+    await expect(page.locator('#documents-admin-live')).toHaveText(`Added ${title}.`);
+    await expect(page.locator(`#documents-heading-${headingId} tr[id^="documents-row-"]`)).toHaveCount(1);
+    const id = await documentIdUnder(page, headingId, title);
+    const asParent = await downloadAs(browser, parent!, id);
+    expect(asParent.status).toBe(200);
+    expect(asParent.body.equals(bytes)).toBe(true);
+
+    await clickSettled(page, `#documents-delete-${id}`);
+    await clickSettled(page, '#documents-delete-document-action');
+    await expect(page.locator(`#documents-row-${id}`)).toHaveCount(0);
+    await clickSettled(page, `#documents-heading-delete-${headingId}`);
+    await clickSettled(page, '#documents-delete-heading-action');
+    await expect(page.locator(`#documents-heading-${headingId}`)).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('the tab and every page under it is the ordinary 404 for a drafter, and not in their tab bar', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, drafter!);
+  try {
+    await gotoSettled(page, '/admin/pages');
+    await expect(page.locator('#admin-nav-content .admin-tab-label')).not.toContainText(['Documents']);
+    for (const address of [
+      '/admin/documents',
+      '/admin/documents/headings/new',
+      '/admin/documents/new',
+      `/admin/documents/${full!.id}`,
+      `/admin/documents/headings/${full!.headingId}`,
+      `/admin/documents/${full!.id}/delete`,
+    ]) {
+      const response = await page.goto(address);
+      expect(response?.status(), address).toBe(404);
+      await expect(page.locator('main h1')).toHaveText('Page not found');
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test.afterAll(async ({ browser }) => {
+  test.setTimeout(30_000 + members.count() * 8_000);
+  removeSeededDocument(full);
+  await members.deleteAll(browser);
+});

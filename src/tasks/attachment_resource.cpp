@@ -12,6 +12,7 @@
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "auth/user_db.hpp"
+#include "media/download_headers.hpp"
 #include "media/resolve_within.hpp"
 #include "tasks/task.hpp"
 
@@ -32,7 +33,7 @@ std::string attachment_resource::stored_name_for(long long id, std::string_view 
 
 bool attachment_resource::is_allowed_kind(std::string_view kind)
 {
-	return std::ranges::contains(allowed_kinds, kind);
+	return media::is_served_kind(kind);
 }
 
 std::optional<std::string> attachment_resource::parse_attachment_kind(const std::string& request_path)
@@ -118,39 +119,7 @@ bool attachment_resource::is_image_kind(std::string_view kind)
 
 std::string attachment_resource::mime_for_kind(std::string_view kind)
 {
-	if(kind == "jpeg")
-	{
-		return "image/jpeg";
-	}
-	if(kind == "png")
-	{
-		return "image/png";
-	}
-	if(kind == "webp")
-	{
-		return "image/webp";
-	}
-	if(kind == "svg")
-	{
-		return "image/svg+xml";
-	}
-	if(kind == "pdf")
-	{
-		return "application/pdf";
-	}
-	if(kind == "csv")
-	{
-		return "text/csv";
-	}
-	if(kind == "txt")
-	{
-		return "text/plain";
-	}
-	// step, stl, f3d: no browser-meaningful MIME type exists for the CAD
-	// formats. Unreachable for anything else -- kind has already passed
-	// is_allowed_kind by the time this is called from handleRequest -- kept
-	// as a defensive default rather than an unreachable-marked branch.
-	return "application/octet-stream";
+	return std::string{media::mime_for_kind(kind)};
 }
 
 std::optional<std::string> attachment_resource::disposition_for_kind(std::string_view kind)
@@ -169,14 +138,9 @@ bool attachment_resource::authorized(const auth::session_data& session)
 
 std::vector<std::pair<std::string, std::string>> attachment_resource::hardened_headers()
 {
-	return {
-	  {"Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox"},
-	  {"X-Content-Type-Options", "nosniff"},
-	  // Member-only files, student photographs among them, as /unlisted/
-	  // serves: kept by no shared cache, and not in a shop computer's disk
-	  // cache for the next person at it to bring back after a sign-out.
-	  {"Cache-Control", "no-store, private"},
-	};
+	// Member-only files, student photographs among them: the one set every
+	// member-file resource sends (see media/download_headers.hpp).
+	return media::private_file_headers();
 }
 
 void attachment_resource::refuse(Wt::Http::Response& response)

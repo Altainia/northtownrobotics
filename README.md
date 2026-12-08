@@ -170,6 +170,17 @@ site without the Pi: register a terminal, save its key to a file, then
 It queues offline (`offline` / `online`), types entries in the past (`at "yesterday 18:05" 101`)
 and keeps its list of numbers from each reply, as the protocol says the Pi must.
 
+### Team documents' downloads
+
+A team document downloads from `/document/<id>`, a mounted resource that checks, on every
+request, that the visitor is signed in and holds `administer_site` or a role the document is
+shared with, reading the document's row fresh each time; anyone else gets the site's ordinary
+404. The files are in `media/documents/`, stored exactly as uploaded (an SVG is not cleaned), and
+every one is sent as a download (`Content-Disposition: attachment`) under the media CSP. In
+production **`/document/*` must reach the app through Caddy's `reverse_proxy`, never a
+`file_server` block**, exactly as `/attachment/*`, or none of those checks runs; the `Caddyfile`
+has its own block for it with the hardened headers forced by `header_down`.
+
 ## Prerequisites
 
 - Wt 4.15.0 (WPasswordEdit::setTextVisible, the password show/hide toggle, is new in 4.15)
@@ -735,7 +746,7 @@ attachment is uploaded.
 name — is handled exactly as a site image upload is, by the same code: up to 40 MB received,
 every camera detail stripped, a photo shrunk and stored at no more than 8 MB, and an SVG rebuilt
 by the site's allow-list (what that removed is said on the new attachment's row, "Removed from the
-SVG: …"). Any other file must be STEP, STL, F3D, PDF, CSV or TXT, and is stored as it is, up to
+SVG: …"). Any other file must be PDF, Word, Excel, PowerPoint, CSV, TXT, STEP, STL or F3D, and is stored as it is, up to
 **Largest task attachment (MB)** in Board settings' Attachments card (`/tasks/settings`, default
 40). That setting runs from 1 to this server's ceiling, shown beside the field: `max-request-size`
 in `wt_config.xml` (51200 KB, 50 MB, in `wt_config.template.xml`) less 2 MB for the request's other
@@ -933,8 +944,8 @@ that is ever retired gets a line in `robots::legacy_redirects()`, the single tab
 its 301 redirects from (and the e2e suite checks every one).
 
 **Reserved slugs:** `asset`, `claim`, `verify`, `robots`, `admin`, `tasks`, `attachment`,
-`theme`, `unlisted`, `attendance`, `account`, `notifications`, `css`, `js`, `fonts` and
-`wt-resources`. Each
+`theme`, `unlisted`, `attendance`, `account`, `notifications`, `documents`, `document`, `css`,
+`js`, `fonts` and `wt-resources`. Each
 is a path prefix that a mounted resource or static directory (claimed by Wt's httpd before a
 request ever reaches the app) or the app's own routing (dispatched before page lookup)
 answers first, so a page slugged e.g. `asset` would be permanently, silently unreachable

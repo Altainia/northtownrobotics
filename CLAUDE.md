@@ -97,6 +97,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-06-editors-design.md` — group 5: event date and time controls with All
   day and "Happening now", the Markdown toolbar with its link popup and per-field preview, @mention
   suggestions, and task attachments taking the site's images with a Board limit for other files
+- `docs/superpowers/specs/2026-12-07-team-documents-design.md` — team documents: `/documents` for
+  every signed-in role, each document open to the roles a coach ticked, the Site admin Documents tab,
+  and why `/document/<id>` is checked on every request and the files are stored byte for byte
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -187,7 +190,7 @@ to its own page, `/admin/worklists/missing`, `unlisted`, `unused`, `needs-input`
 to its editor), then Recent changes and the export. The tab bar (since the navigation
 spec, `2026-12-05-navigation-notifications-design.md`) is six top tabs, Overview · Content ·
 Accounts · Terminals · History · Inbox, and, inside any content screen, a second row: Pages · Robots ·
-Sponsors · Events · Photos · Media · People, the current one `aria-current="page"` and Content
+Sponsors · Events · Photos · Media · People · Documents, the current one `aria-current="page"` and Content
 `aria-current="true"`. Each row is one line that scrolls sideways on a phone in its own
 `ui::add_scroll_region` (`#admin-nav-top`, named "Site admin"; `#admin-nav-content`, named by the
 Content tab), every tab a page link with `ui::in_session`. Both rows come from `admin_screens`
@@ -310,7 +313,8 @@ cleared by a role change to anything else): "Allow uploading photos" (`upload_ph
 `auth_user.photo_uploader`) and "Allow drafting site content" (`draft_content`,
 `auth_user.content_drafter`), which implies uploading in the session set. Both are OR-ed into the
 session like `edit_attendance`, never returned by `capabilities_for()`. **Who opens what in `/admin`
-is one table**, `admin::access_of` / `may_open` (`admin_routes.hpp`): `administer_site` everything; a
+is one table**, `admin::access_of` / `may_open` (`admin_routes.hpp`): `administer_site` everything (the
+Documents tab, `/admin/documents` and every page under it, is theirs alone); a
 drafter `/admin` (the drafts tile only), `/admin/pages`, `/admin/robots`, `/admin/sponsors` and
 `/admin/events`, each item's editor, its `/preview` and its `/preview/unsaved`, `/admin/photos` and
 `/admin/worklists/drafts`; an uploader `/admin/photos` alone (and `/admin` sends them there);
@@ -552,6 +556,32 @@ names are listed, put in place empty when the field takes the focus and filled o
 region that arrives holding its text is often not read).
 Without JavaScript there is no list, and typing a name mentions as before.
 
+Team documents (spec `2026-12-07-team-documents-design.md`) is complete: the `documents` domain and
+`src/documents/` (headings, documents, a document's roles one bit set, `documents::may_open`), the
+members' `/documents` page, the `/document/<id>` download (hazards, below), and the Site admin
+**Documents** tab, `/admin/documents` (`src/admin/documents_admin.cpp`, `administer_site` only, last in
+the Content row): a section per heading with Move up / Move down, Rename… and Delete… (only when empty:
+"Move or delete its documents first."), and per document Move up / Move down, Edit… and Delete…, every
+press re-checking the sign-in and `administer_site`. **Adding and editing is one form**,
+`admin::document_form` (`#documents-form`), in `#documents-dialog` or, without JavaScript, on
+`/admin/documents/new` and `/admin/documents/<id>`: File (adding only), Title, Description (one line,
+optional), Heading (the first by default), "Who can open it" (five `ui::form_checkbox`es,
+`#documents-role-<role>`), the upload note and Save. **Upload and the first save are one press**: with
+JavaScript Save starts the upload and `uploaded()` delivers it, without it the file came with the post,
+and either way `document_form::deliver` checks every field (each refusal on its field, the typing kept),
+holds the file to `tasks::attachment_ceiling_mb()` ("This file is larger than the limit of N MB."),
+then `documents::accept_document` and `add_document`; an edit is `document_db::update_document` and
+never offers a file. A request over `max-request-size` is `fileTooLarge`, said with
+`media::server_refused_sentence("uploaded")`. "+ Add document" with no heading yet says "Add a heading
+first." and opens nothing. **No `document_db` write throws**: each runs in `write_under_lock`, which
+catches a `Wt::Dbo::Exception` anywhere in it, a COMMIT that cannot get the exclusive lock among them,
+rolls back through `read_then_write::rollback` (so the long-lived session keeps nothing queued for its
+next transaction to flush) and answers `busy` ("nothing changed", the lock not had) or `failed`
+(anything else, logged); a busy heading save keeps its popup and the typing. **A delete is the row, then
+the file**: `remove_document` commits the row's delete (`document_db::remove_row`) and only then removes
+the file, so a failed commit keeps both, and a file that will not go is logged and left, an orphan no
+row names, while the delete answers success.
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
@@ -586,9 +616,31 @@ loudly at seed time. `paths::claimed_prefixes` is the single list; add a line th
 resource or adding a static prefix. `paths::reserved_slugs` also holds the retired GoDaddy robot
 paths (`paths::legacy_robot_paths`,
 each a 301 mounted at its own path, so a page slugged `tim-16` would be shadowed). `claimed_prefixes`
-currently holds sixteen entries: `asset`, `claim`, `verify`,
+currently holds eighteen entries: `asset`, `claim`, `verify`,
 `robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `account`, `notifications`,
-`css`, `js`, `fonts` and `wt-resources`. `notifications` is `/notifications` and
+`documents`, `document`, `css`, `js`, `fonts` and `wt-resources`. `documents` is `/documents`, the team
+documents page, routed before page lookup, and `document` is `/document/<id>`, a document's download, a
+mounted resource: two first segments so that nothing is ever mounted under `/documents/` (the
+`/attendance` trap), and `/document/` must reach the app over the reverse proxy and never be
+file-served, like `/attachment/` (the `Caddyfile`'s own `handle /document/*` block): on every request
+`document_resource` (`src/documents/document_resource.cpp`) reads the session cookie and the row fresh
+(`documents::read_only_lookup`, which never migrates, so `main` opens `document_db` at startup), and
+answers only `documents::may_open`, everyone else the ordinary 404 byte for byte, sending every kind,
+an uncleaned SVG included, as `Content-Disposition: attachment` with `media::private_file_headers()`
+(`src/media/download_headers.hpp`: the CSP, `nosniff` and `no-store, private` that `/attachment/` and
+`/unlisted/` send too) and a name from `media::disposition_fallback_name` and `rfc5987_encode`, the one
+filename rule. **`/documents` is `northtown_app::try_documents_path`**, dispatched before page lookup beside
+`try_notifications_path`: signed in, any role, `documents::documents_view` (`src/documents/documents_view.cpp`:
+one `h1` "Documents", `#documents-heading`; an `h2` per heading holding anything `documents::may_open`
+lets the viewer open, `#documents-group-<id>`; each document its title as a `ui::page_link` to
+`/document/<id>` (a download, never a new tab), its description, "<type label>, <size>" through
+`media::type_label` and `text::human_size`, and for an `administer_site` holder whose own role is not
+ticked, `documents::visible_to_line`; nothing to open, `#documents-empty` "There are no documents for you
+yet."); signed out, and every address under `/documents/` (the bare `/documents/` too), the ordinary 404.
+The bare `/documents` reaches the app only because nothing is mounted under `/documents/`, and nothing
+may be (the `/attendance` trap). The member area's **Documents** link (`#member-documents`) is its first,
+for every signed-in role (a parent's only one), and a rebuild refocuses it like the others
+(`ui::member_area_focus`). `notifications` is `/notifications` and
 `/notifications/before/<id>`, the notifications page, dispatched before page lookup
 (`try_notifications_path`) and answering anyone without `use_task_board` with the ordinary 404; the
 bare `/notifications` reaches the app because nothing is mounted under it, and nothing may be.
@@ -695,6 +747,18 @@ with no row is not in the tray, and a row with no file draws nothing. A photo a 
 deleted from the Photos tab. The key stays neutral on purpose: it ends up in History and in
 `--export-content`, and a student's file name would put their name there for good.
 
+**`media/documents/` holds the team documents' files, outside git like the rest of `media/`.** Created
+on first upload, never provisioned; one `document` row each (domain `documents`,
+`documents::document_db`; `documents::add_document` / `remove_document` in
+`src/documents/document_store.hpp` write and remove the row and the file together), stored **byte for
+byte** (no shrink, no metadata stripping, no SVG clean: a photo keeps its camera's location, which the
+upload form says) under a **neutral name**, `<id>.<kind>`, never the uploaded name, which only the row
+keeps (`display_name`). Never file-served: only the `/document/<id>` download, which checks the
+document's roles. **Not site images**: no manifest entry, picker, tray, worklist, `/unlisted/`, History
+or `--export-content` reads it (`find_unlisted_files` scans `img/` and `pending/` only; a test in
+`test_media_store.cpp` and one in `test_image_picker.cpp` pin it). **Do not hand-copy files in or out**:
+a file with no row is nobody's, and a row with no file downloads nothing.
+
 **libvips 8.15's API only.** Raster uploads are decoded and re-encoded by libvips
 (`src/media/image_shrink.cpp`: `vips_image_new_from_buffer` for the header and the 100-megapixel
 bound, then `vips_thumbnail_buffer` with `export_profile` sRGB, which also applies the orientation,
@@ -786,8 +850,8 @@ provisioned up front — a `media/` tree copied from elsewhere without it works 
 attachment is added. **An image attachment goes through the site's image path**: anything that
 sniffs as JPEG, PNG, WebP or SVG is `media::prepare_upload`'s (40 MB received, shrunk, 8 MB stored,
 an SVG rebuilt by `clean_svg`, its notes said through `media::notes_sentence` on the new row), never
-a copy of it in `src/tasks`, and is served under the media CSP; anything else is the allow-list (STEP,
-STL, F3D, PDF, CSV, TXT) up to Board settings' "Largest task attachment (MB)"
+a copy of it in `src/tasks`, and is served under the media CSP; anything else is the allow-list
+(`media::file_kinds`: PDF, Word, Excel, PowerPoint, CSV, TXT, STEP, STL, F3D) up to Board settings' "Largest task attachment (MB)"
 (`task_settings.max_attachment_mb`, 1 to `tasks::attachment_ceiling_mb()`, which is the running
 server's `max-request-size` less 2 MB, `src/tasks/attachment_limits.hpp`), refused with "This file is
 larger than the board's limit of N MB."; a file over `max-request-size` itself, which Wt refuses first
@@ -815,7 +879,8 @@ digest time, every notification and whether it was read, every attachment row, a
 contact submission, every contact read mark, every account's email address and verification
 state, every member's Dates and times setting, every draft of a page, robot, sponsor and event, every
 person's unsaved copies of them (`unsaved_copy`), and the photo tray's rows (without
-which the files in `media/tray/` are nobody's), the mail outbox, and attendance: every student's
+which the files in `media/tray/` are nobody's), every team document's row and heading (without which
+the files in `media/documents/` are nobody's), the mail outbox, and attendance: every student's
 attendance number and who held each number when (the history every terminal entry is credited
 through), every entry the terminal sent and every correction to them, which forgotten sign-out
 notices each student has seen, and the roster change log the door terminal syncs from.
@@ -824,7 +889,10 @@ None of it is reproducible from `content/*.json`, and re-seeding discards all of
 **Seven domains carry real migrations; `tasks` is at version 7 and `auth` at version 7.** Two newer
 domains, `draft` (`content_draft`, `unsaved_copy`, `admin::draft_db`) and `tray` (`photo_tray`,
 `media::tray_db`), come from `createTables()` at their baseline. `tray` has no migration yet; the first
-column added to it needs the `pragma_table_info` guard. **`draft` is at version 4**: version 2 is the
+column added to it needs the `pragma_table_info` guard. An eighth domain, `documents`
+(`document_heading`, `document`, `documents::document_db`, a document's roles one integer bit set),
+also comes from `createTables()` at its baseline with no migration yet; the first column added to it
+needs the `pragma_table_info` guard. **`draft` is at version 4**: version 2 is the
 `unsaved_copy` table (guarded on `sqlite_master`), version 3 `unsaved_copy.photo_removed` (the
 takedown note) and version 4 `unsaved_copy.has_base_revision` and `base_revision` (the live revision a
 copy with no draft was made from), each column guarded on `pragma_table_info`, because version 2
@@ -902,7 +970,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Forty-four headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Forty-six headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -945,7 +1013,9 @@ the same way. The forty-third, `md_editor`, came with the editors group, so that
 gets one toolbar, one link popup and the server's own preview, and the task page's Write / Preview
 stopped being a copy of its own. The forty-fourth, `request_limit`, came with the editors leftovers,
 so that every upload's "larger than the server accepts" sentence says the running server's limit
-rather than a size written in. Adding another copy of any of these is the specific mistake
+rather than a size written in. The forty-fifth, `file_types`, came with the team documents page, so that task attachments and the documents page share one list of file kinds, MIME types and labels. The forty-sixth, `download_headers`, came with
+the documents' download, when `/document/` needed the headers `/attachment/` and `/unlisted/` each wrote
+out and a download name. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1108,7 +1178,11 @@ repeated that warning verbatim. `db::begin_immediate(conn, session)` returns
 `std::optional<immediate_transaction>` — `std::nullopt` when a transaction is already open,
 which each caller turns into its own refusal. Nine sites wrote the guard out by hand, and
 omitting it does not fail: it leaves a read-compare-write running deferred, which is the
-lost-update window `immediate_sqlite3` exists to close.
+lost-update window `immediate_sqlite3` exists to close. **A `Wt::Dbo::Transaction` commits when it
+goes out of scope with no exception in flight**, and so do these: a refusal found after a write, or
+an exception caught inside the guard, must call `rollback()`, which undoes the writes in the database
+and in the session's cache (a rolled-back `modify()` would otherwise be written by the session's
+next transaction); in `read_then_write`'s nested case it ends the caller's transaction too.
 
 **`src/widgets/modal_dialog.hpp` and `resources/js/dialog.js` — every popup.** `ui::modal_dialog`
 is a native `<dialog>`, opened modally, labelled by its own heading, with a visible Close as well
@@ -1595,6 +1669,23 @@ handlers (`/admin/media`'s upload form, the picker's Add tab, the Photos tab, an
 use it, and so does `tasks::attachment_ceiling_mb`. **A fifth upload's refusal uses it**, never a
 size written into a sentence.
 
+**`src/media/file_types.hpp` — the one list of file types.** `media::file_kinds` (pdf, docx, xlsx, pptx,
+csv, txt, step, stl, f3d) and `image_file_kinds` (jpeg, png, webp, svg), with `is_file_kind`,
+`is_served_kind`, `file_kind_for_name` (the last extension of a client's name, any case, only for a
+non-image kind: an image is judged by its bytes, never its name), `mime_for_kind` (the three Office
+kinds their real types; CAD and anything unknown `application/octet-stream`) and `type_label` ("Word",
+"Excel", "PowerPoint"…). Header-only, no Wt. Task attachments (`accept_attachment`, `attachment_resource`)
+read it; growing the list is one deliberate edit here, never a second table.
+
+**`src/media/download_headers.hpp` — what a member's file is served with, and its download name.**
+`media::private_file_headers()` is the media CSP, `nosniff` and `Cache-Control: no-store, private`, set
+on every response of `/attachment/`, `/unlisted/` and `/document/`, refusals included.
+`media::disposition_fallback_name` is the quoted `filename="…"` from a name someone else chose (`"` and
+`\` to `_`, every control character, CR and LF included, dropped, each non-ASCII character `_`, cut to
+200 bytes; empty is the caller's to default), and `media::rfc5987_encode` the `filename*=UTF-8''…` value
+that keeps the real name. Header-only, no Wt. **A resource serving a member's file, or offering a
+download name, uses these**, never its own header list or sanitizer.
+
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a
 `var(--color-*)` custom property, never a palette colour: `$roles-light` and `$roles-dark`
@@ -1644,7 +1735,11 @@ pass.
 (`e2e/serial-after-all/`) depends on it, so it runs alone once `main` has finished, and is skipped
 when a `main` test fails. It holds states global to the shared server: today the empty-inbox axe
 scan, whose setup deletes only messages from the suite's `@example.invalid` senders and fails on
-any other. The admin overview with no tiles ("Nothing needs attention right now.") cannot be
+any other, and the empty `/documents` scan for a parent (`empty-documents.spec.ts`), whose setup removes
+only documents under the suite's "E2E …" headings and fails on any other. Specs that need a document
+already in place seed it straight into the server's database and `media/documents/`
+(`e2e/document-fixtures.ts`) and remove it when done; `documents-admin.spec.ts` uploads, edits and
+deletes through the Documents tab itself. The admin overview with no tiles ("Nothing needs attention right now.") cannot be
 reached on the shared server at all, so
 `e2e/specs/glance-empty.spec.ts` starts a second server of its own, on port 9121.
 A third project, `webkit-iphone`, runs `board-drag.spec.ts` alone again in WebKit (Safari's

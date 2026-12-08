@@ -16,6 +16,7 @@
 #include "admin/accounts_view.hpp"
 #include "admin/attachment_review.hpp"
 #include "admin/dashboard_view.hpp"
+#include "admin/documents_admin.hpp"
 #include "admin/draft_preview.hpp"
 #include "admin/event_editor.hpp"
 #include "admin/history_view.hpp"
@@ -107,7 +108,7 @@ namespace admin
 		// Two rows, each one line that scrolls sideways inside its own named
 		// region on a phone (ui::add_scroll_region), never the page: the top
 		// row, Overview, Content, Accounts, Terminals, History and Inbox, and
-		// inside any content screen a second row of the seven content tabs.
+		// inside any content screen a second row of the eight content tabs.
 		// A drop-down "Content" menu was rejected: it hides which screen is
 		// current and needs a <details> no Ajax update can build.
 		//
@@ -359,6 +360,13 @@ namespace admin
 			return make_attachment_review(ctx);
 		}
 
+		// /admin/documents and its no-JavaScript pages: documents_admin.cpp
+		// decides what each path under it means, and nullptr for the rest.
+		if(path.starts_with("/admin/documents/"))
+		{
+			return make_documents_screen(path, ctx);
+		}
+
 		const auto* const info = find_screen(path);
 		if(info == nullptr || !info->implemented)
 		{
@@ -412,6 +420,10 @@ namespace admin
 				// Exact, as every find_screen match is, so
 				// /admin/media/people/anything resolves to nothing.
 				return make_people_editor(ctx);
+			}
+			case screen::documents:
+			{
+				return make_documents_screen(path, ctx);
 			}
 			default:
 				// Every screen enum value is handled above; this is a

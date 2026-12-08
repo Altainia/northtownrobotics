@@ -2361,7 +2361,8 @@ namespace
 		return html.substr(open, html.find('>', at) - open + 1);
 	}
 
-	const std::vector<std::string> content_row{"Pages", "Robots", "Sponsors", "Events", "Photos", "Media", "People"};
+	const std::vector<std::string> content_row{"Pages", "Robots", "Sponsors", "Events", "Photos", "Media", "People",
+	                                           "Documents"};
 } // namespace
 
 TEST_CASE("the top row is Overview, Content, Accounts, Terminals, History, Inbox for an admin", "[admin_bar]")
