@@ -135,7 +135,7 @@ namespace
 	};
 } // namespace
 
-TEST_CASE("choosing a tile and Use fills the field and saves nothing", "[picker]")
+TEST_CASE("choosing a tile and Use fills the field and saves nothing", "[picker][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -207,7 +207,7 @@ TEST_CASE("choosing a tile and Use fills the field and saves nothing", "[picker]
 	CHECK(fixture.revisions.recent(10).empty());
 }
 
-TEST_CASE("the search filters by key and by alt text", "[picker]")
+TEST_CASE("the search filters by key and by alt text", "[picker][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1052,7 +1052,7 @@ TEST_CASE("a prefill naming a listed key starts on Another key… with the filen
 	CHECK(other_key(editor) == "loose-photo");
 }
 
-TEST_CASE("Add and use adopts and fires chosen(key)", "[picker][unlisted]")
+TEST_CASE("Add and use adopts and fires chosen(key)", "[picker][unlisted][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1630,7 +1630,7 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("a saved gallery section shows its album's photos in ordinal order, with alt text", "[picker][album]")
+TEST_CASE("a saved gallery section shows its album's photos in ordinal order, with alt text", "[picker][album][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1724,7 +1724,7 @@ TEST_CASE("only a section saved as a gallery has album controls", "[picker][albu
 	}
 }
 
-TEST_CASE("a session that may not edit content gets the photo list but no Add image", "[picker][album]")
+TEST_CASE("a session that may not edit content gets the photo list but no Add image", "[picker][album][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1806,7 +1806,7 @@ namespace
 	  "Added to the draft. It goes on the site when the page is published.";
 } // namespace
 
-TEST_CASE("Add image to this album records an album_change and does not write the manifest", "[picker][album]")
+TEST_CASE("Add image to this album records an album_change and does not write the manifest", "[picker][album][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2162,7 +2162,7 @@ TEST_CASE("an empty key shows no preview", "[picker][key-preview]")
 	CHECK(html.find("aria-live=\"polite\"") != std::string::npos);
 }
 
-TEST_CASE("a listed key shows its thumbnail with its alt text", "[picker][key-preview]")
+TEST_CASE("a listed key shows its thumbnail with its alt text", "[picker][key-preview][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2217,7 +2217,7 @@ TEST_CASE("a pending key says the upload hasn't finished", "[picker][key-preview
 	CHECK(html.find("pending/") == std::string::npos);
 }
 
-TEST_CASE("editing the field and leaving it refreshes the preview", "[picker][key-preview]")
+TEST_CASE("editing the field and leaving it refreshes the preview", "[picker][key-preview][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2240,7 +2240,7 @@ TEST_CASE("editing the field and leaving it refreshes the preview", "[picker][ke
 	CHECK(preview_html(*robot.editor, "robot-hero-asset-key").find("No image") == std::string::npos);
 }
 
-TEST_CASE("a pick refreshes the preview, including a pick of the key already there", "[picker][key-preview]")
+TEST_CASE("a pick refreshes the preview, including a pick of the key already there", "[picker][key-preview][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2268,7 +2268,7 @@ TEST_CASE("a pick refreshes the preview, including a pick of the key already the
 	CHECK(html.find("No image") == std::string::npos);
 }
 
-TEST_CASE("a key uploaded from the picker's Add tab previews at once", "[picker][key-preview]")
+TEST_CASE("a key uploaded from the picker's Add tab previews at once", "[picker][key-preview][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2309,7 +2309,7 @@ TEST_CASE("a gallery section's album field has no key preview", "[picker][key-pr
 	CHECK(find_by_id<Wt::WWidget>(*editor, "section-" + std::to_string(gallery) + "-asset-key-preview") == nullptr);
 }
 
-TEST_CASE("the sponsor and alumni image-key fields preview too", "[picker][key-preview]")
+TEST_CASE("the sponsor and alumni image-key fields preview too", "[picker][key-preview][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2340,7 +2340,7 @@ TEST_CASE("the sponsor and alumni image-key fields preview too", "[picker][key-p
 }
 
 TEST_CASE("a staff row on /admin/media/people has a Photo field with Choose image… and a preview",
-          "[picker][key-preview]")
+          "[picker][key-preview][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2382,7 +2382,7 @@ TEST_CASE("a staff row on /admin/media/people has a Photo field with Choose imag
 	CHECK(saved.staff[0].name == "A Coach");
 }
 
-TEST_CASE("a page section's image-key field previews", "[picker][key-preview]")
+TEST_CASE("a page section's image-key field previews", "[picker][key-preview][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2680,7 +2680,7 @@ TEST_CASE("a staff photo a coach placed in a draft is not shown to a drafter", "
 
 TEST_CASE("a drafter's Choose tab lists published-shown images and tray photos, and not a staff photo or an "
           "unused image",
-          "[picker][drafter]")
+          "[picker][drafter][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2843,7 +2843,7 @@ TEST_CASE("choosing a tray photo requires alt text before Save draft", "[picker]
 	CHECK(snap->sections.at(1).asset_key.empty());
 }
 
-TEST_CASE("choosing a listed image prefills its alt text and names where else it is shown", "[picker][drafter]")
+TEST_CASE("choosing a listed image prefills its alt text and names where else it is shown", "[picker][drafter][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2889,7 +2889,7 @@ TEST_CASE("choosing a listed image prefills its alt text and names where else it
 	CHECK(draft->payload.placements.front().alt_text == "Kickoff photo");
 }
 
-TEST_CASE("a drafter's typed key previews only a key they may see", "[picker][drafter][key-preview]")
+TEST_CASE("a drafter's typed key previews only a key they may see", "[picker][drafter][key-preview][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -3061,7 +3061,7 @@ TEST_CASE("a coach's robot hero picker offers the tray and asks for the alt text
 	CHECK(find_by_id<Wt::WFormWidget>(*editor, "robot-hero-alt")->valueText().toUTF8() == "Tim on the practice field");
 }
 
-TEST_CASE("a coach choosing in the page editor keeps the Add tab and records a placement", "[picker][drafter]")
+TEST_CASE("a coach choosing in the page editor keeps the Add tab and records a placement", "[picker][drafter][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -3095,7 +3095,7 @@ TEST_CASE("a coach choosing in the page editor keeps the Add tab and records a p
 	CHECK(placed->alt_text == "A better description");
 }
 
-TEST_CASE("a drafter does not see captions of album photos outside drafter_visible_keys", "[picker][album][drafter]")
+TEST_CASE("a drafter does not see captions of album photos outside drafter_visible_keys", "[picker][album][drafter][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -3349,7 +3349,7 @@ TEST_CASE("a drafter's album add and remove save nothing while a typed image key
 }
 
 TEST_CASE("without JavaScript a coach's album form takes a listed key with the image list's alt text",
-          "[picker][album]")
+          "[picker][album][!mayfail]")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);

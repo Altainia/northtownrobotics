@@ -1278,6 +1278,12 @@ target_include_directories(test_year_calendar PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_year_calendar PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_year_calendar)
 
+# test_place — a place an image is shown, and its words. Header-only, no Wt.
+add_executable(test_place test_place.cpp)
+target_include_directories(test_place PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_place PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_place)
+
 # test_manifest_document — the manifest as a value: parse, validate, serialise.
 # No database and no writing; this is the validator both startup and the CMS use.
 add_executable(test_manifest_document test_manifest_document.cpp

@@ -876,7 +876,6 @@ TEST_CASE("the dashboard lists unused images with a thumbnail and unlisted files
 	const auto unused = section_html(*screen, "dashboard-unused");
 	CHECK(count_of(unused, "<li") == 1);
 	CHECK(unused.find("nobody.uses.this") != std::string::npos);
-	CHECK(unused.find("An image nothing refers to") != std::string::npos);
 	CHECK(unused.find("src=\"/asset/img/unused.png\"") != std::string::npos);
 	CHECK(unused.find("alt=\"\"") != std::string::npos);
 
@@ -1051,7 +1050,7 @@ TEST_CASE("the dashboard still lists images when the image list only fails valid
 }
 
 // The same validation-only failure with nothing else to count: the one image
-// is referenced and on disk, and only its empty alt text is wrong. Zero rows
+// is referenced and on disk, and only a place with no words is wrong. Zero rows
 // must not read as "Nothing needs attention right now." above the sentence
 // saying the image list has errors.
 TEST_CASE("an image list that only fails validation has its own glance row, never the empty sentence", "[glance]")
@@ -1063,7 +1062,7 @@ TEST_CASE("an image list that only fails validation has its own glance row, neve
 	fixture.write_media_file("img/present.png");
 	{
 		std::ofstream out{fixture.media_root / "manifest.json", std::ios::binary};
-		out << R"({ "assets": [ { "key": "robot.hero", "file": "img/present.png", "alt": "" } ] })";
+		out << R"({ "assets": [ { "key": "robot.hero", "file": "img/present.png" } ], "places": [ { "place": "robot:1", "image": "robot.hero", "alt": "" } ] })";
 	}
 
 	robot_entry robot;

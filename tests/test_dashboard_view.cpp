@@ -299,7 +299,7 @@ TEST_CASE("the Image list problems page says what is wrong, and leads to Media",
 	{
 		fixture.write_media_file("img/present.png");
 		std::ofstream{fixture.media_root / "manifest.json", std::ios::binary}
-		  << R"({ "assets": [ { "key": "robot.hero", "file": "img/present.png", "alt": "" } ] })";
+		  << R"({ "assets": [ { "key": "robot.hero", "file": "img/present.png" } ], "places": [ { "place": "robot:1", "image": "robot.hero", "alt": "" } ] })";
 		auto       ctx  = fixture.context();
 		const auto page = admin::render_admin_screen(problems, ctx);
 		REQUIRE(page != nullptr);

@@ -16,10 +16,12 @@ namespace media
 		int                      media_items_upserted{0};
 		int                      alumni_upserted{0};
 		int                      staff_upserted{0};
+		int                      places_upserted{0};
 		int                      assets_removed{0};
 		int                      media_items_removed{0};
 		int                      alumni_removed{0};
 		int                      staff_removed{0};
+		int                      places_removed{0};
 		std::vector<std::string> errors;
 
 		// True when errors prevented reconciliation from running. Pruning is
@@ -31,8 +33,10 @@ namespace media
 	};
 
 	// Read <media_dir>/manifest.json and upsert its contents into db. Never
-	// throws: a malformed manifest, a missing file, or missing alt text is
+	// throws: a malformed manifest, a missing file, or a malformed place is
 	// reported through scan_result::errors so startup can log and continue.
+	// A content place's words (the manifest's "places") are mirrored and
+	// reconciled like every other category.
 	//
 	// Parsing and field-level validation live in manifest_document.hpp, so this
 	// is a thin composition: parse, validate, upsert what validated, then

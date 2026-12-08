@@ -606,6 +606,24 @@ the tradeoff.
 captions live in the gitignored manifest. `content/*.json` carries editorial copy only. The
 one exception is the team's organisational address.
 
+**An image's description is tier 2 too, and belongs to the place it is shown, never the image**
+(alt text per use, spec `2026-12-07-alt-text-per-use-design.md`). A place's words
+(`media::place_words`: alt text, credit, Decorative; `src/media/place.hpp`, header-only) live only in
+`media/manifest.json` and its `media_db` mirror, never in `content/*.json`, `--export-content`, History
+or a content table, because a description names the student in the photo. An album item, a coach and an
+alumnus carry `"alt"`, `"credit"` and `"decorative"` on their own manifest entries (`words`); a content
+place (a page section's own image, a robot's main photo, a sponsor's logo) is an entry in the
+manifest's top-level **`"places"` array**, `{"place": "section:12", "image": "<key>", "alt", "credit",
+"decorative"}`, keyed `section:<id>`, `robot:<id>` or `sponsor:<id>` (`media::to_string` /
+`parse_place_key`; `media_db::find_place`, the `place` table). An image entry needs no alt text:
+`asset_entry::alt_text` and `credit` are read from an old manifest for the one-time migration and never
+written back. `manifest_document::has_places_section` (the JSON had `"places"`, even empty) marks a
+migrated manifest, and `serialise_manifest` writes `"places"` only then. **The startup gate refuses only
+a malformed place**: a `"places"` entry with blank alt text and Decorative unticked, a key that does not
+read, or a second entry for one place, each dropped with an error line (the site boots; reconciliation
+is skipped as for any error). A place with no entry, and an album item, coach or alumnus with no words,
+is undescribed and accepted.
+
 **The dev run command needs its docroot allow-list**, or deep paths 404 before reaching the
 app:
 
@@ -927,9 +945,11 @@ with one key, fails the migration loudly, naming the accounts**, and leaves the 
 names to be fixed by hand; `main` opens `auth::user_db` in its front-loaded startup block so that
 refusal stops the boot rather than every request); `contact` has one (version 2,
 `contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
-4 is); `media` has one (version 2, `staff.asset_key`, a coach's photo, guarded on
+4 is); `media` has two (version 2, `staff.asset_key`, a coach's photo, guarded on
 `pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,
-never rebuilt); `content` has two (version 2, "Robots, sponsors and events: published": a
+never rebuilt; version 3, alt text per use: `alt_text`, `credit` and `decorative` on `media_item`,
+`alumni` and `staff`, each guarded on `pragma_table_info`, and the `place` table, guarded on
+`sqlite_master`; it copies no words, which the next scan mirrors from the manifest); `content` has two (version 2, "Robots, sponsors and events: published": a
 `published` column on `robot`, `sponsor` and `event`, default 1 so every existing row stays on the
 site, guarded on `pragma_table_info` per table, `content_migrations()` in `content_db.cpp`; version 3,
 an event's `all_day`, `has_end_time` and `has_end_date`, each guarded on `pragma_table_info`, the

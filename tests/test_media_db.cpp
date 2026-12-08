@@ -14,6 +14,7 @@
 #include "db/immediate_transaction.hpp"
 #include "db/open.hpp"
 #include "held_write.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -366,7 +367,7 @@ TEST_CASE("the media domain migrates 1 -> 2 in place", "[media_db][migration]")
 		with_photo.asset_key = "staff.first";
 		store.upsert_staff(with_photo);
 	}
-	CHECK(media_version(file.path()) == 2);
+	CHECK(media_version(file.path()) == 3);
 	CHECK(raw_int(file.path(), asset_key_column) == 1);
 
 	// A second open does nothing and throws nothing.
@@ -377,7 +378,7 @@ TEST_CASE("the media domain migrates 1 -> 2 in place", "[media_db][migration]")
 		CHECK(staff[0].asset_key == "staff.first");
 		CHECK(staff[1].asset_key.empty());
 	}
-	CHECK(media_version(file.path()) == 2);
+	CHECK(media_version(file.path()) == 3);
 	CHECK(raw_int(file.path(), "select count(*) from staff") == 2);
 }
 
@@ -405,17 +406,17 @@ TEST_CASE("the media version 2 migration is a no-op on a staff table that alread
 		media_db store{file.path()};
 		CHECK(store.load_staff(false).empty());
 	}
-	CHECK(media_version(file.path()) == 2);
+	CHECK(media_version(file.path()) == 3);
 	CHECK(raw_int(file.path(), asset_key_column) == 1);
 }
 
-TEST_CASE("a fresh media database is created at version 2 with staff.asset_key", "[media_db][migration]")
+TEST_CASE("a fresh media database is created at version 3 with staff.asset_key", "[media_db][migration]")
 {
-	temp_db file{"media-fresh-v2"};
+	temp_db file{"media-fresh-v3"};
 	{
 		media_db store{file.path()};
 	}
-	CHECK(media_version(file.path()) == 2);
+	CHECK(media_version(file.path()) == 3);
 	CHECK(raw_int(file.path(), asset_key_column) == 1);
 }
 
@@ -536,4 +537,240 @@ TEST_CASE("read_then_write opens IMMEDIATE alone and rides a caller's transactio
 	}
 	CHECK(count() == 1);
 	std::filesystem::remove(path);
+}
+
+// ── The media domain's version 3: words for each place ───────────────────
+
+namespace
+{
+	// The three records as version 2 left them: no alt_text, credit or
+	// decorative. asset_record is unchanged, and there is no place table.
+	struct media_item_record_v2
+	{
+		int         year{0};
+		std::string album;
+		std::string caption;
+		std::string asset_key;
+		int         ordinal{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, year, "year");
+			Wt::Dbo::field(a, album, "album");
+			Wt::Dbo::field(a, caption, "caption");
+			Wt::Dbo::field(a, asset_key, "asset_key");
+			Wt::Dbo::field(a, ordinal, "ordinal");
+		}
+	};
+
+	struct alumni_record_v2
+	{
+		std::string name;
+		int         grad_year{0};
+		std::string team_role;
+		std::string note;
+		std::string asset_key;
+		bool        published{false};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, name, "name");
+			Wt::Dbo::field(a, grad_year, "grad_year");
+			Wt::Dbo::field(a, team_role, "team_role");
+			Wt::Dbo::field(a, note, "note");
+			Wt::Dbo::field(a, asset_key, "asset_key");
+			Wt::Dbo::field(a, published, "published");
+		}
+	};
+
+	struct staff_record_v2
+	{
+		std::string name;
+		std::string role;
+		std::string email;
+		int         ordinal{0};
+		bool        published{false};
+		std::string asset_key;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, name, "name");
+			Wt::Dbo::field(a, role, "role");
+			Wt::Dbo::field(a, email, "email");
+			Wt::Dbo::field(a, ordinal, "ordinal");
+			Wt::Dbo::field(a, published, "published");
+			Wt::Dbo::field(a, asset_key, "asset_key");
+		}
+	};
+
+	// A database at media version 2, holding one row in each table.
+	void build_version_2_database(const std::string& path)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		s.mapClass<asset_record>("asset");
+		s.mapClass<media_item_record_v2>("media_item");
+		s.mapClass<alumni_record_v2>("alumni");
+		s.mapClass<staff_record_v2>("staff");
+		db::migrator::run(s, "media", {});
+		{
+			Wt::Dbo::Transaction t{s};
+			// Stamped at 2 by hand: what every deployed database says today.
+			s.execute("update \"schema_version\" set \"version\" = 2 where \"domain\" = 'media'");
+			t.commit();
+		}
+
+		Wt::Dbo::Transaction t{s};
+		auto                 asset = std::make_unique<asset_record>();
+		asset->key                 = "photo.team";
+		asset->path                = "img/team.jpg";
+		asset->alt_text            = "The team";
+		s.add(std::move(asset));
+		auto item       = std::make_unique<media_item_record_v2>();
+		item->album     = "2025";
+		item->year      = 2025;
+		item->asset_key = "photo.team";
+		s.add(std::move(item));
+		auto alumnus       = std::make_unique<alumni_record_v2>();
+		alumnus->name      = "A Person";
+		alumnus->grad_year = 2020;
+		alumnus->asset_key = "photo.team";
+		s.add(std::move(alumnus));
+		auto coach       = std::make_unique<staff_record_v2>();
+		coach->name      = "A Coach";
+		coach->role      = "Coach";
+		coach->asset_key = "photo.team";
+		s.add(std::move(coach));
+		t.commit();
+	}
+
+	int column_count(const std::string& path, const std::string& table)
+	{
+		return raw_int(path, "select count(*) from pragma_table_info('" + table +
+		                       "') where name in ('alt_text', 'credit', 'decorative')");
+	}
+
+	constexpr const char* place_table = "select count(*) from sqlite_master where type = 'table' and name = 'place'";
+} // namespace
+
+TEST_CASE("the media domain migrates 2 -> 3 in place, keeping its rows", "[media_db][migration]")
+{
+	const auto file = test_support::unique_temp_path("media-migrate-2-3").string();
+	build_version_2_database(file);
+	REQUIRE(media_version(file) == 2);
+	REQUIRE(column_count(file, "media_item") == 0);
+	REQUIRE(column_count(file, "staff") == 0);
+	REQUIRE(column_count(file, "alumni") == 0);
+	REQUIRE(raw_int(file, place_table) == 0);
+
+	{
+		media_db store{file};
+		const auto album = store.load_album("2025");
+		REQUIRE(album.size() == 1);
+		CHECK(album[0].asset_key == "photo.team");
+		CHECK_FALSE(album[0].words.described());
+		REQUIRE(store.load_alumni(false).size() == 1);
+		CHECK(store.load_alumni(false)[0].name == "A Person");
+		REQUIRE(store.load_staff(false).size() == 1);
+		CHECK(store.load_staff(false)[0].asset_key == "photo.team");
+		REQUIRE(store.find_asset("photo.team").has_value());
+		CHECK_FALSE(store.find_place({media::place_kind::section, 1}).has_value());
+
+		// The new columns and table take values on the upgraded database.
+		auto item  = album[0];
+		item.words = {.alt_text = "The team lifting a crate", .credit = "A parent"};
+		store.upsert_media_item(item);
+		store.upsert_place({{media::place_kind::section, 1}, "photo.team", {.alt_text = "Our team"}});
+	}
+	CHECK(media_version(file) == 3);
+	CHECK(column_count(file, "media_item") == 3);
+	CHECK(column_count(file, "staff") == 3);
+	CHECK(column_count(file, "alumni") == 3);
+	CHECK(raw_int(file, place_table) == 1);
+
+	// A second open does nothing and throws nothing.
+	{
+		media_db store{file};
+		CHECK(store.load_album("2025").at(0).words.alt_text == "The team lifting a crate");
+		CHECK(store.find_place({media::place_kind::section, 1})->words.alt_text == "Our team");
+	}
+	CHECK(media_version(file) == 3);
+}
+
+TEST_CASE("a fresh media database has the place table and the words columns", "[media_db][migration]")
+{
+	const auto file = test_support::unique_temp_path("media-fresh-v3-words").string();
+	{
+		media_db store{file};
+	}
+	CHECK(media_version(file) == 3);
+	CHECK(column_count(file, "media_item") == 3);
+	CHECK(column_count(file, "staff") == 3);
+	CHECK(column_count(file, "alumni") == 3);
+	CHECK(raw_int(file, place_table) == 1);
+}
+
+TEST_CASE("a place's words are stored, found, replaced and pruned", "[media_db][places]")
+{
+	media_db db{":memory:"};
+	const media::place_key section{media::place_kind::section, 12};
+	const media::place_key robot{media::place_kind::robot, 12};
+
+	db.upsert_place({section, "photo.a", {.alt_text = "On the home page", .credit = "A photographer"}});
+	db.upsert_place({robot, "photo.a", {.decorative = true}});
+
+	// One image, two places, two sets of words; the same id in another kind is
+	// another place.
+	const auto found = db.find_place(section);
+	REQUIRE(found.has_value());
+	CHECK(found->key == section);
+	CHECK(found->image_key == "photo.a");
+	CHECK(found->words.alt_text == "On the home page");
+	CHECK(found->words.credit == "A photographer");
+	CHECK_FALSE(found->words.decorative);
+	REQUIRE(db.find_place(robot).has_value());
+	CHECK(db.find_place(robot)->words.decorative);
+	CHECK(db.find_place(robot)->words.alt_text.empty());
+
+	db.upsert_place({section, "photo.b", {.alt_text = "Changed"}});
+	CHECK(db.find_place(section)->image_key == "photo.b");
+	CHECK(db.find_place(section)->words.alt_text == "Changed");
+	CHECK(db.find_place(section)->words.credit.empty());
+
+	CHECK(db.prune_places({section}) == 1);
+	CHECK(db.find_place(section).has_value());
+	CHECK_FALSE(db.find_place(robot).has_value());
+}
+
+TEST_CASE("an album item, a coach and an alumnus keep their words", "[media_db][places]")
+{
+	media_db         db{":memory:"};
+	media_item_entry item;
+	item.album     = "2025";
+	item.asset_key = "photo.a";
+	item.words     = {.alt_text = "At the regional", .credit = "A parent"};
+	db.upsert_media_item(item);
+	alumni_entry alumnus;
+	alumnus.name      = "A Person";
+	alumnus.grad_year = 2020;
+	alumnus.words     = {.decorative = true};
+	db.upsert_alumni(alumnus);
+	auto coach  = make_staff("A Coach", "Coach", true);
+	coach.words = {.alt_text = "A coach", .credit = "Someone"};
+	db.upsert_staff(coach);
+
+	CHECK(db.load_album("2025").at(0).words.alt_text == "At the regional");
+	CHECK(db.load_album("2025").at(0).words.credit == "A parent");
+	CHECK(db.load_alumni(false).at(0).words.decorative);
+	CHECK(db.load_staff(false).at(0).words.alt_text == "A coach");
+	CHECK(db.load_staff(false).at(0).words.credit == "Someone");
+
+	// Replaced in place, not kept from before.
+	coach.words = {};
+	db.upsert_staff(coach);
+	CHECK_FALSE(db.load_staff(false).at(0).words.described());
+	CHECK(db.load_staff(false).at(0).words.credit.empty());
 }

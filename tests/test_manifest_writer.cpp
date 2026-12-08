@@ -104,11 +104,9 @@ TEST_CASE("a save refuses a document that would fail validation and leaves the f
 	media::manifest_document candidate;
 	asset_entry              bare;
 	bare.key  = "logo.bare";
-	bare.path = "img/logo.png";
-	// No alt text. An empty alt is refused at startup by the scan; requiring it
-	// here means the accessibility gate is never the thing that discovers the
-	// problem, and — far more importantly — the file is never where a bad
-	// document is discovered.
+	bare.path = "img/absent.png";
+	// A file that is not there. The scan refuses it at startup; refusing it
+	// here means the file is never where a bad document is discovered.
 	candidate.assets.push_back(bare);
 
 	const auto result = fixture.writer.save(candidate, loaded.on_disk_text);
@@ -283,14 +281,14 @@ TEST_CASE("load surfaces the parsed document, not just what validated, so a brok
 	fixture.write_image("logo.png");
 	fixture.write_manifest(R"({
 		"assets": [
-			{"key": "logo.bad", "file": "img/logo.png", "alt": "", "credit": "", "width": 0, "height": 0},
+			{"key": "logo.bad", "file": "img/absent.png", "alt": "", "credit": "", "width": 0, "height": 0},
 			{"key": "logo.site", "file": "img/logo.png", "alt": "The team logo", "credit": "", "width": 0, "height": 0}
 		]
 	})");
 
 	const auto loaded = fixture.writer.load();
 
-	// Both entries — including the one with no alt text, which
+	// Both entries — including the one whose file is missing, which
 	// validate_manifest refuses — must reach the editor. Showing only what
 	// validated would make the broken row invisible on the one screen built
 	// to repair it, and the next save would silently drop it rather than the

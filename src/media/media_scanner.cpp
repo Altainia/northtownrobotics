@@ -52,6 +52,7 @@ namespace media
 		std::vector<std::pair<std::string, std::string>> seen_media_item_keys;
 		std::vector<std::pair<std::string, int>>         seen_alumni;
 		std::vector<std::pair<std::string, std::string>> seen_staff;
+		std::vector<place_key>                           seen_places;
 
 		for(const auto& e: accepted.assets)
 		{
@@ -77,6 +78,12 @@ namespace media
 			++result.staff_upserted;
 			seen_staff.emplace_back(e.name, e.role);
 		}
+		for(const auto& e: accepted.places)
+		{
+			db.upsert_place(e);
+			++result.places_upserted;
+			seen_places.push_back(e.key);
+		}
 
 		// Reconcile: the manifest is the source of truth, so an entry removed
 		// from it must disappear from the site. This is how a takedown request
@@ -92,6 +99,7 @@ namespace media
 			result.staff_removed       = db.prune_staff(seen_staff);
 			result.alumni_removed      = db.prune_alumni(seen_alumni);
 			result.media_items_removed = db.prune_media_items(seen_media_item_keys);
+			result.places_removed      = db.prune_places(seen_places);
 		}
 		else
 		{
