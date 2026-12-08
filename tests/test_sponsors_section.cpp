@@ -176,7 +176,8 @@ TEST_CASE("every sponsor logo sits on its own plaque")
 	with_logo.name           = "Atlas Co";
 	with_logo.tier           = "Business";
 	with_logo.logo_asset_key = "sponsor.atlas";
-	db.add_sponsor(with_logo);
+	const auto with_logo_id  = db.add_sponsor(with_logo);
+	media.upsert_place({.key = {.kind = media::place_kind::sponsor, .id = with_logo_id}, .image_key = "sponsor.atlas", .words = {.alt_text = "Atlas Co logo"}});
 
 	sponsor_entry without_logo;
 	without_logo.name = "No Logo Co";
@@ -357,7 +358,7 @@ TEST_CASE("sponsors section with an override shows the draft's name and logo")
 	logo.alt_text = "The drafted logo alt";
 	payload.placements.push_back(logo);
 	live_images  live{media};
-	draft_images images{live, tray, payload};
+	draft_images images{live, tray, payload, media::place_key{.kind = media::place_kind::sponsor, .id = atlas.id}};
 
 	const auto widget = make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", atlas);
 	std::vector<std::string> got;
@@ -384,4 +385,64 @@ TEST_CASE("sponsors section with an override shows the draft's name and logo")
 	collect_content(with_hidden.get(), got);
 	CHECK(got.back() == "div:Hidden Co");
 	CHECK(std::ranges::find(got, "div:No sponsors listed yet.") == got.end());
+}
+
+TEST_CASE("two sponsors showing one logo each draw their own place's words", "[sponsors_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db     db{":memory:"};
+	media_db       media{":memory:"};
+	media::tray_db tray{test_support::unique_temp_path("sponsors-shared-tray").string() + ".sqlite3"};
+	media.upsert_asset({.key = "sponsor.shared", .path = "img/shared.png", .alt_text = "The image's old words"});
+
+	const auto add = [&](const char* name, int sort_order)
+	{
+		sponsor_entry s;
+		s.name           = name;
+		s.tier           = "Business";
+		s.logo_asset_key = "sponsor.shared";
+		s.sort_order     = sort_order;
+		s.id             = db.add_sponsor(s);
+		return s;
+	};
+	const auto atlas = add("Atlas Co", 1);
+	const auto bolt  = add("Bolt Co", 2);
+	const auto cog   = add("Cog Co", 3);
+	const auto place_of = [](const sponsor_entry& s) { return media::place_key{.kind = media::place_kind::sponsor, .id = s.id}; };
+	media.upsert_place({.key = place_of(atlas), .image_key = "sponsor.shared", .words = {.alt_text = "Atlas Co"}});
+	media.upsert_place({.key = place_of(bolt), .image_key = "sponsor.shared", .words = {.decorative = true}});
+	// Cog Co's place has no words: its logo is not drawn, and its name stays.
+
+	const auto alts = [](Wt::WWidget* root)
+	{
+		std::vector<Wt::WImage*> found;
+		collect_images(root, found);
+		std::vector<std::string> out;
+		for(auto* const image: found)
+		{
+			out.push_back(image->alternateText().toUTF8());
+		}
+		return out;
+	};
+
+	const auto widget = make_sponsors_section(heading_section(), db, media, "https://northtownrobotics.com");
+	CHECK(alts(widget.get()) == std::vector<std::string>{"Atlas Co", ""});
+	std::stringstream html;
+	widget->htmlText(html);
+	CHECK(html.str().find("The image's old words") == std::string::npos);
+	CHECK(html.str().find("Cog Co") != std::string::npos);
+
+	// A draft of Bolt Co's logo words changes Bolt Co's card only.
+	admin::draft_payload payload;
+	admin::placement     logo;
+	logo.where    = "sponsor-logo";
+	logo.key      = "sponsor.shared";
+	logo.alt_text = "Bolt Co, drafted";
+	payload.placements.push_back(logo);
+	live_images  live{media};
+	draft_images images{live, tray, payload, place_of(bolt)};
+	const auto   preview = make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", bolt);
+	CHECK(alts(preview.get()) == std::vector<std::string>{"Atlas Co", "Bolt Co, drafted"});
 }

@@ -47,10 +47,11 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 
 	// An empty frame is only worth drawing beside a photo: with no photo in
 	// the section there is no row of names to line up, only blank blocks.
-	// A key that names nothing counts as no key: only a photo that resolves
-	// makes a row worth levelling.
+	// A key that names nothing counts as no key, and so does a photo the
+	// coach's entry has no words for: only a photo that is drawn makes a row
+	// worth levelling.
 	const auto resolves = [&images](const staff_entry& person) {
-		return !person.asset_key.empty() && resolve_image(images, person.asset_key).resolved;
+		return !person.asset_key.empty() && resolve_image(images, person.asset_key, person.words).resolved;
 	};
 	const bool any_photo = std::ranges::any_of(people, resolves);
 
@@ -63,11 +64,11 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 		// (.staff-photo: object-fit cover, cropped from the top, where faces
 		// are), so the names and roles of a row of cards line up. A key naming
 		// nothing is treated as no key (make_asset_image logs it and returns
-		// null). No photo renders an empty frame, hidden from assistive
-		// technology because it shows nothing, but only when another coach in
-		// the section has a photo that resolves: it is there only to keep the
-		// row level. With no photo anywhere, the card starts at the name.
-		auto photo = person.asset_key.empty() ? nullptr : make_asset_image(images, person.asset_key);
+		// null), and so is a photo with no words for this coach. No photo
+		// renders an empty frame, hidden from assistive technology because it
+		// shows nothing, but only when another coach in the section has a photo
+		// that is drawn: it is there only to keep the row level. With no photo anywhere, the card starts at the name.
+		auto photo = person.asset_key.empty() ? nullptr : make_asset_image(images, person.asset_key, person.words);
 		if(photo)
 		{
 			photo->addStyleClass("staff-photo");

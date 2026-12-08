@@ -1,6 +1,7 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WImage.h>
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -116,4 +117,39 @@ TEST_CASE("with no section heading, alumni names are h2, and a marker note is no
 	std::stringstream html;
 	widget->htmlText(html);
 	CHECK(html.str().find("NEEDS-INPUT") == std::string::npos);
+}
+
+TEST_CASE("an alumnus's photo is drawn with the alumnus's own words, and not at all with none", "[alumni_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	db.upsert_asset({.key = "alumni.group", .path = "img/group.jpg", .alt_text = "The image's old words"});
+	db.upsert_alumni({.name      = "Ann Grad",
+	                  .grad_year = 2020,
+	                  .asset_key = "alumni.group",
+	                  .published = true,
+	                  .words     = {.alt_text = "Ann holding the trophy"}});
+	db.upsert_alumni({.name = "Bo Grad", .grad_year = 2019, .asset_key = "alumni.group", .published = true});
+
+	const auto  widget  = make_alumni_section(heading_section(), db);
+	auto* const section = dynamic_cast<Wt::WContainerWidget*>(widget.get());
+	REQUIRE(section != nullptr);
+	auto* const grid = dynamic_cast<Wt::WContainerWidget*>(section->widget(1));
+	REQUIRE(grid != nullptr);
+	REQUIRE(grid->count() == 2);
+
+	auto* const ann   = dynamic_cast<Wt::WContainerWidget*>(grid->widget(0));
+	REQUIRE(ann != nullptr);
+	auto* const image = dynamic_cast<Wt::WImage*>(ann->widget(0));
+	REQUIRE(image != nullptr);
+	CHECK(image->alternateText().toUTF8() == "Ann holding the trophy");
+
+	// Bo's place has no words: no photo, and the card starts at the name.
+	auto* const bo = dynamic_cast<Wt::WContainerWidget*>(grid->widget(1));
+	REQUIRE(bo != nullptr);
+	auto* const name = dynamic_cast<Wt::WText*>(bo->widget(0));
+	REQUIRE(name != nullptr);
+	CHECK(name->text().toUTF8() == "Bo Grad");
 }

@@ -124,6 +124,7 @@ namespace admin
 				return items;
 			}
 			std::string url_for(const asset_entry& a) override { return m_base.url_for(a); }
+			std::optional<media::place_words> words_for(const media::place_key& place) override { return m_base.words_for(place); }
 			void        begin_section(long long id) override { m_base.begin_section(id); }
 			void        begin_item(const std::string& where) override { m_base.begin_item(where); }
 			std::optional<std::string> withheld(const std::string& key) override { return m_base.withheld(key); }
@@ -145,9 +146,11 @@ namespace admin
 		{
 		public:
 			// `album_rename`: {live name, draft name}, a robot draft's slug
-			// change (renamed_album).
+			// change (renamed_album). `item`: the drafted robot's or sponsor's
+			// place, whose hero or logo placement the draft holds.
 			preview_images(const render_context& ctx, const draft_payload* payload,
-			               std::optional<std::pair<std::string, std::string>> album_rename = std::nullopt):
+			               std::optional<std::pair<std::string, std::string>> album_rename = std::nullopt,
+			               std::optional<media::place_key>                     item         = std::nullopt):
 			  m_live{ctx.media}
 			{
 				m_top = &m_live;
@@ -158,7 +161,7 @@ namespace admin
 				}
 				if(payload != nullptr)
 				{
-					m_draft.emplace(*m_top, ctx.tray, *payload);
+					m_draft.emplace(*m_top, ctx.tray, *payload, item);
 					m_top = &*m_draft;
 				}
 				if(!auth::can(ctx.session.capabilities, auth::capability::administer_site))
@@ -249,7 +252,8 @@ namespace admin
 		void draw_item(Wt::WContainerWidget* view, const robot_entry& entry, const robot_entry& live,
 		               const draft_payload* payload, const render_context& ctx)
 		{
-			preview_images images{ctx, payload, std::pair{live.slug, entry.slug}};
+			preview_images images{ctx, payload, std::pair{live.slug, entry.slug},
+			                      media::place_key{.kind = media::place_kind::robot, .id = live.id}};
 			view->addNew<robot_page>(entry, images.get(), ctx.site_url);
 		}
 
@@ -257,13 +261,13 @@ namespace admin
 		// and the section with no heading of its own (so the tiers are h2s),
 		// the sponsor drawn in its tier in place of its live row (or added
 		// there when it is Not on site).
-		void draw_item(Wt::WContainerWidget* view, const sponsor_entry& entry, const sponsor_entry&,
+		void draw_item(Wt::WContainerWidget* view, const sponsor_entry& entry, const sponsor_entry& live,
 		               const draft_payload* payload, const render_context& ctx)
 		{
 			ui::add_heading(view, "h1", "Sponsors");
 			section_entry section;
 			section.type = "sponsors";
-			preview_images images{ctx, payload};
+			preview_images images{ctx, payload, std::nullopt, media::place_key{.kind = media::place_kind::sponsor, .id = live.id}};
 			view->addWidget(make_sponsors_section(section, ctx.content, images.get(), ctx.site_url, entry));
 		}
 

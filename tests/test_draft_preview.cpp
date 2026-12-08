@@ -347,6 +347,65 @@ TEST_CASE("the public page still draws the real contact form", "[draft_preview]"
 	CHECK(html.find("<textarea") != std::string::npos);
 }
 
+TEST_CASE("one image in two sections of the public page draws each section's own words", "[draft_preview][places]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	fixture.media.upsert_asset({.key = "shared.photo", .path = "img/shared.jpg", .alt_text = "The image's old words"});
+	fixture.media.upsert_asset({.key = "album.photo", .path = "img/album.jpg"});
+	fixture.media.upsert_media_item({.year      = 2025,
+	                                 .album     = "2025",
+	                                 .caption   = "In the pits",
+	                                 .asset_key = "album.photo",
+	                                 .ordinal   = 1,
+	                                 .words     = {.alt_text = "The album photo's own words"}});
+
+	const auto add = [&](int ordinal, const char* type, const char* key)
+	{
+		section_entry s;
+		s.page_id   = fixture.page_id;
+		s.ordinal   = ordinal;
+		s.type      = type;
+		s.heading   = std::string{"Section "} + std::to_string(ordinal);
+		s.body      = "Words.";
+		s.asset_key = key;
+		return fixture.content.add_section(s);
+	};
+	const auto first     = add(1, "text", "shared.photo");
+	const auto second    = add(2, "text", "shared.photo");
+	const auto decorated = add(3, "text", "shared.photo");
+	add(4, "text", "shared.photo"); // no words for this place
+	add(5, "gallery", "2025");
+	const auto place = [](long long id) { return media::place_key{.kind = media::place_kind::section, .id = id}; };
+	fixture.media.upsert_place({.key = place(first), .image_key = "shared.photo", .words = {.alt_text = "Students at the lathe"}});
+	fixture.media.upsert_place({.key = place(second), .image_key = "shared.photo", .words = {.alt_text = "The lathe, close up"}});
+	fixture.media.upsert_place({.key = place(decorated), .image_key = "shared.photo", .words = {.decorative = true}});
+
+	std::stringstream captured;
+	auto* const       old = std::cerr.rdbuf(captured.rdbuf());
+	std::string       html;
+	{
+		content_page page{*fixture.content.find_page("frc"), fixture.context()};
+		html = render(page);
+	}
+	std::cerr.rdbuf(old);
+
+	const auto one = html.find("alt=\"Students at the lathe\"");
+	const auto two = html.find("alt=\"The lathe, close up\"");
+	REQUIRE(one != std::string::npos);
+	REQUIRE(two != std::string::npos);
+	CHECK(one < two);
+	CHECK(html.find("alt=\"\"") != std::string::npos);
+	CHECK(html.find("The image's old words") == std::string::npos);
+	// The place with no words: three pictures of the image, not four.
+	CHECK(count(html, "img/shared.jpg") == 3);
+	CHECK(html.find("alt=\"The album photo's own words\"") != std::string::npos);
+	// An undescribed place is not an unresolved key.
+	CHECK(captured.str().find("media: unresolved asset key") == std::string::npos);
+}
+
 namespace
 {
 	// frc's live page shows "shown.key"; a coach's draft of it adds a section
@@ -374,6 +433,9 @@ namespace
 		shown.body      = "Live words beside a photo.";
 		shown.asset_key = "shown.key";
 		const auto shown_id = fx.content.add_section(shown);
+		fx.media.upsert_place({.key       = {.kind = media::place_kind::section, .id = shown_id},
+		                       .image_key = "shown.key",
+		                       .words     = {.alt_text = "The team on the field"}});
 
 		admin::page_snapshot snap{*fx.content.find_page("frc"), fx.content.load_sections(fx.page_id)};
 		section_entry staff;
@@ -384,9 +446,10 @@ namespace
 		staff.body      = "Words beside a staff photo.";
 		staff.asset_key = "staff.rivera";
 		snap.sections.push_back(staff);
-		(void)shown_id;
 		admin::draft_payload payload;
 		payload.snapshot_json = admin::to_json(snap);
+		// The coach described the photo where the new section shows it.
+		payload.placements = {{.where = "section:new-1", .key = "staff.rivera", .alt_text = "Coach Rivera smiling"}};
 		REQUIRE(fx.drafts.save(admin::entity_kind::page, fx.page_id, payload, std::nullopt, 1, 0) ==
 		        admin::draft_save::saved);
 	}
@@ -547,7 +610,7 @@ TEST_CASE("a robot's preview draws the gallery the robot has now, under a drafte
 	item_fixture fixture;
 	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
 	fixture.media.upsert_asset({.key = "robot.pits", .path = "img/pits.jpg", .alt_text = "In the pits"});
-	fixture.media.upsert_media_item({.year = 2026, .album = "live-robot", .caption = "", .asset_key = "robot.pits", .ordinal = 1});
+	fixture.media.upsert_media_item({.year = 2026, .album = "live-robot", .caption = "", .asset_key = "robot.pits", .ordinal = 1, .words = {.alt_text = "In the pits"}});
 	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
 	robot.slug = "drafted-slug";
 	fixture.save(admin::entity_kind::robot, fixture.robot_id, admin::to_json(robot));
@@ -566,7 +629,7 @@ TEST_CASE("a robot's preview after a rename and an added photo shows the old pho
 	item_fixture fixture;
 	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
 	fixture.media.upsert_asset({.key = "robot.pits", .path = "img/pits.jpg", .alt_text = "In the pits"});
-	fixture.media.upsert_media_item({.year = 2026, .album = "live-robot", .caption = "", .asset_key = "robot.pits", .ordinal = 1});
+	fixture.media.upsert_media_item({.year = 2026, .album = "live-robot", .caption = "", .asset_key = "robot.pits", .ordinal = 1, .words = {.alt_text = "In the pits"}});
 	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
 	robot.slug = "drafted-slug";
 	// The draft's album change names the draft's slug, as the editor writes it.
@@ -601,7 +664,7 @@ TEST_CASE("a robot's preview under a drafted slug whose album already has photos
 	// photo, which publishing keeps (nothing moves into it).
 	fixture.media.upsert_asset({.key = "robot.waiting", .path = "img/waiting.jpg", .alt_text = "Already filed"});
 	fixture.media.upsert_media_item(
-	  {.year = 2026, .album = "drafted-slug", .caption = "", .asset_key = "robot.waiting", .ordinal = 1});
+	  {.year = 2026, .album = "drafted-slug", .caption = "", .asset_key = "robot.waiting", .ordinal = 1, .words = {.alt_text = "Already filed"}});
 	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
 	robot.slug = "drafted-slug";
 	fixture.save(admin::entity_kind::robot, fixture.robot_id, admin::to_json(robot));
@@ -667,6 +730,9 @@ TEST_CASE("a drafter's robot preview draws a hero they may not see as words", "[
 
 	item_fixture fixture;
 	fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png", .alt_text = "Coach Rivera smiling"});
+	fixture.media.upsert_place({.key       = {.kind = media::place_kind::robot, .id = fixture.robot_id},
+	                            .image_key = "staff.rivera",
+	                            .words     = {.alt_text = "Coach Rivera smiling"}});
 	auto robot           = *fixture.content.find_robot_by_id(fixture.robot_id);
 	robot.hero_asset_key = "staff.rivera";
 	fixture.save(admin::entity_kind::robot, fixture.robot_id, admin::to_json(robot));
@@ -689,6 +755,9 @@ TEST_CASE("a drafter's sponsor preview draws a logo they may not see as words", 
 
 	item_fixture fixture;
 	fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png", .alt_text = "Coach Rivera smiling"});
+	fixture.media.upsert_place({.key       = {.kind = media::place_kind::sponsor, .id = fixture.sponsor_id},
+	                            .image_key = "staff.rivera",
+	                            .words     = {.alt_text = "Coach Rivera smiling"}});
 	auto sponsor           = *fixture.content.find_sponsor_by_id(fixture.sponsor_id);
 	sponsor.logo_asset_key = "staff.rivera";
 	fixture.save(admin::entity_kind::sponsor, fixture.sponsor_id, admin::to_json(sponsor));

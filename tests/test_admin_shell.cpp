@@ -345,7 +345,15 @@ namespace
 		auto placed    = section;
 		placed.page_id = page.id;
 		placed.ordinal = 1;
-		fixture.content.add_section(placed);
+		const auto id  = fixture.content.add_section(placed);
+		// Its image described where it is shown, so what these tests decide
+		// is the layout, not whether the place has words.
+		if(!section.asset_key.empty())
+		{
+			fixture.media.upsert_place({.key       = {.kind = media::place_kind::section, .id = id},
+			                            .image_key = section.asset_key,
+			                            .words     = {.alt_text = "Described here"}});
+		}
 
 		auto         ctx = fixture.context();
 		content_page view{page, ctx};
@@ -627,7 +635,7 @@ TEST_CASE("a gallery is rendered only when one of its photos resolves", "[conten
 	editor_fixture fixture;
 	fixture.media.upsert_asset({.key = "album.shown", .path = "img/shown.jpg", .alt_text = "A robot"});
 	fixture.media.upsert_media_item({.year = 2024, .album = "only-missing", .caption = "Gone", .asset_key = "album.gone"});
-	fixture.media.upsert_media_item({.year = 2024, .album = "one-shown", .caption = "NEEDS-INPUT: caption", .asset_key = "album.shown"});
+	fixture.media.upsert_media_item({.year = 2024, .album = "one-shown", .caption = "NEEDS-INPUT: caption", .asset_key = "album.shown", .words = {.alt_text = "A robot"}});
 	fixture.media.upsert_media_item({.year = 2024, .album = "one-shown", .caption = "Gone too", .asset_key = "album.gone"});
 
 	section_entry empty;

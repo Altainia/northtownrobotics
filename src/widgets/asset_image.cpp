@@ -7,70 +7,64 @@
 
 #include <iostream>
 
-resolved_image resolve_image(image_source& images, const std::string& asset_key)
+resolved_image resolve_image(image_source& images, const std::string& asset_key,
+                             const std::optional<media::place_words>& words)
 {
 	resolved_image out;
-	if(asset_key.empty())
+	if(asset_key.empty() || images.withheld(asset_key).has_value())
 	{
-		out.alt = "Image not available";
-		return out;
-	}
-
-	if(images.withheld(asset_key).has_value())
-	{
-		out.alt = "Image not available";
 		return out;
 	}
 	const auto asset = images.find_asset(asset_key);
 	if(!asset.has_value())
 	{
-		out.alt = "Image not available";
+		return out;
+	}
+	if(!words.has_value() || !words->described())
+	{
+		out.undescribed = true;
 		return out;
 	}
 
 	out.resolved = true;
 	out.src      = images.url_for(*asset);
-	out.alt      = asset->alt_text;
+	out.alt      = words->decorative ? std::string{} : words->alt_text;
 	out.width    = asset->width;
 	out.height   = asset->height;
 	return out;
 }
 
-resolved_image resolve_image(media_db& media, const std::string& asset_key)
-{
-	live_images live{media};
-	return resolve_image(live, asset_key);
-}
-
-std::unique_ptr<Wt::WWidget> make_asset_image(media_db& media, const std::string& asset_key)
-{
-	live_images live{media};
-	return make_asset_image(live, asset_key);
-}
-
-std::unique_ptr<Wt::WWidget> make_asset_image(image_source& images, const std::string& asset_key)
+std::unique_ptr<Wt::WWidget> make_asset_image(image_source& images, const std::string& asset_key,
+                                              const std::optional<media::place_words>& words)
 {
 	// Withheld from this viewer: words in its place, no picture and no alt
 	// text, and nothing logged — the key is not missing.
-	if(const auto words = images.withheld(asset_key); words.has_value())
+	if(const auto stand_in_words = images.withheld(asset_key); stand_in_words.has_value())
 	{
 		// Plain before the text, so it is escaped (ui_text.hpp's rule).
 		auto stand_in = std::make_unique<Wt::WText>();
 		stand_in->setTextFormat(Wt::TextFormat::Plain);
-		stand_in->setText(Wt::WString::fromUTF8(*words));
+		stand_in->setText(Wt::WString::fromUTF8(*stand_in_words));
 		stand_in->setInline(false);
 		stand_in->setStyleClass("image-withheld");
 		return stand_in;
 	}
-	const auto image = resolve_image(images, asset_key);
+	const auto image = resolve_image(images, asset_key, words);
 
 	if(!image.resolved)
 	{
-		std::cerr << "media: unresolved asset key '" << asset_key << "'\n";
+		// An undescribed place is drawn as nothing, like a missing image,
+		// but it is not one: the Missing descriptions worklist shows it.
+		if(!image.undescribed)
+		{
+			std::cerr << "media: unresolved asset key '" << asset_key << "'\n";
+		}
 		return nullptr;
 	}
 
 	auto img = std::make_unique<Wt::WImage>(Wt::WLink{image.src}, image.alt);
+	// WImage always writes alt, so a Decorative image's is alt="", never
+	// missing (a screen reader would read its address).
 	if(image.width > 0 && image.height > 0)
 	{
 		// Explicit dimensions reserve layout space and prevent content shift.

@@ -32,9 +32,57 @@ std::string live_images::url_for(const asset_entry& a)
 	return std::string{paths::media_prefix} + a.path;
 }
 
-draft_images::draft_images(image_source& base, media::tray_db& tray, const admin::draft_payload& payload):
-  m_base{base}, m_tray{tray}, m_payload{payload}
+std::optional<media::place_words> live_images::words_for(const media::place_key& place)
 {
+	if(auto found = m_media.find_place(place); found.has_value())
+	{
+		return std::move(found->words);
+	}
+	return std::nullopt;
+}
+
+draft_images::draft_images(image_source& base, media::tray_db& tray, const admin::draft_payload& payload,
+                           std::optional<media::place_key> item):
+  m_base{base}, m_tray{tray}, m_payload{payload}, m_item_place{item}
+{
+}
+
+namespace
+{
+	media::place_words words_of(const admin::placement& p)
+	{
+		return media::place_words{.alt_text = p.alt_text, .credit = p.credit, .decorative = false};
+	}
+} // namespace
+
+// The placement `where` a place is written under: "section:<id>" or
+// "section:new-<n>" (id -n), and the drafted item's own "robot-hero" or
+// "sponsor-logo". Nothing for another robot's or sponsor's place: a sponsor
+// preview draws every card, and only the drafted sponsor's is this draft's.
+std::optional<media::place_words> draft_images::words_for(const media::place_key& place)
+{
+	std::string where;
+	switch(place.kind)
+	{
+	case media::place_kind::section:
+		where = place.id > 0 ? "section:" + std::to_string(place.id) : place.id < 0 ? "section:new-" + std::to_string(-place.id) : std::string{};
+		break;
+	case media::place_kind::robot:
+		where = m_item_place == place ? "robot-hero" : std::string{};
+		break;
+	case media::place_kind::sponsor:
+		where = m_item_place == place ? "sponsor-logo" : std::string{};
+		break;
+	}
+	if(!where.empty())
+	{
+		const auto found = std::ranges::find(m_payload.placements, where, &admin::placement::where);
+		if(found != m_payload.placements.end())
+		{
+			return words_of(*found);
+		}
+	}
+	return m_base.words_for(place);
 }
 
 void draft_images::begin_section(long long section_id)
@@ -57,8 +105,8 @@ void draft_images::begin_item(const std::string& where)
 // rendered ("section:<id>" for a live section, "section:new-<n>" for a new
 // one, id -n), the item begin_item named ("robot-hero", "sponsor-logo"), or
 // the album a gallery has just loaded ("album:<name>"). Never another
-// place's: alt text describes an image in its context, so a section the
-// draft placed nothing in keeps the image list's text.
+// place's, so a tray photo the draft places in one section resolves there
+// and nowhere else. The words drawn are words_for's, not this.
 const admin::placement* draft_images::placement_for(const std::string& key) const
 {
 	std::string section;
@@ -90,8 +138,6 @@ bool draft_images::draft_uses(const std::string& key) const
 
 std::optional<asset_entry> draft_images::find_asset(const std::string& key)
 {
-	const auto* const placed = placement_for(key);
-
 	auto asset = m_base.find_asset(key);
 	if(!asset.has_value() && draft_uses(key))
 	{
@@ -104,11 +150,6 @@ std::optional<asset_entry> draft_images::find_asset(const std::string& key)
 			from_tray.height = photo->height;
 			asset            = std::move(from_tray);
 		}
-	}
-	if(asset.has_value() && placed != nullptr)
-	{
-		asset->alt_text = placed->alt_text;
-		asset->credit   = placed->credit;
 	}
 	return asset;
 }
@@ -157,6 +198,13 @@ std::vector<media_item_entry> draft_images::load_album(const std::string& album)
 		added.caption   = change.caption;
 		added.asset_key = change.key;
 		added.ordinal   = ++next;
+		// The words the draft wrote for the photo in this album, if any.
+		const auto placed = std::ranges::find_if(m_payload.placements, [&](const admin::placement& p)
+		                                         { return p.key == change.key && p.where == "album:" + album; });
+		if(placed != m_payload.placements.end())
+		{
+			added.words = words_of(*placed);
+		}
 		items.push_back(std::move(added));
 	}
 	return items;
@@ -183,6 +231,7 @@ std::vector<media_item_entry> withholding_images::load_album(const std::string& 
 		if(!m_shown.contains(item.asset_key))
 		{
 			item.caption.clear();
+			item.words = {};
 		}
 	}
 	return items;
@@ -191,6 +240,11 @@ std::vector<media_item_entry> withholding_images::load_album(const std::string& 
 std::string withholding_images::url_for(const asset_entry& a)
 {
 	return m_base.url_for(a);
+}
+
+std::optional<media::place_words> withholding_images::words_for(const media::place_key& place)
+{
+	return m_base.words_for(place);
 }
 
 void withholding_images::begin_section(long long section_id)

@@ -72,7 +72,12 @@ TEST_CASE("robot_page renders the hero through the image_source", "[robot_page]"
 	hero.from_tray = true;
 	payload.placements.push_back(hero);
 	payload.album_changes.push_back({.album = "dennis-copperbottom-2017", .key = "robot.gallery", .add = true, .caption = "In the pits"});
-	draft_images draft{live, tray, payload};
+	admin::placement gallery;
+	gallery.where    = "album:dennis-copperbottom-2017";
+	gallery.key      = "robot.gallery";
+	gallery.alt_text = "The pit crew at work";
+	payload.placements.push_back(gallery);
+	draft_images draft{live, tray, payload, media::place_key{.kind = media::place_kind::robot, .id = 3}};
 
 	robot_page page{dennis(), draft, "https://northtownrobotics.com"};
 	const auto html = render(page);
@@ -81,4 +86,46 @@ TEST_CASE("robot_page renders the hero through the image_source", "[robot_page]"
 	CHECK(html.find(">Gallery<") != std::string::npos);
 	CHECK(html.find("/asset/img/gallery.jpg") != std::string::npos);
 	CHECK(html.find("In the pits") != std::string::npos);
+	CHECK(html.find("alt=\"The pit crew at work\"") != std::string::npos);
+	CHECK(html.find("Listed gallery alt") == std::string::npos);
+}
+
+TEST_CASE("a robot's hero is drawn with the words of its place, robot:<id>", "[robot_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db media{":memory:"};
+	media.upsert_asset({.key = "robot.hero", .path = "img/hero.jpg", .alt_text = "The image's old words"});
+	media.upsert_asset({.key = "robot.pits", .path = "img/pits.jpg"});
+	media.upsert_media_item({.year      = 2017,
+	                         .album     = "dennis-copperbottom-2017",
+	                         .caption   = "In the pits",
+	                         .asset_key = "robot.pits",
+	                         .ordinal   = 1,
+	                         .words     = {.alt_text = "The pit crew at work"}});
+	media.upsert_media_item({.year = 2017, .album = "dennis-copperbottom-2017", .caption = "Undescribed", .asset_key = "robot.hero", .ordinal = 2});
+	live_images live{media};
+
+	auto robot           = dennis();
+	robot.hero_asset_key = "robot.hero";
+
+	// No words for robot:3 yet: no hero, nothing announced. The undescribed
+	// album photo is not drawn either, caption and all.
+	{
+		robot_page page{robot, live, "https://northtownrobotics.com"};
+		const auto html = render(page);
+		CHECK(html.find("/asset/img/hero.jpg") == std::string::npos);
+		CHECK(html.find("The image's old words") == std::string::npos);
+		CHECK(html.find("alt=\"The pit crew at work\"") != std::string::npos);
+		CHECK(html.find("Undescribed") == std::string::npos);
+	}
+
+	// Another robot's place is not this one's.
+	media.upsert_place({.key = {.kind = media::place_kind::robot, .id = 4}, .image_key = "robot.hero", .words = {.alt_text = "Robot four"}});
+	media.upsert_place({.key = {.kind = media::place_kind::robot, .id = 3}, .image_key = "robot.hero", .words = {.alt_text = "Dennis lifting a cube"}});
+	robot_page page{robot, live, "https://northtownrobotics.com"};
+	const auto html = render(page);
+	CHECK(html.find("alt=\"Dennis lifting a cube\"") != std::string::npos);
+	CHECK(html.find("Robot four") == std::string::npos);
 }

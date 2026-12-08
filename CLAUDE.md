@@ -367,8 +367,8 @@ placed from the tray with alt text (`placed_image_field`, placements `robot-hero
 unchanged. **Previews**: `/admin/robots/<id>/preview` is the robot's page, `/admin/sponsors/<id>/preview`
 the whole sponsors section (every tier, the sponsor drawn in place, or added in its tier when Not on
 site) and `/admin/events/<id>/preview` the whole schedule with the event in place (after Upcoming
-Events until it has ended); a shared logo key previews the draft's alt text on every card, because a
-publish rewrites a listed key's alt text everywhere. **A robot's gallery is the album its slug names,
+Events until it has ended); a logo another sponsor also shows keeps that sponsor's own words in the
+preview, because the draft's words are only for the drafted sponsor's place. **A robot's gallery is the album its slug names,
 edited in the draft (`album_draft_editor`, shared with a page's gallery) under the draft's slug**: a
 publish that changes the slug moves the live album (`move_robot_album`, `after_content`) before the
 album step applies the draft's changes, and the preview shows the live album's photos plus the draft's
@@ -592,7 +592,8 @@ held to 8 MB, and an SVG 1 MB; alt text
 required, every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
 through `/admin/media/people`. The startup gate refuses only a malformed place (see the
 descriptions paragraph below), dropping it with an error line; an image needs no alt text. A key that names nothing renders **nothing** on a public page (no
-frame, no announcement): `make_asset_image` returns null and logs `media: unresolved asset key
+frame, no announcement), and so does a place with no words (no log line for that: an undescribed place
+is not a missing image): `make_asset_image` returns null and logs `media: unresolved asset key
 '<key>'` to stderr, the e2e suite fails on that line (`e2e/serial-after-all/unresolved-assets.spec.ts`,
 reading the server's stderr from `/tmp/northtown-e2e/server-stderr.log`, which the webServer command
 tees there and to the terminal; keys starting `e2e-` are a spec's own and skipped), and the admin
@@ -1605,13 +1606,25 @@ follows the labels and disabled state but gets no history guard (see the `form_d
 
 **`src/media/image_source.hpp` — where a renderer's images come from.** Every section renderer takes
 an `image_source`: `live_images` (the image list, for visitors), `draft_images` (a draft's overlay:
-its tray photos at `/unlisted/tray/`, the alt text written for each placement, its album changes) and
+its tray photos at `/unlisted/tray/`, the words written for each placement, its album changes) and
 `withholding_images` (a drafter's preview: a key outside `drafter_visible_keys` drawn as words with
-no picture and no alt text, its album rows without captions). That is why a preview is the public
-page's own code. **A renderer never reads `media_db` directly**, or the preview stops being what a
-visitor will see, and a drafter's preview starts showing what they may not read. The robot page and
+no picture and no alt text, its album rows without captions or words). That is why a preview is the
+public page's own code. **A renderer never reads `media_db` directly**, or the preview stops being what
+a visitor will see, and a drafter's preview starts showing what they may not read. The robot page and
 the sponsors section take one too (their placements are `robot-hero` and `sponsor-logo`), which is how
 `/admin/robots/<id>/preview` and `/admin/sponsors/<id>/preview` are the public renderers' own code.
+**Every image is drawn with its place's words, never the image's**: `make_asset_image(images, key,
+words)` (and `resolve_image`) take a `std::optional<media::place_words>`, draw nothing for none or one
+not `described()` (no frame, and no `media: unresolved asset key` line: an undescribed place is not a
+missing image), `alt=""` for Decorative, else the place's alt text; a withheld key is its stand-in
+whatever the words. A content place's words come from **`images.words_for(place_key)`**
+(`section:<id>`, `robot:<id>`, `sponsor:<id>`): `live_images` reads `media_db::find_place`,
+`draft_images` answers the draft's placement for that place (`section:<id>`, `section:new-<n>` for id
+-n, and `robot-hero` / `sponsor-logo` only for the drafted item it was built with, so another sponsor
+showing the same logo keeps its own words) over its base, and `withholding_images` forwards. An album
+photo, a coach and an alumnus pass their entry's own `words`, and `draft_images::load_album` gives an
+album add its `album:<name>` placement's words. `words_for` is pure virtual, so a new decorator cannot
+forget to forward it.
 
 **`src/admin/draft_publish.hpp` — publishing a draft.** `publish_page_draft`, `publish_robot_draft`,
 `publish_sponsor_draft` and `publish_event_draft` (and an `unpublish_*` each) are the only paths from a
