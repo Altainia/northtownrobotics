@@ -2173,6 +2173,50 @@ Left after team documents (2026-12-07):
 - **No upload preview** on `/admin/documents/new` when that page loads without scripts and then gains them
   (the popup always has one); `ui::scripted_slot` is the tool for it.
 
+Left after alt text per use (2026-12-08):
+
+- **People: a changed photo cannot keep its words** (`people_editor.cpp`, the photo-change rule): a save
+  whose photo changed while the words equal those drawn is refused, so retyping them is refused too, and a
+  Decorative coach photo cannot be swapped while staying Decorative. Blank the row's place fields on the
+  key's `changed()` (as `placed_image_field::key_changed` does) and drop the equality rule.
+- **A People row with no photo discards typed words** silently; hide the fields while the key is empty.
+- **The tray preview says a Decorative placement has no alt text** (`image_picker.cpp`, reading
+  `alt_text` alone); check `words().described()`.
+- **`manifest_writer::save` does not refuse an unmigrated candidate over a migrated file** (no caller can
+  build one today); one line in step 1c. And `alt_migration`'s exact-sentence error matching assumes the
+  migration only adds places: say so in a comment at `errors_not_in`.
+- **A parse-level manifest error** (an array entry that is not an object, a duplicated top-level key)
+  still refuses the migration, and the site shows no images until the file is fixed by hand; the stderr
+  line says so. The CMS writer never produces such a file.
+- **Publish messages**: `places_failed`'s "so those images are not shown yet" is untrue for places whose
+  words already matched; a Publish refused by `places_refusal` names no image or section; the
+  `was_missing` adoption sentence on the dashboard still says every place shows the image when some are
+  undescribed (build it from `shown_now`).
+- **Leftover places**: a section deleted by a publish whose place step failed, and then republished, keeps
+  its `section:<id>` entry; places left by deletes before this change are never cleaned up. None draws.
+  A text-only page or robot delete reports "Its image descriptions could not be removed…" when the image
+  list fails to parse even though it had no image place (collect only image sections).
+- **Tray keys named only by live content** (a section whose `photo.*` image entry was deleted) are not
+  taken, so a new tray photo could get that key and, once published, become that section's image.
+- **Album: undoing a removal asks for words** that are never written (the live item keeps its own), and
+  leaves a stray placement in the draft.
+- **An untouched draft saved before this change looks unsaved to the server** (its stored placements
+  differ from the seeded ones), so Preview stores an unsaved copy and Unpublish saves first.
+- **Tests**: the place-failure test does not cover remapping a new section's id (move `before_places`
+  after `ops.places()`); the missing-file publish tests cover pages only; `claimers == 1` in
+  `draft_publish_steps.cpp` is untested; no test migrates a Not-on-site page, robot or sponsor; no test of a
+  first save with no manifest; `draft_preview` keys the place on `live.id` where renderers use `entry.id`
+  (equal today); no `javaScriptEnabled: false` test for the gallery-row and People-row words;
+  `chooseInPicker` fills alt text when empty, so no e2e pins that the picker never fills words from another
+  place; `test_admin_shell` lost an alt assertion with nothing in its place; `plantUndescribedRobot` reads
+  its id back by a fixed slug.
+- **Small hygiene**: `media_db`'s `to_entry` turns an unreadable stored place key into `section:0`
+  silently; a stale "alt text silently blanked" round-trip comment in `manifest_writer`; the
+  `apply_place_writes` declaration sits inside `write_place_words`'s doc comment; the "is listed" rule is
+  written twice (`places_with_images`, `photo_words`); `asset-file-<key>` uses the raw key where the row
+  uses `form_id_part`; `album_words` repeats `place_fields::get()`'s normalisation; an indentation slip in
+  `admin.spec.ts`.
+
 ---
 
 ## Outbound email (sub-project 5, Part A)
