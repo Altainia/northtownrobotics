@@ -1230,6 +1230,40 @@ TEST_CASE("a row whose photo nothing else uses shows Also delete their photo, ti
 	CHECK(html.find("Their photo is also used elsewhere") == std::string::npos);
 }
 
+TEST_CASE("a takedown that deletes the photo removes every place's words written for it", "[people_editor][person_photo]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-places"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document               = with_photos(fixture);
+	document.has_places_section = true;
+	// A stale place naming the coach's photo (a section that shows another
+	// image now): its words name the person, so they leave with the photo.
+	document.places.push_back({.key = {media::place_kind::section, 91}, .image_key = "coach.photo",
+	                           .words = {.alt_text = "Coach Jane Smith with the team", .credit = {}, .decorative = false}});
+	document.places.push_back({.key = {media::place_kind::section, 92}, .image_key = "grad.photo",
+	                           .words = {.alt_text = "Graduation day", .credit = {}, .decorative = false}});
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	auto* const box = find_by_id<Wt::WCheckBox>(*widget, "staff-delete-photo-0");
+	REQUIRE(box != nullptr);
+	REQUIRE(box->isChecked());
+	confirm_delete(*widget, "staff-delete-0");
+
+	const auto loaded = fixture.manifest.load();
+	CHECK_FALSE(has_asset(loaded.document, "coach.photo"));
+	REQUIRE(loaded.document.places.size() == 1);
+	CHECK(loaded.document.places[0].image_key == "grad.photo");
+	CHECK(loaded.on_disk_text.find("Coach Jane Smith") == std::string::npos);
+	CHECK(all_backup_text(fixture.media_root / "backups").find("Coach Jane Smith") == std::string::npos);
+	CHECK_FALSE(fixture.media.find_place({media::place_kind::section, 91}).has_value());
+}
+
 TEST_CASE("a shared photo shows the used elsewhere sentence and no checkbox", "[people_editor][person_photo]")
 {
 	Wt::Test::WTestEnvironment environment;

@@ -2318,7 +2318,7 @@ TEST_CASE("deleting over an image list not yet migrated deletes the content and 
 	CHECK(fx.manifest.load().on_disk_text == before);
 }
 
-TEST_CASE("a History revert gives a page's sections new ids: the old places go, the new ones are undescribed")
+TEST_CASE("a History revert gives a page's sections new ids: an unchanged image keeps its words under the new id")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2343,13 +2343,88 @@ TEST_CASE("a History revert gives a page's sections new ids: the old places go, 
 	CHECK(sections.front().id != section);
 	CHECK(sections.front().asset_key == "robot.hero");
 	CHECK_FALSE(has_place(fx, media::place_kind::section, section));
+	const auto moved = place_in_manifest(fx, section_place(sections.front().id));
+	REQUIRE(moved.has_value());
+	CHECK(moved->image_key == "robot.hero");
+	CHECK(moved->words.alt_text == "The pit");
+	CHECK(live_images{fx.media}.words_for(section_place(sections.front().id), "robot.hero").has_value());
+
+	const auto loaded = fx.manifest.load();
+	CHECK(admin::find_undescribed_places(admin::collect_image_references(fx.content, loaded.document), loaded.document)
+	        .empty());
+	const auto html = render(*view);
+	CHECK(html.find("restored to revision") != std::string::npos);
+	CHECK(html.find("now need") == std::string::npos);
+}
+
+TEST_CASE("a History revert to a different image does not carry the old image's words, and says so")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"revert-page-places-other-image"};
+	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page    = fx.add_page("frc", true);
+	const auto                 section = add_image_section(fx, page, 1);
+	REQUIRE(fx.seed_described({"robot.hero", "other.image"},
+	                          {described_as(media::place_kind::section, section, "The pit")})
+	          .ok);
+	auto snap                        = live_of(fx, page);
+	snap.sections.front().asset_key  = "other.image";
+	const auto rev = fx.revisions.record(admin::entity_kind::page, page, admin::to_json(snap), me, "Changed image");
+
+	auto ctx  = fx.context();
+	auto view = admin::make_history_view(ctx);
+	REQUIRE(view != nullptr);
+	click(*view, "revert-" + std::to_string(rev));
+
+	const auto sections = fx.content.load_sections(page);
+	REQUIRE(sections.size() == 1);
+	CHECK(sections.front().asset_key == "other.image");
+	CHECK_FALSE(has_place(fx, media::place_kind::section, section));
 	CHECK_FALSE(has_place(fx, media::place_kind::section, sections.front().id));
 
-	// Not drawn: no words for it. Listed: the worklist names it.
-	CHECK_FALSE(live_images{fx.media}.words_for(section_place(sections.front().id), "robot.hero").has_value());
 	const auto loaded      = fx.manifest.load();
 	const auto undescribed = admin::find_undescribed_places(admin::collect_image_references(fx.content, loaded.document),
 	                                                        loaded.document);
 	REQUIRE(undescribed.size() == 1);
 	CHECK(undescribed.front().owner_id == sections.front().id);
+	const auto html = render(*view);
+	CHECK(html.find("1 image on this page now needs a description") != std::string::npos);
+}
+
+TEST_CASE("a History revert with two removed places on one image gives neither's words to anything")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"revert-page-places-ambiguous"};
+	const auto                 me     = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page   = fx.add_page("frc", true);
+	const auto                 first  = add_image_section(fx, page, 1);
+	const auto                 second = add_image_section(fx, page, 2);
+	REQUIRE(fx.seed_described({"robot.hero"}, {described_as(media::place_kind::section, first, "First words"),
+	                                           described_as(media::place_kind::section, second, "Second words")})
+	          .ok);
+	// The snapshot keeps one of the two sections: which place's words it
+	// should take cannot be told.
+	auto snap = live_of(fx, page);
+	snap.sections.pop_back();
+	const auto rev = fx.revisions.record(admin::entity_kind::page, page, admin::to_json(snap), me, "Added a section");
+
+	auto ctx  = fx.context();
+	auto view = admin::make_history_view(ctx);
+	REQUIRE(view != nullptr);
+	click(*view, "revert-" + std::to_string(rev));
+
+	const auto sections = fx.content.load_sections(page);
+	REQUIRE(sections.size() == 1);
+	CHECK_FALSE(has_place(fx, media::place_kind::section, first));
+	CHECK_FALSE(has_place(fx, media::place_kind::section, second));
+	CHECK_FALSE(has_place(fx, media::place_kind::section, sections.front().id));
+
+	const auto loaded      = fx.manifest.load();
+	const auto undescribed = admin::find_undescribed_places(admin::collect_image_references(fx.content, loaded.document),
+	                                                        loaded.document);
+	REQUIRE(undescribed.size() == 1);
+	CHECK(undescribed.front().owner_id == sections.front().id);
+	CHECK(render(*view).find("1 image on this page now needs a description") != std::string::npos);
 }

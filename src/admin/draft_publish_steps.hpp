@@ -97,6 +97,36 @@ namespace admin
 	inline constexpr std::string_view places_left_sentence =
 	  "Its image descriptions could not be removed from the image list, but nothing shows them now.";
 
+	// A page's History revert gives every section a new id (revert_to), so
+	// the sections' places are left behind. What becomes of them: every
+	// removed section's place goes, and a restored image section whose image
+	// is the image of exactly one removed place (and is the only restored
+	// section showing it) takes that place's words under its new id. Two
+	// removed places, or two restored sections, on one image are ambiguous
+	// and give nothing. `undescribed` counts the restored image sections the
+	// image list holds that are left with no words. Pure.
+	struct revert_places
+	{
+		std::vector<place_write> writes;
+		int                      undescribed{0};
+	};
+	revert_places places_after_revert(const media::manifest_document&  doc,
+	                                  const std::vector<long long>&    removed_section_ids,
+	                                  const std::vector<section_entry>& restored_sections);
+
+	// places_after_revert over a fresh read of the image list, written in one
+	// save through write_place_words, under the writer's lock. "" on success
+	// (or nothing to write), else places_moved_sentence, logged with the place
+	// keys. `undescribed` receives the count either way: a failed write moves
+	// no words, so every restored image section the list holds is counted.
+	std::string move_places_after_revert(const render_context&             ctx,
+	                                     const std::vector<long long>&     removed_section_ids,
+	                                     const std::vector<section_entry>& restored_sections,
+	                                     int&                              undescribed);
+
+	inline constexpr std::string_view places_moved_sentence =
+	  "Its image descriptions could not be moved to the restored sections in the image list.";
+
 	// Step 3: every album change in one save, each photo added with the words
 	// its "album:<name>" placement holds. "" on success, else a clause ("the
 	// image list refused the change") for the caller's sentence.

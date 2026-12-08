@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "admin/revocation.hpp"
+#include "content/section_types.hpp"
 #include "media/tray_listing.hpp"
 #include "text.hpp"
 
@@ -21,6 +22,17 @@ namespace admin
 		{
 			const auto local = std::chrono::current_zone()->to_local(std::chrono::system_clock::now());
 			return static_cast<int>(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(local)}.year());
+		}
+
+		// The place keys of `writes`, for a log line: never their words.
+		std::string place_keys_text(const std::vector<place_write>& writes)
+		{
+			std::vector<std::string> keys;
+			for(const auto& write: writes)
+			{
+				keys.push_back(media::to_string(write.key));
+			}
+			return text::join(keys, ", ");
 		}
 	} // namespace
 
@@ -205,14 +217,83 @@ namespace admin
 		if(const auto why = write_place_words(ctx, writes, nullptr); !why.empty())
 		{
 			// Place keys only: never the words, which are tier 2.
-			std::cerr << "admin: the places of a deleted item were left in the image list (" << keys.size()
-			          << " place(s)): " << why << "\n";
+			std::cerr << "admin: the places of a deleted item were left in the image list ("
+			          << place_keys_text(writes) << "): " << why << "\n";
 			return std::string{places_left_sentence};
 		}
 		return {};
 	}
 
-		std::string apply_album_changes(const render_context& ctx, const draft_payload& payload)
+	revert_places places_after_revert(const media::manifest_document&   doc,
+	                                  const std::vector<long long>&     removed_section_ids,
+	                                  const std::vector<section_entry>& restored_sections)
+	{
+		revert_places result;
+		std::vector<const media::place_entry*> removed;
+		for(const auto id: removed_section_ids)
+		{
+			const media::place_key key{.kind = media::place_kind::section, .id = id};
+			result.writes.push_back(place_write{.key = key, .image_key = {}, .words = {}});
+			const auto found = std::ranges::find(doc.places, key, &media::place_entry::key);
+			if(found != doc.places.end())
+			{
+				removed.push_back(&*found);
+			}
+		}
+
+		const auto is_image_section = [](const section_entry& s) {
+			return content::section_asset_key_is_image(s.type) && !s.asset_key.empty();
+		};
+		for(const auto& section: restored_sections)
+		{
+			if(!is_image_section(section) || std::ranges::contains(removed_section_ids, section.id))
+			{
+				continue;
+			}
+			const auto& key      = section.asset_key;
+			const auto  matches  = std::ranges::count_if(removed, [&key](const auto* p) { return p->image_key == key; });
+			const auto  claimers = std::ranges::count_if(restored_sections, [&](const section_entry& other) {
+                return is_image_section(other) && other.asset_key == key &&
+                       !std::ranges::contains(removed_section_ids, other.id);
+            });
+			if(matches == 1 && claimers == 1)
+			{
+				const auto* from = *std::ranges::find_if(removed, [&key](const auto* p) { return p->image_key == key; });
+				result.writes.push_back(place_write{
+				  .key = {.kind = media::place_kind::section, .id = section.id}, .image_key = key, .words = from->words});
+				continue;
+			}
+			if(image_list_holds(doc, key))
+			{
+				++result.undescribed;
+			}
+		}
+		return result;
+	}
+
+	std::string move_places_after_revert(const render_context&             ctx,
+	                                     const std::vector<long long>&     removed_section_ids,
+	                                     const std::vector<section_entry>& restored_sections,
+	                                     int&                              undescribed)
+	{
+		const auto held   = ctx.manifest.hold_writes();
+		const auto loaded = ctx.manifest.load();
+		const auto planned = places_after_revert(loaded.document, removed_section_ids, restored_sections);
+		undescribed        = planned.undescribed;
+		if(const auto why = write_place_words(ctx, planned.writes, nullptr); !why.empty())
+		{
+			// Nothing moved: every restored image section is without words.
+			const auto unmoved = places_after_revert(media::manifest_document{.assets = loaded.document.assets},
+			                                         removed_section_ids, restored_sections);
+			undescribed = unmoved.undescribed;
+			std::cerr << "admin: a page revert's places were not moved in the image list ("
+			          << place_keys_text(planned.writes) << "): " << why << "\n";
+			return std::string{places_moved_sentence};
+		}
+		return {};
+	}
+
+	std::string apply_album_changes(const render_context& ctx, const draft_payload& payload)
 	{
 		const auto held   = ctx.manifest.hold_writes();
 		auto       loaded = ctx.manifest.load();

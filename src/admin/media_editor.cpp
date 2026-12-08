@@ -1370,6 +1370,11 @@ namespace admin
 		// validate_manifest accepts and media_db::load_album then renders as
 		// a gap — so the item goes with the asset, not left dangling.
 		std::erase_if(doc.media_items, [&key](const media_item_entry& item) { return item.asset_key == key; });
+		// Every place's words written for this image go with it, in the same
+		// save: they can never draw again (words draw only for their own
+		// image), and a person's photo taken down must not leave its
+		// description ("Coach Smith with the team") behind.
+		std::erase_if(doc.places, [&key](const media::place_entry& p) { return p.image_key == key; });
 		return named_path;
 	}
 

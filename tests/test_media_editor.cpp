@@ -1381,6 +1381,44 @@ TEST_CASE("deleting an asset deletes its file", "[media_editor]")
 	CHECK(text_of(*widget, "media-editor-summary").empty());
 }
 
+TEST_CASE("deleting an image removes every place whose words were written for it, in the same save",
+          "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-delete-places"};
+	fixture.sign_in_as(auth::role::admin);
+	fixture.write_media_file("img/logo.png");
+	fixture.write_media_file("img/other.png");
+	auto        document = with_one_asset();
+	asset_entry other    = document.assets[0];
+	other.key            = "other.image";
+	other.path           = "img/other.png";
+	document.assets.push_back(other);
+	document.has_places_section = true;
+	// A stale place: a robot that shows another image now, whose words were
+	// written for the logo.
+	document.places.push_back({.key = {media::place_kind::robot, 41}, .image_key = "logo.site",
+	                           .words = {.alt_text = "Old words for the logo", .credit = {}, .decorative = false}});
+	document.places.push_back({.key = {media::place_kind::sponsor, 7}, .image_key = "other.image",
+	                           .words = {.alt_text = "Kept words", .credit = {}, .decorative = false}});
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+	click(*widget, "asset-delete-logo.site");
+	click(*widget, "asset-delete-confirm-logo.site-action");
+
+	const auto loaded = fixture.manifest.load();
+	CHECK(loaded.errors.empty());
+	REQUIRE(loaded.document.places.size() == 1);
+	CHECK(loaded.document.places[0].image_key == "other.image");
+	CHECK(loaded.on_disk_text.find("Old words for the logo") == std::string::npos);
+	CHECK_FALSE(fixture.media.find_place({media::place_kind::robot, 41}).has_value());
+}
+
 TEST_CASE("a file another entry names is kept", "[media_editor]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -2428,6 +2466,22 @@ TEST_CASE("detach_asset removes the entry and its gallery entries in memory and 
 
 	CHECK_FALSE(admin::detach_asset(doc, "person.photo").has_value());
 	CHECK(doc.assets.size() == 1);
+}
+
+TEST_CASE("detach_asset drops every place whose image is the detached key", "[media_editor][person_photo]")
+{
+	media::manifest_document doc;
+	doc.assets.push_back(asset_entry{.id = 0, .key = "person.photo", .path = "img/person.jpg", .alt_text = {},
+	                                 .credit = {}, .width = 0, .height = 0});
+	doc.has_places_section = true;
+	doc.places.push_back({.key = {media::place_kind::section, 3}, .image_key = "person.photo",
+	                      .words = {.alt_text = "Coach Smith with the team", .credit = {}, .decorative = false}});
+	doc.places.push_back({.key = {media::place_kind::section, 4}, .image_key = "other.key",
+	                      .words = {.alt_text = "Other", .credit = {}, .decorative = false}});
+
+	REQUIRE(admin::detach_asset(doc, "person.photo").has_value());
+	REQUIRE(doc.places.size() == 1);
+	CHECK(doc.places[0].image_key == "other.key");
 }
 
 TEST_CASE("an upload or an adoption refuses a key that belongs to a photo in the tray", "[media_editor][upload]")

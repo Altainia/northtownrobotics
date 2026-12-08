@@ -87,8 +87,9 @@ namespace admin
 	// takedown removes a person and their photo's entry in ONE save, so the
 	// photo never outlives the person between two writes.
 	//
-	// detach_asset removes the asset `key`, and every gallery entry naming
-	// it, from `doc` in memory (nothing is written). It returns the path the
+	// detach_asset removes the asset `key`, every gallery entry naming it and
+	// every place whose words were written for it, from `doc` in memory
+	// (nothing is written). It returns the path the
 	// removed entry named ("img/<...>" or "pending/<...>"), or nullopt when
 	// `key` is not in the image list.
 	std::optional<std::string> detach_asset(media::manifest_document& doc, const std::string& key);

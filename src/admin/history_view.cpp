@@ -496,9 +496,11 @@ namespace admin
 
 			// A page's revert replaces its sections, each under a new id
 			// (revert_to), so the sections it had are gone: their places go
-			// with them once it has run, words and all (alt text per use). The
-			// restored sections are undescribed until a coach describes them,
-			// which Missing descriptions lists.
+			// with them once it has run (alt text per use). A restored section
+			// showing the image of exactly one removed place takes that place's
+			// words under its new id (places_after_revert); any other is
+			// undescribed until a coach describes it, which Missing
+			// descriptions lists and the message counts.
 			std::vector<long long> sections_before;
 			if(revision.has_value() && revision->kind == entity_kind::page)
 			{
@@ -537,23 +539,27 @@ namespace admin
 			                        " restored to revision " + std::to_string(revision->revision_no)
 			                    : std::string{"Content restored"};
 
-			std::vector<media::place_key> gone;
-			if(!sections_before.empty())
+			std::string words_note;
+			if(revision.has_value() && revision->kind == entity_kind::page)
 			{
-				const auto now = m_content.load_sections(revision->entity_id);
-				for(const auto id: sections_before)
+				const auto now         = m_content.load_sections(revision->entity_id);
+				int        undescribed = 0;
+				const auto left        = move_places_after_revert(m_ctx, sections_before, now, undescribed);
+				if(undescribed == 1)
 				{
-					if(std::ranges::none_of(now, [id](const section_entry& s) { return s.id == id; }))
-					{
-						gone.push_back({.kind = media::place_kind::section, .id = id});
-					}
+					words_note = " 1 image on this page now needs a description: Missing descriptions lists it.";
 				}
-			}
-			if(const auto left = remove_places(m_ctx, gone); !left.empty())
-			{
-				report(what + ". " + left);
-				build();
-				return;
+				else if(undescribed > 1)
+				{
+					words_note = " " + std::to_string(undescribed) +
+					             " images on this page now need a description: Missing descriptions lists them.";
+				}
+				if(!left.empty())
+				{
+					report(what + ". " + left + words_note);
+					build();
+					return;
+				}
 			}
 
 			if(const auto stayed = move_robot_album(m_ctx, album_from, album_to); !stayed.empty())
@@ -562,7 +568,8 @@ namespace admin
 				build();
 				return;
 			}
-			announce(what + ". The change this undid is now itself in the history, so it can be put back.");
+			announce(what + ". The change this undid is now itself in the history, so it can be put back." +
+			         words_note);
 			build();
 		}
 	} // namespace
