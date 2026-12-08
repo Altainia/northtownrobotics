@@ -377,6 +377,16 @@ namespace auth
 			}
 		}
 
+		// A cookie this site built, written only when set_cookie_header
+		// accepts it.
+		void add_cookie(google_http_answer& answer, const Wt::Http::Cookie& cookie)
+		{
+			if(auto header = set_cookie_header(cookie))
+			{
+				answer.set_cookies.push_back(std::move(*header));
+			}
+		}
+
 		cookie_lookup cookies_of(const Wt::Http::Request& request)
 		{
 			return [&request](const std::string& name) { return request.getCookieValue(name); };
@@ -404,16 +414,21 @@ namespace auth
 			// sign-in page, and no press is touched.
 			const auto how =
 			  *error == "access_denied" ? google_returns::outcome::cancelled : google_returns::outcome::failed;
-			std::optional<std::string> back;
+			google_http_answer answer{302, std::string{paths::members_path}, {}, {}};
 			if(const auto handle = returns.handle_for_state(onward))
 			{
 				const auto* const nonce = cookie(google_nonce_cookie_name(*handle, secure));
 				if(nonce != nullptr)
 				{
-					back = returns.come_back(*handle, *nonce, how);
+					if(auto back = returns.come_back(*handle, *nonce, how))
+					{
+						answer.location = std::move(*back);
+						// The press is over: its nonce goes.
+						add_cookie(answer, make_google_nonce_removal(*handle, secure));
+					}
 				}
 			}
-			return {302, back.value_or(std::string{paths::members_path}), {}, {}};
+			return answer;
 		}
 
 		// As Wt's own endpoint does: on to the pressing session's process,
@@ -453,12 +468,14 @@ namespace auth
 	                                        bool secure, google_returns& returns)
 	{
 		google_http_answer answer{302, std::string{paths::members_path}, {}, {}};
-		if(press == nullptr || press->empty())
+		// Before anything else, and nothing from it in a log: the handle comes
+		// from the address, and it names a cookie.
+		if(press == nullptr || !is_press_handle(*press))
 		{
 			return answer;
 		}
 		// The nonce is spent whatever happens next.
-		answer.set_cookies.push_back(set_cookie_header(make_google_nonce_removal(*press, secure)));
+		add_cookie(answer, make_google_nonce_removal(*press, secure));
 		const auto* const nonce = cookie(google_nonce_cookie_name(*press, secure));
 		auto              taken = nonce == nullptr ? std::nullopt : returns.take(*press, *nonce);
 		if(!taken)
@@ -467,7 +484,7 @@ namespace auth
 		}
 
 		const auto tell = [&](google_returns::notice what) {
-			answer.set_cookies.push_back(set_cookie_header(make_google_notice_cookie(returns.tell(what), secure)));
+			add_cookie(answer, make_google_notice_cookie(returns.tell(what), secure));
 		};
 		auto again = recheck_google_sign_in(users, *taken);
 		if(!again.who)
@@ -478,11 +495,11 @@ namespace auth
 		const auto choice = browser_id_for(cookie(std::string{browser_cookie_name_for(secure)}));
 		if(choice.minted)
 		{
-			answer.set_cookies.push_back(set_cookie_header(make_browser_cookie(choice.id, secure)));
+			add_cookie(answer, make_browser_cookie(choice.id, secure));
 		}
 		again.who->browser_id = choice.id;
 		const auto raw        = users.create_session_token(*again.who);
-		answer.set_cookies.push_back(set_cookie_header(make_session_cookie(raw, secure)));
+		add_cookie(answer, make_session_cookie(raw, secure));
 		if(taken->claimed)
 		{
 			tell(google_returns::notice::set_up);

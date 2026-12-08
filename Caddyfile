@@ -187,7 +187,8 @@
 	# site-wide header below leaving these paths out (@not_oauth), because a
 	# header_down was measured arriving BESIDE the site-wide one rather than
 	# over it. scripts/verify-deployment.sh checks both.
-	handle /oauth2callback* {
+	@oauth path /oauth2callback /oauth2callback/*
+	handle @oauth {
 		reverse_proxy {$NORTHTOWN_UPSTREAM:northtown:8080} {
 			header_down Cache-Control "no-store, private"
 			header_down Referrer-Policy no-referrer
@@ -199,7 +200,7 @@
 	}
 
 	# Every path but Google's redirect endpoint and its children, which send
-	# no referrer at all (their block above).
+	# no referrer at all (their block above, @oauth: exactly these paths).
 	@not_oauth not path /oauth2callback /oauth2callback/*
 	header @not_oauth Referrer-Policy strict-origin-when-cross-origin
 

@@ -315,3 +315,38 @@ TEST_CASE("a claim's finish leaves the landing page its one-shot notice")
 	}
 	CHECK(f.returns.told(token) == auth::google_returns::notice::set_up);
 }
+
+// ── The press handle is never trusted (fix round 3) ──
+
+TEST_CASE("a press that is not exactly sixteen lowercase hex characters sets no cookie at all")
+{
+	google_fixture f;
+	auth::user_db  db{":memory:"};
+	cookies        browser;
+	for(const std::string press: {std::string{"x\r\nSet-Cookie: evil=1"}, std::string{"0123456789abcdef\r\n"},
+	                              std::string{"0123456789abc;ef"}, std::string{"0123456789abc=ef"},
+	                              std::string{"0123456789abc ef"}, std::string{"0123456789abcde"},
+	                              std::string{"0123456789abcdef0"}, std::string{"0123456789ABCDEF"},
+	                              std::string{"0123456789abcdeg"}})
+	{
+		CAPTURE(press);
+		const auto answer = auth::google_finish_answer(db, &press, browser.lookup(), true, f.returns);
+		CHECK(answer.status == 302);
+		CHECK(answer.location == "/members");
+		CHECK(answer.set_cookies.empty());
+	}
+}
+
+TEST_CASE("a cancel clears its press's nonce cookie")
+{
+	google_fixture    f;
+	const std::string url   = "http://localhost:9120/?wtd=a&request=resource";
+	const auto        press = f.returns.begin("http://localhost:9120/members?wtd=A", url);
+	cookies           browser;
+	browser.jar[auth::google_nonce_cookie_name(press.handle, false)] = press.nonce;
+	const std::string denied = "access_denied";
+	const std::string state  = f.google->service().encodeState(url);
+	const auto answer = auth::google_callback_answer(*f.google, &state, nullptr, &denied, browser.lookup(), false, f.returns);
+	CHECK(answer.location == "http://localhost:9120/members?wtd=A");
+	CHECK(has_cookie(answer, "northtown_google_" + press.handle + "=;"));
+}

@@ -2,6 +2,7 @@
 
 #include <Wt/Http/Cookie.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -41,7 +42,12 @@ namespace auth
 	// answers before any Wt session (google_finish_resource): name=value,
 	// Path, Max-Age (and an Expires in the past for a removal, Max-Age 0),
 	// HttpOnly, Secure and SameSite as set. Never a Domain.
-	std::string set_cookie_header(const Wt::Http::Cookie& cookie);
+	//
+	// Nullopt, and nothing may be written, for a name that is not an RFC 6265
+	// token or a value outside its cookie-octets (any control character,
+	// whitespace, '"', ',', ';' or '\'): neither Wt::Http::Cookie nor Wt's
+	// reply checks them, and a CR LF there splits the response.
+	std::optional<std::string> set_cookie_header(const Wt::Http::Cookie& cookie);
 
 	// Whether this first request should be answered with a page that reloads
 	// the same address from the site itself. The cookie is Strict, so the

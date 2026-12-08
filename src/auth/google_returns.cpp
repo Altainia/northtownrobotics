@@ -2,6 +2,7 @@
 
 #include <openssl/evp.h>
 
+#include <algorithm>
 #include <array>
 #include <stdexcept>
 #include <utility>
@@ -27,6 +28,13 @@ namespace auth
 		// Notices live a minute: long enough for the redirect to land.
 		constexpr std::chrono::minutes notice_lifetime{1};
 	} // namespace
+
+	bool is_press_handle(std::string_view handle)
+	{
+		return handle.size() == 16 && std::ranges::all_of(handle, [](char c) {
+			       return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+		       });
+	}
 
 	std::string google_nonce_cookie_name(std::string_view handle, bool secure)
 	{

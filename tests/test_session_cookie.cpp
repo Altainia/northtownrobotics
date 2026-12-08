@@ -187,7 +187,7 @@ TEST_CASE("removing the Google nonce cookie expires it at once")
 
 TEST_CASE("a session cookie's Set-Cookie header carries every attribute it was built with")
 {
-	const auto header = auth::set_cookie_header(auth::make_session_cookie("tok", true));
+	const auto header = auth::set_cookie_header(auth::make_session_cookie("tok", true)).value_or("");
 	CHECK(header.starts_with("__Host-northtown_session=tok; Path=/; Max-Age="));
 	CHECK(header.ends_with("; HttpOnly; Secure; SameSite=Strict"));
 	CHECK(header.find("Domain") == std::string::npos);
@@ -197,4 +197,25 @@ TEST_CASE("the Google notice cookie lives a minute, HttpOnly and Lax")
 {
 	CHECK(auth::set_cookie_header(auth::make_google_notice_cookie("t", true)) ==
 	      "__Host-northtown_google_said=t; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax");
+}
+
+TEST_CASE("a cookie whose name or value could break the header is never written")
+{
+	// The backstop under every cookie this site builds itself (fix round 3):
+	// a name that is not an RFC 6265 token, or a value with a control
+	// character, whitespace, '"', ',', ';' or '\', gives no header at all.
+	for(const std::string name: {std::string{"a\r\nSet-Cookie: evil"}, std::string{"a b"}, std::string{"a;b"},
+	                             std::string{"a=b"}, std::string{""}, std::string{"a\"b"}})
+	{
+		CAPTURE(name);
+		CHECK_FALSE(auth::set_cookie_header(Wt::Http::Cookie{name, "v"}).has_value());
+	}
+	for(const std::string value: {std::string{"v\r\nSet-Cookie: evil=1"}, std::string{"a b"}, std::string{"a;b"},
+	                              std::string{"a,b"}, std::string{"a\"b"}, std::string{"a\\b"},
+	                              std::string{"a\x7f" "b"}})
+	{
+		CAPTURE(value);
+		CHECK_FALSE(auth::set_cookie_header(Wt::Http::Cookie{"name", value}).has_value());
+	}
+	CHECK(auth::set_cookie_header(Wt::Http::Cookie{"name", "abc-123_~!"}).has_value());
 }

@@ -146,6 +146,13 @@ namespace auth
 		std::map<std::string, told_entry, std::less<>> m_notices;
 	};
 
+	// Whether `handle` is one begin() could have made: exactly 16 lowercase
+	// hex characters. A handle from outside (the finish step's ?press=) is
+	// checked with this before it is used for anything, a cookie name above
+	// all: Wt decodes %0D%0A into a real line break, and neither its cookies
+	// nor its replies check for one.
+	bool is_press_handle(std::string_view handle);
+
 	// The press's nonce cookie, named after its handle:
 	// northtown_google_<handle>, or __Host-northtown_google_<handle> over
 	// HTTPS. HttpOnly, SameSite=Lax (it must come back with the top-level

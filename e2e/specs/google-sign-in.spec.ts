@@ -433,42 +433,7 @@ test.describe('Google', () => {
       await gotoSettled(page, '/tasks');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
-      // The finish step was reached, and refused: on to /members, the nonce
-// cleared, no sign-in cookie.
-async function expectRefusedAtFinish(finish: Response) {
-  expect(finish.status()).toBe(302);
-  expect(await finish.headerValue('location')).toBe('/members');
-  const cookies = (await finish.headersArray()).filter((h) => h.name.toLowerCase() === 'set-cookie');
-  expect(cookies.some((c) => c.value.startsWith('northtown_google_'))).toBe(true);
-  expect(cookies.some((c) => c.value.startsWith('northtown_session='))).toBe(false);
-}
-
-// Holds this page's next trip to Google until `release` is called, and
-// answers it then: on to the fake as usual, or, with `cancel`, straight back
-// with error=access_denied as Google's own Cancel does.
-async function holdGoogle(page: Page) {
-  let release!: (cancel: boolean) => void;
-  const released = new Promise<boolean>((resolve) => (release = resolve));
-  let state = '';
-  const reached = new Promise<void>((resolve) => {
-    void page.route('**/authorize**', async (route) => {
-      const url = new URL(route.request().url());
-      state = url.searchParams.get('state') ?? '';
-      resolve();
-      if (await released) {
-        const back = new URL(url.searchParams.get('redirect_uri') ?? '');
-        back.searchParams.set('error', 'access_denied');
-        back.searchParams.set('state', state);
-        await route.fulfill({ status: 302, headers: { location: back.toString() } });
-      } else {
-        await route.continue();
-      }
-    });
-  });
-  return { reached, release, state: () => state };
-}
-
-// A coach's new claim link, set up with Google in another browser,
+      // A coach's new claim link, set up with Google in another browser,
       // ends every sign-in of the account, this tab's among them.
       await setUpWithGoogle(browser, { ...account, claim: await newClaimLink(browser, account.username) }, google);
 
@@ -617,6 +582,28 @@ async function holdGoogle(page: Page) {
       }
     } finally {
       await attacker.close();
+    }
+  });
+
+  test("a press handle carrying a line break can set no cookie", async ({ browser }) => {
+    // Wt decodes %0D%0A into a real line break: a handle is checked before
+    // anything uses it, a cookie's name above all.
+    const context = await newContext(browser);
+    try {
+      const page = await context.newPage();
+      const answer = await page.request.get('/oauth2callback/finish?press=x%0D%0ASet-Cookie:%20evil=1', {
+        maxRedirects: 0,
+      });
+      expect(answer.status()).toBe(302);
+      expect(answer.headers()['location']).toBe('/members');
+      const set = answer.headersArray().filter((h) => h.name.toLowerCase() === 'set-cookie');
+      expect(set).toEqual([]);
+      // And followed in the browser itself.
+      await page.goto('/oauth2callback/finish?press=x%0D%0ASet-Cookie:%20evil=1');
+      await expect(page).toHaveURL(/\/members$/);
+      expect((await context.cookies()).some((c) => c.name.includes('evil'))).toBe(false);
+    } finally {
+      await context.close();
     }
   });
 

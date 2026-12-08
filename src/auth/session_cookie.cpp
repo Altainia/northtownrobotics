@@ -117,8 +117,34 @@ namespace auth
 		                  secure);
 	}
 
-	std::string set_cookie_header(const Wt::Http::Cookie& cookie)
+	namespace
 	{
+		// RFC 6265's token (RFC 2616's): visible ASCII less separators.
+		bool is_token(std::string_view name)
+		{
+			constexpr std::string_view separators = "()<>@,;:\\\"/[]?={} \t";
+			return !name.empty() && std::ranges::all_of(name, [&](char c) {
+				const auto u = static_cast<unsigned char>(c);
+				return u > 0x20 && u < 0x7f && separators.find(c) == std::string_view::npos;
+			});
+		}
+
+		// RFC 6265's cookie-octets: visible ASCII less '"', ',', ';' and '\'.
+		bool is_cookie_value(std::string_view value)
+		{
+			return std::ranges::all_of(value, [](char c) {
+				const auto u = static_cast<unsigned char>(c);
+				return u > 0x20 && u < 0x7f && c != '"' && c != ',' && c != ';' && c != '\\';
+			});
+		}
+	} // namespace
+
+	std::optional<std::string> set_cookie_header(const Wt::Http::Cookie& cookie)
+	{
+		if(!is_token(cookie.name()) || !is_cookie_value(cookie.value()) || !is_cookie_value(cookie.path()))
+		{
+			return std::nullopt;
+		}
 		std::string header = cookie.name() + "=" + cookie.value();
 		header += "; Path=" + (cookie.path().empty() ? std::string{"/"} : cookie.path());
 		const auto max_age = cookie.maxAge().count();
