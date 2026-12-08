@@ -1617,11 +1617,15 @@ the sponsors section take one too (their placements are `robot-hero` and `sponso
 words)` (and `resolve_image`) take a `std::optional<media::place_words>`, draw nothing for none or one
 not `described()` (no frame, and no `media: unresolved asset key` line: an undescribed place is not a
 missing image), `alt=""` for Decorative, else the place's alt text; a withheld key is its stand-in
-whatever the words. A content place's words come from **`images.words_for(place_key)`**
-(`section:<id>`, `robot:<id>`, `sponsor:<id>`): `live_images` reads `media_db::find_place`,
-`draft_images` answers the draft's placement for that place (`section:<id>`, `section:new-<n>` for id
--n, and `robot-hero` / `sponsor-logo` only for the drafted item it was built with, so another sponsor
-showing the same logo keeps its own words) over its base, and `withholding_images` forwards. An album
+whatever the words. A content place's words come from **`images.words_for(place_key, image_key)`**
+(`section:<id>`, `robot:<id>`, `sponsor:<id>`, and the key of the image about to be drawn there):
+`live_images` reads `media_db::find_place`, `draft_images` answers the draft's placement for that place
+(`section:<id>`, `section:new-<n>` for id -n, and `robot-hero` / `sponsor-logo` only for the drafted
+item it was built with, so another sponsor showing the same logo keeps its own words) over its base,
+and `withholding_images` forwards. **Words are only for the image they were written for**: a place
+whose stored `image_key`, or a placement whose key, differs from `image_key` has none (nullopt, drawn
+as nothing, no log line), so a History revert, a re-point or a draft that changes the image with no
+placement never draws the old image's words. An album
 photo, a coach and an alumnus pass their entry's own `words`, and `draft_images::load_album` gives an
 album add its `album:<name>` placement's words. `words_for` is pure virtual, so a new decorator cannot
 forget to forward it.

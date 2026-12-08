@@ -406,6 +406,42 @@ TEST_CASE("one image in two sections of the public page draws each section's own
 	CHECK(captured.str().find("media: unresolved asset key") == std::string::npos);
 }
 
+TEST_CASE("a section whose words were written for another image draws nothing, and logs nothing", "[draft_preview][places]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	preview_fixture fixture;
+	fixture.media.upsert_asset({.key = "image.a", .path = "img/a.jpg"});
+	fixture.media.upsert_asset({.key = "image.b", .path = "img/b.jpg"});
+	section_entry s;
+	s.page_id   = fixture.page_id;
+	s.ordinal   = 1;
+	s.type      = "text";
+	s.heading   = "Reverted";
+	s.body      = "Words.";
+	s.asset_key = "image.a";
+	const auto id = fixture.content.add_section(s);
+	// The place still holds what was written while the section showed B.
+	fixture.media.upsert_place({.key       = {.kind = media::place_kind::section, .id = id},
+	                            .image_key = "image.b",
+	                            .words     = {.alt_text = "B's words"}});
+
+	std::stringstream captured;
+	auto* const       old = std::cerr.rdbuf(captured.rdbuf());
+	std::string       html;
+	{
+		content_page page{*fixture.content.find_page("frc"), fixture.context()};
+		html = render(page);
+	}
+	std::cerr.rdbuf(old);
+
+	CHECK(html.find("Reverted") != std::string::npos);
+	CHECK(html.find("img/a.jpg") == std::string::npos);
+	CHECK(html.find("B's words") == std::string::npos);
+	CHECK(captured.str().find("media: unresolved asset key") == std::string::npos);
+}
+
 namespace
 {
 	// frc's live page shows "shown.key"; a coach's draft of it adds a section

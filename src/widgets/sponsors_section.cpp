@@ -90,7 +90,7 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 			auto logo = sponsor.logo_asset_key.empty()
 			                 ? nullptr
 			                 : make_asset_image(images, sponsor.logo_asset_key,
-			                                    images.words_for({.kind = media::place_kind::sponsor, .id = sponsor.id}));
+			                                    images.words_for({.kind = media::place_kind::sponsor, .id = sponsor.id}, sponsor.logo_asset_key));
 			if(logo)
 			{
 				// The plaque is a fixed light ground in both themes, so a logo

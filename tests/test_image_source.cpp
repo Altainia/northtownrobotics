@@ -81,9 +81,9 @@ TEST_CASE("live_images gives a place the image list's words for it, and nothing 
 	stores      s;
 	live_images live{s.media};
 
-	CHECK(live.words_for(section(9)) == listed_words);
-	CHECK_FALSE(live.words_for(section(4)).has_value());
-	CHECK_FALSE(live.words_for({.kind = media::place_kind::robot, .id = 9}).has_value());
+	CHECK(live.words_for(section(9), "logo.site") == listed_words);
+	CHECK_FALSE(live.words_for(section(4), "logo.site").has_value());
+	CHECK_FALSE(live.words_for({.kind = media::place_kind::robot, .id = 9}, "logo.site").has_value());
 }
 
 TEST_CASE("draft_images resolves a tray key to /unlisted/tray/<file> with the placement's words", "[image_source]")
@@ -96,7 +96,7 @@ TEST_CASE("draft_images resolves a tray key to /unlisted/tray/<file> with the pl
 	draft_images draft{live, s.tray, payload};
 	draft.begin_section(4);
 
-	const auto words = draft.words_for(section(4));
+	const auto words = draft.words_for(section(4), "photo.2026-12-01-1");
 	REQUIRE(words.has_value());
 	CHECK(words->alt_text == "Two students at the lathe");
 	const auto image = resolve_image(draft, "photo.2026-12-01-1", words);
@@ -149,19 +149,19 @@ TEST_CASE("a draft's placement changes one section's words and leaves another us
 	payload.placements.push_back(p);
 	draft_images draft{live, s.tray, payload};
 
-	const auto four = draft.words_for(section(4));
+	const auto four = draft.words_for(section(4), "logo.site");
 	REQUIRE(four.has_value());
 	CHECK(four->alt_text == "The drafted words");
 	CHECK(four->credit == "Drafted credit");
 	CHECK_FALSE(four->decorative);
 	// Section 9 shows the same image: its own live words, not the draft's.
-	CHECK(draft.words_for(section(9)) == listed_words);
+	CHECK(draft.words_for(section(9), "logo.site") == listed_words);
 
 	// The image itself carries no words a renderer reads.
 	draft.begin_section(4);
-	CHECK(resolve_image(draft, "logo.site", draft.words_for(section(4))).alt == "The drafted words");
+	CHECK(resolve_image(draft, "logo.site", draft.words_for(section(4), "logo.site")).alt == "The drafted words");
 	draft.begin_section(9);
-	CHECK(resolve_image(draft, "logo.site", draft.words_for(section(9))).alt == "The listed words");
+	CHECK(resolve_image(draft, "logo.site", draft.words_for(section(9), "logo.site")).alt == "The listed words");
 }
 
 TEST_CASE("a new section's words are its section:new-<n> placement's", "[image_source]")
@@ -177,11 +177,11 @@ TEST_CASE("a new section's words are its section:new-<n> placement's", "[image_s
 	payload.placements.push_back(place("section:-3", "logo.site", "Not a spelling", false));
 	draft_images draft{live, s.tray, payload};
 
-	CHECK(draft.words_for(section(-2))->alt_text == "Words for a new section");
-	CHECK(draft.words_for(section(4))->alt_text == "Words for four");
+	CHECK(draft.words_for(section(-2), "logo.site")->alt_text == "Words for a new section");
+	CHECK(draft.words_for(section(4), "logo.site")->alt_text == "Words for four");
 	// A section the draft placed nothing in has the live words, or none.
-	CHECK_FALSE(draft.words_for(section(-3)).has_value());
-	CHECK_FALSE(draft.words_for(section(5)).has_value());
+	CHECK_FALSE(draft.words_for(section(-3), "logo.site").has_value());
+	CHECK_FALSE(draft.words_for(section(5), "logo.site").has_value());
 }
 
 TEST_CASE("a tray photo placed in one section does not resolve in another", "[image_source]")
@@ -270,7 +270,7 @@ TEST_CASE("draft_images gives the drafted robot's hero its robot-hero placement'
 	CHECK_FALSE(draft.find_asset("photo.2026-12-01-1").has_value());
 
 	draft.begin_item("robot-hero");
-	const auto words = draft.words_for(dennis);
+	const auto words = draft.words_for(dennis, "photo.2026-12-01-1");
 	REQUIRE(words.has_value());
 	CHECK(words->alt_text == "The robot on the field");
 	const auto image = resolve_image(draft, "photo.2026-12-01-1", words);
@@ -278,7 +278,7 @@ TEST_CASE("draft_images gives the drafted robot's hero its robot-hero placement'
 	CHECK(image.src == "/unlisted/tray/2026-12-01-1.jpg");
 	CHECK(image.alt == "The robot on the field");
 	// Another robot's place is its own.
-	CHECK(draft.words_for(other)->alt_text == "Another robot");
+	CHECK(draft.words_for(other, "logo.site")->alt_text == "Another robot");
 
 	// Another item, a section, or the gallery album the robot page loads
 	// after its hero: not where it was placed.
@@ -304,13 +304,13 @@ TEST_CASE("draft_images gives only the drafted sponsor's logo its sponsor-logo p
 	payload.placements.push_back(place("sponsor-logo", "logo.site", "The drafted logo words", false));
 	draft_images draft{live, s.tray, payload, drafted};
 
-	CHECK(draft.words_for(drafted)->alt_text == "The drafted logo words");
+	CHECK(draft.words_for(drafted, "logo.site")->alt_text == "The drafted logo words");
 	// Another card showing the same logo keeps its own words: one place, one
 	// set of words.
-	CHECK(draft.words_for(other)->alt_text == "Another sponsor's logo");
+	CHECK(draft.words_for(other, "logo.site")->alt_text == "Another sponsor's logo");
 	// No drafted item named: no item placement applies.
 	draft_images page_draft{live, s.tray, payload};
-	CHECK(page_draft.words_for(drafted)->alt_text == "Live logo words");
+	CHECK(page_draft.words_for(drafted, "logo.site")->alt_text == "Live logo words");
 }
 
 TEST_CASE("withholding_images forwards a place's words, and a withheld image is words with no picture", "[image_source]")
@@ -329,7 +329,7 @@ TEST_CASE("withholding_images forwards a place's words, and a withheld image is 
 	live_images        live{s.media};
 	withholding_images shown{live, {"logo.site"}, "An image a coach set here."};
 
-	CHECK(shown.words_for(section(9)) == listed_words);
+	CHECK(shown.words_for(section(9), "logo.site") == listed_words);
 
 	// A withheld image's album row loses its words with its caption.
 	const auto album = shown.load_album("2025");
@@ -361,5 +361,42 @@ TEST_CASE("withholding_images passes begin_item and words_for to its base", "[im
 	withholding_images shown{draft, {"logo.site"}, "Withheld"};
 
 	shown.begin_item("sponsor-logo");
-	CHECK(resolve_image(shown, "logo.site", shown.words_for(drafted)).alt == "The drafted logo words");
+	CHECK(resolve_image(shown, "logo.site", shown.words_for(drafted, "logo.site")).alt == "The drafted logo words");
+}
+
+TEST_CASE("a place's words are only for the image they were written for", "[image_source][stale]")
+{
+	stores      s;
+	live_images live{s.media};
+
+	// Section 9's words were written for logo.site; shown another image, it
+	// has none (a History revert, a re-point, a changed image).
+	CHECK(live.words_for(section(9), "logo.site") == listed_words);
+	CHECK_FALSE(live.words_for(section(9), "photo.2026-12-01-1").has_value());
+
+	// A draft's placement is likewise only for the image it names.
+	admin::draft_payload payload;
+	payload.placements.push_back(place("section:4", "photo.2026-12-01-1", "Tray words", true));
+	draft_images draft{live, s.tray, payload};
+	CHECK(draft.words_for(section(4), "photo.2026-12-01-1")->alt_text == "Tray words");
+	CHECK_FALSE(draft.words_for(section(4), "logo.site").has_value());
+	// And a placement for another image never hides the live words of the
+	// one shown.
+	payload.placements.push_back(place("section:9", "photo.2026-12-01-1", "Stale", true));
+	draft_images stale{live, s.tray, payload};
+	CHECK(stale.words_for(section(9), "logo.site") == listed_words);
+}
+
+TEST_CASE("a sponsor draft that changes its logo with no placement does not show the old logo's words", "[image_source][stale]")
+{
+	stores      s;
+	live_images live{s.media};
+	s.media.upsert_asset({.key = "logo.new", .path = "img/new.png"});
+	const media::place_key drafted{.kind = media::place_kind::sponsor, .id = 7};
+	s.media.upsert_place({.key = drafted, .image_key = "logo.site", .words = {.alt_text = "The old logo's words"}});
+
+	admin::draft_payload payload;
+	draft_images         draft{live, s.tray, payload, drafted};
+	CHECK_FALSE(draft.words_for(drafted, "logo.new").has_value());
+	CHECK(draft.words_for(drafted, "logo.site")->alt_text == "The old logo's words");
 }

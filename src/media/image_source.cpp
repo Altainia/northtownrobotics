@@ -32,9 +32,9 @@ std::string live_images::url_for(const asset_entry& a)
 	return std::string{paths::media_prefix} + a.path;
 }
 
-std::optional<media::place_words> live_images::words_for(const media::place_key& place)
+std::optional<media::place_words> live_images::words_for(const media::place_key& place, const std::string& image_key)
 {
-	if(auto found = m_media.find_place(place); found.has_value())
+	if(auto found = m_media.find_place(place); found.has_value() && found->image_key == image_key)
 	{
 		return std::move(found->words);
 	}
@@ -59,7 +59,7 @@ namespace
 // "section:new-<n>" (id -n), and the drafted item's own "robot-hero" or
 // "sponsor-logo". Nothing for another robot's or sponsor's place: a sponsor
 // preview draws every card, and only the drafted sponsor's is this draft's.
-std::optional<media::place_words> draft_images::words_for(const media::place_key& place)
+std::optional<media::place_words> draft_images::words_for(const media::place_key& place, const std::string& image_key)
 {
 	std::string where;
 	switch(place.kind)
@@ -77,12 +77,14 @@ std::optional<media::place_words> draft_images::words_for(const media::place_key
 	if(!where.empty())
 	{
 		const auto found = std::ranges::find(m_payload.placements, where, &admin::placement::where);
-		if(found != m_payload.placements.end())
+		if(found != m_payload.placements.end() && found->key == image_key)
 		{
 			return words_of(*found);
 		}
 	}
-	return m_base.words_for(place);
+	// The base's words, which are themselves only for `image_key`: a draft
+	// that changed the image and placed no words for it has none.
+	return m_base.words_for(place, image_key);
 }
 
 void draft_images::begin_section(long long section_id)
@@ -242,9 +244,9 @@ std::string withholding_images::url_for(const asset_entry& a)
 	return m_base.url_for(a);
 }
 
-std::optional<media::place_words> withholding_images::words_for(const media::place_key& place)
+std::optional<media::place_words> withholding_images::words_for(const media::place_key& place, const std::string& image_key)
 {
-	return m_base.words_for(place);
+	return m_base.words_for(place, image_key);
 }
 
 void withholding_images::begin_section(long long section_id)

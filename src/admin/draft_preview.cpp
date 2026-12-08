@@ -124,7 +124,10 @@ namespace admin
 				return items;
 			}
 			std::string url_for(const asset_entry& a) override { return m_base.url_for(a); }
-			std::optional<media::place_words> words_for(const media::place_key& place) override { return m_base.words_for(place); }
+			std::optional<media::place_words> words_for(const media::place_key& place, const std::string& image_key) override
+			{
+				return m_base.words_for(place, image_key);
+			}
 			void        begin_section(long long id) override { m_base.begin_section(id); }
 			void        begin_item(const std::string& where) override { m_base.begin_item(where); }
 			std::optional<std::string> withheld(const std::string& key) override { return m_base.withheld(key); }

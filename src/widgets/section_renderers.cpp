@@ -49,7 +49,7 @@ namespace
 	{
 		return section.asset_key.empty()
 		         ? nullptr
-		         : make_asset_image(media, section.asset_key, media.words_for({.kind = ::media::place_kind::section, .id = section.id}));
+		         : make_asset_image(media, section.asset_key, media.words_for({.kind = ::media::place_kind::section, .id = section.id}, section.asset_key));
 	}
 
 	// Body text and exactly one image: the section's own image (asset_key),

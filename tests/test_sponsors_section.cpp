@@ -446,3 +446,34 @@ TEST_CASE("two sponsors showing one logo each draw their own place's words", "[s
 	const auto   preview = make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", bolt);
 	CHECK(alts(preview.get()) == std::vector<std::string>{"Atlas Co", "Bolt Co, drafted"});
 }
+
+TEST_CASE("a sponsor draft that changes its logo with no placement does not draw the old logo's words", "[sponsors_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db     db{":memory:"};
+	media_db       media{":memory:"};
+	media::tray_db tray{test_support::unique_temp_path("sponsors-changed-tray").string() + ".sqlite3"};
+	media.upsert_asset({.key = "sponsor.old", .path = "img/old.png"});
+	media.upsert_asset({.key = "sponsor.new", .path = "img/new.png"});
+
+	sponsor_entry atlas;
+	atlas.name           = "Atlas Co";
+	atlas.tier           = "Business";
+	atlas.logo_asset_key = "sponsor.old";
+	atlas.id             = db.add_sponsor(atlas);
+	const media::place_key place{.kind = media::place_kind::sponsor, .id = atlas.id};
+	media.upsert_place({.key = place, .image_key = "sponsor.old", .words = {.alt_text = "The old logo's words"}});
+
+	atlas.logo_asset_key = "sponsor.new";
+	admin::draft_payload payload;
+	live_images          live{media};
+	draft_images         images{live, tray, payload, place};
+	const auto           widget = make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", atlas);
+	std::stringstream    html;
+	widget->htmlText(html);
+	CHECK(html.str().find("The old logo's words") == std::string::npos);
+	CHECK(html.str().find("img/new.png") == std::string::npos);
+	CHECK(html.str().find("Atlas Co") != std::string::npos);
+}
