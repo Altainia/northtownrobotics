@@ -642,12 +642,21 @@ namespace media
 		emit_array(out,
 		           "assets",
 		           document.assets,
-		           [](std::string& buffer, const asset_entry& e)
+		           [writes_places](std::string& buffer, const asset_entry& e)
 		           {
 			           emit(buffer, "key", e.key, false);
 			           emit(buffer, "file", e.path, false);
-			           // No alt or credit: an image's own were read only for the
-			           // migration, and each place carries its words now.
+			           // An image's own alt and credit, exactly as read, until the
+			           // manifest is migrated: they are the only copy of the words
+			           // the migration puts on each place, so a save before it ran
+			           // (its own save refused, say) must not erase them. Once the
+			           // manifest has "places", each place carries its words and
+			           // an image writes none.
+			           if(!writes_places)
+			           {
+				           emit(buffer, "alt", e.alt_text, false);
+				           emit(buffer, "credit", e.credit, false);
+			           }
 			           emit(buffer, "width", e.width, false);
 			           emit(buffer, "height", e.height, true);
 		           },

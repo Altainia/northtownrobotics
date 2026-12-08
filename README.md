@@ -207,11 +207,16 @@ After cloning:
 This pulls the current site's assets into `media/img/` and writes
 `media/manifest.partial.json`. Turn that into `media/manifest.json` (shape:
 `{"assets": [...], "media_items": [...], "alumni": [...]}`) and write **real alt text** for
-every entry.
+every place an image is shown: on each album item, staff and alumni entry (`"alt"`, `"credit"`,
+`"decorative"`) and in the top-level `"places"` array for a page section's image, a robot's main
+photo or a sponsor's logo (`{"place": "section:<id>", "image": "<key>", "alt": …}`). An image
+entry itself carries no description.
 
-**Nothing renders images until you do this.** And it isn't optional once you do: an asset
-with empty alt text is **refused at startup** — `media::scan` logs it and the app will not
-serve it. That's the accessibility gate, not a warning to clean up later.
+**Nothing renders images until you do this.** A place with no words is **drawn as nothing** on
+a public page, never bare. A **malformed place** (a `"places"` entry with blank alt text and
+`"decorative": false`, or a place key that does not read) is **dropped at startup** —
+`media::scan` logs an error line and the site still boots — and until the file is fixed by hand,
+every save through `/admin/media` is refused.
 
 Swapping a logo or photo later needs no rebuild: drop the file in `media/`, update the one
 manifest line pointing at it, done.
@@ -500,8 +505,7 @@ an image — not a per-row Upload button:
 - **The key** identifies the asset — the same key `content/*.json` or `media/manifest.json`
   references it by. Uploading against an existing key replaces that asset's file; the key is
   never taken from the uploaded filename.
-- **Alt text is required and cannot be empty.** The same accessibility gate that refuses to
-  start the server on an asset with empty alt text applies here at upload time.
+- **Alt text is required and cannot be empty** at upload time.
 - **JPEG, PNG, WebP or SVG.** Type is checked by magic bytes, never by file extension or the
   browser's claimed content type — a `.png` that isn't actually a PNG is refused. An SVG (1 MB at
   most) is rebuilt by the site's own allow-list; `docs/known-issues.md` has why.

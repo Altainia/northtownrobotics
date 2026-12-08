@@ -92,6 +92,33 @@ TEST_CASE("a save writes the manifest and re-scans it into the database", "[mani
 	CHECK(fixture.db.find_asset("logo.site").has_value());
 }
 
+TEST_CASE("a save of an unmigrated manifest keeps every image's alt text and credit", "[manifest_writer][places]")
+{
+	// A coach's save before the alt-text-per-use migration has run must not
+	// erase the words the migration copies onto each place.
+	writer_fixture fixture{"writer-unmigrated"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": [{"key": "logo.site", "file": "img/logo.png", "alt": "The team logo",
+	  "credit": "A designer", "width": 0, "height": 0}]})");
+
+	const auto loaded = fixture.writer.load();
+	REQUIRE(loaded.errors.empty());
+	REQUIRE_FALSE(loaded.document.has_places_section);
+
+	auto candidate = loaded.document;
+	candidate.assets[0].width = 400;
+	REQUIRE(fixture.writer.save(candidate, loaded.on_disk_text).ok);
+
+	const auto written = fixture.read_manifest();
+	CHECK(written.find("The team logo") != std::string::npos);
+	CHECK(written.find("A designer") != std::string::npos);
+	CHECK(written.find(R"("places")") == std::string::npos);
+	const auto asset = fixture.db.find_asset("logo.site");
+	REQUIRE(asset.has_value());
+	CHECK(asset->alt_text == "The team logo");
+	CHECK(asset->width == 400);
+}
+
 TEST_CASE("a save refuses a document that would fail validation and leaves the file untouched", "[manifest_writer]")
 {
 	writer_fixture fixture{"writer-invalid"};

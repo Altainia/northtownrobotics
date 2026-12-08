@@ -71,7 +71,7 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("the media editor lists what the manifest holds", "[media_editor][!mayfail]")
+TEST_CASE("the media editor lists what the manifest holds", "[media_editor]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -123,7 +123,7 @@ TEST_CASE("without JavaScript the media screen has the notice and no upload cont
 	CHECK(find_by_id<Wt::WWidget>(*widget, "upload-submit") == nullptr);
 }
 
-TEST_CASE("saving an asset's alt text writes the manifest and rescans it", "[media_editor][!mayfail]")
+TEST_CASE("saving an asset's alt text writes the manifest and rescans it", "[media_editor]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -149,7 +149,7 @@ TEST_CASE("saving an asset's alt text writes the manifest and rescans it", "[med
 	CHECK(fixture.media.find_asset("logo.site").value().alt_text == "A better description of the team logo");
 }
 
-TEST_CASE("an asset cannot be saved with empty alt text", "[media_editor][!mayfail]")
+TEST_CASE("an asset cannot be saved with empty alt text", "[media_editor]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -622,7 +622,7 @@ TEST_CASE("a manifest broken mid-session gets the same hand-repair guidance as o
 // real race between that reload and the write, which this drives with a
 // background thread that never stops rewriting the file while the save is
 // in flight.
-TEST_CASE("a save that loses the race against a concurrent edit is not treated as a success", "[media_editor][!mayfail]")
+TEST_CASE("a save that loses the race against a concurrent edit is not treated as a success", "[media_editor]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -875,7 +875,7 @@ TEST_CASE("an upload still over 8 MB after resizing is refused", "[media_editor]
 	CHECK(unlisted_paths(fixture).empty());
 }
 
-TEST_CASE("an accepted upload writes a stripped file and then the manifest entry", "[media_editor][upload][!mayfail]")
+TEST_CASE("an accepted upload writes a stripped file and then the manifest entry", "[media_editor][upload]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -927,7 +927,7 @@ TEST_CASE("a file with no manifest entry is reported as an orphan", "[media_edit
 // claimed by a DIFFERENT asset key before writing). Without this check the
 // second upload here would silently overwrite the first's file on disk, and
 // the first manifest entry would then render someone else's photograph.
-TEST_CASE("an upload refuses a filename collision with a different asset's key", "[media_editor][upload][!mayfail]")
+TEST_CASE("an upload refuses a filename collision with a different asset's key", "[media_editor][upload]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -1084,7 +1084,7 @@ TEST_CASE("an upload whose publish step fails stays listed as unfinished, and th
 // state the code's own comment says validate_manifest accepts and
 // media_db::upsert_asset then resolves arbitrarily.
 TEST_CASE("re-uploading under the same key replaces the entry rather than duplicating it, and keeps its credit",
-          "[media_editor][upload][!mayfail]")
+          "[media_editor][upload]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -1493,7 +1493,7 @@ TEST_CASE("deleting a file that became listed meanwhile is refused and deletes n
 	}
 }
 
-TEST_CASE("adopting strips metadata and lists the file under its key", "[media_editor][review][!mayfail]")
+TEST_CASE("adopting strips metadata and lists the file under its key", "[media_editor][review]")
 {
 	editor_fixture fixture{"review-adopt"};
 	auto           ctx = fixture.context();

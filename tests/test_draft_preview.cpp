@@ -393,7 +393,7 @@ namespace
 } // namespace
 
 TEST_CASE("a drafter's preview draws an image they may not see as words, with no picture and no alt text",
-          "[draft_preview][drafter][!mayfail]")
+          "[draft_preview][drafter]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -438,7 +438,7 @@ TEST_CASE("a staff photo a coach placed in a draft is still words in a drafter's
 	CHECK(html.find("staff.png") == std::string::npos);
 }
 
-TEST_CASE("a coach's preview draws every image", "[draft_preview][drafter][!mayfail]")
+TEST_CASE("a coach's preview draws every image", "[draft_preview][drafter]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};

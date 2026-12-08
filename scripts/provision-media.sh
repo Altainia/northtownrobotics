@@ -59,8 +59,11 @@ Next steps, by hand:
      with the shape:  {"assets": [...], "media_items": [...], "alumni": [...]}
   2. Replace every "TODO.*" key with a stable name: logo.site, logo.frc,
      logo.ftc, robot.<slug>.hero, sponsor.<name>, media.<year>.<n>
-  3. Write real alt text for every asset. An asset with empty alt text is
-     REFUSED at startup — that is the accessibility gate, not a warning.
+  3. Describe every place an image is shown: words go on each album item,
+     staff and alumni entry ("alt", "credit", "decorative") and on each entry
+     of the "places" array, never on the image. A "places" entry with blank
+     alt text and "decorative": false, or a place key that does not read, is
+     DROPPED at startup with an error line; a place with no words draws nothing.
   4. REVIEW EVERY PHOTOGRAPH. Images of students need consent before they go
      into the media store, even though it is not committed to git.
   5. Delete anything you are not going to use.

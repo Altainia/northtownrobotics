@@ -15,8 +15,9 @@ struct asset_entry
 	// Read-only, for the alt-text-per-use migration: an old manifest's image
 	// carried one description for every place it was shown, and the migration
 	// copies it onto each of them. parse_manifest reads them; nothing requires
-	// them and serialise_manifest never writes them. The words a page draws
-	// are the place's (media::place_words).
+	// them, and serialise_manifest writes them back only while the manifest
+	// is unmigrated (no "places"). The words a page draws are the place's
+	// (media::place_words).
 	std::string alt_text;
 	std::string credit;
 	int         width{0};

@@ -3653,7 +3653,7 @@ is an edit, so `media/backups/` keeps a copy of the manifest naming the old entr
 credit and path), as it keeps every edit's — the help text under the box says so. The file
 itself is gone, so restoring that backup by hand gives a manifest that **fails validation**:
 `validate_manifest` refuses an entry whose file is missing ("media: asset '<key>' file not found
-on disk"), the same startup check that refuses empty alt text. Remove that entry, or put its file
+on disk"), the same startup check that drops a malformed place. Remove that entry, or put its file
 back, before restoring such a backup. Both boxes are
 offered only where Delete is (`may_edit_content`), and a ticked, key-changing Save re-reads the
 actor first, refusing with "Nothing was saved: …" for a demoted session.

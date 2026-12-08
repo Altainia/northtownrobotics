@@ -151,7 +151,7 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("publish lists the tray photo before the content names it", "[!mayfail]")
+TEST_CASE("publish lists the tray photo before the content names it")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -700,7 +700,7 @@ TEST_CASE("a draft saved again while a publish runs is kept, and the result says
 	}
 }
 
-TEST_CASE("an alt-text rewrite of a listed image is applied, and restored when the content step fails", "[!mayfail]")
+TEST_CASE("an alt-text rewrite of a listed image is applied, and restored when the content step fails")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -736,7 +736,7 @@ TEST_CASE("an alt-text rewrite of a listed image is applied, and restored when t
 	}
 }
 
-TEST_CASE("a tray photo an earlier publish already listed is skipped, with only its alt text applied", "[!mayfail]")
+TEST_CASE("a tray photo an earlier publish already listed is skipped, with only its alt text applied")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -917,7 +917,7 @@ TEST_CASE("a failed republish with no draft does not claim a draft is kept")
 }
 
 TEST_CASE("a placement that kept its prefilled alt text does not revert an alt text improved since; a changed one "
-          "is applied", "[!mayfail]")
+          "is applied")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -966,7 +966,7 @@ TEST_CASE("a placement that kept its prefilled alt text does not revert an alt t
 	}
 }
 
-TEST_CASE("describe_publish shows the alt text a draft rewrites, where else it shows, and each new photo's words", "[!mayfail]")
+TEST_CASE("describe_publish shows the alt text a draft rewrites, where else it shows, and each new photo's words")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1084,7 +1084,7 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("publish_robot_draft writes the robot and records History", "[!mayfail]")
+TEST_CASE("publish_robot_draft writes the robot and records History")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1419,7 +1419,7 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("publish_sponsor_draft writes the sponsor, its tier, order and tray logo, and records History", "[!mayfail]")
+TEST_CASE("publish_sponsor_draft writes the sponsor, its tier, order and tray logo, and records History")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};

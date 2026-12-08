@@ -34,7 +34,10 @@ namespace media
 		// True when the JSON had a "places" key, even an empty one: the mark
 		// of a manifest the alt-text-per-use migration has already run on.
 		// serialise_manifest writes "places" when this is set (or any place
-		// is), so a manifest without one stays unmigrated through a save.
+		// is), so a manifest without one stays unmigrated through a save; and
+		// until then it writes each image's own alt and credit as read, the
+		// words the migration copies onto every place. Once set, no image
+		// writes either.
 		bool has_places_section{false};
 	};
 

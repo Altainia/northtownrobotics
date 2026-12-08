@@ -333,10 +333,12 @@ newline)";
 	REQUIRE(parsed.document.assets.size() == 1);
 	CHECK(parsed.document.assets[0].key == asset.key);
 	CHECK(parsed.document.assets[0].path == asset.path);
-	// An image's own alt text and credit are read from an old manifest for the
-	// migration and never written back: the words belong to each place.
-	CHECK(parsed.document.assets[0].alt_text.empty());
-	CHECK(parsed.document.assets[0].credit.empty());
+	// The awkward one. An unmigrated manifest's image keeps its alt text and
+	// credit through a save, for the migration to copy; a serialiser that loses
+	// a quote or a newline silently rewrites what someone wrote about a
+	// photograph of their child.
+	CHECK(parsed.document.assets[0].alt_text == asset.alt_text);
+	CHECK(parsed.document.assets[0].credit == asset.credit);
 	CHECK(parsed.document.assets[0].width == 800);
 	CHECK(parsed.document.assets[0].height == 600);
 
@@ -411,8 +413,9 @@ TEST_CASE("serialising is byte-stable and orders keys the same way every time", 
 	// Declared order, so a hand-diff of a backup against the live file is
 	// readable rather than a reshuffle.
 	CHECK(once.find(R"("key")") < once.find(R"("file")"));
-	CHECK(once.find(R"("file")") < once.find(R"("width")"));
-	CHECK(once.find(R"("alt")") == std::string::npos);
+	CHECK(once.find(R"("file")") < once.find(R"("alt")"));
+	CHECK(once.find(R"("alt")") < once.find(R"("credit")"));
+	CHECK(once.find(R"("credit")") < once.find(R"("width")"));
 	CHECK(once.find(R"("assets")") < once.find(R"("media_items")"));
 	CHECK(once.find(R"("media_items")") < once.find(R"("alumni")"));
 	CHECK(once.find(R"("alumni")") < once.find(R"("staff")"));
@@ -580,22 +583,55 @@ TEST_CASE("entries without words parse as undescribed", "[manifest][places]")
 	CHECK_FALSE(parsed.document.staff.at(0).words.described());
 }
 
-TEST_CASE("an old manifest's image alt and credit are read and never written back", "[manifest][places]")
+TEST_CASE("an unmigrated manifest keeps its image alt and credit through a save", "[manifest][places]")
 {
-	const auto parsed = media::parse_manifest(
-	  R"({"assets": [{"key": "logo.site", "file": "img/logo.png", "alt": "The team logo", "credit": "A designer",
-	  "width": 10, "height": 20}]})",
-	  "old manifest");
+	// Until the migration has copied them onto every place, an image's words
+	// are the only copy: a CMS save before it (the migration's own save
+	// refused, say) must not erase them.
+	const std::string unmigrated = R"({
+	"assets": [
+		{
+			"key": "logo.site",
+			"file": "img/logo.png",
+			"alt": "The team logo",
+			"credit": "A designer",
+			"width": 10,
+			"height": 20
+		}
+	],
+	"media_items": [],
+	"alumni": [],
+	"staff": []
+}
+)";
+	const auto parsed = media::parse_manifest(unmigrated, "old manifest");
 	REQUIRE(parsed.errors.empty());
+	CHECK_FALSE(parsed.document.has_places_section);
 	REQUIRE(parsed.document.assets.size() == 1);
 	CHECK(parsed.document.assets[0].alt_text == "The team logo");
 	CHECK(parsed.document.assets[0].credit == "A designer");
 
+	CHECK(media::serialise_manifest(parsed.document) == unmigrated);
+}
+
+TEST_CASE("a migrated manifest writes no image alt or credit", "[manifest][places]")
+{
+	const auto parsed = media::parse_manifest(
+	  R"({"assets": [{"key": "logo.site", "file": "img/logo.png", "alt": "The team logo", "credit": "A designer",
+	  "width": 10, "height": 20}], "places": []})",
+	  "migrated manifest");
+	REQUIRE(parsed.errors.empty());
+	CHECK(parsed.document.has_places_section);
+	// Still read, so a stray hand-written one is visible to a reader of the
+	// document, but never written back: the words belong to each place.
+	CHECK(parsed.document.assets[0].alt_text == "The team logo");
+
 	const auto text = media::serialise_manifest(parsed.document);
 	CHECK(text.find("The team logo") == std::string::npos);
 	CHECK(text.find("A designer") == std::string::npos);
-	CHECK(text.find(R"("alt")") == std::string::npos);
 	CHECK(text.find(R"("credit")") == std::string::npos);
+	CHECK(text.find(R"("logo.site")") != std::string::npos);
+	CHECK(text.find(R"("places": [])") != std::string::npos);
 }
 
 TEST_CASE("has_places_section says whether the manifest had a places key", "[manifest][places]")

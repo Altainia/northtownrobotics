@@ -590,8 +590,8 @@ staff contacts, and alumni entries. Nothing renders images until you run
 site, upload through `/admin/media` (JPEG, PNG, WebP or SVG; a photo up to 40 MB, shrunk and then
 held to 8 MB, and an SVG 1 MB; alt text
 required, every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
-through `/admin/media/people`. An asset with empty alt text is refused at startup — that is the
-accessibility gate, not a warning. A key that names nothing renders **nothing** on a public page (no
+through `/admin/media/people`. The startup gate refuses only a malformed place (see the
+descriptions paragraph below), dropping it with an error line; an image needs no alt text. A key that names nothing renders **nothing** on a public page (no
 frame, no announcement): `make_asset_image` returns null and logs `media: unresolved asset key
 '<key>'` to stderr, the e2e suite fails on that line (`e2e/serial-after-all/unresolved-assets.spec.ts`,
 reading the server's stderr from `/tmp/northtown-e2e/server-stderr.log`, which the webServer command
@@ -616,13 +616,16 @@ place (a page section's own image, a robot's main photo, a sponsor's logo) is an
 manifest's top-level **`"places"` array**, `{"place": "section:12", "image": "<key>", "alt", "credit",
 "decorative"}`, keyed `section:<id>`, `robot:<id>` or `sponsor:<id>` (`media::to_string` /
 `parse_place_key`; `media_db::find_place`, the `place` table). An image entry needs no alt text:
-`asset_entry::alt_text` and `credit` are read from an old manifest for the one-time migration and never
-written back. `manifest_document::has_places_section` (the JSON had `"places"`, even empty) marks a
-migrated manifest, and `serialise_manifest` writes `"places"` only then. **The startup gate refuses only
+`asset_entry::alt_text` and `credit` are read from an old manifest for the one-time migration.
+`manifest_document::has_places_section` (the JSON had `"places"`, even empty) marks a migrated manifest, and `serialise_manifest` writes `"places"` only then. **The startup gate refuses only
 a malformed place**: a `"places"` entry with blank alt text and Decorative unticked, a key that does not
 read, or a second entry for one place, each dropped with an error line (the site boots; reconciliation
-is skipped as for any error). A place with no entry, and an album item, coach or alumnus with no words,
-is undescribed and accepted.
+is skipped as for any error), and **the CMS then refuses every image-list save** (an unreadable key at
+`manifest_writer::save`'s "cannot be read", a blank-alt or duplicate place at its validation) until the
+file is fixed by hand. Until the manifest is migrated (no `"places"`), `serialise_manifest` writes each
+image's `alt` and `credit` back exactly as read, the only copy of the words the migration puts on each
+place; once it has `"places"`, no image writes either. A place with no entry, and an album item, coach
+or alumnus with no words, is undescribed and accepted.
 
 **The dev run command needs its docroot allow-list**, or deep paths 404 before reaching the
 app:
