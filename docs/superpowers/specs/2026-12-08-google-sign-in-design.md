@@ -28,28 +28,31 @@ have either way to sign in or both, never neither.
    email" does (spec `2026-11-30-confirm-remove-email-design.md`): the question names what stops
    working, "Keep it" first and taking the focus, a confirming press within a second of the question
    ignored.
-4. **Set a password** for a Google-only account, in My account.
+4. **A Google-only account gains a password** through the existing "Forgot your password?" email (which
+   keeps the Google link) or a coach's claim link; My account offers no "Set a password" (revised
+   2026-12-08, below).
 5. **Nothing about Google appears** on a site with no Google settings, exactly as mail is optional.
 
 ## The rule for changing how someone signs in
 
-**A change to an account's sign-in methods is proved with a method that still works afterwards**
-(agreed with the partner when they asked how a Google-only member adds a password):
+**A change to an account's sign-in methods is proved with the current password; Google is never a
+proof** (revised 2026-12-08, the partner's choice). The first design proved two changes with "Google
+again", forcing a fresh Google sign-in; the Task 2 review found Google does not support re-authentication
+requests (`prompt=login` is not among its values, and the only signal, a sign-in time, needs app
+verification and a console setting and proves only that the browser signed in to Google at some point),
+so on a lab computer it could not tell the owner from a passer-by.
 
 | Change | Proved by |
 |---|---|
 | Change password | the current password (as today) |
-| Set a password (Google only) | Google again: the Google account that returns must be the linked one |
-| Remove password | Google again |
+| Remove password | the current password |
 | Link Google | the current password (the link needs a password-holding account, or a claim) |
 | Unlink Google | the current password |
+| A password for a Google-only account | the "Forgot your password?" email to a verified address (keeps the link), or a coach's claim link |
 
-**"Google again" forces Google to ask for the Google password** (the partner's choice): the proof asks
-Google for a fresh sign-in (`prompt=login`, and `max_age=0` with the returned sign-in time checked, by
-overriding the process's authorization request), never Google's one-click account chooser, because the
-person who used "Sign in with Google" on a lab computer is usually still signed in to Google there. A
-proof whose answer is not a fresh sign-in of the linked Google account changes nothing. Signing in with
-Google (not a proof) uses Google's ordinary flow.
+Someone at a browser left signed in does not know the password, so none of these can be done from an
+unattended browser. A Google-only member with no verified email needs a coach's claim link to add a
+password.
 
 So a browser left signed in on a shared lab computer cannot be used to add a password, link another
 Google account, or remove anything. Removing and unlinking also ask "are you sure?" (Goal 3).
@@ -98,8 +101,8 @@ Google account, or remove anything. Removing and unlinking also ask "are you sur
 - **Google turned off later** (my call): a stored link still counts as a credential, so nothing is
   deleted and turning Google back on restores it; but a Google-only account then has no visible way in.
   The server warns at startup with the number of such accounts, Manage shows "Google (off)", and the
-  remedy is a claim link or a password reset. "Remove password" is not offered while Google is off (its
-  proof is impossible).
+  remedy is a claim link or a password reset. "Remove password" is not offered while Google is off (it
+  would leave a way in that cannot be used).
 - **Notice mail** (my call): linking, unlinking, setting a password and removing it each send a short
   notice with no link to a verified address, as Change password does (`mail::compose_password_changed`),
   written in the change's own transaction. Mail stays optional.
@@ -142,5 +145,4 @@ Google account, or remove anything. Removing and unlinking also ask "are you sur
 
 The table and column names, the popup versus in-place layout of the proof steps (within the confirm and
 popup rules above), how the claim token survives the no-JavaScript redirect, the fake Google's shape,
-and whether a "Google again" proof can ask Google to show its account chooser rather than return
-silently (prefer it where Wt allows; record it in `docs/known-issues.md` if not).
+and the fake Google's shape.

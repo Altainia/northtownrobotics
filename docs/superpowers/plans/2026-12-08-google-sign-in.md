@@ -33,10 +33,10 @@ Playwright (with a fake Google on localhost).
   "That Google account isn't linked to an account here. Sign in with your password and link it in My
   account, or ask a coach for a claim link.", Manage's "Password", "Google", "Password, Google",
   "Google (off)", "Not set up".
-- **The proof rule:** change password ← current password; set a password ← fresh Google; remove password
-  ← fresh Google; link Google ← current password; unlink Google ← current password. A fresh Google answer
-  is `prompt=login&max_age=0` on the authorization request and an ID-token `auth_time` no older than 300 s,
-  for the linked `sub`.
+- **The proof rule (revised 2026-12-08):** change password, remove password, link Google and unlink
+  Google are each proved by the current password; Google is never a proof. A Google-only account gains a
+  password only through the "Forgot your password?" email (keeping the link) or a coach's claim link; My
+  account has no "Set a password".
 - **Never no way in:** each remove or unlink re-checks inside its write transaction.
 - **Tier 2:** a Google email or `sub` never in `content/*.json`, History, exports, logs or URLs.
 - **Google off:** with `GoogleService::configured()` false (or a redirect path empty or `/`), no Google
@@ -46,10 +46,8 @@ Playwright (with a fake Google on localhost).
 
 ## Review Focus
 
-- **The proof on a lab computer:** a still-signed-in Google session must not pass a proof without Google
-  asking for the password (`prompt=login`); a proof whose `auth_time` is old, or whose `sub` is not the
-  linked one, changes nothing. Pinned in Task 2 (process) and Task 4 (e2e with the fake Google returning
-  a stale `auth_time` and a different `sub`).
+- **An unattended browser:** without the current password nothing can be removed, linked or unlinked.
+  Pinned in Task 4 (e2e: each refused with a wrong password).
 - **The popup under the site's CSP:** Wt's OAuth popup and its redirect page post back through inline
   script; under Caddy's CSP that may fail silently. Pinned in Task 2's `verify-deployment.sh` check and
   Task 3's e2e with scripts.
