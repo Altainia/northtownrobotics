@@ -105,10 +105,22 @@ namespace auth
 		// change_own_name. Nothing was written and the token is unspent.
 		name_refused,
 		// redeem_claim_with_google only: that Google account is linked to
-		// another account here (or the answer carried no account id).
-		// `sentence` says so without naming the other account. Nothing was
-		// written and the token is unspent.
+		// another account here. `sentence` says so without naming the other
+		// account. Nothing was written and the token is unspent.
 		google_taken,
+		// redeem_claim_with_google only: Google's answer named no account.
+		// Nothing was written and the token is unspent.
+		google_missing,
+	};
+
+	// What a claim token was minted for. A claim (a new account's link, or
+	// one a coach mints) resets the ways in to the one chosen; a reset (by
+	// email, begin_password_reset) only sets a password, keeps a Google link,
+	// and cannot be redeemed with Google.
+	enum class claim_purpose
+	{
+		claim,
+		reset,
 	};
 
 	struct claim_result
@@ -183,6 +195,12 @@ namespace auth
 		stale_google,
 		// That Google account is linked to another account here.
 		google_taken,
+		// Google's answer named no account.
+		google_missing,
+		// link_google: the account already has a Google link.
+		already_linked,
+		// set_password_with_google: the account already has a password.
+		password_exists,
 		// The change would leave the account no way to sign in.
 		last_credential,
 		// The new password breaks a password rule.
@@ -445,6 +463,11 @@ namespace auth
 		// opening a link without finishing must not burn it.
 		std::optional<long long> claim_token_user(const std::string& raw_token);
 
+		// What a valid, unexpired token was minted for; nullopt for one that
+		// is not. Does not consume it. The claim page offers Google only for a
+		// claim.
+		std::optional<claim_purpose> claim_token_purpose(const std::string& raw_token);
+
 		// Establish a password and consume the token. The token is consumed only
 		// on success — a rejected password leaves the link usable.
 		//
@@ -544,14 +567,15 @@ namespace auth
 
 		// Sign in with Google: false for an unlinked (or empty) `sub`, `out`
 		// untouched. On success fills `out` as authenticate does, stores
-		// Google's current address for the account, and records
-		// signed_in_google. Spends no password limiter.
+		// Google's current address for the account. Records no event, as a
+		// password sign-in records none. Spends no password limiter.
 		bool sign_in_google(const google_identity& google, session_data& out);
 
 		// Link a Google account, proved by the current password (an account
 		// with none cannot link: wrong_password). A Google account linked to
-		// another account is google_taken. Replaces a link the account
-		// already has. Ends no sign-in. Records google_linked.
+		// another account is google_taken; an account already linked is
+		// already_linked (unlink first). Ends no sign-in. Records
+		// google_linked.
 		credential_result link_google(long long              user_id,
 		                              const std::string&     current_password,
 		                              const google_identity& google);
@@ -565,9 +589,12 @@ namespace auth
 		                                const std::string& keep_browser_id,
 		                                const std::string& current_password);
 
-		// Set (or replace) the password, proved by a fresh Google sign-in of
-		// the linked account. The proof is judged before the password rules.
-		// Ends no sign-in. Records password_set.
+		// Set a password on an account that has none (Google only), proved by
+		// a fresh Google sign-in of the linked account; password_exists for
+		// one that has a password, asked again inside the write. The proof is
+		// judged before the password rules. Ends no sign-in, but ends any
+		// pending claim or reset link, as change_password does. Records
+		// password_set.
 		credential_result set_password_with_google(long long          user_id,
 		                                           const google_proof& proof,
 		                                           const std::string& replacement);
@@ -959,6 +986,12 @@ namespace auth
 		std::expected<std::string, std::string> set_display_name_attempt(const actor&       by,
 		                                                                 long long          subject_id,
 		                                                                 const std::string& name);
+		// mint_claim_token's body, minting for `purpose`: the public one mints
+		// claims, begin_password_reset a reset.
+		std::expected<std::string, admin_error> mint_claim_token_for(long long     user_id,
+		                                                             const actor&  by,
+		                                                             int           lifetime_days,
+		                                                             claim_purpose purpose);
 		// redeem_claim's body, for the same reason: a name the key's index
 		// refuses throws out of its write, which has rolled back (password,
 		// token and all) before redeem_claim answers name_refused.

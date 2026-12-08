@@ -153,9 +153,10 @@ void claim_page::build_form(long long user_id)
 			return;
 		case auth::claim_error::weak_password:
 		case auth::claim_error::name_refused:
-		// Only a claim with Google answers google_taken; said in the summary
-		// like any other refusal, on no field.
-		case auth::claim_error::google_taken: {
+		// Only a claim with Google answers these; said in the summary like
+		// any other refusal, on no field.
+		case auth::claim_error::google_taken:
+		case auth::claim_error::google_missing: {
 			// The whole claim was refused and nothing was written: the token
 			// is NOT consumed, so the same link still works. Each refused
 			// field says why, and the summary says all of it at once. The
@@ -169,7 +170,7 @@ void claim_page::build_form(long long user_id)
 			}
 			if(!result.sentence.empty())
 			{
-				if(name && result.error != auth::claim_error::google_taken)
+				if(name && result.error != auth::claim_error::google_taken && result.error != auth::claim_error::google_missing)
 				{
 					set_field_error(*name, result.sentence);
 				}

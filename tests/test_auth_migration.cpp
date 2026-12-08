@@ -472,6 +472,22 @@ namespace
 		}
 	};
 
+	// auth_claim_token as it stood at version 7: no purpose.
+	struct pre_purpose_claim_token_record
+	{
+		std::string   token_hash;
+		long long     user_id{0};
+		Wt::WDateTime expires_at;
+
+		template<class Action>
+		void persist(Action& act)
+		{
+			Wt::Dbo::field(act, token_hash, "token_hash");
+			Wt::Dbo::field(act, user_id, "user_id");
+			Wt::Dbo::field(act, expires_at, "expires_at");
+		}
+	};
+
 	// Production before the Google link: every auth table at version 7,
 	// holding one password account, "sam".
 	void build_version_7_database(const std::string& path)
@@ -480,7 +496,7 @@ namespace
 		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
 		s.mapClass<pre_google_user_record>("auth_user");
 		s.mapClass<session_token_record>("auth_session_token");
-		s.mapClass<claim_token_record>("auth_claim_token");
+		s.mapClass<pre_purpose_claim_token_record>("auth_claim_token");
 		s.mapClass<auth_event_record>("auth_event");
 		s.mapClass<verification_token_record>("auth_verification_token");
 		s.mapClass<display_name_change_record>("auth_display_name_change");
@@ -497,7 +513,11 @@ namespace
 		u->password_hash       = "not-a-real-hash";
 		u->role_name           = "student";
 		u->created_at          = Wt::WDateTime::currentDateTime();
-		s.add(std::move(u));
+		const auto sam = s.add(std::move(u));
+		s.flush();
+		// A link minted before claim links had a purpose: a coach's claim.
+		s.execute("insert into auth_claim_token (version, token_hash, user_id, expires_at) values (0, 'h', ?, NULL)")
+		  .bind(sam.id());
 		t.commit();
 	}
 
@@ -1044,12 +1064,14 @@ TEST_CASE("version 8 adds the Google link's columns and index to a version 7 dat
 	CHECK(columns.count("google_sub") == 1);
 	CHECK(columns.count("google_email") == 1);
 	CHECK(index_exists(path.string(), "idx_auth_user_google_sub"));
+	CHECK(column_names_of(path.string(), "auth_claim_token").count("purpose") == 1);
 	// The existing row is unlinked: a null id, not an empty one.
 	{
 		Wt::Dbo::Session session;
 		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
 		Wt::Dbo::Transaction t{session};
 		CHECK(session.query<int>("select count(*) from auth_user where google_sub is null").resultValue() == 1);
+		CHECK(session.query<std::string>("select purpose from auth_claim_token").resultValue() == "claim");
 		// The index refuses one Google account on two rows, and allows many unlinked ones.
 		session.execute("update auth_user set google_sub = 'sub-1' where username = 'sam'");
 		session.execute("insert into auth_user (version, username, display_name, password_hash, role_name, "
@@ -1076,6 +1098,7 @@ TEST_CASE("version 8 is a no-op where its columns and index already exist")
 		session.execute("alter table \"auth_user\" add column \"google_sub\" text");
 		session.execute("create unique index \"idx_auth_user_google_sub\" on auth_user (google_sub) "
 		                "where google_sub is not null");
+		session.execute("alter table \"auth_claim_token\" add column \"purpose\" text not null default 'claim'");
 		t.commit();
 	}
 	{
@@ -1100,6 +1123,8 @@ TEST_CASE("an upgraded version 7 database has the same auth_user shape and Googl
 		auth::user_db upgraded{upgraded_path.string()};
 	}
 	CHECK(columns_of(fresh_path.string(), "auth_user") == columns_of(upgraded_path.string(), "auth_user"));
+	CHECK(columns_of(fresh_path.string(), "auth_claim_token") ==
+	      columns_of(upgraded_path.string(), "auth_claim_token"));
 	CHECK(index_exists(fresh_path.string(), "idx_auth_user_google_sub"));
 	CHECK(index_exists(upgraded_path.string(), "idx_auth_user_google_sub"));
 	std::filesystem::remove(fresh_path);

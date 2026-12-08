@@ -15,8 +15,8 @@
 // event_type is drawn from a fixed vocabulary: created, claimed,
 // claim_reissued, password_changed, role_changed, deleted, reset_requested,
 // and since the Google link (spec 2026-12-08-google-sign-in) google_linked,
-// google_unlinked, password_set, password_removed and signed_in_google, the
-// one sign-in that is recorded: a password sign-in is not.
+// google_unlinked, password_set and password_removed. No sign-in is recorded,
+// with a password or with Google.
 // Failed sign-ins go to the server log, not here — this is an audit trail of
 // administrative acts and must not grow with traffic.
 //

@@ -144,6 +144,11 @@ namespace
 	constexpr std::string_view google_taken_sentence =
 	  "That Google account is already linked to another account here. Nothing was changed.";
 	constexpr std::string_view wrong_password_sentence = "That isn't your current password.";
+	constexpr std::string_view google_missing_sentence =
+	  "Google didn't say which account signed in. Nothing was changed.";
+	constexpr std::string_view already_linked_sentence  = "Unlink the Google account first.";
+	constexpr std::string_view password_exists_sentence =
+	  "This account already has a password. Use Change password instead.";
 	constexpr std::string_view google_mismatch_sentence =
 	  "That Google account isn't the one linked to your account. Nothing was changed.";
 	constexpr std::string_view stale_google_sentence =
@@ -814,6 +819,14 @@ namespace auth
 	                                                                 const actor& by,
 	                                                                 int       lifetime_days)
 	{
+		return mint_claim_token_for(user_id, by, lifetime_days, claim_purpose::claim);
+	}
+
+	std::expected<std::string, admin_error> user_db::mint_claim_token_for(long long     user_id,
+	                                                                     const actor&  by,
+	                                                                     int           lifetime_days,
+	                                                                     claim_purpose purpose)
+	{
 		write_transaction t{*m_conn, m_dbo};
 
 		// Before the user lookup, for create_user's reason: an actor who may
@@ -858,6 +871,7 @@ namespace auth
 		token->token_hash = sha256_hex(raw);
 		token->user_id    = user_id;
 		token->expires_at = Wt::WDateTime::currentDateTime().addDays(lifetime_days);
+		token->purpose    = purpose == claim_purpose::reset ? "reset" : "claim";
 		m_dbo.add(std::move(token));
 
 		// Every other administrative act leaves a row; this one did not,
@@ -868,6 +882,17 @@ namespace auth
 
 		t.commit();
 		return raw;
+	}
+
+	std::optional<claim_purpose> user_db::claim_token_purpose(const std::string& raw_token)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto           row = claim_row_locked(raw_token);
+		if(!row)
+		{
+			return std::nullopt;
+		}
+		return row->purpose == "reset" ? claim_purpose::reset : claim_purpose::claim;
 	}
 
 	std::optional<long long> user_db::claim_token_user(const std::string& raw_token)
@@ -1036,8 +1061,8 @@ namespace auth
 		// A claim resets the ways in to the one chosen (spec
 		// 2026-12-08-google-sign-in): a claim link is a coach's remedy for a
 		// lost or compromised account, so a Google account linked before it
-		// no longer signs in.
-		const bool had_google = user->google_sub.has_value();
+		// no longer signs in. A reset by email only adds a password.
+		const bool had_google = row->purpose != "reset" && user->google_sub.has_value();
 		if(had_google)
 		{
 			user.modify()->google_sub.reset();
@@ -1103,8 +1128,8 @@ namespace auth
 		{
 			// An answer with no account id links nothing (and would collide
 			// with nothing, so the index would not refuse it).
-			return claim_result{claim_error::google_taken, password_problem::none, 0,
-			                    std::string{google_taken_sentence}};
+			return claim_result{claim_error::google_missing, password_problem::none, 0,
+			                    std::string{google_missing_sentence}};
 		}
 
 		// No bcrypt here, so the checks and the write share one transaction.
@@ -1118,7 +1143,9 @@ namespace auth
 		}
 		auto row  = claim_row_locked(raw_token);
 		auto user = m_dbo.find<user_record>().where("id = ?").bind(checked.user_id).resultValue();
-		if(!row || !user)
+		// A reset link adds a password and is redeemed only with one: setting
+		// up with Google would remove the password a reset is meant to keep.
+		if(!row || !user || row->purpose == "reset")
 		{
 			return claim_result{claim_error::invalid_token, password_problem::none, 0};
 		}
@@ -1297,7 +1324,8 @@ namespace auth
 		// account before minting this one, so a second request leaves ONE
 		// live link rather than two, and it records its own "claim_reissued"
 		// event, itself as the system for the same reason below.
-		const auto token = mint_claim_token(user_id, actor::system());
+		// A reset, not a claim: it adds a password and keeps a Google link.
+		const auto token = mint_claim_token_for(user_id, actor::system(), claim_lifetime_days, claim_purpose::reset);
 		if(!token.has_value())
 		{
 			return std::nullopt;
@@ -1423,12 +1451,18 @@ namespace auth
 
 	credential_result user_db::judge_proof_locked(long long user_id, const google_proof& proof)
 	{
-		const auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return refused(credential_error::not_found, not_found_sentence);
 		}
-		if(proof.sub.empty() || !user->google_sub.has_value() || *user->google_sub != proof.sub)
+		// What the database holds now, not what the session cached.
+		user.reread();
+		if(proof.sub.empty())
+		{
+			return refused(credential_error::google_missing, google_missing_sentence);
+		}
+		if(!user->google_sub.has_value() || *user->google_sub != proof.sub)
 		{
 			return refused(credential_error::google_mismatch, google_mismatch_sentence);
 		}
@@ -1463,26 +1497,54 @@ namespace auth
 		{
 			return false;
 		}
-		write_transaction t{*m_conn, m_dbo};
-		auto user = m_dbo.find<user_record>().where("google_sub = ?").bind(google.sub).resultValue();
-		if(!user)
-		{
-			// Logged without the Google account's id or address (tier 2).
-			std::cerr << "auth: a Google sign-in was refused: that Google account is linked to no account\n";
-			return false;
-		}
-		// Filled into a copy first: an unreadable account writes nothing.
 		session_data filled = out;
-		if(!fill_session_locked(user.id(), filled))
+		long long    user_id{0};
+		bool         email_changed{false};
 		{
-			return false;
+			// A read: no event is recorded (a password sign-in records none),
+			// so a sign-in takes the write lock only when the address moved.
+			Wt::Dbo::Transaction t{m_dbo};
+			const auto user = m_dbo.find<user_record>().where("google_sub = ?").bind(google.sub).resultValue();
+			if(!user)
+			{
+				// Logged without the Google account's id or address (tier 2).
+				std::cerr << "auth: a Google sign-in was refused: that Google account is linked to no account\n";
+				return false;
+			}
+			if(!fill_session_locked(user.id(), filled))
+			{
+				return false;
+			}
+			user_id       = user.id();
+			email_changed = !google.email.empty() && google.email != user->google_email;
 		}
-		if(!google.email.empty() && google.email != user->google_email)
+		if(email_changed)
 		{
-			user.modify()->google_email = google.email;
+			// Best effort: the address is only shown, and the next sign-in
+			// stores it if this one could not.
+			try
+			{
+				auto guard = db::begin_immediate(*m_conn, m_dbo);
+				if(guard)
+				{
+					auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+					if(user)
+					{
+						user.reread();
+						if(user->google_sub == google.sub)
+						{
+							user.modify()->google_email = google.email;
+						}
+					}
+					guard->commit();
+				}
+			}
+			catch(const std::exception& e)
+			{
+				std::cerr << "auth: could not store the Google address for user " << user_id << ": " << e.what()
+				          << '\n';
+			}
 		}
-		record_event_locked(actor::user(user.id()), user.id(), "signed_in_google");
-		t.commit();
 		out = std::move(filled);
 		return true;
 	}
@@ -1493,8 +1555,7 @@ namespace auth
 	{
 		if(google.sub.empty())
 		{
-			return refused(credential_error::google_mismatch,
-			               "Google didn't say which account signed in. Nothing was changed.");
+			return refused(credential_error::google_missing, google_missing_sentence);
 		}
 		std::string old_hash;
 		{
@@ -1536,6 +1597,12 @@ namespace auth
 			{
 				// Changed since it was verified (another browser, a reset).
 				return refused(credential_error::busy, busy_sentence);
+			}
+			// Swapping one Google account for another is an unlink, then a
+			// link, each with its own record and notice.
+			if(user->google_sub.has_value())
+			{
+				return refused(credential_error::already_linked, already_linked_sentence);
 			}
 			// Read for a typed answer; the unique index is the guarantee, and
 			// its refusal at the flush is the same answer (caught below).
@@ -1631,6 +1698,11 @@ namespace auth
 				return judged;
 			}
 			const auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+			// Before the bcrypt; asked again inside the write.
+			if(!user->password_hash.empty())
+			{
+				return refused(credential_error::password_exists, password_exists_sentence);
+			}
 			if(const auto problem = check_password(replacement, user->username); problem != password_problem::none)
 			{
 				return refused(credential_error::weak_password, password_message(problem));
@@ -1651,7 +1723,19 @@ namespace auth
 		}
 		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		user.reread();
+		// Set elsewhere meanwhile (a reset, another tab): replacing it is
+		// Change password's, proved by that password.
+		if(!user->password_hash.empty())
+		{
+			return refused(credential_error::password_exists, password_exists_sentence);
+		}
 		user.modify()->password_hash = new_hash;
+		// A pending claim or reset link must not outlive a new password, as
+		// change_password rules.
+		for(auto row: m_dbo.find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
 
 		record_event_locked(actor::user(user_id), user_id, "password_set");
 		notify_locked(user_id, sign_in_change::password_set);

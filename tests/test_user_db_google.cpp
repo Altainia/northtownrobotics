@@ -3,6 +3,9 @@
 #include <Wt/Dbo/Session.h>
 
 #include <chrono>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
 #include <optional>
 #include <string>
 #include <vector>
@@ -111,7 +114,8 @@ TEST_CASE("a linked Google account signs in, refreshing its email, and an unlink
 	CHECK(out.logged_in);
 	CHECK(out.user_id == id);
 	CHECK(out.username == "alice");
-	CHECK(f.events(id, "signed_in_google") == 1);
+	// Recorded like a password sign-in: not at all.
+	CHECK(f.events(id, "signed_in_google") == 0);
 
 	const auto found = f.db.find_by_google("sub-alice");
 	REQUIRE(found.has_value());
@@ -332,6 +336,117 @@ TEST_CASE("set_password_with_google sets one and ends no sign-in")
 	CHECK(f.db.can_remove_credential(id));
 }
 
+TEST_CASE("set_password_with_google refuses an account that already has a password")
+{
+	fixture    f;
+	const auto id = f.both_user("alice", "Alice", "sub-alice");
+
+	const auto r = f.db.set_password_with_google(id, fresh("sub-alice"), "another-fine-passphrase");
+	CHECK(r.error == auth::credential_error::password_exists);
+	CHECK(r.sentence == "This account already has a password. Use Change password instead.");
+	auth::session_data out;
+	CHECK(f.db.authenticate("alice", password, out));
+	CHECK_FALSE(f.db.authenticate("alice", "another-fine-passphrase", out));
+	CHECK(f.events(id, "password_set") == 0);
+}
+
+TEST_CASE("set_password_with_google ends a pending claim or reset link, as change_password does")
+{
+	fixture    f;
+	const auto id  = f.google_user("alice", "Alice", "sub-alice");
+	const auto raw = f.db.mint_claim_token(id, auth::actor::system());
+	REQUIRE(raw.has_value());
+
+	REQUIRE(f.db.set_password_with_google(id, fresh("sub-alice"), "another-fine-passphrase").error ==
+	        auth::credential_error::none);
+	CHECK_FALSE(f.db.claim_token_user(*raw).has_value());
+}
+
+TEST_CASE("link_google refuses an account already linked, and nothing changes")
+{
+	fixture    f;
+	const auto id = f.both_user("alice", "Alice", "sub-first");
+
+	const auto r = f.db.link_google(id, password, {"sub-second", "second@school.example"});
+	CHECK(r.error == auth::credential_error::already_linked);
+	CHECK(r.sentence == "Unlink the Google account first.");
+	CHECK(f.db.find_by_google("sub-first")->id == id);
+	CHECK_FALSE(f.db.find_by_google("sub-second").has_value());
+	CHECK(f.db.find_user("alice")->google_email == "alice@school.example");
+	CHECK(f.events(id, "google_linked") == 1);
+}
+
+TEST_CASE("an answer naming no Google account says so, everywhere")
+{
+	fixture         f;
+	const auto      both    = f.both_user("alice", "Alice", "sub-alice");
+	const auto      pw      = f.password_user("bob", "Bob");
+	constexpr auto  missing = "Google didn't say which account signed in. Nothing was changed.";
+
+	const auto linked = f.db.link_google(pw, password, {"", "x@school.example"});
+	CHECK(linked.error == auth::credential_error::google_missing);
+	CHECK(linked.sentence == missing);
+	const auto removed = f.db.remove_password(both, "", "", fresh(""));
+	CHECK(removed.error == auth::credential_error::google_missing);
+	CHECK(removed.sentence == missing);
+	CHECK(f.db.set_password_with_google(both, fresh(""), "another-fine-passphrase").error ==
+	      auth::credential_error::google_missing);
+
+	const auto created = f.db.create_user("carol", "Carol", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+	const auto claimed = f.db.redeem_claim_with_google(created->claim_token, {"", "x@school.example"}, std::nullopt);
+	CHECK(claimed.error == auth::claim_error::google_missing);
+	CHECK(claimed.sentence == "Google didn't say which account signed in. Nothing was changed.");
+	CHECK(f.db.claim_token_user(created->claim_token) == created->user_id);
+}
+
+TEST_CASE("a Google sign-in from the future is stale too")
+{
+	fixture    f;
+	const auto id = f.both_user("alice", "Alice", "sub-alice");
+
+	CHECK(f.db.remove_password(id, "", "", {"sub-alice", fixed_now + 301s}).error ==
+	      auth::credential_error::stale_google);
+	CHECK(f.db.find_user("alice")->password_set);
+}
+
+TEST_CASE("each change to an account that is gone is not_found")
+{
+	fixture        f;
+	constexpr long long gone = 999;
+
+	const auto linked = f.db.link_google(gone, password, {"sub-x", "x@school.example"});
+	CHECK(linked.error == auth::credential_error::not_found);
+	CHECK_FALSE(linked.sentence.empty());
+	CHECK(f.db.unlink_google(gone, "", "", password).error == auth::credential_error::not_found);
+	CHECK(f.db.set_password_with_google(gone, fresh("sub-x"), "another-fine-passphrase").error ==
+	      auth::credential_error::not_found);
+	CHECK(f.db.remove_password(gone, "", "", fresh("sub-x")).error == auth::credential_error::not_found);
+}
+
+TEST_CASE("a notice writer that throws is logged, and the change still commits")
+{
+	fixture    f;
+	const auto id = f.password_user("alice", "Alice");
+	f.verify_email(id, "alice@example.org");
+	f.db.set_sign_in_notice_writer(
+	  [](Wt::Dbo::Session&, const auth::sign_in_notice&) { throw std::runtime_error{"no outbox here"}; });
+
+	std::ostringstream captured;
+	auto* const        previous = std::cerr.rdbuf(captured.rdbuf());
+	const auto         r        = f.db.link_google(id, password, {"sub-alice", "a@school.example"});
+	std::cerr.rdbuf(previous);
+
+	CHECK(r.error == auth::credential_error::none);
+	CHECK(f.db.find_by_google("sub-alice")->id == id);
+	CHECK(f.events(id, "google_linked") == 1);
+	CHECK(captured.str().find("could not queue the sign-in notice") != std::string::npos);
+	CHECK(captured.str().find("no outbox here") != std::string::npos);
+	// Neither the Google id nor an address reaches the log.
+	CHECK(captured.str().find("sub-alice") == std::string::npos);
+	CHECK(captured.str().find("@") == std::string::npos);
+}
+
 // ── The rule ───────────────────────────────────────────────────────────────
 
 TEST_CASE("can_remove_credential is true only with a password and Google both")
@@ -498,7 +613,7 @@ TEST_CASE("redeem_claim_with_google refuses a Google account linked elsewhere an
 	CHECK_FALSE(f.db.has_usable_credential(created->user_id));
 }
 
-TEST_CASE("a password claim clears a Google link")
+TEST_CASE("a coach's claim link clears a Google link")
 {
 	fixture    f;
 	const auto id  = f.google_user("alice", "Alice", "sub-alice");
@@ -509,6 +624,52 @@ TEST_CASE("a password claim clears a Google link")
 	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
 	CHECK_FALSE(f.db.find_user("alice")->google_linked);
 	CHECK(f.events(id, "google_unlinked") == 1);
+	auth::session_data out;
+	CHECK(f.db.authenticate("alice", password, out));
+}
+
+TEST_CASE("a password reset on a Google-linked account sets the password and keeps the link")
+{
+	fixture    f;
+	const auto id = f.google_user("alice", "Alice", "sub-alice");
+	f.verify_email(id, "alice@example.org");
+
+	const auto reset = f.db.begin_password_reset("alice");
+	REQUIRE(reset.has_value());
+	CHECK(f.db.claim_token_purpose(reset->raw_token) == auth::claim_purpose::reset);
+	REQUIRE(f.db.redeem_claim(reset->raw_token, password).error == auth::claim_error::none);
+
+	auth::session_data out;
+	CHECK(f.db.authenticate("alice", password, out));
+	CHECK(f.db.find_by_google("sub-alice")->id == id);
+	CHECK(f.events(id, "google_unlinked") == 0);
+	CHECK(f.db.can_remove_credential(id));
+}
+
+TEST_CASE("a coach's claim link is a claim, and a new account's is too")
+{
+	fixture    f;
+	const auto created = f.db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+	CHECK(f.db.claim_token_purpose(created->claim_token) == auth::claim_purpose::claim);
+	const auto raw = f.db.mint_claim_token(created->user_id, auth::actor::system());
+	REQUIRE(raw.has_value());
+	CHECK(f.db.claim_token_purpose(*raw) == auth::claim_purpose::claim);
+	CHECK_FALSE(f.db.claim_token_purpose("not-a-token").has_value());
+}
+
+TEST_CASE("a Google claim with a reset link is refused, and the link stays unspent")
+{
+	fixture    f;
+	const auto id = f.password_user("alice", "Alice");
+	f.verify_email(id, "alice@example.org");
+	const auto reset = f.db.begin_password_reset("alice");
+	REQUIRE(reset.has_value());
+
+	const auto r = f.db.redeem_claim_with_google(reset->raw_token, {"sub-alice", "a@school.example"}, std::nullopt);
+	CHECK(r.error == auth::claim_error::invalid_token);
+	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
+	CHECK(f.db.claim_token_user(reset->raw_token) == id);
 	auth::session_data out;
 	CHECK(f.db.authenticate("alice", password, out));
 }
