@@ -25,9 +25,11 @@
 
 #include "admin/revocation.hpp"
 #include "admin/admin_shell.hpp"
+#include "admin/draft_checks.hpp"
 #include "admin/draft_worklists.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/media_worklist.hpp"
+#include "admin/placed_image_field.hpp"
 #include "admin/upload_form.hpp"
 #include "media/image_shrink.hpp"
 #include "media/media_store.hpp"
@@ -45,10 +47,10 @@ namespace admin
 {
 	namespace
 	{
-		// An asset's key as an element id the dirty-form helpers accept
-		// (letters, digits, '_' and '-'). Keys may hold '.', and the one-to-one
-		// rule keeps two keys from sharing a form: every other character, and
-		// '_' itself, becomes '_' and its two hex digits.
+		// An asset's key as an element id (letters, digits, '_' and '-'). Keys
+		// may hold '.', and the one-to-one rule keeps two keys from sharing an
+		// id: every other character, and '_' itself, becomes '_' and its two
+		// hex digits.
 		std::string form_id_part(const std::string& key)
 		{
 			static constexpr char hex[] = "0123456789abcdef";
@@ -66,6 +68,17 @@ namespace admin
 					out += hex[c & 15];
 				}
 			}
+			return out;
+		}
+
+		// A photo's words in an album as they are stored: trimmed, and no alt
+		// text under Decorative, as place_fields::get() reads them.
+		media::place_words album_words(const media::place_words& words)
+		{
+			media::place_words out;
+			out.decorative = words.decorative;
+			out.alt_text   = words.decorative ? std::string{} : text::trim_copy(words.alt_text);
+			out.credit     = text::trim_copy(words.credit);
 			return out;
 		}
 
@@ -91,6 +104,10 @@ namespace admin
 			if(result.unreadable_on_disk)
 			{
 				return hand_repair_message(result.errors);
+			}
+			if(result.unmigrated_on_disk)
+			{
+				return std::string{media::unmigrated_sentence};
 			}
 			if(result.changed_on_disk)
 			{
@@ -202,13 +219,12 @@ namespace admin
 		{
 			std::string        error; // empty when the bytes may be listed
 			std::string        key;   // trimmed
-			std::string        alt_text;
 			media::image_kind  kind{};
 			media::strip_result stripped;
 		};
 
 		// The size and type rules alone: what decides whether a file could
-		// EVER be listed, whatever key and alt text it is given.
+		// EVER be listed, whatever key it is given.
 		//
 		// `limit` is what may be received: max_received_bytes for an upload,
 		// which is then resized and held to max_upload_bytes once stored, and
@@ -229,9 +245,7 @@ namespace admin
 			return {};
 		}
 
-		checked_upload check_upload(const std::string& asset_key,
-		                            const std::string& alt_text,
-		                            const std::string& file_bytes)
+		checked_upload check_upload(const std::string& asset_key, const std::string& file_bytes)
 		{
 			checked_upload out;
 			out.key = trim(asset_key);
@@ -241,20 +255,8 @@ namespace admin
 				return out;
 			}
 
-			// Before anything is read or written. An empty alt is refused at
-			// startup by the scan, and requiring it here means the
-			// accessibility gate is never the thing that discovers the
-			// problem. Note that asset_entry::alt_text is NOT NULL and NOT
-			// NULL accepts "", so the column is not this check.
-			out.alt_text = trim(alt_text);
-			if(out.alt_text.empty())
-			{
-				out.error = "Every image needs alt text — a sentence describing what is in it, for anyone who cannot "
-				            "see it. An image without it is refused when the site starts.";
-				return out;
-			}
-
-			// The alt-free rules (size, type, strip, resize) are
+			// No alt text: an image carries none, each place it is shown has
+			// its own. The rules (size, type, strip, resize) are
 			// media::prepare_upload's, shared with the photo tray.
 			auto prepared = media::prepare_upload(file_bytes);
 			if(!prepared.error.empty())
@@ -287,9 +289,8 @@ namespace admin
 			// are upload_form.hpp's submit_upload, shared with the picker.
 			void handle_uploaded(const upload_form& form);
 
-			void save_asset(const std::string& key);
 			void delete_asset(const std::string& key);
-			// A row's Save and Delete…, or, once Delete… is pressed without
+			// A row's Delete…, or, once Delete… is pressed without
 			// JavaScript, the question and its Cancel and Delete permanently in
 			// their place (with JavaScript the question is the screen's popup,
 			// m_confirm, with the same ids): a delete takes the entry, its
@@ -297,9 +298,10 @@ namespace admin
 			// does it (the dashboard's Remove asks too).
 			void show_asset_actions(Wt::WContainerWidget* actions, std::string key, bool confirming);
 			ui::confirmation delete_question(const std::string& key);
-			void save_item(const std::string& asset_key, const std::string& original_album,
-			               Wt::WFormWidget* album_control, Wt::WFormWidget* year_control,
-			               Wt::WFormWidget* ordinal_control, const std::string& form_id);
+			// A gallery entry's row: its words in this album are the place's
+			// (alt text per use), asked for on the row itself.
+			struct item_row;
+			void save_item(const item_row& row);
 			void delete_item(const std::string& asset_key, const std::string& album);
 			// A gallery entry's Save and Delete, or, once Delete is pressed
 			// without JavaScript, the question and its Cancel and Remove from
@@ -315,6 +317,7 @@ namespace admin
 				Wt::WFormWidget* album_control{nullptr};
 				Wt::WFormWidget* year_control{nullptr};
 				Wt::WFormWidget* ordinal_control{nullptr};
+				place_fields     place{};
 			};
 			void show_item_actions(Wt::WContainerWidget* actions, item_row row, bool confirming);
 			ui::confirmation remove_item_question(const std::string& asset_key, const std::string& album,
@@ -385,8 +388,6 @@ namespace admin
 
 			// Keyed by asset key, because that is what the manifest keys on and
 			// what a control's DOM id is built from.
-			std::map<std::string, form_field> m_alt_fields;
-			std::map<std::string, form_field> m_credit_fields;
 			std::map<std::pair<std::string, std::string>, form_field> m_caption_fields;
 		};
 
@@ -425,8 +426,6 @@ namespace admin
 			m_host->clear();
 			m_assets_heading = nullptr;
 			m_items_heading  = nullptr;
-			m_alt_fields.clear();
-			m_credit_fields.clear();
 			m_caption_fields.clear();
 
 			if(!m_load_errors.empty())
@@ -540,8 +539,9 @@ namespace admin
 			m_assets_heading = add_heading(m_host, "h2", "Assets");
 			m_assets_heading->setId("media-assets-heading");
 			add_paragraph(m_host,
-			              "Every image the site can show. Alt text is what a screen reader says in its place, and "
-			              "it is required — an asset without it is refused when the site starts.");
+			              "Every image the site can show. An image has no alt text of its own: each place it is shown "
+			              "describes it there, in that place's editor, and a gallery entry below describes it in its "
+			              "album.");
 
 			for(const auto& asset: m_document.assets)
 			{
@@ -549,26 +549,12 @@ namespace admin
 
 				auto* const row = m_host->addNew<Wt::WContainerWidget>();
 				row->setStyleClass("admin-form media-asset-row");
-				ui::track_dirty(row, "asset-form-" + form_id_part(key));
+				row->setId("asset-form-" + form_id_part(key));
 
 				add_heading(row, "h3", key);
-
-				auto alt_field = add_form_field(row, "asset-alt-" + key, "Alt text for " + key,
-				                                std::make_unique<Wt::WLineEdit>(), true);
-				alt_field.control->setValueText(Wt::WString::fromUTF8(asset.alt_text));
-				// add_form_field's own convention would id this
-				// "asset-alt-<key>-error"; renamed to the "asset-alt-error-<key>"
-				// selector the test and the e2e suite address, and the
-				// describedby link moved with it so the two never drift apart.
-				alt_field.error->setId("asset-alt-error-" + key);
-				alt_field.control->setAttributeValue("aria-describedby", "asset-alt-error-" + key);
-
-				auto credit_field = add_form_field(row, "asset-credit-" + key, "Credit for " + key,
-				                                   std::make_unique<Wt::WLineEdit>(), false);
-				credit_field.control->setValueText(Wt::WString::fromUTF8(asset.credit));
-
-				m_alt_fields[key]    = alt_field;
-				m_credit_fields[key] = credit_field;
+				// The file it names, as the picker's tiles show it: a key alone
+				// does not say which file is on the server.
+				add_paragraph(row, "File: " + asset.path, "field-help")->setId("asset-file-" + key);
 
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
@@ -584,12 +570,6 @@ namespace admin
 			actions->clear();
 			if(!confirming)
 			{
-				auto* const save_button =
-				  ui::add_button(actions, "Save", ui::button_kind::primary, "asset-save-" + key);
-				const auto form_id = "asset-form-" + form_id_part(key);
-				ui::follow_dirty(save_button, form_id, "Save", "media-editor-summary", m_saved_form == form_id);
-				save_button->clicked().connect([this, key] { save_asset(key); });
-
 				auto* const delete_button =
 				  ui::add_button(actions, "Delete…", ui::button_kind::destructive, "asset-delete-" + key);
 				delete_button->clicked().connect(
@@ -694,14 +674,15 @@ namespace admin
 
 				m_caption_fields[{asset_key, album}] = caption_field;
 
+				// This photo's words in this album: the place is the entry.
+				const auto place = add_place_fields(row, "item-" + suffix);
+				place.set(item.words);
+
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
 
-				// Album, year and ordinal have no error target, so they are
-				// captured by pointer straight into the Save handler rather
-				// than routed through a member map the way the
-				// alt/credit/caption fields are — nothing else needs to find
-				// them later.
+				// Album, year, ordinal and the words are captured by pointer
+				// straight into the Save handler.
 				show_item_actions(actions,
 				                  item_row{.asset_key       = asset_key,
 				                           .album           = album,
@@ -709,7 +690,8 @@ namespace admin
 				                           .form_id         = form_id,
 				                           .album_control   = album_field.control,
 				                           .year_control    = year_field.control,
-				                           .ordinal_control = ordinal_field.control},
+				                           .ordinal_control = ordinal_field.control,
+				                           .place           = place},
 				                  false);
 			}
 		}
@@ -730,7 +712,7 @@ namespace admin
 				  {
 					  auto* const self = this;
 					  const auto  r    = row;
-					  self->save_item(r.asset_key, r.album, r.album_control, r.year_control, r.ordinal_control, r.form_id);
+					  self->save_item(r);
 				  });
 
 				auto* const delete_button =
@@ -789,69 +771,6 @@ namespace admin
 			};
 		}
 
-		void media_editor_screen::save_asset(const std::string& key)
-		{
-			// The sign-in first, as every admin write: signed out, the tab is
-			// already on /members and nothing below may run.
-			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
-			{
-				return;
-			}
-			// Still signed in is not still permitted: a demotion since the render
-			// leaves the account present and the write refused.
-			if(const auto refusal = content_write_refusal(m_ctx.session, "saved"); !refusal.empty())
-			{
-				report(refusal);
-				return;
-			}
-			const auto alt_it    = m_alt_fields.find(key);
-			const auto credit_it = m_credit_fields.find(key);
-			if(alt_it == m_alt_fields.end() || credit_it == m_credit_fields.end())
-			{
-				// Rebuilt underneath this click by another handler; nothing to
-				// read from.
-				return;
-			}
-
-			clear_field_error(alt_it->second);
-
-			const auto alt = trim(alt_it->second.control->valueText().toUTF8());
-			if(alt.empty())
-			{
-				set_field_error(alt_it->second,
-				                "Every image needs alt text — a sentence describing what is in it, for anyone who "
-				                "cannot see it. An image without it is refused when the site starts.");
-				report("The image was not saved: it needs alt text.");
-				return;
-			}
-
-			const auto credit = trim(credit_it->second.control->valueText().toUTF8());
-
-			m_saving_form = "asset-form-" + form_id_part(key);
-			apply(
-			  [this, key, alt, credit](media::manifest_document& document) -> bool
-			  {
-				  for(auto& a: document.assets)
-				  {
-					  if(a.key == key)
-					  {
-						  a.alt_text = alt;
-						  a.credit   = credit;
-						  return true;
-					  }
-				  }
-				  // Someone else deleted this asset between this screen's
-				  // render and this click. Saying so, honestly, rather than
-				  // announcing a save that did not happen — the coach typed
-				  // an edit for something that is no longer there to edit.
-				  report("This image is no longer in the media store — someone else removed it while this screen "
-				         "was open, and nothing was saved.");
-				  return false;
-			  },
-			  [key] { return "Saved the alt text and credit for " + key + "."; });
-			m_saving_form.clear();
-		}
-
 		void media_editor_screen::delete_asset(const std::string& key)
 		{
 			// The sign-in first, as every admin write: signed out, the tab is
@@ -901,10 +820,10 @@ namespace admin
 			build();
 		}
 
-		void media_editor_screen::save_item(const std::string& asset_key, const std::string& original_album,
-		                                    Wt::WFormWidget* album_control, Wt::WFormWidget* year_control,
-		                                    Wt::WFormWidget* ordinal_control, const std::string& form_id)
+		void media_editor_screen::save_item(const item_row& row)
 		{
+			const auto& asset_key      = row.asset_key;
+			const auto& original_album = row.album;
 			// The sign-in first, as every admin write: signed out, the tab is
 			// already on /members and nothing below may run.
 			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
@@ -924,18 +843,29 @@ namespace admin
 				return;
 			}
 
+			// Every photo in an album is described there, or Decorative: an
+			// undescribed one is never drawn on the public page.
+			clear_field_error(row.place.alt);
+			const auto words = row.place.get();
+			if(!words.described())
+			{
+				set_field_error(row.place.alt, std::string{undescribed_photo});
+				report(std::string{undescribed_photo});
+				return;
+			}
+
 			const auto caption      = trim(caption_it->second.control->valueText().toUTF8());
-			const auto album        = trim(album_control->valueText().toUTF8());
+			const auto album        = trim(row.album_control->valueText().toUTF8());
 			// Read as raw text here, not parsed yet: parse_int's fallback has
 			// to be the value actually on disk at save time, not the one
 			// this screen rendered with, so parsing waits until the freshly
 			// reloaded item is in hand inside the mutate lambda below.
-			const auto year_text    = year_control->valueText().toUTF8();
-			const auto ordinal_text = ordinal_control->valueText().toUTF8();
+			const auto year_text    = row.year_control->valueText().toUTF8();
+			const auto ordinal_text = row.ordinal_control->valueText().toUTF8();
 
-			m_saving_form = form_id;
+			m_saving_form = row.form_id;
 			apply(
-			  [this, asset_key, original_album, caption, album, year_text, ordinal_text](
+			  [this, asset_key, original_album, caption, album, year_text, ordinal_text, words = album_words(words)](
 			    media::manifest_document& document) -> bool
 			  {
 				  for(auto& item: document.media_items)
@@ -955,6 +885,7 @@ namespace admin
 						  }
 						  item.caption = caption;
 						  item.album   = album;
+						  item.words   = words;
 						  // A malformed number must leave the stored value
 						  // alone, never silently zero it — and "the stored
 						  // value" means THIS item, freshly reloaded, not
@@ -1085,12 +1016,11 @@ namespace admin
 	// whatever the outcome; accept_upload passes them on only on success.
 	static std::string store_upload(const render_context&     ctx,
 	                                const std::string&        asset_key,
-	                                const std::string&        alt_text,
 	                                const std::string&        file_bytes,
 	                                existing_key              on_existing,
 	                                std::vector<std::string>& notes)
 	{
-		auto checked = check_upload(asset_key, alt_text, file_bytes);
+		auto checked = check_upload(asset_key, file_bytes);
 		if(!checked.error.empty())
 		{
 			return checked.error;
@@ -1100,9 +1030,8 @@ namespace admin
 		{
 			return std::string{tray_key_message};
 		}
-		const auto& key         = checked.key;
-		const auto& description = checked.alt_text;
-		const auto& stripped    = checked.stripped;
+		const auto& key      = checked.key;
+		const auto& stripped = checked.stripped;
 
 		const auto filename = media::filename_for(key, checked.kind);
 		if(!filename.has_value())
@@ -1320,17 +1249,17 @@ namespace admin
 		asset_entry entry;
 		entry.key      = key;
 		entry.path     = staged_relative;
-		entry.alt_text = description;
 		// The file a re-upload replaces. When its name is the new one's, the
 		// publish step renames over it; when it is not, it is deleted below,
 		// once the new entry is finished.
 		std::optional<std::string> replaced_path;
 		if(existing != assets.end())
 		{
-			// Credit is not part of this form; a re-upload through this
-			// screen must not silently blank out a photographer's credit
-			// that was set through the asset row below.
-			entry.credit = existing->credit;
+			// An unmigrated manifest still holds the image's old alt text
+			// and credit, the only copy the per-place migration copies onto
+			// each place: a re-upload must not blank them out.
+			entry.alt_text = existing->alt_text;
+			entry.credit   = existing->credit;
 			if(existing->path != published_relative && existing->path != staged_relative)
 			{
 				replaced_path = existing->path;
@@ -1408,13 +1337,12 @@ namespace admin
 
 	std::string accept_upload(const render_context&     ctx,
 	                          const std::string&        asset_key,
-	                          const std::string&        alt_text,
 	                          const std::string&        file_bytes,
 	                          existing_key              on_existing,
 	                          std::vector<std::string>* notes_out)
 	{
 		std::vector<std::string> notes;
-		auto                     error = store_upload(ctx, asset_key, alt_text, file_bytes, on_existing, notes);
+		auto                     error = store_upload(ctx, asset_key, file_bytes, on_existing, notes);
 		if(error.empty() && notes_out != nullptr)
 		{
 			*notes_out = std::move(notes);
@@ -1442,6 +1370,11 @@ namespace admin
 		// validate_manifest accepts and media_db::load_album then renders as
 		// a gap — so the item goes with the asset, not left dangling.
 		std::erase_if(doc.media_items, [&key](const media_item_entry& item) { return item.asset_key == key; });
+		// Every place's words written for this image go with it, in the same
+		// save: they can never draw again (words draw only for their own
+		// image), and a person's photo taken down must not leave its
+		// description ("Coach Smith with the team") behind.
+		std::erase_if(doc.places, [&key](const media::place_entry& p) { return p.image_key == key; });
 		return named_path;
 	}
 
@@ -1643,8 +1576,6 @@ namespace admin
 	static std::string adopt_file(const render_context&     ctx,
 	                              const std::string&        relative_path,
 	                              const std::string&        key,
-	                              const std::string&        alt_text,
-	                              const std::string&        credit,
 	                              std::vector<std::string>& notes)
 	{
 		const auto target = locate_unlisted(ctx, relative_path);
@@ -1671,7 +1602,7 @@ namespace admin
 		{
 			return "That file could not be read, so it cannot be added to the image list.";
 		}
-		auto checked = check_upload(key, alt_text, *bytes);
+		auto checked = check_upload(key, *bytes);
 		if(!checked.error.empty())
 		{
 			return checked.error;
@@ -1763,10 +1694,8 @@ namespace admin
 		}
 
 		asset_entry entry;
-		entry.key      = checked.key;
-		entry.path     = relative_path;
-		entry.alt_text = checked.alt_text;
-		entry.credit   = trim(credit);
+		entry.key  = checked.key;
+		entry.path = relative_path;
 		loaded.document.assets.push_back(entry);
 
 		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);
@@ -1797,12 +1726,10 @@ namespace admin
 	std::string adopt_unlisted_file(const render_context&     ctx,
 	                                const std::string&        relative_path,
 	                                const std::string&        key,
-	                                const std::string&        alt_text,
-	                                const std::string&        credit,
 	                                std::vector<std::string>* notes_out)
 	{
 		std::vector<std::string> notes;
-		auto                     error = adopt_file(ctx, relative_path, key, alt_text, credit, notes);
+		auto                     error = adopt_file(ctx, relative_path, key, notes);
 		if(error.empty() && notes_out != nullptr)
 		{
 			*notes_out = std::move(notes);
@@ -1864,12 +1791,17 @@ namespace admin
 		return std::ranges::none_of(refs, [&key](const image_reference& r) { return r.key == key; });
 	}
 
-	std::string add_gallery_entry(const render_context& ctx,
-	                              const std::string&    key,
-	                              const std::string&    album,
-	                              const std::string&    caption,
-	                              int                   year)
+	std::string add_gallery_entry(const render_context&     ctx,
+	                              const std::string&        key,
+	                              const std::string&        album,
+	                              const std::string&        caption,
+	                              int                       year,
+	                              const media::place_words& words)
 	{
+		if(!words.described())
+		{
+			return std::string{undescribed_photo};
+		}
 		const auto named = std::string{trim(album)};
 		if(named.empty())
 		{
@@ -1915,6 +1847,7 @@ namespace admin
 		entry.caption   = caption;
 		entry.year      = year;
 		entry.ordinal   = highest + 1;
+		entry.words     = album_words(words);
 		loaded.document.media_items.push_back(std::move(entry));
 
 		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);

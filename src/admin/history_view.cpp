@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/draft_publish_steps.hpp"
 #include "admin/robot_album.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
@@ -493,6 +494,22 @@ namespace admin
 				}
 			}
 
+			// A page's revert replaces its sections, each under a new id
+			// (revert_to), so the sections it had are gone: their places go
+			// with them once it has run (alt text per use). A restored section
+			// showing the image of exactly one removed place takes that place's
+			// words under its new id (places_after_revert); any other is
+			// undescribed until a coach describes it, which Missing
+			// descriptions lists and the message counts.
+			std::vector<long long> sections_before;
+			if(revision.has_value() && revision->kind == entity_kind::page)
+			{
+				for(const auto& section: m_content.load_sections(revision->entity_id))
+				{
+					sections_before.push_back(section.id);
+				}
+			}
+
 			revert_error reason = revert_error::none;
 			if(!revert_to(revision_id, m_content, m_revisions, m_session.user_id, &reason))
 			{
@@ -522,13 +539,37 @@ namespace admin
 			                        " restored to revision " + std::to_string(revision->revision_no)
 			                    : std::string{"Content restored"};
 
+			std::string words_note;
+			if(revision.has_value() && revision->kind == entity_kind::page)
+			{
+				const auto now         = m_content.load_sections(revision->entity_id);
+				int        undescribed = 0;
+				const auto left        = move_places_after_revert(m_ctx, sections_before, now, undescribed);
+				if(undescribed == 1)
+				{
+					words_note = " 1 image on this page now needs a description: Missing descriptions lists it.";
+				}
+				else if(undescribed > 1)
+				{
+					words_note = " " + std::to_string(undescribed) +
+					             " images on this page now need a description: Missing descriptions lists them.";
+				}
+				if(!left.empty())
+				{
+					report(what + ". " + left + words_note);
+					build();
+					return;
+				}
+			}
+
 			if(const auto stayed = move_robot_album(m_ctx, album_from, album_to); !stayed.empty())
 			{
 				report(what + ". " + stayed);
 				build();
 				return;
 			}
-			announce(what + ". The change this undid is now itself in the history, so it can be put back.");
+			announce(what + ". The change this undid is now itself in the history, so it can be put back." +
+			         words_note);
 			build();
 		}
 	} // namespace

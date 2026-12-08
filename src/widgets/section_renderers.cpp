@@ -42,12 +42,14 @@ namespace
 	// The section's own image, looked up ONCE: the split decision, the
 	// "nothing here" decision and the image drawn all use this one result, so
 	// they can never disagree (two reads of the media store with an admin's
-	// delete between them handed Wt a null widget). Null for no key or a key
-	// that names nothing; make_asset_image logs the latter, which is the line
-	// the e2e suite fails on.
+	// delete between them handed Wt a null widget). Null for no key, a key
+	// that names nothing, or a section:<id> place with no words; make_asset_image
+	// logs the second, which is the line the e2e suite fails on.
 	std::unique_ptr<Wt::WWidget> section_image(const section_entry& section, image_source& media)
 	{
-		return section.asset_key.empty() ? nullptr : make_asset_image(media, section.asset_key);
+		return section.asset_key.empty()
+		         ? nullptr
+		         : make_asset_image(media, section.asset_key, media.words_for({.kind = ::media::place_kind::section, .id = section.id}, section.asset_key));
 	}
 
 	// Body text and exactly one image: the section's own image (asset_key),
@@ -221,7 +223,7 @@ namespace
 		std::vector<std::pair<std::unique_ptr<Wt::WWidget>, std::string>> photos;
 		for(const auto& item: media.load_album(section.asset_key))
 		{
-			if(auto image = make_asset_image(media, item.asset_key))
+			if(auto image = make_asset_image(media, item.asset_key, item.words))
 			{
 				photos.emplace_back(std::move(image), item.caption);
 			}

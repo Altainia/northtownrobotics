@@ -13,19 +13,22 @@ namespace admin
 	// The step after an image is chosen for a place (drafts spec §4): the
 	// questions a placement answers, asked where the image is used.
 	//
-	// - Alt text as used here ("placement-alt"), starting from `initial`'s:
-	//   the image list's words for a listed image, empty for a photo still in
-	//   the tray, which cannot go on without them (Done refuses, on the field).
+	// - Alt text ("placement-alt", hint "Describe what this image shows
+	//   here."), starting from `initial`'s: this place's own words for the
+	//   image, never another place's.
 	// - Credit ("placement-credit"), empty unless `initial` has one: never
 	//   filled from the uploader, because crediting a student publicly is the
 	//   drafter's choice.
+	// - Decorative ("placement-decorative", placed_image_field.hpp's
+	//   add_decorative_box): ticked, Alt text is hidden and cleared.
 	// - Caption ("placement-caption"), only when `album`: captions live on
 	//   album rows, and a section image has none.
 	// - "Also shown on: Home, FRC" ("placement-also-shown"), when
-	//   `also_shown_on` names any place: under model A an alt text rewritten
-	//   here reaches every place the image appears once published. The caller
-	//   passes published places only (drafts spec anti-goals).
+	//   `also_shown_on` names any place, each of which keeps its own words.
+	//   The caller passes published places only (drafts spec anti-goals).
 	//
+	// Done refuses, on Alt text, a place neither described nor Decorative
+	// ("Describe this image, or tick Decorative.", or "photo" when `album`).
 	// Done ("placement-done") calls `done` with `initial`'s where, key and
 	// from_tray and the answers trimmed. Back ("placement-back"), when `back`
 	// is given, sits beside it.

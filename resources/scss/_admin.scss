@@ -194,6 +194,13 @@ html[data-scripted] .event-when:has(.event-ends-later-day-box input:not(:checked
   display: none;
 }
 
+// A place's Decorative box (placed_image_field.hpp's place_fields, and the
+// picker's placement step): ticked, its Alt text is hidden here and cleared
+// by part_toggle.js. Without JavaScript it shows, and the server ignores it.
+html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorative-box input:checked) .place-alt-part {
+  display: none;
+}
+
 .admin-entity-title {
   margin-bottom: v.$space-md;
 }

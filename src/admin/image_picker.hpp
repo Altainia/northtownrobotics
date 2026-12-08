@@ -35,8 +35,11 @@ namespace admin
 	// buttons, each aria-selected and aria-controls its role="tabpanel",
 	// only the selected one in the Tab order, and the arrow keys, Home and End
 	// moving between them (resources/js/dialog.js). Each tile is a button,
-	// aria-pressed when picked, holding the picture with the image's own alt
-	// text and the key as text. An entry still naming pending/ is an upload
+	// aria-pressed when picked, holding the picture (alt="": an image has no
+	// words of its own) and the key and file name as text. The search
+	// matches the key, the file name and the words of any place that shows
+	// the image (for a drafter, only published places'); choosing never
+	// fills a place's words in from another's. An entry still naming pending/ is an upload
 	// that has not finished and has no public address yet, so its tile says
 	// so in words instead of drawing a broken image.
 	//
@@ -49,8 +52,8 @@ namespace admin
 	// "Files not in the image list yet": every file media::find_unlisted_files
 	// finds under img/ and pending/ that sniffs as an image, its thumbnail
 	// from the admin-only preview. Picking one swaps the panels for a short
-	// form — the picture, the key chooser (key_chooser.hpp), alt text and
-	// credit, the questions the dashboard's adopt form asks — whose Add and
+	// form — the picture and the key chooser (key_chooser.hpp), the question
+	// the dashboard's adopt form asks — whose Add and
 	// use adopts it through adopt_unlisted_file and then chooses it, exactly
 	// as an upload does (or calls on_adopted instead, when set).
 	enum class picker_tab
@@ -87,7 +90,7 @@ namespace admin
 	// Who the picker is for. A drafter (drafts spec §4) sees only the listed
 	// images drafter_visible_keys names, and the tray, each tray photo marked
 	// "Not yet on the site"; in place of the Add tab, "Upload to the tray"
-	// (media::accept_tray_upload: no alt text, no key asked for); and no
+	// (media::accept_tray_upload: no key asked for); and no
 	// unlisted files, which are a coach's to adopt. A session without
 	// administer_site always gets this, whatever the caller passes.
 	struct picker_scope
@@ -158,7 +161,8 @@ namespace admin
 	//
 	// Beside the button, built now and without JavaScript, is a preview of the
 	// image the field's key names (DOM id "<field-id>-preview", a polite live
-	// region): a thumbnail and its alt text, "No image has this key yet." or
+	// region): a thumbnail (with this place's alt text when it has words of
+	// its own for the image, else alt=""), "No image has this key yet." or
 	// "This image's upload hasn't finished yet." (an entry still naming
 	// pending/); nothing for an empty field. It is read from the image list
 	// itself, as the picker's tiles are, and redrawn on the field's changed()
@@ -244,9 +248,11 @@ namespace admin
 	private:
 		struct tile
 		{
-			Wt::WContainerWidget* button{nullptr};
-			std::string           key;
-			std::string           alt_text;
+			Wt::WContainerWidget*    button{nullptr};
+			std::string              key;
+			std::string              file_name;
+			// The words of every place that shows it, for the search.
+			std::vector<std::string> words;
 		};
 
 		// A file in the unlisted group.
@@ -272,7 +278,7 @@ namespace admin
 		void build_add(Wt::WContainerWidget* panel, const std::string& prefill_key);
 		void build_tray_upload(Wt::WContainerWidget* panel);
 		void add_tile(Wt::WContainerWidget* grid, const std::string& key, const std::string& picture_url,
-		              const std::string& alt_text, bool from_tray);
+		              const std::string& file_name, std::vector<std::string> words, bool from_tray);
 		void select_tab(picker_tab tab, bool clear_status);
 		void filter();
 		void pick(std::size_t index);
@@ -339,8 +345,6 @@ namespace admin
 		std::optional<std::size_t>     m_adopting;
 		Wt::WContainerWidget*          m_adopt{nullptr};
 		std::unique_ptr<key_chooser>   m_chooser;
-		form_field                     m_adopt_alt;
-		form_field                     m_adopt_credit;
 		// Whether an upload or adopt has changed the image list since the
 		// Choose tab was built, so a Back from the finish step rebuilds it.
 		bool                           m_list_changed{false};

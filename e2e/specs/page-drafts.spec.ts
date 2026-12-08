@@ -152,6 +152,9 @@ async function deletePageAt(page: Page, slug: string) {
 
 test.describe('Page drafts', () => {
   let coach: { username: string; password: string };
+  // A second coach for the two-pages test: the server allows ten sign-ins per
+  // username an hour, and `coach` already spends all ten in this file.
+  let wordsCoach: { username: string; password: string };
   let drafter: { username: string; password: string };
   const drafted = `FRC drafted ${Date.now().toString(36)}`;
 
@@ -186,6 +189,7 @@ test.describe('Page drafts', () => {
   test('a coach and a drafter are made', async ({ browser }) => {
     test.setTimeout(120_000);
     coach = await members.create(browser, 'coach', 'Coach');
+    wordsCoach = await members.create(browser, 'words-coach', 'Coach');
     drafter = await drafterAccount(browser);
   });
 
@@ -424,6 +428,8 @@ test.describe('Page drafts', () => {
       await waitForDomQuiet(page);
       await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
       await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+      // Its words here: none are carried from the image or another place.
+      await dialog.locator('#placement-alt').fill('The fixture drawing, here');
       await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
       await expect(key).toHaveValue('fixture.svg');
@@ -731,7 +737,7 @@ test.describe('Page drafts', () => {
       await expect(picker.locator('#placement-credit')).toHaveValue('');
       // Done refuses until the photo has words.
       await clickSettled(drafterPage, '#placement-done');
-      await expect(picker.locator('#placement-alt-error')).toContainText('needs alt text');
+      await expect(picker.locator('#placement-alt-error')).toHaveText('Describe this image, or tick Decorative.');
       await picker.locator('#placement-alt').fill(alt);
       await clickSettled(drafterPage, '#placement-done');
       await expect(picker).toHaveCount(0);
@@ -783,13 +789,18 @@ test.describe('Page drafts', () => {
       await expect(picture).toBeVisible();
       await expect(picture).toHaveAttribute('src', new RegExp(`img/${photo.file}$`));
       await expect(v.locator('main')).not.toContainText('NEEDS-INPUT');
-      // And in the image list, under its neutral key, with that alt text.
+      // And in the image list, under its neutral key with no words of its
+      // own: the alt text is its place's, the section's.
       const manifest = JSON.parse(readFileSync(joinPath(mediaDir, 'manifest.json'), 'utf8')) as {
-        assets: { key: string; file: string; alt: string }[];
+        assets: { key: string; file: string; alt?: string }[];
+        places: { place: string; image: string; alt: string }[];
       };
       const entry = manifest.assets.find((a) => a.key === photo!.key);
-      expect(entry?.alt).toBe(alt);
+      expect(entry?.alt).toBeUndefined();
       expect(entry?.file).toBe(`img/${photo.file}`);
+      const places = manifest.places.filter((p) => p.image === photo!.key);
+      expect(places.map((p) => p.alt)).toEqual([alt]);
+      expect(places[0].place).toMatch(/^section:\d+$/);
       // Out of the tray.
       expect((await coachPage.request.get(`/unlisted/tray/${photo.file}`)).status()).toBe(404);
 
@@ -1073,9 +1084,9 @@ test.describe('Page drafts', () => {
       await expect(page.locator(`#${prefix}-album-add`)).toHaveCount(0);
       await expect(page.locator(`#${prefix}-album-new`)).toBeVisible();
 
-      // No alt text: refused, on the alt field.
+      // No description and not Decorative: refused, on the alt field.
       await submitForm(page, [[`#${prefix}-album-new-key`, photo.key]], `#${prefix}-album-new-submit`);
-      await expect(page.locator(`#${prefix}-album-new-alt-error`)).toContainText('alt text');
+      await expect(page.locator(`#${prefix}-album-new-alt-error`)).toHaveText('Describe this photo, or tick Decorative.');
       await submitForm(
         page,
         [
@@ -1157,10 +1168,10 @@ test.describe('Page drafts', () => {
       await gotoSettled(page, EDITOR);
       const field = await emptyImageField(page);
       const prefix = field.replace(/-asset-key$/, '');
-      // No alt text yet: refused, on the field, and the fields to write it in
-      // are on the page now.
+      // No description yet: refused, on its Alt text, and the fields to
+      // write it in are on the page now.
       await submitForm(page, [[`#${field}`, photo.key]], '#save-draft');
-      await expect(page.locator(`#${field}-error`)).toContainText('alt text');
+      await expect(page.locator(`#${prefix}-alt-error`)).toHaveText('Describe this image, or tick Decorative.');
       await expect(page.locator(`#${prefix}-alt`)).toBeVisible();
       await submitForm(
         page,
@@ -1193,6 +1204,89 @@ test.describe('Page drafts', () => {
         if (photo) await deleteTrayPhoto(coachPage, photo.file);
       } finally {
         await coachContext.close();
+      }
+    }
+  });
+
+  test('a coach gives one photo different words on two pages, and each public page shows its own', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const stamp = Date.now().toString(36);
+    const image = 'frc.about.photo';
+    const pages = [
+      { slug: `e2e-pdraft-words-a-${stamp}`, title: `E2E Words A ${stamp}`, alt: `Our team at the regional ${stamp}` },
+      { slug: `e2e-pdraft-words-b-${stamp}`, title: `E2E Words B ${stamp}`, alt: `Tim lifting a crate ${stamp}` },
+    ];
+    const context = await newContext(browser);
+    const page = await context.newPage();
+    const made: string[] = [];
+    try {
+      await signIn(page, wordsCoach);
+      for (const target of pages) {
+        await gotoSettled(page, '/admin/pages');
+        await clickSettled(page, '#new-page');
+        await page.waitForURL(/\/admin\/pages\/new-page[^/]*$/);
+        const live = new URL(page.url()).pathname.split('/').pop()!;
+        made.push(live);
+        await gotoSettled(page, `/admin/pages/${live}`);
+        await clickSettled(page, '#add-section');
+        await expect(page.locator('#section-new-1-type')).toBeVisible();
+        await gotoSettled(page, `/admin/pages/${live}`);
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await setForm(page, [
+          ['#page-slug', target.slug],
+          ['#page-title', target.title],
+          ['#page-nav-label', target.title],
+          ['#section-new-1-type', { option: 'Text' }],
+          ['#section-new-1-heading', `Words ${stamp}`],
+          ['#section-new-1-body', `A page with its own words for one photo ${stamp}`],
+        ]);
+        await clickSettled(page, '#save-draft');
+        await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+
+        // The image, then its words here: the fields follow the key, empty,
+        // never the other page's words for the same photo. (The draft's slug
+        // is the page's address only once it is published.)
+        await gotoSettled(page, `/admin/pages/${live}`);
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await page.locator('#section-new-1-asset-key').fill(image);
+        await page.locator('#section-new-1-asset-key').press('Tab');
+        await waitForDomQuiet(page);
+        await expect(page.locator('#section-new-1-alt')).toBeVisible();
+        await expect(page.locator('#section-new-1-alt')).toHaveValue('');
+        await setForm(page, [['#section-new-1-alt', target.alt]]);
+        await clickSettled(page, '#save-draft');
+        await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+        await clickSettled(page, '#publish-page');
+        await clickSettled(page, '#publish-confirm');
+        await expect(page.locator('#page-editor-live')).toContainText('Published.');
+        made[made.length - 1] = target.slug;
+      }
+
+      // A visitor sees each page's own words for the one photo.
+      const visitor = await newContext(browser);
+      try {
+        const v = await visitor.newPage();
+        for (const target of pages) {
+          await gotoSettled(v, `/${target.slug}`);
+          await expect(v.locator(`main img[alt="${target.alt}"]`)).toHaveCount(1);
+          for (const other of pages.filter((p) => p !== target)) {
+            await expect(v.locator(`main img[alt="${other.alt}"]`)).toHaveCount(0);
+          }
+        }
+      } finally {
+        await visitor.close();
+      }
+
+      // And the first page's editor still holds its own words.
+      await gotoSettled(page, `/admin/pages/${pages[0].slug}`);
+      await expect(page.locator('input[id^="section-"][id$="-alt"]').first()).toHaveValue(pages[0].alt);
+    } finally {
+      try {
+        for (const slug of made) await deletePageAt(page, slug);
+      } finally {
+        await context.close();
       }
     }
   });

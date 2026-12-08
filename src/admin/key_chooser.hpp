@@ -18,7 +18,7 @@ namespace admin
 	//
 	// Callers: the dashboard's "Add to image list" review, and the picker's
 	// adopt step. It only builds controls and reads them back; the adoption
-	// rules (alt text, a taken key refused) stay adopt_unlisted_file's.
+	// rules (a taken key refused) stay adopt_unlisted_file's.
 	class key_chooser
 	{
 	public:
@@ -57,11 +57,11 @@ namespace admin
 		form_field               m_other;
 	};
 
-	// The two refusals both adopt forms (the dashboard's review and the
-	// picker's) give before adopting, against their own fields: clears the
-	// chooser's and `alt`'s errors, then flags an empty key on the chooser
-	// and empty alt text on `alt`. Returns the sentence the form's status
-	// says, "" when both are given. adopt_unlisted_file applies the same
-	// rules again itself.
-	std::string check_adopt_fields(const key_chooser& chooser, const form_field& alt);
+	// The refusal both adopt forms (the dashboard's review and the picker's)
+	// give before adopting: clears the chooser's errors, then flags an empty
+	// key on the chooser. Returns the sentence the form's status says, ""
+	// when a key is given. An adopted image is given no words: each place
+	// that shows it describes it there. adopt_unlisted_file applies the
+	// rule again itself.
+	std::string check_adopt_fields(const key_chooser& chooser);
 } // namespace admin

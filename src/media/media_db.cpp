@@ -56,6 +56,21 @@ namespace
 		return e;
 	}
 
+	template<class Record>
+	media::place_words words_of(const Wt::Dbo::ptr<Record>& r)
+	{
+		return media::place_words{.alt_text = r->alt_text, .credit = r->credit, .decorative = r->decorative};
+	}
+
+	// Every column of a place's words, replaced whole.
+	template<class Record>
+	void set_words(Wt::Dbo::ptr<Record>& r, const media::place_words& words)
+	{
+		r.modify()->alt_text   = words.alt_text;
+		r.modify()->credit     = words.credit;
+		r.modify()->decorative = words.decorative;
+	}
+
 	media_item_entry to_entry(const Wt::Dbo::ptr<media_item_record>& r)
 	{
 		media_item_entry e;
@@ -65,7 +80,72 @@ namespace
 		e.caption   = r->caption;
 		e.asset_key = r->asset_key;
 		e.ordinal   = r->ordinal;
+		e.words     = words_of(r);
 		return e;
+	}
+
+	// Version 3's table, generated rather than written, as contact's
+	// read_mark_creation_sql() is: a fresh database gets it from
+	// createTables() and an upgraded one from this, from the same generator.
+	std::string place_creation_sql()
+	{
+		Wt::Dbo::Session scratch;
+		scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
+		scratch.mapClass<place_record>("place");
+		return scratch.tableCreationSql();
+	}
+
+	// One row per place: upsert_place serialises its find-then-insert, and
+	// the index is what makes a second row impossible (find_place's
+	// resultValue() throws on two). Built by version 3 on an upgraded
+	// database and by the constructor on a fresh one.
+	constexpr const char* place_index_sql = "create unique index if not exists idx_place_place on place (place)";
+
+	bool has_column(Wt::Dbo::Session& session, const std::string& table, const std::string& column)
+	{
+		return session.query<int>("select count(*) from pragma_table_info(?) where name = ?")
+		         .bind(table)
+		         .bind(column)
+		         .resultValue() != 0;
+	}
+
+	// The three word columns, each added only if missing: a database whose
+	// tables came from today's records already has them.
+	void add_words_columns(Wt::Dbo::Session& session, const std::string& table)
+	{
+		if(!has_column(session, table, "alt_text"))
+		{
+			session.execute("alter table \"" + table + "\" add column \"alt_text\" text not null default ''");
+		}
+		if(!has_column(session, table, "credit"))
+		{
+			session.execute("alter table \"" + table + "\" add column \"credit\" text not null default ''");
+		}
+		if(!has_column(session, table, "decorative"))
+		{
+			session.execute("alter table \"" + table + "\" add column \"decorative\" boolean not null default 0");
+		}
+	}
+
+	// Version 3 gives every place its own words (alt text per use): the
+	// three word columns on media_item, alumni and staff, each guarded on
+	// pragma_table_info for the same reason, and the place table, guarded on
+	// sqlite_master as contact version 2's table is. It copies no words: the
+	// manifest is the source of truth, and the next scan fills them in.
+	void words_for_each_place(Wt::Dbo::Session& session)
+	{
+		for(const auto* const table: {"media_item", "alumni", "staff"})
+		{
+			add_words_columns(session, table);
+		}
+		const auto already =
+		  session.query<int>("select count(*) from sqlite_master where type = 'table' and name = 'place'")
+		    .resultValue();
+		if(already == 0)
+		{
+			session.execute(place_creation_sql());
+		}
+		session.execute(place_index_sql);
 	}
 
 	// The media domain's first real migration. Every deployed northtown.db is
@@ -77,15 +157,17 @@ namespace
 	std::vector<db::migrator::migration> media_migrations()
 	{
 		return {db::migrator::migration{
-		  2, "Staff photos: staff.asset_key", [](Wt::Dbo::Session& session) {
-			  const auto already =
-			    session.query<int>("select count(*) from pragma_table_info('staff') where name = 'asset_key'")
-			      .resultValue();
-			  if(already == 0)
-			  {
-				  session.execute("alter table \"staff\" add column \"asset_key\" text not null default ''");
-			  }
-		  }}};
+		          2, "Staff photos: staff.asset_key", [](Wt::Dbo::Session& session) {
+			          const auto already =
+			            session.query<int>("select count(*) from pragma_table_info('staff') where name = 'asset_key'")
+			              .resultValue();
+			          if(already == 0)
+			          {
+				          session.execute("alter table \"staff\" add column \"asset_key\" text not null default ''");
+			          }
+		          }},
+		        db::migrator::migration{3, "Alt text per use: words on each place, and the place table",
+		                                words_for_each_place}};
 	}
 
 	alumni_entry to_entry(const Wt::Dbo::ptr<alumni_record>& r)
@@ -98,6 +180,7 @@ namespace
 		e.note      = r->note;
 		e.asset_key = r->asset_key;
 		e.published = r->published;
+		e.words     = words_of(r);
 		return e;
 	}
 
@@ -111,6 +194,17 @@ namespace
 		e.ordinal   = r->ordinal;
 		e.published = r->published;
 		e.asset_key = r->asset_key;
+		e.words     = words_of(r);
+		return e;
+	}
+
+	media::place_entry to_entry(const Wt::Dbo::ptr<place_record>& r)
+	{
+		media::place_entry e;
+		// Written only by upsert_place from a key that read, so it reads back.
+		e.key       = media::parse_place_key(r->place).value_or(media::place_key{});
+		e.image_key = r->image_key;
+		e.words     = words_of(r);
 		return e;
 	}
 } // namespace
@@ -126,8 +220,14 @@ media_db::media_db(const std::string& db_path)
 		  session.mapClass<media_item_record>("media_item");
 		  session.mapClass<alumni_record>("alumni");
 		  session.mapClass<staff_record>("staff");
+		  session.mapClass<place_record>("place");
 	  },
 	  media_migrations());
+	// createTables() builds no index: a fresh database gets the place key's
+	// here (an upgraded one from version 3; "if not exists" either way).
+	Wt::Dbo::Transaction t{m_dbo};
+	m_dbo.execute(place_index_sql);
+	t.commit();
 }
 
 void media_db::upsert_asset(const asset_entry& e)
@@ -169,6 +269,7 @@ void media_db::upsert_media_item(const media_item_entry& e)
 	existing.modify()->album   = e.album;
 	existing.modify()->caption = e.caption;
 	existing.modify()->ordinal = e.ordinal;
+	set_words(existing, e.words);
 }
 
 void media_db::upsert_alumni(const alumni_entry& e)
@@ -187,6 +288,7 @@ void media_db::upsert_alumni(const alumni_entry& e)
 	existing.modify()->note      = e.note;
 	existing.modify()->asset_key = e.asset_key;
 	existing.modify()->published = e.published;
+	set_words(existing, e.words);
 }
 
 void media_db::upsert_staff(const staff_entry& e)
@@ -205,6 +307,22 @@ void media_db::upsert_staff(const staff_entry& e)
 	existing.modify()->ordinal   = e.ordinal;
 	existing.modify()->published = e.published;
 	existing.modify()->asset_key = e.asset_key;
+	set_words(existing, e.words);
+}
+
+void media_db::upsert_place(const media::place_entry& e)
+{
+	const auto           place = media::to_string(e.key);
+	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
+	auto                 existing = m_dbo.find<place_record>().where("place = ?").bind(place).resultValue();
+	if(!existing)
+	{
+		auto r   = std::make_unique<place_record>();
+		r->place = place;
+		existing = m_dbo.add(std::move(r));
+	}
+	existing.modify()->image_key = e.image_key;
+	set_words(existing, e.words);
 }
 
 int media_db::prune_assets(const std::vector<std::string>& keep_keys)
@@ -232,6 +350,27 @@ int media_db::prune_media_items(const std::vector<std::pair<std::string, std::st
 	const std::set<std::pair<std::string, std::string>> keep{keep_asset_key_album.begin(), keep_asset_key_album.end()};
 	return prune<media_item_record>(
 	  *m_conn, m_dbo, [&](const Wt::Dbo::ptr<media_item_record>& r) { return keep.contains({r->asset_key, r->album}); });
+}
+
+int media_db::prune_places(const std::vector<media::place_key>& keep_places)
+{
+	std::unordered_set<std::string> keep;
+	for(const auto& key: keep_places)
+	{
+		keep.insert(media::to_string(key));
+	}
+	return prune<place_record>(*m_conn, m_dbo, [&](const Wt::Dbo::ptr<place_record>& r) { return keep.contains(r->place); });
+}
+
+std::optional<media::place_entry> media_db::find_place(const media::place_key& key)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           r = m_dbo.find<place_record>().where("place = ?").bind(media::to_string(key)).resultValue();
+	if(!r)
+	{
+		return std::nullopt;
+	}
+	return to_entry(r);
 }
 
 std::optional<asset_entry> media_db::find_asset(const std::string& key)

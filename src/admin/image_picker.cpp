@@ -4,8 +4,10 @@
 #include <Wt/WLink.h>
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
@@ -56,6 +58,14 @@ namespace admin
 				panel->setAttributeValue("aria-labelledby", tab_id);
 			}
 			return panel;
+		}
+
+		// "img/robot-tim-hero.png" → "robot-tim-hero.png": what a tile shows
+		// beside the key.
+		std::string file_name_of(const std::string& path)
+		{
+			const auto slash = path.rfind('/');
+			return slash == std::string::npos ? path : path.substr(slash + 1);
 		}
 
 		bool contains_folded(const std::string& haystack, const std::string& folded_needle)
@@ -173,7 +183,8 @@ namespace admin
 		list->setAttributeValue("aria-label", "Where the image comes from");
 		m_choose_tab = add_tab(list, choose_tab_id, choose_panel_id, "Choose an existing image");
 		// A drafter's second tab puts a photo in the tray; a coach's adds an
-		// image to the image list, with its alt text, as it always has.
+		// image to the image list, which asks for no words: each place it is
+		// shown describes it there.
 		m_add_tab = m_drafter ? add_tab(list, tray_tab_id, tray_panel_id, "Upload to the tray")
 		                      : add_tab(list, add_tab_id, add_panel_id, "Add a new image");
 		m_choose_tab->clicked().connect(this, [this] { select_tab(picker_tab::choose, true); });
@@ -274,7 +285,21 @@ namespace admin
 		// by eye as well as by searching.
 		std::ranges::sort(assets, {}, &asset_entry::key);
 
-		auto search = add_form_field(panel, "picker-search", "Search by key or alt text",
+		// What each image is called where it is shown, for the search only:
+		// choosing never fills a place's words in from another's. A drafter
+		// searches only the words visitors can already read.
+		std::map<std::string, std::vector<std::string>> words_of;
+		const auto refs = m_drafter ? collect_published_image_references(m_ctx.content, loaded.document)
+		                            : collect_image_references(m_ctx.content, loaded.document);
+		for(const auto& ref: refs)
+		{
+			if(ref.words.has_value() && !text::is_blank(ref.words->alt_text))
+			{
+				words_of[ref.key].push_back(ref.words->alt_text);
+			}
+		}
+
+		auto search = add_form_field(panel, "picker-search", "Search by key, file name or description",
 		                             std::make_unique<Wt::WLineEdit>(), false);
 		m_search    = static_cast<Wt::WLineEdit*>(search.control);
 		m_search->setAttributeValue("type", "search");
@@ -300,7 +325,7 @@ namespace admin
 		// what they are most likely looking for.
 		for(const auto& photo: tray)
 		{
-			add_tile(grid, photo.key, std::string{tray_url_prefix} + photo.file, "", true);
+			add_tile(grid, photo.key, std::string{tray_url_prefix} + photo.file, {}, {}, true);
 		}
 		for(const auto& asset: assets)
 		{
@@ -309,7 +334,7 @@ namespace admin
 			add_tile(grid, asset.key,
 			         media::is_pending_path(asset.path) ? std::string{}
 			                                            : std::string{paths::media_prefix} + asset.path,
-			         asset.alt_text, false);
+			         file_name_of(asset.path), words_of[asset.key], false);
 		}
 
 		// Below the grid in the markup and held in view by CSS (_picker.scss),
@@ -401,7 +426,8 @@ namespace admin
 	}
 
 	void image_picker::add_tile(Wt::WContainerWidget* const grid, const std::string& key,
-	                            const std::string& picture_url, const std::string& alt_text, const bool from_tray)
+	                            const std::string& picture_url, const std::string& file_name,
+	                            std::vector<std::string> words, const bool from_tray)
 	{
 		const auto  i    = m_tiles.size();
 		auto* const item = grid->addNew<Wt::WContainerWidget>();
@@ -419,23 +445,25 @@ namespace admin
 		}
 		else
 		{
-			// A listed image's own alt text: this is the one place the
-			// picture is the thing being chosen, so it is what a screen reader
-			// should hear. A tray photo has none yet, so it is decorative, and
-			// its key and "Not yet on the site" beneath name it.
-			auto* const picture =
-			  button->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, picture_url}, Wt::WString::fromUTF8(alt_text));
+			// alt="": an image has no words of its own (each place it is shown
+			// has its own), and its key and file name are the tile's text
+			// right beneath, so a screen reader hears them once.
+			auto* const picture = button->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, picture_url}, "");
 			picture->setStyleClass("picker-thumb");
 			picture->setAttributeValue("loading", "lazy");
 		}
 		ui::add_text(button, key, "picker-tile-key");
+		if(!file_name.empty())
+		{
+			ui::add_text(button, file_name, "picker-tile-note");
+		}
 		if(from_tray)
 		{
 			ui::add_text(button, "Not yet on the site", "picker-tile-note");
 		}
 
 		button->clicked().connect(this, [this, i] { pick(i); });
-		m_tiles.push_back(tile{button, key, alt_text});
+		m_tiles.push_back(tile{.button = button, .key = key, .file_name = file_name, .words = std::move(words)});
 	}
 
 	void image_picker::build_tray_upload(Wt::WContainerWidget* const panel)
@@ -443,7 +471,7 @@ namespace admin
 		ui::add_paragraph(panel,
 		                  "A photo uploaded here waits in the tray, and goes on the site only when a page that uses "
 		                  "it is published. Large photos are resized, and camera details are removed. Then it is "
-		                  "chosen here, and you write its alt text.");
+		                  "chosen here, and you describe it where it is used.");
 		auto* const host = panel->addNew<Wt::WContainerWidget>();
 		host->setStyleClass("admin-form");
 		// The <label> wraps the control, for upload_form.cpp's reason: under
@@ -476,8 +504,10 @@ namespace admin
 		std::size_t shown = 0;
 		for(const auto& tile: m_tiles)
 		{
-			const bool match =
-			  folded.empty() || contains_folded(tile.key, folded) || contains_folded(tile.alt_text, folded);
+			const bool match = folded.empty() || contains_folded(tile.key, folded) ||
+			                   contains_folded(tile.file_name, folded) ||
+			                   std::ranges::any_of(tile.words, [&folded](const std::string& words)
+			                                       { return contains_folded(words, folded); });
 			// The <li>, so a hidden tile leaves no empty list item behind.
 			tile.button->parent()->setHidden(!match);
 			shown += match ? 1 : 0;
@@ -489,7 +519,7 @@ namespace admin
 		}
 		else if(shown == 0)
 		{
-			ui::set_plain_text(m_matches, "No image's key or alt text contains \"" + query + "\".");
+			ui::set_plain_text(m_matches, "No image's key, file name or description contains \"" + query + "\".");
 		}
 		else
 		{
@@ -667,10 +697,7 @@ namespace admin
 			const auto name  = file.relative_path.substr(slash == std::string::npos ? 0 : slash + 1);
 			prefill          = text::slugify(std::filesystem::path{name}.stem().string());
 		}
-		m_chooser      = std::make_unique<key_chooser>(form, "picker-adopt", current_missing_images(m_ctx), prefill);
-		m_adopt_alt    = add_form_field(form, "picker-adopt-alt", "Alt text", std::make_unique<Wt::WLineEdit>(), true);
-		m_adopt_credit =
-		  add_form_field(form, "picker-adopt-credit", "Credit", std::make_unique<Wt::WLineEdit>(), false);
+		m_chooser = std::make_unique<key_chooser>(form, "picker-adopt", current_missing_images(m_ctx), prefill);
 
 		auto* const row    = form->addNew<Wt::WContainerWidget>();
 		row->setStyleClass("review-actions");
@@ -699,7 +726,7 @@ namespace admin
 		{
 			return;
 		}
-		if(const auto refusal = check_adopt_fields(*m_chooser, m_adopt_alt); !refusal.empty())
+		if(const auto refusal = check_adopt_fields(*m_chooser); !refusal.empty())
 		{
 			m_status.report(refusal);
 			return;
@@ -714,10 +741,7 @@ namespace admin
 		}
 		const auto key = m_chooser->key();
 		std::vector<std::string> notes;
-		const auto error =
-		  adopt_unlisted_file(m_ctx, m_unlisted[*m_adopting].relative_path, key,
-		                      trim(m_adopt_alt.control->valueText().toUTF8()),
-		                      trim(m_adopt_credit.control->valueText().toUTF8()), &notes);
+		const auto error = adopt_unlisted_file(m_ctx, m_unlisted[*m_adopting].relative_path, key, &notes);
 		if(!error.empty())
 		{
 			// A taken key, a file that has gone, a manifest conflict: said
@@ -909,13 +933,18 @@ namespace admin
 					ui::add_paragraph(preview, "This image's upload hasn't finished yet.", "field-help");
 					return;
 				}
-				// The words as used here, when this place has its own.
-				const auto& alt = placed.has_value() ? placed->alt_text : found->alt_text;
+				// The words as used here, when this place has its own; an image
+				// has none of its own, so otherwise the picture is drawn with
+				// alt="" and the key in the field beside it names it.
+				const auto alt = placed.has_value() && !placed->decorative ? placed->alt_text : std::string{};
 				add_preview_thumb(preview, std::string{paths::media_prefix} + found->path, alt);
-				// The picture already carries the alt text for a screen reader;
-				// the visible caption is for everyone else, so it is not read
-				// twice.
-				ui::add_text(preview, alt, "key-preview-caption field-help")->setAttributeValue("aria-hidden", "true");
+				if(!alt.empty())
+				{
+					// The picture already carries the alt text for a screen
+					// reader; the visible caption is for everyone else, so it
+					// is not read twice.
+					ui::add_text(preview, alt, "key-preview-caption field-help")->setAttributeValue("aria-hidden", "true");
+				}
 				return;
 			}
 			// A tray photo, only where a placement can carry its words.
@@ -967,13 +996,14 @@ namespace admin
 		std::vector<std::string> places;
 		if(found != loaded.document.assets.end())
 		{
-			initial.alt_text = found->alt_text;
-			initial.base_alt = found->alt_text;
+			// No words from the image, or from another place that shows it:
+			// this place is described here, from nothing or from its own words
+			// below. alt="": the key beneath names it, and its words are what
+			// this step asks for.
 			if(!media::is_pending_path(found->path))
 			{
 				auto* const picture = host->addNew<Wt::WImage>(
-				  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + found->path},
-				  Wt::WString::fromUTF8(found->alt_text));
+				  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + found->path}, "");
 				picture->setId("placement-picture");
 				picture->setStyleClass("album-step-picture");
 			}
@@ -1004,8 +1034,8 @@ namespace admin
 		{
 			initial.alt_text = current->alt_text;
 			initial.credit   = current->credit;
-			initial.caption  = current->caption;
-			initial.base_alt = current->base_alt;
+			initial.caption    = current->caption;
+			initial.decorative = current->decorative;
 		}
 		add_placement_form(
 		  host, initial, album, places,

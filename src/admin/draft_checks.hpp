@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "admin/draft_db.hpp"
@@ -9,6 +10,7 @@
 #include "admin/draft_payload.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "content/content_db.hpp"
+#include "media/place.hpp"
 #include "widgets/render_context.hpp"
 
 // Save draft's checks, one per kind of item, with no form: what a draft of
@@ -43,9 +45,12 @@ namespace admin
 		// marks every image key at fault and reports the first, which is the
 		// first in the form's order, not necessarily in the draft's.
 		std::string sentence;
-		// A tray photo with no alt text: the placement fields to write it in
-		// are shown.
+		// An image with no description (neither alt text nor Decorative):
+		// the message belongs on the placement's Alt text, whose fields are
+		// shown for it.
 		bool        needs_alt_text{false};
+		// The sentence is one of its own (draft_refusal::stands_alone).
+		bool        stands_alone{false};
 	};
 
 	// Nothing refused (`sentence` empty), or why not and the fields at fault.
@@ -74,6 +79,54 @@ namespace admin
 		return section_id < 0 ? "section:new-" + std::to_string(-section_id) : "section:" + std::to_string(section_id);
 	}
 
+	// One place a draft's content shows an image: where its placement is
+	// written, the image shown there, and the place its words are kept under
+	// once published (a new section's id is -n until the publish gives it
+	// one).
+	struct image_place
+	{
+		std::string      where;
+		std::string      key;
+		media::place_key place;
+	};
+
+	// The refusal for a place in a draft or an editor with no description.
+	inline constexpr std::string_view undescribed_image = "Describe this image, or tick Decorative.";
+	// The same for an album photo.
+	inline constexpr std::string_view undescribed_photo = "Describe this photo, or tick Decorative.";
+
+	// Every image section of `snap`, in its order (a gallery's key names an
+	// album, not an image).
+	std::vector<image_place> page_image_places(const page_snapshot& snap);
+	// An item's one image (a robot's hero, a sponsor's logo), or none.
+	template<typename Entry>
+	std::vector<image_place> item_image_places(const Entry& entry);
+
+	// Every place in `places` needs a placement for the image it shows whose
+	// words are described() (alt text, or Decorative). Each one without is
+	// marked (draft_field::image, its section for a section, needs_alt_text)
+	// with undescribed_image, which is also the sentence, standing alone.
+	// Save draft asks it through page_draft_refusal and item_draft_refusal,
+	// and Publish asks it again before any step, so a draft saved before
+	// this rule (or an unsaved copy) cannot publish an undescribed place.
+	draft_refusal places_refusal(const std::vector<placement>& placements, const std::vector<image_place>& places);
+
+	// `places` less those whose image key names nothing: neither an image-list
+	// entry nor a tray photo. A missing image has nothing to describe, so its
+	// place is not asked for words (and none are written for it); the
+	// Missing-descriptions worklist names it once the image arrives. Every
+	// caller of places_refusal hands it this. An unreadable image list keeps
+	// every place: whether an image exists cannot then be told.
+	std::vector<image_place> places_with_images(const render_context& ctx, std::vector<image_place> places);
+
+	// The placements an editor starts from: `placements`, then, for each of
+	// `places` with no placement for the image it shows, one holding the
+	// place's live words (image_source::words_for over the image list), when
+	// it has any for that image. A new section has none. Never another
+	// place's words.
+	std::vector<placement> with_live_words(const render_context& ctx, std::vector<placement> placements,
+	                                       const std::vector<image_place>& places);
+
 	// What a page draft's checks compare against.
 	struct page_draft_base
 	{
@@ -93,14 +146,15 @@ namespace admin
 
 	// Save draft's check of a page: its slug (present, not reserved, slug
 	// shaped, nobody else's), its title, then every image section's key (a
-	// drafter only what they may see, or what is kept; a tray photo with the
-	// alt text its placement in `placements` carries).
+	// drafter only what they may see, or what is kept) and its description
+	// (places_refusal; a drafter is not asked to describe a kept image they
+	// may not see: Publish asks the coach).
 	draft_refusal page_draft_refusal(const render_context& ctx, const page_snapshot& state,
 	                                 const std::vector<placement>& placements, const page_draft_base& base);
 
 	// Add section's and Delete section's check: the image keys alone, the
-	// drafter's question only (a tray photo's alt text is Save draft's,
-	// asked where its words are written).
+	// drafter's question only (a description is Save draft's, asked where
+	// its words are written).
 	draft_refusal page_section_keys_refusal(const render_context& ctx, const page_snapshot& state,
 	                                        const page_draft_base& base);
 
@@ -135,6 +189,9 @@ namespace admin
 	template<typename Entry>
 	void complete_item_draft(Entry& state, const item_draft_base<Entry>& base);
 
+	extern template std::vector<image_place> item_image_places(const robot_entry&);
+	extern template std::vector<image_place> item_image_places(const sponsor_entry&);
+	extern template std::vector<image_place> item_image_places(const event_entry&);
 	extern template std::optional<item_draft_base<robot_entry>>
 	item_draft_base_of(const render_context&, long long, const std::optional<draft_entry>&);
 	extern template std::optional<item_draft_base<sponsor_entry>>

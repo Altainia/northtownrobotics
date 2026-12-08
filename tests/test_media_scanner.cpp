@@ -134,8 +134,9 @@ TEST_CASE("scan rejects a staff entry with an empty name")
 	REQUIRE(db.load_staff(false).empty());
 }
 
-TEST_CASE("scan rejects an asset with empty alt text")
+TEST_CASE("scan accepts an image with no alt text")
 {
+	// An image carries no description now; each place it is shown in does.
 	const auto dir = make_media_dir("noalt");
 	write_file(dir / "img" / "logo.png", "fake-png");
 	write_file(dir / "manifest.json", R"({
@@ -145,10 +146,9 @@ TEST_CASE("scan rejects an asset with empty alt text")
 	media_db   db{":memory:"};
 	const auto result = media::scan(db, dir);
 
-	REQUIRE(result.assets_upserted == 0);
-	REQUIRE(result.errors.size() == 1);
-	REQUIRE(result.errors[0].find("logo.site") != std::string::npos);
-	REQUIRE_FALSE(db.find_asset("logo.site").has_value());
+	CHECK(result.errors.empty());
+	CHECK(result.assets_upserted == 1);
+	CHECK(db.find_asset("logo.site").has_value());
 }
 
 TEST_CASE("scan rejects an asset whose file is not under img/")
@@ -551,4 +551,98 @@ TEST_CASE("one photo listed in two albums survives a scan, and its withdrawal fr
 	CHECK(second.media_items_removed == 1);
 	CHECK(db.load_album("build-season").size() == 1);
 	CHECK(db.load_album("highlights").empty());
+}
+
+TEST_CASE("scan mirrors places and each entry's words into the store", "[places]")
+{
+	const auto dir = make_media_dir("places");
+	write_file(dir / "img" / "team.jpg", "fake-jpg");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [{"key":"photo.team","file":"img/team.jpg"}],
+	  "media_items": [{"album":"2025","year":2025,"asset_key":"photo.team","ordinal":1,
+	                   "alt":"The team lifting a crate","credit":"A parent","decorative":false}],
+	  "alumni": [{"name":"A. Graduate","grad_year":2020,"asset_key":"photo.team","published":true,
+	              "alt":"","credit":"","decorative":true}],
+	  "staff": [{"name":"A. Coach","role":"Head Coach","asset_key":"photo.team","ordinal":1,"published":true,
+	             "alt":"A coach at kickoff","credit":"","decorative":false}],
+	  "places": [
+	    {"place":"section:12","image":"photo.team","alt":"Our team at the regional","credit":"A photographer",
+	     "decorative":false},
+	    {"place":"robot:3","image":"photo.team","alt":"Tim lifting a crate","credit":"","decorative":false}
+	  ]
+	})");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+	REQUIRE(result.errors.empty());
+	CHECK(result.places_upserted == 2);
+
+	const auto section = db.find_place({media::place_kind::section, 12});
+	REQUIRE(section.has_value());
+	CHECK(section->key == media::place_key{media::place_kind::section, 12});
+	CHECK(section->image_key == "photo.team");
+	CHECK(section->words.alt_text == "Our team at the regional");
+	CHECK(section->words.credit == "A photographer");
+	CHECK_FALSE(section->words.decorative);
+
+	const auto robot = db.find_place({media::place_kind::robot, 3});
+	REQUIRE(robot.has_value());
+	CHECK(robot->words.alt_text == "Tim lifting a crate");
+	CHECK_FALSE(db.find_place({media::place_kind::sponsor, 3}).has_value());
+
+	const auto album = db.load_album("2025");
+	REQUIRE(album.size() == 1);
+	CHECK(album[0].words.alt_text == "The team lifting a crate");
+	CHECK(album[0].words.credit == "A parent");
+	REQUIRE(db.load_alumni(false).size() == 1);
+	CHECK(db.load_alumni(false)[0].words.decorative);
+	REQUIRE(db.load_staff(false).size() == 1);
+	CHECK(db.load_staff(false)[0].words.alt_text == "A coach at kickoff");
+
+	// A place taken out of the manifest, and one's words changed, follow on the
+	// next clean scan.
+	write_file(dir / "manifest.json", R"({
+	  "assets": [{"key":"photo.team","file":"img/team.jpg"}],
+	  "places": [
+	    {"place":"section:12","image":"photo.team","alt":"","credit":"","decorative":true}
+	  ]
+	})");
+	const auto again = media::scan(db, dir);
+	REQUIRE(again.errors.empty());
+	CHECK(again.places_removed == 1);
+	CHECK_FALSE(db.find_place({media::place_kind::robot, 3}).has_value());
+	const auto changed = db.find_place({media::place_kind::section, 12});
+	REQUIRE(changed.has_value());
+	CHECK(changed->words.decorative);
+	CHECK(changed->words.alt_text.empty());
+	CHECK(changed->words.credit.empty());
+}
+
+TEST_CASE("a malformed place is dropped, named, and prunes nothing", "[places]")
+{
+	const auto dir = make_media_dir("places-malformed");
+	write_file(dir / "manifest.json", R"({
+	  "places": [
+	    {"place":"section:1","image":"a","alt":"Kept","credit":"","decorative":false},
+	    {"place":"robot:2","image":"a","alt":"Kept too","credit":"","decorative":false}
+	  ]
+	})");
+	media_db db{":memory:"};
+	REQUIRE(media::scan(db, dir).errors.empty());
+
+	write_file(dir / "manifest.json", R"({
+	  "places": [
+	    {"place":"section:1","image":"a","alt":"","credit":"","decorative":false},
+	    {"place":"robot:x","image":"a","alt":"Unreadable","credit":"","decorative":false}
+	  ]
+	})");
+	const auto result = media::scan(db, dir);
+	REQUIRE(result.errors.size() == 2);
+	CHECK(result.reconciliation_skipped);
+	CHECK(result.places_upserted == 0);
+	// The site still has both places' last good words: a malformed entry is
+	// never mistaken for a removed one.
+	REQUIRE(db.find_place({media::place_kind::section, 1}).has_value());
+	CHECK(db.find_place({media::place_kind::section, 1})->words.alt_text == "Kept");
+	CHECK(db.find_place({media::place_kind::robot, 2}).has_value());
 }

@@ -35,6 +35,9 @@ public:
 	void upsert_media_item(const media_item_entry& e);
 	void upsert_alumni(const alumni_entry& e);
 	void upsert_staff(const staff_entry& e);
+	// A content place's words, identified by its key: replaced whole, so a
+	// place's words are exactly what the manifest says now.
+	void upsert_place(const media::place_entry& e);
 
 	// Remove tier-2 rows whose identity is absent from `keep`. Called only
 	// after a clean scan; see the guard in media::scan. Each returns the
@@ -47,8 +50,12 @@ public:
 	// album's appearance kept every other album's too, so a photo withdrawn
 	// from one gallery stayed on the site.
 	int prune_media_items(const std::vector<std::pair<std::string, std::string>>& keep_asset_key_album);
+	int prune_places(const std::vector<media::place_key>& keep_places);
 
 	std::optional<asset_entry>    find_asset(const std::string& key);
+	// A content place's words, or nullopt when the manifest has none for it
+	// (an undescribed place).
+	std::optional<media::place_entry> find_place(const media::place_key& key);
 	std::vector<media_item_entry> load_album(const std::string& album);
 	std::vector<std::string>      load_album_names(); // newest year first
 	// Every asset's path, in no particular order. Backs the orphan-file

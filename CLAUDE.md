@@ -100,6 +100,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-07-team-documents-design.md` — team documents: `/documents` for
   every signed-in role, each document open to the roles a coach ticked, the Site admin Documents tab,
   and why `/document/<id>` is checked on every request and the files are stored byte for byte
+- `docs/superpowers/specs/2026-12-07-alt-text-per-use-design.md` — alt text per use: a description
+  belongs to the place an image is shown, never the image; the manifest's `places`, the one-time
+  migration, Decorative, deletes taking their words, and the Missing descriptions worklist
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -324,8 +327,8 @@ several files at once, no alt text asked, every upload stored under a **neutral 
 (`photo.YYYY-MM-DD-N`, `YYYY-MM-DD-N.<ext>`, never the uploaded name, which only the `photo_tray` row
 keeps), served to tray users at `/unlisted/tray/<file>`. **A page's edits are a draft**: one
 `content_draft` row per page (`admin::draft_db`, domain `draft`), holding the page in `to_json`'s
-format with section ids, its placements (the alt text, credit and caption written where a photo is
-used) and its album changes; version-checked, so a second save over a newer one is refused and keeps
+format with section ids, its placements (the alt text, credit, Decorative tick and caption written
+for the place a photo is used, `admin::placement`) and its album changes; version-checked, so a second save over a newer one is refused and keeps
 the typing. Public renderers read only the live tables. The editor (`page_editor.cpp`) has the draft
 banner, a Live / Not on site pill, the bottom bar (Discard draft…, Preview, Save draft, Publish… with
 its label saying what it does), and a "This page" block (Unpublish…, Delete page…); Add and Delete
@@ -334,11 +337,13 @@ and asks before any way out. **Preview** is `/admin/pages/<slug>/preview` (`draf
 public renderer over `draft_images`; a drafter sees images outside `drafter_visible_keys`
 (`image_picker.hpp`: what published content shows, plus the tray) as a stand-in with no picture or
 alt text (`withholding_images`). **Publish** (`admin::publish_page_draft`, `draft_publish.cpp`,
-`administer_site` only) lists the draft's tray photos in the image list (media), records History,
-writes the content, then applies album changes, undoing the media step if History or the content
-step fails; the nav of
+`administer_site` only) refuses a draft with an image place no placement describes, lists the draft's
+tray photos in the image list (media, with no words of their own), records History, writes the content,
+then writes the draft's places' words (each to its own place only) and applies album changes, undoing
+the media step if History or the content step fails; the nav of
 this tab is rebuilt at once. A new page starts Not on site with a draft. The drafters' picker shows
-the tray ("Not yet on the site") and asks for alt text as used here; album adds and removes from the
+the tray ("Not yet on the site") and asks for the place's words (Alt text, Credit, Decorative); album
+adds and removes from the
 page editor are draft changes, coaches' included. The overview's "Drafts waiting for review" tile
 and `/admin/worklists/drafts` list every draft of every kind; every image worklist, delete and
 takedown counts drafts, each named by `admin::subject_of` (`draft_subject.hpp`: "Draft of the FRC
@@ -362,13 +367,13 @@ comes back Not on site, for a coach to publish again. The three editors are one
 `draft_item_editor<Entry>` over `item_traits<Entry>` (`draft_item.hpp`) in the shared
 `draft_editor_frame` (banner, bottom bar, "This <kind>" block, confirmations), publishing through
 `run_publish` / `run_unpublish` (`draft_publish_steps.hpp`). A robot's hero and a sponsor's logo are
-placed from the tray with alt text (`placed_image_field`, placements `robot-hero` and
-`sponsor-logo`); without JavaScript, "New robot" and Delete answer in place and leave the address
+placed with their own words (`placed_image_field`, placements `robot-hero` and `sponsor-logo`,
+published to `robot:<id>` and `sponsor:<id>`); without JavaScript, "New robot" and Delete answer in place and leave the address
 unchanged. **Previews**: `/admin/robots/<id>/preview` is the robot's page, `/admin/sponsors/<id>/preview`
 the whole sponsors section (every tier, the sponsor drawn in place, or added in its tier when Not on
 site) and `/admin/events/<id>/preview` the whole schedule with the event in place (after Upcoming
-Events until it has ended); a shared logo key previews the draft's alt text on every card, because a
-publish rewrites a listed key's alt text everywhere. **A robot's gallery is the album its slug names,
+Events until it has ended); a logo another sponsor also shows keeps that sponsor's own words in the
+preview, because the draft's words are only for the drafted sponsor's place. **A robot's gallery is the album its slug names,
 edited in the draft (`album_draft_editor`, shared with a page's gallery) under the draft's slug**: a
 publish that changes the slug moves the live album (`move_robot_album`, `after_content`) before the
 album step applies the draft's changes, and the preview shows the live album's photos plus the draft's
@@ -582,17 +587,60 @@ the file**: `remove_document` commits the row's delete (`document_db::remove_row
 the file, so a failed commit keeps both, and a file that will not go is logged and left, an orphan no
 row names, while the delete answers success.
 
+Alt text per use (spec `2026-12-07-alt-text-per-use-design.md`) is complete. **Words belong to the place,
+never the image** (the hazard paragraph on descriptions below has the manifest's `places`, the startup gate
+and the migration): every editor of an image place (a page section, a robot's hero, a sponsor's logo, an
+album photo, a coach, an alumnus) has "Alt text", "Credit" and "Decorative (screen readers skip it)"
+(`admin::place_fields`), Save draft and Publish refuse an undescribed place ("Describe this image, or tick
+Decorative."), a publish writes only its own places' words, and Media, People and the picker edit places
+(the review popups' "Used in" fact, each place with its words, "Decorative" or "No description"; the
+picker's search reads the words of every place using an image, and choosing never copies them). **A
+delete takes its places**: a page's delete its sections', a robot's or sponsor's its own and a publish the
+sections it drops, each through `admin::remove_places` (`draft_publish_steps.hpp`), `write_place_words`
+with an empty image key, **after** the content delete commits; a removal that fails (the image list
+unreadable or holding an error elsewhere) is logged with its place keys (never the words) and said beside
+the delete (`places_left_sentence`), never undone or blocking: a stale place draws nothing, because words
+count only for the image they were written for and section ids are never reused. Over an image list not yet
+migrated there are no places to remove. **Deleting an image takes every place written for it**
+(`admin::detach_asset` erases each place whose `image_key` is the key, in the same save as the image, for
+the Media Delete and a person-photo takedown alike), so a stale place's words never outlive the photo. **A
+page's History revert** gives every section a new id: `admin::move_places_after_revert`
+(`places_after_revert`, pure, in one `write_place_words` save) removes the old ids' places and gives a
+restored image section the words of the one removed place written for its image, when exactly one removed
+place and exactly one restored section have that image; anything else is undescribed, and the message
+counts them ("N images on this page now need a description: Missing descriptions lists them."). Otherwise
+a History revert restores content, never descriptions: a restored robot hero or sponsor logo keeps only
+the words its place still holds for that image. **A tray key is never one the
+image list still names** (`admin::tray_taken_keys`: every listed key, every place's `image_key`, and every
+album, coach and alumnus key), so a stale place cannot hand its words to a new photo given the same neutral
+key. **Missing descriptions** is the overview's tile (`#tile-descriptions`, `#count-undescribed`, "Images
+not shown until described") and `/admin/worklists/descriptions` (`admin::find_undescribed_places`, over the
+same references as the other worklists, each with its `edit_path`; `add_descriptions_list`, one row per
+place: where, the key, "No description" and an Edit link to its editor), listing every place whose image is
+in the image list but has neither alt text nor Decorative; a key the list lacks is Missing instead, and a
+draft's references never count (its words are its placements). `--export-content` writes no description,
+and the seed loader reads none. The Unused list's row shows the key and the file name, an image having no
+words of its own, and a missing key resolved by an upload or adoption says "The places that refer to it
+show it once each is described" when any of them has no words.
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
 staff contacts, and alumni entries. Nothing renders images until you run
 `./scripts/provision-media.sh media` and write `media/manifest.json` by hand — or, on a running
 site, upload through `/admin/media` (JPEG, PNG, WebP or SVG; a photo up to 40 MB, shrunk and then
-held to 8 MB, and an SVG 1 MB; alt text
-required, every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
-through `/admin/media/people`. An asset with empty alt text is refused at startup — that is the
-accessibility gate, not a warning. A key that names nothing renders **nothing** on a public page (no
-frame, no announcement): `make_asset_image` returns null and logs `media: unresolved asset key
+held to 8 MB, and an SVG 1 MB; no alt text asked, since each place that shows an image describes it
+there; every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
+through `/admin/media/people`, where each person's photo is described on their own row (Alt text,
+Credit, Decorative; "Describe this photo, or tick Decorative." refuses a save of a photo with neither, a
+photo changed with the words left as drawn is refused with "Describe this image, or tick Decorative."
+because words are for the photo they were written for, and a photo whose key the image list lacks is
+asked nothing),
+as each gallery entry on `/admin/media` is described in its album on its row. An image row on
+`/admin/media` has no words and no Save, only its file and Delete…. The startup gate refuses only a malformed place (see the
+descriptions paragraph below), dropping it with an error line; an image needs no alt text. A key that names nothing renders **nothing** on a public page (no
+frame, no announcement), and so does a place with no words (no log line for that: an undescribed place
+is not a missing image): `make_asset_image` returns null and logs `media: unresolved asset key
 '<key>'` to stderr, the e2e suite fails on that line (`e2e/serial-after-all/unresolved-assets.spec.ts`,
 reading the server's stderr from `/tmp/northtown-e2e/server-stderr.log`, which the webServer command
 tees there and to the terminal; keys starting `e2e-` are a spec's own and skipped), and the admin
@@ -605,6 +653,46 @@ the tradeoff.
 **Person-identifying text is tier 2, never tier 1.** Names, email addresses and photo
 captions live in the gitignored manifest. `content/*.json` carries editorial copy only. The
 one exception is the team's organisational address.
+
+**An image's description is tier 2 too, and belongs to the place it is shown, never the image**
+(alt text per use, spec `2026-12-07-alt-text-per-use-design.md`). A place's words
+(`media::place_words`: alt text, credit, Decorative; `src/media/place.hpp`, header-only) live only in
+`media/manifest.json` and its `media_db` mirror, never in `content/*.json`, `--export-content`, History
+or a content table, because a description names the student in the photo. An album item, a coach and an
+alumnus carry `"alt"`, `"credit"` and `"decorative"` on their own manifest entries (`words`); a content
+place (a page section's own image, a robot's main photo, a sponsor's logo) is an entry in the
+manifest's top-level **`"places"` array**, `{"place": "section:12", "image": "<key>", "alt", "credit",
+"decorative"}`, keyed `section:<id>`, `robot:<id>` or `sponsor:<id>` (`media::to_string` /
+`parse_place_key`; `media_db::find_place`, the `place` table). An image entry needs no alt text:
+`asset_entry::alt_text` and `credit` are read from an old manifest for the one-time migration.
+`manifest_document::has_places_section` (the JSON had `"places"`, even empty) marks a migrated manifest, and `serialise_manifest` writes `"places"` only then. **The startup gate refuses only
+a malformed place**: a `"places"` entry with blank alt text and Decorative unticked, a key that does not
+read, or a second entry for one place, each dropped with an error line (the site boots; reconciliation
+is skipped as for any error), and **the CMS then refuses every image-list save** (an unreadable key at
+`manifest_writer::save`'s "cannot be read", a blank-alt or duplicate place at its validation) until the
+file is fixed by hand. Until the manifest is migrated (no `"places"`), `serialise_manifest` writes each
+image's `alt` and `credit` back exactly as read, the only copy of the words the migration puts on each
+place; once it has `"places"`, no image writes either. A place with no entry, and an album item, coach
+or alumnus with no words, is undescribed and accepted. **The migration** is
+`media::migrate_alt_to_places` (`src/media/alt_migration.{hpp,cpp}`), run in `main`'s front-loaded
+startup block after `content_db` and `media_db` are open and before the scan, only on an existing
+manifest with no `"places"`: each image section (`content::section_asset_key_is_image`, never a
+gallery's album name), robot hero and sponsor logo gets a `"places"` entry with its image's old alt and
+credit, every album item, coach and alumnus with a photo gets them on its entry, an image with blank old
+alt gives nothing (undescribed, never a blank entry), and it saves with `"places"` present (empty when
+nothing uses an image) through `manifest_writer::save`, which takes a backup. **A validation error the
+file on disk already has does not refuse it** (an image's file gone by hand, a duplicated row: in
+`save_mode::alt_migration` the save accepts errors the on-disk document has, and refuses only one the
+migration would add), and the scan then reports and drops that entry as it always has. A refused save
+(changed on disk, unreadable, or an error of its own) leaves the file as it was, prints why to stderr,
+saying images are not shown on the site until it succeeds, and runs again at the next start; until then
+the manifest stays unmigrated and no image is drawn. **Only the migration may
+write the first `"places"`**: while the file on disk has none, `manifest_writer::save` refuses any other
+candidate that would write it (`places` non-empty or `has_places_section`) as
+`save_result::unmigrated_on_disk`, saying `media::unmigrated_sentence` ("The image list has not been
+updated to per-place descriptions yet. Restart the site to update it, then try again."), because that save
+would drop every other image's words and mark the file migrated so the migration never ran; the migration
+passes `media::save_mode::alt_migration`. A screen that maps the writer's refusals maps that one too.
 
 **The dev run command needs its docroot allow-list**, or deep paths 404 before reaching the
 app:
@@ -927,9 +1015,11 @@ with one key, fails the migration loudly, naming the accounts**, and leaves the 
 names to be fixed by hand; `main` opens `auth::user_db` in its front-loaded startup block so that
 refusal stops the boot rather than every request); `contact` has one (version 2,
 `contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
-4 is); `media` has one (version 2, `staff.asset_key`, a coach's photo, guarded on
+4 is); `media` has two (version 2, `staff.asset_key`, a coach's photo, guarded on
 `pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,
-never rebuilt); `content` has two (version 2, "Robots, sponsors and events: published": a
+never rebuilt; version 3, alt text per use: `alt_text`, `credit` and `decorative` on `media_item`,
+`alumni` and `staff`, each guarded on `pragma_table_info`, and the `place` table, guarded on
+`sqlite_master`; it copies no words, which the next scan mirrors from the manifest); `content` has two (version 2, "Robots, sponsors and events: published": a
 `published` column on `robot`, `sponsor` and `event`, default 1 so every existing row stays on the
 site, guarded on `pragma_table_info` per table, `content_migrations()` in `content_db.cpp`; version 3,
 an event's `all_day`, `has_end_time` and `has_end_date`, each guarded on `pragma_table_info`, the
@@ -1293,7 +1383,9 @@ stop asking the same question.
 
 **`src/admin/upload_form.hpp` — the image upload form.** `/admin/media`'s "Add an image" and the
 picker's Add tab are the same fields, copy and `accept_upload` rules (JPEG, PNG, WebP or SVG,
-40 MB received and 8 MB stored after shrinking, alt text required, camera details stripped) through
+40 MB received and 8 MB stored after shrinking, no alt text asked (an image has no words of its own:
+each place that shows it is described there, and `adopt_unlisted_file` asks none either), camera details
+stripped) through
 `add_upload_rules` / `add_upload_form` /
 `submit_upload`. Two upload forms are two places for those rules to drift apart in. What an SVG
 lost to the cleaner reaches every success announcement through `notes_out` and
@@ -1567,30 +1659,57 @@ follows the labels and disabled state but gets no history guard (see the `form_d
 
 **`src/media/image_source.hpp` — where a renderer's images come from.** Every section renderer takes
 an `image_source`: `live_images` (the image list, for visitors), `draft_images` (a draft's overlay:
-its tray photos at `/unlisted/tray/`, the alt text written for each placement, its album changes) and
+its tray photos at `/unlisted/tray/`, the words written for each placement, its album changes) and
 `withholding_images` (a drafter's preview: a key outside `drafter_visible_keys` drawn as words with
-no picture and no alt text, its album rows without captions). That is why a preview is the public
-page's own code. **A renderer never reads `media_db` directly**, or the preview stops being what a
-visitor will see, and a drafter's preview starts showing what they may not read. The robot page and
+no picture and no alt text, its album rows without captions or words). That is why a preview is the
+public page's own code. **A renderer never reads `media_db` directly**, or the preview stops being what
+a visitor will see, and a drafter's preview starts showing what they may not read. The robot page and
 the sponsors section take one too (their placements are `robot-hero` and `sponsor-logo`), which is how
 `/admin/robots/<id>/preview` and `/admin/sponsors/<id>/preview` are the public renderers' own code.
+**Every image is drawn with its place's words, never the image's**: `make_asset_image(images, key,
+words)` (and `resolve_image`) take a `std::optional<media::place_words>`, draw nothing for none or one
+not `described()` (no frame, and no `media: unresolved asset key` line: an undescribed place is not a
+missing image), `alt=""` for Decorative, else the place's alt text; a withheld key is its stand-in
+whatever the words. A content place's words come from **`images.words_for(place_key, image_key)`**
+(`section:<id>`, `robot:<id>`, `sponsor:<id>`, and the key of the image about to be drawn there):
+`live_images` reads `media_db::find_place`, `draft_images` answers the draft's placement for that place
+(`section:<id>`, `section:new-<n>` for id -n, and `robot-hero` / `sponsor-logo` only for the drafted
+item it was built with, so another sponsor showing the same logo keeps its own words) over its base,
+and `withholding_images` forwards. **Words are only for the image they were written for**: a place
+whose stored `image_key`, or a placement whose key, differs from `image_key` has none (nullopt, drawn
+as nothing, no log line), so a History revert, a re-point or a draft that changes the image with no
+placement never draws the old image's words. An album
+photo, a coach and an alumnus pass their entry's own `words`, and `draft_images::load_album` gives an
+album add its `album:<name>` placement's words. `words_for` is pure virtual, so a new decorator cannot
+forget to forward it.
 
 **`src/admin/draft_publish.hpp` — publishing a draft.** `publish_page_draft`, `publish_robot_draft`,
 `publish_sponsor_draft` and `publish_event_draft` (and an `unpublish_*` each) are the only paths from a
 draft to the live site, and each is a kind's `publish_kind_ops` handed to the one sequence below: re-check
-the sign-in and `publish_refusal`, list the draft's tray photos in the image list (media), record
-History (a publish it cannot record does not happen, and the media step is undone), apply the
-snapshot (content, one immediate transaction; a failure undoes the media step and leaves the History
-entry), the kind's `after_content` (a robot's album move), apply album changes, then delete the draft
-at the version published. An image key is listed before any content naming it is live. With no draft,
-an item Not on site is published as it stands (`from_live`, how an Unpublish is undone).
+the sign-in and `publish_refusal`, refuse a draft with an image place no placement describes
+(`places_refusal`, Save draft's own check, so an old draft or unsaved copy is refused with "Describe
+this image, or tick Decorative."; an album add likewise with "… photo …"), list the draft's tray photos
+in the image list (media, no words of their own), record History (a publish it cannot record does not
+happen, and the media step is undone), apply the snapshot (content, one immediate transaction; a failure
+undoes the media step and leaves the History entry), the kind's `after_content` (a robot's album move),
+**write the draft's places' words** (`write_place_words`, one image-list save: a page's image sections
+under the ids the content write gave them, so `section:new-<n>` becomes `section:<id>`, and a section
+the publish deleted or left without an image losing its place; a robot's or sponsor's own
+`robot:<id>` / `sponsor:<id>`, never another item's showing the same image), apply album changes (each
+added photo with its `album:<name>` placement's words), then delete the draft at the version published.
+**One place, one set of words: nothing rewrites an image's words, or another place's.** An image key is
+listed before any content naming it is live. A place-step failure is `places_failed` (content and
+History kept, the draft rewritten to hold its placements under the live ids). With no draft, an item
+Not on site is published as it stands (`from_live`, how an Unpublish is undone; it writes no words).
 
 **`src/admin/draft_publish_steps.hpp` — the one publish sequence.** `run_publish(ctx, kind, id,
 expected_version, hooks, ops)` and `run_unpublish(ctx, kind, id, ops)`; a kind supplies only what is
 its own through `publish_kind_ops` (`read`, `field_refusal`, `used_keys`, `history`, `write_content`,
-`live_json`, optional `after_content`, and `publish_words`) and `unpublish_kind_ops`. The media step
-(`plan_media`, `media_step`, `rewrite_alt_texts`) and the album step (`apply_album_changes`) live here
-and depend on no kind. `after_content` runs once the content is live and **before** the album step,
+`live_json`, optional `image_places`, `places` and `after_content`, and `publish_words`) and
+`unpublish_kind_ops`. The media step (`plan_media`, `media_step`), the place step (`place_write`,
+`write_place_words`: only the places given, an empty `image_key` removing one, refusing an unmigrated
+image list with `media::unmigrated_sentence`, which `run_publish` also asks before any step) and the
+album step (`apply_album_changes`) live here and depend on no kind. `after_content` runs once the content is live and **before** the album step,
 and never throws past: a failure is a sentence in the message. A new kind is a new set of ops, never
 a second copy of the sequence.
 
@@ -1615,16 +1734,26 @@ Discard, Publish… or Save & publish…, Unpublish…, Delete), and a kind supp
 draft carries more, a robot's album changes). Its ids are spelled from the noun
 (`<noun>-editor-form`, `<noun>-editor-live`, …). **A fourth kind is one more specialisation**, never a
 copy of an editor. **`placed_image_field`** (`placed_image_field.hpp`) is an item's single image, placed:
-Choose image… (the picker with the tray), and Alt text and Credit fields under it so a tray photo can
-be described without JavaScript; a drafter may save only a key they may see (or the one already kept),
-and a tray photo needs its alt text.
+Choose image… (the picker with the tray), and the place's fields under it for every image the viewer
+may see, so any image can be described without JavaScript; a drafter may save only a key they may see
+(or the one already kept), and every image needs a description or Decorative. **`admin::place_fields`**
+(`add_place_fields`, same header) is those fields: "Alt text" with the hint "Describe what this image
+shows here.", "Credit" and "Decorative (screen readers skip it)" (a `ui::form_checkbox`, its row marked
+`data-part-clears` / `data-part-requires` for `part_toggle.js`, Alt text hidden by `_admin.scss` while
+ticked), ids `<prefix>-alt`, `-alt-hint`, `-credit`, `-decorative` in `<prefix>-placement`; the page
+editor's section images and the album's no-JavaScript add use it too, and the picker's placement step
+uses its `add_decorative_box`. **An editor starts each image place from its own live words**
+(`with_live_words`, `draft_checks.hpp`, over `image_source::words_for`, so only words written for the
+image the place shows), never another place's; with no draft those are also what Save compares with, so
+an untouched form is no change.
 
 **`src/admin/album_draft_editor.hpp` — an album edited inside a draft.** Its photos as the draft has
 them (from a fresh read of the image list, the draft's adds and removes marked), "Add image to this
 album" and each photo's "Remove from this album", every change a draft write. A page's gallery section
 and a robot's gallery are its two callers, so the two ask the same questions and refuse the same things;
 for a robot whose draft changes its slug it shows the live album's photos and the draft's (the album
-moves on publish). **Its host's `write` checks what is typed as Save draft does** (the editor's
+moves on publish). An add needs the photo's words in this album, or Decorative ("Describe this photo,
+or tick Decorative."). **Its host's `write` checks what is typed as Save draft does** (the editor's
 `valid()`) and refuses with Save draft's sentence: an album change saves the typing with it, so
 without that check it was a way round Save draft's refusals, a drafter's image keys among them.
 
@@ -1649,7 +1778,13 @@ title the draft holds, so a renamed or new item is called what its editor shows.
 **`src/admin/draft_checks.hpp` — Save draft's checks, with no form.** `page_draft_refusal(ctx, state,
 placements, base)` and `item_draft_refusal<Entry>(…)` (a robot, a sponsor or an event) say what a draft
 of that kind may hold: the slug, title or name and the kind's own fields, then every image key (a
-drafter only a key they may see, or one already kept; a tray photo with its alt text).
+drafter only a key they may see, or one already kept) and **every image place's description**
+(`places_refusal(placements, places)` over `page_image_places` / `item_image_places`: a placement for
+the image the place shows whose words are `described()`, else "Describe this image, or tick
+Decorative.", standing alone, marked on the place's Alt text; a kept image a drafter may not see is not
+theirs to describe, and Publish asks it again; **a place whose key names nothing**, neither an image-list
+entry nor a tray photo, has nothing to describe and is not asked: every caller hands `places_refusal` the
+places through `places_with_images(ctx, places)`).
 `page_section_keys_refusal` is Add section's and Delete section's narrower question. Each answers a
 `draft_refusal`: `sentence` without a lead, `stands_alone` for the one that is its own sentence, and
 `marks` naming the fields at fault; `led("The draft was not saved")` punctuates it as the editors always

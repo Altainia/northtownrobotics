@@ -1278,6 +1278,12 @@ target_include_directories(test_year_calendar PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_year_calendar PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_year_calendar)
 
+# test_place — a place an image is shown, and its words. Header-only, no Wt.
+add_executable(test_place test_place.cpp)
+target_include_directories(test_place PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_place PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_place)
+
 # test_manifest_document — the manifest as a value: parse, validate, serialise.
 # No database and no writing; this is the validator both startup and the CMS use.
 add_executable(test_manifest_document test_manifest_document.cpp
@@ -2501,3 +2507,15 @@ add_executable(test_file_types test_file_types.cpp)
 target_include_directories(test_file_types PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_file_types PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_file_types)
+
+# test_alt_migration — the one-time copy of each image's old alt text and
+# credit onto every place that uses it, through the manifest writer's save.
+add_executable(test_alt_migration test_alt_migration.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/alt_migration.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${NTR_MEDIA_SRC}
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_alt_migration PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_alt_migration PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_alt_migration)

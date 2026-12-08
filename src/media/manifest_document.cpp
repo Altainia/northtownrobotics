@@ -40,6 +40,18 @@ namespace
 		return obj.get(name).toBool().orIfNull(false);
 	}
 
+	// A place's words, as an album item, a coach, an alumnus and a "places"
+	// entry each spell them: "alt", "credit", "decorative". Absent is empty
+	// and not decorative, which is undescribed.
+	media::place_words get_words(const Wt::Json::Object& obj)
+	{
+		media::place_words words;
+		words.alt_text   = get_string(obj, "alt");
+		words.credit     = get_string(obj, "credit");
+		words.decorative = get_bool(obj, "decorative");
+		return words;
+	}
+
 	// Wt::Json's conversion operators throw TypeException on a type mismatch,
 	// and parsing must never throw. Every structural conversion is therefore
 	// type-checked first, and a mismatch becomes an error entry.
@@ -254,6 +266,15 @@ namespace
 		out += last ? "\n" : ",\n";
 	}
 
+	// A place's words, always all three and always last in their object, so
+	// an entry's words read the same wherever they sit.
+	void emit_words(std::string& out, const media::place_words& words)
+	{
+		emit(out, "alt", words.alt_text, false);
+		emit(out, "credit", words.credit, false);
+		emit(out, "decorative", words.decorative, true);
+	}
+
 	// An array of objects, or "[]" when empty. `write_entry` emits one
 	// object's members; this owns the punctuation between them, which is the
 	// part that is easy to get wrong by hand and impossible to get wrong twice.
@@ -351,6 +372,7 @@ namespace media
 				e.asset_key = get_string(*entry, "asset_key");
 				e.year      = get_int(*entry, "year");
 				e.ordinal   = get_int(*entry, "ordinal");
+				e.words     = get_words(*entry);
 				result.document.media_items.push_back(std::move(e));
 			}
 		}
@@ -371,6 +393,7 @@ namespace media
 				e.asset_key = get_string(*entry, "asset_key");
 				e.grad_year = get_int(*entry, "grad_year");
 				e.published = get_bool(*entry, "published");
+				e.words     = get_words(*entry);
 				result.document.alumni.push_back(std::move(e));
 			}
 		}
@@ -391,7 +414,36 @@ namespace media
 				e.asset_key = get_string(*entry, "asset_key");
 				e.ordinal   = get_int(*entry, "ordinal");
 				e.published = get_bool(*entry, "published");
+				e.words     = get_words(*entry);
 				result.document.staff.push_back(std::move(e));
+			}
+		}
+
+		if(const Wt::Json::Array* const places = array_field(root, "places", result.errors); places != nullptr)
+		{
+			result.document.has_places_section = true;
+			for(const Wt::Json::Value& value: *places)
+			{
+				const Wt::Json::Object* const entry = object_element(value, "places", result.errors);
+				if(entry == nullptr)
+				{
+					continue;
+				}
+				const auto spelling = get_string(*entry, "place");
+				const auto key      = parse_place_key(spelling);
+				if(!key)
+				{
+					// A place key names a content row by id, never a person, so
+					// it may reach the log as written.
+					result.errors.push_back("media: place '" + spelling +
+					                        "' is not a place key (section:<id>, robot:<id> or sponsor:<id>)");
+					continue;
+				}
+				place_entry e;
+				e.key       = *key;
+				e.image_key = get_string(*entry, "image");
+				e.words     = get_words(*entry);
+				result.document.places.push_back(std::move(e));
 			}
 		}
 
@@ -473,13 +525,6 @@ namespace media
 				                 "backslash segment");
 				continue;
 			}
-			// Alt text is the accessibility gate. An asset without it never
-			// enters the database, so a page can never render it bare.
-			if(e.alt_text.empty())
-			{
-				errors.push_back("media: asset '" + e.key + "' has empty alt text");
-				continue;
-			}
 			if(!std::filesystem::exists(media_dir / e.path))
 			{
 				// The key, not the path: an operator-chosen filename like
@@ -542,6 +587,30 @@ namespace media
 			accepted.staff.push_back(e);
 		}
 
+		// The startup gate for descriptions refuses only a malformed place: an
+		// entry that says nothing (blank alt text, Decorative unticked) has no
+		// business in the list, and is dropped as an undescribed place, which
+		// draws nothing. A place with no entry at all is undescribed too, and
+		// fine: the site boots, and the worklist names it. A second entry for
+		// one place would leave which words win to the reader; the first wins.
+		accepted.has_places_section = candidate.has_places_section;
+		std::set<place_key> seen_places;
+		for(const auto& e: candidate.places)
+		{
+			if(!e.words.described())
+			{
+				errors.push_back("media: place '" + to_string(e.key) +
+				                 "' has no alt text and is not marked decorative");
+				continue;
+			}
+			if(!seen_places.insert(e.key).second)
+			{
+				errors.push_back("media: place '" + to_string(e.key) + "' is listed twice; the first entry is kept");
+				continue;
+			}
+			accepted.places.push_back(e);
+		}
+
 		return errors;
 	}
 
@@ -563,17 +632,31 @@ namespace media
 		//
 		// HAND-APPLIED FORMATTING IS LOST when the CMS saves. That is the
 		// accepted cost of letting the CMS own writes.
-		std::string out = "{\n";
+		//
+		// "places" goes last, and only when the document has it: a manifest
+		// the alt-text-per-use migration has not run on is written back
+		// without one, so the migration still finds it unmigrated.
+		const bool  writes_places = document.has_places_section || !document.places.empty();
+		std::string out           = "{\n";
 
 		emit_array(out,
 		           "assets",
 		           document.assets,
-		           [](std::string& buffer, const asset_entry& e)
+		           [writes_places](std::string& buffer, const asset_entry& e)
 		           {
 			           emit(buffer, "key", e.key, false);
 			           emit(buffer, "file", e.path, false);
-			           emit(buffer, "alt", e.alt_text, false);
-			           emit(buffer, "credit", e.credit, false);
+			           // An image's own alt and credit, exactly as read, until the
+			           // manifest is migrated: they are the only copy of the words
+			           // the migration puts on each place, so a save before it ran
+			           // (its own save refused, say) must not erase them. Once the
+			           // manifest has "places", each place carries its words and
+			           // an image writes none.
+			           if(!writes_places)
+			           {
+				           emit(buffer, "alt", e.alt_text, false);
+				           emit(buffer, "credit", e.credit, false);
+			           }
 			           emit(buffer, "width", e.width, false);
 			           emit(buffer, "height", e.height, true);
 		           },
@@ -588,7 +671,8 @@ namespace media
 			           emit(buffer, "asset_key", e.asset_key, false);
 			           emit(buffer, "caption", e.caption, false);
 			           emit(buffer, "year", e.year, false);
-			           emit(buffer, "ordinal", e.ordinal, true);
+			           emit(buffer, "ordinal", e.ordinal, false);
+			           emit_words(buffer, e.words);
 		           },
 		           false);
 
@@ -602,7 +686,8 @@ namespace media
 			           emit(buffer, "team_role", e.team_role, false);
 			           emit(buffer, "note", e.note, false);
 			           emit(buffer, "asset_key", e.asset_key, false);
-			           emit(buffer, "published", e.published, true);
+			           emit(buffer, "published", e.published, false);
+			           emit_words(buffer, e.words);
 		           },
 		           false);
 
@@ -616,9 +701,24 @@ namespace media
 			           emit(buffer, "email", e.email, false);
 			           emit(buffer, "asset_key", e.asset_key, false);
 			           emit(buffer, "ordinal", e.ordinal, false);
-			           emit(buffer, "published", e.published, true);
+			           emit(buffer, "published", e.published, false);
+			           emit_words(buffer, e.words);
 		           },
-		           true);
+		           !writes_places);
+
+		if(writes_places)
+		{
+			emit_array(out,
+			           "places",
+			           document.places,
+			           [](std::string& buffer, const place_entry& e)
+			           {
+				           emit(buffer, "place", to_string(e.key), false);
+				           emit(buffer, "image", e.image_key, false);
+				           emit_words(buffer, e.words);
+			           },
+			           true);
+		}
 
 		out += "}\n";
 		return out;

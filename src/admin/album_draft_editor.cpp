@@ -18,7 +18,9 @@
 
 #include "admin/admin_routes.hpp"
 #include "admin/editor_widgets.hpp"
+#include "admin/draft_checks.hpp"
 #include "admin/image_picker.hpp"
+#include "admin/placed_image_field.hpp"
 #include "admin/revocation.hpp"
 #include "media/media_store.hpp"
 #include "paths.hpp"
@@ -148,6 +150,8 @@ namespace admin
 			std::string caption;
 			bool        added{false};
 			bool        removed{false};
+			// A live photo's own words in this album.
+			media::place_words words{};
 		};
 		const auto  changes    = m_host.saved_changes();
 		const auto& placements = m_host.placements();
@@ -169,7 +173,10 @@ namespace admin
 		std::vector<album_row> rows;
 		for(const auto& item: items)
 		{
-			rows.push_back({.key = item.asset_key, .caption = item.caption, .removed = pending(item.asset_key, false)});
+			rows.push_back({.key     = item.asset_key,
+			                .caption = item.caption,
+			                .removed = pending(item.asset_key, false),
+			                .words   = item.words});
 		}
 		const auto where = "album:" + names.draft;
 		for(const auto& change: changes)
@@ -221,23 +228,21 @@ namespace admin
 			li->setHtmlTagName("li");
 			li->setStyleClass("worklist-row");
 
-			// The words this draft gives the image here, else the image
-			// list's: the picture is what this list is about, so its alt
-			// text is what a screen reader should hear.
+			// The words this draft gives the photo in this album, else its
+			// live words here, else alt="" (an image has none of its own, and
+			// its key is the row's text).
 			const auto  placed = std::ranges::find_if(placements, [&](const placement& p)
 			                                          { return p.where == where && p.key == row.key; });
 			const auto  asset  = std::ranges::find(loaded.document.assets, row.key, &asset_entry::key);
 			std::string url;
-			std::string alt = placed != placements.end() ? placed->alt_text : std::string{};
+			std::string alt = placed != placements.end() ? placed->alt_text
+			                  : row.words.decorative        ? std::string{}
+			                                                : row.words.alt_text;
 			if(asset != loaded.document.assets.end())
 			{
 				if(!media::is_pending_path(asset->path))
 				{
 					url = std::string{paths::media_prefix} + asset->path;
-				}
-				if(alt.empty())
-				{
-					alt = asset->alt_text;
 				}
 			}
 			else if(const auto photo = m_ctx.tray.find_by_key(row.key); photo.has_value())
@@ -375,29 +380,23 @@ namespace admin
 		                          "an image the site already shows.",
 		                  "field-help");
 		const auto key = add_form_field(form, prefix + "-album-new-key", "Image key", std::make_unique<Wt::WLineEdit>(), false);
-		const auto alt = add_form_field(form, prefix + "-album-new-alt", "Alt text, as used here",
-		                                std::make_unique<Wt::WLineEdit>(), false);
-		const auto credit =
-		  add_form_field(form, prefix + "-album-new-credit", "Credit", std::make_unique<Wt::WLineEdit>(), false);
+		// The photo's words in this album, and in this album only.
+		const auto words = add_place_fields(form, prefix + "-album-new");
 		const auto caption =
 		  add_form_field(form, prefix + "-album-new-caption", "Caption", std::make_unique<Wt::WLineEdit>(), false);
 		auto* const submit =
 		  ui::add_button(form, "Add to this album", ui::button_kind::secondary, prefix + "-album-new-submit");
 		// The fields are the form's children, so they live as long as the
 		// button whose press reads them.
-		submit->clicked().connect(
-		  [this, block, fields = std::vector{key.control, alt.control, credit.control, caption.control},
-		   errors = std::vector{key.error, alt.error}] { submit_form(block, fields, errors); });
+		submit->clicked().connect([this, block, key, words, caption] { submit_form(block, key, words, caption); });
 	}
 
-	void album_draft_editor::submit_form(const album_block& block, const std::vector<Wt::WFormWidget*>& fields,
-	                                     const std::vector<Wt::WText*>& errors)
+	void album_draft_editor::submit_form(const album_block& block, const form_field& key_ff, const place_fields& words,
+	                                     const form_field& caption)
 	{
-		const form_field key_ff{fields[0], errors[0]};
-		const form_field alt_ff{fields[1], errors[1]};
 		clear_field_error(key_ff);
-		clear_field_error(alt_ff);
-		const auto value = [&fields](std::size_t i) { return trim(fields[i]->valueText().toUTF8()); };
+		clear_field_error(words.alt);
+		const auto value = [](const form_field& field) { return trim(field.control->valueText().toUTF8()); };
 
 		const auto names = block.names();
 		if(names.draft.empty())
@@ -405,7 +404,7 @@ namespace admin
 			m_host.report("Name the album first");
 			return;
 		}
-		const auto key = value(0);
+		const auto key = value(key_ff);
 		if(key.empty())
 		{
 			set_field_error(key_ff, "Type the key of the image to add.");
@@ -413,36 +412,30 @@ namespace admin
 			return;
 		}
 
-		placement made{.where    = "album:" + names.draft,
-		               .key      = key,
-		               .alt_text = value(1),
-		               .credit   = value(2),
-		               .caption  = value(3)};
+		const auto typed = words.get();
+		placement  made{.where      = "album:" + names.draft,
+		                .key        = key,
+		                .alt_text   = typed.alt_text,
+		                .credit     = typed.credit,
+		                .caption    = value(caption),
+		                .decorative = typed.decorative};
 		const auto loaded = m_ctx.manifest.load();
 		const auto asset  = std::ranges::find(loaded.document.assets, key, &asset_entry::key);
-		if(asset != loaded.document.assets.end())
-		{
-			made.base_alt = asset->alt_text;
-			if(made.alt_text.empty())
-			{
-				made.alt_text = asset->alt_text;
-			}
-		}
-		else if(m_ctx.tray.find_by_key(key).has_value())
+		if(asset == loaded.document.assets.end() && m_ctx.tray.find_by_key(key).has_value())
 		{
 			made.from_tray = true;
-			if(made.alt_text.empty())
-			{
-				set_field_error(alt_ff, "This photo is not on the site yet, so it needs alt text: say what it "
-				                        "shows.");
-				m_host.report("Nothing was added: the photo needs alt text.");
-				return;
-			}
 		}
-		else if(may_edit_content(m_ctx.session))
+		else if(asset == loaded.document.assets.end() && may_edit_content(m_ctx.session))
 		{
 			set_field_error(key_ff, "No image or tray photo has that key.");
 			m_host.report("Nothing was added: no image or tray photo has that key.");
+			return;
+		}
+		// Described here or Decorative: the photo's place is this album.
+		if(!typed.described())
+		{
+			set_field_error(words.alt, std::string{undescribed_photo});
+			m_host.report("Nothing was added. " + std::string{undescribed_photo});
 			return;
 		}
 		// A drafter's unknown key falls through to add()'s refusal, the same
@@ -489,10 +482,10 @@ namespace admin
 			refuse("The image list could not be read, so nothing was added.");
 			return false;
 		}
-		// A photo still in the tray goes on the site only with its words.
-		if(made.from_tray && text::is_blank(made.alt_text))
+		// A photo goes in an album only with its words there, or Decorative.
+		if(!made.words().described())
 		{
-			refuse("This photo is not on the site yet, so it needs alt text: say what it shows.");
+			refuse(std::string{undescribed_photo});
 			return false;
 		}
 

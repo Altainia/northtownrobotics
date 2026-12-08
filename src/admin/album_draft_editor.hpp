@@ -11,6 +11,7 @@
 
 #include "admin/draft_db.hpp"
 #include "admin/draft_payload.hpp"
+#include "admin/placed_image_field.hpp"
 #include "widgets/render_context.hpp"
 
 namespace ui
@@ -21,7 +22,8 @@ namespace ui
 // An album edited inside a draft (drafts spec §5): its photos as the draft
 // has them, from a fresh read of the image list, with what the draft adds and
 // removes marked; "Add image to this album" (the picker, with the tray and
-// the alt text as used here) or, without JavaScript, plain fields; and each
+// the photo's words in this album: alt text, credit and Decorative, one of
+// them required) or, without JavaScript, plain fields; and each
 // photo's "Remove from this album". Every change writes the draft, never the
 // image list: only Publish changes the album on the site. A page's gallery
 // section and a robot's gallery are the two callers, so the two ask the same
@@ -117,8 +119,8 @@ namespace admin
 		void render_photos(Wt::WContainerWidget* list, const std::string& prefix, const album_names& names);
 		void open_picker(const album_block& block);
 		void build_form(Wt::WContainerWidget* host, const album_block& block, bool coach);
-		void submit_form(const album_block& block, const std::vector<Wt::WFormWidget*>& fields,
-		                 const std::vector<Wt::WText*>& errors);
+		void submit_form(const album_block& block, const form_field& key, const place_fields& words,
+		                 const form_field& caption);
 		// The add (or the undoing of a removal) and its placement, written
 		// to the draft with what is typed. False, said through `refuse`,
 		// when refused; through `refuse_typed`, as the editor's own

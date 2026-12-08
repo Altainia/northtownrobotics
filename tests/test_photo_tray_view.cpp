@@ -397,3 +397,25 @@ TEST_CASE("a file the server refused on the Photos tab names the server's limit"
 	CHECK(render(*widget).find("That file is larger than the server accepts (20 MB). Nothing was uploaded.") !=
 	      std::string::npos);
 }
+
+TEST_CASE("a tray key is never one the image list's places or entries still name", "[photo_tray][descriptions]")
+{
+	// A place left naming a key whose image was removed (a page deleted
+	// before deletes took their places, or one whose removal failed) must not
+	// hand its old words to the next tray photo given that neutral key.
+	editor_fixture fx{"tray-taken-places"};
+	media::manifest_document doc;
+	doc.has_places_section = true;
+	doc.places.push_back(media::place_entry{.key       = {.kind = media::place_kind::section, .id = 7},
+	                                        .image_key = "photo.2026-12-08-1",
+	                                        .words     = {.alt_text = "Old words", .credit = {}, .decorative = false}});
+	staff_entry coach;
+	coach.name      = "Gone Photo Coach";
+	coach.asset_key = "photo.2026-12-08-2";
+	doc.staff.push_back(coach);
+	REQUIRE(fx.seed_manifest(doc).ok);
+
+	const auto taken = admin::tray_taken_keys(fx.manifest, fx.drafts);
+	CHECK(taken.contains("photo.2026-12-08-1"));
+	CHECK(taken.contains("photo.2026-12-08-2"));
+}

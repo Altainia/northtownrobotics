@@ -15,9 +15,11 @@ namespace admin
 	// ui::modal_dialog and opened:
 	//
 	//   * an image file no entry names: its picture, path, size and date, and
-	//     Delete or Add to image list (key, alt text, optional credit) — or
+	//     Delete or Add to image list (a key; no words, which each place that
+	//     shows it writes) — or
 	//     only Delete, saying why, for a file the upload rules refuse;
-	//   * an image nothing uses: its picture, key, alt text and credit, and
+	//   * an image nothing uses: its picture, key, file and "Used in" (each
+	//     place that shows it with its own words, when one has since), and
 	//     Remove.
 	//
 	// Every action asks first, in `confirm` (the dashboard's confirmation
@@ -28,7 +30,7 @@ namespace admin
 	// popup's own status_region; if the row was resolved by someone else
 	// meanwhile (the file gone, or listed; the image removed, or used), the
 	// popup says so and the row leaves the list when it closes. Nothing here
-	// is recorded in the admin history: keys, alt text and filenames are
+	// is recorded in the admin history: keys, words and filenames are
 	// tier 2.
 	//
 	// `done` runs once, when the popup closes by any means: `resolved` is

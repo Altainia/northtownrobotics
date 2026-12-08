@@ -6,7 +6,10 @@
 #include <memory>
 #include <utility>
 
+#include "admin/draft_checks.hpp"
+#include "admin/placed_image_field.hpp"
 #include "text.hpp"
+#include "widgets/form_checkbox.hpp"
 #include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/ui_text.hpp"
@@ -27,8 +30,8 @@ namespace admin
 		if(initial.from_tray)
 		{
 			ui::add_paragraph(form,
-			                  "Not yet on the site: this photo is in the tray. It goes on the site, with the alt "
-			                  "text you write here, when this page is published.",
+			                  "Not yet on the site: this photo is in the tray. It goes on the site, with the words "
+			                  "you write here, when this page is published.",
 			                  "field-help")
 			  ->setId("placement-tray-note");
 		}
@@ -43,16 +46,14 @@ namespace admin
 			ui::add_paragraph(form, "Also shown on: " + places)->setId("placement-also-shown");
 		}
 
-		const auto alt = add_form_field(form, "placement-alt", "Alt text, as used here",
-		                                std::make_unique<Wt::WLineEdit>(), initial.from_tray);
-		alt.control->setValueText(Wt::WString::fromUTF8(initial.alt_text));
-		auto* const alt_help = ui::add_paragraph(
-		  form,
-		  initial.from_tray
-		    ? "Say what the photo shows, for someone who cannot see it."
-		    : "Say what the image shows, for someone who cannot see it. Changing the words changes them "
-		      "everywhere this image is shown, once this page is published.",
-		  "field-help");
+		// Its words here, and here only: every other place that shows the
+		// image keeps its own.
+		auto* const alt_part = form->addNew<Wt::WContainerWidget>();
+		alt_part->setStyleClass("place-alt-part");
+		const auto alt =
+		  add_form_field(alt_part, "placement-alt", "Alt text", std::make_unique<Wt::WLineEdit>(), false);
+		alt.control->setValueText(Wt::WString::fromUTF8(initial.decorative ? std::string{} : initial.alt_text));
+		auto* const alt_help = ui::add_paragraph(alt_part, "Describe what this image shows here.", "field-help");
 		alt_help->setId("placement-alt-help");
 		alt.control->setAttributeValue("aria-describedby", "placement-alt-help placement-alt-error");
 
@@ -62,6 +63,9 @@ namespace admin
 		ui::add_paragraph(form, "Optional. Who took the photo, if they should be named on the site.", "field-help")
 		  ->setId("placement-credit-help");
 		credit.control->setAttributeValue("aria-describedby", "placement-credit-help placement-credit-error");
+
+		auto* const decorative = add_decorative_box(form, "placement-decorative", "placement-alt");
+		decorative->setChecked(initial.decorative);
 
 		form_field caption;
 		if(album)
@@ -79,23 +83,25 @@ namespace admin
 		}
 		auto* const submit = ui::add_button(actions, "Use this image", ui::button_kind::primary, "placement-done");
 		submit->clicked().connect(
-		  [initial, alt, credit, caption, done = std::move(done)]
+		  [initial, album, alt, credit, decorative, caption, done = std::move(done)]
 		  {
 			  clear_field_error(alt);
-			  const auto alt_text = text::trim_copy(alt.control->valueText().toUTF8());
-			  if(initial.from_tray && alt_text.empty())
+			  const bool ticked   = decorative->isChecked();
+			  const auto alt_text = ticked ? std::string{} : text::trim_copy(alt.control->valueText().toUTF8());
+			  if(!ticked && alt_text.empty())
 			  {
-				  // The one place its words can come from: the tray holds
-				  // none, and a picture with no alt text never goes on the site.
-				  set_field_error(alt, "A photo not yet on the site needs alt text: say what it shows.");
+				  // A place is described or Decorative, never neither: a
+				  // picture with no words is never drawn on the site.
+				  set_field_error(alt, std::string{album ? undescribed_photo : undescribed_image});
 				  alt.control->setFocus();
 				  return;
 			  }
-			  placement out = initial;
-			  out.alt_text  = alt_text;
-			  out.credit    = text::trim_copy(credit.control->valueText().toUTF8());
-			  out.caption   = caption.control != nullptr ? text::trim_copy(caption.control->valueText().toUTF8())
-			                                             : std::string{};
+			  placement out  = initial;
+			  out.alt_text   = alt_text;
+			  out.decorative = ticked;
+			  out.credit     = text::trim_copy(credit.control->valueText().toUTF8());
+			  out.caption    = caption.control != nullptr ? text::trim_copy(caption.control->valueText().toUTF8())
+			                                              : std::string{};
 			  done(std::move(out));
 		  });
 	}

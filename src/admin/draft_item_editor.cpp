@@ -4,6 +4,7 @@
 
 #include <format>
 
+#include "admin/draft_publish_steps.hpp"
 #include "admin/revocation.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/ui_text.hpp"
@@ -81,8 +82,7 @@ namespace admin
 	template<typename Entry>
 	bool draft_item_editor<Entry>::form_differs(const Entry& state, const std::vector<placement>& placements) const
 	{
-		const auto saved = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
-		return to_json(state) != to_json(m_saved) || placements != saved;
+		return to_json(state) != to_json(m_saved) || placements != m_saved_placements;
 	}
 
 	template<typename Entry>
@@ -111,6 +111,13 @@ namespace admin
 		m_saved.id        = m_live->id;
 		m_saved.published = m_live->published;
 		m_base            = m_saved;
+		// The image's place starts from its own live words when the draft
+		// holds none for the image (alt text per use), and the fields show
+		// them. What is saved is the draft's placements as stored, or, with
+		// no draft, those live words: Save is no change until something is.
+		m_saved_placements = m_draft.has_value() ? m_draft->payload.placements
+		                                         : with_live_words(m_ctx, {}, item_image_places(m_saved));
+		m_placements       = with_live_words(m_ctx, std::move(m_placements), item_image_places(m_base));
 
 		// This person's unsaved copy, kept by an earlier Preview: the form
 		// starts from it, dirty. One that does not read is passed over (and
@@ -132,7 +139,7 @@ namespace admin
 		m_base           = std::move(*typed);
 		m_base.id        = m_live->id;
 		m_base.published = m_live->published;
-		m_placements     = copy->payload.placements;
+		m_placements     = with_live_words(m_ctx, copy->payload.placements, item_image_places(m_base));
 		m_copy           = std::move(copy);
 	}
 
@@ -671,15 +678,23 @@ namespace admin
 		// either, and which would otherwise keep its images in use.
 		m_drafts.discard(traits::kind, m_id);
 		m_drafts.discard_unsaved_for_item(traits::kind, m_id);
+		// Its image's place goes with it, words and all (alt text per use),
+		// once the row is gone: a removal that fails leaves a stale place
+		// nothing draws, and is said here rather than on the list.
+		std::string left;
+		if constexpr(traits::has_image)
+		{
+			left = remove_places(m_ctx, {media::place_key{.kind = traits::place_kind, .id = m_id}});
+		}
 
-		if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+		if(auto* const app = Wt::WApplication::instance(); app != nullptr && left.empty())
 		{
 			m_frame->mark_clean();
 			app->setInternalPath(std::string{path_for(traits::list)}, true);
 			return;
 		}
 		rebuilt(false);
-		report(summary + ".");
+		report(left.empty() ? summary + "." : summary + ". " + left);
 	}
 
 	template class draft_item_editor<robot_entry>;

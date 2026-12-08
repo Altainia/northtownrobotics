@@ -92,6 +92,33 @@ TEST_CASE("a save writes the manifest and re-scans it into the database", "[mani
 	CHECK(fixture.db.find_asset("logo.site").has_value());
 }
 
+TEST_CASE("a save of an unmigrated manifest keeps every image's alt text and credit", "[manifest_writer][places]")
+{
+	// A coach's save before the alt-text-per-use migration has run must not
+	// erase the words the migration copies onto each place.
+	writer_fixture fixture{"writer-unmigrated"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": [{"key": "logo.site", "file": "img/logo.png", "alt": "The team logo",
+	  "credit": "A designer", "width": 0, "height": 0}]})");
+
+	const auto loaded = fixture.writer.load();
+	REQUIRE(loaded.errors.empty());
+	REQUIRE_FALSE(loaded.document.has_places_section);
+
+	auto candidate = loaded.document;
+	candidate.assets[0].width = 400;
+	REQUIRE(fixture.writer.save(candidate, loaded.on_disk_text).ok);
+
+	const auto written = fixture.read_manifest();
+	CHECK(written.find("The team logo") != std::string::npos);
+	CHECK(written.find("A designer") != std::string::npos);
+	CHECK(written.find(R"("places")") == std::string::npos);
+	const auto asset = fixture.db.find_asset("logo.site");
+	REQUIRE(asset.has_value());
+	CHECK(asset->alt_text == "The team logo");
+	CHECK(asset->width == 400);
+}
+
 TEST_CASE("a save refuses a document that would fail validation and leaves the file untouched", "[manifest_writer]")
 {
 	writer_fixture fixture{"writer-invalid"};
@@ -104,11 +131,9 @@ TEST_CASE("a save refuses a document that would fail validation and leaves the f
 	media::manifest_document candidate;
 	asset_entry              bare;
 	bare.key  = "logo.bare";
-	bare.path = "img/logo.png";
-	// No alt text. An empty alt is refused at startup by the scan; requiring it
-	// here means the accessibility gate is never the thing that discovers the
-	// problem, and — far more importantly — the file is never where a bad
-	// document is discovered.
+	bare.path = "img/absent.png";
+	// A file that is not there. The scan refuses it at startup; refusing it
+	// here means the file is never where a bad document is discovered.
 	candidate.assets.push_back(bare);
 
 	const auto result = fixture.writer.save(candidate, loaded.on_disk_text);
@@ -283,14 +308,14 @@ TEST_CASE("load surfaces the parsed document, not just what validated, so a brok
 	fixture.write_image("logo.png");
 	fixture.write_manifest(R"({
 		"assets": [
-			{"key": "logo.bad", "file": "img/logo.png", "alt": "", "credit": "", "width": 0, "height": 0},
+			{"key": "logo.bad", "file": "img/absent.png", "alt": "", "credit": "", "width": 0, "height": 0},
 			{"key": "logo.site", "file": "img/logo.png", "alt": "The team logo", "credit": "", "width": 0, "height": 0}
 		]
 	})");
 
 	const auto loaded = fixture.writer.load();
 
-	// Both entries — including the one with no alt text, which
+	// Both entries — including the one whose file is missing, which
 	// validate_manifest refuses — must reach the editor. Showing only what
 	// validated would make the broken row invisible on the one screen built
 	// to repair it, and the next save would silently drop it rather than the
@@ -597,4 +622,62 @@ TEST_CASE("a save reports an incomplete rescan instead of throwing, and does not
 	std::stringstream buffer;
 	buffer << in.rdbuf();
 	CHECK(buffer.str().find("logo.site") != std::string::npos);
+}
+
+TEST_CASE("a save that would add places to an unmigrated manifest is refused, the file untouched", "[manifest_writer][places]")
+{
+	// Writing "places" stops every image writing its own alt and credit, and
+	// marks the manifest migrated, so the migration would never run to copy
+	// them: every other place's old words would be lost. Only the migration
+	// may write the first "places".
+	writer_fixture fixture{"writer-unmigrated-place"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": [{"key": "logo.site", "file": "img/logo.png", "alt": "The team logo",
+	  "credit": "A designer", "width": 0, "height": 0}]})");
+	const auto before = fixture.read_manifest();
+
+	const auto loaded = fixture.writer.load();
+	REQUIRE(loaded.errors.empty());
+	REQUIRE_FALSE(loaded.document.has_places_section);
+
+	auto candidate = loaded.document;
+	candidate.places.push_back({.key = {media::place_kind::section, 4}, .image_key = "logo.site",
+	                            .words = {.alt_text = "Our logo", .credit = "", .decorative = false}});
+
+	const auto result = fixture.writer.save(candidate, loaded.on_disk_text);
+	CHECK_FALSE(result.ok);
+	CHECK(result.unmigrated_on_disk);
+	REQUIRE(result.errors.size() == 1);
+	CHECK(result.errors[0] ==
+	      "The image list has not been updated to per-place descriptions yet. Restart the site to update it, then "
+	      "try again.");
+	CHECK(fixture.read_manifest() == before);
+
+	// An empty "places" marks it migrated just the same.
+	auto marked                = loaded.document;
+	marked.has_places_section  = true;
+	const auto marked_result   = fixture.writer.save(marked, loaded.on_disk_text);
+	CHECK_FALSE(marked_result.ok);
+	CHECK(marked_result.unmigrated_on_disk);
+	CHECK(fixture.read_manifest() == before);
+
+	// The migration's own save is the one that may.
+	const auto migrated = fixture.writer.save(candidate, loaded.on_disk_text, media::save_mode::alt_migration);
+	CHECK(migrated.ok);
+	CHECK(fixture.read_manifest().find(R"("places")") != std::string::npos);
+}
+
+TEST_CASE("a save adding a place to a migrated manifest is an ordinary save", "[manifest_writer][places]")
+{
+	writer_fixture fixture{"writer-migrated-place"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": [{"key": "logo.site", "file": "img/logo.png", "width": 0, "height": 0}],
+	  "places": []})");
+
+	const auto loaded = fixture.writer.load();
+	REQUIRE(loaded.errors.empty());
+	auto candidate = loaded.document;
+	candidate.places.push_back({.key = {media::place_kind::section, 4}, .image_key = "logo.site",
+	                            .words = {.alt_text = "Our logo", .credit = "", .decorative = false}});
+	CHECK(fixture.writer.save(candidate, loaded.on_disk_text).ok);
 }

@@ -530,7 +530,8 @@ namespace admin
 				// may see the tray: the photo is not public until this
 				// press publishes it.
 				auto* const img = item->addNew<Wt::WImage>(
-				  Wt::WLink{Wt::LinkType::Url, "/unlisted/tray/" + photo.file}, Wt::WString::fromUTF8(photo.alt_text));
+				  Wt::WLink{Wt::LinkType::Url, "/unlisted/tray/" + photo.file},
+				  Wt::WString::fromUTF8(photo.decorative ? std::string{} : photo.alt_text));
 				img->setStyleClass("publish-photo");
 				img->setAttributeValue("width", "88");
 				img->setAttributeValue("height", "88");
@@ -538,35 +539,10 @@ namespace admin
 				// alt attribute is read by nobody who can see the picture.
 				auto* const words = item->addNew<Wt::WContainerWidget>();
 				words->setStyleClass("publish-photo-words");
-				ui::add_paragraph(words, "Alt text: " + photo.alt_text);
+				ui::add_paragraph(words, photo.decorative ? std::string{"Decorative"} : "Alt text: " + photo.alt_text);
 				if(!text::is_blank(photo.credit))
 				{
 					ui::add_paragraph(words, "Credit: " + photo.credit);
-				}
-			}
-		}
-
-		// Model A: one alt text per image, so a listed image re-described
-		// in this draft changes on every page that shows it.
-		if(!preview.alt_changes.empty())
-		{
-			ui::add_paragraph(details, "Alt text that will change:", "publish-list-lead")
-			  ->setId("publish-alt-changes-lead");
-			auto* const list = details->addNew<Wt::WContainerWidget>();
-			list->setHtmlTagName("ul");
-			list->setId("publish-alt-changes");
-			list->setStyleClass("publish-alt-changes");
-			list->setAttributeValue("aria-labelledby", "publish-alt-changes-lead");
-			for(const auto& change: preview.alt_changes)
-			{
-				auto* const item = list->addNew<Wt::WContainerWidget>();
-				item->setHtmlTagName("li");
-				ui::add_paragraph(item, change.key, "publish-alt-key");
-				ui::add_paragraph(item, "Now: " + (change.old_alt.empty() ? std::string{"(none)"} : change.old_alt));
-				ui::add_paragraph(item, "After publishing: " + change.new_alt);
-				if(!change.also_shown_on.empty())
-				{
-					ui::add_paragraph(item, "Also shown on: " + text::join(change.also_shown_on, ", "));
 				}
 			}
 		}

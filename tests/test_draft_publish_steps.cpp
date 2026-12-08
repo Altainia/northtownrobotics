@@ -169,8 +169,8 @@ TEST_CASE("plan_media lists a tray photo used only by used_keys")
 	CHECK(plan.refusal.empty());
 	REQUIRE(plan.tray.size() == 1);
 	CHECK(plan.tray.front().photo.key == photo.key);
-	CHECK(plan.tray.front().alt_text == "The robot at the pit");
-	CHECK(plan.tray.front().credit == "Ava");
+	CHECK(plan.tray.front().words.alt_text == "The robot at the pit");
+	CHECK(plan.tray.front().words.credit == "Ava");
 
 	// The same placement with its key no longer used puts nothing on the site.
 	const auto unused = admin::plan_media(ctx, payload, {}, doc);
@@ -178,7 +178,7 @@ TEST_CASE("plan_media lists a tray photo used only by used_keys")
 	CHECK(unused.tray.empty());
 }
 
-TEST_CASE("media_step undo unlists the tray photo and restores the alt text")
+TEST_CASE("media_step undo unlists the tray photo, and touches no other image")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -188,8 +188,7 @@ TEST_CASE("media_step undo unlists the tray photo and restores the alt text")
 	auto       ctx   = fx.context();
 
 	admin::media_plan plan;
-	plan.tray.push_back({photo, "Students at the pit", "Ava"});
-	plan.rewrites.push_back({"robot.hero", "The robot, lifting"});
+	plan.tray.push_back({photo, {.alt_text = "Students at the pit", .credit = "Ava", .decorative = false}});
 
 	std::string why;
 	const auto  step = admin::media_step::apply(ctx, plan, why);
@@ -198,7 +197,7 @@ TEST_CASE("media_step undo unlists the tray photo and restores the alt text")
 	{
 		const auto loaded = fx.manifest.load();
 		REQUIRE(listed(loaded, photo.key) != nullptr);
-		CHECK(listed(loaded, "robot.hero")->alt_text == "The robot, lifting");
+		CHECK(listed(loaded, "robot.hero")->alt_text == "The robot");
 	}
 
 	step->undo();
@@ -209,6 +208,47 @@ TEST_CASE("media_step undo unlists the tray photo and restores the alt text")
 	// Back in the tray: its row and its file.
 	CHECK(fx.tray.find_by_key(photo.key).has_value());
 	CHECK(std::filesystem::exists(fx.media_root / "tray" / photo.file));
+}
+
+TEST_CASE("write_place_words writes only the places it is given, and refuses an unmigrated image list")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"steps-place-words"};
+	const media::place_key     mine{.kind = media::place_kind::sponsor, .id = 1};
+	const media::place_key     other{.kind = media::place_kind::sponsor, .id = 2};
+	const media::place_key     gone{.kind = media::place_kind::section, .id = 9};
+	auto                       ctx = fx.context();
+
+	SECTION("unmigrated: refused with the sentence, nothing written")
+	{
+		seed_listed_image(fx);
+		const auto before = fx.manifest.load().on_disk_text;
+		const auto error  = admin::write_place_words(
+		  ctx, {{mine, "robot.hero", {.alt_text = "Mine", .credit = {}, .decorative = false}}}, nullptr);
+		CHECK(error == media::unmigrated_sentence);
+		CHECK(fx.manifest.load().on_disk_text == before);
+	}
+	SECTION("migrated: its own places, a removal, and what each held before")
+	{
+		REQUIRE(fx.seed_described(
+		            {"robot.hero"},
+		            {{.key = other, .image_key = "robot.hero", .words = {.alt_text = "Other's", .credit = {}, .decorative = false}},
+		             {.key = gone, .image_key = "robot.hero", .words = {.alt_text = "Gone's", .credit = {}, .decorative = false}}})
+		          .ok);
+		std::vector<admin::place_write> previous;
+		const std::vector<admin::place_write> writes{
+		  {mine, "robot.hero", {.alt_text = {}, .credit = "Ava", .decorative = true}}, {gone, {}, {}}};
+		REQUIRE(admin::write_place_words(ctx, writes, &previous).empty());
+		const auto places = fx.manifest.load().document.places;
+		REQUIRE(places.size() == 2);
+		CHECK(std::ranges::find(places, other, &media::place_entry::key)->words.alt_text == "Other's");
+		CHECK(std::ranges::find(places, mine, &media::place_entry::key)->words.decorative);
+		CHECK(std::ranges::find(places, gone, &media::place_entry::key) == places.end());
+		CHECK(previous == std::vector<admin::place_write>{
+		                    {mine, {}, {}},
+		                    {gone, "robot.hero", {.alt_text = "Gone's", .credit = {}, .decorative = false}}});
+	}
 }
 
 TEST_CASE("run_publish records History before writing content")
@@ -310,6 +350,7 @@ TEST_CASE("run_publish runs after_content when the album step fails, and keeps i
 	admin::draft_payload payload;
 	payload.snapshot_json = "{}";
 	payload.album_changes = {admin::album_change{.album = "rex", .key = "robot.hero", .add = true, .caption = {}}};
+	payload.placements    = {admin::placement{.where = "album:rex", .key = "robot.hero", .alt_text = "Rex at the pit"}};
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, kind.id, payload, std::nullopt, coach, 0) ==
 	        admin::draft_save::saved);
 	kind.draft = *fx.drafts.find(admin::entity_kind::robot, kind.id);
@@ -332,7 +373,8 @@ TEST_CASE("run_publish runs after_content when the album step fails, and keeps i
 	REQUIRE(kept.has_value());
 	CHECK(kept->payload.snapshot_json == "{\"live\":\"after\"}");
 	CHECK(kept->payload.album_changes.size() == 1);
-	CHECK(kept->payload.placements.empty());
+	// And its placements, so publishing it again describes the photo.
+	CHECK(kept->payload.placements == payload.placements);
 }
 
 TEST_CASE("run_publish runs after_content before the album step")
@@ -348,6 +390,7 @@ TEST_CASE("run_publish runs after_content before the album step")
 	admin::draft_payload payload;
 	payload.snapshot_json = "{}";
 	payload.album_changes = {admin::album_change{.album = "rex", .key = "robot.hero", .add = true, .caption = {}}};
+	payload.placements    = {admin::placement{.where = "album:rex", .key = "robot.hero", .alt_text = "Rex at the pit"}};
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, kind.id, payload, std::nullopt, coach, 0) ==
 	        admin::draft_save::saved);
 	kind.draft = *fx.drafts.find(admin::entity_kind::robot, kind.id);

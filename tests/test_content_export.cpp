@@ -1009,3 +1009,49 @@ TEST_CASE("sponsors that tie on every sort key keep the order the query gave the
 		previous = at;
 	}
 }
+
+TEST_CASE("an export carries no description, even of a fixture that had one")
+{
+	// Descriptions are tier 2 (alt text per use): they belong to the image
+	// list alone. A fixture written before that, carrying "alt" and "credit"
+	// beside an image key, seeds its content and nothing else, and the export
+	// of what it seeded names neither.
+	const auto fixtures = make_dir("described-fixtures");
+	const auto out      = make_dir("described-export");
+	{
+		std::ofstream pages{fixtures / "pages.json"};
+		pages << R"({"pages": [{"slug": "frc", "title": "FRC", "nav_label": "FRC", "published": true,
+		  "sections": [{"type": "hero", "heading": "Team", "asset_key": "logo.site",
+		                "alt": "Fixture alt words for a section", "credit": "Fixture section credit",
+		                "decorative": false}]}]})";
+		std::ofstream robots{fixtures / "robots.json"};
+		robots << R"({"robots": [{"year": 2025, "name": "Rex", "slug": "rex-2025", "season": "Reefscape",
+		  "hero_asset_key": "robot.rex.hero", "hero_alt": "Fixture alt words for a robot",
+		  "alt": "Fixture alt words for a robot", "credit": "Fixture robot credit"}]})";
+		std::ofstream sponsors{fixtures / "sponsors.json"};
+		sponsors << R"({"sponsors": [{"name": "Acme", "tier": "Business", "url": "https://acme.example.org",
+		  "logo_asset_key": "sponsor.acme", "alt": "Fixture alt words for a logo",
+		  "credit": "Fixture logo credit"}]})";
+	}
+
+	content_db db{":memory:"};
+	const auto seeded = content::seed_from_directory(db, fixtures);
+	REQUIRE(seeded.errors.empty());
+	REQUIRE(seeded.sections == 1);
+	REQUIRE(seeded.robots == 1);
+	REQUIRE(seeded.sponsors == 1);
+
+	REQUIRE(admin::export_content(db, out).errors.empty());
+	std::string exported;
+	for(const auto* file: {"pages.json", "robots.json", "sponsors.json", "events.json"})
+	{
+		exported += read_file(out / file);
+	}
+	CHECK(exported.find("logo.site") != std::string::npos);
+	for(const auto* words: {"Fixture alt words", "Fixture section credit", "Fixture robot credit",
+	                         "Fixture logo credit", "\"alt\"", "\"credit\"", "\"decorative\""})
+	{
+		INFO(words);
+		CHECK(exported.find(words) == std::string::npos);
+	}
+}

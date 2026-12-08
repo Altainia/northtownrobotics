@@ -7,17 +7,53 @@
 #include <vector>
 
 #include "admin/draft_payload.hpp"
+#include "media/place.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/render_context.hpp"
 
 namespace ui
 {
 	class modal_dialog;
+	class form_checkbox;
 }
 
 namespace admin
 {
 	struct draft_field_mark;
+
+	// The three fields a place's image is described with (alt text per use),
+	// in a box <box_id> (by default <prefix>-placement): "Alt text"
+	// (<prefix>-alt) with its hint "Describe what this image shows here."
+	// (<prefix>-alt-hint), "Credit" (<prefix>-credit), and "Decorative
+	// (screen readers skip it)" (<prefix>-decorative, a ui::form_checkbox).
+	// Ticking Decorative hides and clears Alt text with JavaScript
+	// (part_toggle.js's data-part-clears, and _admin.scss), and Alt text is
+	// aria-required while it is unticked (data-part-requires); without
+	// JavaScript every field shows and get() ignores the alt text under a
+	// ticked box. The page editor's section images, an item's placed image
+	// and an album add use it; a fourth place's fields do too.
+	struct place_fields
+	{
+		Wt::WContainerWidget* box{nullptr};
+		form_field            alt;
+		form_field            credit;
+		ui::form_checkbox*    decorative{nullptr};
+
+		// Fills the fields from `words`.
+		void set(const media::place_words& words) const;
+		// What they hold, trimmed; Decorative ticked holds no alt text.
+		media::place_words get() const;
+		// Nothing typed and nothing ticked.
+		bool blank() const;
+	};
+
+	place_fields add_place_fields(Wt::WContainerWidget* parent, const std::string& prefix,
+	                              const std::string& box_id = {});
+
+	// The Decorative box alone, for a form that lays out its own alt text
+	// field (the picker's placement step): its row clears `alt_id` when
+	// ticked and marks it aria-required while unticked.
+	ui::form_checkbox* add_decorative_box(Wt::WContainerWidget* parent, const std::string& id, const std::string& alt_id);
 
 	// What one item's image field is called (drafts Part B): a robot's hero,
 	// a sponsor's logo.
@@ -30,16 +66,16 @@ namespace admin
 	};
 
 	// An item's single image, placed (drafts spec §4): the image-key field's
-	// Choose image… (the picker with the tray, asking alt text as used here),
-	// and plain placement fields under it, Alt text and Credit, so a photo
-	// from the tray can be described without JavaScript. The fields show
-	// while the key is a tray photo or has a placement (for a drafter, only
-	// a key drafter_visible_keys names), and are read for the key they were
-	// shown for only.
+	// Choose image… (the picker with the tray) and, under it, the place's
+	// fields (place_fields), shown for every image the field names that the
+	// viewer may see (a drafter only what drafter_visible_keys names) and
+	// filled from this place's own placement for that image, which the editor
+	// starts from the place's live words (with_live_words), never another
+	// place's. They are read for the key they were shown for only.
 	//
 	// Holds the editor's placements by reference: the picker's placement
 	// replaces this field's entry there. The robot hero and the sponsor logo
-	// use it; Task 7's event editor has no image.
+	// use it; the event editor has no image.
 	class placed_image_field
 	{
 	public:
@@ -71,9 +107,9 @@ namespace admin
 
 		// Whether a key may be saved is item_draft_refusal's question
 		// (draft_checks.hpp); these show its answer. clear_error() before
-		// each check reaches the image; mark() with its image mark, which
-		// for a tray photo with no alt text also shows the fields to write
-		// it in, for `key`.
+		// each check reaches the image; mark() with its image mark: a key's
+		// on the key field, a missing description's on Alt text, whose
+		// fields it shows for `key` if they were not.
 		void clear_error();
 		void mark(const std::string& key, const draft_field_mark& mark);
 
@@ -87,10 +123,8 @@ namespace admin
 		const render_context&   m_ctx;
 		std::vector<placement>& m_placements;
 
-		form_field            m_key;
-		Wt::WContainerWidget* m_box{nullptr};
-		form_field            m_alt;
-		form_field            m_credit;
-		std::string           m_shown_key;
+		form_field   m_key;
+		place_fields m_fields;
+		std::string  m_shown_key;
 	};
 } // namespace admin

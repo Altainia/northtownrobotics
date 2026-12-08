@@ -5,11 +5,19 @@
 
 #include <string>
 
+#include "place.hpp"
+
 struct asset_entry
 {
 	long long   id{0};
 	std::string key;
 	std::string path;
+	// Read-only, for the alt-text-per-use migration: an old manifest's image
+	// carried one description for every place it was shown, and the migration
+	// copies it onto each of them. parse_manifest reads them; nothing requires
+	// them, and serialise_manifest writes them back only while the manifest
+	// is unmigrated (no "places"). The words a page draws are the place's
+	// (media::place_words).
 	std::string alt_text;
 	std::string credit;
 	int         width{0};
@@ -20,7 +28,9 @@ struct asset_record
 {
 	std::string key;
 	std::string path;
-	std::string alt_text; // NOT NULL via Dbo; non-empty enforced by media::scan
+	// Mirrors asset_entry's read-only alt_text until the migration has run;
+	// nothing checks it.
+	std::string alt_text;
 	std::string credit;
 	int         width{0};
 	int         height{0};
@@ -45,7 +55,19 @@ struct media_item_entry
 	std::string caption;
 	std::string asset_key;
 	int         ordinal{0};
+	// This photo's words in this album: the place is the album entry.
+	media::place_words words;
 };
+
+// The three columns a place's words take, on every record that is a place.
+// Added by the media domain's version 3 migration (media_db.cpp).
+template<class Action>
+void persist_words(Action& a, std::string& alt_text, std::string& credit, bool& decorative)
+{
+	Wt::Dbo::field(a, alt_text, "alt_text");
+	Wt::Dbo::field(a, credit, "credit");
+	Wt::Dbo::field(a, decorative, "decorative");
+}
 
 struct media_item_record
 {
@@ -54,6 +76,9 @@ struct media_item_record
 	std::string caption;
 	std::string asset_key;
 	int         ordinal{0};
+	std::string alt_text;
+	std::string credit;
+	bool        decorative{false};
 
 	template<class Action>
 	void persist(Action& a)
@@ -63,6 +88,7 @@ struct media_item_record
 		Wt::Dbo::field(a, caption, "caption");
 		Wt::Dbo::field(a, asset_key, "asset_key");
 		Wt::Dbo::field(a, ordinal, "ordinal");
+		persist_words(a, alt_text, credit, decorative);
 	}
 };
 
@@ -77,6 +103,8 @@ struct alumni_entry
 	std::string note;
 	std::string asset_key;
 	bool        published{false};
+	// The words for this alumnus's photo.
+	media::place_words words;
 };
 
 struct alumni_record
@@ -87,6 +115,9 @@ struct alumni_record
 	std::string note;
 	std::string asset_key;
 	bool        published{false};
+	std::string alt_text;
+	std::string credit;
+	bool        decorative{false};
 
 	template<class Action>
 	void persist(Action& a)
@@ -97,6 +128,7 @@ struct alumni_record
 		Wt::Dbo::field(a, note, "note");
 		Wt::Dbo::field(a, asset_key, "asset_key");
 		Wt::Dbo::field(a, published, "published");
+		persist_words(a, alt_text, credit, decorative);
 	}
 };
 
@@ -114,6 +146,8 @@ struct staff_entry
 	bool        published{false};
 	// The coach's photo, like an alumni entry's; empty means no photo.
 	std::string asset_key;
+	// The words for that photo.
+	media::place_words words;
 };
 
 struct staff_record
@@ -125,6 +159,9 @@ struct staff_record
 	bool        published{false};
 	// Added by the media domain's version 2 migration (media_db.cpp).
 	std::string asset_key;
+	std::string alt_text;
+	std::string credit;
+	bool        decorative{false};
 
 	template<class Action>
 	void persist(Action& a)
@@ -135,5 +172,25 @@ struct staff_record
 		Wt::Dbo::field(a, ordinal, "ordinal");
 		Wt::Dbo::field(a, published, "published");
 		Wt::Dbo::field(a, asset_key, "asset_key");
+		persist_words(a, alt_text, credit, decorative);
+	}
+};
+
+// A content place's words (media::place_entry), keyed by its spelling,
+// "section:12". Created by the media domain's version 3 migration.
+struct place_record
+{
+	std::string place;
+	std::string image_key;
+	std::string alt_text;
+	std::string credit;
+	bool        decorative{false};
+
+	template<class Action>
+	void persist(Action& a)
+	{
+		Wt::Dbo::field(a, place, "place");
+		Wt::Dbo::field(a, image_key, "image_key");
+		persist_words(a, alt_text, credit, decorative);
 	}
 };

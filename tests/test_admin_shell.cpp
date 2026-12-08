@@ -345,7 +345,15 @@ namespace
 		auto placed    = section;
 		placed.page_id = page.id;
 		placed.ordinal = 1;
-		fixture.content.add_section(placed);
+		const auto id  = fixture.content.add_section(placed);
+		// Its image described where it is shown, so what these tests decide
+		// is the layout, not whether the place has words.
+		if(!section.asset_key.empty())
+		{
+			fixture.media.upsert_place({.key       = {.kind = media::place_kind::section, .id = id},
+			                            .image_key = section.asset_key,
+			                            .words     = {.alt_text = "Described here"}});
+		}
 
 		auto         ctx = fixture.context();
 		content_page view{page, ctx};
@@ -627,7 +635,7 @@ TEST_CASE("a gallery is rendered only when one of its photos resolves", "[conten
 	editor_fixture fixture;
 	fixture.media.upsert_asset({.key = "album.shown", .path = "img/shown.jpg", .alt_text = "A robot"});
 	fixture.media.upsert_media_item({.year = 2024, .album = "only-missing", .caption = "Gone", .asset_key = "album.gone"});
-	fixture.media.upsert_media_item({.year = 2024, .album = "one-shown", .caption = "NEEDS-INPUT: caption", .asset_key = "album.shown"});
+	fixture.media.upsert_media_item({.year = 2024, .album = "one-shown", .caption = "NEEDS-INPUT: caption", .asset_key = "album.shown", .words = {.alt_text = "A robot"}});
 	fixture.media.upsert_media_item({.year = 2024, .album = "one-shown", .caption = "Gone too", .asset_key = "album.gone"});
 
 	section_entry empty;
@@ -876,7 +884,6 @@ TEST_CASE("the dashboard lists unused images with a thumbnail and unlisted files
 	const auto unused = section_html(*screen, "dashboard-unused");
 	CHECK(count_of(unused, "<li") == 1);
 	CHECK(unused.find("nobody.uses.this") != std::string::npos);
-	CHECK(unused.find("An image nothing refers to") != std::string::npos);
 	CHECK(unused.find("src=\"/asset/img/unused.png\"") != std::string::npos);
 	CHECK(unused.find("alt=\"\"") != std::string::npos);
 
@@ -1051,7 +1058,7 @@ TEST_CASE("the dashboard still lists images when the image list only fails valid
 }
 
 // The same validation-only failure with nothing else to count: the one image
-// is referenced and on disk, and only its empty alt text is wrong. Zero rows
+// is referenced and on disk, and only a place with no words is wrong. Zero rows
 // must not read as "Nothing needs attention right now." above the sentence
 // saying the image list has errors.
 TEST_CASE("an image list that only fails validation has its own glance row, never the empty sentence", "[glance]")
@@ -1063,7 +1070,7 @@ TEST_CASE("an image list that only fails validation has its own glance row, neve
 	fixture.write_media_file("img/present.png");
 	{
 		std::ofstream out{fixture.media_root / "manifest.json", std::ios::binary};
-		out << R"({ "assets": [ { "key": "robot.hero", "file": "img/present.png", "alt": "" } ] })";
+		out << R"({ "assets": [ { "key": "robot.hero", "file": "img/present.png" } ], "places": [ { "place": "robot:1", "image": "robot.hero", "alt": "" } ] })";
 	}
 
 	robot_entry robot;
@@ -1094,8 +1101,11 @@ TEST_CASE("an image list that only fails validation has its own glance row, neve
 	const auto tile = render(*link);
 	CHECK(tile.find("Image list has problems") != std::string::npos);
 	CHECK(tile.find("The image list has errors") != std::string::npos);
-	// The one tile: nothing else has a count to give.
-	CHECK(count_of(glance, "class=\"admin-tile-count\"") == 1);
+	// Two tiles: the problems, and the robot's place, whose malformed entry
+	// the gate dropped, so its image shows with no words (Missing
+	// descriptions). Nothing else has a count to give.
+	CHECK(count_of(glance, "class=\"admin-tile-count\"") == 2);
+	CHECK(find_by_id<Wt::WAnchor>(*screen, "tile-descriptions") != nullptr);
 }
 
 TEST_CASE("the dashboard's export button writes fixtures under the app root")
@@ -1475,7 +1485,6 @@ TEST_CASE("adopting an unlisted file moves it to the unused list", "[review]")
 	click(*screen, "review-adopt");
 	type_into(*screen, "review-adopt-key-select", "Another key…");
 	type_into(*screen, "review-adopt-key-other", "found.photo");
-	type_into(*screen, "review-adopt-alt", "A photo somebody left");
 	// Two ways back, each saying what it gives up: the form's ends the
 	// adding, the question's goes back to the form.
 	CHECK(find_by_id<Wt::WPushButton>(*screen, "review-cancel")->text().toUTF8() == "Cancel adding");
@@ -1514,7 +1523,6 @@ TEST_CASE("adopting an unlisted SVG says what the cleaner removed", "[review][sv
 	click(*screen, "review-adopt");
 	type_into(*screen, "review-adopt-key-select", "Another key…");
 	type_into(*screen, "review-adopt-key-other", "drawing");
-	type_into(*screen, "review-adopt-alt", "A drawing somebody left");
 	click(*screen, "review-adopt-continue");
 	click(*screen, "review-confirm-action");
 
@@ -1639,7 +1647,6 @@ TEST_CASE("adopting a file under a missing key takes that row off the missing li
 	REQUIRE(chooser->count() == 3);
 	CHECK(chooser->itemText(1).toUTF8().starts_with("found.photo — "));
 	chooser->setCurrentIndex(1);
-	type_into(*screen, "review-adopt-alt", "The photo the page was waiting for");
 	click(*screen, "review-adopt-continue");
 	click(*screen, "review-confirm-action");
 
@@ -1707,7 +1714,6 @@ TEST_CASE("continuing without choosing a key refuses against the select", "[revi
 
 	click(*screen, "dashboard-unlisted-review-1");
 	click(*screen, "review-adopt");
-	type_into(*screen, "review-adopt-alt", "Some alt text");
 	click(*screen, "review-adopt-continue");
 
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "review-confirmation")->is_open());
@@ -1779,7 +1785,6 @@ TEST_CASE("a review action by a session demoted since the popup opened is refuse
 		click(*screen, "review-adopt");
 		type_into(*screen, "review-adopt-key-select", "Another key…");
 		type_into(*screen, "review-adopt-key-other", "found.photo");
-		type_into(*screen, "review-adopt-alt", "A photo somebody left");
 		click(*screen, "review-adopt-continue");
 	}
 	SECTION("removing an unused image")
@@ -1803,6 +1808,68 @@ TEST_CASE("a review action by a session demoted since the popup opened is refuse
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "found.png"));
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "unused.png"));
 	CHECK(fixture.manifest.load().on_disk_text == before);
+}
+
+TEST_CASE("the unused review names the image's key and file and where it is used, never words of its own",
+          "[review][alt_per_use]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	fixture.write_media_file("img/unused.png");
+	media::manifest_document document;
+	asset_entry              unused;
+	unused.key      = "nobody.uses";
+	unused.path     = "img/unused.png";
+	unused.alt_text = "Old words of the image itself";
+	document.assets.push_back(unused);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(unused_page, ctx);
+	REQUIRE(screen != nullptr);
+
+	SECTION("nothing uses it")
+	{
+		click(*screen, first_review(*screen, "dashboard-unused-review-"));
+		const auto html = render(*find_by_id<ui::modal_dialog>(*screen, "review-dialog"));
+		CHECK(html.find(">Used in<") != std::string::npos);
+		CHECK(render(*find_by_id<Wt::WWidget>(*screen, "review-used-in")).find(">Nowhere<") != std::string::npos);
+		CHECK(html.find(">img/unused.png<") != std::string::npos);
+		CHECK(html.find("Old words of the image itself") == std::string::npos);
+		CHECK(html.find(">Alt text<") == std::string::npos);
+	}
+
+	SECTION("used since the list was drawn: each place with its own words")
+	{
+		auto now = fixture.manifest.load();
+		for(const auto& [album, words]: {std::pair{std::string{"2025"}, media::place_words{.alt_text = "Our team at the "
+		                                                                                               "regional"}},
+		                                 std::pair{std::string{"2024"}, media::place_words{.decorative = true}}})
+		{
+			media_item_entry item;
+			item.asset_key = "nobody.uses";
+			item.album     = album;
+			item.year      = 2025;
+			item.ordinal   = 1;
+			item.words     = words;
+			now.document.media_items.push_back(item);
+		}
+		alumni_entry grad;
+		grad.name      = "A Graduate";
+		grad.grad_year = 2020;
+		grad.asset_key = "nobody.uses";
+		now.document.alumni.push_back(grad);
+		REQUIRE(fixture.manifest.save(now.document, now.on_disk_text).ok);
+
+		click(*screen, first_review(*screen, "dashboard-unused-review-"));
+		const auto used = render(*find_by_id<Wt::WWidget>(*screen, "review-used-in"));
+		CHECK(used.find("Gallery: 2025: Our team at the regional") != std::string::npos);
+		CHECK(used.find("Gallery: 2024: Decorative") != std::string::npos);
+		CHECK(used.find("Alumni photo: No description") != std::string::npos);
+	}
 }
 
 // ── The Inbox tab (sub-project 11, §2) ───────────────────────────────────────
@@ -2310,7 +2377,6 @@ TEST_CASE("an adopt that creates the first unused image brings the table back wi
 	click(*screen, "review-adopt");
 	type_into(*screen, "review-adopt-key-select", "Another key…");
 	type_into(*screen, "review-adopt-key-other", "found.photo");
-	type_into(*screen, "review-adopt-alt", "A photo somebody left");
 	click(*screen, "review-adopt-continue");
 	click(*screen, "review-confirm-action");
 

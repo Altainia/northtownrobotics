@@ -266,6 +266,23 @@ namespace
 			return manifest.save(document, manifest.load().on_disk_text);
 		}
 
+		// A migrated manifest (it has "places") listing `keys`, a file each
+		// under img/, and giving `places` their words.
+		media::save_result seed_described(const std::vector<std::string>& keys,
+		                                  std::vector<media::place_entry>  places = {})
+		{
+			media::manifest_document doc;
+			for(const auto& key: keys)
+			{
+				write_media_file("img/" + key + ".png");
+				doc.assets.push_back(asset_entry{.id = 0, .key = key, .path = "img/" + key + ".png", .alt_text = {},
+				                                 .credit = {}, .width = 0, .height = 0});
+			}
+			doc.places             = std::move(places);
+			doc.has_places_section = true;
+			return seed_manifest(doc);
+		}
+
 		long long add_page(const std::string& slug, bool published)
 		{
 			page_entry p;

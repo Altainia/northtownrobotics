@@ -132,7 +132,7 @@ TEST_CASE("an upload's file is never in img/ before its entry exists", "[media_s
 	first_write_recorder recorder{fixture.media, fixture.media_root, fixture.media_root / "img" / "robot-tim-hero.png"};
 	auto                 ctx = context_with(fixture, recorder);
 
-	CHECK(admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png()).empty());
+	CHECK(admin::accept_upload(ctx, "robot.tim.hero", valid_png()).empty());
 
 	// img/ is served straight from disk. A file there with no entry is
 	// reachable by anyone who guesses its name, so it must not be there
@@ -152,7 +152,7 @@ TEST_CASE("a finished upload names img/ and leaves nothing in pending/", "[media
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 
 	auto ctx = fixture.context();
-	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png()).empty());
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", valid_png()).empty());
 
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.errors.empty());
@@ -308,7 +308,7 @@ TEST_CASE("an upload the manifest refuses leaves nothing in pending/", "[media_s
 	media::manifest_writer elsewhere_writer{fixture.media, elsewhere};
 	auto                   ctx = context_with(fixture, elsewhere_writer);
 
-	CHECK_FALSE(admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png()).empty());
+	CHECK_FALSE(admin::accept_upload(ctx, "robot.tim.hero", valid_png()).empty());
 	CHECK(elsewhere_writer.load().document.assets.empty());
 	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "pending" / "robot-tim-hero.png"));
 
@@ -329,7 +329,7 @@ TEST_CASE("an unfinished upload's pending/ name is a collision too", "[media_sto
 
 	// A different key that slugifies to the same filename.
 	auto       ctx     = fixture.context();
-	const auto refusal = admin::accept_upload(ctx, "robot!tim@hero", "A different Tim", valid_png());
+	const auto refusal = admin::accept_upload(ctx, "robot!tim@hero", valid_png());
 	CHECK(refusal.find("robot.tim.hero") != std::string::npos);
 
 	// The unfinished upload's staged bytes are untouched, and it still owns
@@ -358,7 +358,7 @@ TEST_CASE("an upload whose filename is taken by an unlisted file is refused, and
 	for(const auto* key: {"team.photo", "team.staged"})
 	{
 		CAPTURE(key);
-		const auto refusal = admin::accept_upload(ctx, key, "The team", valid_png());
+		const auto refusal = admin::accept_upload(ctx, key, valid_png());
 		CHECK(refusal.find("already in the image directory") != std::string::npos);
 	}
 
@@ -376,9 +376,9 @@ TEST_CASE("re-uploading a listed key still replaces its own file", "[media_store
 
 	editor_fixture fixture{"store-own-file"};
 	auto           ctx = fixture.context();
-	REQUIRE(admin::accept_upload(ctx, "team.photo", "The team", valid_png("first")).empty());
+	REQUIRE(admin::accept_upload(ctx, "team.photo", valid_png("first")).empty());
 	const auto first = read_bytes(fixture.media_root / "img" / "team-photo.png");
-	CHECK(admin::accept_upload(ctx, "team.photo", "The team", valid_png("second")).empty());
+	CHECK(admin::accept_upload(ctx, "team.photo", valid_png("second")).empty());
 	const auto second = read_bytes(fixture.media_root / "img" / "team-photo.png");
 	CHECK_FALSE(second.empty());
 	CHECK(second != first);
@@ -424,7 +424,7 @@ TEST_CASE("a re-upload over a linked unfinished upload never writes into the pub
 	media::manifest_writer elsewhere_writer{fixture.media, elsewhere};
 	auto                   ctx = context_with(fixture, elsewhere_writer);
 
-	CHECK_FALSE(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", valid_png()).empty());
+	CHECK_FALSE(admin::accept_upload(ctx, "robot.tim.hero", valid_png()).empty());
 	CHECK(read_bytes(fixture.media_root / "img" / "robot-tim-hero.png") == "the published image");
 
 	std::error_code ec;
@@ -596,10 +596,10 @@ TEST_CASE("a re-upload under a new filename deletes the old file", "[media_store
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 	auto ctx = fixture.context();
 
-	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_jpeg()).empty());
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", valid_jpeg()).empty());
 	REQUIRE(std::filesystem::exists(fixture.media_root / "img" / "robot-tim-hero.jpg"));
 
-	CHECK(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", valid_png()).empty());
+	CHECK(admin::accept_upload(ctx, "robot.tim.hero", valid_png()).empty());
 
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.errors.empty());
@@ -624,7 +624,7 @@ TEST_CASE("a re-upload of an adopted image deletes the file it was adopted under
 	REQUIRE(fixture.seed_manifest(document).ok);
 
 	auto ctx = fixture.context();
-	CHECK(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", valid_png()).empty());
+	CHECK(admin::accept_upload(ctx, "robot.tim.hero", valid_png()).empty());
 	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / "IMG_0412.png"));
 	CHECK(asset_named(fixture.manifest.load().document, "robot.tim.hero")->path == "img/robot-tim-hero.png");
 }
@@ -643,7 +643,7 @@ TEST_CASE("a re-upload keeps the old file when another entry still names it", "[
 	REQUIRE(fixture.seed_manifest(document).ok);
 
 	auto ctx = fixture.context();
-	CHECK(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", valid_png()).empty());
+	CHECK(admin::accept_upload(ctx, "robot.tim.hero", valid_png()).empty());
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "shared.png"));
 	const auto reloaded = fixture.manifest.load();
 	CHECK(reloaded.errors.empty());
@@ -667,7 +667,7 @@ TEST_CASE("a re-upload that cannot be finished keeps the old file", "[media_stor
 	std::filesystem::create_directories(fixture.media_root / "img" / "robot-tim-hero.png");
 
 	auto ctx = fixture.context();
-	CHECK_FALSE(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", valid_png()).empty());
+	CHECK_FALSE(admin::accept_upload(ctx, "robot.tim.hero", valid_png()).empty());
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "IMG_0412.png"));
 	CHECK(fixture.manifest.load().errors.empty());
 }
@@ -686,7 +686,7 @@ TEST_CASE("an upload that must not replace refuses an already-listed key", "[med
 	const auto before = fixture.manifest.load().on_disk_text;
 
 	auto       ctx     = fixture.context();
-	const auto refusal = admin::accept_upload(ctx, " robot.tim.hero ", "Someone else", valid_png(),
+	const auto refusal = admin::accept_upload(ctx, " robot.tim.hero ", valid_png(),
 	                                          admin::existing_key::refuse);
 	CHECK(refusal == "That key is already an image — choose it on the Choose tab, or use a different key.");
 	CHECK(fixture.manifest.load().on_disk_text == before);
@@ -694,7 +694,7 @@ TEST_CASE("an upload that must not replace refuses an already-listed key", "[med
 	CHECK(empty_or_absent(fixture.media_root / "pending"));
 
 	// A new key is still accepted on the same path.
-	CHECK(admin::accept_upload(ctx, "robot.new", "A new one", valid_png(), admin::existing_key::refuse).empty());
+	CHECK(admin::accept_upload(ctx, "robot.new", valid_png(), admin::existing_key::refuse).empty());
 }
 
 // F3: between steps 3 and 4 the img/ copy belongs to the unfinished upload.

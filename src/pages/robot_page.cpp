@@ -88,7 +88,7 @@ robot_page::robot_page(const robot_entry& robot, image_source& images, const std
 	if(!robot.hero_asset_key.empty())
 	{
 		images.begin_item("robot-hero");
-		if(auto hero = make_asset_image(images, robot.hero_asset_key))
+		if(auto hero = make_asset_image(images, robot.hero_asset_key, images.words_for({.kind = media::place_kind::robot, .id = robot.id}, robot.hero_asset_key)))
 		{
 			addWidget(std::move(hero));
 		}
@@ -103,7 +103,7 @@ robot_page::robot_page(const robot_entry& robot, image_source& images, const std
 	std::vector<std::pair<std::unique_ptr<Wt::WWidget>, std::string>> photos;
 	for(const auto& item: images.load_album(robot.slug))
 	{
-		if(auto image = make_asset_image(images, item.asset_key))
+		if(auto image = make_asset_image(images, item.asset_key, item.words))
 		{
 			photos.emplace_back(std::move(image), item.caption);
 		}

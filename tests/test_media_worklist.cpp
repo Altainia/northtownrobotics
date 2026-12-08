@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -1265,4 +1266,111 @@ TEST_CASE("a removed account's copies go with it and stop pinning a tray photo",
 	CHECK(fx.drafts.find_unsaved(ben->user_id, admin::entity_kind::page, page).has_value());
 	CHECK_FALSE(fx.drafts.keys_in_use().contains(photo.key));
 	CHECK_FALSE(fx.drafts.tray_keys_in_use().contains(photo.key));
+}
+
+// ── Missing descriptions (alt text per use) ────────────────────────────────
+
+TEST_CASE("find_undescribed_places lists every place whose image resolves and has no words", "[worklist][descriptions]")
+{
+	content_db db{":memory:"};
+	const auto page_id = add_page(db, "frc", "FRC", true);
+	// No place at all: undescribed.
+	const auto bare = add_section(db, page_id, 1, "hero", "img.shared");
+	// Decorative: described.
+	const auto decorative = add_section(db, page_id, 2, "hero", "img.shared");
+	// Words written for another image: undescribed for this one.
+	const auto stale = add_section(db, page_id, 3, "hero", "img.shared");
+	// Described.
+	const auto good = add_section(db, page_id, 4, "hero", "img.shared");
+	// Its image is not in the list: Missing, never undescribed.
+	add_section(db, page_id, 5, "hero", "img.gone");
+
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Rex";
+	robot.slug           = "rex-2025";
+	robot.hero_asset_key = "img.shared";
+	const auto robot_id  = db.add_robot(robot);
+
+	media::manifest_document doc;
+	doc.assets.push_back(asset("img.shared", "img/shared.png"));
+	doc.has_places_section = true;
+	const auto place = [](long long id, const std::string& image, media::place_words words)
+	{ return media::place_entry{.key = {.kind = media::place_kind::section, .id = id}, .image_key = image, .words = words}; };
+	doc.places.push_back(place(decorative, "img.shared", {.alt_text = {}, .credit = {}, .decorative = true}));
+	doc.places.push_back(place(stale, "img.other", {.alt_text = "Old words", .credit = {}, .decorative = false}));
+	doc.places.push_back(place(good, "img.shared", {.alt_text = "The pit", .credit = {}, .decorative = false}));
+
+	// An album photo with blank words, and one described.
+	media_item_entry blank_item;
+	blank_item.year      = 2024;
+	blank_item.album     = "2024";
+	blank_item.asset_key = "img.shared";
+	blank_item.words     = {.alt_text = "   ", .credit = "Ava", .decorative = false};
+	doc.media_items.push_back(blank_item);
+	media_item_entry good_item = blank_item;
+	good_item.words            = {.alt_text = "The stands", .credit = {}, .decorative = false};
+	doc.media_items.push_back(good_item);
+
+	// A coach's photo with no words, an alumnus's Decorative one, and a
+	// coach whose photo is missing.
+	staff_entry coach;
+	coach.name      = "Bare Coach";
+	coach.asset_key = "img.shared";
+	doc.staff.push_back(coach);
+	staff_entry missing_coach;
+	missing_coach.name      = "Missing Coach";
+	missing_coach.asset_key = "img.gone";
+	doc.staff.push_back(missing_coach);
+	alumni_entry alumnus;
+	alumnus.name      = "Decorative Graduate";
+	alumnus.asset_key = "img.shared";
+	alumnus.words     = {.alt_text = {}, .credit = {}, .decorative = true};
+	doc.alumni.push_back(alumnus);
+
+	const auto refs       = admin::collect_image_references(db, doc);
+	const auto undescribed = admin::find_undescribed_places(refs, doc);
+
+	std::vector<std::pair<admin::reference_kind, std::string>> found;
+	for(const auto& ref: undescribed)
+	{
+		found.emplace_back(ref.kind, ref.edit_path);
+	}
+	const auto has = [&found](admin::reference_kind kind, const std::string& path)
+	{ return std::ranges::find(found, std::pair{kind, path}) != found.end(); };
+
+	// The bare section, the stale one, the robot (no place), the blank album
+	// photo and the bare coach: five, each linking its editor.
+	CHECK(undescribed.size() == 5);
+	CHECK(std::ranges::count(found, std::pair{admin::reference_kind::section, std::string{"/admin/pages/frc"}}) == 2);
+	CHECK(has(admin::reference_kind::robot, "/admin/robots/" + std::to_string(robot_id)));
+	CHECK(has(admin::reference_kind::gallery_entry, "/admin/media"));
+	CHECK(has(admin::reference_kind::staff_photo, "/admin/media/people"));
+	CHECK_FALSE(std::ranges::any_of(undescribed, [](const admin::image_reference& r)
+	                                { return r.kind == admin::reference_kind::alumni || r.key == "img.gone"; }));
+	std::vector<long long> ids;
+	for(const auto& ref: undescribed)
+	{
+		if(ref.kind == admin::reference_kind::section)
+		{
+			ids.push_back(ref.owner_id);
+		}
+	}
+	CHECK(std::ranges::find(ids, bare) != ids.end());
+	CHECK(std::ranges::find(ids, stale) != ids.end());
+	for(const auto& ref: undescribed)
+	{
+		CHECK(admin::words_summary(ref.words.value_or(media::place_words{})) == "No description");
+	}
+}
+
+TEST_CASE("a draft's references are never undescribed: its words are its placements", "[worklist][descriptions]")
+{
+	media::manifest_document doc;
+	doc.assets.push_back(asset("img.shared", "img/shared.png"));
+	const std::vector<admin::image_reference> refs{
+	  {.kind = admin::reference_kind::draft, .key = "img.shared", .label = "Draft of the FRC page",
+	   .view_path = "/admin/pages/frc", .owner_id = 1},
+	};
+	CHECK(admin::find_undescribed_places(refs, doc).empty());
 }

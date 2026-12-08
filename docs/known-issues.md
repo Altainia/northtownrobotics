@@ -691,8 +691,8 @@ member's email; this coach, with that person's row already open, edits only the 
 The mutate lambda writes every field of that row back from this coach's own (now-stale) form
 controls, including the email field neither this coach nor this click ever touched, silently
 reverting the other admin's correction — and reports "Saved.", as if nothing were lost. The same
-shape exists on `media_editor`'s asset rows (alt text and credit are both written back
-unconditionally the same way). Catching this needs a PER-ROW baseline — what did this specific
+shape exists on `media_editor`'s gallery entry rows (caption, album, year, order and the photo's
+words in that album are all written back unconditionally the same way). Catching this needs a PER-ROW baseline — what did this specific
 row look like when this screen last rendered it, not what does the whole file look like right
 now — which is a real design change, not a one-line fix, so it is recorded here rather than
 patched.
@@ -2172,6 +2172,50 @@ Left after team documents (2026-12-07):
   `on_confirm` lambdas copy `self` and `t` without saying why.
 - **No upload preview** on `/admin/documents/new` when that page loads without scripts and then gains them
   (the popup always has one); `ui::scripted_slot` is the tool for it.
+
+Left after alt text per use (2026-12-08):
+
+- **People: a changed photo cannot keep its words** (`people_editor.cpp`, the photo-change rule): a save
+  whose photo changed while the words equal those drawn is refused, so retyping them is refused too, and a
+  Decorative coach photo cannot be swapped while staying Decorative. Blank the row's place fields on the
+  key's `changed()` (as `placed_image_field::key_changed` does) and drop the equality rule.
+- **A People row with no photo discards typed words** silently; hide the fields while the key is empty.
+- **The tray preview says a Decorative placement has no alt text** (`image_picker.cpp`, reading
+  `alt_text` alone); check `words().described()`.
+- **`manifest_writer::save` does not refuse an unmigrated candidate over a migrated file** (no caller can
+  build one today); one line in step 1c. And `alt_migration`'s exact-sentence error matching assumes the
+  migration only adds places: say so in a comment at `errors_not_in`.
+- **A parse-level manifest error** (an array entry that is not an object, a duplicated top-level key)
+  still refuses the migration, and the site shows no images until the file is fixed by hand; the stderr
+  line says so. The CMS writer never produces such a file.
+- **Publish messages**: `places_failed`'s "so those images are not shown yet" is untrue for places whose
+  words already matched; a Publish refused by `places_refusal` names no image or section; the
+  `was_missing` adoption sentence on the dashboard still says every place shows the image when some are
+  undescribed (build it from `shown_now`).
+- **Leftover places**: a section deleted by a publish whose place step failed, and then republished, keeps
+  its `section:<id>` entry; places left by deletes before this change are never cleaned up. None draws.
+  A text-only page or robot delete reports "Its image descriptions could not be removed…" when the image
+  list fails to parse even though it had no image place (collect only image sections).
+- **Tray keys named only by live content** (a section whose `photo.*` image entry was deleted) are not
+  taken, so a new tray photo could get that key and, once published, become that section's image.
+- **Album: undoing a removal asks for words** that are never written (the live item keeps its own), and
+  leaves a stray placement in the draft.
+- **An untouched draft saved before this change looks unsaved to the server** (its stored placements
+  differ from the seeded ones), so Preview stores an unsaved copy and Unpublish saves first.
+- **Tests**: the place-failure test does not cover remapping a new section's id (move `before_places`
+  after `ops.places()`); the missing-file publish tests cover pages only; `claimers == 1` in
+  `draft_publish_steps.cpp` is untested; no test migrates a Not-on-site page, robot or sponsor; no test of a
+  first save with no manifest; `draft_preview` keys the place on `live.id` where renderers use `entry.id`
+  (equal today); no `javaScriptEnabled: false` test for the gallery-row and People-row words;
+  `chooseInPicker` fills alt text when empty, so no e2e pins that the picker never fills words from another
+  place; `test_admin_shell` lost an alt assertion with nothing in its place; `plantUndescribedRobot` reads
+  its id back by a fixed slug.
+- **Small hygiene**: `media_db`'s `to_entry` turns an unreadable stored place key into `section:0`
+  silently; a stale "alt text silently blanked" round-trip comment in `manifest_writer`; the
+  `apply_place_writes` declaration sits inside `write_place_words`'s doc comment; the "is listed" rule is
+  written twice (`places_with_images`, `photo_words`); `asset-file-<key>` uses the raw key where the row
+  uses `form_id_part`; `album_words` repeats `place_fields::get()`'s normalisation; an indentation slip in
+  `admin.spec.ts`.
 
 ---
 
@@ -3653,7 +3697,7 @@ is an edit, so `media/backups/` keeps a copy of the manifest naming the old entr
 credit and path), as it keeps every edit's — the help text under the box says so. The file
 itself is gone, so restoring that backup by hand gives a manifest that **fails validation**:
 `validate_manifest` refuses an entry whose file is missing ("media: asset '<key>' file not found
-on disk"), the same startup check that refuses empty alt text. Remove that entry, or put its file
+on disk"), the same startup check that drops a malformed place. Remove that entry, or put its file
 back, before restoring such a backup. Both boxes are
 offered only where Delete is (`may_edit_content`), and a ticked, key-changing Save re-reads the
 actor first, refusing with "Nothing was saved: …" for a demoted session.
@@ -4454,14 +4498,23 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   NEEDS-INPUT url anyway. The cost: a bad live website stays until someone types a real one, which is
   then checked.
 - **A preview shows more than the item.** A sponsor's preview is the whole sponsors section (every
-  tier) and an event's the whole schedule, with the draft drawn in place, for context. A listed logo
-  key shared by two sponsors previews the draft's alt text on both cards, because a publish rewrites
-  that key's alt text everywhere. A preview keeps the "Our robots" link to a Not-on-site robot (a
-  visitor's page drops that line).
+  tier) and an event's the whole schedule, with the draft drawn in place, for context. A preview keeps
+  the "Our robots" link to a Not-on-site robot (a visitor's page drops that line).
 - **A robot's gallery follows its slug.** The draft's album changes name the draft's slug; a publish
   that changes the slug moves the live album first (`move_robot_album`) and then applies the changes.
   If the move fails, the content is live, the message says so, and the album changes are applied under
   the new slug, so the old album's photos need moving by hand on `/admin/media`.
+- **A publish writes its places' words after the content, in one image-list save.** A new section's
+  place is keyed by the id the content write gave it, so the words cannot go first. If that save fails,
+  the content and its History entry stay, the places it would have described are drawn as nothing,
+  and the draft is rewritten to hold its placements (named by the live ids) and any album changes,
+  so Publish again writes them; the message says so (`places_failed`). An image list not yet migrated
+  to per-place words refuses a publish with an image place before anything is written, until a
+  restart migrates it.
+- **A drafter is not asked to describe an image they may not see.** A section or item keeping an image
+  a coach put there, outside `drafter_visible_keys`, is not asked for a description at Save draft (its
+  fields are not shown to the drafter); Publish asks whoever publishes, and refuses until it is
+  described.
 - **Unpublish… saves what is typed first**, as Save & publish… does, for a page, robot, sponsor or
   event alike: the rebuild that shows it off the site would otherwise drop the typing. Typing Save
   draft would refuse (an empty name, a slug in use, an image key a drafter may not use) stops the
@@ -4777,3 +4830,38 @@ font and padding (`caretPoint`). A field whose font differs from what `getComput
 text wrapped differently by the copy, puts the list a little off; it never leaves the field's box
 vertically and never the window sideways.
 
+
+## Alt text per use: deletes and stale places
+
+- **The migration keeps the errors a manifest already has.** `media::migrate_alt_to_places` saves with
+  `save_mode::alt_migration`, which accepts a validation error the file on disk already has (an image's
+  file removed by hand, a duplicated album or staff row) and refuses only one the migration itself would
+  add. The bad entry is written back as it was, and the scan drops it and reports it at every start, as it
+  did before. Only a changed, unreadable or newly invalid file refuses the migration, and then its stderr
+  line says images are not shown on the site until it succeeds: an unmigrated manifest has no place words,
+  so nothing is drawn.
+
+- **A delete removes its places after the content, never with it.** A page, robot or sponsor delete
+  commits the content first, then removes the places in one image-list save (`admin::remove_places`).
+  When that save cannot run (the image list unreadable, or holding an error elsewhere such as a listed
+  file removed by hand), the content stays deleted, the editor says "Its image descriptions could not be
+  removed from the image list, but nothing shows them now." instead of going back to the list, the place
+  keys are logged, and the place stays in `media/manifest.json`. That is harmless to the site: a place's
+  words draw only for the image they were written for, and section ids are never reused. A History
+  restore of a deleted robot or sponsor does reuse its id: the delete normally removed its place, but when
+  that removal failed, the restored item gets its own old words back, for the same image only. The stale
+  entry is left until someone removes it by hand or deletes its image (deleting an image removes every
+  place written for it, `admin::detach_asset`); nothing lists it.
+- **A page's History revert moves words only when the match is certain.** The revert gives every section
+  a new id. A restored image section takes the words of the removed place written for its image when
+  exactly one removed place and exactly one restored section have that image; two sections showing the
+  same image are ambiguous and both are left undescribed, as is a section whose snapshot names a
+  different image. The success message counts the images left needing a description. If the image-list
+  save fails, no words move, the old places stay (stale, drawing nothing) and the message says so.
+- **A History restore otherwise brings back content, not words.** A restored robot hero or sponsor logo
+  draws only with words its place still holds for that image; a restored section with no certain match
+  is undescribed, drawn as nothing and listed on Missing descriptions until a coach describes it.
+- **A neutral tray key avoids every key the image list names**, not only the listed ones
+  (`admin::tray_taken_keys`): a stale place, or an album, coach or alumnus entry whose image was removed,
+  would otherwise give its words or its use to the next photo given that key the same day. Places left
+  by deletes made before this change are the case it was found by.

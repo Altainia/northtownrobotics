@@ -44,13 +44,26 @@
 
 namespace
 {
+	// The placement step's Done, the place described first: its words start
+	// empty (an image has none of its own, and another place's are never
+	// copied in), and an undescribed place is refused.
+	void describe_and_done(Wt::WWidget& root, const std::string& words = "Described where it is used")
+	{
+		auto* const alt = find_by_id<Wt::WFormWidget>(root, "placement-alt");
+		if(alt != nullptr && alt->valueText().empty())
+		{
+			type_into(root, "placement-alt", words);
+		}
+		click(root, "placement-done");
+	}
+
 	// The robot editor places its hero (drafts spec §4): a choice goes on to
-	// the placement step, whose Done (the alt text prefilled) sets the field.
+	// the placement step, whose Done sets the field.
 	void finish_placement(Wt::WWidget& root)
 	{
 		if(find_by_id<Wt::WPushButton>(root, "placement-done") != nullptr)
 		{
-			click(root, "placement-done");
+			describe_and_done(root);
 		}
 	}
 	// A tile is a <button> container, not a WPushButton, so the fixture's
@@ -166,8 +179,9 @@ TEST_CASE("choosing a tile and Use fills the field and saves nothing", "[picker]
 	REQUIRE(dialog != nullptr);
 	CHECK(dialog->is_open());
 	CHECK(text_of(*editor, "picker-dialog-title") == "Hero image for Unnamed Robot (2025)");
-	// The tiles carry the picture's own alt text.
-	CHECK(render(*dialog).find("alt=\"Tim lifting a cone\"") != std::string::npos);
+	// An image has no words of its own: a tile's picture is alt="", with
+	// its key and file name as text beside it.
+	CHECK(render(*dialog).find("alt=\"Tim lifting a cone\"") == std::string::npos);
 
 	// Nothing to Use until a tile is pressed.
 	auto* const use_before = find_by_id<Wt::WPushButton>(*editor, "picker-use");
@@ -175,6 +189,8 @@ TEST_CASE("choosing a tile and Use fills the field and saves nothing", "[picker]
 	CHECK(use_before->parent()->isHidden());
 
 	const auto tile = tile_for(*editor, "robot.tim.hero");
+	CHECK(render(*find_by_id<Wt::WWidget>(*editor, tile)).find("alt=\"\"") != std::string::npos);
+	CHECK(render(*find_by_id<Wt::WWidget>(*editor, tile)).find(">robot.png<") != std::string::npos);
 	press(*editor, tile);
 	CHECK(render(*find_by_id<Wt::WWidget>(*editor, tile)).find("aria-pressed=\"true\"") != std::string::npos);
 	auto* const use = find_by_id<Wt::WPushButton>(*editor, "picker-use");
@@ -187,10 +203,12 @@ TEST_CASE("choosing a tile and Use fills the field and saves nothing", "[picker]
 	field->changed().connect([&changed] { changed = true; });
 
 	click(*editor, "picker-use");
-	// The hero is placed (drafts spec §4): its alt text as used here, the
-	// image list's offered first, then Done.
+	// The hero is placed (drafts spec §4): its alt text as used here, which
+	// starts empty (never filled in from the image or another place), then
+	// Done.
 	CHECK(dialog->is_open());
-	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-alt")->valueText().toUTF8() == "Tim lifting a cone");
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-alt")->valueText().empty());
+	type_into(*editor, "placement-alt", "Tim lifting a cone");
 	click(*editor, "placement-done");
 	CHECK_FALSE(dialog->is_open());
 	CHECK(field->valueText().toUTF8() == "robot.tim.hero");
@@ -207,7 +225,7 @@ TEST_CASE("choosing a tile and Use fills the field and saves nothing", "[picker]
 	CHECK(fixture.revisions.recent(10).empty());
 }
 
-TEST_CASE("the search filters by key and by alt text", "[picker]")
+TEST_CASE("the search filters by key, by file name and by the words of a place that shows the image", "[picker]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -215,7 +233,17 @@ TEST_CASE("the search filters by key and by alt text", "[picker]")
 	editor_fixture fixture;
 	// Signed in: opening the picker re-checks the sign-in.
 	fixture.sign_in_as(auth::role::admin);
-	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	auto document = two_images(fixture);
+	// The sponsor logo is shown in an album, described there: the words a
+	// search can find it by. The image's own old alt text is not.
+	media_item_entry shown;
+	shown.asset_key      = "sponsor.atlas";
+	shown.album          = "2025";
+	shown.year           = 2025;
+	shown.ordinal        = 1;
+	shown.words.alt_text = "The Atlas Tube logo at the reveal";
+	document.media_items.push_back(shown);
+	REQUIRE(fixture.seed_manifest(document).ok);
 	auto        ctx = fixture.context();
 	bare_picker host;
 	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
@@ -230,11 +258,21 @@ TEST_CASE("the search filters by key and by alt text", "[picker]")
 	CHECK(tile_visible(host.root, robot));
 	CHECK_FALSE(tile_visible(host.root, sponsor));
 
-	// By alt text.
-	search(host.root, "atlas tube");
+	// By a place's words.
+	search(host.root, "tube logo at the");
 	CHECK_FALSE(tile_visible(host.root, robot));
 	CHECK(tile_visible(host.root, sponsor));
 	CHECK(text_of(host.root, "picker-matches") == "1 of 2 images match.");
+
+	// By file name.
+	search(host.root, "ROBOT.PNG");
+	CHECK(tile_visible(host.root, robot));
+	CHECK_FALSE(tile_visible(host.root, sponsor));
+
+	// Never by the image's own (unmigrated) alt text: an image has none.
+	search(host.root, "lifting a cone");
+	CHECK_FALSE(tile_visible(host.root, robot));
+	CHECK(render(host.root).find("Search by key, file name or description") != std::string::npos);
 
 	// Cleared, everything is back.
 	search(host.root, "  ");
@@ -258,7 +296,7 @@ TEST_CASE("a search with no matches, and an empty image list, each say so in a s
 		admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
 
 		search(host.root, "zebra");
-		CHECK(text_of(host.root, "picker-matches") == "No image's key or alt text contains \"zebra\".");
+		CHECK(text_of(host.root, "picker-matches") == "No image's key, file name or description contains \"zebra\".");
 		CHECK_FALSE(tile_visible(host.root, "picker-tile-0"));
 		CHECK_FALSE(tile_visible(host.root, "picker-tile-1"));
 	}
@@ -300,12 +338,10 @@ TEST_CASE("reopening after a refused upload shows no error and empty fields", "[
 
 	open();
 	type_into(host.root, "picker-upload-key", "half.typed");
-	type_into(host.root, "picker-upload-alt", "");
 	auto* const picker = find_by_id<admin::image_picker>(host.root, "image-picker");
 	REQUIRE(picker != nullptr);
-	picker->receive_upload(valid_png());
-	CHECK(text_of(host.root, "picker-summary") == "The image was not uploaded: it needs alt text.");
-	CHECK_FALSE(text_of(host.root, "picker-upload-alt-error").empty());
+	picker->receive_upload(std::string{"not an image at all"});
+	CHECK_FALSE(text_of(host.root, "picker-summary").empty());
 	// A refusal stays in the popup and chooses nothing.
 	CHECK(host.dialog->is_open());
 	CHECK_FALSE(fired);
@@ -314,9 +350,9 @@ TEST_CASE("reopening after a refused upload shows no error and empty fields", "[
 	CHECK_FALSE(fired);
 	open();
 	CHECK(text_of(host.root, "picker-summary").empty());
-	CHECK(text_of(host.root, "picker-upload-alt-error").empty());
 	CHECK(find_by_id<Wt::WLineEdit>(host.root, "picker-upload-key")->valueText().empty());
-	CHECK(find_by_id<Wt::WLineEdit>(host.root, "picker-upload-alt")->valueText().empty());
+	// The upload form asks for no words: each place describes the image.
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-upload-alt") == nullptr);
 }
 
 TEST_CASE("a successful upload in the picker fires chosen with the new key", "[picker]")
@@ -343,7 +379,6 @@ TEST_CASE("a successful upload in the picker fires chosen with the new key", "[p
 	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-tab-choose") == nullptr);
 	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-search") == nullptr);
 
-	type_into(host.root, "picker-upload-alt", "A photo uploaded from the picker");
 	find_by_id<admin::image_picker>(host.root, "image-picker")->receive_upload(valid_png());
 
 	CHECK(chosen == "new.photo");
@@ -488,7 +523,6 @@ TEST_CASE("Add image on a missing key uploads under that key and the row leaves 
 	REQUIRE(find_by_id<Wt::WWidget>(*screen, "picker-tab-choose") != nullptr);
 	CHECK(render(*find_by_id<Wt::WWidget>(*screen, "picker-tab-add")).find("aria-selected=\"true\"") !=
 	      std::string::npos);
-	type_into(*screen, "picker-upload-alt", "The first photo");
 	find_by_id<admin::image_picker>(*screen, "image-picker")->receive_upload(valid_png());
 
 	CHECK(text_of(*screen, "count-unresolved") == "1");
@@ -497,7 +531,10 @@ TEST_CASE("Add image on a missing key uploads under that key and the row leaves 
 	CHECK(missing.find("second.photo") != std::string::npos);
 	// Used the moment it exists, so it is not unused either.
 	CHECK(text_of(*screen, "count-unused").empty());
-	CHECK(render(*screen).find("Every place that refers to it shows it now.") != std::string::npos);
+	// Shown only once described (alt text per use): the section has no words
+	// yet, so the sentence says so, and Missing descriptions counts it.
+	CHECK(render(*screen).find("The places that refer to it show it once each is described") != std::string::npos);
+	CHECK(text_of(*screen, "count-undescribed") == "1");
 }
 
 TEST_CASE("Choose on a missing key re-points every reference after a summary", "[picker]")
@@ -680,7 +717,6 @@ TEST_CASE("the picker's Add tab refuses a key that is already an image", "[picke
 	                         [&fired](const std::string&) { fired = true; });
 
 	type_into(host.root, "picker-upload-key", "robot.tim.hero");
-	type_into(host.root, "picker-upload-alt", "Someone else entirely");
 	find_by_id<admin::image_picker>(host.root, "image-picker")->receive_upload(valid_png());
 
 	CHECK(text_of(host.root, "picker-summary") ==
@@ -778,7 +814,6 @@ TEST_CASE("an upload whose SVG lost something tells the caller, before chosen", 
 		   .initial_tab = admin::picker_tab::add,
 		   .removed     = [&heard](const std::string& removed) { heard.push_back("removed: " + removed); }},
 		  [&heard](const std::string& chosen) { heard.push_back("chosen: " + chosen); });
-		type_into(host.root, "picker-upload-alt", "A logo");
 	};
 
 	open("sponsor.new");
@@ -813,10 +848,9 @@ TEST_CASE("the robot editor announces what an SVG uploaded from its picker lost"
 	click(*editor, "robot-hero-asset-key-choose");
 	click(*editor, "picker-tab-add");
 	type_into(*editor, "picker-upload-key", "robot.drawing");
-	type_into(*editor, "picker-upload-alt", "A drawing of the robot");
 	find_by_id<admin::image_picker>(*editor, "image-picker")->receive_upload(svg_with_picture);
 	// The hero's placement step, then Done.
-	click(*editor, "placement-done");
+	describe_and_done(*editor);
 
 	CHECK(find_by_id<Wt::WLineEdit>(*editor, "robot-hero-asset-key")->valueText().toUTF8() == "robot.drawing");
 	CHECK(live_text(*editor) == "Added robot.drawing to the image list. Removed from the SVG: an embedded picture.");
@@ -842,12 +876,11 @@ TEST_CASE("Add image on a missing key says what an uploaded SVG lost", "[picker]
 	const auto screen = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::missing)}, ctx);
 	REQUIRE(screen != nullptr);
 	click(*screen, "dashboard-missing-add-1");
-	type_into(*screen, "picker-upload-alt", "The team logo");
 	find_by_id<admin::image_picker>(*screen, "image-picker")->receive_upload(svg_with_picture);
 
 	CHECK(live_text(*screen) ==
-	      "Uploaded the image for \"team.logo\". Every place that refers to it shows it now. Removed from the SVG: an "
-	      "embedded picture. Nothing needs attention right now.");
+	      "Uploaded the image for \"team.logo\". The places that refer to it show it once each is described: Missing "
+	      "descriptions lists those that are not. Removed from the SVG: an embedded picture.");
 }
 
 // ── Unlisted files in the Choose tab ────────────────────────────────────
@@ -1026,8 +1059,9 @@ TEST_CASE("picking an unlisted file shows the adopt form, prefilled with the fie
 	// robot.waiting is a missing key — this robot refers to it — so it is
 	// that key's own option, not "Another key…".
 	CHECK(adopt_select(editor)->currentText().toUTF8().starts_with("robot.waiting — "));
-	CHECK(find_by_id<Wt::WLineEdit>(editor, "picker-adopt-alt") != nullptr);
-	CHECK(find_by_id<Wt::WLineEdit>(editor, "picker-adopt-credit") != nullptr);
+	// No words are asked: each place that shows the image describes it.
+	CHECK(find_by_id<Wt::WWidget>(editor, "picker-adopt-alt") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(editor, "picker-adopt-credit") == nullptr);
 	CHECK(find_by_id<Wt::WPushButton>(editor, "picker-adopt-submit")->text().toUTF8() == "Add and use");
 	CHECK(find_by_id<Wt::WPushButton>(editor, "picker-adopt-back")->text().toUTF8() == "Back");
 }
@@ -1068,8 +1102,6 @@ TEST_CASE("Add and use adopts and fires chosen(key)", "[picker][unlisted]")
 		const auto opened = open_robot_picker(fixture, ctx, "robot.waiting");
 		auto&      editor = *opened.editor;
 		press(editor, unlisted_tile_for(editor, "img/loose-photo.png"));
-		type_into(editor, "picker-adopt-alt", "Tim on the field");
-		type_into(editor, "picker-adopt-credit", "A parent");
 		click(editor, "picker-adopt-submit");
 		finish_placement(editor);
 
@@ -1082,8 +1114,9 @@ TEST_CASE("Add and use adopts and fires chosen(key)", "[picker][unlisted]")
 		const auto entry  = std::ranges::find_if(loaded.document.assets,
 		                                         [](const asset_entry& a) { return a.key == "robot.waiting"; });
 		REQUIRE(entry != loaded.document.assets.end());
-		CHECK(entry->alt_text == "Tim on the field");
-		CHECK(entry->credit == "A parent");
+		// The image has no words; the hero's place has them.
+		CHECK(entry->alt_text.empty());
+		CHECK(entry->credit.empty());
 	}
 
 	SECTION("from a bare picker, the filename's key")
@@ -1094,7 +1127,6 @@ TEST_CASE("Add and use adopts and fires chosen(key)", "[picker][unlisted]")
 		admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"},
 		                         [&chosen](const std::string& key) { chosen = key; });
 		press(host.root, unlisted_tile_for(host.root, "img/loose-photo.png"));
-		type_into(host.root, "picker-adopt-alt", "A loose photo");
 		click(host.root, "picker-adopt-submit");
 
 		CHECK(chosen == "loose-photo");
@@ -1121,7 +1153,6 @@ TEST_CASE("with on_adopted set, Add and use calls it and not chosen", "[picker][
 	                          .on_adopted = [&heard](const std::string& key) { heard.push_back("adopted: " + key); }},
 	                         [&heard](const std::string& key) { heard.push_back("chosen: " + key); });
 	press(host.root, unlisted_tile_for(host.root, "img/loose-photo.png"));
-	type_into(host.root, "picker-adopt-alt", "A loose photo");
 	click(host.root, "picker-adopt-submit");
 	CHECK(heard == std::vector<std::string>{"adopted: loose-photo"});
 	CHECK_FALSE(host.dialog->is_open());
@@ -1137,7 +1168,7 @@ TEST_CASE("with on_adopted set, Add and use calls it and not chosen", "[picker][
 	CHECK(heard == std::vector<std::string>{"chosen: robot.tim.hero"});
 }
 
-TEST_CASE("a refused adopt (taken key, empty alt text) stays open with the refusal in the picker's status",
+TEST_CASE("a refused adopt (no key, a taken key) stays open with the refusal in the picker's status",
           "[picker][unlisted]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -1155,18 +1186,16 @@ TEST_CASE("a refused adopt (taken key, empty alt text) stays open with the refus
 	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [&fired](const std::string&) { fired = true; });
 	press(host.root, unlisted_tile_for(host.root, "img/loose-photo.png"));
 
-	SECTION("empty alt text")
+	SECTION("no key")
 	{
+		type_into(host.root, "picker-adopt-key-other", "  ");
 		click(host.root, "picker-adopt-submit");
-		CHECK(text_of(host.root, "picker-summary") ==
-		      "Every image needs alt text — a sentence describing what is in it, for anyone who cannot see it.");
-		CHECK(text_of(host.root, "picker-adopt-alt-error") == "Give the image alt text.");
+		CHECK(text_of(host.root, "picker-summary") == "Choose a key, or pick Another key… and type one.");
 	}
 
 	SECTION("a taken key")
 	{
 		type_into(host.root, "picker-adopt-key-other", "robot.tim.hero");
-		type_into(host.root, "picker-adopt-alt", "Someone else entirely");
 		click(host.root, "picker-adopt-submit");
 		CHECK(text_of(host.root, "picker-summary") ==
 		      "The image list already has an image called \"robot.tim.hero\". Choose a different key, or remove "
@@ -1176,7 +1205,6 @@ TEST_CASE("a refused adopt (taken key, empty alt text) stays open with the refus
 	SECTION("a session demoted since the popup opened")
 	{
 		fixture.demote(user, auth::role::mentor);
-		type_into(host.root, "picker-adopt-alt", "A loose photo");
 		click(host.root, "picker-adopt-submit");
 		CHECK(text_of(host.root, "picker-summary").starts_with("Nothing was added: you are no longer permitted"));
 	}
@@ -1307,7 +1335,6 @@ TEST_CASE("finish_step runs in place of closing, after Use, an upload and an ado
 	{
 		open(admin::picker_tab::add);
 		type_into(host.root, "picker-upload-key", "new.photo");
-		type_into(host.root, "picker-upload-alt", "A new photo");
 		find_by_id<admin::image_picker>(host.root, "image-picker")->receive_upload(valid_png());
 		CHECK(recorder.keys == std::vector<std::string>{"new.photo"});
 		step_shown();
@@ -1319,7 +1346,6 @@ TEST_CASE("finish_step runs in place of closing, after Use, an upload and an ado
 	{
 		open(admin::picker_tab::choose);
 		press(host.root, unlisted_tile_for(host.root, "img/loose-photo.png"));
-		type_into(host.root, "picker-adopt-alt", "A loose photo");
 		click(host.root, "picker-adopt-submit");
 		CHECK(recorder.keys == std::vector<std::string>{"loose-photo"});
 		step_shown();
@@ -1403,15 +1429,16 @@ TEST_CASE("adopting from a missing key's picker resolves the row with no re-poin
 	press(*screen, unlisted_tile_for(*screen, "img/loose-photo.png"));
 	// The missing key, selected: this file is what it is waiting for.
 	CHECK(adopt_select(*screen)->currentText().toUTF8().starts_with("team.photo — "));
-	type_into(*screen, "picker-adopt-alt", "The team");
 	click(*screen, "picker-adopt-submit");
 
 	// No summary: adopting under the key is the resolution.
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "review-dialog")->is_open());
 	CHECK(listed(fixture, "team.photo", "img/loose-photo.png"));
 	CHECK(text_of(*screen, "count-unresolved").empty());
-	CHECK(render(*screen).find("Added the file to the image list as \"team.photo\". Every place that refers to it "
-	                           "shows it now.") != std::string::npos);
+	// The place has no words yet (alt text per use), so it shows the image
+	// once described.
+	CHECK(render(*screen).find("Added the file to the image list as \"team.photo\". The places that refer to it "
+	                           "show it once each is described") != std::string::npos);
 	// And the file has left the unlisted list: its tile is gone, and so is
 	// its row on the unlisted page.
 	CHECK(text_of(*screen, "count-orphans").empty());
@@ -1464,11 +1491,9 @@ TEST_CASE("a finish step reached again after Back is the only one", "[picker][fi
 	SECTION("adopt, Back, adopt another file")
 	{
 		press(host.root, unlisted_tile_for(host.root, "img/first-loose.png"));
-		type_into(host.root, "picker-adopt-alt", "The first");
 		click(host.root, "picker-adopt-submit");
 		recorder.step.back();
 		press(host.root, unlisted_tile_for(host.root, "img/second-loose.png"));
-		type_into(host.root, "picker-adopt-alt", "The second");
 		click(host.root, "picker-adopt-submit");
 		CHECK(recorder.keys == std::vector<std::string>{"first-loose", "second-loose"});
 	}
@@ -1489,7 +1514,6 @@ TEST_CASE("the robot editor announces an adopted SVG's removals as an addition, 
 	const auto opened = open_robot_picker(fixture, ctx, "");
 	auto&      editor = *opened.editor;
 	press(editor, unlisted_tile_for(editor, "img/drawing.svg"));
-	type_into(editor, "picker-adopt-alt", "A drawing of the robot");
 	click(editor, "picker-adopt-submit");
 	finish_placement(editor);
 
@@ -1540,7 +1564,6 @@ TEST_CASE("adopting under another missing key says that key is resolved, and its
 	}
 	REQUIRE(logo > 0);
 	select->setCurrentIndex(logo);
-	type_into(*screen, "picker-adopt-alt", "The team logo");
 	click(*screen, "picker-adopt-submit");
 
 	CHECK(listed(fixture, "team.logo", "img/loose-photo.png"));
@@ -1572,6 +1595,8 @@ namespace
 			item.caption   = std::string{"Caption for "} + key;
 			item.year      = 2025;
 			item.ordinal   = ordinal;
+			// The photo's words in this album, as the place it is.
+			item.words.alt_text = std::string_view{key} == "sponsor.atlas" ? "The Atlas Tube logo" : "Tim lifting a cone";
 			document.media_items.push_back(item);
 		}
 		return document;
@@ -1828,13 +1853,14 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 		press(root, tile_for(root, "sponsor.atlas"));
 		click(root, "picker-use");
 		CHECK(shown(root, "picker-review"));
-		CHECK(find_by_id<Wt::WImage>(root, "placement-picture")->alternateText().toUTF8() == "The Atlas Tube logo");
-		CHECK(find_by_id<Wt::WFormWidget>(root, "placement-alt")->valueText().toUTF8() == "The Atlas Tube logo");
+		// alt="" and empty: an image has no words of its own to offer.
+		CHECK(find_by_id<Wt::WImage>(root, "placement-picture")->alternateText().empty());
+		CHECK(find_by_id<Wt::WFormWidget>(root, "placement-alt")->valueText().empty());
 		REQUIRE(find_by_id<Wt::WLineEdit>(root, "placement-caption") != nullptr);
 		CHECK(text_of(root, "placement-lead").empty());
 
 		type_into(root, "placement-caption", "Logo at the reveal");
-		click(root, "placement-done");
+		describe_and_done(root, "The Atlas Tube logo");
 
 		CHECK_FALSE(dialog->is_open());
 		// Nothing on the site: the image list is as it was.
@@ -1848,7 +1874,6 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 		CHECK(payload.placements.front().key == "sponsor.atlas");
 		CHECK(payload.placements.front().caption == "Logo at the reveal");
 		CHECK(payload.placements.front().alt_text == "The Atlas Tube logo");
-		CHECK(payload.placements.front().base_alt == "The Atlas Tube logo");
 		CHECK_FALSE(payload.placements.front().from_tray);
 
 		CHECK(text_of(root, "page-editor-live") == draft_added);
@@ -1863,11 +1888,11 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 
 	SECTION("an image already in the album is refused inside the popup")
 	{
-		REQUIRE(admin::add_gallery_entry(ctx, "sponsor.atlas", "Robot reveal", "", 2025).empty());
+		REQUIRE(admin::add_gallery_entry(ctx, "sponsor.atlas", "Robot reveal", "", 2025, media::place_words{.alt_text = "A robot reveal photo", .credit = "", .decorative = false}).empty());
 		const auto listed = fixture.manifest.load().on_disk_text;
 		press(root, tile_for(root, "sponsor.atlas"));
 		click(root, "picker-use");
-		click(root, "placement-done");
+		describe_and_done(root);
 		CHECK(dialog->is_open());
 		CHECK(text_of(root, "picker-summary") == "That image is already in this album.");
 		CHECK(fixture.manifest.load().on_disk_text == listed);
@@ -1880,7 +1905,7 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 		press(root, tile_for(root, "sponsor.atlas"));
 		click(root, "picker-use");
 		fixture.demote(user, auth::role::mentor);
-		click(root, "placement-done");
+		describe_and_done(root);
 		CHECK(dialog->is_open());
 		CHECK(text_of(root, "picker-summary").starts_with("Nothing was added: you are no longer permitted"));
 		CHECK(fixture.manifest.load().on_disk_text == before);
@@ -1892,11 +1917,10 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 	{
 		click(root, "picker-tab-add");
 		type_into(root, "picker-upload-key", "reveal.photo");
-		type_into(root, "picker-upload-alt", "The robot under a sheet");
 		find_by_id<admin::image_picker>(root, "image-picker")->receive_upload(valid_png());
 		CHECK(text_of(root, "placement-lead") == "reveal.photo is now in the image list.");
 		REQUIRE(find_by_id<Wt::WLineEdit>(root, "placement-caption") != nullptr);
-		click(root, "placement-done");
+		describe_and_done(root);
 		CHECK_FALSE(dialog->is_open());
 		media::manifest_document holder;
 		CHECK(item_in(fixture, "reveal.photo", "Robot reveal", holder) == nullptr);
@@ -1906,7 +1930,6 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 	SECTION("after an adopt, the lead names the adopted key")
 	{
 		press(root, unlisted_tile_for(root, "img/loose-photo.png"));
-		type_into(root, "picker-adopt-alt", "A loose photo");
 		click(root, "picker-adopt-submit");
 		CHECK(text_of(root, "placement-lead") == "loose-photo is now in the image list.");
 	}
@@ -1939,7 +1962,7 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 		click(root, ed.prefix + "-album-add");
 		press(root, tile_for(root, "robot.tim.hero"));
 		click(root, "picker-use");
-		click(root, "placement-done");
+		describe_and_done(root);
 		CHECK_FALSE(find_by_id<ui::modal_dialog>(root, "picker-dialog")->is_open());
 		CHECK(album_draft(fixture).album_changes.empty());
 		CHECK(album_row_html(root, ed.prefix, "robot.tim.hero").find("in this draft") == std::string::npos);
@@ -1954,7 +1977,7 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 		click(root, ed.prefix + "-album-add");
 		press(root, tile_for(root, "sponsor.atlas"));
 		click(root, "picker-use");
-		click(root, "placement-done");
+		describe_and_done(root);
 		REQUIRE(album_draft(fixture).album_changes.size() == 2);
 		REQUIRE(album_draft(fixture).placements.size() == 1);
 
@@ -2032,7 +2055,6 @@ TEST_CASE("an SVG upload's notes do not follow a different image chosen after Ba
 	// placement step, and a different, existing image added instead.
 	click(root, "picker-tab-add");
 	type_into(root, "picker-upload-key", "reveal.drawing");
-	type_into(root, "picker-upload-alt", "A drawing of the robot");
 	find_by_id<admin::image_picker>(root, "image-picker")->receive_upload(svg_with_picture);
 	REQUIRE(shown(root, "placement-lead"));
 	click(root, "placement-back");
@@ -2040,7 +2062,7 @@ TEST_CASE("an SVG upload's notes do not follow a different image chosen after Ba
 	click(root, "picker-use");
 	// Use wrote nothing, so nothing was removed from anything.
 	CHECK(text_of(root, "placement-removed").empty());
-	click(root, "placement-done");
+	describe_and_done(root);
 
 	CHECK(text_of(root, "page-editor-live") == draft_added);
 }
@@ -2065,13 +2087,11 @@ TEST_CASE("the album's placement step says what an uploaded or adopted SVG lost,
 	{
 		click(root, "picker-tab-add");
 		type_into(root, "picker-upload-key", "reveal.drawing");
-		type_into(root, "picker-upload-alt", "A drawing of the robot");
 		find_by_id<admin::image_picker>(root, "image-picker")->receive_upload(svg_with_picture);
 	}
 	SECTION("an adopt")
 	{
 		press(root, unlisted_tile_for(root, "img/drawing.svg"));
-		type_into(root, "picker-adopt-alt", "A drawing of the robot");
 		click(root, "picker-adopt-submit");
 	}
 	REQUIRE(dialog->is_open());
@@ -2162,7 +2182,7 @@ TEST_CASE("an empty key shows no preview", "[picker][key-preview]")
 	CHECK(html.find("aria-live=\"polite\"") != std::string::npos);
 }
 
-TEST_CASE("a listed key shows its thumbnail with its alt text", "[picker][key-preview]")
+TEST_CASE("a listed key shows its thumbnail, alt=\"\" while the place has no words of its own", "[picker][key-preview]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2175,9 +2195,9 @@ TEST_CASE("a listed key shows its thumbnail with its alt text", "[picker][key-pr
 	CHECK(html.find("<img") != std::string::npos);
 	CHECK(html.find("worklist-thumb") != std::string::npos);
 	CHECK(html.find("img/robot.png") != std::string::npos);
-	CHECK(html.find("Tim lifting a cone") != std::string::npos);
-	// On the <img> itself: the caption is aria-hidden, so this is what a screen reader hears.
-	CHECK(html.find("alt=\"Tim lifting a cone\"") != std::string::npos);
+	// Never the image's own (unmigrated) words: an image has none.
+	CHECK(html.find("Tim lifting a cone") == std::string::npos);
+	CHECK(html.find("alt=\"\"") != std::string::npos);
 }
 
 TEST_CASE("an unknown key says No image has this key yet.", "[picker][key-preview]")
@@ -2231,7 +2251,7 @@ TEST_CASE("editing the field and leaving it refreshes the preview", "[picker][ke
 	type_into(*robot.editor, "robot-hero-asset-key", "sponsor.atlas");
 	CHECK(preview_html(*robot.editor, "robot-hero-asset-key").find("Atlas") == std::string::npos);
 	set_key_and_leave(*robot.editor, "robot-hero-asset-key", "sponsor.atlas");
-	CHECK(preview_html(*robot.editor, "robot-hero-asset-key").find("The Atlas Tube logo") != std::string::npos);
+	CHECK(preview_html(*robot.editor, "robot-hero-asset-key").find("img/sponsor.png") != std::string::npos);
 	set_key_and_leave(*robot.editor, "robot-hero-asset-key", "nope");
 	const auto html = preview_html(*robot.editor, "robot-hero-asset-key");
 	CHECK(html.find("No image has this key yet.") != std::string::npos);
@@ -2256,7 +2276,8 @@ TEST_CASE("a pick refreshes the preview, including a pick of the key already the
 	press(editor, tile_for(editor, "robot.tim.hero"));
 	click(editor, "picker-use");
 	finish_placement(editor);
-	CHECK(preview_html(editor, "robot-hero-asset-key").find("Tim lifting a cone") != std::string::npos);
+	// The words the place was just given.
+	CHECK(preview_html(editor, "robot-hero-asset-key").find("Described where it is used") != std::string::npos);
 
 	// The same key again: still matches.
 	click(editor, "robot-hero-asset-key-choose");
@@ -2264,7 +2285,7 @@ TEST_CASE("a pick refreshes the preview, including a pick of the key already the
 	click(editor, "picker-use");
 	finish_placement(editor);
 	const auto html = preview_html(editor, "robot-hero-asset-key");
-	CHECK(html.find("Tim lifting a cone") != std::string::npos);
+	CHECK(html.find("Described where it is used") != std::string::npos);
 	CHECK(html.find("No image") == std::string::npos);
 }
 
@@ -2283,12 +2304,11 @@ TEST_CASE("a key uploaded from the picker's Add tab previews at once", "[picker]
 	click(editor, "robot-hero-asset-key-choose");
 	click(editor, "picker-tab-add");
 	type_into(editor, "picker-upload-key", "brand.new");
-	type_into(editor, "picker-upload-alt", "A brand new photo");
 	find_by_id<admin::image_picker>(editor, "image-picker")->receive_upload(valid_png());
 	finish_placement(editor);
 
 	const auto html = preview_html(editor, "robot-hero-asset-key");
-	CHECK(html.find("A brand new photo") != std::string::npos);
+	CHECK(html.find("Described where it is used") != std::string::npos);
 	CHECK(html.find("<img") != std::string::npos);
 }
 
@@ -2332,11 +2352,11 @@ TEST_CASE("the sponsor and alumni image-key fields preview too", "[picker][key-p
 	sponsor.id             = fixture.content.add_sponsor(sponsor);
 	const auto sponsor_editor = admin::make_sponsor_editor(sponsor.id, ctx);
 	REQUIRE(sponsor_editor != nullptr);
-	CHECK(preview_html(*sponsor_editor, "sponsor-logo-asset-key").find("The Atlas Tube logo") != std::string::npos);
+	CHECK(preview_html(*sponsor_editor, "sponsor-logo-asset-key").find("img/sponsor.png") != std::string::npos);
 
 	const auto people = admin::make_people_editor(ctx);
 	REQUIRE(people != nullptr);
-	CHECK(preview_html(*people, "alumni-asset-0").find("The Atlas Tube logo") != std::string::npos);
+	CHECK(preview_html(*people, "alumni-asset-0").find("img/sponsor.png") != std::string::npos);
 }
 
 TEST_CASE("a staff row on /admin/media/people has a Photo field with Choose image… and a preview",
@@ -2352,6 +2372,8 @@ TEST_CASE("a staff row on /admin/media/people has a Photo field with Choose imag
 	coach.role      = "Head coach";
 	coach.asset_key = "sponsor.atlas";
 	coach.published = true;
+	// Described on the row: a save of a photo with no words is refused.
+	coach.words.alt_text = "The head coach";
 	document.staff.push_back(coach);
 	REQUIRE(fixture.seed_manifest(document).ok);
 	auto ctx = fixture.context();
@@ -2366,7 +2388,7 @@ TEST_CASE("a staff row on /admin/media/people has a Photo field with Choose imag
 	const auto html = render(*people);
 	CHECK(html.find(">Photo for staff row 1<") != std::string::npos);
 	CHECK(html.find("aria-label=\"Choose image: Photo for staff row 1\"") != std::string::npos);
-	CHECK(preview_html(*people, "staff-asset-0").find("The Atlas Tube logo") != std::string::npos);
+	CHECK(preview_html(*people, "staff-asset-0").find("img/sponsor.png") != std::string::npos);
 
 	// The picker fills it; only Save writes it.
 	click(*people, "staff-asset-0-choose");
@@ -2375,6 +2397,8 @@ TEST_CASE("a staff row on /admin/media/people has a Photo field with Choose imag
 	CHECK(field->valueText().toUTF8() == "robot.tim.hero");
 	CHECK(fixture.manifest.load().document.staff[0].asset_key == "sponsor.atlas");
 
+	// Words for the new photo: the old ones were written for the old one.
+	type_into(*people, "staff-photo-0-alt", "The head coach, in the newer photo");
 	click(*people, "staff-save-0");
 	const auto saved = fixture.manifest.load().document;
 	REQUIRE(saved.staff.size() == 1);
@@ -2396,7 +2420,7 @@ TEST_CASE("a page section's image-key field previews", "[picker][key-preview]")
 	REQUIRE(editor != nullptr);
 	const auto id = "section-" + std::to_string(hero) + "-asset-key";
 	set_key_and_leave(*editor, id, "robot.tim.hero");
-	CHECK(preview_html(*editor, id).find("Tim lifting a cone") != std::string::npos);
+	CHECK(preview_html(*editor, id).find("img/robot.png") != std::string::npos);
 }
 
 TEST_CASE("opening the picker after the sign-in ended builds nothing and loads nothing", "[picker]")
@@ -2511,6 +2535,8 @@ namespace
 		shown.album     = "2024";
 		shown.asset_key = "gallery.kickoff";
 		shown.ordinal   = 1;
+		// Published words, which a drafter's search may find.
+		shown.words.alt_text = "Kickoff photo";
 		media_item_entry unshown;
 		unshown.year      = 2024;
 		unshown.album     = "secret-album";
@@ -2523,6 +2549,9 @@ namespace
 		rivera.role      = "Head coach";
 		rivera.published = true;
 		rivera.asset_key = "staff.rivera";
+		// A staff photo's words, which a drafter must never reach, a search
+		// included.
+		rivera.words.alt_text = "Coach Rivera smiling";
 		doc.staff        = {rivera};
 		REQUIRE(fx.seed_manifest(doc).ok);
 
@@ -2698,7 +2727,8 @@ TEST_CASE("a drafter's Choose tab lists published-shown images and tray photos, 
 		INFO(key);
 		tile_for(host.root, key);
 	}
-	CHECK(html.find("Home hero alt") != std::string::npos);
+	// An image has no words of its own, so the tiles show none.
+	CHECK(html.find("Home hero alt") == std::string::npos);
 	for(const auto* const hidden: {"staff.rivera", "Coach Rivera smiling", "unused.shot", "An unused shot",
 	                               "draft.placed", "Placed by a draft",
 	                               "hidden.page", "On an unpublished page", "gallery.secret", "nothing shows"})
@@ -2710,9 +2740,13 @@ TEST_CASE("a drafter's Choose tab lists published-shown images and tray photos, 
 	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-unlisted") == nullptr);
 	CHECK(html.find("stray.png") == std::string::npos);
 
-	// The search covers only what is shown.
+	// The search covers only what is shown, and only published places'
+	// words: never a staff photo's.
 	search(host.root, "Rivera");
-	CHECK(text_of(host.root, "picker-matches") == "No image's key or alt text contains \"Rivera\".");
+	CHECK(text_of(host.root, "picker-matches") == "No image's key, file name or description contains \"Rivera\".");
+	search(host.root, "kickoff photo");
+	CHECK(tile_visible(host.root, tile_for(host.root, "gallery.kickoff")));
+	CHECK(text_of(host.root, "picker-matches").starts_with("1 of "));
 }
 
 TEST_CASE("tray photos are marked 'Not yet on the site'", "[picker][drafter]")
@@ -2831,8 +2865,9 @@ TEST_CASE("choosing a tray photo requires alt text before Save draft", "[picker]
 	const auto second = asset_field(w.frc_second);
 	set_key_and_leave(*editor, second, tray_key);
 	click(*editor, "save-draft");
-	CHECK(text_of(*editor, second + "-error").find("alt text") != std::string::npos);
-	CHECK(find_by_id<Wt::WWidget>(*editor, second)->attributeValue("aria-invalid") == "true");
+	const auto second_alt = "section-" + std::to_string(w.frc_second) + "-alt";
+	CHECK(text_of(*editor, second_alt + "-error") == "Describe this image, or tick Decorative.");
+	CHECK(find_by_id<Wt::WWidget>(*editor, second_alt)->attributeValue("aria-invalid") == "true");
 	CHECK_FALSE(placement_in_draft(fixture, w.frc, "section:" + std::to_string(w.frc_second)).has_value());
 	const auto draft = fixture.drafts.find(admin::entity_kind::page, w.frc);
 	REQUIRE(draft.has_value());
@@ -2843,7 +2878,9 @@ TEST_CASE("choosing a tray photo requires alt text before Save draft", "[picker]
 	CHECK(snap->sections.at(1).asset_key.empty());
 }
 
-TEST_CASE("choosing a listed image prefills its alt text and names where else it is shown", "[picker][drafter]")
+TEST_CASE("choosing a listed image leaves the place's words empty, never another place's, and names where else "
+          "it is shown",
+          "[picker][drafter]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2859,7 +2896,8 @@ TEST_CASE("choosing a listed image prefills its alt text and names where else it
 	click(*editor, field + "-choose");
 	press(*editor, tile_for(*editor, "home.hero"));
 	click(*editor, "picker-use");
-	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-alt")->valueText().toUTF8() == "Home hero alt");
+	// Not the image's own (unmigrated) words: an image has none.
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-alt")->valueText().empty());
 	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-credit")->valueText().empty());
 	CHECK(text_of(*editor, "placement-also-shown") == "Also shown on: Title home");
 
@@ -2872,14 +2910,16 @@ TEST_CASE("choosing a listed image prefills its alt text and names where else it
 	CHECK(placed->key == "home.hero");
 	CHECK(placed->alt_text == "The team on the home page");
 	CHECK_FALSE(placed->from_tray);
-	// What it was prefilled with, so Publish rewrites only a change made here.
-	CHECK(placed->base_alt == "Home hero alt");
 
 	// Choosing again for the same section replaces that placement.
 	click(*editor, field + "-choose");
 	press(*editor, tile_for(*editor, "gallery.kickoff"));
 	click(*editor, "picker-use");
 	CHECK(text_of(*editor, "placement-also-shown") == "Also shown on: Title home");
+	// The home page's album describes it as "Kickoff photo"; this new place
+	// starts empty all the same.
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-alt")->valueText().empty());
+	type_into(*editor, "placement-alt", "Kickoff photo");
 	click(*editor, "placement-done");
 	click(*editor, "save-draft");
 	const auto draft = fixture.drafts.find(admin::entity_kind::page, w.frc);
@@ -2914,7 +2954,7 @@ TEST_CASE("a drafter's typed key previews only a key they may see", "[picker][dr
 		CHECK(html.find("unpublished page") == std::string::npos);
 	}
 	set_key_and_leave(*editor, field, "home.hero");
-	CHECK(preview_html(*editor, field).find("Home hero alt") != std::string::npos);
+	CHECK(preview_html(*editor, field).find("img/home.png") != std::string::npos);
 
 	// And on a page load, for a key already in the field: the unpublished
 	// page's own section, which no visitor sees.
@@ -3083,7 +3123,7 @@ TEST_CASE("a coach choosing in the page editor keeps the Add tab and records a p
 
 	press(*editor, tile_for(*editor, "unused.shot"));
 	click(*editor, "picker-use");
-	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-alt")->valueText().toUTF8() == "An unused shot");
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-alt")->valueText().empty());
 	// Nothing published shows it.
 	CHECK(find_by_id<Wt::WWidget>(*editor, "placement-also-shown") == nullptr);
 	type_into(*editor, "placement-alt", "A better description");
@@ -3153,6 +3193,9 @@ TEST_CASE("a drafter adds a tray photo to an album, with its alt text and captio
 	REQUIRE(editor != nullptr);
 	const auto gallery = fixture.content.load_sections(w.home).at(1).id;
 	const auto prefix  = "section-" + std::to_string(gallery);
+	// Home's hero has no words in this image list yet: an album change saves
+	// the typing with it, which must describe every image.
+	type_into(*editor, "section-" + std::to_string(w.home_hero) + "-alt", "Home hero alt");
 
 	click(*editor, prefix + "-album-add");
 	auto* const dialog = find_by_id<ui::modal_dialog>(*editor, "picker-dialog");
@@ -3174,10 +3217,12 @@ TEST_CASE("a drafter adds a tray photo to an album, with its alt text and captio
 	CHECK(draft->payload.album_changes ==
 	      std::vector<admin::album_change>{
 	        {.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
-	REQUIRE(draft->payload.placements.size() == 1);
-	CHECK(draft->payload.placements.front().where == "album:2024");
-	CHECK(draft->payload.placements.front().from_tray);
-	CHECK(draft->payload.placements.front().alt_text == "Students at the library");
+	REQUIRE(draft->payload.placements.size() == 2);
+	const auto album_placed =
+	  std::ranges::find(draft->payload.placements, std::string{"album:2024"}, &admin::placement::where);
+	REQUIRE(album_placed != draft->payload.placements.end());
+	CHECK(album_placed->from_tray);
+	CHECK(album_placed->alt_text == "Students at the library");
 	const auto row = album_row_html(*editor, prefix, tray_key);
 	CHECK(row.find("Added in this draft") != std::string::npos);
 	CHECK(row.find("/unlisted/tray/" + std::string{tray_file}) != std::string::npos);
@@ -3226,8 +3271,7 @@ TEST_CASE("a drafter's Save draft keeps a hidden key a coach's draft already hol
 		payload.snapshot_json = admin::to_json(snap);
 		payload.placements    = {{.where    = "section:" + std::to_string(w.frc_hero),
 		                          .key      = "staff.rivera",
-		                          .alt_text = "Coach Rivera, as placed",
-		                          .base_alt = "Coach Rivera smiling"}};
+		                          .alt_text = "Coach Rivera, as placed"}};
 		REQUIRE(fixture.drafts.save(admin::entity_kind::page, w.frc, payload, std::nullopt, 1, 0) ==
 		        admin::draft_save::saved);
 	}
@@ -3291,7 +3335,11 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 	set("-album-new-key", tray_key);
 	set("-album-new-alt", "");
 	click(*editor, prefix + "-album-new-submit");
-	CHECK(text_of(*editor, prefix + "-album-new-alt-error").find("alt text") != std::string::npos);
+	CHECK(text_of(*editor, prefix + "-album-new-alt-error") == "Describe this photo, or tick Decorative.");
+	// Home's hero has no words in this image list yet: the add saves the
+	// typing with it, which must describe every image.
+	find_by_id<Wt::WFormWidget>(*editor, "section-" + std::to_string(w.home_hero) + "-alt")
+	  ->setValueText("Home hero alt");
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
 
 	set("-album-new-alt", "Students at the library");
@@ -3302,8 +3350,9 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 	REQUIRE(draft.has_value());
 	CHECK(draft->payload.album_changes ==
 	      std::vector<admin::album_change>{{.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
-	REQUIRE(draft->payload.placements.size() == 1);
-	const auto& placed = draft->payload.placements.front();
+	REQUIRE(draft->payload.placements.size() == 2);
+	const auto& placed =
+	  *std::ranges::find(draft->payload.placements, std::string{"album:2024"}, &admin::placement::where);
 	CHECK(placed.where == "album:2024");
 	CHECK(placed.alt_text == "Students at the library");
 	CHECK(placed.credit == "Photo: Ava");
@@ -3348,7 +3397,7 @@ TEST_CASE("a drafter's album add and remove save nothing while a typed image key
 	CHECK(text_of(*editor, "page-editor-summary") == refusal);
 }
 
-TEST_CASE("without JavaScript a coach's album form takes a listed key with the image list's alt text",
+TEST_CASE("without JavaScript a coach's album form takes a listed key with the words written for this album",
           "[picker][album]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -3367,12 +3416,16 @@ TEST_CASE("without JavaScript a coach's album form takes a listed key with the i
 
 	find_by_id<Wt::WFormWidget>(root, ed.prefix + "-album-new-key")->setValueText("sponsor.atlas");
 	click(root, ed.prefix + "-album-new-submit");
+	// The image's own words are not this album's: described here, or not at all.
+	CHECK(text_of(root, ed.prefix + "-album-new-alt-error") == "Describe this photo, or tick Decorative.");
+
+	find_by_id<Wt::WFormWidget>(root, ed.prefix + "-album-new-alt")->setValueText("The logo at the reveal");
+	click(root, ed.prefix + "-album-new-submit");
 	const auto payload = album_draft(fixture);
 	CHECK(payload.album_changes ==
 	      std::vector<admin::album_change>{{.album = "Robot reveal", .key = "sponsor.atlas", .add = true}});
 	REQUIRE(payload.placements.size() == 1);
-	CHECK(payload.placements.front().alt_text == "The Atlas Tube logo");
-	CHECK(payload.placements.front().base_alt == "The Atlas Tube logo");
+	CHECK(payload.placements.front().alt_text == "The logo at the reveal");
 }
 
 TEST_CASE("a drafter's add and remove of a photo they can no longer see are refused at the press",
@@ -3395,7 +3448,7 @@ TEST_CASE("a drafter's add and remove of a photo they can no longer see are refu
 		click(*editor, "picker-use");
 		// Home goes off the site before Done: home.hero is a coach's now.
 		unpublish(fixture, w.home);
-		click(*editor, "placement-done");
+		describe_and_done(*editor);
 		CHECK(find_by_id<ui::modal_dialog>(*editor, "picker-dialog")->is_open());
 		CHECK(text_of(*editor, "picker-summary") == "That image is not one you can add here.");
 	}

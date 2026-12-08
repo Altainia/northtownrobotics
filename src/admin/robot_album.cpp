@@ -66,6 +66,10 @@ namespace admin
 		const auto saved = ctx.manifest.save(loaded.document, loaded.on_disk_text);
 		if(!saved.ok)
 		{
+			if(saved.unmigrated_on_disk)
+			{
+				return stayed + ". " + std::string{media::unmigrated_sentence};
+			}
 			return stayed + (saved.changed_on_disk ? ": the image list was changed by someone else meanwhile."
 			                                       : ": the image list has errors to fix on Media first.");
 		}

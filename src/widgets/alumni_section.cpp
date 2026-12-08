@@ -45,7 +45,7 @@ std::unique_ptr<Wt::WWidget> make_alumni_section(const section_entry& section, m
 
 		if(!person.asset_key.empty())
 		{
-			if(auto photo = make_asset_image(images, person.asset_key))
+			if(auto photo = make_asset_image(images, person.asset_key, person.words))
 			{
 				card->addWidget(std::move(photo));
 			}
