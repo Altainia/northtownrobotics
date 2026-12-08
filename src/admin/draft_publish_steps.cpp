@@ -348,8 +348,10 @@ namespace admin
 		// image with no placement, is refused here rather than published
 		// with a place drawn as nothing. An item published as it stands
 		// writes no words, so it is not asked.
-		const auto image_places = !source->from_live && ops.image_places ? ops.image_places()
-		                                                                 : std::vector<image_place>{};
+		// A place whose image is missing has nothing to describe.
+		const auto image_places = !source->from_live && ops.image_places
+		                            ? places_with_images(ctx, ops.image_places())
+		                            : std::vector<image_place>{};
 		if(const auto refusal = places_refusal(payload.placements, image_places))
 		{
 			return refused(refusal.led("Nothing was published"));

@@ -2126,3 +2126,46 @@ TEST_CASE("an image list with an error refuses, before anything is written, a pu
 	CHECK(fx.content.load_sections(page).size() == 1);
 	CHECK(fx.manifest.load().on_disk_text == before);
 }
+
+TEST_CASE("Publish accepts a section, robot hero and sponsor logo whose key the image list lacks, with no words")
+{
+	// Nothing to describe, and nothing is written for them.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-missing-key"};
+	const auto                 me = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	REQUIRE(fx.seed_described({}).ok);
+	auto ctx = fx.context();
+
+	SECTION("a page section")
+	{
+		const auto page    = fx.add_page("frc", true);
+		const auto section = add_text_section(fx, page, 1, "Robot");
+		auto       snap    = live_of(fx, page);
+		snap.page.title    = "FRC, drafted";
+		snap.sections.front().asset_key = "no.such.image";
+		save_draft(fx, page, snap, me);
+		CHECK(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
+		CHECK(fx.content.load_sections(page).front().asset_key == "no.such.image");
+		CHECK_FALSE(place_in_manifest(fx, section_place(section)).has_value());
+	}
+	SECTION("a robot hero")
+	{
+		const auto robot      = add_robot(fx, "rex");
+		auto       snap       = *fx.content.find_robot_by_id(robot);
+		snap.hero_asset_key   = "no.such.hero";
+		save_robot_draft(fx, snap, me);
+		CHECK(admin::publish_robot_draft(ctx, robot).outcome == admin::publish_outcome::published);
+		CHECK(fx.content.find_robot_by_id(robot)->hero_asset_key == "no.such.hero");
+		CHECK(fx.manifest.load().document.places.empty());
+	}
+	SECTION("a sponsor logo")
+	{
+		const auto sponsor  = add_sponsor(fx);
+		auto       snap     = *fx.content.find_sponsor_by_id(sponsor);
+		snap.logo_asset_key = "no.such.logo";
+		save_sponsor_draft(fx, snap, me);
+		CHECK(admin::publish_sponsor_draft(ctx, sponsor).outcome == admin::publish_outcome::published);
+		CHECK(fx.manifest.load().document.places.empty());
+	}
+}

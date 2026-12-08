@@ -258,9 +258,16 @@ namespace admin
 			// A person's photo is described on their row (alt text per use),
 			// or Decorative: the words the row's fields hold, for a row whose
 			// photo key is `asset_key`, or nullopt after marking Alt text and
-			// reporting "Describe this photo, or tick Decorative.". A row with
-			// no photo keeps no words.
-			std::optional<media::place_words> photo_words(const place_fields& place, const std::string& asset_key);
+			// reporting why. A row with no photo keeps no words, and a photo
+			// whose key names no image-list entry has nothing to describe, so
+			// it is never refused (the Missing-descriptions worklist names it
+			// once the image arrives). `shown` is the row as this screen drew
+			// it: words are for the photo they were written for, so a photo
+			// changed with the words left as drawn is refused with "Describe
+			// this image, or tick Decorative.".
+			template<class Person>
+			std::optional<media::place_words> photo_words(const place_fields& place, const std::string& asset_key,
+			                                              const Person* shown);
 
 			media::manifest_writer& m_manifest;
 			auth::user_db&          m_users;
@@ -823,7 +830,8 @@ namespace admin
 			// reloaded row is in hand inside the mutate lambda below.
 			const auto ordinal_text = ordinal_control->valueText().toUTF8();
 			const auto asset_key    = trim(asset_control->valueText().toUTF8());
-			const auto words        = photo_words(place, asset_key);
+			const auto words        = photo_words(place, asset_key,
+			                                      index < m_document.staff.size() ? &m_document.staff[index] : nullptr);
 			if(!words.has_value())
 			{
 				return;
@@ -882,8 +890,10 @@ namespace admin
 			finish_photo_change(outcome, photo);
 		}
 
+		template<class Person>
 		std::optional<media::place_words> people_editor_screen::photo_words(const place_fields& place,
-		                                                                    const std::string&  asset_key)
+		                                                                    const std::string&  asset_key,
+		                                                                    const Person*       shown)
 		{
 			clear_field_error(place.alt);
 			if(asset_key.empty())
@@ -891,11 +901,27 @@ namespace admin
 				return media::place_words{};
 			}
 			auto words = place.get();
+			// A missing image has nothing to describe; whatever was typed
+			// is kept for when it arrives.
+			const auto loaded = m_manifest.load();
+			if(!loaded.parse_failed &&
+			   std::ranges::none_of(loaded.document.assets, [&asset_key](const asset_entry& a) { return a.key == asset_key; }))
+			{
+				return words;
+			}
+			const auto refuse = [this, &place](std::string_view sentence) -> std::optional<media::place_words>
+			{
+				set_field_error(place.alt, std::string{sentence});
+				report(std::string{sentence});
+				return std::nullopt;
+			};
 			if(!words.described())
 			{
-				set_field_error(place.alt, std::string{undescribed_photo});
-				report(std::string{undescribed_photo});
-				return std::nullopt;
+				return refuse(undescribed_photo);
+			}
+			if(shown != nullptr && shown->asset_key != asset_key && words == shown->words)
+			{
+				return refuse(undescribed_image);
 			}
 			return words;
 		}
@@ -1453,7 +1479,8 @@ namespace admin
 			const auto role      = trim(role_control->valueText().toUTF8());
 			const auto note      = trim(note_control->valueText().toUTF8());
 			const auto asset_key = trim(asset_control->valueText().toUTF8());
-			const auto words     = photo_words(place, asset_key);
+			const auto words     = photo_words(place, asset_key,
+			                                   index < m_document.alumni.size() ? &m_document.alumni[index] : nullptr);
 			if(!words.has_value())
 			{
 				return;

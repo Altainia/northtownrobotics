@@ -2392,6 +2392,8 @@ TEST_CASE("a staff row on /admin/media/people has a Photo field with Choose imag
 	CHECK(field->valueText().toUTF8() == "robot.tim.hero");
 	CHECK(fixture.manifest.load().document.staff[0].asset_key == "sponsor.atlas");
 
+	// Words for the new photo: the old ones were written for the old one.
+	type_into(*people, "staff-photo-0-alt", "The head coach, in the newer photo");
 	click(*people, "staff-save-0");
 	const auto saved = fixture.manifest.load().document;
 	REQUIRE(saved.staff.size() == 1);

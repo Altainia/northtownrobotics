@@ -1694,6 +1694,8 @@ TEST_CASE("Save that changes the key, with the box ticked, saves the new key and
 			REQUIRE(widget != nullptr);
 
 			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			// Words for the new photo: the old ones were written for the old one.
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 			click(*widget, row.prefix + "-save-0");
 
 			const auto reloaded = fixture.manifest.load().document;
@@ -1804,6 +1806,8 @@ TEST_CASE("Save that changes the key with the box unticked keeps the old photo",
 			box->setChecked(false);
 
 			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			// Words for the new photo: the old ones were written for the old one.
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 			click(*widget, row.prefix + "-save-0");
 
 			const auto reloaded = fixture.manifest.load().document;
@@ -1849,6 +1853,8 @@ TEST_CASE("a shared saved photo shows no previous-photo box, and a change keeps 
 		CHECK(find_by_id<Wt::WWidget>(*widget, row.prefix + "-replace-photo-0-help") == nullptr);
 
 		type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+		// Words for the new photo: the old ones were written for the old one.
+		type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 		click(*widget, row.prefix + "-save-0");
 
 		const auto reloaded = fixture.manifest.load().document;
@@ -1894,6 +1900,8 @@ TEST_CASE("a use of the previous photo that appears after the screen was built k
 			fixture.content.add_robot(robot);
 
 			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			// Words for the new photo: the old ones were written for the old one.
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 			click(*widget, row.prefix + "-save-0");
 
 			const auto reloaded = fixture.manifest.load().document;
@@ -1937,6 +1945,8 @@ TEST_CASE("the previous-photo box acts only on the photo it was offered for", "[
 			REQUIRE(fixture.seed_manifest(changed).ok);
 
 			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			// Words for the new photo: the old ones were written for the old one.
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 			click(*widget, row.prefix + "-save-0");
 
 			const auto reloaded = fixture.manifest.load().document;
@@ -1974,6 +1984,8 @@ TEST_CASE("a failed previous-photo file delete is reported", "[people_editor][pe
 			permission_restorer restore{img};
 
 			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			// Words for the new photo: the old ones were written for the old one.
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 			click(*widget, row.prefix + "-save-0");
 
 			const auto reloaded = fixture.manifest.load().document;
@@ -2013,6 +2025,8 @@ TEST_CASE("a previous photo whose file another image also names is kept, and the
 			REQUIRE(widget != nullptr);
 
 			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			// Words for the new photo: the old ones were written for the old one.
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 			click(*widget, row.prefix + "-save-0");
 
 			const auto reloaded = fixture.manifest.load().document;
@@ -2048,6 +2062,8 @@ TEST_CASE("a demotion between the render and a photo-changing Save saves nothing
 			fixture.demote(editor_id, auth::role::student);
 
 			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			// Words for the new photo: the old ones were written for the old one.
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 			click(*widget, row.prefix + "-save-0");
 
 			const auto reloaded = fixture.manifest.load().document;
@@ -2244,6 +2260,8 @@ TEST_CASE("a Save that changes the photo, box ticked, overrides an unsaved copy 
 	REQUIRE(box->isChecked());
 
 	type_into(*widget, staff_row.prefix + "-asset-0", "spare.photo");
+	// Words for the new photo: the old ones were written for the old one.
+	type_into(*widget, staff_row.prefix + "-photo-0-alt", "Words for the newer photograph");
 	click(*widget, staff_row.prefix + "-save-0");
 
 	CHECK_FALSE(has_asset(fixture.manifest.load().document, staff_row.key));
@@ -2576,5 +2594,83 @@ TEST_CASE("a person with no photo keeps no words, and is never asked for any", "
 	click(*widget, "staff-save-0");
 	const auto saved = fixture.manifest.load().document.staff.at(0);
 	CHECK(saved.role == "Lead mentor");
+	CHECK(saved.words == media::place_words{});
+}
+
+TEST_CASE("a person's photo changed with its words untouched is refused: words are for the photo they described",
+          "[people_editor][alt_per_use]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-change-words"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	for(const auto* const who: {"staff", "alumni"})
+	{
+		INFO(who);
+		const std::string prefix{who};
+		type_into(*widget, prefix + "-asset-0", "spare.photo");
+		click(*widget, prefix + "-save-0");
+		CHECK(text_of(*widget, "people-editor-summary") == "Describe this image, or tick Decorative.");
+		CHECK(text_of(*widget, prefix + "-photo-0-alt-error") == "Describe this image, or tick Decorative.");
+		CHECK(fixture.manifest.load().on_disk_text == before);
+	}
+
+	SECTION("new words typed are accepted")
+	{
+		type_into(*widget, "staff-asset-0", "spare.photo");
+		type_into(*widget, "staff-photo-0-alt", "The coach's newer photograph");
+		click(*widget, "staff-save-0");
+		const auto saved = fixture.manifest.load().document.staff.at(0);
+		CHECK(saved.asset_key == "spare.photo");
+		CHECK(saved.words.alt_text == "The coach's newer photograph");
+	}
+	SECTION("Decorative ticked is accepted")
+	{
+		type_into(*widget, "alumni-asset-0", "spare.photo");
+		find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->setChecked(true);
+		click(*widget, "alumni-save-0");
+		const auto saved = fixture.manifest.load().document.alumni.at(0);
+		CHECK(saved.asset_key == "spare.photo");
+		CHECK(saved.words.decorative);
+	}
+	SECTION("a name-only change keeps the photo and its words")
+	{
+		type_into(*widget, "staff-asset-0", "coach.photo");
+		type_into(*widget, "staff-name-0", "A Renamed Coach");
+		click(*widget, "staff-save-0");
+		const auto saved = fixture.manifest.load().document.staff.at(0);
+		CHECK(saved.name == "A Renamed Coach");
+		CHECK(saved.words.alt_text == "The head coach at the 2025 regional");
+	}
+}
+
+TEST_CASE("a person's photo whose key the image list lacks needs no words", "[people_editor][alt_per_use]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-missing-key"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document           = with_one_of_each();
+	document.staff[0].words = {};
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "staff-asset-0", "no.such.photo");
+	click(*widget, "staff-save-0");
+	CHECK(text_of(*widget, "people-editor-summary").empty());
+	const auto saved = fixture.manifest.load().document.staff.at(0);
+	CHECK(saved.asset_key == "no.such.photo");
 	CHECK(saved.words == media::place_words{});
 }

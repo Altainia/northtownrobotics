@@ -111,6 +111,14 @@ namespace admin
 	// this rule (or an unsaved copy) cannot publish an undescribed place.
 	draft_refusal places_refusal(const std::vector<placement>& placements, const std::vector<image_place>& places);
 
+	// `places` less those whose image key names nothing: neither an image-list
+	// entry nor a tray photo. A missing image has nothing to describe, so its
+	// place is not asked for words (and none are written for it); the
+	// Missing-descriptions worklist names it once the image arrives. Every
+	// caller of places_refusal hands it this. An unreadable image list keeps
+	// every place: whether an image exists cannot then be told.
+	std::vector<image_place> places_with_images(const render_context& ctx, std::vector<image_place> places);
+
 	// The placements an editor starts from: `placements`, then, for each of
 	// `places` with no placement for the image it shows, one holding the
 	// place's live words (image_source::words_for over the image list), when

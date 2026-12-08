@@ -593,7 +593,10 @@ site, upload through `/admin/media` (JPEG, PNG, WebP or SVG; a photo up to 40 MB
 held to 8 MB, and an SVG 1 MB; no alt text asked, since each place that shows an image describes it
 there; every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
 through `/admin/media/people`, where each person's photo is described on their own row (Alt text,
-Credit, Decorative; "Describe this photo, or tick Decorative." refuses a save of a photo with neither),
+Credit, Decorative; "Describe this photo, or tick Decorative." refuses a save of a photo with neither, a
+photo changed with the words left as drawn is refused with "Describe this image, or tick Decorative."
+because words are for the photo they were written for, and a photo whose key the image list lacks is
+asked nothing),
 as each gallery entry on `/admin/media` is described in its album on its row. An image row on
 `/admin/media` has no words and no Save, only its file and Delete…. The startup gate refuses only a malformed place (see the
 descriptions paragraph below), dropping it with an error line; an image needs no alt text. A key that names nothing renders **nothing** on a public page (no
@@ -1736,7 +1739,9 @@ drafter only a key they may see, or one already kept) and **every image place's 
 (`places_refusal(placements, places)` over `page_image_places` / `item_image_places`: a placement for
 the image the place shows whose words are `described()`, else "Describe this image, or tick
 Decorative.", standing alone, marked on the place's Alt text; a kept image a drafter may not see is not
-theirs to describe, and Publish asks it again).
+theirs to describe, and Publish asks it again; **a place whose key names nothing**, neither an image-list
+entry nor a tray photo, has nothing to describe and is not asked: every caller hands `places_refusal` the
+places through `places_with_images(ctx, places)`).
 `page_section_keys_refusal` is Add section's and Delete section's narrower question. Each answers a
 `draft_refusal`: `sentence` without a lead, `stands_alone` for the one that is its own sentence, and
 `marks` naming the fields at fault; `led("The draft was not saved")` punctuates it as the editors always

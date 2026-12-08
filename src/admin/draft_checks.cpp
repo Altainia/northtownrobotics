@@ -88,7 +88,7 @@ namespace admin
 			}
 			if(placements != nullptr)
 			{
-				for(auto& mark: places_refusal(*placements, to_describe).marks)
+				for(auto& mark: places_refusal(*placements, places_with_images(ctx, std::move(to_describe))).marks)
 				{
 					out.marks.push_back(std::move(mark));
 				}
@@ -124,7 +124,7 @@ namespace admin
 				}
 				return {};
 			}
-			return places_refusal(placements, item_image_places(state));
+			return places_refusal(placements, places_with_images(ctx, item_image_places(state)));
 		}
 
 		draft_refusal robot_fields(const render_context& ctx, const robot_entry& state,
@@ -303,6 +303,27 @@ namespace admin
 			out.stands_alone = true;
 		}
 		return out;
+	}
+
+	std::vector<image_place> places_with_images(const render_context& ctx, std::vector<image_place> places)
+	{
+		if(places.empty())
+		{
+			return places;
+		}
+		const auto loaded = ctx.manifest.load();
+		if(loaded.parse_failed)
+		{
+			return places;
+		}
+		std::erase_if(places,
+		              [&](const image_place& place)
+		              {
+			              const bool listed = std::ranges::any_of(loaded.document.assets, [&place](const asset_entry& a)
+			                                                      { return a.key == place.key; });
+			              return !listed && !ctx.tray.find_by_key(place.key).has_value();
+		              });
+		return places;
 	}
 
 	std::vector<placement> with_live_words(const render_context& ctx, std::vector<placement> placements,

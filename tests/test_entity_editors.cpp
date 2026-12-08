@@ -3323,3 +3323,47 @@ TEST_CASE("without JavaScript an album add asks for a description, or Decorative
 	REQUIRE(placed != draft->payload.placements.end());
 	CHECK(placed->decorative);
 }
+
+TEST_CASE("Save draft accepts a robot hero and a sponsor logo whose key the image list lacks, with no words")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_described({}).ok);
+	auto ctx = fx.context();
+
+	SECTION("a robot hero")
+	{
+		const auto sparky = add_sparky(fx);
+		auto       r      = *fx.content.find_robot_by_id(sparky);
+		r.hero_asset_key  = "no.such.hero";
+		REQUIRE(fx.content.update_robot(r));
+		auto ed = admin::make_robot_editor(sparky, ctx);
+		REQUIRE(ed != nullptr);
+		type_into(*ed, "robot-season", "Reefscape");
+		click(*ed, "save-draft");
+		CHECK(text_of(*ed, "robot-hero-alt-error").empty());
+		const auto draft = fx.drafts.find(admin::entity_kind::robot, sparky);
+		REQUIRE(draft.has_value());
+		CHECK(draft->payload.placements.empty());
+	}
+	SECTION("a sponsor logo")
+	{
+		sponsor_entry s;
+		s.name           = "Acme";
+		s.tier           = "Business";
+		s.url            = "https://acme.example.org";
+		s.logo_asset_key = "no.such.logo";
+		s.id             = fx.content.add_sponsor(s);
+		auto ed          = admin::make_sponsor_editor(s.id, ctx);
+		REQUIRE(ed != nullptr);
+		type_into(*ed, "sponsor-name", "Acme, drafted");
+		click(*ed, "save-draft");
+		CHECK(text_of(*ed, "sponsor-logo-alt-error").empty());
+		const auto draft = fx.drafts.find(admin::entity_kind::sponsor, s.id);
+		REQUIRE(draft.has_value());
+		CHECK(draft->payload.placements.empty());
+	}
+}

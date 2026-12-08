@@ -296,6 +296,8 @@ async function coachBrowser(
 // /admin/media/people (alt text per use): a save of a photo with none is
 // refused, and the public card draws these.
 const PERSON_PHOTO_WORDS = 'An e2e photograph of a person';
+// A changed photo is described again: words are for the photo they described.
+const NEW_PERSON_PHOTO_WORDS = 'A newer e2e photograph of a person';
 
 // Uploads a PNG through /admin/media under `key`, with a scripted session:
 // upload needs JavaScript.
@@ -431,19 +433,8 @@ async function publishedPageNamingImage(
   await openPageEditor(page, live, fields.title);
   await expect(ordinal).toHaveCount(1);
   const draftPrefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
-  // The key, then its words here: every image place in a draft is described
-  // (or Decorative) before Save draft, a key the image list lacks included.
-  await setForm(page, [[`#${draftPrefix}-asset-key`, key]]);
-  await page.locator(`#${draftPrefix}-asset-key`).press('Tab');
-  await waitForDomQuiet(page);
-  await saveForm(
-    page,
-    [
-      [`#${draftPrefix}-asset-key`, key],
-      [`#${draftPrefix}-alt`, `Described for ${fields.title}`],
-    ],
-    '#save-draft',
-  );
+  // A key the image list lacks has nothing to describe, so no words.
+  await saveForm(page, [[`#${draftPrefix}-asset-key`, key]], '#save-draft');
   await publishDraft(page, live);
   await openPageEditor(page, fields.slug, fields.title);
   return (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
@@ -2915,13 +2906,15 @@ test.describe('the editing cycle', () => {
         "The previous photo stays in the image list's backups until a takedown purges them.",
       );
       await page.locator('#alumni-asset-1').fill(newKey);
+      // Words for the new photo: the old ones were written for the old one.
+      await page.locator('#alumni-photo-1-alt').fill(NEW_PERSON_PHOTO_WORDS);
       await clickSettled(page, '#alumni-save-1');
       await expect(page.locator('.form-success')).toHaveText('Saved. Their previous photo was deleted.');
       await expect(page.locator('#alumni-asset-1')).toHaveValue(newKey);
 
       expect((await anonymous.request.get(oldUrl)).status()).toBe(404);
       await gotoSettled(visitor, '/alumni');
-      await expect(card.locator('img')).toHaveAttribute('alt', PERSON_PHOTO_WORDS);
+      await expect(card.locator('img')).toHaveAttribute('alt', NEW_PERSON_PHOTO_WORDS);
     } finally {
       try {
         await gotoSettled(page, '/admin/media/people');
@@ -3057,13 +3050,15 @@ test.describe('the editing cycle', () => {
         await box.uncheck();
         await expect(box).not.toBeChecked();
         await actor.page.locator(`#alumni-asset-${j}`).fill(newKey);
+        // Words for the new photo: the old ones were written for the old one.
+        await actor.page.locator(`#alumni-photo-${j}-alt`).fill(NEW_PERSON_PHOTO_WORDS);
         await clickSettled(actor.page, `#alumni-save-${j}`);
         await expect(actor.page.locator('.form-success')).toHaveText('Saved.');
         await expect(actor.page.locator(`#alumni-asset-${j}`)).toHaveValue(newKey);
 
         expect((await anonymous.request.get(oldUrl)).status()).toBe(200);
         await gotoSettled(visitor, '/alumni');
-        await expect(card.locator('img')).toHaveAttribute('alt', PERSON_PHOTO_WORDS);
+        await expect(card.locator('img')).toHaveAttribute('alt', NEW_PERSON_PHOTO_WORDS);
       } finally {
         try {
           await gotoSettled(page, '/admin/media/people');
@@ -3515,11 +3510,6 @@ test.describe('the editing cycle', () => {
         ['#robot-slug', 'e2e-repoint-robot'],
         ['#robot-hero-asset-key', missing],
       ]);
-      // The hero's words here: every image place is described before it is
-      // saved, a key the image list lacks included.
-      await page.locator('#robot-hero-asset-key').press('Tab');
-      await waitForDomQuiet(page);
-      await setForm(page, [['#robot-hero-alt', 'The e2e repoint robot']]);
       await publishRobot(page);
 
       await gotoSettled(page, '/admin/history');

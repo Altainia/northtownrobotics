@@ -1183,6 +1183,8 @@ TEST_CASE("a section's placement goes when its key is typed over, and stays whil
 	const auto page  = fx.add_page("frc", true);
 	const auto first = add_image_section(fx, page, 1, "first.key");
 	const auto other = add_image_section(fx, page, 2, "other.key");
+	// Listed, so each has something to describe.
+	REQUIRE(fx.seed_described({"first.key", "other.key", "replaced.key"}).ok);
 	const admin::placement kept{.where = where_of(other), .key = "other.key", .alt_text = "Other alt"};
 	seed_draft(fx, page, {{.where = where_of(first), .key = "first.key", .alt_text = "First alt"}, kept});
 
@@ -1852,4 +1854,27 @@ TEST_CASE("each section's image fields start from its own place's words, never a
 	// Preview keeps no unsaved copy.
 	click(*ed, "preview-draft");
 	CHECK_FALSE(fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page).has_value());
+}
+
+TEST_CASE("Save draft accepts a section image whose key the image list lacks, with no words")
+{
+	// Nothing to describe: the image is missing. The Missing-descriptions
+	// worklist names the place once the image arrives.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_described({}).ok);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_image_section(fx, page, 1, "no.such.image");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "page-title", "FRC, drafted");
+	click(*ed, "save-draft");
+	CHECK(text_of(*ed, "section-" + std::to_string(section) + "-alt-error").empty());
+	REQUIRE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(placements_of(fx, page).empty());
 }
