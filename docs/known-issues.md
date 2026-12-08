@@ -2144,6 +2144,35 @@ Left after the editors leftovers, round 3 (2026-12-07). None of it reaches a vis
   missing-file path.
 - **`tests/held_write.hpp`** has one very long comment line.
 
+Left after team documents (2026-12-07):
+
+- **A stale Heading select** (`documents_admin.cpp`, the document form): on "That heading no longer exists."
+  the form marks the field and stays open, but the `<select>` still offers the deleted heading until the
+  popup is closed and reopened. Refill its items from `headings()` on that refusal.
+- **The accepted-types sentence is written out by hand in four places**: the document form's hint
+  (`documents_admin.cpp`), `accept_document`'s refusal (`document_store.cpp`) and both task-attachment
+  sentences (`comment_thread.cpp`); and `named_as_image` (`document_store.cpp`) keeps its own image
+  extensions. Build them from `media::file_kinds`, `image_file_kinds` and `type_label`.
+- **A document file whose removal fails** after its row is deleted is only logged to stderr; nothing in
+  Site admin shows the leftover file. Members cannot reach it.
+- **A locked database is recognised by SQLite's message text** ("database is locked", "database table is
+  locked") in `document_db`, because Wt's SQLite errors carry no code. A reworded message would answer
+  "That could not be done, so nothing changed." instead of "Try again in a moment." (the rollback is the
+  same either way).
+- **e2e honesty in the documents specs**: the no-script `describe` in `documents.spec.ts` uses the
+  scripted one's `beforeAll` (it fails under `-g` alone); the member-area focus case for
+  `member-documents` passes without any code (the logic is by id); `documents-admin.spec.ts` accepts
+  either Move button after a move rather than the exact one (no exact refocus-after-Move check, unit or
+  e2e); `test_documents_view.cpp`'s target check only rules out `NewWindow`.
+- **`scripts/verify-deployment.sh` does not check `/document/*`**: that the request reaches the app (not
+  `file_server`) and carries the hardened headers. A cutover blocker like `/attachment/`, so worth adding
+  before the next deployment.
+- **Comments**: `db::rollback_and_forget`'s overstates what happens to a never-flushed add behind two
+  flush failures, and `discardUnflushed` invalidating `C&` references is not said; `documents_admin.cpp`'s
+  `on_confirm` lambdas copy `self` and `t` without saying why.
+- **No upload preview** on `/admin/documents/new` when that page loads without scripts and then gains them
+  (the popup always has one); `ui::scripted_slot` is the tool for it.
+
 ---
 
 ## Outbound email (sub-project 5, Part A)
