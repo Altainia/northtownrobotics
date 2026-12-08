@@ -23,7 +23,8 @@ namespace admin
 		              "JPEG, PNG, WebP or SVG, up to 40 MB (SVG up to 1 MB); large photos are resized to 2400 pixels. The file is renamed after the key you "
 		              "give it, and every camera detail it carries — location, date, camera serial number — is "
 		              "removed before it is stored. An SVG is rebuilt without script, editor details or anything "
-		              "it would load from elsewhere. Review every photograph of a student before uploading it.");
+		              "it would load from elsewhere. Review every photograph of a student before uploading it. Its "
+		              "description is not written here but in each place it is shown.");
 	}
 
 	void hide_upload_iframe(Wt::WContainerWidget* const file_group, Wt::WFileUpload* const file_upload)
@@ -136,8 +137,6 @@ namespace admin
 
 		out.key = add_form_field(form_host, id_prefix + "-key", "Key for the new image",
 		                         std::make_unique<Wt::WLineEdit>(), true);
-		out.alt = add_form_field(form_host, id_prefix + "-alt", "Alt text for the new image",
-		                         std::make_unique<Wt::WLineEdit>(), true);
 
 		// WFileUpload is a WWebWidget, not a WFormWidget, so it cannot go
 		// through add_form_field's setBuddy() wiring. A for="upload-file"
@@ -226,31 +225,12 @@ namespace admin
 	                          existing_key                      on_existing,
 	                          std::vector<std::string>*         notes_out)
 	{
-		clear_field_error(form.alt);
-
 		if(!bytes.has_value())
 		{
 			return "No file was received. Nothing was uploaded.";
 		}
 
 		const auto key = form.key.control->valueText().toUTF8();
-		const auto alt = form.alt.control->valueText().toUTF8();
-
-		// Mirrors accept_upload's own empty-alt check, which stays
-		// authoritative (it is what a caller that skips this form entirely
-		// goes through, and what the tests pin). This copy exists so a
-		// refusal marks the alt field itself — aria-describedby and all —
-		// the same way /admin/media's save_asset marks an asset row's,
-		// rather than landing only in the summary a screen-reader user would
-		// have to go find.
-		if(trim(alt).empty())
-		{
-			set_field_error(form.alt,
-			                "Every image needs alt text — a sentence describing what is in it, for anyone who "
-			                "cannot see it. An image without it is refused when the site starts.");
-			return "The image was not uploaded: it needs alt text.";
-		}
-
-		return accept_upload(ctx, key, alt, *bytes, on_existing, notes_out);
+		return accept_upload(ctx, key, *bytes, on_existing, notes_out);
 	}
 } // namespace admin

@@ -691,8 +691,8 @@ member's email; this coach, with that person's row already open, edits only the 
 The mutate lambda writes every field of that row back from this coach's own (now-stale) form
 controls, including the email field neither this coach nor this click ever touched, silently
 reverting the other admin's correction — and reports "Saved.", as if nothing were lost. The same
-shape exists on `media_editor`'s asset rows (alt text and credit are both written back
-unconditionally the same way). Catching this needs a PER-ROW baseline — what did this specific
+shape exists on `media_editor`'s gallery entry rows (caption, album, year, order and the photo's
+words in that album are all written back unconditionally the same way). Catching this needs a PER-ROW baseline — what did this specific
 row look like when this screen last rendered it, not what does the whole file look like right
 now — which is a real design change, not a one-line fix, so it is recorded here rather than
 patched.

@@ -3,6 +3,7 @@
 #include <chrono>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -72,7 +73,17 @@ namespace admin
 		// it, so advice never says to edit it and a person-photo takedown
 		// overrides it.
 		bool unsaved_copy{false};
+		// What this place says about the image (alt text per use): a page
+		// section's, robot's or sponsor's from the manifest's "places" (only
+		// when written for this image; otherwise none, which is undescribed),
+		// and a gallery entry's, alumnus's or coach's from its own entry.
+		// Nullopt for a draft, whose words are its placements.
+		std::optional<media::place_words> words{};
 	};
+
+	// "Decorative", the alt text, or "No description": how a review or a
+	// list says what a place's words are.
+	std::string words_summary(const media::place_words& words);
 
 	// Every image reference on the site: page sections whose type shows an
 	// image (content::section_asset_key_is_image — never a gallery section,

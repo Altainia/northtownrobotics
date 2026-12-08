@@ -590,9 +590,12 @@ row names, while the delete answers success.
 staff contacts, and alumni entries. Nothing renders images until you run
 `./scripts/provision-media.sh media` and write `media/manifest.json` by hand — or, on a running
 site, upload through `/admin/media` (JPEG, PNG, WebP or SVG; a photo up to 40 MB, shrunk and then
-held to 8 MB, and an SVG 1 MB; alt text
-required, every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
-through `/admin/media/people`. The startup gate refuses only a malformed place (see the
+held to 8 MB, and an SVG 1 MB; no alt text asked, since each place that shows an image describes it
+there; every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
+through `/admin/media/people`, where each person's photo is described on their own row (Alt text,
+Credit, Decorative; "Describe this photo, or tick Decorative." refuses a save of a photo with neither),
+as each gallery entry on `/admin/media` is described in its album on its row. An image row on
+`/admin/media` has no words and no Save, only its file and Delete…. The startup gate refuses only a malformed place (see the
 descriptions paragraph below), dropping it with an error line; an image needs no alt text. A key that names nothing renders **nothing** on a public page (no
 frame, no announcement), and so does a place with no words (no log line for that: an undescribed place
 is not a missing image): `make_asset_image` returns null and logs `media: unresolved asset key
@@ -1334,7 +1337,9 @@ stop asking the same question.
 
 **`src/admin/upload_form.hpp` — the image upload form.** `/admin/media`'s "Add an image" and the
 picker's Add tab are the same fields, copy and `accept_upload` rules (JPEG, PNG, WebP or SVG,
-40 MB received and 8 MB stored after shrinking, alt text required, camera details stripped) through
+40 MB received and 8 MB stored after shrinking, no alt text asked (an image has no words of its own:
+each place that shows it is described there, and `adopt_unlisted_file` asks none either), camera details
+stripped) through
 `add_upload_rules` / `add_upload_form` /
 `submit_upload`. Two upload forms are two places for those rules to drift apart in. What an SVG
 lost to the cleaner reaches every success announcement through `notes_out` and

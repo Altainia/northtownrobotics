@@ -1482,7 +1482,6 @@ TEST_CASE("adopting an unlisted file moves it to the unused list", "[review]")
 	click(*screen, "review-adopt");
 	type_into(*screen, "review-adopt-key-select", "Another key…");
 	type_into(*screen, "review-adopt-key-other", "found.photo");
-	type_into(*screen, "review-adopt-alt", "A photo somebody left");
 	// Two ways back, each saying what it gives up: the form's ends the
 	// adding, the question's goes back to the form.
 	CHECK(find_by_id<Wt::WPushButton>(*screen, "review-cancel")->text().toUTF8() == "Cancel adding");
@@ -1521,7 +1520,6 @@ TEST_CASE("adopting an unlisted SVG says what the cleaner removed", "[review][sv
 	click(*screen, "review-adopt");
 	type_into(*screen, "review-adopt-key-select", "Another key…");
 	type_into(*screen, "review-adopt-key-other", "drawing");
-	type_into(*screen, "review-adopt-alt", "A drawing somebody left");
 	click(*screen, "review-adopt-continue");
 	click(*screen, "review-confirm-action");
 
@@ -1646,7 +1644,6 @@ TEST_CASE("adopting a file under a missing key takes that row off the missing li
 	REQUIRE(chooser->count() == 3);
 	CHECK(chooser->itemText(1).toUTF8().starts_with("found.photo — "));
 	chooser->setCurrentIndex(1);
-	type_into(*screen, "review-adopt-alt", "The photo the page was waiting for");
 	click(*screen, "review-adopt-continue");
 	click(*screen, "review-confirm-action");
 
@@ -1714,7 +1711,6 @@ TEST_CASE("continuing without choosing a key refuses against the select", "[revi
 
 	click(*screen, "dashboard-unlisted-review-1");
 	click(*screen, "review-adopt");
-	type_into(*screen, "review-adopt-alt", "Some alt text");
 	click(*screen, "review-adopt-continue");
 
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "review-confirmation")->is_open());
@@ -1786,7 +1782,6 @@ TEST_CASE("a review action by a session demoted since the popup opened is refuse
 		click(*screen, "review-adopt");
 		type_into(*screen, "review-adopt-key-select", "Another key…");
 		type_into(*screen, "review-adopt-key-other", "found.photo");
-		type_into(*screen, "review-adopt-alt", "A photo somebody left");
 		click(*screen, "review-adopt-continue");
 	}
 	SECTION("removing an unused image")
@@ -1810,6 +1805,68 @@ TEST_CASE("a review action by a session demoted since the popup opened is refuse
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "found.png"));
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "unused.png"));
 	CHECK(fixture.manifest.load().on_disk_text == before);
+}
+
+TEST_CASE("the unused review names the image's key and file and where it is used, never words of its own",
+          "[review][alt_per_use]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	fixture.write_media_file("img/unused.png");
+	media::manifest_document document;
+	asset_entry              unused;
+	unused.key      = "nobody.uses";
+	unused.path     = "img/unused.png";
+	unused.alt_text = "Old words of the image itself";
+	document.assets.push_back(unused);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(unused_page, ctx);
+	REQUIRE(screen != nullptr);
+
+	SECTION("nothing uses it")
+	{
+		click(*screen, first_review(*screen, "dashboard-unused-review-"));
+		const auto html = render(*find_by_id<ui::modal_dialog>(*screen, "review-dialog"));
+		CHECK(html.find(">Used in<") != std::string::npos);
+		CHECK(render(*find_by_id<Wt::WWidget>(*screen, "review-used-in")).find(">Nowhere<") != std::string::npos);
+		CHECK(html.find(">img/unused.png<") != std::string::npos);
+		CHECK(html.find("Old words of the image itself") == std::string::npos);
+		CHECK(html.find(">Alt text<") == std::string::npos);
+	}
+
+	SECTION("used since the list was drawn: each place with its own words")
+	{
+		auto now = fixture.manifest.load();
+		for(const auto& [album, words]: {std::pair{std::string{"2025"}, media::place_words{.alt_text = "Our team at the "
+		                                                                                               "regional"}},
+		                                 std::pair{std::string{"2024"}, media::place_words{.decorative = true}}})
+		{
+			media_item_entry item;
+			item.asset_key = "nobody.uses";
+			item.album     = album;
+			item.year      = 2025;
+			item.ordinal   = 1;
+			item.words     = words;
+			now.document.media_items.push_back(item);
+		}
+		alumni_entry grad;
+		grad.name      = "A Graduate";
+		grad.grad_year = 2020;
+		grad.asset_key = "nobody.uses";
+		now.document.alumni.push_back(grad);
+		REQUIRE(fixture.manifest.save(now.document, now.on_disk_text).ok);
+
+		click(*screen, first_review(*screen, "dashboard-unused-review-"));
+		const auto used = render(*find_by_id<Wt::WWidget>(*screen, "review-used-in"));
+		CHECK(used.find("Gallery: 2025: Our team at the regional") != std::string::npos);
+		CHECK(used.find("Gallery: 2024: Decorative") != std::string::npos);
+		CHECK(used.find("Alumni photo: No description") != std::string::npos);
+	}
 }
 
 // ── The Inbox tab (sub-project 11, §2) ───────────────────────────────────────
@@ -2317,7 +2374,6 @@ TEST_CASE("an adopt that creates the first unused image brings the table back wi
 	click(*screen, "review-adopt");
 	type_into(*screen, "review-adopt-key-select", "Another key…");
 	type_into(*screen, "review-adopt-key-other", "found.photo");
-	type_into(*screen, "review-adopt-alt", "A photo somebody left");
 	click(*screen, "review-adopt-continue");
 	click(*screen, "review-confirm-action");
 

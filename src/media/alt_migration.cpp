@@ -33,6 +33,13 @@ namespace media
 		{
 			for(auto& entry: entries)
 			{
+				// Words already on the entry were written for it (a gallery
+				// row or a person's row saves them whatever the manifest's
+				// state): the image's old words never overwrite them.
+				if(entry.words.described())
+				{
+					continue;
+				}
 				if(const auto words = old_words_of(doc, entry.asset_key))
 				{
 					entry.words = *words;

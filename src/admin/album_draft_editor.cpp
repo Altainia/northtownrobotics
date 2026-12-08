@@ -150,6 +150,8 @@ namespace admin
 			std::string caption;
 			bool        added{false};
 			bool        removed{false};
+			// A live photo's own words in this album.
+			media::place_words words{};
 		};
 		const auto  changes    = m_host.saved_changes();
 		const auto& placements = m_host.placements();
@@ -171,7 +173,10 @@ namespace admin
 		std::vector<album_row> rows;
 		for(const auto& item: items)
 		{
-			rows.push_back({.key = item.asset_key, .caption = item.caption, .removed = pending(item.asset_key, false)});
+			rows.push_back({.key     = item.asset_key,
+			                .caption = item.caption,
+			                .removed = pending(item.asset_key, false),
+			                .words   = item.words});
 		}
 		const auto where = "album:" + names.draft;
 		for(const auto& change: changes)
@@ -223,23 +228,21 @@ namespace admin
 			li->setHtmlTagName("li");
 			li->setStyleClass("worklist-row");
 
-			// The words this draft gives the image here, else the image
-			// list's: the picture is what this list is about, so its alt
-			// text is what a screen reader should hear.
+			// The words this draft gives the photo in this album, else its
+			// live words here, else alt="" (an image has none of its own, and
+			// its key is the row's text).
 			const auto  placed = std::ranges::find_if(placements, [&](const placement& p)
 			                                          { return p.where == where && p.key == row.key; });
 			const auto  asset  = std::ranges::find(loaded.document.assets, row.key, &asset_entry::key);
 			std::string url;
-			std::string alt = placed != placements.end() ? placed->alt_text : std::string{};
+			std::string alt = placed != placements.end() ? placed->alt_text
+			                  : row.words.decorative        ? std::string{}
+			                                                : row.words.alt_text;
 			if(asset != loaded.document.assets.end())
 			{
 				if(!media::is_pending_path(asset->path))
 				{
 					url = std::string{paths::media_prefix} + asset->path;
-				}
-				if(alt.empty())
-				{
-					alt = asset->alt_text;
 				}
 			}
 			else if(const auto photo = m_ctx.tray.find_by_key(row.key); photo.has_value())

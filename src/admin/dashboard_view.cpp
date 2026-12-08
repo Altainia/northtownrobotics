@@ -561,7 +561,7 @@ namespace admin
 			{
 				add_worklist_section(m_missing, "dashboard-missing", "Images referenced but missing",
 				                     "Content refers to these image keys, and the image list has no image for them, "
-				                     "so each place below shows alt text or nothing where its picture should be.",
+				                     "so each place below shows nothing where its picture should be.",
 				                     images.missing.empty(), "No content refers to an image that is missing.");
 			}
 			if(auto* const list = m_missing.list; list != nullptr)

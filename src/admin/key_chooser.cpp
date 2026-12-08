@@ -110,27 +110,13 @@ namespace admin
 		return another_chosen() ? m_other : m_select;
 	}
 
-	std::string check_adopt_fields(const key_chooser& chooser, const form_field& alt)
+	std::string check_adopt_fields(const key_chooser& chooser)
 	{
 		chooser.clear_errors();
-		clear_field_error(alt);
-		const bool no_key = chooser.key().empty();
-		const bool no_alt = text::is_blank(alt.control->valueText().toUTF8());
-		if(no_key)
+		if(chooser.key().empty())
 		{
 			set_field_error(chooser.focus_field(), "Choose a key.");
-		}
-		if(no_alt)
-		{
-			set_field_error(alt, "Give the image alt text.");
-		}
-		if(no_key)
-		{
 			return "Choose a key, or pick Another key… and type one.";
-		}
-		if(no_alt)
-		{
-			return "Every image needs alt text — a sentence describing what is in it, for anyone who cannot see it.";
 		}
 		return {};
 	}

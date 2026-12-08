@@ -1,3 +1,4 @@
+#include <Wt/WCheckBox.h>
 #include <Wt/WFileUpload.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/Test/WTestEnvironment.h>
@@ -69,6 +70,11 @@ namespace
 	{
 		return decodable_png(0x80, png_chunk("eXIf", "GPSLatitude 41.8781"));
 	}
+
+	media::place_words described_photo()
+	{
+		return media::place_words{.alt_text = "A photo described in its album", .credit = "", .decorative = false};
+	}
 } // namespace
 
 TEST_CASE("the media editor lists what the manifest holds", "[media_editor]")
@@ -86,7 +92,9 @@ TEST_CASE("the media editor lists what the manifest holds", "[media_editor]")
 	const auto html = render(*widget);
 
 	CHECK(html.find("logo.site") != std::string::npos);
-	CHECK(html.find("The team logo") != std::string::npos);
+	// The file it names, not words: an image has none of its own.
+	CHECK(html.find("img/logo.png") != std::string::npos);
+	CHECK(html.find("The team logo") == std::string::npos);
 }
 
 TEST_CASE("with JavaScript the media screen has the upload form and not the no-JavaScript notice",
@@ -123,13 +131,14 @@ TEST_CASE("without JavaScript the media screen has the notice and no upload cont
 	CHECK(find_by_id<Wt::WWidget>(*widget, "upload-submit") == nullptr);
 }
 
-TEST_CASE("saving an asset's alt text writes the manifest and rescans it", "[media_editor]")
+TEST_CASE("an image's row on /admin/media has no alt text, credit or Save", "[media_editor]")
 {
+	// Alt text per use: an image carries no words of its own, so its row has
+	// nothing to describe it with; each place that shows it does.
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 
-	editor_fixture fixture{"media-save"};
-	// Signed in: every admin write re-checks the sign-in.
+	editor_fixture fixture{"media-row-no-alt"};
 	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
@@ -138,40 +147,11 @@ TEST_CASE("saving an asset's alt text writes the manifest and rescans it", "[med
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	type_into(*widget, "asset-alt-logo.site", "A better description of the team logo");
-	click(*widget, "asset-save-logo.site");
-
-	// Through the file, not around it. The manifest stays authoritative; the
-	// database is derived from it by the rescan the writer performs.
-	const auto reloaded = fixture.manifest.load();
-	REQUIRE(reloaded.document.assets.size() == 1);
-	CHECK(reloaded.document.assets[0].alt_text == "A better description of the team logo");
-	CHECK(fixture.media.find_asset("logo.site").value().alt_text == "A better description of the team logo");
-}
-
-TEST_CASE("an asset cannot be saved with empty alt text", "[media_editor]")
-{
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-
-	editor_fixture fixture{"media-alt-required"};
-	// Signed in: every admin write re-checks the sign-in.
-	fixture.sign_in_as(auth::role::admin);
-	fixture.write_media_file("img/logo.png");
-	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
-
-	auto ctx    = fixture.context();
-	auto widget = admin::make_media_editor(ctx);
-	REQUIRE(widget != nullptr);
-
-	type_into(*widget, "asset-alt-logo.site", "   ");
-	click(*widget, "asset-save-logo.site");
-
-	// Refused at the form, so the accessibility gate is never the thing that
-	// discovers the problem — and the manifest never reaches a state where a
-	// single bad entry disables reconciliation for every category.
-	CHECK_FALSE(text_of(*widget, "asset-alt-error-logo.site").empty());
-	CHECK(fixture.manifest.load().document.assets[0].alt_text == "The team logo");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-alt-logo.site") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-credit-logo.site") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-save-logo.site") == nullptr);
+	CHECK(text_of(*widget, "asset-file-logo.site") == "File: img/logo.png");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-delete-logo.site") != nullptr);
 }
 
 TEST_CASE("deleting an asset removes it from the manifest and from the store", "[media_editor]")
@@ -195,6 +175,7 @@ TEST_CASE("deleting an asset removes it from the manifest and from the store", "
 	item.caption   = "At the regional";
 	item.year      = 2025;
 	item.ordinal   = 1;
+	item.words.alt_text = "A described photo";
 	document.media_items.push_back(item);
 	REQUIRE(fixture.seed_manifest(document).ok);
 	REQUIRE(fixture.media.find_asset("logo.site").has_value());
@@ -233,6 +214,7 @@ TEST_CASE("a media item is edited and removed through the same file", "[media_ed
 	item.caption   = "At the regional";
 	item.year      = 2025;
 	item.ordinal   = 1;
+	item.words.alt_text = "A described photo";
 	document.media_items.push_back(item);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -246,6 +228,72 @@ TEST_CASE("a media item is edited and removed through the same file", "[media_ed
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.media_items.size() == 1);
 	CHECK(reloaded.document.media_items[0].caption == "At the state championship");
+	// The words the row showed are kept.
+	CHECK(reloaded.document.media_items[0].words.alt_text == "A described photo");
+}
+
+TEST_CASE("a gallery entry is described on its row, or refused", "[media_editor][gallery]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-item-words"};
+	fixture.sign_in_as(auth::role::admin);
+	fixture.write_media_file("img/logo.png");
+	auto             document = with_one_asset();
+	media_item_entry item;
+	item.album     = "2025";
+	item.asset_key = "logo.site";
+	item.year      = 2025;
+	item.ordinal   = 1;
+	document.media_items.push_back(item);
+	REQUIRE(fixture.seed_manifest(document).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// The three fields of every place, under the row's own prefix.
+	CHECK(find_by_id<Wt::WWidget>(*widget, "item-logo-site--2025-alt") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "item-logo-site--2025-credit") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "item-logo-site--2025-decorative") != nullptr);
+
+	SECTION("blank alt text and Decorative unticked is refused, on Alt text, and nothing is written")
+	{
+		type_into(*widget, "item-caption-logo-site--2025", "At the regional");
+		click(*widget, "item-save-logo-site--2025");
+		CHECK(text_of(*widget, "media-editor-summary") == "Describe this photo, or tick Decorative.");
+		CHECK(text_of(*widget, "item-logo-site--2025-alt-error") == "Describe this photo, or tick Decorative.");
+		CHECK(fixture.manifest.load().on_disk_text == before);
+	}
+
+	SECTION("saved with words, the album draws them on the public page")
+	{
+		type_into(*widget, "item-logo-site--2025-alt", "Our team at the 2025 regional");
+		type_into(*widget, "item-logo-site--2025-credit", "A parent");
+		click(*widget, "item-save-logo-site--2025");
+
+		const auto saved = fixture.manifest.load().document.media_items.at(0);
+		CHECK(saved.words.alt_text == "Our team at the 2025 regional");
+		CHECK(saved.words.credit == "A parent");
+		CHECK_FALSE(saved.words.decorative);
+		// The live site's copy: what the public album reads.
+		const auto album = ctx.media.load_album("2025");
+		REQUIRE(album.size() == 1);
+		CHECK(album[0].words.alt_text == "Our team at the 2025 regional");
+	}
+
+	SECTION("Decorative is described, and keeps no alt text")
+	{
+		type_into(*widget, "item-logo-site--2025-alt", "Typed before ticking");
+		find_by_id<Wt::WCheckBox>(*widget, "item-logo-site--2025-decorative")->setChecked(true);
+		click(*widget, "item-save-logo-site--2025");
+
+		const auto saved = fixture.manifest.load().document.media_items.at(0);
+		CHECK(saved.words.decorative);
+		CHECK(saved.words.alt_text.empty());
+	}
 }
 
 TEST_CASE("two gallery entries whose names slugify alike get their own ids and their own saves", "[media_editor]")
@@ -268,6 +316,7 @@ TEST_CASE("two gallery entries whose names slugify alike get their own ids and t
 		item.caption   = std::string{"In "} + album;
 		item.year      = 2025;
 		item.ordinal   = 1;
+		item.words.alt_text = "A described photo";
 		document.media_items.push_back(item);
 	}
 	REQUIRE(fixture.seed_manifest(document).ok);
@@ -318,7 +367,7 @@ TEST_CASE("the editor says so when the manifest on disk is already broken", "[me
 	// render at all. A regression that kept this message but dropped the
 	// early return would still pass the check above while quietly bringing
 	// back a takedown-eligible screen that looks safe to use.
-	CHECK(html.find("asset-save-") == std::string::npos);
+	CHECK(html.find("asset-delete-") == std::string::npos);
 	CHECK(html.find("media-people-link") == std::string::npos);
 	CHECK(html.find("media-attachments-link") == std::string::npos);
 }
@@ -362,6 +411,9 @@ TEST_CASE("editing an asset does not touch staff or alumni entries", "[media_edi
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"media-preserves-people"};
+	// Signed in: every admin write re-checks the sign-in, and without it the
+	// save below never ran, so the checks after it held trivially.
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 
 	auto document = with_one_asset();
@@ -380,6 +432,15 @@ TEST_CASE("editing an asset does not touch staff or alumni entries", "[media_edi
 	grad.team_role = "Captain";
 	grad.published = true;
 	document.alumni.push_back(grad);
+	{
+		media_item_entry item;
+		item.album          = "2025";
+		item.asset_key      = "logo.site";
+		item.year           = 2025;
+		item.ordinal        = 1;
+		item.words.alt_text = "A described photo";
+		document.media_items.push_back(item);
+	}
 
 	REQUIRE(fixture.seed_manifest(document).ok);
 	REQUIRE(fixture.media.load_staff(false).size() == 1);
@@ -389,8 +450,9 @@ TEST_CASE("editing an asset does not touch staff or alumni entries", "[media_edi
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	type_into(*widget, "asset-alt-logo.site", "A better description of the team logo");
-	click(*widget, "asset-save-logo.site");
+	type_into(*widget, "item-caption-logo-site--2025", "A gallery edit that touches no one");
+	click(*widget, "item-save-logo-site--2025");
+	REQUIRE(fixture.manifest.load().document.media_items.at(0).caption == "A gallery edit that touches no one");
 
 	// Through the file: both entries must still be there, not merely absent
 	// from an error somewhere.
@@ -480,6 +542,7 @@ TEST_CASE("a malformed gallery number falls back to what is on disk now, not wha
 	item.caption   = "At the regional";
 	item.year      = 2025;
 	item.ordinal   = 1;
+	item.words.alt_text = "A described photo";
 	document.media_items.push_back(item);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -503,40 +566,6 @@ TEST_CASE("a malformed gallery number falls back to what is on disk now, not wha
 	CHECK(reloaded.document.media_items[0].ordinal == 5);
 }
 
-TEST_CASE("saving an asset that was deleted by someone else is reported honestly, not announced as saved",
-          "[media_editor]")
-{
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-
-	editor_fixture fixture{"media-save-vanished"};
-	// Signed in: every admin write re-checks the sign-in.
-	fixture.sign_in_as(auth::role::admin);
-	fixture.write_media_file("img/logo.png");
-	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
-
-	auto ctx    = fixture.context();
-	auto widget = admin::make_media_editor(ctx);
-	REQUIRE(widget != nullptr);
-
-	type_into(*widget, "asset-alt-logo.site", "An edit aimed at something about to vanish");
-
-	// Someone else deletes the asset entirely between render and this click.
-	media::manifest_document emptied;
-	REQUIRE(fixture.manifest.save(emptied, fixture.manifest.load().on_disk_text).ok);
-
-	click(*widget, "asset-save-logo.site");
-
-	const auto summary = text_of(*widget, "media-editor-summary");
-	CHECK_FALSE(summary.empty());
-	CHECK(summary.find("no longer") != std::string::npos);
-
-	// Nothing was written back into existence: the manifest still has zero
-	// assets, the same state the concurrent delete left it in.
-	const auto reloaded = fixture.manifest.load();
-	CHECK(reloaded.document.assets.empty());
-}
-
 TEST_CASE("saving a gallery entry that was deleted by someone else is reported honestly, not announced as saved",
           "[media_editor]")
 {
@@ -554,6 +583,7 @@ TEST_CASE("saving a gallery entry that was deleted by someone else is reported h
 	item.caption   = "At the regional";
 	item.year      = 2025;
 	item.ordinal   = 1;
+	item.words.alt_text = "A described photo";
 	document.media_items.push_back(item);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -588,13 +618,23 @@ TEST_CASE("a manifest broken mid-session gets the same hand-repair guidance as o
 	// Signed in: every admin write re-checks the sign-in.
 	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
-	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+	auto document = with_one_asset();
+	{
+		media_item_entry item;
+		item.album          = "2025";
+		item.asset_key      = "logo.site";
+		item.year           = 2025;
+		item.ordinal        = 1;
+		item.words.alt_text = "A described photo";
+		document.media_items.push_back(item);
+	}
+	REQUIRE(fixture.seed_manifest(document).ok);
 
 	auto ctx    = fixture.context();
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	type_into(*widget, "asset-alt-logo.site", "An edit typed before the file broke");
+	type_into(*widget, "item-caption-logo-site--2025", "An edit typed before the file broke");
 
 	// The manifest becomes unreadable after this screen already rendered it
 	// cleanly — a hand edit gone wrong, not a conflict with a valid
@@ -606,7 +646,7 @@ TEST_CASE("a manifest broken mid-session gets the same hand-repair guidance as o
 		out << "{ not json at all";
 	}
 
-	click(*widget, "asset-save-logo.site");
+	click(*widget, "item-save-logo-site--2025");
 
 	const auto summary = text_of(*widget, "media-editor-summary");
 	CHECK_FALSE(summary.empty());
@@ -631,7 +671,21 @@ TEST_CASE("a save that loses the race against a concurrent edit is not treated a
 	// Signed in: every admin write re-checks the sign-in.
 	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
-	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+	const auto with_item = []
+	{
+		auto document = with_one_asset();
+		{
+			media_item_entry item;
+			item.album          = "2025";
+			item.asset_key      = "logo.site";
+			item.year           = 2025;
+			item.ordinal        = 1;
+			item.words.alt_text = "A described photo";
+			document.media_items.push_back(item);
+		}
+		return document;
+	};
+	REQUIRE(fixture.seed_manifest(with_item()).ok);
 
 	auto ctx    = fixture.context();
 	auto widget = admin::make_media_editor(ctx);
@@ -647,9 +701,9 @@ TEST_CASE("a save that loses the race against a concurrent edit is not treated a
 	// other, and the only way a refusal can happen is manifest_writer::save()
 	// noticing its own fresh re-read no longer matches what apply() read a
 	// moment before.
-	auto variant_b             = with_one_asset();
-	variant_b.assets[0].credit = "Changed by someone else";
-	const auto text_a          = media::serialise_manifest(with_one_asset());
+	auto variant_b                   = with_item();
+	variant_b.media_items[0].caption = "Changed by someone else";
+	const auto text_a                = media::serialise_manifest(with_item());
 	const auto text_b          = media::serialise_manifest(variant_b);
 	const auto manifest_path   = fixture.media_root / "manifest.json";
 
@@ -682,8 +736,8 @@ TEST_CASE("a save that loses the race against a concurrent edit is not treated a
 	bool refused = false;
 	for(int attempt = 0; attempt < 100 && !refused; ++attempt)
 	{
-		type_into(*widget, "asset-alt-logo.site", "Attempted through a race");
-		click(*widget, "asset-save-logo.site");
+		type_into(*widget, "item-caption-logo-site--2025", "Attempted through a race");
+		click(*widget, "item-save-logo-site--2025");
 		refused = !text_of(*widget, "media-editor-summary").empty();
 	}
 
@@ -698,8 +752,8 @@ TEST_CASE("a save that loses the race against a concurrent edit is not treated a
 	const auto reloaded = fixture.manifest.load();
 	if(reloaded.errors.empty())
 	{
-		REQUIRE(reloaded.document.assets.size() == 1);
-		CHECK(reloaded.document.assets[0].alt_text != "Attempted through a race");
+		REQUIRE(reloaded.document.media_items.size() == 1);
+		CHECK(reloaded.document.media_items[0].caption != "Attempted through a race");
 	}
 }
 
@@ -718,7 +772,7 @@ TEST_CASE("an upload refuses a file whose contents are not an image", "[media_ed
 	REQUIRE(widget != nullptr);
 
 	// A .png that is not a PNG. The extension does not decide this.
-	const auto refused = admin::accept_upload(ctx, "logo.new", "The team logo", "<?php echo 1; ?>");
+	const auto refused = admin::accept_upload(ctx, "logo.new", "<?php echo 1; ?>");
 	CHECK_FALSE(refused.empty());
 	CHECK(fixture.manifest.load().document.assets.empty());
 	// No file written, so a refusal cannot leave an orphan either.
@@ -799,22 +853,21 @@ TEST_CASE("without JavaScript an image's Delete asks in its row, with the same i
 	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
 }
 
-TEST_CASE("an upload refuses empty alt text before it writes anything", "[media_editor][upload]")
+TEST_CASE("an upload asks for no alt text, and lists the image with none", "[media_editor][upload]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"upload-alt"};
-	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
-
 	auto ctx = fixture.context();
-	// NOT NULL accepts "", and an empty alt is refused at startup by the scan.
-	// Requiring it at the point of entry means the accessibility gate is never
-	// the thing that discovers the problem.
-	const auto refused = admin::accept_upload(ctx, "logo.new", "   ", valid_png());
-	CHECK_FALSE(refused.empty());
-	CHECK(fixture.manifest.load().document.assets.empty());
-	CHECK(unlisted_paths(fixture).empty());
+	// Alt text per use: an image carries none; each place that shows it is
+	// described there.
+	CHECK(admin::accept_upload(ctx, "logo.new", valid_png()).empty());
+	const auto doc   = fixture.manifest.load().document;
+	const auto entry = std::ranges::find(doc.assets, "logo.new", &asset_entry::key);
+	REQUIRE(entry != doc.assets.end());
+	CHECK(entry->alt_text.empty());
+	CHECK(entry->credit.empty());
 }
 
 TEST_CASE("an upload refuses a file over the size cap", "[media_editor][upload]")
@@ -828,7 +881,7 @@ TEST_CASE("an upload refuses a file over the size cap", "[media_editor][upload]"
 	auto        ctx  = fixture.context();
 	std::string huge = valid_png();
 	huge.resize(media::max_received_bytes + 1, 'x');
-	const auto refused = admin::accept_upload(ctx, "logo.new", "Described", huge);
+	const auto refused = admin::accept_upload(ctx, "logo.new", huge);
 	CHECK_FALSE(refused.empty());
 	CHECK(fixture.manifest.load().document.assets.empty());
 }
@@ -869,7 +922,7 @@ TEST_CASE("an upload still over 8 MB after resizing is refused", "[media_editor]
 	REQUIRE(png.size() < media::max_received_bytes);
 
 	auto       ctx     = fixture.context();
-	const auto refused = admin::accept_upload(ctx, "logo.new", "Described", png);
+	const auto refused = admin::accept_upload(ctx, "logo.new", png);
 	CHECK(refused.find("still over 8 MB after resizing") != std::string::npos);
 	CHECK(fixture.manifest.load().document.assets.empty());
 	CHECK(unlisted_paths(fixture).empty());
@@ -884,7 +937,7 @@ TEST_CASE("an accepted upload writes a stripped file and then the manifest entry
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 
 	auto       ctx      = fixture.context();
-	const auto rejected = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", png_with_exif());
+	const auto rejected = admin::accept_upload(ctx, "robot.tim.hero", png_with_exif());
 	CHECK(rejected.empty());
 
 	const auto reloaded = fixture.manifest.load();
@@ -892,7 +945,8 @@ TEST_CASE("an accepted upload writes a stripped file and then the manifest entry
 	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
 	// The filename is generated from the asset key, never taken from the client.
 	CHECK(reloaded.document.assets[0].path == "img/robot-tim-hero.png");
-	CHECK(reloaded.document.assets[0].alt_text == "Tim on the field");
+	// No words: an image carries none of its own.
+	CHECK(reloaded.document.assets[0].alt_text.empty());
 
 	// The file is on disk and no longer carries what the camera put there.
 	const auto written = fixture.media_root / reloaded.document.assets[0].path;
@@ -937,12 +991,12 @@ TEST_CASE("an upload refuses a filename collision with a different asset's key",
 
 	auto ctx = fixture.context();
 
-	const auto first = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png());
+	const auto first = admin::accept_upload(ctx, "robot.tim.hero", valid_png());
 	CHECK(first.empty());
 
 	// A different key that slugifies to the identical filename — the exact
 	// collision upload_guard.hpp documents filename_for cannot itself detect.
-	const auto second = admin::accept_upload(ctx, "robot!tim@hero", "A different Tim entirely", png_with_exif());
+	const auto second = admin::accept_upload(ctx, "robot!tim@hero", png_with_exif());
 	CHECK_FALSE(second.empty());
 	// Names both keys, so a coach reading the refusal knows which existing
 	// entry is in the way and which key they just typed.
@@ -953,7 +1007,8 @@ TEST_CASE("an upload refuses a filename collision with a different asset's key",
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.assets.size() == 1);
 	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
-	CHECK(reloaded.document.assets[0].alt_text == "Tim on the field");
+	// No words: an image carries none of its own.
+	CHECK(reloaded.document.assets[0].alt_text.empty());
 	std::ifstream     in{fixture.media_root / "img/robot-tim-hero.png", std::ios::binary};
 	std::stringstream buffer;
 	buffer << in.rdbuf();
@@ -988,7 +1043,7 @@ TEST_CASE("a failed file write leaves no manifest entry behind", "[media_editor]
 	}
 
 	auto       ctx      = fixture.context();
-	const auto refused  = admin::accept_upload(ctx, "logo.new", "Described", valid_png());
+	const auto refused  = admin::accept_upload(ctx, "logo.new", valid_png());
 	CHECK_FALSE(refused.empty());
 	// The file is written BEFORE the manifest entry precisely so this holds: an
 	// entry naming a file that does not exist fails validation for the whole
@@ -1032,7 +1087,7 @@ TEST_CASE("a failed file write leaves no manifest entry behind, even with a stal
 	                             std::filesystem::perm_options::replace);
 
 	auto       ctx      = fixture.context();
-	const auto refused  = admin::accept_upload(ctx, "logo.new", "Described", valid_png());
+	const auto refused  = admin::accept_upload(ctx, "logo.new", valid_png());
 	std::filesystem::permissions(pending_dir, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
 	CHECK_FALSE(refused.empty());
 	CHECK(fixture.manifest.load().document.assets.empty());
@@ -1064,7 +1119,7 @@ TEST_CASE("an upload whose publish step fails stays listed as unfinished, and th
 	}
 
 	auto       ctx    = fixture.context();
-	const auto result = admin::accept_upload(ctx, "logo.new", "Described", valid_png());
+	const auto result = admin::accept_upload(ctx, "logo.new", valid_png());
 	CHECK_FALSE(result.empty());
 
 	const auto reloaded = fixture.manifest.load();
@@ -1094,27 +1149,29 @@ TEST_CASE("re-uploading under the same key replaces the entry rather than duplic
 
 	auto ctx = fixture.context();
 
-	const auto first = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png());
+	const auto first = admin::accept_upload(ctx, "robot.tim.hero", valid_png());
 	CHECK(first.empty());
 
-	// A credit set through the asset row this upload form does not edit —
-	// exactly as a coach would after the first upload landed.
+	// Words an unmigrated manifest still holds on the image (the only copy
+	// the per-place migration copies onto each place).
 	auto with_credit = fixture.manifest.load();
 	REQUIRE(with_credit.errors.empty());
 	REQUIRE(with_credit.document.assets.size() == 1);
-	with_credit.document.assets[0].credit = "A parent photographer";
+	REQUIRE_FALSE(with_credit.document.has_places_section);
+	with_credit.document.assets[0].alt_text = "Tim on the field";
+	with_credit.document.assets[0].credit   = "A parent photographer";
 	REQUIRE(fixture.manifest.save(with_credit.document, with_credit.on_disk_text).ok);
 
 	// Re-uploading under the SAME key is not a collision — it is the same
 	// asset being replaced — so this must be accepted, leave exactly one
 	// entry, and not silently blank the credit this form never touches.
-	const auto second = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field, cropped", png_with_exif());
+	const auto second = admin::accept_upload(ctx, "robot.tim.hero", png_with_exif());
 	CHECK(second.empty());
 
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.assets.size() == 1);
 	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
-	CHECK(reloaded.document.assets[0].alt_text == "Tim on the field, cropped");
+	CHECK(reloaded.document.assets[0].alt_text == "Tim on the field");
 	CHECK(reloaded.document.assets[0].credit == "A parent photographer");
 }
 
@@ -1160,6 +1217,7 @@ TEST_CASE("an upload sends back the whole manifest document, not just the asset 
 	item.caption   = "At the regional";
 	item.year      = 2025;
 	item.ordinal   = 1;
+	item.words.alt_text = "A described photo";
 	seeded.media_items.push_back(item);
 
 	REQUIRE(fixture.seed_manifest(seeded).ok);
@@ -1167,7 +1225,7 @@ TEST_CASE("an upload sends back the whole manifest document, not just the asset 
 	REQUIRE(fixture.media.load_alumni(false).size() == 1);
 
 	auto       ctx      = fixture.context();
-	const auto rejected = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png());
+	const auto rejected = admin::accept_upload(ctx, "robot.tim.hero", valid_png());
 	CHECK(rejected.empty());
 
 	const auto reloaded = fixture.manifest.load();
@@ -1252,8 +1310,14 @@ TEST_CASE("a failure clears the confirmation from the press before it", "[media_
 	asset_entry second;
 	second.key      = "banner.site";
 	second.path     = "img/banner.png";
-	second.alt_text = "The team banner";
 	document.assets.push_back(second);
+	media_item_entry banner_item;
+	banner_item.album          = "2025";
+	banner_item.asset_key      = "banner.site";
+	banner_item.year           = 2025;
+	banner_item.ordinal        = 1;
+	banner_item.words.alt_text = "The team banner at the regional";
+	document.media_items.push_back(banner_item);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
 	auto ctx    = fixture.context();
@@ -1270,8 +1334,8 @@ TEST_CASE("a failure clears the confirmation from the press before it", "[media_
 	media::manifest_document emptied;
 	REQUIRE(fixture.manifest.save(emptied, fixture.manifest.load().on_disk_text).ok);
 
-	type_into(*widget, "asset-alt-banner.site", "An edit aimed at something about to vanish");
-	click(*widget, "asset-save-banner.site");
+	type_into(*widget, "item-caption-banner-site--2025", "An edit aimed at something about to vanish");
+	click(*widget, "item-save-banner-site--2025");
 
 	// The failure is reported...
 	const auto summary = text_of(*widget, "media-editor-summary");
@@ -1367,8 +1431,8 @@ TEST_CASE("re-uploading an existing key replaces its image", "[media_editor][upl
 	const std::string second_image = decodable_png(0x10);
 
 	auto ctx = fixture.context();
-	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png()).empty());
-	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", second_image).empty());
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", valid_png()).empty());
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", second_image).empty());
 
 	std::ifstream     in{fixture.media_root / "img/robot-tim-hero.png", std::ios::binary};
 	std::stringstream buffer;
@@ -1501,15 +1565,14 @@ TEST_CASE("adopting strips metadata and lists the file under its key", "[media_e
 	SECTION("a file in img/ keeps its name")
 	{
 		write_bytes_to(fixture.media_root / "img" / "Found Photo.png", png_with_exif());
-		CHECK(admin::adopt_unlisted_file(ctx, "img/Found Photo.png", " found.photo ", " A found photo ", "A. Photographer")
+		CHECK(admin::adopt_unlisted_file(ctx, "img/Found Photo.png", " found.photo ")
 		        .empty());
 
 		const auto  doc   = fixture.manifest.load().document;
 		const auto* entry = find_asset(doc, "found.photo");
 		REQUIRE(entry != nullptr);
 		CHECK(entry->path == "img/Found Photo.png");
-		// A manifest the first save creates is born migrated to per-place
-		// words, so an image keeps none of its own (Task 5 drops the fields).
+		// An adopted image is given no words: each place describes it.
 		CHECK(entry->alt_text.empty());
 		CHECK(entry->credit.empty());
 		const auto bytes = bytes_of(fixture.media_root / "img" / "Found Photo.png");
@@ -1523,7 +1586,7 @@ TEST_CASE("adopting strips metadata and lists the file under its key", "[media_e
 	SECTION("a file in pending/ is finished into img/")
 	{
 		write_bytes_to(fixture.media_root / "pending" / "left.png", png_with_exif());
-		CHECK(admin::adopt_unlisted_file(ctx, "pending/left.png", "left.over", "Left over", "").empty());
+		CHECK(admin::adopt_unlisted_file(ctx, "pending/left.png", "left.over").empty());
 
 		const auto  doc   = fixture.manifest.load().document;
 		const auto* entry = find_asset(doc, "left.over");
@@ -1539,7 +1602,7 @@ TEST_CASE("adopting strips metadata and lists the file under its key", "[media_e
 		write_bytes_to(fixture.media_root / "pending" / "logo.png", valid_png());
 		fixture.write_media_file("img/logo.png");
 		REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
-		CHECK_FALSE(admin::adopt_unlisted_file(ctx, "pending/logo.png", "new.key", "Alt", "").empty());
+		CHECK_FALSE(admin::adopt_unlisted_file(ctx, "pending/logo.png", "new.key").empty());
 		CHECK(bytes_of(fixture.media_root / "img" / "logo.png") == "a real file");
 		CHECK(find_asset(fixture.manifest.load().document, "new.key") == nullptr);
 	}
@@ -1548,7 +1611,7 @@ TEST_CASE("adopting strips metadata and lists the file under its key", "[media_e
 	{
 		fixture.write_media_file("img/logo.png");
 		REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
-		CHECK_FALSE(admin::adopt_unlisted_file(ctx, "img/logo.png", "second.key", "Alt", "").empty());
+		CHECK_FALSE(admin::adopt_unlisted_file(ctx, "img/logo.png", "second.key").empty());
 		CHECK(find_asset(fixture.manifest.load().document, "second.key") == nullptr);
 		CHECK(bytes_of(fixture.media_root / "img" / "logo.png") == "a real file");
 	}
@@ -1562,7 +1625,7 @@ TEST_CASE("adopting under an existing key is refused, naming it", "[media_editor
 	write_bytes_to(fixture.media_root / "img" / "stray.png", png_with_exif());
 	auto ctx = fixture.context();
 
-	const auto refusal = admin::adopt_unlisted_file(ctx, "img/stray.png", "logo.site", "Alt", "");
+	const auto refusal = admin::adopt_unlisted_file(ctx, "img/stray.png", "logo.site");
 	CHECK(refusal.find("\"logo.site\"") != std::string::npos);
 
 	// Nothing changed: the entry still names its own file, and the stray is
@@ -1580,7 +1643,7 @@ TEST_CASE("adopting a file of no image type, or one over 8 MB, is refused with t
 	auto           ctx = fixture.context();
 
 	write_bytes_to(fixture.media_root / "img" / "drawing.gif", "GIF89a not one of the four");
-	const auto gif = admin::adopt_unlisted_file(ctx, "img/drawing.gif", "drawing", "A drawing", "");
+	const auto gif = admin::adopt_unlisted_file(ctx, "img/drawing.gif", "drawing");
 	CHECK(gif == "That file is not a JPEG, PNG, WebP or SVG. The name it was given does not decide this — the "
 	             "contents do.");
 	CHECK(admin::check_adoption(ctx, "img/drawing.gif").refusal == gif);
@@ -1588,17 +1651,19 @@ TEST_CASE("adopting a file of no image type, or one over 8 MB, is refused with t
 	std::string big = valid_png();
 	big.resize(media::max_upload_bytes + 1, '\0');
 	write_bytes_to(fixture.media_root / "img" / "huge.png", big);
-	const auto huge = admin::adopt_unlisted_file(ctx, "img/huge.png", "huge", "A huge image", "");
+	const auto huge = admin::adopt_unlisted_file(ctx, "img/huge.png", "huge");
 	CHECK(huge.find("larger than 8 MB") != std::string::npos);
 	CHECK(admin::check_adoption(ctx, "img/huge.png").refusal.find("larger than 8 MB") != std::string::npos);
 
 	write_bytes_to(fixture.media_root / "img" / "fine.png", valid_png());
 	CHECK(admin::check_adoption(ctx, "img/fine.png").refusal.empty());
-	CHECK(admin::adopt_unlisted_file(ctx, "img/fine.png", "fine", "", "").find("alt text") != std::string::npos);
 
 	// Nothing was listed, and nothing was deleted.
 	CHECK(fixture.manifest.load().document.assets.empty());
 	CHECK(unlisted_paths(fixture).size() == 3);
+
+	// No alt text is asked: a file within the rules is adopted with none.
+	CHECK(admin::adopt_unlisted_file(ctx, "img/fine.png", "fine").empty());
 }
 
 TEST_CASE("uploading an SVG with an embedded image reports the note", "[media_editor][upload][svg]")
@@ -1610,7 +1675,7 @@ TEST_CASE("uploading an SVG with an embedded image reports the note", "[media_ed
 	const std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"#x\" width=\"1\" height=\"1\"/>"
 	                        "<rect width=\"2\" height=\"2\"/><image/></svg>";
 	std::vector<std::string> notes;
-	REQUIRE(admin::accept_upload(ctx, "sponsor.acme.logo", "The Acme logo", svg, admin::existing_key::replace, &notes)
+	REQUIRE(admin::accept_upload(ctx, "sponsor.acme.logo", svg, admin::existing_key::replace, &notes)
 	          .empty());
 	CHECK(notes == std::vector<std::string>{"an embedded picture"});
 	CHECK(admin::notes_sentence(notes) == "Removed from the SVG: an embedded picture.");
@@ -1625,7 +1690,7 @@ TEST_CASE("uploading an SVG with an embedded image reports the note", "[media_ed
 
 	// A refusal hands back no notes, even when the cleaner had some.
 	std::vector<std::string> refused_notes{"left alone"};
-	CHECK_FALSE(admin::accept_upload(ctx, "other.logo", "", svg, admin::existing_key::replace, &refused_notes).empty());
+	CHECK_FALSE(admin::accept_upload(ctx, "   ", svg, admin::existing_key::replace, &refused_notes).empty());
 	CHECK(refused_notes == std::vector<std::string>{"left alone"});
 }
 
@@ -1647,7 +1712,7 @@ TEST_CASE("adopting an unlisted SVG with script is refused with the script sente
 	// what refuses it.
 	CHECK(admin::check_adoption(ctx, "img/logo.svg").refusal.empty());
 	std::vector<std::string> notes;
-	CHECK(admin::adopt_unlisted_file(ctx, "img/logo.svg", "logo", "The logo", "", &notes) ==
+	CHECK(admin::adopt_unlisted_file(ctx, "img/logo.svg", "logo", &notes) ==
 	      "This SVG contains script, which the site does not accept.");
 	CHECK(notes.empty());
 	// Nothing listed, and the file is as it was.
@@ -1671,7 +1736,7 @@ TEST_CASE("adopting an unlisted SVG cleans it and hands back the notes, wherever
 	CHECK(admin::check_adoption(ctx, "img/logo.svg").refusal.empty());
 
 	std::vector<std::string> notes;
-	REQUIRE(admin::adopt_unlisted_file(ctx, "img/logo.svg", "logo", "The logo", "", &notes).empty());
+	REQUIRE(admin::adopt_unlisted_file(ctx, "img/logo.svg", "logo", &notes).empty());
 	CHECK(notes == std::vector<std::string>{"a link"});
 	const auto cleaned = bytes_of(fixture.media_root / "img" / "logo.svg");
 	CHECK(cleaned.find("/home/coach") == std::string::npos);
@@ -1701,7 +1766,7 @@ TEST_CASE("adopting an unlisted WebP strips its EXIF", "[media_editor][review][w
 	REQUIRE(webp.find("EXIF") != std::string::npos);
 	write_bytes_to(fixture.media_root / "img" / "field.webp", webp);
 	std::vector<std::string> notes{"stale"};
-	REQUIRE(admin::adopt_unlisted_file(ctx, "img/field.webp", "field.photo", "The field", "", &notes).empty());
+	REQUIRE(admin::adopt_unlisted_file(ctx, "img/field.webp", "field.photo", &notes).empty());
 	CHECK(notes.empty());
 
 	const auto stripped = bytes_of(fixture.media_root / "img" / "field.webp");
@@ -1791,7 +1856,7 @@ TEST_CASE("an upload stages its file only once it holds the manifest's writes", 
 		const auto held = fixture.manifest.hold_writes();
 		uploader        = std::thread{[&]
 		{
-			refusal = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png());
+			refusal = admin::accept_upload(ctx, "robot.tim.hero", valid_png());
 			finished.store(true);
 		}};
 		std::this_thread::sleep_for(std::chrono::milliseconds{200});
@@ -1936,7 +2001,7 @@ TEST_CASE("adopting a file with a short name in img/ works", "[media_editor][rev
 	write_bytes_to(fixture.media_root / "img" / "ab", valid_png());
 	auto ctx = fixture.context();
 
-	CHECK(admin::adopt_unlisted_file(ctx, "img/ab", "short.name", "A short name", "").empty());
+	CHECK(admin::adopt_unlisted_file(ctx, "img/ab", "short.name").empty());
 	const auto* entry = find_asset(fixture.manifest.load().document, "short.name");
 	REQUIRE(entry != nullptr);
 	CHECK(entry->path == "img/ab");
@@ -1954,7 +2019,7 @@ TEST_CASE("an adoption's leftover temporary can only be deleted", "[media_editor
 	CHECK(check.only_delete);
 	CHECK_FALSE(check.gone);
 	CHECK(check.refusal.find("temporary file") != std::string::npos);
-	CHECK_FALSE(admin::adopt_unlisted_file(ctx, "pending/stray.png.adopting", "stray", "A stray", "").empty());
+	CHECK_FALSE(admin::adopt_unlisted_file(ctx, "pending/stray.png.adopting", "stray").empty());
 	CHECK(fixture.manifest.load().document.assets.empty());
 }
 
@@ -2001,6 +2066,7 @@ namespace
 			item.caption   = caption;
 			item.year      = year;
 			item.ordinal   = 1;
+			item.words.alt_text = "A described photo";
 			document.media_items.push_back(item);
 		}
 		return document;
@@ -2248,7 +2314,7 @@ TEST_CASE("add_gallery_entry appends with ordinal max+1 and the given year", "[m
 	REQUIRE(fixture.seed_manifest(album_with_room(fixture)).ok);
 	auto ctx = fixture.context();
 
-	CHECK(admin::add_gallery_entry(ctx, "second.photo", "  2025 ", "On the field", 2031).empty());
+	CHECK(admin::add_gallery_entry(ctx, "second.photo", "  2025 ", "On the field", 2031, described_photo()).empty());
 
 	const auto  doc   = fixture.manifest.load().document;
 	const auto* added = find_item(doc, "second.photo", "2025");
@@ -2270,7 +2336,7 @@ TEST_CASE("add_gallery_entry gives the first photo in a new album ordinal 1", "[
 	REQUIRE(fixture.seed_manifest(album_with_room(fixture)).ok);
 	auto ctx = fixture.context();
 
-	CHECK(admin::add_gallery_entry(ctx, "logo.site", "Robot reveal", "", 2026).empty());
+	CHECK(admin::add_gallery_entry(ctx, "logo.site", "Robot reveal", "", 2026, described_photo()).empty());
 	const auto* added = find_item(fixture.manifest.load().document, "logo.site", "Robot reveal");
 	REQUIRE(added != nullptr);
 	CHECK(added->ordinal == 1);
@@ -2287,21 +2353,49 @@ TEST_CASE("add_gallery_entry refuses a duplicate, a blank album and an unknown k
 
 	SECTION("a duplicate (key, album) is refused with the exact sentence")
 	{
-		CHECK(admin::add_gallery_entry(ctx, "logo.site", " 2025", "Again", 2026) ==
+		CHECK(admin::add_gallery_entry(ctx, "logo.site", " 2025", "Again", 2026, described_photo()) ==
 		      "That image is already in this album.");
 	}
 	SECTION("a blank album is refused")
 	{
-		CHECK(admin::add_gallery_entry(ctx, "logo.site", "   ", "", 2026) == "Name the album first");
+		CHECK(admin::add_gallery_entry(ctx, "logo.site", "   ", "", 2026, described_photo()) == "Name the album first");
 	}
 	SECTION("an unknown key is refused")
 	{
 		// Said before the save, not left to validate_manifest's wording.
-		CHECK(admin::add_gallery_entry(ctx, "no.such.image", "2025", "", 2026) ==
+		CHECK(admin::add_gallery_entry(ctx, "no.such.image", "2025", "", 2026, described_photo()) ==
 		      "The image list has no image called \"no.such.image\" — someone else may have removed it since this "
 		      "popup opened — so nothing was added to the album.");
 	}
+	SECTION("a photo neither described nor Decorative is refused")
+	{
+		CHECK(admin::add_gallery_entry(ctx, "second.photo", "2025", "", 2026, media::place_words{}) ==
+		      "Describe this photo, or tick Decorative.");
+	}
 	CHECK(fixture.manifest.load().on_disk_text == before);
+}
+
+TEST_CASE("add_gallery_entry stores the photo's words in that album", "[media_editor][gallery][album]")
+{
+	editor_fixture fixture{"album-add-words"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(album_with_room(fixture)).ok);
+	auto ctx = fixture.context();
+
+	CHECK(admin::add_gallery_entry(ctx, "second.photo", "Robot reveal", "", 2026,
+	                               media::place_words{.alt_text = "  Tim on the field ", .credit = " A parent ",
+	                                                  .decorative = false})
+	        .empty());
+	CHECK(admin::add_gallery_entry(ctx, "logo.site", "Robot reveal", "", 2026,
+	                               media::place_words{.alt_text = "ignored", .credit = "", .decorative = true})
+	        .empty());
+	const auto  doc       = fixture.manifest.load().document;
+	const auto* described = find_item(doc, "second.photo", "Robot reveal");
+	const auto* plain     = find_item(doc, "logo.site", "Robot reveal");
+	REQUIRE(described != nullptr);
+	REQUIRE(plain != nullptr);
+	CHECK(described->words == media::place_words{.alt_text = "Tim on the field", .credit = "A parent", .decorative = false});
+	CHECK(plain->words == media::place_words{.alt_text = "", .credit = "", .decorative = true});
 }
 
 TEST_CASE("detach_asset removes the entry and its gallery entries in memory and returns its path",
@@ -2351,18 +2445,18 @@ TEST_CASE("an upload or an adoption refuses a key that belongs to a photo in the
 	auto ctx = fixture.context();
 
 	const std::string sentence = "That key belongs to a photo in the tray. Choose another key.";
-	CHECK(admin::accept_upload(ctx, " photo.2026-12-01-1 ", "A coach's photo", valid_png()) == sentence);
-	CHECK(admin::accept_upload(ctx, "photo.2026-12-01-1", "A coach's photo", valid_png(),
+	CHECK(admin::accept_upload(ctx, " photo.2026-12-01-1 ", valid_png()) == sentence);
+	CHECK(admin::accept_upload(ctx, "photo.2026-12-01-1", valid_png(),
 	                           admin::existing_key::refuse) == sentence);
 
 	write_bytes_to(fixture.media_root / "img" / "found.png", valid_png());
-	CHECK(admin::adopt_unlisted_file(ctx, "img/found.png", "photo.2026-12-01-1", "A found photo", "") == sentence);
+	CHECK(admin::adopt_unlisted_file(ctx, "img/found.png", "photo.2026-12-01-1") == sentence);
 
 	// Nothing was listed under it, and the file is still unlisted.
 	CHECK(fixture.manifest.load().document.assets.empty());
 	CHECK(admin::is_still_unlisted(ctx, "img/found.png"));
 	// Any other key is fine.
-	CHECK(admin::accept_upload(ctx, "logo.new", "The team logo", valid_png()).empty());
+	CHECK(admin::accept_upload(ctx, "logo.new", valid_png()).empty());
 }
 
 TEST_CASE("a file the server refused on the media screen names the server's limit", "[media_editor][upload]")

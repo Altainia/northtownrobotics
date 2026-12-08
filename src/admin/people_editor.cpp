@@ -18,11 +18,13 @@
 #include <vector>
 
 #include "admin/admin_shell.hpp"
+#include "admin/draft_checks.hpp"
 #include "admin/draft_worklists.hpp"
 #include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
 #include "admin/media_worklist.hpp"
+#include "admin/placed_image_field.hpp"
 #include "admin/revocation.hpp"
 #include "media/media_store.hpp"
 #include "text.hpp"
@@ -91,7 +93,7 @@ namespace admin
 			// was offered for (null and empty when it was not offered).
 			void save_staff(std::size_t index, std::string identity_name, std::string identity_role,
 			                form_field name_field, Wt::WFormWidget* role_control, Wt::WFormWidget* email_control,
-			                Wt::WFormWidget* ordinal_control, Wt::WFormWidget* asset_control,
+			                Wt::WFormWidget* ordinal_control, Wt::WFormWidget* asset_control, place_fields place,
 			                Wt::WCheckBox* replace_box, std::string offered_key);
 			void set_staff_published(std::size_t index, std::string identity_name, std::string identity_role,
 			                         bool published);
@@ -104,7 +106,7 @@ namespace admin
 
 			void save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
 			                 form_field name_field, Wt::WFormWidget* year_control, Wt::WFormWidget* role_control,
-			                 Wt::WFormWidget* note_control, Wt::WFormWidget* asset_control,
+			                 Wt::WFormWidget* note_control, Wt::WFormWidget* asset_control, place_fields place,
 			                 Wt::WCheckBox* replace_box, std::string offered_key);
 			void set_alumni_published(std::size_t index, std::string identity_name, int identity_grad_year,
 			                          bool published);
@@ -252,6 +254,13 @@ namespace admin
 			// messages for one problem would reasonably infer two different
 			// remedies.
 			void report_needs_hand_repair(const std::vector<std::string>& detail);
+
+			// A person's photo is described on their row (alt text per use),
+			// or Decorative: the words the row's fields hold, for a row whose
+			// photo key is `asset_key`, or nullopt after marking Alt text and
+			// reporting "Describe this photo, or tick Decorative.". A row with
+			// no photo keeps no words.
+			std::optional<media::place_words> photo_words(const place_fields& place, const std::string& asset_key);
 
 			media::manifest_writer& m_manifest;
 			auth::user_db&          m_users;
@@ -595,6 +604,10 @@ namespace admin
 				add_choose_image_button(row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
 				                        [this](const std::string& message) { announce(message); }, std::nullopt,
 				                        [form_id] { ui::mark_changed(form_id); });
+				// The photo's words on this person's row: the place is the
+				// person, so a change of name or role keeps them.
+				const auto place = add_place_fields(row, "staff-photo-" + index_text);
+				place.set(person.words);
 
 				// Both photo boxes delete an image, so they are offered only
 				// where Delete is (see below).
@@ -620,10 +633,10 @@ namespace admin
 				auto* const asset_control   = asset_field.control;
 				save_button->clicked().connect(
 				  [this, index = i, identity_name, identity_role, name_field, role_control, email_control,
-				   ordinal_control, asset_control, replace_box, offered_replace_key]
+				   ordinal_control, asset_control, place, replace_box, offered_replace_key]
 				  {
 					  save_staff(index, identity_name, identity_role, name_field, role_control, email_control,
-					             ordinal_control, asset_control, replace_box, offered_replace_key);
+					             ordinal_control, asset_control, place, replace_box, offered_replace_key);
 				  });
 
 				// Published toggles both ways through the one button: its id
@@ -705,6 +718,10 @@ namespace admin
 				add_choose_image_button(row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
 				                        [this](const std::string& message) { announce(message); }, std::nullopt,
 				                        [form_id] { ui::mark_changed(form_id); });
+				// The photo's words on this person's row: the place is the
+				// person, so a change of name or role keeps them.
+				const auto place = add_place_fields(row, "alumni-photo-" + index_text);
+				place.set(person.words);
 
 				const bool  may_delete = may_edit_content(m_session);
 				const auto  choice     = may_delete ? add_photo_choice(row, "alumni", index_text, row_label, person.asset_key)
@@ -728,10 +745,10 @@ namespace admin
 				auto* const asset_control = asset_field.control;
 				save_button->clicked().connect(
 				  [this, index = i, identity_name, identity_grad_year, name_field, year_control, role_control,
-				   note_control, asset_control, replace_box, offered_replace_key]
+				   note_control, asset_control, place, replace_box, offered_replace_key]
 				  {
 					  save_alumni(index, identity_name, identity_grad_year, name_field, year_control, role_control,
-					              note_control, asset_control, replace_box, offered_replace_key);
+					              note_control, asset_control, place, replace_box, offered_replace_key);
 				  });
 
 				const auto  next_published = !person.published;
@@ -769,8 +786,8 @@ namespace admin
 		void people_editor_screen::save_staff(std::size_t index, std::string identity_name, std::string identity_role,
 		                                      form_field name_field, Wt::WFormWidget* role_control,
 		                                      Wt::WFormWidget* email_control, Wt::WFormWidget* ordinal_control,
-		                                      Wt::WFormWidget* asset_control, Wt::WCheckBox* replace_box,
-		                                      std::string offered_key)
+		                                      Wt::WFormWidget* asset_control, place_fields place,
+		                                      Wt::WCheckBox* replace_box, std::string offered_key)
 		{
 			// The sign-in first, as every admin write: signed out, the tab is
 			// already on /members and nothing below may run.
@@ -806,6 +823,11 @@ namespace admin
 			// reloaded row is in hand inside the mutate lambda below.
 			const auto ordinal_text = ordinal_control->valueText().toUTF8();
 			const auto asset_key    = trim(asset_control->valueText().toUTF8());
+			const auto words        = photo_words(place, asset_key);
+			if(!words.has_value())
+			{
+				return;
+			}
 
 			if(const auto refusal = photo_change_refusal(with_photo, asset_key, offered_key); !refusal.empty())
 			{
@@ -824,7 +846,7 @@ namespace admin
 			m_saving_form = "staff-form-" + std::to_string(index);
 			const auto     outcome = apply(
 			  [this, index, identity_name, identity_role, name, role, email, ordinal_text, asset_key, with_photo,
-			   &offered_key, &photo](media::manifest_document& document) -> bool
+			   &offered_key, &photo, &words](media::manifest_document& document) -> bool
 			  {
 				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
 				  {
@@ -851,12 +873,31 @@ namespace admin
 				  person.email     = email;
 				  person.ordinal   = parse_int(ordinal_text, person.ordinal);
 				  person.asset_key = asset_key;
+				  person.words     = *words;
 				  return true;
 			  },
 			  [&photo] { return photo_change_confirmation(photo); });
 			m_saving_form.clear();
 
 			finish_photo_change(outcome, photo);
+		}
+
+		std::optional<media::place_words> people_editor_screen::photo_words(const place_fields& place,
+		                                                                    const std::string&  asset_key)
+		{
+			clear_field_error(place.alt);
+			if(asset_key.empty())
+			{
+				return media::place_words{};
+			}
+			auto words = place.get();
+			if(!words.described())
+			{
+				set_field_error(place.alt, std::string{undescribed_photo});
+				report(std::string{undescribed_photo});
+				return std::nullopt;
+			}
+			return words;
 		}
 
 		void people_editor_screen::set_staff_published(std::size_t index, std::string identity_name,
@@ -1379,8 +1420,8 @@ namespace admin
 		void people_editor_screen::save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
 		                                       form_field name_field, Wt::WFormWidget* year_control,
 		                                       Wt::WFormWidget* role_control, Wt::WFormWidget* note_control,
-		                                       Wt::WFormWidget* asset_control, Wt::WCheckBox* replace_box,
-		                                       std::string offered_key)
+		                                       Wt::WFormWidget* asset_control, place_fields place,
+		                                       Wt::WCheckBox* replace_box, std::string offered_key)
 		{
 			// The sign-in first, as every admin write: signed out, the tab is
 			// already on /members and nothing below may run.
@@ -1412,6 +1453,11 @@ namespace admin
 			const auto role      = trim(role_control->valueText().toUTF8());
 			const auto note      = trim(note_control->valueText().toUTF8());
 			const auto asset_key = trim(asset_control->valueText().toUTF8());
+			const auto words     = photo_words(place, asset_key);
+			if(!words.has_value())
+			{
+				return;
+			}
 
 			if(const auto refusal = photo_change_refusal(with_photo, asset_key, offered_key); !refusal.empty())
 			{
@@ -1426,7 +1472,7 @@ namespace admin
 			m_saving_form = "alumni-form-" + std::to_string(index);
 			const auto     outcome = apply(
 			  [this, index, identity_name, identity_grad_year, name, year_text, role, note, asset_key, with_photo,
-			   &offered_key, &photo](media::manifest_document& document) -> bool
+			   &offered_key, &photo, &words](media::manifest_document& document) -> bool
 			  {
 				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
 				  {
@@ -1447,6 +1493,7 @@ namespace admin
 				  person.team_role = role;
 				  person.note      = note;
 				  person.asset_key = asset_key;
+				  person.words     = *words;
 				  return true;
 			  },
 			  [&photo] { return photo_change_confirmation(photo); });

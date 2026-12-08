@@ -498,14 +498,17 @@ that reconciliation, not `/admin/history`, is what makes an edit or a takedown d
 
 ### Uploading an image
 
-`/admin/media` lists every asset the site can show, with **Alt text**, **Credit**, **Save** and
-**Delete** on each row. There is one upload control on the whole screen, at the top, for adding
-an image — not a per-row Upload button:
+`/admin/media` lists every asset the site can show, with its file and **Delete** on each row (an
+image has no words of its own: each place that shows it is described there, and each gallery entry
+below the images is described on its own row, with **Alt text**, **Credit** and **Decorative**).
+There is one upload control on the whole screen, at the top, for adding an image — not a per-row
+Upload button:
 
 - **The key** identifies the asset — the same key `content/*.json` or `media/manifest.json`
   references it by. Uploading against an existing key replaces that asset's file; the key is
   never taken from the uploaded filename.
-- **Alt text is required and cannot be empty** at upload time.
+- **No alt text is asked** at upload time: the page section, robot, sponsor, album entry or person
+  that shows the image asks for its own words.
 - **JPEG, PNG, WebP or SVG.** Type is checked by magic bytes, never by file extension or the
   browser's claimed content type — a `.png` that isn't actually a PNG is refused. An SVG (1 MB at
   most) is rebuilt by the site's own allow-list; `docs/known-issues.md` has why.

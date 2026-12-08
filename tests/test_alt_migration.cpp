@@ -230,6 +230,31 @@ TEST_CASE("the migration copies each image's words onto every place that uses it
 	CHECK(f.media.find_asset("img.a").has_value());
 }
 
+TEST_CASE("words a coach wrote on an album photo or a person before the migration ran are kept",
+          "[alt_migration]")
+{
+	// /admin/media's gallery rows and /admin/media/people write an entry's own
+	// words whatever the manifest's state, so a manifest whose migration has
+	// not yet succeeded can hold them; the image's old words never overwrite
+	// them.
+	full_fixture fx{"alt-migration-keeps-entry-words"};
+	auto&        f = fx.f;
+	{
+		auto loaded = f.writer.load();
+		REQUIRE(loaded.errors.empty());
+		loaded.document.media_items[0].words = media::place_words{"Written on the album row", "", false};
+		loaded.document.staff[0].words       = media::place_words{"", "", true};
+		f.write_manifest(media::serialise_manifest(loaded.document));
+	}
+
+	REQUIRE(media::migrate_alt_to_places(f.writer, f.content).ran);
+	const auto doc = f.writer.load().document;
+	CHECK(doc.media_items[0].words == media::place_words{"Written on the album row", "", false});
+	CHECK(doc.staff[0].words == media::place_words{"", "", true});
+	// An entry with none still gets its image's old words.
+	CHECK(doc.alumni[0].words == media::place_words{"An alumnus", "Photo by F", false});
+}
+
 TEST_CASE("the migration runs once: a second run changes nothing", "[alt_migration]")
 {
 	full_fixture fx{"alt-migration-once"};

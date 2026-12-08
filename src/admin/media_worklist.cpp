@@ -13,6 +13,7 @@
 #include "content/section_types.hpp"
 #include "display/date_format.hpp"
 #include "paths.hpp"
+#include "text.hpp"
 #include "widgets/render_context.hpp"
 
 namespace admin
@@ -40,7 +41,34 @@ namespace admin
 			}
 			return keys;
 		}
+
+		// A content place's words for `image_key`: its "places" entry, when
+		// that was written for this image; else none, which is undescribed.
+		media::place_words content_place_words(const media::manifest_document& doc, media::place_kind kind,
+		                                       long long id, const std::string& image_key)
+		{
+			const media::place_key key{.kind = kind, .id = id};
+			const auto found = std::ranges::find(doc.places, key, &media::place_entry::key);
+			if(found == doc.places.end() || found->image_key != image_key)
+			{
+				return {};
+			}
+			return found->words;
+		}
 	} // namespace
+
+	std::string words_summary(const media::place_words& words)
+	{
+		if(words.decorative)
+		{
+			return "Decorative";
+		}
+		if(!words.described())
+		{
+			return "No description";
+		}
+		return text::trim_copy(words.alt_text);
+	}
 
 	std::vector<image_reference> collect_image_references(content_db& content, const media::manifest_document& doc)
 	{
@@ -69,6 +97,7 @@ namespace admin
 				  .label     = std::format("Page: {}, section {}", page.title.empty() ? page.slug : page.title, section.ordinal),
 				  .view_path = page.published ? public_page_path(page.slug) : page_editor_path(page.slug),
 				  .owner_id  = section.id,
+				  .words     = content_place_words(doc, media::place_kind::section, section.id, section.asset_key),
 				});
 			}
 		}
@@ -90,6 +119,7 @@ namespace admin
 			  .view_path = robot.published ? std::string{paths::robot_prefix} + robot.slug
 			                               : std::format("{}/{}", path_for(screen::robots), robot.id),
 			  .owner_id  = robot.id,
+			  .words     = content_place_words(doc, media::place_kind::robot, robot.id, robot.hero_asset_key),
 			});
 		}
 
@@ -107,6 +137,7 @@ namespace admin
 			                 ? *sponsors_page
 			                 : std::format("{}/{}", path_for(screen::sponsors), sponsor.id),
 			  .owner_id  = sponsor.id,
+			  .words     = content_place_words(doc, media::place_kind::sponsor, sponsor.id, sponsor.logo_asset_key),
 			});
 		}
 
@@ -124,6 +155,7 @@ namespace admin
 			  .label     = "Gallery: " + (item.album.empty() ? std::to_string(item.year) : item.album),
 			  .view_path = std::string{path_for(screen::media)},
 			  .owner_id  = 0,
+			  .words     = item.words,
 			});
 		}
 
@@ -141,6 +173,7 @@ namespace admin
 			  .label     = "Alumni photo",
 			  .view_path = std::string{path_for(screen::media)} + "/people",
 			  .owner_id  = 0,
+			  .words     = person.words,
 			});
 		}
 
@@ -157,6 +190,7 @@ namespace admin
 			  .label     = "Staff photo",
 			  .view_path = std::string{path_for(screen::media)} + "/people",
 			  .owner_id  = 0,
+			  .words     = person.words,
 			});
 		}
 
@@ -200,7 +234,8 @@ namespace admin
 				                .key       = section.asset_key,
 				                .label     = place,
 				                .view_path = public_page_path(page.slug),
-				                .owner_id  = section.id});
+				                .owner_id  = section.id,
+				                .words = content_place_words(doc, media::place_kind::section, section.id, section.asset_key)});
 			}
 		}
 
@@ -218,7 +253,8 @@ namespace admin
 				                .key       = robot.hero_asset_key,
 				                .label     = place,
 				                .view_path = std::string{paths::robot_prefix} + robot.slug,
-				                .owner_id  = robot.id});
+				                .owner_id  = robot.id,
+				                .words = content_place_words(doc, media::place_kind::robot, robot.id, robot.hero_asset_key)});
 			}
 		}
 
@@ -247,7 +283,9 @@ namespace admin
 				                .key       = sponsor.logo_asset_key,
 				                .label     = *sponsors_place,
 				                .view_path = *sponsors_path,
-				                .owner_id  = sponsor.id});
+				                .owner_id  = sponsor.id,
+				                .words = content_place_words(doc, media::place_kind::sponsor, sponsor.id,
+				                                             sponsor.logo_asset_key)});
 			}
 		}
 
@@ -265,7 +303,8 @@ namespace admin
 					                .key       = item.asset_key,
 					                .label     = place,
 					                .view_path = std::string{path_for(screen::media)},
-					                .owner_id  = 0});
+					                .owner_id  = 0,
+					                .words     = item.words});
 				}
 			}
 		}

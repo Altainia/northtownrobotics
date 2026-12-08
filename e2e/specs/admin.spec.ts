@@ -292,19 +292,23 @@ async function coachBrowser(
   return { context, page };
 }
 
+// The words a person's photo is described with on their row in
+// /admin/media/people (alt text per use): a save of a photo with none is
+// refused, and the public card draws these.
+const PERSON_PHOTO_WORDS = 'An e2e photograph of a person';
+
 // Uploads a PNG through /admin/media under `key`, with a scripted session:
 // upload needs JavaScript.
-async function uploadImage(page: Page, key: string, alt: string) {
+async function uploadImage(page: Page, key: string) {
   await gotoSettled(page, '/admin/media');
   await page.locator('#upload-key').fill(key);
-  await page.locator('#upload-alt').fill(alt);
   await page.locator('input[type="file"]').setInputFiles({
     name: `${key}.png`,
     mimeType: 'image/png',
     buffer: UPLOAD_FIXTURE_PNG,
   });
   await clickSettled(page, '#upload-submit');
-  await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(`#asset-delete-${key}`)).toBeVisible({ timeout: 20_000 });
 }
 
 // The row index /admin/media/people gave the person named `name` on the screen
@@ -427,7 +431,19 @@ async function publishedPageNamingImage(
   await openPageEditor(page, live, fields.title);
   await expect(ordinal).toHaveCount(1);
   const draftPrefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
-  await saveForm(page, [[`#${draftPrefix}-asset-key`, key]], '#save-draft');
+  // The key, then its words here: every image place in a draft is described
+  // (or Decorative) before Save draft, a key the image list lacks included.
+  await setForm(page, [[`#${draftPrefix}-asset-key`, key]]);
+  await page.locator(`#${draftPrefix}-asset-key`).press('Tab');
+  await waitForDomQuiet(page);
+  await saveForm(
+    page,
+    [
+      [`#${draftPrefix}-asset-key`, key],
+      [`#${draftPrefix}-alt`, `Described for ${fields.title}`],
+    ],
+    '#save-draft',
+  );
   await publishDraft(page, live);
   await openPageEditor(page, fields.slug, fields.title);
   return (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
@@ -2158,7 +2174,6 @@ test.describe('the editing cycle', () => {
         page,
         [
           ['#review-adopt-key-other', key],
-          ['#review-adopt-alt', 'An e2e image adopted from the unlisted files'],
         ],
         '#review-adopt-continue',
       );
@@ -2254,14 +2269,13 @@ test.describe('the editing cycle', () => {
     // An image nothing uses, made the way a coach makes one.
     await gotoSettled(page, '/admin/media');
     await page.locator('#upload-key').fill(key);
-    await page.locator('#upload-alt').fill('An e2e image that is uploaded and then removed');
     await page.locator('input[type="file"]').setInputFiles({
       name: 'fixture.png',
       mimeType: 'image/png',
       buffer: UPLOAD_FIXTURE_PNG,
     });
     await clickSettled(page, '#upload-submit');
-    await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(`#asset-delete-${key}`)).toBeVisible({ timeout: 20_000 });
     const address = `/asset/img/${key}.png`;
     expect((await page.request.get(address)).status()).toBe(200);
 
@@ -2311,7 +2325,7 @@ test.describe('the editing cycle', () => {
       const { context: coach, page } = await coachBrowser(browser);
       const actor = scripted ? { context: coach, page } : await coachBrowser(browser, { javaScriptEnabled: false });
       try {
-        await uploadImage(page, key, `An e2e image deleted from the media screen (${key})`);
+        await uploadImage(page, key);
         const address = `/asset/img/${key}.png`;
         expect((await page.request.get(address)).status()).toBe(200);
 
@@ -2339,7 +2353,7 @@ test.describe('the editing cycle', () => {
 
         await clickSettled(actor.page, `#asset-delete-${key}`);
         await clickSettled(actor.page, `#asset-delete-confirm-${key}-action`);
-        await expect(actor.page.locator(`#asset-save-${key}`)).toHaveCount(0);
+        await expect(actor.page.locator(`#asset-delete-${key}`)).toHaveCount(0);
         await expect(actor.page.locator('.form-success')).toContainText(`Deleted ${key}`);
         if (scripted) {
           await expect(actor.page.locator('dialog[open]')).toHaveCount(0);
@@ -2486,8 +2500,8 @@ test.describe('the editing cycle', () => {
       const { context: coach, page } = await coachBrowser(browser);
       try {
         const { dialog, opener } = await openAddImage(page);
-        const alt = page.locator('#picker-upload-alt');
-        const typed = 'Half an alt text';
+        const alt = page.locator('#picker-upload-key');
+        const typed = 'half.a.key';
         await alt.fill(typed);
 
         const requests: [string, () => Promise<void>][] = [
@@ -2584,7 +2598,7 @@ test.describe('the editing cycle', () => {
       const { context: coach, page } = await coachBrowser(browser);
       try {
         const { dialog } = await openAddImage(page);
-        await page.locator('#picker-upload-alt').fill('Typed before searching');
+        await page.locator('#picker-upload-key').fill('typed.before.searching');
         await clickSettled(page, '#picker-tab-choose');
         const search = page.locator('#picker-search');
         await search.fill('fixture');
@@ -2635,7 +2649,9 @@ test.describe('the editing cycle', () => {
 
   // Picks `key` on the open picker's Choose tab and presses Use.
   // `placed`: a page section's field, where Use goes on to the placement step
-  // (alt text as used here, drafts spec §4), answered with what it holds.
+  // (alt text as used here, drafts spec §4): the place's own words when it
+  // has some for this image, else written here (an image has none of its own
+  // to offer, and another place's are never copied in).
   async function chooseInPicker(page: Page, key: string, placed = false) {
     const dialog = page.locator('dialog#picker-dialog[open]');
     await expect(dialog).toBeVisible();
@@ -2646,7 +2662,10 @@ test.describe('the editing cycle', () => {
     await expect(tile).toHaveAttribute('aria-pressed', 'true');
     await clickSettled(page, dialog.getByRole('button', { name: `Use ${key}` }));
     if (placed) {
-      await expect(dialog.locator('#placement-alt')).not.toHaveValue('');
+      const alt = dialog.locator('#placement-alt');
+      if ((await alt.inputValue()) === '') {
+        await alt.fill('Described where it is used');
+      }
       await clickSettled(page, '#placement-done');
     }
     await expect(dialog).toHaveCount(0);
@@ -2738,7 +2757,7 @@ test.describe('the editing cycle', () => {
       const logo = page.locator('#sponsor-logo-asset-key');
       const before = await logo.inputValue();
       await clickSettled(page, '#sponsor-logo-asset-key-choose');
-      // The logo's placement step: the image list's words, then Done.
+      // The logo's placement step: its words here, then Done.
       await chooseInPicker(page, 'fixture.svg', true);
       await expect(logo).toHaveValue('fixture.svg');
       await gotoSettled(page, editor);
@@ -2803,14 +2822,13 @@ test.describe('the editing cycle', () => {
     try {
       await gotoSettled(page, '/admin/media');
       await page.locator('#upload-key').fill(key);
-      await page.locator('#upload-alt').fill(alt);
       await page.locator('input[type="file"]').setInputFiles({
         name: 'coach.png',
         mimeType: 'image/png',
         buffer: UPLOAD_FIXTURE_PNG,
       });
       await clickSettled(page, '#upload-submit');
-      await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator(`#asset-delete-${key}`)).toBeVisible({ timeout: 20_000 });
 
       await gotoSettled(page, '/admin/media/people');
       await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
@@ -2821,7 +2839,10 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, open);
       await chooseInPicker(page, key);
       await expect(field).toHaveValue(key);
-      await expect(page.locator('#staff-asset-0-preview img')).toHaveAttribute('alt', alt);
+      // An image has no words of its own: the preview is alt="", and the
+      // photo is described on the coach's own row.
+      await expect(page.locator('#staff-asset-0-preview img')).toHaveAttribute('alt', '');
+      await page.locator('#staff-photo-0-alt').fill(alt);
       saved = true;
       await clickSettled(page, '#staff-save-0');
       await expect(page.locator('.form-success')).toContainText('Saved.');
@@ -2862,20 +2883,19 @@ test.describe('the editing cycle', () => {
       for (const key of [oldKey, newKey]) {
         await gotoSettled(page, '/admin/media');
         await page.locator('#upload-key').fill(key);
-        await page.locator('#upload-alt').fill(`An e2e photograph of a graduate (${key})`);
         await page.locator('input[type="file"]').setInputFiles({
           name: `${key}.png`,
           mimeType: 'image/png',
           buffer: UPLOAD_FIXTURE_PNG,
         });
         await clickSettled(page, '#upload-submit');
-        await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
+        await expect(page.locator(`#asset-delete-${key}`)).toBeVisible({ timeout: 20_000 });
       }
 
       await gotoSettled(page, '/admin/media/people');
       await expect(page.locator('#alumni-name-1')).toHaveValue('Second Graduate');
       await expect(page.getByLabel('Photo for alumni row 2', { exact: true })).toHaveAttribute('id', 'alumni-asset-1');
-      await saveForm(page, [['#alumni-asset-1', oldKey]], '#alumni-save-1');
+      await saveForm(page, [['#alumni-asset-1', oldKey], ['#alumni-photo-1-alt', PERSON_PHOTO_WORDS]], '#alumni-save-1');
 
       const visitor = await anonymous.newPage();
       await gotoSettled(visitor, '/alumni');
@@ -2901,7 +2921,7 @@ test.describe('the editing cycle', () => {
 
       expect((await anonymous.request.get(oldUrl)).status()).toBe(404);
       await gotoSettled(visitor, '/alumni');
-      await expect(card.locator('img')).toHaveAttribute('alt', `An e2e photograph of a graduate (${newKey})`);
+      await expect(card.locator('img')).toHaveAttribute('alt', PERSON_PHOTO_WORDS);
     } finally {
       try {
         await gotoSettled(page, '/admin/media/people');
@@ -2942,10 +2962,10 @@ test.describe('the editing cycle', () => {
       const actor = scripted ? { context: coach, page } : await coachBrowser(browser, { javaScriptEnabled: false });
       const anonymous = await browser.newContext();
       try {
-        await uploadImage(page, key, `An e2e photograph of a mentor who keeps it (${key})`);
+        await uploadImage(page, key);
         await gotoSettled(page, '/admin/media/people');
         const i = await peopleRowIndex(page, 'staff', name);
-        await saveForm(page, [[`#staff-asset-${i}`, key]], `#staff-save-${i}`);
+        await saveForm(page, [[`#staff-asset-${i}`, key], [`#staff-photo-${i}-alt`, PERSON_PHOTO_WORDS]], `#staff-save-${i}`);
 
         const visitor = await anonymous.newPage();
         await gotoSettled(visitor, '/frc');
@@ -3016,11 +3036,11 @@ test.describe('the editing cycle', () => {
       const anonymous = await browser.newContext();
       try {
         for (const key of [oldKey, newKey]) {
-          await uploadImage(page, key, `An e2e photograph of a graduate (${key})`);
+          await uploadImage(page, key);
         }
         await gotoSettled(page, '/admin/media/people');
         const i = await peopleRowIndex(page, 'alumni', name);
-        await saveForm(page, [[`#alumni-asset-${i}`, oldKey]], `#alumni-save-${i}`);
+        await saveForm(page, [[`#alumni-asset-${i}`, oldKey], [`#alumni-photo-${i}-alt`, PERSON_PHOTO_WORDS]], `#alumni-save-${i}`);
 
         const visitor = await anonymous.newPage();
         await gotoSettled(visitor, '/alumni');
@@ -3043,7 +3063,7 @@ test.describe('the editing cycle', () => {
 
         expect((await anonymous.request.get(oldUrl)).status()).toBe(200);
         await gotoSettled(visitor, '/alumni');
-        await expect(card.locator('img')).toHaveAttribute('alt', `An e2e photograph of a graduate (${newKey})`);
+        await expect(card.locator('img')).toHaveAttribute('alt', PERSON_PHOTO_WORDS);
       } finally {
         try {
           await gotoSettled(page, '/admin/media/people');
@@ -3150,7 +3170,6 @@ test.describe('the editing cycle', () => {
             (window as unknown as { stripShown: boolean }).stripShown = true;
         }).observe(question, { attributes: true, attributeFilter: ['open'] });
       });
-      await page.locator('#picker-upload-alt').fill('An e2e image uploaded from the dashboard');
       await dialog.locator('input[type="file"]').setInputFiles({
         name: 'fixture.png',
         mimeType: 'image/png',
@@ -3219,7 +3238,6 @@ test.describe('the editing cycle', () => {
         page,
         [
           ['#review-adopt-key-select', { option: optionLabel }],
-          ['#review-adopt-alt', 'An e2e image adopted for a missing key'],
         ],
         '#review-adopt-continue',
       );
@@ -3286,11 +3304,11 @@ test.describe('the editing cycle', () => {
       // The hero field is empty, so the key comes from the file's name.
       await expect(page.locator('#picker-adopt-key-other')).toHaveValue('e2e-picker-adopt');
       await page.locator('#picker-adopt-key-other').fill(key);
-      await page.locator('#picker-adopt-alt').fill(alt);
       await clickSettled(page, '#picker-adopt-submit');
-      // The hero is placed: the alt text as used on the robot's page, the
-      // words just given offered first.
-      await expect(page.locator('#placement-alt')).toHaveValue(alt);
+      // The hero is placed: the alt text as used on the robot's page, which
+      // starts empty (an image has no words of its own) and is written here.
+      await expect(page.locator('#placement-alt')).toHaveValue('');
+      await page.locator('#placement-alt').fill(alt);
       await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
 
@@ -3348,7 +3366,6 @@ test.describe('the editing cycle', () => {
       const select = page.locator('#picker-adopt-key-select');
       await expect(select.locator('option:checked')).toContainText(key);
       await expect(page.locator('#picker-adopt-key-other')).toBeHidden();
-      await page.locator('#picker-adopt-alt').fill('An e2e image adopted for a missing key from the picker');
       await clickSettled(page, '#picker-adopt-submit');
       // No re-point summary: adopting under the key is the resolution.
       await expect(dialog).toHaveCount(0);
@@ -3473,14 +3490,13 @@ test.describe('the editing cycle', () => {
       // from unused to used under it.
       await gotoSettled(page, '/admin/media');
       await page.locator('#upload-key').fill(chosen);
-      await page.locator('#upload-alt').fill('An e2e image chosen in place of a missing one');
       await page.locator('input[type="file"]').setInputFiles({
         name: 'fixture.png',
         mimeType: 'image/png',
         buffer: UPLOAD_FIXTURE_PNG,
       });
       await clickSettled(page, '#upload-submit');
-      await expect(page.locator(`#asset-save-${chosen}`)).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator(`#asset-delete-${chosen}`)).toBeVisible({ timeout: 20_000 });
       uploaded = true;
 
       // A page section and a robot, both referring to a key nothing provides.
@@ -3499,6 +3515,11 @@ test.describe('the editing cycle', () => {
         ['#robot-slug', 'e2e-repoint-robot'],
         ['#robot-hero-asset-key', missing],
       ]);
+      // The hero's words here: every image place is described before it is
+      // saved, a key the image list lacks included.
+      await page.locator('#robot-hero-asset-key').press('Tab');
+      await waitForDomQuiet(page);
+      await setForm(page, [['#robot-hero-alt', 'The e2e repoint robot']]);
       await publishRobot(page);
 
       await gotoSettled(page, '/admin/history');
@@ -3591,6 +3612,7 @@ test.describe('the editing cycle', () => {
     const slug = 'e2e-album-add';
     const album = 'E2E album add';
     const caption = 'An e2e caption for the album';
+    const albumWords = 'The team logo at an e2e album add';
     // An image the seeded home page already uses, so adding it here and
     // removing it again never moves the dashboard's Unused count, which
     // another test in this file reads while this one runs.
@@ -3656,6 +3678,9 @@ test.describe('the editing cycle', () => {
       };
 
       const dialog = await addToAlbum();
+      // Described in this album: the image brought no words of its own.
+      await expect(page.locator('#placement-alt')).toHaveValue('');
+      await page.locator('#placement-alt').fill(albumWords);
       await page.locator('#placement-caption').fill(caption);
       await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
@@ -3683,9 +3708,31 @@ test.describe('the editing cycle', () => {
 
       // The same image again: refused inside the popup, which stays open.
       const again = await addToAlbum();
+      await page.locator('#placement-alt').fill(albumWords);
       await clickSettled(page, '#placement-done');
       await expect(page.locator('#picker-summary')).toHaveText('That image is already in this album.');
       await expect(again).toBeVisible();
+
+      // On /admin/media the entry's row carries its words in this album, and
+      // its Save asks for a description or Decorative.
+      await gotoSettled(page, '/admin/media');
+      const row = 'item-logo-site--e2e-album-add';
+      await expect(page.locator(`#${row}-alt`)).toHaveValue(albumWords);
+      await page.locator(`#${row}-alt`).fill('');
+      await clickSettled(page, '#item-save-logo-site--e2e-album-add');
+      await expect(page.locator('#media-editor-summary')).toHaveText('Describe this photo, or tick Decorative.');
+      await expect(page.locator(`#${row}-alt-error`)).toHaveText('Describe this photo, or tick Decorative.');
+      await page.locator(`#${row}-alt`).fill('The team logo, in the album');
+      await clickSettled(page, '#item-save-logo-site--e2e-album-add');
+      await expect(page.locator('#media-editor-live')).toHaveText('Saved the gallery entry for logo.site.');
+      const anonymous = await browser.newContext();
+      try {
+        const visitor = await anonymous.newPage();
+        await gotoSettled(visitor, `/${slug}`);
+        await expect(visitor.locator('.section-gallery img[alt="The team logo, in the album"]')).toHaveCount(1);
+      } finally {
+        await anonymous.close();
+      }
     } finally {
       // Leave nothing behind, through the app: the gallery entry, then the page.
       try {
@@ -3733,7 +3780,6 @@ test.describe('the editing cycle', () => {
         /image\/webp,image\/svg\+xml/,
       );
       await page.locator('#upload-key').fill(key);
-      await page.locator('#upload-alt').fill('A drawing with a picture embedded in it');
       await page.locator('input[type="file"]').setInputFiles({
         name: 'drawing.svg',
         mimeType: 'image/svg+xml',
@@ -3747,7 +3793,7 @@ test.describe('the editing cycle', () => {
         `Uploaded the image for ${key}. Removed from the SVG: an embedded picture.`,
         { timeout: 20_000 },
       );
-      await expect(page.locator(`#asset-save-${key}`)).toBeVisible();
+      await expect(page.locator(`#asset-delete-${key}`)).toBeVisible();
     } finally {
       // A listed image nothing uses, left behind, moves the dashboard's
       // Unused count that other workers read.
@@ -3767,7 +3813,6 @@ test.describe('the editing cycle', () => {
 
     await gotoSettled(page, '/admin/media');
     await page.locator('#upload-key').fill(key);
-    await page.locator('#upload-alt').fill(alt);
     // The real <input type=file>, whichever element WFileUpload wraps it in
     // under Ajax — see media_editor.cpp's comment on why the id it renders
     // is not simply "upload-file" and why this screen does not rely on it.
@@ -3777,7 +3822,7 @@ test.describe('the editing cycle', () => {
       buffer: UPLOAD_FIXTURE_PNG,
     });
     await clickSettled(page, '#upload-submit');
-    await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(`#asset-delete-${key}`)).toBeVisible({ timeout: 20_000 });
 
     const live = await createPage(page, { slug: 'e2e-cms-media-upload', title: 'E2E Media Upload' });
     await clickSettled(page, '#add-section');
@@ -3795,11 +3840,17 @@ test.describe('the editing cycle', () => {
     // A freshly added section defaults to type "hero"
     // (content::section_types.front()), which uses asset_key — so nothing
     // here has to touch the type picker.
+    // The key, then its words here: the image brought none of its own.
+    await setForm(page, [[`#${sectionPrefix}-asset-key`, key]]);
+    await page.locator(`#${sectionPrefix}-asset-key`).press('Tab');
+    await waitForDomQuiet(page);
+    await expect(page.locator(`#${sectionPrefix}-alt`)).toHaveValue('');
     await saveForm(
       page,
       [
         [`#${sectionPrefix}-heading`, 'Uploaded image'],
         [`#${sectionPrefix}-asset-key`, key],
+        [`#${sectionPrefix}-alt`, alt],
       ],
       '#save-draft',
     );
@@ -3846,14 +3897,13 @@ test.describe('the editing cycle', () => {
 
       await gotoSettled(page, '/admin/media');
       await page.locator('#upload-key').fill(key);
-      await page.locator('#upload-alt').fill(alt);
       await page.locator('input[type="file"]').setInputFiles({
         name: 'mentor.png',
         mimeType: 'image/png',
         buffer: UPLOAD_FIXTURE_PNG,
       });
       await clickSettled(page, '#upload-submit');
-      await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator(`#asset-delete-${key}`)).toBeVisible({ timeout: 20_000 });
 
       await gotoSettled(page, '/admin/media/people');
       // Index 1: global-setup.ts writes staff as [Fixture Coach, Fixture
@@ -3861,7 +3911,7 @@ test.describe('the editing cycle', () => {
       // array in file order, and nothing before this test adds or removes a
       // staff row.
       await expect(page.locator('#staff-name-1')).toHaveValue('Fixture Mentor');
-      await saveForm(page, [['#staff-asset-1', key]], '#staff-save-1');
+      await saveForm(page, [['#staff-asset-1', key], ['#staff-photo-1-alt', PERSON_PHOTO_WORDS]], '#staff-save-1');
 
       await gotoSettled(visitor, '/frc');
       const card = visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name: 'Fixture Mentor' }) });
@@ -3982,8 +4032,9 @@ test.describe('the editing cycle', () => {
     const scripted = await coachBrowser(browser);
     await gotoSettled(scripted.page, '/admin/media');
     await expect(scripted.page.locator('#upload-key')).toBeVisible();
-    await expect(scripted.page.locator('#upload-alt')).toBeVisible();
-    await expect(scripted.page.locator('#upload-submit')).toBeVisible();
+    // No words are asked: each place the image is shown describes it there.
+    await expect(scripted.page.locator('#upload-alt')).toHaveCount(0);
+        await expect(scripted.page.locator('#upload-submit')).toBeVisible();
     await expect(scripted.page.locator('input[type="file"]')).toHaveCount(1);
     await expect(scripted.page.locator('#upload-nojs')).toHaveCount(0);
     await scripted.context.close();
@@ -4558,7 +4609,11 @@ test.describe('Save buttons follow the form', () => {
       const tile = dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' });
       await clickSettled(page, tile);
       await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
-      // The hero's placement step: the image list's words, then Done.
+      // The hero's placement step: its words here (an image has none of its own),
+      // then Done.
+      if ((await page.locator('#placement-alt').inputValue()) === '') {
+        await page.locator('#placement-alt').fill('Described where it is used');
+      }
       await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
       await expect(page.locator('#robot-hero-asset-key')).toHaveValue('fixture.svg');
@@ -4608,7 +4663,11 @@ test.describe('Save buttons follow the form', () => {
       await waitForDomQuiet(page);
       await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
       await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
-      // The logo's placement step: the image list's words, then Done.
+      // The logo's placement step: its words here (an image has none of its own),
+      // then Done.
+      if ((await page.locator('#placement-alt').inputValue()) === '') {
+        await page.locator('#placement-alt').fill('Described where it is used');
+      }
       await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
       await expect(page.locator('#sponsor-logo-asset-key')).toHaveValue('fixture.svg');
@@ -4703,6 +4762,9 @@ test.describe('Save buttons follow the form', () => {
       await waitForDomQuiet(page);
       await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
       await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+      if ((await page.locator('#placement-alt').inputValue()) === '') {
+        await page.locator('#placement-alt').fill('Described where it is used');
+      }
       await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
       await expect(key).toHaveValue('fixture.svg');
@@ -4739,6 +4801,9 @@ test.describe('Save buttons follow the form', () => {
       await waitForDomQuiet(page);
       await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
       await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+      if ((await page.locator('#placement-alt').inputValue()) === '') {
+        await page.locator('#placement-alt').fill('Described where it is used');
+      }
       await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
       await expect(key).toHaveValue('fixture.svg');
@@ -4816,12 +4881,14 @@ test.describe('Save buttons follow the form', () => {
     }
   });
 
-  test('a media asset Save follows its own row', async ({ browser }) => {
+  test('a media image row has no Save: an image has no words of its own', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     const key = 'e2e-save-button';
     try {
-      await uploadImage(page, key, 'A save button test image');
-      await expectSaveCycle(page, `#asset-credit-${key}`, `#asset-save-${key}`);
+      await uploadImage(page, key);
+      await expect(page.locator(`#asset-save-${key}`)).toHaveCount(0);
+      await expect(page.locator(`#asset-alt-${key}`)).toHaveCount(0);
+      await expect(page.locator(`#asset-file-${key}`)).toHaveText(`File: img/${key}.png`);
     } finally {
       try {
         await removeUnusedImage(page, key);

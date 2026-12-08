@@ -39,8 +39,12 @@ namespace admin
 	// entry is saved removes the staged file; one after leaves an unfinished
 	// upload, which is still a valid manifest and is finished at startup.
 	//
+	// No alt text is asked: an image carries none; each place it is shown
+	// has its own words (media::place_words).
+	//
 	// A key already in the image list is a re-upload (existing_key::replace,
-	// /admin/media's own form): the entry keeps its credit and takes the new
+	// /admin/media's own form): the entry keeps what an unmigrated manifest
+	// still holds on it (its old alt text and credit) and takes the new
 	// file. When the new file's name differs from the old one's (a JPEG
 	// re-uploaded as a PNG, or an image adopted under its original name), the
 	// old file is deleted once the new entry is finished — unless another
@@ -60,7 +64,6 @@ namespace admin
 	// success announcement shows them, through notes_sentence.
 	std::string accept_upload(const render_context&     ctx,
 	                          const std::string&        asset_key,
-	                          const std::string&        alt_text,
 	                          const std::string&        file_bytes,
 	                          existing_key              on_existing = existing_key::replace,
 	                          std::vector<std::string>* notes_out   = nullptr);
@@ -122,8 +125,8 @@ namespace admin
 	// refused with a sentence saying so, and nothing else is touched. Each
 	// returns an error message, empty on success, accept_upload-style.
 	//
-	// None of them is recorded in the admin history: a key, alt text or
-	// filename can name a person (tier 2), and the manifest backups are the
+	// None of them is recorded in the admin history: a key or filename can
+	// name a person (tier 2), and the manifest backups are the
 	// record, as for every other media edit.
 
 	// Deletes an image file no image-list entry names: `relative_path` is
@@ -136,7 +139,7 @@ namespace admin
 	std::string delete_unlisted_file(const render_context& ctx, const std::string& relative_path);
 
 	// Enters an unlisted file into the image list as `key`. The file's bytes
-	// go through accept_upload's rules (alt text required, JPEG, PNG, WebP or SVG by their
+	// go through accept_upload's rules (JPEG, PNG, WebP or SVG by their
 	// bytes, 8 MB, metadata stripped) and are rewritten stripped, by rename,
 	// before the entry is saved. A file in img/ keeps its name; one in
 	// pending/ is entered naming pending/ and then finished into img/ by
@@ -149,8 +152,6 @@ namespace admin
 	std::string adopt_unlisted_file(const render_context&     ctx,
 	                                const std::string&        relative_path,
 	                                const std::string&        key,
-	                                const std::string&        alt_text,
-	                                const std::string&        credit,
 	                                std::vector<std::string>* notes_out = nullptr);
 
 	// Whether the file at `relative_path` could be adopted, asked when the
@@ -185,11 +186,13 @@ namespace admin
 	bool is_still_unlisted(const render_context& ctx, const std::string& relative_path);
 	bool is_still_unused(const render_context& ctx, const std::string& key);
 
-	// ── The page editor's Add to album (admin/page_editor.cpp) ──────────────
+	// ── A direct album add, outside any draft ───────────────────────────────
 	//
 	// Appends a gallery entry {key, album (trimmed), caption, year, ordinal =
-	// one more than the highest in that album, or 1} through manifest_writer,
-	// on a fresh load. Returns an error message, empty on success. Refused:
+	// one more than the highest in that album, or 1, and `words`, the photo's
+	// description in this album} through manifest_writer, on a fresh load.
+	// Returns an error message, empty on success. Refused: words neither
+	// described nor Decorative ("Describe this photo, or tick Decorative."),
 	// a blank album ("Name the album first"), a key not in the image list, a
 	// (key, album) already present ("That image is already in this album." —
 	// the pair validate_manifest and /admin/media identify an entry by), and
@@ -199,5 +202,5 @@ namespace admin
 	// year in server local time, a test passes its own. Not recorded in the
 	// admin history, as for every other gallery-entry edit.
 	std::string add_gallery_entry(const render_context& ctx, const std::string& key, const std::string& album,
-	                              const std::string& caption, int year);
+	                              const std::string& caption, int year, const media::place_words& words);
 } // namespace admin

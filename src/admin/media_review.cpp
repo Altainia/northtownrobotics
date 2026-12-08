@@ -47,6 +47,46 @@ namespace admin
 			ui::add_text(dd, value, value_style);
 		}
 
+		// "Used in": every place that shows `key` as the image list and the
+		// content are now, each with its own words ("Decorative", its alt
+		// text, or "No description"), since an image has none of its own. A
+		// draft is named without words: its words are its placements.
+		void add_uses_fact(Wt::WContainerWidget* list, const render_context& ctx, const std::string& key)
+		{
+			auto* const dt = list->addNew<Wt::WContainerWidget>();
+			dt->setHtmlTagName("dt");
+			ui::add_text(dt, "Used in");
+			auto* const dd = list->addNew<Wt::WContainerWidget>();
+			dd->setHtmlTagName("dd");
+			dd->setId("review-used-in");
+
+			const auto loaded = ctx.manifest.load();
+			std::vector<image_reference> uses;
+			if(!loaded.parse_failed)
+			{
+				for(auto& ref: collect_image_references(ctx, loaded.document))
+				{
+					if(ref.key == key)
+					{
+						uses.push_back(std::move(ref));
+					}
+				}
+			}
+			if(uses.empty())
+			{
+				ui::add_text(dd, loaded.parse_failed ? "Cannot be told: the image list could not be read." : "Nowhere");
+				return;
+			}
+			auto* const ul = dd->addNew<Wt::WContainerWidget>();
+			ul->setHtmlTagName("ul");
+			for(const auto& use: uses)
+			{
+				auto* const li = ul->addNew<Wt::WContainerWidget>();
+				li->setHtmlTagName("li");
+				ui::add_text(li, use.words.has_value() ? use.label + ": " + words_summary(*use.words) : use.label);
+			}
+		}
+
 		Wt::WContainerWidget* add_facts(Wt::WContainerWidget* parent)
 		{
 			auto* const list = parent->addNew<Wt::WContainerWidget>();
@@ -57,7 +97,7 @@ namespace admin
 
 		void add_picture(Wt::WContainerWidget* parent, const std::string& url)
 		{
-			// Empty alt: the path or key, and the alt text, are written out
+			// Empty alt: the path or key, and the file, are written out
 			// right beside it, so a screen reader would hear them twice.
 			auto* const picture = parent->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, url}, "");
 			picture->setStyleClass("review-picture");
@@ -343,12 +383,6 @@ namespace admin
 				// the file can be added under the one a page is waiting for.
 				m_chooser =
 				  std::make_unique<key_chooser>(form, "review-adopt", current_missing_images(m_ctx), m_key);
-				m_alt_field =
-				  add_form_field(form, "review-adopt-alt", "Alt text", std::make_unique<Wt::WLineEdit>(), true);
-				m_credit_field =
-				  add_form_field(form, "review-adopt-credit", "Credit", std::make_unique<Wt::WLineEdit>(), false);
-				m_alt_field.control->setValueText(Wt::WString::fromUTF8(m_alt_text));
-				m_credit_field.control->setValueText(Wt::WString::fromUTF8(m_credit));
 
 				auto* const row  = add_button_row(form);
 				auto* const next = ui::add_button(row, "Continue", ui::button_kind::primary, "review-adopt-continue");
@@ -367,12 +401,11 @@ namespace admin
 
 			void continue_adopt(const Wt::WWidget& opener)
 			{
-				m_key      = m_chooser->key();
-				m_alt_text = trim(m_alt_field.control->valueText().toUTF8());
-				m_credit   = trim(m_credit_field.control->valueText().toUTF8());
-				// The same two refusals adopt_unlisted_file would give,
-				// given here against their fields before a confirmation.
-				if(const auto refusal = check_adopt_fields(*m_chooser, m_alt_field); !refusal.empty())
+				m_key = m_chooser->key();
+				// The refusal adopt_unlisted_file would give, given here
+				// against its field before a confirmation. No words are
+				// asked: each place that shows the image describes it there.
+				if(const auto refusal = check_adopt_fields(*m_chooser); !refusal.empty())
 				{
 					m_status.report(refusal);
 					return;
@@ -396,8 +429,7 @@ namespace admin
 						    return;
 					    }
 					    std::vector<std::string> notes;
-					    const auto error = adopt_unlisted_file(r.m_ctx, r.m_file.relative_path, r.m_key, r.m_alt_text,
-					                                           r.m_credit, &notes);
+					    const auto error = adopt_unlisted_file(r.m_ctx, r.m_file.relative_path, r.m_key, &notes);
 					    if(!error.empty())
 					    {
 						    r.refuse(error, [&r] { r.show_adopt_form(); });
@@ -419,11 +451,7 @@ namespace admin
 			media::unlisted_file m_file;
 			adoption_check       m_adoption;
 			std::unique_ptr<key_chooser> m_chooser;
-			form_field           m_alt_field;
-			form_field           m_credit_field;
 			std::string          m_key;
-			std::string          m_alt_text;
-			std::string          m_credit;
 		};
 
 		// ── An image nothing uses ────────────────────────────────────────
@@ -448,8 +476,8 @@ namespace admin
 				}
 				auto* const facts = add_facts(content);
 				add_fact(facts, "Key", m_asset.key, "review-path");
-				add_fact(facts, "Alt text", m_asset.alt_text);
-				add_fact(facts, "Credit", m_asset.credit.empty() ? std::string{"None"} : m_asset.credit);
+				add_fact(facts, "File", m_asset.path);
+				add_uses_fact(facts, m_ctx, m_asset.key);
 				ui::add_paragraph(content,
 				                  "No page, robot, sponsor, gallery entry, staff photo or alumni photo uses this image, "
 				                  "but it is reachable by anyone who knows its address until it is removed.");

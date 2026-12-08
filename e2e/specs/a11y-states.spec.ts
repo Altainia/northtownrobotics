@@ -4009,8 +4009,6 @@ const states: PageState[] = [
       REVIEW_DIALOG,
       'label[for="review-adopt-key-select"]',
       '#review-adopt-key-select[aria-describedby="review-adopt-key-select-error"]',
-      'label[for="review-adopt-alt"]',
-      'label[for="review-adopt-credit"]',
       '#review-adopt-continue',
     ],
     cleanup: (scheme) => removeReviewFile('form', scheme),
@@ -4049,7 +4047,6 @@ const states: PageState[] = [
         page,
         [
           ['#review-adopt-key-other', 'fixture.svg'],
-          ['#review-adopt-alt', 'Alt text for an adoption that is refused'],
         ],
         '#review-adopt-continue',
       );
@@ -4069,7 +4066,6 @@ const states: PageState[] = [
         page,
         [
           ['#review-adopt-key-other', 'fixture.svg'],
-          ['#review-adopt-alt', 'Alt text for an adoption that is refused'],
         ],
         '#review-adopt-continue',
       );
@@ -4172,8 +4168,6 @@ const states: PageState[] = [
       PICKER_DIALOG,
       '#picker-panel-add[role="tabpanel"]',
       'label[for="picker-upload-key"]',
-      'label[for="picker-upload-alt"]',
-      '#picker-upload-alt[aria-describedby="picker-upload-alt-error"]',
       '#picker-upload-submit',
     ],
   },
@@ -4294,6 +4288,45 @@ const states: PageState[] = [
     ],
   },
   {
+    // A gallery entry's words in its album (alt text per use): the three
+    // place fields on its row, Decorative ticked, which hides and clears Alt
+    // text (part_toggle.js). Never saved, so nothing is written.
+    name: '/admin/media, a gallery entry with Decorative ticked',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const box = page.locator('.media-item-row input[type="checkbox"][id$="-decorative"]').first();
+      await box.check();
+      await expect(box).toBeChecked();
+      await expect(page.locator('.media-item-row [id$="-alt"]').first()).toBeHidden();
+    },
+    present: [
+      '.media-item-row .place-decorative-box input[type="checkbox"]:checked',
+      '.media-item-row label[for$="-credit"]',
+    ],
+  },
+  {
+    // The same row saved with no words and Decorative unticked: refused on
+    // its Alt text, before anything is written.
+    name: '/admin/media, a gallery entry refused for a missing description',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const row = page.locator('.media-item-row').first();
+      await row.locator('input[id$="-alt"]').fill('');
+      await clickSettled(page, row.locator('button[id^="item-save-"]'));
+      await expect(page.locator('#media-editor-summary')).toHaveText('Describe this photo, or tick Decorative.');
+    },
+    present: [
+      '#media-editor-summary',
+      '.media-item-row input[id$="-alt"][aria-invalid="true"]',
+      '.media-item-row [id$="-alt-error"]',
+      '.media-item-row [id$="-alt-hint"]',
+    ],
+  },
+  {
     // The Choose tab's second group, "Files not in the image list yet"
     // (admin/image_picker.cpp): built only when an unlisted file sniffs as an
     // image, so a real PNG is planted for this scheme's run and removed again.
@@ -4334,17 +4367,14 @@ const states: PageState[] = [
       '#picker-adopt-heading',
       '#picker-adopt img.review-picture[alt=""]',
       'label[for="picker-adopt-key-select"]',
-      'label[for="picker-adopt-alt"]',
-      '#picker-adopt-alt[aria-describedby="picker-adopt-alt-error"]',
-      'label[for="picker-adopt-credit"]',
       '#picker-adopt-submit',
       '#picker-adopt-back',
     ],
     cleanup: (scheme) => removeReviewFile('picker-adopt', scheme),
   },
   {
-    // The same form submitted with no key and no alt text: each field's error
-    // under it, aria-invalid on both, and the refusal in the picker's summary.
+    // The same form submitted with no key: the field's error under it,
+    // aria-invalid on it, and the refusal in the picker's summary.
     // "Another key…" with its field emptied, so the revealed New key field is
     // what carries the key's error. Refused, so nothing is adopted.
     name: 'a robot editor with the image picker\'s adopt form showing field errors',
@@ -4359,14 +4389,7 @@ const states: PageState[] = [
       await expect(page.locator('#picker-adopt')).toBeVisible();
       await setForm(page, [['#picker-adopt-key-select', { option: 'Another key…' }]]);
       await expect(page.locator('#picker-adopt-key-other')).toBeVisible();
-      await submitForm(
-        page,
-        [
-          ['#picker-adopt-key-other', ''],
-          ['#picker-adopt-alt', ''],
-        ],
-        '#picker-adopt-submit',
-      );
+      await submitForm(page, [['#picker-adopt-key-other', '']], '#picker-adopt-submit');
       await expect(page.locator('#picker-summary')).toContainText('Choose a key');
     },
     present: [
@@ -4375,8 +4398,6 @@ const states: PageState[] = [
       'label[for="picker-adopt-key-other"]',
       '#picker-adopt-key-other[aria-invalid="true"]',
       '#picker-adopt-key-other-error',
-      '#picker-adopt-alt[aria-invalid="true"][aria-describedby="picker-adopt-alt-error"]',
-      '#picker-adopt-alt-error',
     ],
     cleanup: (scheme) => removeReviewFile('picker-adopt-errors', scheme),
   },
@@ -4462,11 +4483,7 @@ const states: PageState[] = [
         dialog.locator('#picker-unlisted .picker-grid > li > button', { hasText: reviewFile('album-adopt', scheme) }),
       );
       await expect(page.locator('#picker-adopt')).toBeVisible();
-      await submitForm(
-        page,
-        [['#picker-adopt-alt', 'A picture adopted into the image list for an album']],
-        '#picker-adopt-submit',
-      );
+      await clickSettled(page, '#picker-adopt-submit');
       await expect(page.locator('#placement-lead')).toContainText('is now in the image list');
     },
     present: [
@@ -4517,7 +4534,7 @@ const states: PageState[] = [
       await clickSettled(page, row.getByRole('button', { name: /^Add image/ }));
       await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
       await waitForDomQuiet(page);
-      await page.locator('#picker-upload-alt').fill('Typed and not yet uploaded');
+      await page.locator('#picker-upload-key').fill('typed.and.not.yet.uploaded');
       await page.keyboard.press('Escape');
       await expect(page.locator('#review-dialog-keep')).toBeFocused();
     },
@@ -4621,6 +4638,24 @@ const states: PageState[] = [
       await expect(box).toBeChecked();
     },
     present: ['input[type="checkbox"][id^="staff-delete-photo-"]', 'label[for^="staff-delete-photo-"]'],
+  },
+  {
+    // A person's photo is described on their own row (alt text per use): Alt
+    // text with its hint, Credit and Decorative beside the photo. Fixture
+    // Assistant again; nothing is written.
+    name: "person row with its photo's words",
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media/people');
+      const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
+      await expect(row.locator('input[id^="staff-photo-"][id$="-alt"]')).toBeVisible();
+    },
+    present: [
+      'label[for^="staff-photo-"][for$="-alt"]',
+      '[id^="staff-photo-"][id$="-alt-hint"]',
+      'label[for^="staff-photo-"][for$="-credit"]',
+      '[id^="staff-photo-"][id$="-placement"] .place-decorative-box input[type="checkbox"]',
+    ],
   },
   {
     // The same row with both of its photo checkboxes: "Also delete their

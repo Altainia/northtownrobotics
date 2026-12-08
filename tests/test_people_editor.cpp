@@ -1,6 +1,7 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
 #include <Wt/WCheckBox.h>
+#include <Wt/WFormWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
@@ -44,6 +45,9 @@ namespace
 		coach.email     = "coach@example.edu";
 		coach.ordinal   = 1;
 		coach.published = true;
+		// Words for a photo, should a test give them one: a person's photo
+		// is described on their row, or a save is refused.
+		coach.words.alt_text = "The head coach at the 2025 regional";
 		document.staff.push_back(coach);
 
 		alumni_entry alumnus;
@@ -52,6 +56,7 @@ namespace
 		alumnus.team_role = "Driver";
 		alumnus.note      = "Studying engineering";
 		alumnus.published = true;
+		alumnus.words.alt_text = "A graduate driving the robot";
 		document.alumni.push_back(alumnus);
 
 		return document;
@@ -1239,6 +1244,7 @@ TEST_CASE("a shared photo shows the used elsewhere sentence and no checkbox", "[
 	second.name      = "Another Graduate";
 	second.grad_year = 2021;
 	second.asset_key = "grad.photo";
+	second.words.alt_text = "Another person's photo";
 	document.alumni.push_back(second);
 	REQUIRE(fixture.seed_manifest(document).ok);
 	robot_entry robot;
@@ -1562,6 +1568,7 @@ TEST_CASE("each row's Also delete their photo box has its own accessible name", 
 	second.role      = "Mentor";
 	second.ordinal   = 2;
 	second.asset_key = "second.photo";
+	second.words.alt_text = "Another person's photo";
 	document.staff.push_back(second);
 	fixture.write_media_file("img/second.jpg");
 	asset_entry second_photo;
@@ -1821,6 +1828,7 @@ TEST_CASE("a shared saved photo shows no previous-photo box, and a change keeps 
 	second.name      = "Another Graduate";
 	second.grad_year = 2021;
 	second.asset_key = "grad.photo";
+	second.words.alt_text = "Another person's photo";
 	document.alumni.push_back(second);
 	REQUIRE(fixture.seed_manifest(document).ok);
 	robot_entry robot;
@@ -2471,4 +2479,102 @@ TEST_CASE("without JavaScript a refused delete that rebuilds nothing takes the q
 	auto* const opener = find_by_id<Wt::WWidget>(*widget, "staff-delete-0");
 	REQUIRE(opener != nullptr);
 	CHECK_FALSE(opener->parent()->isHidden());
+}
+
+// ── Alt text per use: a person's photo is described on their row ──────────
+
+TEST_CASE("a person's photo is described on their row, and the words survive a change of name and role",
+          "[people_editor][alt_per_use]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-words"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document = with_photos(fixture);
+	document.staff[0].words  = media::place_words{.alt_text = "The head coach at the regional", .credit = "A parent",
+	                                              .decorative = false};
+	document.alumni[0].words = media::place_words{.alt_text = "", .credit = "", .decorative = true};
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// Each row has the three fields, filled from the person's own words.
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-alt")->valueText().toUTF8() == "The head coach at the regional");
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-credit")->valueText().toUTF8() == "A parent");
+	CHECK(find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->isChecked());
+
+	type_into(*widget, "staff-name-0", "A Renamed Coach");
+	type_into(*widget, "staff-role-0", "Lead mentor");
+	click(*widget, "staff-save-0");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.staff.size() == 1);
+	CHECK(reloaded.document.staff[0].name == "A Renamed Coach");
+	CHECK(reloaded.document.staff[0].words ==
+	      media::place_words{.alt_text = "The head coach at the regional", .credit = "A parent", .decorative = false});
+	// The live site's copy, which the staff section draws.
+	const auto staff = fixture.media.load_staff(false);
+	REQUIRE(staff.size() == 1);
+	CHECK(staff[0].words.alt_text == "The head coach at the regional");
+
+	type_into(*widget, "alumni-note-0", "Now an engineer");
+	click(*widget, "alumni-save-0");
+	CHECK(fixture.manifest.load().document.alumni[0].words ==
+	      media::place_words{.alt_text = "", .credit = "", .decorative = true});
+}
+
+TEST_CASE("a person's photo neither described nor Decorative is refused on its row", "[people_editor][alt_per_use]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-undescribed"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document = with_photos(fixture);
+	document.staff[0].words = {};
+	REQUIRE(fixture.seed_manifest(document).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "staff-role-0", "Lead mentor");
+	click(*widget, "staff-save-0");
+
+	CHECK(text_of(*widget, "people-editor-summary") == "Describe this photo, or tick Decorative.");
+	CHECK(text_of(*widget, "staff-photo-0-alt-error") == "Describe this photo, or tick Decorative.");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+
+	// Described now, it saves.
+	type_into(*widget, "staff-photo-0-alt", "The head coach in the shop");
+	click(*widget, "staff-save-0");
+	CHECK(fixture.manifest.load().document.staff[0].words.alt_text == "The head coach in the shop");
+	CHECK(fixture.manifest.load().document.staff[0].role == "Lead mentor");
+}
+
+TEST_CASE("a person with no photo keeps no words, and is never asked for any", "[people_editor][alt_per_use]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-no-photo-words"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document          = with_one_of_each();
+	document.staff[0].words = {};
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "staff-photo-0-alt", "Words for no photo");
+	type_into(*widget, "staff-role-0", "Lead mentor");
+	click(*widget, "staff-save-0");
+	const auto saved = fixture.manifest.load().document.staff.at(0);
+	CHECK(saved.role == "Lead mentor");
+	CHECK(saved.words == media::place_words{});
 }
