@@ -384,7 +384,10 @@ namespace auth
 			if(auto header = set_cookie_header(cookie))
 			{
 				answer.set_cookies.push_back(std::move(*header));
+				return;
 			}
+			// Its name only: the value is a nonce or a sign-in token.
+			std::cerr << refused_cookie_note(cookie) << '\n';
 		}
 
 		cookie_lookup cookies_of(const Wt::Http::Request& request)
@@ -392,6 +395,18 @@ namespace auth
 			return [&request](const std::string& name) { return request.getCookieValue(name); };
 		}
 	} // namespace
+
+	std::string refused_cookie_note(const Wt::Http::Cookie& cookie)
+	{
+		constexpr std::size_t shown = 64;
+		std::string           name;
+		for(const char c: cookie.name().substr(0, shown))
+		{
+			const auto byte = static_cast<unsigned char>(c);
+			name += byte <= 0x20 || byte == 0x7F ? '?' : c;
+		}
+		return "auth: refused to set the cookie named '" + name + "'";
+	}
 
 	google_http_answer google_callback_answer(const google_sign_in& google, const std::string* state,
 	                                          const std::string* code, const std::string* error,

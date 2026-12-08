@@ -173,6 +173,144 @@ async function newClaimLink(browser: Browser, username: string): Promise<string>
   }
 }
 
+// ── My account's ways in (Task 4) ──
+
+// Shares no substring with any username here (the claim form refuses one that
+// contains the account's own username).
+const WAYS_PASSWORD = 'northtown-linking-secret';
+const LINKED = 'Google account linked.';
+const UNLINKED = "Google unlinked. You've been signed out everywhere else; tabs in this browser stay signed in.";
+const REMOVED = "Password removed. You've been signed out everywhere else; tabs in this browser stay signed in.";
+const WRONG = "That isn't your current password.";
+const TAKEN = 'That Google account is already linked to another account here. Nothing was changed.';
+const SIGNED_OUT = "You've been signed out. Sign in again.";
+const ADD_PASSWORD =
+  "To add a password, use 'Forgot your password?' on the sign-in page, or ask a coach for a new link.";
+
+// A new account set up with WAYS_PASSWORD, in a browser of its own.
+async function withPassword(browser: Browser, name: string) {
+  const account = await unclaimed(browser, name);
+  const claimer = await newContext(browser);
+  try {
+    await claimAccount(await claimer.newPage(), account.claim, WAYS_PASSWORD);
+  } finally {
+    await claimer.close();
+  }
+  return account;
+}
+
+async function signInWithPassword(page: Page, username: string, expectSignedIn = true) {
+  await gotoSettled(page, '/members');
+  await submitForm(
+    page,
+    [
+      ['#signin-username', username],
+      ['#signin-password', WAYS_PASSWORD],
+    ],
+    'main .button-primary',
+  );
+  if (expectSignedIn) await expect(page.locator('.account-panel')).toBeVisible();
+}
+
+// Link Google account in My account: the popup with scripts, the page
+// without. `password` typed first; on the right one the browser goes to
+// Google and back.
+async function linkInMyAccount(page: Page, javaScriptEnabled: boolean, password = WAYS_PASSWORD) {
+  if (javaScriptEnabled) {
+    await gotoSettled(page, '/members');
+    await clickSettled(page, '#google-link-open');
+    await expect(page.locator('dialog#signin-method-dialog[open]')).toBeVisible();
+    await expect(page.locator('#google-link-current')).toBeFocused();
+    await page.locator('#google-link-current').fill(password);
+    await clickSettled(page, '#google-link-submit');
+  } else {
+    await gotoSettled(page, '/account/google/link');
+    await expect(page.locator('h1')).toHaveText('Link Google account');
+    await submitForm(page, [['#google-link-current', password]], '#google-link-submit');
+  }
+}
+
+async function expectLinked(page: Page, javaScriptEnabled: boolean, email: string) {
+  if (javaScriptEnabled) {
+    await expect(page.locator('#signin-card-status')).toHaveText(LINKED);
+  } else {
+    await expect(page.locator('#method-change-done')).toHaveText(LINKED);
+    await gotoSettled(page, '/members');
+  }
+  await expect(page.locator('#signin-google-status')).toHaveText(`Linked to ${email}`);
+}
+
+// A browser of its own signed in to the account with its password, on the
+// task board with scripts running: its next in-session press finds out
+// whether its sign-in has ended.
+async function otherBrowser(browser: Browser, username: string) {
+  const context = await newContext(browser);
+  const page = await context.newPage();
+  await signInWithPassword(page, username);
+  await expect(page.locator('.account-panel')).toBeVisible();
+  await gotoSettled(page, '/tasks');
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  return { context, page };
+}
+
+async function expectRetiredAtNextPress(page: Page) {
+  await clickSettled(page, '#tasks-tab-archive');
+  await expect(page).toHaveURL(/\/members(\?.*)?$/);
+  await expect(page.locator('#signin-username')).toBeVisible();
+  await expect(page.locator('[role="status"][aria-live="polite"]', { hasText: SIGNED_OUT })).toBeVisible();
+}
+
+// Unlink Google… or Remove password…: the password, then the question, a
+// hasty press ignored, then the change. Leaves the page on the sentence.
+async function removeWay(
+  page: Page,
+  javaScriptEnabled: boolean,
+  prefix: 'google-unlink' | 'password-remove',
+  explanation: string,
+) {
+  if (javaScriptEnabled) {
+    await gotoSettled(page, '/members');
+    await clickSettled(page, `#${prefix}-open`);
+    await expect(page.locator('dialog#signin-method-dialog[open]')).toBeVisible();
+    // A wrong password first: refused on its field, nothing asked.
+    await page.locator(`#${prefix}-current`).fill('not-the-right-one');
+    await clickSettled(page, `#${prefix}-submit`);
+    await expect(page.locator(`#${prefix}-current-error`)).toHaveText(WRONG);
+    await expect(page.locator('dialog#account-page-confirm[open]')).toHaveCount(0);
+    await page.locator(`#${prefix}-current`).fill(WAYS_PASSWORD);
+    await clickSettled(page, `#${prefix}-submit`);
+    const question = page.locator('dialog#account-page-confirm[open]');
+    // At once (well within the second the server allows): ignored, and the
+    // question stays.
+    await page.locator(`#${prefix}-action`).click();
+    await page.waitForTimeout(300);
+    await expect(question).toContainText(explanation);
+    await expect(page.locator(`#${prefix}-safe`)).toBeFocused();
+    await expect(page.locator(`#${prefix}-safe`)).toHaveText('Keep it');
+    await page.waitForTimeout(1_100);
+    await clickSettled(page, `#${prefix}-action`);
+    await expect(page.locator('dialog#signin-method-dialog[open]')).toHaveCount(0);
+  } else {
+    await gotoSettled(page, prefix === 'google-unlink' ? '/account/google/unlink' : '/account/password/remove');
+    await submitForm(page, [[`#${prefix}-current`, 'not-the-right-one']], `#${prefix}-submit`);
+    await expect(page.locator(`#${prefix}-current-error`)).toHaveText(WRONG);
+    await expect(page.locator(`#${prefix}-question`)).toHaveCount(0);
+    await submitForm(page, [[`#${prefix}-current`, WAYS_PASSWORD]], `#${prefix}-submit`);
+    // Keep it comes first (a page without scripts has no focus to place).
+    const ask = page.locator(`#${prefix}-ask button`);
+    await expect(ask.first()).toHaveAttribute('id', `${prefix}-safe`);
+    // At once (well within the second the server allows): ignored, and the
+    // question stays.
+    await clickSettled(page, `#${prefix}-action`);
+    await expect(page.locator(`#${prefix}-ask`)).toContainText(explanation);
+    await expect(page.locator(`#${prefix}-safe`)).toHaveText('Keep it');
+    await expect(page.locator(`#${prefix}-question`)).toBeVisible();
+    await expect(page.locator('#method-change-done')).toHaveCount(0);
+    await page.waitForTimeout(1_100);
+    await clickSettled(page, `#${prefix}-action`);
+  }
+}
+
 test.describe('Google', () => {
   test.afterAll(async ({ browser }) => {
     test.setTimeout(30_000 + made.length * 8_000);
@@ -626,5 +764,214 @@ test.describe('Google', () => {
     const log = readFileSync(serverStderrLog, 'utf8');
     expect(log).not.toContain(google.email);
     expect(log).not.toContain(google.sub);
+  });
+
+  for (const javaScriptEnabled of [true, false]) {
+    const how = javaScriptEnabled ? 'with JavaScript' : 'without JavaScript';
+
+    test(`Link Google account asks the password, links this press's Google account, and it then signs in, ${how}`, async ({
+      browser,
+    }) => {
+      const account = await withPassword(browser, javaScriptEnabled ? 'ljs' : 'lnojs');
+      const google = googleFor(account.username);
+      const context = await newContext(browser, javaScriptEnabled);
+      const other = await otherBrowser(browser, account.username);
+      try {
+        await useGoogleIdentity(context, google);
+        const page = await context.newPage();
+        await signInWithPassword(page, account.username);
+        await expect(page.locator('#signin-google-status')).toHaveText('not linked');
+
+        // A wrong password never leaves for Google.
+        await linkInMyAccount(page, javaScriptEnabled, 'not-the-right-one');
+        await expect(page.locator('#google-link-current-error')).toHaveText(WRONG);
+        await expect(page).toHaveURL(javaScriptEnabled ? /\/members$/ : /\/account\/google\/link$/);
+
+        await linkInMyAccount(page, javaScriptEnabled);
+        await expectLinked(page, javaScriptEnabled, google.email);
+        await expect(page.locator(javaScriptEnabled ? '#google-unlink-open' : '#google-unlink-page')).toBeVisible();
+        await expect(page.locator(javaScriptEnabled ? '#password-remove-open' : '#password-remove-page')).toBeVisible();
+        await expect(page.locator('#google-link-open, #google-link-page')).toHaveCount(0);
+
+        // Linking ends no sign-in elsewhere.
+        await clickSettled(other.page, '#tasks-tab-archive');
+        await expect(other.page).toHaveURL(/\/tasks\/archive$/);
+
+        // And the Google account now signs in.
+        const signer = await newContext(browser);
+        try {
+          await useGoogleIdentity(signer, google);
+          const p = await signer.newPage();
+          await gotoSettled(p, '/members');
+          await clickSettled(p, '#signin-google');
+          await expect(p.locator('.account-panel')).toBeVisible();
+          await expect(p.locator('#signin-name')).toContainText(account.displayName);
+        } finally {
+          await signer.close();
+        }
+      } finally {
+        await context.close();
+        await other.context.close();
+      }
+    });
+
+    test(`Unlink Google… asks the password, then asks, and signs every other browser out, ${how}`, async ({
+      browser,
+    }) => {
+      const account = await withPassword(browser, javaScriptEnabled ? 'ujs' : 'unojs');
+      const google = googleFor(account.username);
+      const context = await newContext(browser, javaScriptEnabled);
+      try {
+        await useGoogleIdentity(context, google);
+        const page = await context.newPage();
+        await signInWithPassword(page, account.username);
+        await linkInMyAccount(page, javaScriptEnabled);
+        await expectLinked(page, javaScriptEnabled, google.email);
+        const other = await otherBrowser(browser, account.username);
+        try {
+          await removeWay(page, javaScriptEnabled, 'google-unlink', "You won't be able to sign in with Google.");
+          if (javaScriptEnabled) {
+            await expect(page.locator('#signin-card-status')).toHaveText(UNLINKED);
+            await expect(page.locator('#signin-card-heading')).toBeFocused();
+          } else {
+            await expect(page.locator('#method-change-done')).toHaveText(UNLINKED);
+            await clickSettled(page, '#method-change-back');
+          }
+          await expect(page.locator('#signin-google-status')).toHaveText('not linked');
+          await expect(page.locator('.account-panel')).toBeVisible();
+
+          // The other browser's tab finds out at its next press.
+          await expectRetiredAtNextPress(other.page);
+        } finally {
+          await other.context.close();
+        }
+
+        // Google no longer signs in to it.
+        const signer = await newContext(browser);
+        try {
+          await useGoogleIdentity(signer, google);
+          const p = await signer.newPage();
+          await gotoSettled(p, '/members');
+          await clickSettled(p, '#signin-google');
+          await expect(p.locator('#signin-summary')).toHaveText(NOT_LINKED);
+        } finally {
+          await signer.close();
+        }
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`Remove password… asks the password, then asks, and leaves Google the only way in, ${how}`, async ({
+      browser,
+    }) => {
+      const account = await withPassword(browser, javaScriptEnabled ? 'rjs' : 'rnojs');
+      const google = googleFor(account.username);
+      const context = await newContext(browser, javaScriptEnabled);
+      try {
+        await useGoogleIdentity(context, google);
+        const page = await context.newPage();
+        await signInWithPassword(page, account.username);
+        await linkInMyAccount(page, javaScriptEnabled);
+        await expectLinked(page, javaScriptEnabled, google.email);
+        const other = await otherBrowser(browser, account.username);
+        try {
+          await removeWay(page, javaScriptEnabled, 'password-remove', "You'll sign in with Google only.");
+          if (javaScriptEnabled) {
+            await expect(page.locator('#signin-card-status')).toHaveText(REMOVED);
+          } else {
+            await expect(page.locator('#method-change-done')).toHaveText(REMOVED);
+            await clickSettled(page, '#method-change-back');
+          }
+          const card = page.locator('#signin-card');
+          await expect(card).toContainText('Password: not set');
+          await expect(page.locator('#signin-add-password-note')).toHaveText(ADD_PASSWORD);
+          await expect(page.locator('#change-password-open, #change-password-link')).toHaveCount(0);
+          await expect(page.locator('#google-unlink-open, #google-unlink-page')).toHaveCount(0);
+          await expect(page.locator('.account-summary')).toContainText('password not set');
+
+          await expectRetiredAtNextPress(other.page);
+        } finally {
+          await other.context.close();
+        }
+
+        // The password no longer signs in; Google does.
+        const signer = await newContext(browser);
+        try {
+          const p = await signer.newPage();
+          await signInWithPassword(p, account.username, false);
+          await expect(p.locator('#signin-summary')).toBeVisible();
+          await expect(p.locator('.account-panel')).toHaveCount(0);
+          await useGoogleIdentity(signer, google);
+          await clickSettled(p, '#signin-google');
+          await expect(p.locator('.account-panel')).toBeVisible();
+        } finally {
+          await signer.close();
+        }
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  test('linking a Google account already linked to another account is refused, naming nobody', async ({
+    browser,
+  }) => {
+    const first = await unclaimed(browser, 'takenfirst');
+    await setUpWithGoogle(browser, first, googleFor(first.username));
+    const second = await withPassword(browser, 'takensecond');
+    const context = await newContext(browser);
+    try {
+      await useGoogleIdentity(context, googleFor(first.username));
+      const page = await context.newPage();
+      await signInWithPassword(page, second.username);
+      await linkInMyAccount(page, true);
+      await expect(page.locator('#signin-card-summary')).toHaveText(TAKEN);
+      await expect(page.locator('#signin-card-summary')).not.toContainText(first.displayName);
+      await expect(page.locator('#signin-google-status')).toHaveText('not linked');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('Keep it changes nothing, and Cancel at Google links nothing', async ({ browser }) => {
+    const account = await withPassword(browser, 'keep');
+    const google = googleFor(account.username);
+    const context = await newContext(browser);
+    try {
+      await useGoogleIdentity(context, { ...google, refuse: true });
+      const page = await context.newPage();
+      await signInWithPassword(page, account.username);
+      await linkInMyAccount(page, true);
+      await expect(page.locator('#signin-card-summary')).toHaveText(CANCELLED);
+      await expect(page.locator('#signin-google-status')).toHaveText('not linked');
+
+      await useGoogleIdentity(context, google);
+      await linkInMyAccount(page, true);
+      await expectLinked(page, true, google.email);
+      await clickSettled(page, '#google-unlink-open');
+      await page.locator('#google-unlink-current').fill(WAYS_PASSWORD);
+      await clickSettled(page, '#google-unlink-submit');
+      await expect(page.locator('#google-unlink-safe')).toBeFocused();
+      await clickSettled(page, '#google-unlink-safe');
+      await expect(page.locator('dialog#account-page-confirm[open]')).toHaveCount(0);
+      await expect(page.locator('#google-unlink-submit')).toBeFocused();
+      // The password is still typed, so closing asks first.
+      await page.keyboard.press('Escape');
+      await clickSettled(page, '#signin-method-dialog-discard');
+      await expect(page.locator('dialog#signin-method-dialog[open]')).toHaveCount(0);
+      await gotoSettled(page, '/members');
+      await expect(page.locator('#signin-google-status')).toHaveText(`Linked to ${google.email}`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('the ways-in pages answer a signed-out visitor with the 404', async ({ page }) => {
+    for (const path of ['/account/google/link', '/account/google/unlink', '/account/password/remove']) {
+      const response = await gotoSettled(page, path);
+      expect(response?.status()).toBe(404);
+      await expect(page.locator('h1')).toHaveText('Page not found');
+    }
   });
 });

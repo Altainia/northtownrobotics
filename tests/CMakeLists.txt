@@ -272,6 +272,9 @@ set(NTR_PUBLIC_RENDER_SRC
   ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  # The Signing in card's Google and password rows.
+  ${CMAKE_SOURCE_DIR}/src/widgets/sign_in_methods.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sign_in_changed_mail.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
@@ -855,6 +858,9 @@ add_executable(test_members_section test_members_section.cpp
   # The Signing in card's Change password popup and its form, and the notice
   # the form queues.
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  # Its Google and password rows, their popup and their notices.
+  ${CMAKE_SOURCE_DIR}/src/widgets/sign_in_methods.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sign_in_changed_mail.cpp
   # Its Change name popup, and /account/name.
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/change_name_page.cpp
@@ -2290,6 +2296,32 @@ add_executable(test_change_password_form test_change_password_form.cpp
 target_include_directories(test_change_password_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_change_password_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_change_password_form)
+
+# test_sign_in_methods — My account's ways in (spec 2026-12-08-google-sign-in):
+# the Signing in card's rows, linking, unlinking and removing a password, each
+# proved by the current password, the question before a removal, and the
+# notice mail.
+add_executable(test_sign_in_methods test_sign_in_methods.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/sign_in_methods.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sign_in_changed_mail.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
+  ${NTR_AUTH_SRC}
+  ${NTR_MAIL_SRC}
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_sign_in_methods PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_sign_in_methods PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_sign_in_methods)
 
 # test_name_form — the one display-name form (My account, Manage, the claim
 # page): a refusal keeps the typing and says why, a save shows the stored name

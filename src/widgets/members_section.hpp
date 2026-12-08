@@ -24,6 +24,7 @@
 #include "widgets/actor_check.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/sign_in_methods.hpp"
 #include "widgets/status_region.hpp"
 
 // The /members gate. Renders the sign-in form when signed out, and "My
@@ -132,6 +133,20 @@ private:
 
 	// Refills m_password_dialog with a change_password_form and opens it.
 	void open_change_password();
+	// The Signing in card's Password and Google rows (ui::add_sign_in_rows),
+	// from the account as stored now; refilled in place after a change so
+	// the card's status region, and what it is saying, stay.
+	void fill_methods();
+	// Link Google account, Unlink Google… or Remove password…: refills
+	// m_methods_dialog with that change's ui::method_change_form and opens it.
+	void open_method(ui::method_change change);
+	// After an unlink or a removal confirmed in the popup: the rows and the
+	// header's summary follow, the card says so, and the popup closes (the
+	// form's last act).
+	void method_changed(std::string_view sentence);
+	// What Google's answer to Link Google account came to (m_link).
+	void link_answered(bool linked, std::string_view sentence);
+	ui::sign_in_methods_deps methods_deps();
 	// Refills m_name_dialog with a ui::name_form and opens it.
 	void open_change_name();
 	// After a name change: the session's display name, the header card's name
@@ -267,6 +282,19 @@ private:
 	// m_confirm is, so no rebuild ever creates a <dialog> in an Ajax update.
 	// Emptied on every close, and closed by a rebuild.
 	ui::modal_dialog*                       m_name_dialog{nullptr};
+	// The ways-in popup (Link Google account, Unlink Google…, Remove
+	// password…), built in the constructor and outside m_body like
+	// m_name_dialog. Emptied on every close, and closed by a rebuild.
+	ui::modal_dialog*                       m_methods_dialog{nullptr};
+	// Linking with Google: holds the proved password while the person is at
+	// Google, and answers in this session. Outside m_body, so its answer may
+	// rebuild the card.
+	std::unique_ptr<ui::google_link_runner> m_link;
+	// The card's list of ways in, its heading and the header card's summary
+	// line, refilled after a change. Reset by every rebuild.
+	Wt::WContainerWidget*                   m_methods{nullptr};
+	Wt::WText*                              m_signin_heading{nullptr};
+	Wt::WText*                              m_account_summary{nullptr};
 	// What a saved name rewrites in place, so the opener keeps its focus: the
 	// header card's heading and badge and the Signing in card's name. Reset
 	// by every rebuild, which destroys them.

@@ -636,6 +636,33 @@ function googleClaimStudent(what: string, scheme: Scheme): string {
   return `e2e-a11y-gclaim-${what}-${scheme}`;
 }
 
+// The students My account's ways-in states make, one per state and scheme.
+function waysStudent(what: string, scheme: Scheme): string {
+  return `e2e-a11y-ways-${what}-${scheme}`;
+}
+
+// A student of its own, signed in on /members with a Google account linked
+// through My account: the popup with scripts, the page without.
+async function linkedStudent(page: Page, username: string, scripted: boolean) {
+  await signedInOnMembers(page, username);
+  await useGoogleIdentity(page.context(), {
+    sub: `sub-${username}-${randomUUID().slice(0, 8)}`,
+    email: `${username}@school.example`,
+  });
+  if (scripted) {
+    await clickSettled(page, '#google-link-open');
+    await page.locator('#google-link-current').fill(A11Y_BELL_STUDENT_PASSWORD);
+    await clickSettled(page, '#google-link-submit');
+    await expect(page.locator('#signin-card-status')).toHaveText('Google account linked.');
+  } else {
+    await gotoSettled(page, '/account/google/link');
+    await submitForm(page, [['#google-link-current', A11Y_BELL_STUDENT_PASSWORD]], '#google-link-submit');
+    await expect(page.locator('#method-change-done')).toHaveText('Google account linked.');
+    await gotoSettled(page, '/members');
+  }
+  await expect(page.locator('#signin-google-status')).toContainText('Linked to');
+}
+
 function changePasswordStudent(what: string, scheme: Scheme): string {
   return `e2e-a11y-cpw-${what}-${scheme}`;
 }
@@ -2231,6 +2258,112 @@ const states: PageState[] = [
       await expect(page.locator('#signin-summary')).toContainText('Google sign-in was cancelled.');
     },
     present: ['#signin-google', '#signin-summary', '#signin-username'],
+  },
+  {
+    // My account's Link Google account popup (spec 2026-12-08-google-sign-in,
+    // Task 4): the current password, then Continue to Google. A student of
+    // its own, so nothing the coach holds changes.
+    name: '/members, the Link Google account popup',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      await signedInOnMembers(page, waysStudent('linkpopup', scheme));
+      await clickSettled(page, '#google-link-open');
+      await expect(page.locator('dialog#signin-method-dialog[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#signin-method-dialog[open][aria-labelledby="signin-method-dialog-title"]',
+      'label[for="google-link-current"]',
+      '#google-link-submit',
+      '#google-link-cancel',
+    ],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('linkpopup', scheme))),
+  },
+  {
+    // The same popup refusing a wrong password, on its field.
+    name: '/members, the Link Google account popup refusing a wrong password',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      await signedInOnMembers(page, waysStudent('linkwrong', scheme));
+      await clickSettled(page, '#google-link-open');
+      await page.locator('#google-link-current').fill('not-the-right-one');
+      await clickSettled(page, '#google-link-submit');
+      await expect(page.locator('#google-link-current-error')).toHaveText("That isn't your current password.");
+    },
+    present: ['#google-link-summary', '#google-link-current-error', '#google-link-current[aria-invalid="true"]'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('linkwrong', scheme))),
+  },
+  {
+    // Linked: the card's Google row says so and offers Unlink Google… and
+    // Remove password…; Unlink asked, its question stacked over the popup.
+    name: '/members, the Unlink Google question over its popup',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      await linkedStudent(page, waysStudent('unlink', scheme), true);
+      await expect(page.locator('#password-remove-open')).toBeVisible();
+      await clickSettled(page, '#google-unlink-open');
+      await page.locator('#google-unlink-current').fill(A11Y_BELL_STUDENT_PASSWORD);
+      await clickSettled(page, '#google-unlink-submit');
+      await expect(page.locator('dialog#account-page-confirm[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#signin-method-dialog[open]',
+      'dialog#account-page-confirm[open] #google-unlink-safe',
+      'dialog#account-page-confirm[open] #google-unlink-action',
+    ],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('unlink', scheme))),
+  },
+  {
+    // After Remove password…: a Google-only card, no Change password, the
+    // line saying how to add a password, and the change announced.
+    name: '/members after removing the password, the card Google-only',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      await linkedStudent(page, waysStudent('removed', scheme), true);
+      await clickSettled(page, '#password-remove-open');
+      await page.locator('#password-remove-current').fill(A11Y_BELL_STUDENT_PASSWORD);
+      await clickSettled(page, '#password-remove-submit');
+      await expect(page.locator('#password-remove-action')).toBeVisible();
+      await page.waitForTimeout(1_100);
+      await clickSettled(page, '#password-remove-action');
+      await expect(page.locator('#signin-add-password-note')).toBeVisible();
+    },
+    present: ['#signin-card-status[aria-live="polite"]', '#signin-add-password-note', '#signin-google-status'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('removed', scheme))),
+  },
+  {
+    // Without JavaScript the card links to /account/google/link.
+    name: '/account/google/link without JavaScript',
+    session: 'signed out',
+    scripted: false,
+    reach: async (page, scheme) => {
+      await signedInOnMembers(page, waysStudent('linkpage', scheme));
+      await page.locator('#google-link-page').click();
+      await expect(page).toHaveURL(/\/account\/google\/link$/);
+      await expect(page.locator('h1')).toHaveText('Link Google account');
+    },
+    present: ['.method-change-page h1', 'label[for="google-link-current"]', '#google-link-submit', '#google-link-back'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('linkpage', scheme))),
+  },
+  {
+    // /account/password/remove without JavaScript, its question in place.
+    name: '/account/password/remove without JavaScript, the question in place',
+    session: 'signed out',
+    scripted: false,
+    posted: true,
+    reach: async (page, scheme) => {
+      await linkedStudent(page, waysStudent('removepage', scheme), false);
+      await gotoSettled(page, '/account/password/remove');
+      await submitForm(page, [['#password-remove-current', A11Y_BELL_STUDENT_PASSWORD]], '#password-remove-submit');
+      await expect(page.locator('#password-remove-ask')).toBeVisible();
+    },
+    present: ['#password-remove-ask', '#password-remove-question', '#password-remove-safe', '#password-remove-action'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('removepage', scheme))),
   },
   {
     // "or set up with Google", then Cancel at Google: the claim page says so,

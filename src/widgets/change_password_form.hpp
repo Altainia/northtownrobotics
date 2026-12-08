@@ -2,6 +2,7 @@
 
 #include <Wt/WContainerWidget.h>
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -59,6 +60,13 @@ namespace ui
 	};
 
 	change_password_deps change_password_deps_from(const render_context& ctx);
+
+	// When a notice mail says a change happened: `at` in the member's own
+	// Dates and times setting (a mail has no browser, so "match my browser"
+	// is the default), in the team's zone, or UTC said so when it has none.
+	// Change password's notice and the sign-in notices
+	// (sign_in_methods.hpp) both use it.
+	std::string notice_when(auth::user_db& users, long long user_id, std::chrono::sys_seconds at);
 
 	class change_password_form: public Wt::WContainerWidget
 	{

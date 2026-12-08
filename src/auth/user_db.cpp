@@ -1372,6 +1372,19 @@ namespace auth
 		return user && both_credentials(*user);
 	}
 
+	bool user_db::verify_password(long long user_id, const std::string& password)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto           user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		// The same cost for no account, no password and a wrong one.
+		if(!user || user->password_hash.empty())
+		{
+			(void)verify_stored_hash(password, dummy_password_hash());
+			return false;
+		}
+		return verify_stored_hash(password, user->password_hash);
+	}
+
 	// ── Google ────────────────────────────────────────────────────────────────
 
 	std::string_view sign_in_change_words(sign_in_change change)

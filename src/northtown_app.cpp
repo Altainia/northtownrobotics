@@ -24,6 +24,7 @@
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "auth/google_sign_in.hpp"
+#include "widgets/sign_in_methods.hpp"
 #include "pages/claim_page.hpp"
 #include "widgets/change_name_page.hpp"
 #include "widgets/change_password_form.hpp"
@@ -192,6 +193,14 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// Added here, per instance, rather than once in main.cpp: m_users is this
 	// session's own user_db (constructed above), so each hook list holds
 	// exactly these two and nothing accumulates across sessions.
+	// The notice mail for a change to how someone signs in (spec
+	// 2026-12-08-google-sign-in, "Notice mail"), queued in the change's own
+	// transaction on m_users' session; only with mail configured, when the
+	// outbox exists. The widget making the change wakes the sender after.
+	if(m_mail.configured())
+	{
+		ui::install_sign_in_notices(*m_users);
+	}
 	m_users->add_removal_hook(
 	  [](long long user_id, Wt::Dbo::Session& session) { tasks::purge_assignments_on(session, user_id); });
 	m_users->add_removal_hook(
@@ -1327,9 +1336,27 @@ bool northtown_app::try_account_path(const std::string& path)
 		return false;
 	}
 
+	// My account's ways in without JavaScript (spec 2026-12-08-google-sign-in):
+	// each is Google's, so with Google off nothing answers but the 404.
+	std::optional<ui::method_change> change;
+	if(path == paths::google_link_path)
+	{
+		change = ui::method_change::link_google;
+	}
+	else if(path == paths::google_unlink_path)
+	{
+		change = ui::method_change::unlink_google;
+	}
+	else if(path == paths::remove_password_path)
+	{
+		change = ui::method_change::remove_password;
+	}
+	const bool google_on = shared_google().load() != nullptr;
+
 	// Signed out, the ordinary 404: never a sign-in prompt, the rule /tasks
 	// and /admin follow. True either way, so no page can answer here.
-	if(!m_session.logged_in || (path != paths::change_password_path && path != paths::change_name_path))
+	if(!m_session.logged_in ||
+	   (path != paths::change_password_path && path != paths::change_name_path && !(change && google_on)))
 	{
 		show_not_found();
 		return true;
@@ -1337,6 +1364,16 @@ bool northtown_app::try_account_path(const std::string& path)
 
 	setInternalPathValid(true);
 	m_shell->set_active("");
+	if(change)
+	{
+		// The page itself says when the account's state no longer offers it.
+		setTitle(std::string{change == ui::method_change::link_google     ? "Link Google account"
+		                     : change == ui::method_change::unlink_google ? "Unlink Google"
+		                                                                   : "Remove password"} +
+		         " | Northtown Robotics");
+		m_shell->content()->addWidget(ui::make_method_change_page(make_render_context(), *change));
+		return true;
+	}
 	if(path == paths::change_name_path)
 	{
 		// The page itself says when the account may not change its name.

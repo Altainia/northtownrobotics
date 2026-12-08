@@ -532,6 +532,14 @@ namespace auth
 		// unlink_google ask it again inside their own write.
 		bool can_remove_credential(long long user_id);
 
+		// Whether `password` is the account's current password, at a
+		// password check's cost whatever the answer (a dummy verify for an
+		// account with none, or no account). Changes nothing. For a proof
+		// asked before a change: My account checks it before leaving for
+		// Google to link, and before asking "are you sure?" to unlink or
+		// remove; each change checks it again inside its own write.
+		bool verify_password(long long user_id, const std::string& password);
+
 		// ── Google (spec 2026-12-08-google-sign-in) ──────────────────────────
 		// Every change is proved by the current password; Google is never a
 		// proof (spec revised 2026-12-08: Google does not support

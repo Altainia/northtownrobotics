@@ -610,3 +610,19 @@ TEST_CASE("a Google claim with a reset link is refused, and the link stays unspe
 	auth::session_data out;
 	CHECK(f.db.authenticate("alice", password, out));
 }
+
+TEST_CASE("verify_password answers only the account's current password, and never for a Google-only account")
+{
+	fixture    f;
+	const auto id = f.password_user("alice", "Alice");
+	CHECK(f.db.verify_password(id, password));
+	CHECK_FALSE(f.db.verify_password(id, "not-the-passphrase"));
+	CHECK_FALSE(f.db.verify_password(id, ""));
+	CHECK_FALSE(f.db.verify_password(id + 1000, password));
+
+	const auto google = f.google_user("bob", "Bob", "sub-bob");
+	CHECK_FALSE(f.db.verify_password(google, ""));
+	CHECK_FALSE(f.db.verify_password(google, password));
+	// Changes nothing: no event, no notice.
+	CHECK(f.notices.empty());
+}

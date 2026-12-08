@@ -23,6 +23,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "auth/capability.hpp"
@@ -4699,4 +4700,106 @@ TEST_CASE("a Google sign-in spends neither password limiter")
 	dynamic_cast<members_section*>(widget.get())->google_answered(google_said("sub-alice", "alice@school.example"));
 	CHECK(find_by_id(widget.get(), "signin-google-continue-link") != nullptr);
 	CHECK(find_by_id(widget.get(), "signin-summary")->isHidden());
+}
+
+// ── My account's ways in (spec 2026-12-08-google-sign-in, Task 4) ──
+
+namespace
+{
+	// google_gate_fixture, signed in as alice (a password) in this browser.
+	struct google_account_fixture: google_gate_fixture
+	{
+		long long   user_id{0};
+		std::string this_token;
+		std::string other_token;
+
+		google_account_fixture()
+		{
+			user_id = make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+			REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+			session.browser_id = "this-browser";
+			this_token         = db.create_session_token(session);
+			auth::session_data other;
+			REQUIRE(db.authenticate("alice", "a-fine-passphrase", other));
+			other.browser_id = "other-browser";
+			other_token      = db.create_session_token(other);
+		}
+
+		bool signed_in(const std::string& token)
+		{
+			auth::session_data out;
+			return db.verify_session_token(token, out);
+		}
+	};
+} // namespace
+
+TEST_CASE("My account offers Link Google account only while Google is on")
+{
+	google_account_fixture f;
+	const auto             on = f.render();
+	REQUIRE(find_by_id(on.get(), "google-link-open") != nullptr);
+	CHECK(find_by_id(on.get(), "google-unlink-open") == nullptr);
+	CHECK(find_by_id(on.get(), "password-remove-open") == nullptr);
+
+	const auto off = f.render(false);
+	CHECK(find_by_id(off.get(), "google-link-open") == nullptr);
+	CHECK(render(*off).find("Google") == std::string::npos);
+}
+
+TEST_CASE("Unlink Google… asks for the password, then asks, and the card follows in place")
+{
+	google_account_fixture f;
+	REQUIRE(f.db.link_google(f.user_id, "a-fine-passphrase", {"sub-alice", "alice@school.example"}).error ==
+	        auth::credential_error::none);
+	const auto widget = f.render();
+	auto* const status = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-google-status"));
+	REQUIRE(status != nullptr);
+	CHECK(status->text().toUTF8() == "Linked to alice@school.example");
+	REQUIRE(find_by_id(widget.get(), "password-remove-open") != nullptr);
+
+	click(widget.get(), "google-unlink-open");
+	auto* const dialog = dynamic_cast<ui::modal_dialog*>(find_by_id(widget.get(), "signin-method-dialog"));
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->is_open());
+	type_into(widget.get(), "google-unlink-current", "a-fine-passphrase");
+	click(widget.get(), "google-unlink-submit");
+	auto* const confirm = dynamic_cast<ui::modal_dialog*>(find_by_id(widget.get(), "account-page-confirm"));
+	REQUIRE(confirm != nullptr);
+	CHECK(confirm->is_open());
+	CHECK(f.db.find_by_google("sub-alice").has_value());
+
+	// A second press at once is ignored; one after the guard is not.
+	click(widget.get(), "google-unlink-action");
+	CHECK(f.db.find_by_google("sub-alice").has_value());
+	std::this_thread::sleep_for(std::chrono::milliseconds{1100});
+	click(widget.get(), "google-unlink-action");
+
+	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
+	CHECK(f.signed_in(f.this_token));
+	CHECK_FALSE(f.signed_in(f.other_token));
+	CHECK_FALSE(dialog->is_open());
+	CHECK(find_by_id(widget.get(), "google-unlink-open") == nullptr);
+	CHECK(find_by_id(widget.get(), "google-link-open") != nullptr);
+	auto* const live = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-card-status"));
+	REQUIRE(live != nullptr);
+	CHECK(live->text().toUTF8() ==
+	      "Google unlinked. You've been signed out everywhere else; tabs in this browser stay signed in.");
+}
+
+TEST_CASE("a Google-only account has no Change password, says how to add one, and its summary says so")
+{
+	google_gate_fixture f;
+	const auto          made = f.db.create_user("gina", "Gina", auth::role::student, auth::actor::system());
+	REQUIRE(made.has_value());
+	REQUIRE(f.db.redeem_claim_with_google(made->claim_token, {"sub-gina", "gina@school.example"}, std::nullopt).error ==
+	        auth::claim_error::none);
+	REQUIRE(sign_in_for_test(f.db, made->user_id, f.session));
+	const auto widget = f.render();
+	CHECK(find_by_id(widget.get(), "change-password-open") == nullptr);
+	CHECK(find_by_id(widget.get(), "password-remove-open") == nullptr);
+	CHECK(find_by_id(widget.get(), "google-unlink-open") == nullptr);
+	CHECK(find_by_id(widget.get(), "signin-add-password-note") != nullptr);
+	auto* const summary = dynamic_cast<Wt::WText*>(find_by_style_class(widget.get(), "account-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK(summary->text().toUTF8().find("password not set") != std::string::npos);
 }

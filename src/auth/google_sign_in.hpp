@@ -5,6 +5,7 @@
 #include <Wt/Auth/Identity.h>
 #include <Wt/Auth/OAuthService.h>
 #include <Wt/Signals/signals.hpp>
+#include <Wt/Http/Cookie.h>
 #include <Wt/WResource.h>
 
 #include <functional>
@@ -201,6 +202,11 @@ namespace auth
 		std::vector<std::string> set_cookies;
 		std::string              body;
 	};
+
+	// The log line for a cookie this site built and set_cookie_header
+	// refused: its name (control bytes and spaces shown as '?', cut to 64
+	// bytes), never its value, which is a secret nonce or a sign-in token.
+	std::string refused_cookie_note(const Wt::Http::Cookie& cookie);
 
 	// The browser's cookie of that name, or null.
 	using cookie_lookup = std::function<const std::string*(const std::string& name)>;

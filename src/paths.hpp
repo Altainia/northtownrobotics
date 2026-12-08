@@ -89,6 +89,12 @@ namespace paths
 	inline constexpr std::string_view account_prefix       = "/account/";
 	inline constexpr std::string_view change_password_path = "/account/password";
 	inline constexpr std::string_view change_name_path     = "/account/name";
+	// My account's ways in without JavaScript (spec 2026-12-08-google-sign-in):
+	// link and unlink Google, remove the password. The ordinary 404 signed
+	// out, and while Google is off.
+	inline constexpr std::string_view google_link_path     = "/account/google/link";
+	inline constexpr std::string_view google_unlink_path   = "/account/google/unlink";
+	inline constexpr std::string_view remove_password_path = "/account/password/remove";
 
 	// The notifications page (tasks::notifications_root) and its older pages
 	// without JavaScript. Routed by northtown_app ahead of page lookup, for

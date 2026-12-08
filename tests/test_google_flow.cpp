@@ -350,3 +350,16 @@ TEST_CASE("a cancel clears its press's nonce cookie")
 	CHECK(answer.location == "http://localhost:9120/members?wtd=A");
 	CHECK(has_cookie(answer, "northtown_google_" + press.handle + "=;"));
 }
+
+TEST_CASE("a refused cookie is logged by its name alone, never its value, and on one line")
+{
+	const Wt::Http::Cookie bad{"northtown_google_\r\nSet-Cookie: evil", "the-secret-nonce"};
+	const auto             line = auth::refused_cookie_note(bad);
+	CHECK(line.find("the-secret-nonce") == std::string::npos);
+	CHECK(line.find("northtown_google_") != std::string::npos);
+	CHECK(line.find('\r') == std::string::npos);
+	CHECK(line.find('\n') == std::string::npos);
+
+	const Wt::Http::Cookie long_name{std::string(500, 'a'), "v"};
+	CHECK(auth::refused_cookie_note(long_name).size() < 200);
+}

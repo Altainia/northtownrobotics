@@ -184,6 +184,23 @@ namespace links
 	// What a field that holds another site's address must hold before it is
 	// drawn as a link: an href passes through Wt as written, so a javascript:
 	// one would run on this site's origin when clicked.
+	// Whether `url` holds a byte a header or an address must never carry
+	// as written: a space or a control character (0x00 to 0x20), or DEL. A
+	// caller sending a browser somewhere by an address it was handed refuses
+	// such an address rather than trusting what writes it out to escape it.
+	inline bool has_control_or_space(std::string_view url)
+	{
+		for(const char c: url)
+		{
+			const auto byte = static_cast<unsigned char>(c);
+			if(byte <= 0x20 || byte == 0x7F)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	inline bool is_web_address(std::string_view url)
 	{
 		url = text::trim(url);
