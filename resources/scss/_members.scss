@@ -222,6 +222,17 @@
   margin-top: v.$space-md;
 }
 
+// Signing in with Google (spec 2026-12-08-google-sign-in): the sign-in page's
+// button above the username and password, and the claim page's second way
+// after the first. Spacing only; the buttons are ui::add_button's.
+.signin-google {
+  margin-bottom: v.$space-lg;
+}
+
+.claim-google {
+  margin-top: v.$space-md;
+}
+
 // Task board notification preferences (members_section.cpp's
 // build_task_preferences), shown only to an account holding use_task_board —
 // the same "signed-in member" section this file's other rules already live

@@ -16,6 +16,7 @@ import {
 } from '../playwright.config';
 import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
+import { useGoogleIdentity } from '../fake-google';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
@@ -2108,7 +2109,10 @@ const states: PageState[] = [
   },
   {
     // Choosing a name when claiming: a new student's claim link, opened, the
-    // Display name field below the password, pre-filled, with its hint.
+    // Display name field pre-filled, with its hint. Google is on for the
+    // suite, so this is also the claim page offering both ways: the name
+    // first (shared by both), "Set up with a password", then "or set up with
+    // Google".
     name: 'the claim page with the name field',
     session: 'signed out',
     reach: async (page, scheme) => {
@@ -2120,7 +2124,14 @@ const states: PageState[] = [
       await gotoSettled(page, claim);
       await expect(page.locator('#claim-name-field')).toHaveValue(username);
     },
-    present: ['#claim-password', 'label[for="claim-name-field"]', '#claim-name-hint', '#claim-name-field'],
+    present: [
+      '#claim-password',
+      'label[for="claim-name-field"]',
+      '#claim-name-hint',
+      '#claim-name-field',
+      'h2#claim-password-heading',
+      'button#claim-google',
+    ],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('field', scheme))),
   },
@@ -2145,6 +2156,24 @@ const states: PageState[] = [
     present: ['#claim-password', '#claim-name-note'],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('none', scheme))),
+  },
+  {
+    // Sign in with Google refused (spec 2026-12-08-google-sign-in): this
+    // browser is signed in to a Google account no account here is linked to
+    // (the fake Google's per-context identity), so the sign-in form's
+    // summary says so, after the round trip to Google and back.
+    name: '/members, Sign in with Google refused for an unlinked account',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      await useGoogleIdentity(page.context(), {
+        sub: `sub-a11y-unlinked-${scheme}-${randomUUID().slice(0, 8)}`,
+        email: 'a11y-unlinked@school.example',
+      });
+      await gotoSettled(page, '/members');
+      await clickSettled(page, '#signin-google');
+      await expect(page.locator('#signin-summary')).toContainText("That Google account isn't linked");
+    },
+    present: ['#signin-google', '#signin-summary', '#signin-username'],
   },
   {
     // BLIND SPOT 3 of the five, and the first hidden by state rather than by

@@ -23,6 +23,7 @@
 #include "attendance/student_record_view.hpp"
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
+#include "auth/google_sign_in.hpp"
 #include "pages/claim_page.hpp"
 #include "widgets/change_name_page.hpp"
 #include "widgets/change_password_form.hpp"
@@ -292,6 +293,20 @@ void northtown_app::notify(const Wt::WEvent& event)
 	// screens retired during it can go.
 	m_retired.clear();
 	m_member_area_freshness.event_started();
+	// A Google sign-in without JavaScript put this off (see
+	// m_renew_session_id): this is the refresh back to the page, in which the
+	// new id reaches every link and form the page renders.
+	if(std::exchange(m_renew_session_id, false))
+	{
+		changeSessionId();
+	}
+	// And the page the tab was on when its last sign-in ended, the same way:
+	// navigated to before Wt applies the refresh's own path, so the answer
+	// is a redirect there.
+	if(auto target = std::exchange(m_return_after_redirect, std::string{}); !target.empty())
+	{
+		navigate_now(target);
+	}
 	Wt::WApplication::notify(event);
 }
 
@@ -902,7 +917,20 @@ render_context northtown_app::make_render_context()
 		                      // which is what used to make the call awkward to adopt.
 		                      // It is a no-op until the page has rendered, which a
 		                      // sign-in always follows.
-		                      changeSessionId();
+		                      //
+		                      // Without JavaScript a Google sign-in answers inside Wt's
+		                      // redirect endpoint, whose refresh back to the page already
+		                      // names this id: renewing it there would send that refresh
+		                      // to a session that no longer has it. It is renewed at the
+		                      // refresh itself instead (notify).
+		                      if(auth::google_attempt::answering_in_redirect())
+		                      {
+			                      m_renew_session_id = true;
+		                      }
+		                      else
+		                      {
+			                      changeSessionId();
+		                      }
 		                      m_session_token = raw_session_token;
 		                      setCookie(auth::make_session_cookie(raw_session_token, m_secure_connection));
 		                      // members_section has already set m_session to the new
@@ -924,7 +952,17 @@ render_context northtown_app::make_render_context()
 		                      const auto target_id = std::exchange(m_return_user_id, 0);
 		                      if(!target.empty() && target_id == m_session.user_id)
 		                      {
-		                      	navigate_now(target);
+			                      // Inside Google's redirect endpoint (no JavaScript) the
+			                      // refresh back to the page is already written: the move
+			                      // waits for that refresh, as the id renewal does.
+			                      if(auth::google_attempt::answering_in_redirect())
+			                      {
+				                      m_return_after_redirect = target;
+			                      }
+			                      else
+			                      {
+				                      navigate_now(target);
+			                      }
 		                      }
 	                      },
 	                      .on_signed_out = [this] { end_sign_in(); },
@@ -1041,14 +1079,27 @@ bool northtown_app::try_claim_path(const std::string& path)
 	// nothing wrong and a 404 would read as "this site is broken".
 	setInternalPathValid(true);
 	m_shell->set_active("");
-	m_shell->content()->addNew<claim_page>(path.substr(paths::claim_prefix.size()), *m_users, [this] {
-		// The claimed account's token is already gone; any other account
-		// this tab showed is signed out as an explicit Sign out.
-		if(m_session.logged_in)
-		{
-			forget_session(ending::sign_out);
-		}
-	});
+	const auto context = make_render_context();
+	m_shell->content()->addNew<claim_page>(
+	  path.substr(paths::claim_prefix.size()), *m_users,
+	  [this] {
+		  // The claimed account's token is already gone; any other account
+		  // this tab showed is signed out as an explicit Sign out.
+		  if(m_session.logged_in)
+		  {
+			  forget_session(ending::sign_out);
+		  }
+	  },
+	  context.google,
+	  // A claim with Google signs this tab in as the claimed account, the
+	  // way a sign-in on /members does: the browser stays this tab's, a new
+	  // token, and on_signed_in's rotation, cookie and member area.
+	  [this, on_signed_in = context.on_signed_in](const auth::session_data& claimed) {
+		  auth::session_data candidate = claimed;
+		  candidate.browser_id         = m_session.browser_id;
+		  m_session                    = std::move(candidate);
+		  on_signed_in(m_users->create_session_token(m_session));
+	  });
 	return true;
 }
 

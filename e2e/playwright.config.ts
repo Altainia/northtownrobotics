@@ -438,6 +438,12 @@ export const previewUnsavedAdminClaimLinkFile = path.join(TEST_DIR, 'preview-uns
 export const previewUnsavedAdminStateFile = path.join(TEST_DIR, 'preview-unsaved-admin-storage-state.json');
 export const previewUnsavedStateFile = (who: string) =>
   path.join(TEST_DIR, `preview-unsaved-${who}-storage-state.json`);
+// google-sign-in.spec.ts's own, for robot-drafts.spec.ts's reason: it makes
+// the accounts that set up and sign in with the fake Google.
+const GOOGLE_ADMIN_USERNAME = 'e2e-google-admin';
+export const googleAdminCredentials = { username: GOOGLE_ADMIN_USERNAME, password: 'e2e-google-passphrase' };
+export const googleAdminClaimLinkFile = path.join(TEST_DIR, 'google-admin-claim.txt');
+export const googleAdminStateFile = path.join(TEST_DIR, 'google-admin-storage-state.json');
 // public.spec.ts's own: it creates a robot, which needs administer_site, and
 // every other bootstrap admin's single-use link is claimed by another file, in
 // another worker.
@@ -566,6 +572,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${SPONSOR_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/sponsor-drafts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${EVENT_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/event-drafts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PREVIEW_UNSAVED_ADMIN_USERNAME} > ${TEST_DIR}/preview-unsaved-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${GOOGLE_ADMIN_USERNAME} > ${TEST_DIR}/google-admin-claim.txt &&`,
       // In braces so the redirections below apply to the server alone.
       `{ ${BINARY}`,
       `--approot ${TEST_DIR}`,

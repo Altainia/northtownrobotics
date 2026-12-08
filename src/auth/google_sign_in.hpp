@@ -2,7 +2,10 @@
 
 #include <Wt/Auth/AuthService.h>
 #include <Wt/Auth/GoogleService.h>
+#include <Wt/Auth/Identity.h>
 #include <Wt/Auth/OAuthService.h>
+
+#include <functional>
 
 #include <memory>
 #include <optional>
@@ -16,6 +19,18 @@ namespace auth
 	// NORTHTOWN_SIGNIN_MAX_PER_HOUR: never set in production, and the server
 	// says so on stderr when it is.
 	inline constexpr std::string_view google_e2e_base_variable = "NORTHTOWN_E2E_GOOGLE_BASE";
+
+	// What the sign-in page says when Google answers with an account no
+	// account here is linked to (spec 2026-12-08-google-sign-in, "Google never
+	// creates an account"). It names no account, and says how to link one.
+	inline constexpr std::string_view google_not_linked_sentence =
+	  "That Google account isn't linked to an account here. Sign in with your password and link it in My "
+	  "account, or ask a coach for a claim link.";
+
+	// What the sign-in and claim pages say when Google's answer could not be
+	// read (Wt's process ended without an identity).
+	inline constexpr std::string_view google_failed_sentence =
+	  "Google did not confirm who you are, so nothing changed. Try again.";
 
 	// Whether `base` may stand in for Google: http:// or https:// on exactly
 	// localhost or 127.0.0.1, any port, any path. Anything else (another host,
@@ -74,5 +89,36 @@ namespace auth
 
 		Wt::Auth::AuthService                    m_auth;
 		std::unique_ptr<Wt::Auth::GoogleService> m_service;
+	};
+
+	// One press of a Google button (Sign in with Google, or set up with
+	// Google): starts Google's process for the current application and
+	// answers once, with the Identity Google gave, in this Wt session. Held
+	// by the widget that pressed, from the press until its next press or its
+	// end; destroying it drops any answer still to come.
+	class google_attempt
+	{
+	public:
+		google_attempt(const google_sign_in& google, std::function<void(const Wt::Auth::Identity&)> answer);
+		~google_attempt();
+		google_attempt(const google_attempt&)            = delete;
+		google_attempt& operator=(const google_attempt&) = delete;
+
+		// True while an answer runs inside Wt's own redirect endpoint, which
+		// is where Wt answers a session without JavaScript: that request's
+		// response is only a refresh back to the page, already written with
+		// the session's id before the answer runs. A sign-in there must not
+		// renew the Wt session id (changeSessionId) in that request, or the
+		// refresh names an id that no longer exists and lands in a new,
+		// empty session; northtown_app renews it at the session's next event
+		// instead (the refresh itself). With JavaScript Wt answers in the
+		// page's own load event, and this is false.
+		static bool answering_in_redirect();
+
+	private:
+		void returned(const Wt::Auth::Identity& identity);
+
+		std::unique_ptr<Wt::Auth::OAuthProcess>          m_process;
+		std::function<void(const Wt::Auth::Identity&)> m_answer;
 	};
 } // namespace auth

@@ -170,7 +170,8 @@ members_section::members_section(const section_entry&                    section
                                  std::string                             site_url,
                                  std::function<void()>                   on_display_prefs_saved,
                                  std::string                             sign_in_notice,
-                                 std::function<void()>                   on_signed_out):
+                                 std::function<void()>                   on_signed_out,
+                                 const auth::google_sign_in*             google):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
@@ -186,7 +187,8 @@ members_section::members_section(const section_entry&                    section
   m_site_url{std::move(site_url)},
   m_on_display_prefs_saved{std::move(on_display_prefs_saved)},
   m_sign_in_notice{std::move(sign_in_notice)},
-  m_check{ui::make_actor_check(users, session, std::move(on_signed_out))}
+  m_check{ui::make_actor_check(users, session, std::move(on_signed_out))},
+  m_google{google}
 {
 	setHtmlTagName("section");
 	setStyleClass("section section-members");
@@ -319,6 +321,7 @@ void members_section::rebuild()
 		m_confirm->close();
 	}
 	m_digest_offered.clear();
+	m_signin_summary = nullptr;
 	m_body->clear();
 	update_page_heading();
 
@@ -346,6 +349,27 @@ void members_section::build_signin_form()
 		notice.announce(m_sign_in_notice);
 	}
 
+	// Sign in with Google, above the username and password (spec
+	// 2026-12-08-google-sign-in, Goal 1), only while Google is on. Wt's
+	// redirect flow, never its popup: the press leaves for Google with or
+	// without JavaScript, this session waits suspended, and Google's answer
+	// arrives in it (google_answered). formnovalidate for the Sign in
+	// button's reason below: without JavaScript the press is a native
+	// submit, which the empty required fields would otherwise block.
+	if(m_google != nullptr)
+	{
+		auto* const google = m_body->addNew<Wt::WContainerWidget>();
+		google->setStyleClass("signin-google");
+		auto* const button = ui::add_button(google, "Sign in with Google", ui::button_kind::secondary, "signin-google");
+		button->setAttributeValue("formnovalidate", "formnovalidate");
+		button->clicked().connect([this] {
+			// A fresh process per press: a person who came back without
+			// finishing (Back from Google) and presses again starts over.
+			m_google_attempt = std::make_unique<auth::google_attempt>(
+			  *m_google, [this](const Wt::Auth::Identity& identity) { google_answered(identity); });
+		});
+	}
+
 	// Deliberately NOT a <form> element: Wt's progressive-bootstrap fallback
 	// already wraps the page body in one, and HTML forbids nesting them. See
 	// the long comment in contact_form_section.cpp for what breaks.
@@ -353,6 +377,7 @@ void members_section::build_signin_form()
 	form->setStyleClass("members-form");
 
 	auto* const summary = add_error_summary(form, "signin-summary");
+	m_signin_summary    = summary;
 
 	const auto username =
 	  add_form_field(form, "signin-username", "Username", std::make_unique<Wt::WLineEdit>(), true);
@@ -448,26 +473,7 @@ void members_section::build_signin_form()
 			return;
 		}
 
-		// The browser stays the one this tab is in: authenticate fills
-		// identity only, and the new token row records this id.
-		candidate.browser_id = m_session.browser_id;
-		m_session            = candidate;
-		// The notice was for the sign-in that ended; a later Sign out on this
-		// page must not repeat it.
-		m_sign_in_notice.clear();
-		// on_signed_in may move the tab to the page it was on when its last
-		// sign-in ended (northtown_app's on_signed_in). That retires this
-		// widget rather than destroying it; a retired section stops here, so
-		// nothing off the page reads the account or sets the title. A
-		// section never on the page (a unit test's) rebuilds as before.
-		auto* const app         = Wt::WApplication::instance();
-		const bool  was_on_page = app != nullptr && on_page(*app);
-		m_on_signed_in(m_users.create_session_token(m_session));
-		if(was_on_page && !on_page(*app))
-		{
-			return;
-		}
-		rebuild();
+		finish_sign_in(std::move(candidate));
 	};
 
 	submit->clicked().connect(attempt_signin);
@@ -1627,7 +1633,8 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::string                             site_url,
                                                   std::function<void()>                   on_display_prefs_saved,
                                                   std::string                             sign_in_notice,
-                                                  std::function<void()>                   on_signed_out)
+                                                  std::function<void()>                   on_signed_out,
+                                                  const auth::google_sign_in*             google)
 {
 	return std::make_unique<members_section>(section,
 	                                         users,
@@ -1644,5 +1651,67 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         std::move(site_url),
 	                                         std::move(on_display_prefs_saved),
 	                                         std::move(sign_in_notice),
-	                                         std::move(on_signed_out));
+	                                         std::move(on_signed_out),
+	                                         google);
+}
+
+members_section::~members_section() = default;
+
+void members_section::finish_sign_in(auth::session_data candidate)
+{
+	// The browser stays the one this tab is in: authenticate and
+	// sign_in_google fill identity only, and the new token row records this
+	// id.
+	candidate.browser_id = m_session.browser_id;
+	m_session            = std::move(candidate);
+	// The notice was for the sign-in that ended; a later Sign out on this
+	// page must not repeat it.
+	m_sign_in_notice.clear();
+	// on_signed_in may move the tab to the page it was on when its last
+	// sign-in ended (northtown_app's on_signed_in). That retires this
+	// widget rather than destroying it; a retired section stops here, so
+	// nothing off the page reads the account or sets the title. A
+	// section never on the page (a unit test's) rebuilds as before.
+	auto* const app         = Wt::WApplication::instance();
+	const bool  was_on_page = app != nullptr && on_page(*app);
+	m_on_signed_in(m_users.create_session_token(m_session));
+	if(was_on_page && !on_page(*app))
+	{
+		return;
+	}
+	rebuild();
+}
+
+void members_section::google_answered(const Wt::Auth::Identity& identity)
+{
+	// Only the sign-in form asks Google anything; signed in (another tab of
+	// this session cannot be, but a rebuild may have happened) there is no
+	// form to answer in.
+	if(m_session.logged_in || m_signin_summary == nullptr)
+	{
+		return;
+	}
+	auto* const summary = m_signin_summary;
+	const auto  say     = [summary](std::string_view sentence) {
+		ui::set_plain_text(summary, std::string{sentence});
+		summary->show();
+		summary->setFocus();
+	};
+
+	if(!identity.isValid())
+	{
+		say(auth::google_failed_sentence);
+		return;
+	}
+
+	// No password limiter is spent: Google is the one throttling guesses
+	// (spec, "Rate limiting"). A refusal is logged by sign_in_google,
+	// without the Google account's id or address.
+	auth::session_data candidate;
+	if(!m_users.sign_in_google({identity.id(), identity.email()}, candidate))
+	{
+		say(auth::google_not_linked_sentence);
+		return;
+	}
+	finish_sign_in(std::move(candidate));
 }

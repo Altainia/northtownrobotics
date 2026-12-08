@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Wt/Auth/Identity.h>
+#include <Wt/Auth/OAuthService.h>
 #include <Wt/WApplication.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WJavaScript.h>
@@ -14,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "auth/google_sign_in.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_guard.hpp"
@@ -62,7 +65,9 @@ public:
 	                std::string                               site_url,
 	                std::function<void()>                     on_display_prefs_saved = {},
 	                std::string                               sign_in_notice = {},
-	                std::function<void()>                     on_signed_out = {});
+	                std::function<void()>                     on_signed_out = {},
+	                const auth::google_sign_in*               google        = nullptr);
+	~members_section() override;
 
 	// The page's own <h1> (content_page's), which reads "My account" while
 	// signed in and `signed_out_title` -- the CMS title -- otherwise, and
@@ -75,6 +80,12 @@ public:
 	// have "Email removed." announced into the card's rebuilt status region.
 	Wt::JSignal<>& email_removed_signal_for_test() { return m_email_removed; }
 
+	// What Google's process answers with (its authenticated() signal), in
+	// the Wt session that pressed Sign in with Google: an account linked to
+	// it signs in as a password sign-in does; anything else is said in the
+	// sign-in form's summary. Public so tests can answer for Google.
+	void google_answered(const Wt::Auth::Identity& identity);
+
 	// The heading's text for this session: "My account" signed in.
 	static constexpr const char* signed_in_title = "My account";
 
@@ -83,6 +94,10 @@ private:
 	// panel without a page load — and renders identically on a fresh request.
 	void rebuild();
 	void build_signin_form();
+	// A sign-in succeeded, by password or by Google: this tab becomes the
+	// account's, the application is told (on_signed_in), and the panel is
+	// rebuilt unless that moved the tab elsewhere.
+	void finish_sign_in(auth::session_data candidate);
 	// The "Forgot your password?" form, shown to a signed-out visitor beneath
 	// the sign-in form — and only when mail is configured, because a control
 	// that cannot work is worse than no control.
@@ -221,6 +236,16 @@ private:
 	// on_signed_out. Sign in, Email me a link and Sign out do not run it:
 	// a signed-out visitor has no sign-in to check.
 	ui::actor_check                         m_check;
+	// Signing in with Google (render_context::google); null while Google is
+	// off, and then nothing about Google renders. The attempt exists from
+	// a press of Sign in with Google until the next press or this widget's
+	// end: Wt keeps this session suspended while the person is at Google,
+	// and the attempt answers in it (google_answered).
+	const auth::google_sign_in*             m_google{nullptr};
+	std::unique_ptr<auth::google_attempt>   m_google_attempt;
+	// The sign-in form's error summary, where Google's refusal is said;
+	// null while signed in. Reset by every rebuild, which destroys it.
+	Wt::WText*                              m_signin_summary{nullptr};
 	// The Signing in card's own status: a password change announces here,
 	// outside the popup, so the confirmation survives the popup closing.
 	status_region                           m_signin_status;
@@ -272,4 +297,5 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::string                             site_url,
                                                   std::function<void()>                   on_display_prefs_saved = {},
                                                   std::string                             sign_in_notice = {},
-                                                  std::function<void()>                   on_signed_out = {});
+                                                  std::function<void()>                   on_signed_out = {},
+                                                  const auth::google_sign_in*             google        = nullptr);

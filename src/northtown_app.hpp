@@ -162,6 +162,13 @@ private:
 	// reload (auth::needs_same_site_reload), else empty. handle_path shows the
 	// "Opening this page…" notice for it once, then clears it.
 	std::string                         m_same_site_reload_path;
+	// A sign-in made while Google answered inside Wt's redirect endpoint
+	// (without JavaScript: auth::google_attempt::answering_in_redirect): its
+	// changeSessionId waits for this session's next event, the refresh back
+	// to the page, because that refresh was written with the old id.
+	bool                                m_renew_session_id{false};
+	// The return path of such a sign-in, moved to at that same next event.
+	std::string                         m_return_after_redirect;
 
 	// Sign-in attempts, capped per-IP and per-username with two different
 	// thresholds (see render_context.hpp for why). Shared across sessions

@@ -1,3 +1,4 @@
+#include <Wt/Auth/Identity.h>
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
@@ -26,7 +27,9 @@
 #include <vector>
 
 #include "auth/capability.hpp"
+#include "auth/google_sign_in.hpp"
 #include "auth/user_db.hpp"
+#include "google_config.hpp"
 #include "sign_in_fixture.hpp"
 #include "display/date_format.hpp"
 #include "mail/config.hpp"
@@ -4508,4 +4511,160 @@ TEST_CASE("a drafter and an uploader get Site admin, linking to /admin")
 		CHECK(site->link().url().ends_with("admin"));
 		CHECK(find_by_style_class(widget.get(), "account-manage") == nullptr);
 	}
+}
+
+// ── Signing in with Google (spec 2026-12-08-google-sign-in) ──
+
+namespace
+{
+	// A signed-out /members with Google on: the environment reads the three
+	// google-oauth2 settings, as the server's does.
+	struct google_gate_fixture
+	{
+		Wt::Test::WTestEnvironment               env{"", test_support::google_config_file()};
+		Wt::WApplication                         app{env};
+		std::unique_ptr<auth::google_sign_in>    google{auth::google_sign_in::from_config(std::nullopt)};
+		auth::user_db                            db{":memory:"};
+		auth::session_data                       session;
+		contact::rate_limiter                    ip_limiter{100};
+		contact::rate_limiter                    username_limiter{10};
+		contact::rate_limiter                    email_limiter{5};
+		contact::rate_limiter                    reset_limiter{5};
+		tasks::task_db                           tasks_store{":memory:"};
+		mail::config                             mail_cfg;
+		mail::service                            mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+		std::vector<std::string>                 tokens;
+
+		std::unique_ptr<Wt::WWidget> render(bool with_google = true)
+		{
+			REQUIRE(google != nullptr);
+			return make_members_section(members_gate_section(), db, session, ip_limiter, username_limiter,
+			                            email_limiter, reset_limiter, "203.0.113.10",
+			                            [this](const std::string& token) { tokens.push_back(token); }, [] {},
+			                            tasks_store, mail_service, "https://northtownrobotics.com", {}, {}, {},
+			                            with_google ? google.get() : nullptr);
+		}
+	};
+
+	long long now_ms_for_test()
+	{
+		return std::chrono::duration_cast<std::chrono::milliseconds>(
+		         std::chrono::system_clock::now().time_since_epoch())
+		  .count();
+	}
+
+	Wt::Auth::Identity google_answer(const std::string& sub, const std::string& email)
+	{
+		return Wt::Auth::Identity{"google", sub, Wt::WString::fromUTF8("Someone"), email, true};
+	}
+} // namespace
+
+TEST_CASE("signed out, Sign in with Google sits above the form only when Google is on")
+{
+	google_gate_fixture f;
+
+	const auto off = f.render(false);
+	CHECK(find_by_id(off.get(), "signin-google") == nullptr);
+	CHECK(render(*off).find("Google") == std::string::npos);
+
+	const auto on     = f.render();
+	auto* const button = dynamic_cast<Wt::WPushButton*>(find_by_id(on.get(), "signin-google"));
+	REQUIRE(button != nullptr);
+	CHECK(button->text().toUTF8() == "Sign in with Google");
+	const auto html = render(*on);
+	const auto at_google   = html.find("id=\"signin-google\"");
+	const auto at_username = html.find("id=\"signin-username\"");
+	REQUIRE(at_google != std::string::npos);
+	REQUIRE(at_username != std::string::npos);
+	CHECK(at_google < at_username);
+	// The username field keeps the page's first focus.
+	CHECK(find_by_id(on.get(), "signin-username")->hasFocus());
+}
+
+TEST_CASE("an unlinked Google account is refused in the sign-in form's summary")
+{
+	google_gate_fixture f;
+	make_signed_up_user(f.db, "alice", auth::role::student, "a-fine-passphrase");
+	const auto widget = f.render();
+	auto* const section = dynamic_cast<members_section*>(widget.get());
+	REQUIRE(section != nullptr);
+
+	section->google_answered(google_answer("sub-nobody", "nobody@school.example"));
+
+	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	CHECK(summary->text().toUTF8() ==
+	      "That Google account isn't linked to an account here. Sign in with your password and link it in My "
+	      "account, or ask a coach for a claim link.");
+	CHECK(summary->hasFocus());
+	CHECK_FALSE(f.session.logged_in);
+	CHECK(f.tokens.empty());
+	CHECK(find_by_id(widget.get(), "signin-username") != nullptr);
+}
+
+TEST_CASE("a Google answer that failed says so and signs nobody in")
+{
+	google_gate_fixture f;
+	const auto widget = f.render();
+	auto* const section = dynamic_cast<members_section*>(widget.get());
+	REQUIRE(section != nullptr);
+
+	section->google_answered(Wt::Auth::Identity::Invalid);
+
+	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	CHECK(summary->text().toUTF8() == std::string{auth::google_failed_sentence});
+	CHECK_FALSE(f.session.logged_in);
+	CHECK(f.tokens.empty());
+}
+
+TEST_CASE("a linked Google account signs in as a password sign-in does")
+{
+	google_gate_fixture f;
+	const auto id = make_signed_up_user(f.db, "alice", auth::role::student, "a-fine-passphrase");
+	REQUIRE(f.db.link_google(id, "a-fine-passphrase", {"sub-alice", "alice@school.example"}).error ==
+	        auth::credential_error::none);
+	f.session.browser_id = "browser-one";
+	const auto widget    = f.render();
+	auto* const section  = dynamic_cast<members_section*>(widget.get());
+	REQUIRE(section != nullptr);
+
+	section->google_answered(google_answer("sub-alice", "alice@school.example"));
+
+	CHECK(f.session.logged_in);
+	CHECK(f.session.user_id == id);
+	CHECK(f.session.username == "alice");
+	// The browser stays the one this tab is in.
+	CHECK(f.session.browser_id == "browser-one");
+	// One sign-in, with a real token the application stores in its cookie.
+	REQUIRE(f.tokens.size() == 1);
+	auth::session_data verified;
+	CHECK(f.db.verify_session_token(f.tokens.front(), verified));
+	CHECK(verified.user_id == id);
+	// The member area: My account, and no sign-in form.
+	CHECK(find_by_style_class(widget.get(), "account-panel") != nullptr);
+	CHECK(find_by_id(widget.get(), "signin-username") == nullptr);
+	CHECK(find_by_id(widget.get(), "signin-google") == nullptr);
+}
+
+TEST_CASE("a Google sign-in spends neither password limiter")
+{
+	google_gate_fixture f;
+	const auto id = make_signed_up_user(f.db, "alice", auth::role::student, "a-fine-passphrase");
+	REQUIRE(f.db.link_google(id, "a-fine-passphrase", {"sub-alice", "alice@school.example"}).error ==
+	        auth::credential_error::none);
+	// Limiters that refuse everything: a password sign-in would be refused.
+	contact::rate_limiter spent_ip{0};
+	contact::rate_limiter spent_username{0};
+	REQUIRE_FALSE(spent_ip.allow("203.0.113.10", now_ms_for_test()));
+	const auto widget = make_members_section(members_gate_section(), f.db, f.session, spent_ip, spent_username,
+	                                         f.email_limiter, f.reset_limiter, "203.0.113.10",
+	                                         [&f](const std::string& token) { f.tokens.push_back(token); }, [] {},
+	                                         f.tasks_store, f.mail_service, "https://northtownrobotics.com", {}, {}, {},
+	                                         f.google.get());
+	dynamic_cast<members_section*>(widget.get())->google_answered(google_answer("sub-alice", "alice@school.example"));
+	CHECK(f.session.logged_in);
+	CHECK(f.tokens.size() == 1);
 }

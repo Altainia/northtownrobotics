@@ -3,30 +3,17 @@
 #include <Wt/WApplication.h>
 
 #include <catch2/catch_test_macros.hpp>
-#include <fstream>
 #include <optional>
 #include <string>
 
 #include "auth/google_sign_in.hpp"
-#include "temp_path.hpp"
+#include "google_config.hpp"
 
 namespace
 {
-	// A wt_config.xml holding the three google-oauth2 settings, for a
-	// WTestEnvironment whose WServer reads them as the real server does.
 	std::string config_with(const std::string& redirect_endpoint)
 	{
-		const auto path = test_support::unique_temp_path("ntr-google-config").string() + ".xml";
-		std::ofstream out{path};
-		out << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-		       "<server><application-settings location=\"*\"><properties>\n"
-		       "<property name=\"google-oauth2-client-id\">test-client</property>\n"
-		       "<property name=\"google-oauth2-client-secret\">test-secret</property>\n"
-		       "<property name=\"google-oauth2-redirect-endpoint\">"
-		    << redirect_endpoint
-		    << "</property>\n"
-		       "</properties></application-settings></server>\n";
-		return path;
+		return test_support::google_config_file(redirect_endpoint);
 	}
 } // namespace
 

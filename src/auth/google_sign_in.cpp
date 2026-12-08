@@ -1,5 +1,8 @@
 #include "auth/google_sign_in.hpp"
 
+#include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
+
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
@@ -140,5 +143,43 @@ namespace auth
 	std::unique_ptr<Wt::Auth::OAuthProcess> google_sign_in::start() const
 	{
 		return m_service->createProcess(m_service->authenticationScope());
+	}
+
+	namespace
+	{
+		thread_local bool answering_in_redirect_now = false;
+	} // namespace
+
+	google_attempt::google_attempt(const google_sign_in& google, std::function<void(const Wt::Auth::Identity&)> answer):
+	  m_process{google.start()}, m_answer{std::move(answer)}
+	{
+		m_process->authenticated().connect([this](const Wt::Auth::Identity& identity) { returned(identity); });
+		m_process->startAuthenticate();
+	}
+
+	google_attempt::~google_attempt() = default;
+
+	bool google_attempt::answering_in_redirect()
+	{
+		return answering_in_redirect_now;
+	}
+
+	void google_attempt::returned(const Wt::Auth::Identity& identity)
+	{
+		auto* const app = Wt::WApplication::instance();
+		// Without JavaScript, Wt answers inside its redirect endpoint's
+		// request (OAuthProcess::handleToken); see answering_in_redirect.
+		const bool in_redirect = app != nullptr && !app->environment().ajax();
+		answering_in_redirect_now = in_redirect;
+		try
+		{
+			m_answer(identity);
+		}
+		catch(...)
+		{
+			answering_in_redirect_now = false;
+			throw;
+		}
+		answering_in_redirect_now = false;
 	}
 } // namespace auth

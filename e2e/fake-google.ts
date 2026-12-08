@@ -1,4 +1,5 @@
 import * as http from 'node:http';
+import type { BrowserContext } from '@playwright/test';
 
 // A fake Google for the e2e suite (spec 2026-12-08-google-sign-in, Testing).
 //
@@ -17,10 +18,12 @@ import * as http from 'node:http';
 // access token with the same. Wt reads the identity from the ID
 // token when it can decode it, else from /userinfo: both say the same.
 //
-// The identity handed out is the last one a test set with POST /__set
-// (setGoogleIdentity below). It is ONE identity for the whole server, so a
-// spec that sets one and then signs in must not race another worker doing
-// the same: such specs run serially in one file. Nothing here records how
+// The identity handed out is the browser's own when it has one: a cookie on
+// the fake's origin, set by useGoogleIdentity(context, ...) below, so each
+// browser context is its own Google account and specs in parallel workers
+// never race. Without the cookie it is the last one POST /__set chose
+// (setGoogleIdentity), ONE identity for the whole server, which a spec may
+// use only if nothing else runs beside it. Nothing here records how
 // the request was made: Google is never a proof on this site (spec revised
 // 2026-12-08), so there is no fresh sign-in to check.
 //
@@ -48,6 +51,36 @@ export async function setGoogleIdentity(identity: FakeGoogleIdentity): Promise<v
   if (!response.ok) {
     throw new Error(`fake Google refused /__set: ${response.status} ${await response.text()}`);
   }
+}
+
+// The cookie that carries a browser context's own identity to /authorize.
+const IDENTITY_COOKIE = 'fake_google_identity';
+
+// Makes `context` a browser signed in to Google as `identity`: every Google
+// exchange started in it hands this identity out, whatever any other context
+// or /__set chose. Call again to change it.
+export async function useGoogleIdentity(context: BrowserContext, identity: FakeGoogleIdentity): Promise<void> {
+  await context.addCookies([
+    {
+      name: IDENTITY_COOKIE,
+      value: Buffer.from(JSON.stringify(identity), 'utf8').toString('base64url'),
+      url: fakeGoogleBase,
+    },
+  ]);
+}
+
+function identityFromCookie(request: http.IncomingMessage): FakeGoogleIdentity | undefined {
+  for (const part of (request.headers.cookie ?? '').split(';')) {
+    const [name, ...rest] = part.trim().split('=');
+    if (name !== IDENTITY_COOKIE) continue;
+    try {
+      const parsed: unknown = JSON.parse(Buffer.from(rest.join('='), 'base64url').toString('utf8'));
+      if (isIdentity(parsed)) return { ...parsed };
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 function base64url(text: string): string {
@@ -123,12 +156,13 @@ export function startFakeGoogle(port: number): http.Server {
           return;
         }
         const back = new URL(redirectUri);
-        if (identity.refuse) {
+        const who = identityFromCookie(request) ?? identity;
+        if (who.refuse) {
           back.searchParams.set('error', 'access_denied');
         } else {
           serial += 1;
           const code = `code-${serial}-${Math.random().toString(36).slice(2)}`;
-          codes.set(code, { ...identity });
+          codes.set(code, { ...who });
           back.searchParams.set('code', code);
         }
         back.searchParams.set('state', state);

@@ -267,6 +267,8 @@ set(NTR_PUBLIC_RENDER_SRC
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
+  # The members gate's Sign in with Google.
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
@@ -290,8 +292,8 @@ target_include_directories(test_paths PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_paths PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_paths)
 
-# test_google_sign_in — the Google service's startup guard, the fresh-sign-in
-# proof's authorization request, and reading an ID token's auth_time
+# test_google_sign_in — the Google service's startup guard, its test-only
+# endpoints (only ever on this machine), and the redirect flow, never Wt's popup
 add_executable(test_google_sign_in test_google_sign_in.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp)
 target_include_directories(test_google_sign_in PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -814,6 +816,8 @@ catch_discover_tests(test_user_db_google)
 add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
+  # Sign in with Google, above the form.
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
   # The Signing in card's Change password popup and its form, and the notice
   # the form queues.
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
@@ -890,6 +894,8 @@ catch_discover_tests(test_accounts_view)
 add_executable(test_claim_page test_claim_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/claim_page.cpp
+  # "or set up with Google".
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${NTR_AUTH_SRC}
