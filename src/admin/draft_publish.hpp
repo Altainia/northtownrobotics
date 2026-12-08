@@ -52,8 +52,8 @@ namespace admin
 		std::function<void()> before_albums;
 		// Before the History entry is recorded (a throw: the record failed).
 		std::function<void()> before_record{};
-		// At the start of the place step (a throw: the words were not
-		// written).
+		// In the place step, once its writes are worked out and before
+		// they are saved (a throw: the words were not written).
 		std::function<void()> before_places{};
 		// After every step, before the published draft is deleted.
 		std::function<void()> before_discard{};

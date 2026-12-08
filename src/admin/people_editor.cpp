@@ -74,6 +74,84 @@ namespace admin
 		// header lists. This screen also has a takedown that purges every
 		// manifest backup rather than saving one row, and no revision history
 		// recorded on any path.
+		// A person's photo place on their row: its fields, and the key and
+		// words this screen last put in them (alt text per use). Words are
+		// for the photo they were written for, so the fields follow the key:
+		// the row's own words for its own photo, nothing for another, and
+		// hidden for none. With JavaScript the key's changed() follows it at
+		// once; without, the save does, for words still as drawn.
+		struct photo_place
+		{
+			struct drawn_words
+			{
+				std::string        own_key;
+				media::place_words own_words;
+				std::string        key;
+				media::place_words words;
+			};
+
+			place_fields                 fields;
+			std::shared_ptr<drawn_words> drawn;
+			// The key field: its data-drawn-key is the browser's copy of
+			// drawn->key, kept in step so part_toggle.js empties the words
+			// at the next key typed that differs from it.
+			Wt::WFormWidget*             key_control{nullptr};
+
+			// The key the fields were last filled for, here and in the
+			// browser's copy.
+			void drawn_for(const std::string& key, media::place_words words) const
+			{
+				drawn->key   = key;
+				drawn->words = std::move(words);
+				key_control->setAttributeValue("data-drawn-key", Wt::WString::fromUTF8(key));
+			}
+
+			void follow(const std::string& key) const
+			{
+				const auto words = key == drawn->own_key ? drawn->own_words : media::place_words{};
+				fields.set(words);
+				fields.box->setHidden(key.empty());
+				drawn_for(key, words);
+			}
+		};
+
+		photo_place add_photo_place(Wt::WContainerWidget* row, const std::string& prefix, Wt::WFormWidget* key_control,
+		                            const std::string& own_key, const media::place_words& own_words)
+		{
+			const auto  key = trim(own_key);
+			photo_place place{.fields      = add_place_fields(row, prefix),
+			                  .drawn       = std::make_shared<photo_place::drawn_words>(photo_place::drawn_words{
+			                    .own_key = key, .own_words = own_words, .key = key, .words = own_words}),
+			                  .key_control = key_control};
+			place.fields.set(own_words);
+			place.fields.box->setHidden(key.empty());
+			// A key typed and left empties the words in the browser, before
+			// the change is sent (part_toggle.js's data-key-clears), so
+			// nothing this server sends back can overwrite words typed next.
+			key_control->setAttributeValue("data-key-clears",
+			                               Wt::WString::fromUTF8(prefix + "-alt " + prefix + "-credit " + prefix +
+			                                                     "-decorative"));
+			key_control->setAttributeValue("data-drawn-key", Wt::WString::fromUTF8(key));
+			key_control->changed().connect(key_control,
+			                               [place, key_control]
+			                               {
+				                               const auto now = trim(key_control->valueText().toUTF8());
+				                               if(now == place.drawn->key)
+				                               {
+					                               return;
+				                               }
+				                               // A typed key and a pick agree: the
+				                               // words go. A typed key's were emptied
+				                               // by the browser before this was sent,
+				                               // so emptying them again changes no
+				                               // field and Wt sends the browser
+				                               // nothing that could overwrite typing;
+				                               // a pick's (no browser change) go here.
+				                               place.follow(now);
+			                               });
+			return place;
+		}
+
 		class people_editor_screen: public admin_shell
 		{
 		public:
@@ -93,7 +171,7 @@ namespace admin
 			// was offered for (null and empty when it was not offered).
 			void save_staff(std::size_t index, std::string identity_name, std::string identity_role,
 			                form_field name_field, Wt::WFormWidget* role_control, Wt::WFormWidget* email_control,
-			                Wt::WFormWidget* ordinal_control, Wt::WFormWidget* asset_control, place_fields place,
+			                Wt::WFormWidget* ordinal_control, Wt::WFormWidget* asset_control, photo_place place,
 			                Wt::WCheckBox* replace_box, std::string offered_key);
 			void set_staff_published(std::size_t index, std::string identity_name, std::string identity_role,
 			                         bool published);
@@ -106,7 +184,7 @@ namespace admin
 
 			void save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
 			                 form_field name_field, Wt::WFormWidget* year_control, Wt::WFormWidget* role_control,
-			                 Wt::WFormWidget* note_control, Wt::WFormWidget* asset_control, place_fields place,
+			                 Wt::WFormWidget* note_control, Wt::WFormWidget* asset_control, photo_place place,
 			                 Wt::WCheckBox* replace_box, std::string offered_key);
 			void set_alumni_published(std::size_t index, std::string identity_name, int identity_grad_year,
 			                          bool published);
@@ -261,13 +339,12 @@ namespace admin
 			// reporting why. A row with no photo keeps no words, and a photo
 			// whose key names no image-list entry has nothing to describe, so
 			// it is never refused (the Missing-descriptions worklist names it
-			// once the image arrives). `shown` is the row as this screen drew
-			// it: words are for the photo they were written for, so a photo
-			// changed with the words left as drawn is refused with "Describe
-			// this image, or tick Decorative.".
-			template<class Person>
-			std::optional<media::place_words> photo_words(const place_fields& place, const std::string& asset_key,
-			                                              const Person* shown);
+			// once the image arrives). A key the fields have not followed (no
+			// JavaScript) is followed first when the words are still as drawn,
+			// so a changed photo never keeps the words of the one before; the
+			// refusal then shows the fields empty, and whatever is typed or
+			// ticked next is the person's own, the same words included.
+			std::optional<media::place_words> photo_words(const photo_place& place, const std::string& asset_key);
 
 			media::manifest_writer& m_manifest;
 			auth::user_db&          m_users;
@@ -613,8 +690,8 @@ namespace admin
 				                        [form_id] { ui::mark_changed(form_id); });
 				// The photo's words on this person's row: the place is the
 				// person, so a change of name or role keeps them.
-				const auto place = add_place_fields(row, "staff-photo-" + index_text);
-				place.set(person.words);
+				const auto place =
+				  add_photo_place(row, "staff-photo-" + index_text, asset_field.control, person.asset_key, person.words);
 
 				// Both photo boxes delete an image, so they are offered only
 				// where Delete is (see below).
@@ -727,8 +804,8 @@ namespace admin
 				                        [form_id] { ui::mark_changed(form_id); });
 				// The photo's words on this person's row: the place is the
 				// person, so a change of name or role keeps them.
-				const auto place = add_place_fields(row, "alumni-photo-" + index_text);
-				place.set(person.words);
+				const auto place =
+				  add_photo_place(row, "alumni-photo-" + index_text, asset_field.control, person.asset_key, person.words);
 
 				const bool  may_delete = may_edit_content(m_session);
 				const auto  choice     = may_delete ? add_photo_choice(row, "alumni", index_text, row_label, person.asset_key)
@@ -793,7 +870,7 @@ namespace admin
 		void people_editor_screen::save_staff(std::size_t index, std::string identity_name, std::string identity_role,
 		                                      form_field name_field, Wt::WFormWidget* role_control,
 		                                      Wt::WFormWidget* email_control, Wt::WFormWidget* ordinal_control,
-		                                      Wt::WFormWidget* asset_control, place_fields place,
+		                                      Wt::WFormWidget* asset_control, photo_place place,
 		                                      Wt::WCheckBox* replace_box, std::string offered_key)
 		{
 			// The sign-in first, as every admin write: signed out, the tab is
@@ -830,8 +907,7 @@ namespace admin
 			// reloaded row is in hand inside the mutate lambda below.
 			const auto ordinal_text = ordinal_control->valueText().toUTF8();
 			const auto asset_key    = trim(asset_control->valueText().toUTF8());
-			const auto words        = photo_words(place, asset_key,
-			                                      index < m_document.staff.size() ? &m_document.staff[index] : nullptr);
+			const auto words        = photo_words(place, asset_key);
 			if(!words.has_value())
 			{
 				return;
@@ -890,38 +966,41 @@ namespace admin
 			finish_photo_change(outcome, photo);
 		}
 
-		template<class Person>
-		std::optional<media::place_words> people_editor_screen::photo_words(const place_fields& place,
-		                                                                    const std::string&  asset_key,
-		                                                                    const Person*       shown)
+		std::optional<media::place_words> people_editor_screen::photo_words(const photo_place& place,
+		                                                                    const std::string& asset_key)
 		{
-			clear_field_error(place.alt);
+			clear_field_error(place.fields.alt);
+			auto& drawn = *place.drawn;
+			if(asset_key != drawn.key)
+			{
+				if(place.fields.get() == drawn.words)
+				{
+					place.follow(asset_key);
+				}
+				else
+				{
+					place.drawn_for(asset_key, place.fields.get());
+					place.fields.box->setHidden(asset_key.empty());
+				}
+			}
 			if(asset_key.empty())
 			{
 				return media::place_words{};
 			}
-			auto words = place.get();
+			auto words = place.fields.get();
 			// A missing image has nothing to describe; whatever was typed
 			// is kept for when it arrives.
-			const auto loaded = m_manifest.load();
-			if(!loaded.parse_failed &&
-			   std::ranges::none_of(loaded.document.assets, [&asset_key](const asset_entry& a) { return a.key == asset_key; }))
+			if(!media::has_image_to_describe(m_manifest.load(), asset_key))
 			{
 				return words;
 			}
-			const auto refuse = [this, &place](std::string_view sentence) -> std::optional<media::place_words>
-			{
-				set_field_error(place.alt, std::string{sentence});
-				report(std::string{sentence});
-				return std::nullopt;
-			};
 			if(!words.described())
 			{
-				return refuse(undescribed_photo);
-			}
-			if(shown != nullptr && shown->asset_key != asset_key && words == shown->words)
-			{
-				return refuse(undescribed_image);
+				// "photo" for the row's own, "image" for one chosen since.
+				const auto sentence = std::string{asset_key == drawn.own_key ? undescribed_photo : undescribed_image};
+				set_field_error(place.fields.alt, sentence);
+				report(sentence);
+				return std::nullopt;
 			}
 			return words;
 		}
@@ -1446,7 +1525,7 @@ namespace admin
 		void people_editor_screen::save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
 		                                       form_field name_field, Wt::WFormWidget* year_control,
 		                                       Wt::WFormWidget* role_control, Wt::WFormWidget* note_control,
-		                                       Wt::WFormWidget* asset_control, place_fields place,
+		                                       Wt::WFormWidget* asset_control, photo_place place,
 		                                       Wt::WCheckBox* replace_box, std::string offered_key)
 		{
 			// The sign-in first, as every admin write: signed out, the tab is
@@ -1479,8 +1558,7 @@ namespace admin
 			const auto role      = trim(role_control->valueText().toUTF8());
 			const auto note      = trim(note_control->valueText().toUTF8());
 			const auto asset_key = trim(asset_control->valueText().toUTF8());
-			const auto words     = photo_words(place, asset_key,
-			                                   index < m_document.alumni.size() ? &m_document.alumni[index] : nullptr);
+			const auto words     = photo_words(place, asset_key);
 			if(!words.has_value())
 			{
 				return;

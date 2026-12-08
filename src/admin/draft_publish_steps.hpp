@@ -66,18 +66,18 @@ namespace admin
 		bool operator==(const place_write&) const = default;
 	};
 
-	// Every write in one manifest save, and nothing else: no other place's
-	// words, and no image's, change. Writes that change nothing save nothing
-	// and succeed even over an image list with an error elsewhere. `previous` receives what each place held
-	// before (an empty image_key where it had no entry), for an undo. A write
-	// that changes nothing saves nothing. "" on success, else the sentence to
-	// show: the manifest unreadable, or not yet migrated to per-place words
-	// (media::unmigrated_sentence), or the save refused.
 	// `writes` applied to `places` in memory; true when anything changed.
 	// `previous`, when given, receives what each place held before.
 	bool apply_place_writes(std::vector<media::place_entry>& places, const std::vector<place_write>& writes,
 	                        std::vector<place_write>* previous);
 
+	// Every write in one manifest save, and nothing else: no other place's
+	// words, and no image's, change. Writes that change nothing save nothing
+	// and succeed even over an image list with an error elsewhere.
+	// `previous` receives what each place held before (an empty image_key
+	// where it had no entry), for an undo. "" on success, else the sentence
+	// to show: the manifest unreadable, or not yet migrated to per-place
+	// words (media::unmigrated_sentence), or the save refused.
 	std::string write_place_words(const render_context&           ctx,
 	                              const std::vector<place_write>& writes,
 	                              std::vector<place_write>*       previous);

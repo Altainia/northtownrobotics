@@ -54,45 +54,45 @@ async function signedIn(browser: Browser, who: { username: string; password: str
   return { context, page };
 }
 
+// One setup for both describes below, so each runs alone (`-g` naming either)
+// with its accounts and documents in place.
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const claim = readFileSync(documentsAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
+    expect(claim, 'no claim link in the --create-admin output').toMatch(CLAIM_LINK);
+    await claimAccount(page, claim, documentsAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+    await signIn(page, documentsAdminCredentials);
+    await context.storageState({ path: documentsAdminStateFile });
+  } finally {
+    await context.close();
+  }
+  parent = await members.create(browser, 'parent', 'Parent');
+  student = await members.create(browser, 'student', 'Student');
+  coach = await members.create(browser, 'coach', 'Coach');
+  const stamp = Date.now().toString(36);
+  parentDoc = seedDocument({
+    heading: `E2E parents' heading ${stamp}`,
+    title: `E2E permission slip ${stamp}`,
+    description: 'Sign and return by Friday.',
+    roles: ['parent'],
+    bytes: PARENT_BYTES,
+    displayName: 'Permiso de excursión.pdf',
+  });
+  studentDoc = seedDocument({
+    heading: `E2E students' heading ${stamp}`,
+    title: `E2E packing list ${stamp}`,
+    roles: ['student'],
+    bytes: pdfBytes('documents.spec student'),
+  });
+});
+
 for (const javaScriptEnabled of [true, false]) {
   const how = javaScriptEnabled ? 'with scripts' : 'without scripts';
 
   test.describe(`Documents ${how}`, () => {
-    if (javaScriptEnabled) {
-      test.beforeAll(async ({ browser }) => {
-        test.setTimeout(180_000);
-        const context = await browser.newContext();
-        try {
-          const page = await context.newPage();
-          const claim = readFileSync(documentsAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
-          expect(claim, 'no claim link in the --create-admin output').toMatch(CLAIM_LINK);
-          await claimAccount(page, claim, documentsAdminCredentials.password, { spentAfterPendingIsClaimed: true });
-          await signIn(page, documentsAdminCredentials);
-          await context.storageState({ path: documentsAdminStateFile });
-        } finally {
-          await context.close();
-        }
-        parent = await members.create(browser, 'parent', 'Parent');
-        student = await members.create(browser, 'student', 'Student');
-        coach = await members.create(browser, 'coach', 'Coach');
-        const stamp = Date.now().toString(36);
-        parentDoc = seedDocument({
-          heading: `E2E parents' heading ${stamp}`,
-          title: `E2E permission slip ${stamp}`,
-          description: 'Sign and return by Friday.',
-          roles: ['parent'],
-          bytes: PARENT_BYTES,
-          displayName: 'Permiso de excursión.pdf',
-        });
-        studentDoc = seedDocument({
-          heading: `E2E students' heading ${stamp}`,
-          title: `E2E packing list ${stamp}`,
-          roles: ['student'],
-          bytes: pdfBytes('documents.spec student'),
-        });
-      });
-    }
-
     test('a parent sees the parents’ document and downloads it, byte for byte', async ({ browser }) => {
       test.setTimeout(90_000);
       const { context, page } = await signedIn(browser, parent!, javaScriptEnabled);

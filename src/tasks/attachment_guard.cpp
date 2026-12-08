@@ -36,15 +36,6 @@ namespace tasks
 			return text::to_lower(base_name.substr(dot + 1));
 		}
 
-		// Not on the CAD/document allow-list below — a separate, narrower
-		// question of "does this filename claim to be one of the image
-		// formats an attachment may be," asked only once sniff() has already
-		// said the bytes are not one.
-		bool is_image_extension(const std::string& ext)
-		{
-			return ext == "jpg" || ext == "jpeg" || ext == "png" || ext == "webp" || ext == "svg";
-		}
-
 		std::string kind_name(media::image_kind kind)
 		{
 			switch(kind)
@@ -102,7 +93,7 @@ namespace tasks
 			return std::unexpected(attachment_error{attachment_error::bad_name, {}});
 		}
 
-		if(is_image_extension(*ext))
+		if(media::is_image_extension(*ext))
 		{
 			// Claims to be an image and sniff just said it is not. Refused
 			// outright: falling through to the allow-list below would store

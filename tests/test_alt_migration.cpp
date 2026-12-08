@@ -232,6 +232,61 @@ TEST_CASE("the migration copies each image's words onto every place that uses it
 	CHECK(f.media.find_asset("img.a").has_value());
 }
 
+TEST_CASE("a Not-on-site page, robot and sponsor get their places too", "[alt_migration]")
+{
+	// Words written for an item taken off the site are still its words when
+	// it is published again: the migration reads every row, not only the
+	// ones a visitor sees.
+	migration_fixture f{"alt-migration-not-on-site"};
+	for(const auto* name: {"a.jpg", "b.jpg", "c.png"})
+	{
+		f.write_image(name);
+	}
+	media::manifest_document doc;
+	doc.assets.push_back(image("img.a", "a.jpg", "Students at the pit", "Photo by A"));
+	doc.assets.push_back(image("img.b", "b.jpg", "The robot Tim", ""));
+	doc.assets.push_back(image("img.c", "c.png", "Acme logo", ""));
+	f.write_manifest(media::serialise_manifest(doc));
+
+	page_entry page;
+	page.slug           = "draft-only";
+	page.title          = "Draft only";
+	page.nav_label      = "Draft only";
+	page.published      = false;
+	const auto page_id  = f.content.add_page(page);
+	const auto section  = add_section(f.content, page_id, 1, "hero", "img.a");
+
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Tim";
+	robot.slug           = "tim";
+	robot.hero_asset_key = "img.b";
+	robot.published      = false;
+	const auto robot_id  = f.content.add_robot(robot);
+
+	sponsor_entry sponsor;
+	sponsor.name           = "Acme";
+	sponsor.tier           = "Business";
+	sponsor.logo_asset_key = "img.c";
+	sponsor.published      = false;
+	const auto sponsor_id  = f.content.add_sponsor(sponsor);
+
+	const auto result = media::migrate_alt_to_places(f.writer, f.content);
+	REQUIRE(result.saved);
+	CHECK(result.places_written == 3);
+
+	const auto loaded = f.writer.load();
+	const auto on_section = place_for(loaded.document, media::place_kind::section, section);
+	REQUIRE(on_section.has_value());
+	CHECK(on_section->words == media::place_words{"Students at the pit", "Photo by A", false});
+	const auto on_robot = place_for(loaded.document, media::place_kind::robot, robot_id);
+	REQUIRE(on_robot.has_value());
+	CHECK(on_robot->words.alt_text == "The robot Tim");
+	const auto on_sponsor = place_for(loaded.document, media::place_kind::sponsor, sponsor_id);
+	REQUIRE(on_sponsor.has_value());
+	CHECK(on_sponsor->words.alt_text == "Acme logo");
+}
+
 TEST_CASE("words a coach wrote on an album photo or a person before the migration ran are kept",
           "[alt_migration]")
 {

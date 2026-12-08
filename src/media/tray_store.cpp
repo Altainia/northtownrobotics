@@ -10,6 +10,7 @@
 
 #include <unistd.h>
 
+#include "db/lock_fault.hpp"
 #include "media/image_shrink.hpp"
 #include "media/resolve_within.hpp"
 #include "media/upload_guard.hpp"
@@ -128,11 +129,25 @@ namespace media
 		return {};
 	}
 
-	std::string delete_tray_photo(tray_db& tray, const std::filesystem::path& media_dir, long long id)
+	std::string delete_tray_photo(tray_db& tray, const std::filesystem::path& media_dir, long long id,
+	                              const std::function<std::string(const tray_photo&)>& in_use)
 	{
+		// Set once the file is gone: a failure after it cannot say "nothing
+		// was removed".
+		bool file_removed = false;
 		try
 		{
 			const auto answer = tray.remove_after(id, [&](const tray_photo& photo) -> std::string {
+				// Under the write lock: drafts and unsaved copies are in this
+				// database file too, so none can be saved between this answer
+				// and the row's delete.
+				if(in_use)
+				{
+					if(auto used = in_use(photo); !used.empty())
+					{
+						return used;
+					}
+				}
 				const auto path =
 				  resolve_within(media_dir, tray_dirname, std::string{tray_dirname} + "/" + photo.file);
 				if(!path.has_value())
@@ -145,6 +160,7 @@ namespace media
 				{
 					return "That photo's file could not be deleted, so nothing was removed.";
 				}
+				file_removed = true;
 				return {};
 			});
 			if(!answer.has_value())
@@ -155,12 +171,22 @@ namespace media
 		}
 		catch(const Wt::Dbo::Exception& e)
 		{
-			// Another writer held the database past the busy timeout (or it
-			// failed otherwise). Thrown before the file was touched, unless the
-			// row's delete itself failed: then the row stays, naming a file
-			// that is gone, and a second Delete drops it.
-			std::cerr << "media: deleting tray photo " << id << " failed: " << e.what() << "\n";
-			return "That photo could not be deleted just now, so nothing was removed. Try again in a moment.";
+			const bool lock = db::is_lock_fault(e);
+			std::cerr << "media: deleting tray photo " << id << " failed"
+			          << (lock ? " (the database was busy)" : "") << (file_removed ? " after its file was removed" : "")
+			          << ": " << e.what() << "\n";
+			if(file_removed)
+			{
+				// The row stays, naming a file that is gone; a second Delete
+				// drops it through the missing-file path.
+				return "That photo's file was deleted, but the tray could not be updated, so it is still listed. "
+				       "Delete it again to remove it.";
+			}
+			if(lock)
+			{
+				return "That photo could not be deleted just now, so nothing was removed. Try again in a moment.";
+			}
+			return "That photo could not be deleted, so nothing was removed.";
 		}
 	}
 } // namespace media

@@ -124,10 +124,15 @@ namespace admin
 		// The add (or the undoing of a removal) and its placement, written
 		// to the draft with what is typed. False, said through `refuse`,
 		// when refused; through `refuse_typed`, as the editor's own
-		// sentence, when what is typed is what was refused.
+		// sentence, when what is typed is what was refused. Undoing a
+		// removal asks for no words and keeps none: the live photo keeps its
+		// own in the album.
 		bool add_photo(const album_names& names, placement made, const std::function<void(const std::string&)>& refuse,
 		               const std::function<void(const std::string&)>& refuse_typed);
 		void remove_photo(const album_names& names, const std::string& key, const std::string& prefix);
+		// Whether this draft removes `key` from the album: adding it back
+		// undoes that.
+		bool removed_in_draft(const album_names& names, const std::string& key) const;
 
 		// A COPY: the handlers fire long after the render that built it.
 		render_context    m_ctx;

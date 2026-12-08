@@ -608,6 +608,29 @@ because a redirect inherits the cross-site start and arrives without the cookie 
   on a host of its own and follows its link, with and without JavaScript; `a11y-states.spec.ts` holds
   the notice still with a 204 for the reload and scans it.
 
+### Team documents
+
+- **A document file whose removal fails** after its row is deleted is only logged to stderr; nothing in
+  Site admin shows the leftover file. Members cannot reach it (no row names it, and `/document/<id>` serves
+  only a row's file). Listing such files in Site admin would be new UI, which a file nobody can open does
+  not earn.
+- **A locked database is recognised by SQLite's message text** ("database is locked", "database table is
+  locked") in `document_db`, because Wt's SQLite errors carry no code. A reworded message would answer
+  "That could not be done, so nothing changed." instead of "Try again in a moment." (the rollback is the
+  same either way). It stays until Wt exposes the SQLite result code.
+
+### Alt text per use
+
+- **People: a row's own key typed back is restored from the server** (`people_editor.cpp`, `follow`): the
+  browser empties the words, then the server's reply fills in the row's own words, so words typed into Alt
+  text within that one round trip are overwritten. The browser does not hold the row's saved words to
+  restore them itself (putting them in an attribute is a second copy of tier-2 text on the page), and what
+  overwrites the typing is that photo's own saved words, which the person was returning to.
+- **Leftover places**: a section deleted by a publish whose place step failed, and then republished, keeps
+  its `section:<id>` entry. None draws, since a section id is never reused; removing it would need the
+  publish to remember the ids it dropped across a failed step, which is more machinery than a harmless
+  entry is worth.
+
 ### `clang-format`
 
 **`clang-format` is not run on this tree, by decision.** `.clang-format` says so at its top. A
@@ -2123,99 +2146,29 @@ Both `/upcoming-events` and `/schedule` render their empty states until events a
 Work that has to be done at some point. An entry leaves this list when it is paid; a deliberate rule
 or an accepted limit goes under "By design" instead, and agreed new work in `docs/future-work.md`.
 
-Left after the editors leftovers, round 3 (2026-12-07). None of it reaches a visitor or a member:
-
-- **The a11y tray states' cleanup** (`e2e/specs/a11y-states.spec.ts`, `deleteTrayPhotos`) empties
-  `uploadedTrayPhotos` before its loop, so when one delete throws, the photos after it are no longer
-  tracked and stay in the tray. It also skips a recorded photo whose card is not on the page
-  (`if (count === 0) continue`); if the card selector ever stopped matching, every state would leak its
-  photo without failing. Check `trayPhotosOf` that each row is gone instead.
-- **`storedUsesOfKey`** (`e2e/draft-fixtures.ts`) matches the key with `like '%<key>%'`, so
-  `photo.2026-12-07-1` also finds `-10` to `-19`. It only feeds a failure message.
-- **`bellCount`** (`e2e/specs/tasks.spec.ts`) says it reads the bell's accessible name, but it reads the
-  toggle's `textContent` (which holds the visually hidden name). Fix the comment, or read the name.
-- **The Photos tab's "used by a draft" check** (`photo_tray_view.cpp`, before `delete_tray_photo`) runs
-  outside the delete's write lock and in another domain, so a draft could start using the key in
-  between. Older than round 3.
-- **`delete_tray_photo`'s catch** turns any `Wt::Dbo::Exception`, not only a busy timeout, into "That
-  photo could not be deleted just now… Try again in a moment.", with the cause only on stderr. And if
-  the row's delete or commit fails after the file was removed (the lock is already held, so this is
-  very unlikely), "nothing was removed" is not quite true; a second Delete clears the row through the
-  missing-file path.
-- **`tests/held_write.hpp`** has one very long comment line.
-
-Left after team documents (2026-12-07):
-
-- **A stale Heading select** (`documents_admin.cpp`, the document form): on "That heading no longer exists."
-  the form marks the field and stays open, but the `<select>` still offers the deleted heading until the
-  popup is closed and reopened. Refill its items from `headings()` on that refusal.
-- **The accepted-types sentence is written out by hand in four places**: the document form's hint
-  (`documents_admin.cpp`), `accept_document`'s refusal (`document_store.cpp`) and both task-attachment
-  sentences (`comment_thread.cpp`); and `named_as_image` (`document_store.cpp`) keeps its own image
-  extensions. Build them from `media::file_kinds`, `image_file_kinds` and `type_label`.
-- **A document file whose removal fails** after its row is deleted is only logged to stderr; nothing in
-  Site admin shows the leftover file. Members cannot reach it.
-- **A locked database is recognised by SQLite's message text** ("database is locked", "database table is
-  locked") in `document_db`, because Wt's SQLite errors carry no code. A reworded message would answer
-  "That could not be done, so nothing changed." instead of "Try again in a moment." (the rollback is the
-  same either way).
-- **e2e honesty in the documents specs**: the no-script `describe` in `documents.spec.ts` uses the
-  scripted one's `beforeAll` (it fails under `-g` alone); the member-area focus case for
-  `member-documents` passes without any code (the logic is by id); `documents-admin.spec.ts` accepts
-  either Move button after a move rather than the exact one (no exact refocus-after-Move check, unit or
-  e2e); `test_documents_view.cpp`'s target check only rules out `NewWindow`.
-- **`scripts/verify-deployment.sh` does not check `/document/*`**: that the request reaches the app (not
-  `file_server`) and carries the hardened headers. A cutover blocker like `/attachment/`, so worth adding
-  before the next deployment.
-- **Comments**: `db::rollback_and_forget`'s overstates what happens to a never-flushed add behind two
-  flush failures, and `discardUnflushed` invalidating `C&` references is not said; `documents_admin.cpp`'s
-  `on_confirm` lambdas copy `self` and `t` without saying why.
-- **No upload preview** on `/admin/documents/new` when that page loads without scripts and then gains them
-  (the popup always has one); `ui::scripted_slot` is the tool for it.
-
 Left after alt text per use (2026-12-08):
 
-- **People: a changed photo cannot keep its words** (`people_editor.cpp`, the photo-change rule): a save
-  whose photo changed while the words equal those drawn is refused, so retyping them is refused too, and a
-  Decorative coach photo cannot be swapped while staying Decorative. Blank the row's place fields on the
-  key's `changed()` (as `placed_image_field::key_changed` does) and drop the equality rule.
-- **A People row with no photo discards typed words** silently; hide the fields while the key is empty.
-- **The tray preview says a Decorative placement has no alt text** (`image_picker.cpp`, reading
-  `alt_text` alone); check `words().described()`.
-- **`manifest_writer::save` does not refuse an unmigrated candidate over a migrated file** (no caller can
-  build one today); one line in step 1c. And `alt_migration`'s exact-sentence error matching assumes the
-  migration only adds places: say so in a comment at `errors_not_in`.
 - **A parse-level manifest error** (an array entry that is not an object, a duplicated top-level key)
   still refuses the migration, and the site shows no images until the file is fixed by hand; the stderr
   line says so. The CMS writer never produces such a file.
-- **Publish messages**: `places_failed`'s "so those images are not shown yet" is untrue for places whose
-  words already matched; a Publish refused by `places_refusal` names no image or section; the
-  `was_missing` adoption sentence on the dashboard still says every place shows the image when some are
-  undescribed (build it from `shown_now`).
-- **Leftover places**: a section deleted by a publish whose place step failed, and then republished, keeps
-  its `section:<id>` entry; places left by deletes before this change are never cleaned up. None draws.
-  A text-only page or robot delete reports "Its image descriptions could not be removed…" when the image
-  list fails to parse even though it had no image place (collect only image sections).
-- **Tray keys named only by live content** (a section whose `photo.*` image entry was deleted) are not
-  taken, so a new tray photo could get that key and, once published, become that section's image.
-- **Album: undoing a removal asks for words** that are never written (the live item keeps its own), and
-  leaves a stray placement in the draft.
-- **An untouched draft saved before this change looks unsaved to the server** (its stored placements
-  differ from the seeded ones), so Preview stores an unsaved copy and Unpublish saves first.
-- **Tests**: the place-failure test does not cover remapping a new section's id (move `before_places`
-  after `ops.places()`); the missing-file publish tests cover pages only; `claimers == 1` in
-  `draft_publish_steps.cpp` is untested; no test migrates a Not-on-site page, robot or sponsor; no test of a
-  first save with no manifest; `draft_preview` keys the place on `live.id` where renderers use `entry.id`
-  (equal today); no `javaScriptEnabled: false` test for the gallery-row and People-row words;
-  `chooseInPicker` fills alt text when empty, so no e2e pins that the picker never fills words from another
-  place; `test_admin_shell` lost an alt assertion with nothing in its place; `plantUndescribedRobot` reads
-  its id back by a fixed slug.
-- **Small hygiene**: `media_db`'s `to_entry` turns an unreadable stored place key into `section:0`
-  silently; a stale "alt text silently blanked" round-trip comment in `manifest_writer`; the
-  `apply_place_writes` declaration sits inside `write_place_words`'s doc comment; the "is listed" rule is
-  written twice (`places_with_images`, `photo_words`); `asset-file-<key>` uses the raw key where the row
-  uses `form_id_part`; `album_words` repeats `place_fields::get()`'s normalisation; an indentation slip in
-  `admin.spec.ts`.
+
+Left after the deferred minors (2026-12-08):
+
+- **A drafter's Save draft can name a tray photo a coach deletes in the same moment.** Save draft checks
+  that each key it names is one the drafter may see (a tray photo among them) before its write; a coach's
+  Delete on the Photos tab can take the write lock between that check and the save, find no draft using
+  the key, and remove the photo; the save then commits naming a key that is gone. The image becomes a
+  Missing key: the preview draws nothing for it, the Missing worklist lists it, and the drafter chooses
+  another. The Delete's own direction is closed (it reads the drafts under its lock). Closing this one
+  means re-checking inside `draft_db::save`'s BEGIN IMMEDIATE that each tray key the check relied on is
+  still in `photo_tray`, and it is not done because the save cannot tell those keys from its payload: a
+  key that is not in the tray may be listed, published from the tray by another draft since, or a coach's
+  typed missing key, which only the image list (a file outside the transaction) tells apart. The set
+  would have to come from Save draft's checks themselves (`page_draft_refusal` / `item_draft_refusal`,
+  the same read that accepted it), carried through the page editor, the three item editors, the album
+  host's write and the preview of unsaved changes to the save, with a new refusal at each of its seven
+  callers; computed at the save instead, a Delete between the check and that read still slips through.
+  It needs two people in the same second, and is recoverable.
 
 ---
 
@@ -3609,25 +3562,18 @@ editable. The row leaves the list only when nothing still refers to the key.
 
 ### Adding a photo to an album from the page editor
 
-A section **saved** as a gallery shows its album's photos under the Album field (a fresh manifest
-read for whatever the field names now) and **Add image to this album**, which opens the picker and
-ends on a step with the picture, a **Caption** and **Add to album**
-(`admin::add_gallery_entry`, `src/admin/page_editor.cpp`).
+A gallery section's album, and a robot's, is edited inside the draft (`admin::album_draft_editor`): its
+photos as the draft has them, **Add image to this album** (the picker, the tray included, ending on the
+photo's words in this album) and each photo's **Remove from this album**. Every add and remove is a
+draft write, saving what is typed with it under Save draft's own checks; only Publish changes the album
+on the site.
 
-- **An album add takes effect immediately, outside the page's Save.** Add to album writes the
-  gallery entry to the manifest there and then, as every gallery-entry edit on `/admin/media`
-  does; the public gallery shows it at once and the success announcement says the page's Save is
-  not needed. Discarding the page's other unsaved edits does not undo it — `/admin/media` does. An
-  album name typed but not yet saved on the page is still the album written to; if the page is
-  then never saved, the album exists in the image list and no section shows it.
-- **An abandoned flow after an upload or adopt leaves an unused listed image.** The image is in
-  the image list as soon as the upload or adopt succeeds, before the caption step (whose copy
-  says so: "<key> is now in the image list. Add it to <album>?"). Closing the popup there leaves
-  that image listed and used by nothing; the dashboard's Unused list shows it, and removes it.
-- **Only for gallery sections already saved as galleries.** A section switched to gallery in the
-  type dropdown gets the album controls after the page is saved.
-- **Not recorded in the admin history**, like every gallery-entry edit; the manifest backups are
-  the record. The year is the server's current local calendar year, editable on `/admin/media`.
+- **An abandoned flow after an upload or adopt leaves an unused listed image.** A coach's upload or
+  adopt in the picker lists the image as soon as it succeeds, before the step that adds it to the
+  album. Closing the popup there leaves that image listed and used by nothing; the dashboard's Unused
+  list shows it, and removes it. (A drafter's upload goes to the photo tray instead.)
+- **Only for sections saved as galleries.** The album controls follow the section's saved type, so a
+  section switched to gallery in the type dropdown gets them once the draft is saved and rebuilt.
 
 ## Admin polish
 
@@ -4861,7 +4807,8 @@ vertically and never the window sideways.
 - **A History restore otherwise brings back content, not words.** A restored robot hero or sponsor logo
   draws only with words its place still holds for that image; a restored section with no certain match
   is undescribed, drawn as nothing and listed on Missing descriptions until a coach describes it.
-- **A neutral tray key avoids every key the image list names**, not only the listed ones
-  (`admin::tray_taken_keys`): a stale place, or an album, coach or alumnus entry whose image was removed,
-  would otherwise give its words or its use to the next photo given that key the same day. Places left
-  by deletes made before this change are the case it was found by.
+- **A neutral tray key avoids every key the image list or live content names**, not only the listed
+  ones (`admin::tray_taken_keys`): a stale place, or an album, coach or alumnus entry whose image was
+  removed, would otherwise give its words or its use to the next photo given that key the same day, and
+  a live section, robot or sponsor still naming a deleted `photo.*` image would show that next photo once
+  it was published. Keys a draft or an unsaved copy uses are avoided as well.

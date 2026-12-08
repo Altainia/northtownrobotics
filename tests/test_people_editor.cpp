@@ -2686,6 +2686,181 @@ TEST_CASE("a person's photo changed with its words untouched is refused: words a
 	}
 }
 
+TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the row's own words for its own",
+          "[people_editor][alt_per_use]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-follow-key"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document            = with_photos_and_a_spare(fixture);
+	document.alumni[0].words = media::place_words{.alt_text = "", .credit = "A parent", .decorative = true};
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	const auto change_key = [&widget](const std::string& id, const std::string& key)
+	{
+		type_into(*widget, id, key);
+		find_by_id<Wt::WFormWidget>(*widget, id)->changed().emit();
+	};
+
+	SECTION("the same words typed again after the change are accepted")
+	{
+		change_key("staff-asset-0", "spare.photo");
+		CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-alt")->valueText().empty());
+		type_into(*widget, "staff-photo-0-alt", "The head coach at the 2025 regional");
+		click(*widget, "staff-save-0");
+		CHECK(text_of(*widget, "people-editor-summary").empty());
+		const auto saved = fixture.manifest.load().document.staff.at(0);
+		CHECK(saved.asset_key == "spare.photo");
+		CHECK(saved.words.alt_text == "The head coach at the 2025 regional");
+	}
+	SECTION("a Decorative photo changed and ticked again stays Decorative")
+	{
+		change_key("alumni-asset-0", "spare.photo");
+		CHECK_FALSE(find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->isChecked());
+		CHECK(find_by_id<Wt::WFormWidget>(*widget, "alumni-photo-0-credit")->valueText().empty());
+		find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->setChecked(true);
+		click(*widget, "alumni-save-0");
+		const auto saved = fixture.manifest.load().document.alumni.at(0);
+		CHECK(saved.asset_key == "spare.photo");
+		CHECK(saved.words == media::place_words{.alt_text = "", .credit = "", .decorative = true});
+	}
+	SECTION("the key put back brings back the row's own words")
+	{
+		change_key("alumni-asset-0", "spare.photo");
+		change_key("alumni-asset-0", "grad.photo");
+		CHECK(find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->isChecked());
+		CHECK(find_by_id<Wt::WFormWidget>(*widget, "alumni-photo-0-credit")->valueText().toUTF8() == "A parent");
+	}
+	SECTION("words the browser emptied, and typed since, are left as they are")
+	{
+		// part_toggle.js empties the fields before the change is sent; the
+		// words typed after are the person's own, the same ones included.
+		type_into(*widget, "staff-asset-0", "spare.photo");
+		type_into(*widget, "staff-photo-0-alt", "");
+		find_by_id<Wt::WFormWidget>(*widget, "staff-asset-0")->changed().emit();
+		type_into(*widget, "staff-photo-0-alt", "The head coach at the 2025 regional");
+		click(*widget, "staff-save-0");
+		CHECK(fixture.manifest.load().document.staff.at(0).words.alt_text == "The head coach at the 2025 regional");
+	}
+	SECTION("the key field names the fields the browser empties, and the key they were drawn for")
+	{
+		auto* const key = find_by_id<Wt::WFormWidget>(*widget, "staff-asset-0");
+		CHECK(key->attributeValue("data-key-clears") ==
+		      "staff-photo-0-alt staff-photo-0-credit staff-photo-0-decorative");
+		CHECK(key->attributeValue("data-drawn-key") == "coach.photo");
+	}
+	SECTION("a pick, like a typed key, empties words typed before it")
+	{
+		// A typed key's words are emptied by the browser; a pick's by the
+		// server, whatever the fields held.
+		type_into(*widget, "staff-photo-0-alt", "Typed before choosing");
+		change_key("staff-asset-0", "spare.photo");
+		CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-alt")->valueText().empty());
+	}
+	SECTION("the key the fields were drawn for follows every change the server makes")
+	{
+		auto* const key = find_by_id<Wt::WFormWidget>(*widget, "alumni-asset-0");
+		change_key("alumni-asset-0", "spare.photo");
+		CHECK(key->attributeValue("data-drawn-key") == "spare.photo");
+		change_key("alumni-asset-0", "grad.photo");
+		CHECK(key->attributeValue("data-drawn-key") == "grad.photo");
+		change_key("alumni-asset-0", "");
+		CHECK(key->attributeValue("data-drawn-key").empty());
+	}
+	SECTION("an untouched change is refused with the image's sentence")
+	{
+		change_key("staff-asset-0", "spare.photo");
+		click(*widget, "staff-save-0");
+		CHECK(text_of(*widget, "staff-photo-0-alt-error") == "Describe this image, or tick Decorative.");
+		CHECK(fixture.manifest.load().document.staff.at(0).asset_key == "coach.photo");
+	}
+}
+
+TEST_CASE("without JavaScript a changed photo's untouched words are cleared, and the next save is the person's own",
+          "[people_editor][alt_per_use]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-change-nojs"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document            = with_photos_and_a_spare(fixture);
+	document.alumni[0].words = media::place_words{.alt_text = "", .credit = "", .decorative = true};
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// No changed(): a plain form post carries the key and the old words.
+	type_into(*widget, "staff-asset-0", "spare.photo");
+	click(*widget, "staff-save-0");
+	CHECK(text_of(*widget, "staff-photo-0-alt-error") == "Describe this image, or tick Decorative.");
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-alt")->valueText().empty());
+	// The same words typed again are the person's choice now.
+	type_into(*widget, "staff-photo-0-alt", "The head coach at the 2025 regional");
+	click(*widget, "staff-save-0");
+	auto saved = fixture.manifest.load().document;
+	CHECK(saved.staff.at(0).asset_key == "spare.photo");
+	CHECK(saved.staff.at(0).words.alt_text == "The head coach at the 2025 regional");
+
+	widget = admin::make_people_editor(ctx);
+	type_into(*widget, "alumni-asset-0", "spare.photo");
+	click(*widget, "alumni-save-0");
+	CHECK(text_of(*widget, "alumni-photo-0-alt-error") == "Describe this image, or tick Decorative.");
+	CHECK_FALSE(find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->isChecked());
+	find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->setChecked(true);
+	click(*widget, "alumni-save-0");
+	saved = fixture.manifest.load().document;
+	CHECK(saved.alumni.at(0).asset_key == "spare.photo");
+	CHECK(saved.alumni.at(0).words.decorative);
+}
+
+TEST_CASE("a row with no photo hides its words' fields until a key is given", "[people_editor][alt_per_use]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-no-photo-hidden"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document = with_photos(fixture);
+	document.staff[0].asset_key.clear();
+	document.staff[0].words = {};
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	auto* const box = find_by_id<Wt::WWidget>(*widget, "staff-photo-0-placement");
+	REQUIRE(box != nullptr);
+	CHECK(box->isHidden());
+	CHECK_FALSE(find_by_id<Wt::WWidget>(*widget, "alumni-photo-0-placement")->isHidden());
+
+	auto* const key = find_by_id<Wt::WFormWidget>(*widget, "staff-asset-0");
+	key->setValueText("coach.photo");
+	key->changed().emit();
+	CHECK_FALSE(box->isHidden());
+	type_into(*widget, "staff-photo-0-alt", "Typed then dropped");
+	key->setValueText("");
+	key->changed().emit();
+	CHECK(box->isHidden());
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-alt")->valueText().empty());
+
+	// Without JavaScript a key typed into the row shows the fields with the
+	// refusal, so the words can be given.
+	key->setValueText("coach.photo");
+	click(*widget, "staff-save-0");
+	CHECK(text_of(*widget, "staff-photo-0-alt-error") == "Describe this image, or tick Decorative.");
+	CHECK_FALSE(find_by_id<Wt::WWidget>(*widget, "staff-photo-0-placement")->isHidden());
+}
+
 TEST_CASE("a person's photo whose key the image list lacks needs no words", "[people_editor][alt_per_use]")
 {
 	Wt::Test::WTestEnvironment environment;

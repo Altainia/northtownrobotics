@@ -3367,3 +3367,37 @@ TEST_CASE("Save draft accepts a robot hero and a sponsor logo whose key the imag
 		CHECK(draft->payload.placements.empty());
 	}
 }
+
+TEST_CASE("an untouched robot draft saved before per-place words is no change, and Preview keeps no copy")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me    = fx.sign_in_as(auth::role::coach);
+	const auto     robot = add_sparky(fx);
+	{
+		auto live           = *fx.content.find_robot_by_id(robot);
+		live.hero_asset_key = "robot.hero";
+		REQUIRE(fx.content.update_robot(live));
+	}
+	REQUIRE(fx.seed_described({"robot.hero"},
+	                          {media::place_entry{.key       = {.kind = media::place_kind::robot, .id = robot},
+	                                              .image_key = "robot.hero",
+	                                              .words = {.alt_text = "Live words", .credit = {}, .decorative = false}}})
+	          .ok);
+	// Saved before every place had to be described: no placement for it.
+	auto snap        = *fx.content.find_robot_by_id(robot);
+	snap.description = "Sparky, drafted.";
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(snap);
+	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, payload, std::nullopt, me, 0) ==
+	        admin::draft_save::saved);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot, ctx);
+	REQUIRE(ed != nullptr);
+	click(*ed, "preview-draft");
+	CHECK(app.internalPath() == "/admin/robots/" + std::to_string(robot) + "/preview");
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+}

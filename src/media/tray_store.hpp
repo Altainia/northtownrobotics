@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -29,10 +30,16 @@ namespace media
 	                               std::string_view              date,
 	                               tray_photo*                   out = nullptr);
 
-	// Takes the tray's write lock, then removes the file (contained by
-	// resolve_within), then the row, and commits. "" on success, else a
-	// sentence. A database failure never throws: it says to try again, and a
-	// lock not had within the busy timeout has touched neither the file nor
-	// the row.
-	std::string delete_tray_photo(tray_db& tray, const std::filesystem::path& media_dir, long long id);
+	// Takes the tray's write lock, then asks `in_use` (when given), then
+	// removes the file (contained by resolve_within), then the row, and
+	// commits. "" on success, else a sentence; a sentence from `in_use` keeps
+	// the file and the row and is answered as it is. `in_use` runs under the
+	// lock, which is the database file's: drafts and unsaved copies live in
+	// the same file, so none can start using the photo between its answer and
+	// the delete. A database failure never throws: a lock not had within the
+	// busy timeout says to try again and has touched neither the file nor the
+	// row; any other failure before the file went says nothing was removed;
+	// one after it says the file went and the photo is still listed.
+	std::string delete_tray_photo(tray_db& tray, const std::filesystem::path& media_dir, long long id,
+	                              const std::function<std::string(const tray_photo&)>& in_use = {});
 } // namespace media

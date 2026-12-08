@@ -818,8 +818,9 @@ namespace admin
 		}
 		media::tray_photo photo;
 		const auto        error =
-		  media::accept_tray_upload(m_ctx.tray, m_ctx.media_dir, tray_taken_keys(m_ctx.manifest, m_ctx.drafts), *bytes,
-		                            original_name, m_ctx.session.user_id, tray_upload_date(), &photo);
+		  media::accept_tray_upload(m_ctx.tray, m_ctx.media_dir,
+		                            tray_taken_keys(m_ctx.manifest, m_ctx.drafts, m_ctx.content), *bytes, original_name,
+		                            m_ctx.session.user_id, tray_upload_date(), &photo);
 		if(!error.empty())
 		{
 			m_status.report(error);
@@ -952,7 +953,10 @@ namespace admin
 			{
 				if(const auto photo = ctx.tray.find_by_key(key); photo.has_value())
 				{
-					const auto alt = placed.has_value() ? placed->alt_text : std::string{};
+					// Described is alt text or Decorative: a Decorative place
+					// has its words, which are alt="".
+					const bool described = placed.has_value() && placed->words().described();
+					const auto alt       = described && !placed->decorative ? placed->alt_text : std::string{};
 					add_preview_thumb(preview, std::string{tray_url_prefix} + photo->file, alt);
 					if(!alt.empty())
 					{
@@ -960,9 +964,9 @@ namespace admin
 						  ->setAttributeValue("aria-hidden", "true");
 					}
 					ui::add_paragraph(preview,
-					                  alt.empty() ? "Not yet on the site, and it has no alt text yet: choose it with "
-					                                "Choose image… to write some."
-					                              : "Not yet on the site.",
+					                  described ? "Not yet on the site."
+					                            : "Not yet on the site, and it has no alt text yet: choose it with "
+					                              "Choose image… to write some.",
 					                  "field-help");
 					return;
 				}

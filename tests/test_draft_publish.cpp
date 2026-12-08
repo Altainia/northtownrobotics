@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "admin_test_fixture.hpp"
+#include "admin/admin_routes.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_publish.hpp"
 #include "admin/history_view.hpp"
@@ -845,7 +846,18 @@ TEST_CASE("publish refuses a tray photo with no description, and an album add of
 	save_draft(fx, page, snap, me);
 	auto result = admin::publish_page_draft(ctx, page);
 	CHECK(result.outcome == admin::publish_outcome::refused);
-	CHECK(result.message == "Nothing was published. Describe this image, or tick Decorative.");
+	CHECK(result.message ==
+	      "Nothing was published: Section 1's image photo.2026-12-01-1 has no description. Describe this image, or "
+	      "tick Decorative.");
+
+	// An album gaining a listed photo with no words for the album.
+	REQUIRE(fx.seed_described({"listed.photo"}, {}).ok);
+	save_draft(fx, page, live_of(fx, page), me, {},
+	           {admin::album_change{.album = "2025", .key = "listed.photo", .add = true, .caption = {}}});
+	result = admin::publish_page_draft(ctx, page);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message == "Nothing was published: the photo listed.photo added to the album 2025 has no "
+	                        "description. Describe this photo, or tick Decorative.");
 
 	// An album gaining an image nothing lists.
 	save_draft(fx, page, live_of(fx, page), me,
@@ -1838,7 +1850,7 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("Publish refuses a draft with an image place that has no placement, and writes nothing")
+TEST_CASE("Publish refuses a draft with an image place nothing describes, and writes nothing")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1851,7 +1863,8 @@ TEST_CASE("Publish refuses a draft with an image place that has no placement, an
 		live.front().asset_key = "robot.hero";
 		fx.content.update_section(live.front());
 	}
-	REQUIRE(fx.seed_described({"robot.hero"}, {described(section_place(section), "robot.hero", "Live words")}).ok);
+	// The place has no words live either: nothing describes it.
+	REQUIRE(fx.seed_described({"robot.hero"}).ok);
 
 	// Saved before every place had to be described: no placement for it.
 	auto snap       = live_of(fx, page);
@@ -1862,11 +1875,67 @@ TEST_CASE("Publish refuses a draft with an image place that has no placement, an
 	auto       ctx    = fx.context();
 	const auto result = admin::publish_page_draft(ctx, page);
 	CHECK(result.outcome == admin::publish_outcome::refused);
-	CHECK(result.message == "Nothing was published. Describe this image, or tick Decorative.");
+	CHECK(result.message == "Nothing was published: Section 1's image robot.hero has no description. Describe this "
+	                        "image, or tick Decorative.");
 	CHECK(live_of(fx, page).page.title == "Title frc");
 	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).empty());
 	REQUIRE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 	CHECK(fx.drafts.find(admin::entity_kind::page, page)->version == before->version);
+	CHECK_FALSE(place_in_manifest(fx, section_place(section)).has_value());
+}
+
+TEST_CASE("live words written for another image do not describe a place at Publish")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-old-draft-other-image"};
+	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page    = fx.add_page("frc", true);
+	const auto                 section = add_text_section(fx, page, 1, "Robot");
+	{
+		auto live              = fx.content.load_sections(page);
+		live.front().asset_key = "robot.hero";
+		fx.content.update_section(live.front());
+	}
+	// The place's live words are for robot.hero; the draft shows pit.photo.
+	REQUIRE(fx.seed_described({"robot.hero", "pit.photo"},
+	                          {described(section_place(section), "robot.hero", "Words for the hero")})
+	          .ok);
+	auto snap                       = live_of(fx, page);
+	snap.sections.front().asset_key = "pit.photo";
+	save_draft(fx, page, snap, me);
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(ctx, page);
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message == "Nothing was published: Section 1's image pit.photo has no description. Describe this "
+	                        "image, or tick Decorative.");
+	CHECK(live_of(fx, page).sections.front().asset_key == "robot.hero");
+	CHECK(place_in_manifest(fx, section_place(section))->words.alt_text == "Words for the hero");
+}
+
+TEST_CASE("a draft with no placement for a place whose live words describe its image publishes, keeping them")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-old-draft-live-words"};
+	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page    = fx.add_page("frc", true);
+	const auto                 section = add_text_section(fx, page, 1, "Robot");
+	{
+		auto live              = fx.content.load_sections(page);
+		live.front().asset_key = "robot.hero";
+		fx.content.update_section(live.front());
+	}
+	REQUIRE(fx.seed_described({"robot.hero"}, {described(section_place(section), "robot.hero", "Live words")}).ok);
+
+	auto snap       = live_of(fx, page);
+	snap.page.title = "FRC, drafted";
+	save_draft(fx, page, snap, me);
+
+	auto ctx = fx.context();
+	REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
+	CHECK(live_of(fx, page).page.title == "FRC, drafted");
 	CHECK(place_in_manifest(fx, section_place(section))->words.alt_text == "Live words");
 }
 
@@ -1974,6 +2043,94 @@ TEST_CASE("a place write that fails after the content step keeps History and the
 	CHECK(kept->payload.placements == std::vector<admin::placement>{words});
 	REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
 	CHECK(place_in_manifest(fx, section_place(section))->words.alt_text == "Rex at the pit");
+}
+
+TEST_CASE("a place write that fails keeps a new section's words in the draft under the id it was given")
+{
+	// The draft written back after a failed place step names each place as
+	// the live page now does: "section:new-1" has become the section's id,
+	// so publishing again writes the words to that section, not to nothing.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-places-fail-new-section"};
+	const auto                 me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page = fx.add_page("frc", true);
+	REQUIRE(fx.seed_described({"robot.hero"}).ok);
+
+	auto          snap = live_of(fx, page);
+	section_entry added;
+	added.id        = -1;
+	added.page_id   = page;
+	added.ordinal   = 1;
+	added.type      = "text";
+	added.heading   = "New";
+	added.asset_key = "robot.hero";
+	snap.sections.push_back(added);
+	save_draft(fx, page, snap, me,
+	           {admin::placement{.where = "section:new-1", .key = "robot.hero", .alt_text = "Tim lifting a crate"}});
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(
+	  ctx, page, {.during_content = {}, .before_albums = {}, .before_places = [] { throw std::runtime_error{"disk"}; }});
+	REQUIRE(result.outcome == admin::publish_outcome::places_failed);
+	const auto sections = fx.content.load_sections(page);
+	REQUIRE(sections.size() == 1);
+	const auto id = sections.front().id;
+	REQUIRE(id > 0);
+	CHECK_FALSE(place_in_manifest(fx, section_place(id)).has_value());
+
+	const auto kept = fx.drafts.find(admin::entity_kind::page, page);
+	REQUIRE(kept.has_value());
+	REQUIRE(kept->payload.placements.size() == 1);
+	CHECK(kept->payload.placements.front().where == "section:" + std::to_string(id));
+	CHECK(kept->payload.placements.front().alt_text == "Tim lifting a crate");
+
+	REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
+	CHECK(fx.content.load_sections(page).size() == 1);
+	CHECK(place_in_manifest(fx, section_place(id))->words.alt_text == "Tim lifting a crate");
+}
+
+TEST_CASE("a failed place write names only the images whose words it would have changed")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-places-fail-names"};
+	const auto                 me    = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                 page  = fx.add_page("frc", true);
+	const auto                 same  = add_text_section(fx, page, 1, "Same");
+	const auto                 old   = add_text_section(fx, page, 2, "Old");
+	const auto                 fresh = add_text_section(fx, page, 3, "Fresh");
+	{
+		auto live = fx.content.load_sections(page);
+		live.at(0).asset_key = "robot.hero";
+		live.at(1).asset_key = "pit.photo";
+		for(const auto& s: live)
+		{
+			REQUIRE(fx.content.update_section(s));
+		}
+	}
+	REQUIRE(fx.seed_described({"robot.hero", "pit.photo", "new.photo"},
+	                          {described(section_place(same), "robot.hero", "Same words"),
+	                           described(section_place(old), "pit.photo", "Old words")})
+	          .ok);
+
+	auto snap                  = live_of(fx, page);
+	snap.sections.at(2).asset_key = "new.photo";
+	const auto at              = [](long long id) { return "section:" + std::to_string(id); };
+	save_draft(fx, page, snap, me,
+	           {admin::placement{.where = at(same), .key = "robot.hero", .alt_text = "Same words"},
+	            admin::placement{.where = at(old), .key = "pit.photo", .alt_text = "New words"},
+	            admin::placement{.where = at(fresh), .key = "new.photo", .alt_text = "Fresh words"}});
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(
+	  ctx, page, {.during_content = {}, .before_albums = {}, .before_places = [] { throw std::runtime_error{"disk"}; }});
+	REQUIRE(result.outcome == admin::publish_outcome::places_failed);
+	CHECK(result.message ==
+	      "Published, but the images' descriptions were not saved, so the image new.photo is not shown yet, and the "
+	      "image pit.photo still shows its previous description. Something went wrong saving the images' "
+	      "descriptions. The draft now holds only the descriptions; publish it again.");
+	CHECK(result.message.find("robot.hero") == std::string::npos);
 }
 
 TEST_CASE("an album add with Decorative publishes a decorative album photo")
@@ -2133,6 +2290,75 @@ TEST_CASE("an image list with an error refuses, before anything is written, a pu
 	CHECK(fx.manifest.load().on_disk_text == before);
 }
 
+TEST_CASE("an image list with an error elsewhere: a robot or sponsor publish that changes no words goes ahead, one that does is refused")
+{
+	// The robot hero's and sponsor logo's own place, robot:<id> and
+	// sponsor:<id>, asked the same question as a page's sections.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"publish-errors-items"};
+	const auto                 me  = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	auto                       ctx = fx.context();
+
+	SECTION("a robot")
+	{
+		const auto robot = add_robot(fx, "rex");
+		{
+			auto live           = *fx.content.find_robot_by_id(robot);
+			live.hero_asset_key = "robot.hero";
+			REQUIRE(fx.content.update_robot(live));
+		}
+		seed_with_missing_file(fx, {.kind = media::place_kind::robot, .id = robot}, "Rex at the pit");
+		const auto before = fx.manifest.load().on_disk_text;
+
+		auto snap        = *fx.content.find_robot_by_id(robot);
+		snap.description = "Rex lifts.";
+		save_robot_draft(fx, snap, me, {admin::placement{.where = "robot-hero", .key = "robot.hero",
+		                                                 .alt_text = "Rex at the pit"}});
+		CHECK(admin::publish_robot_draft(ctx, robot).outcome == admin::publish_outcome::published);
+		CHECK(fx.content.find_robot_by_id(robot)->description == "Rex lifts.");
+		CHECK(fx.manifest.load().on_disk_text == before);
+
+		snap.description = "Rex lifts higher.";
+		save_robot_draft(fx, snap, me, {admin::placement{.where = "robot-hero", .key = "robot.hero",
+		                                                 .alt_text = "Rex lifting a crate"}});
+		const auto refused = admin::publish_robot_draft(ctx, robot);
+		CHECK(refused.outcome == admin::publish_outcome::media_failed);
+		CHECK(refused.message.find("has errors") != std::string::npos);
+		CHECK(fx.content.find_robot_by_id(robot)->description == "Rex lifts.");
+		CHECK(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+		CHECK(fx.manifest.load().on_disk_text == before);
+	}
+	SECTION("a sponsor")
+	{
+		const auto sponsor = add_sponsor(fx);
+		{
+			auto live           = *fx.content.find_sponsor_by_id(sponsor);
+			live.logo_asset_key = "robot.hero";
+			REQUIRE(fx.content.update_sponsor(live));
+		}
+		seed_with_missing_file(fx, {.kind = media::place_kind::sponsor, .id = sponsor}, "The Acme logo");
+		const auto before = fx.manifest.load().on_disk_text;
+
+		auto snap = *fx.content.find_sponsor_by_id(sponsor);
+		snap.name = "Acme Tools";
+		save_sponsor_draft(fx, snap, me, {admin::placement{.where = "sponsor-logo", .key = "robot.hero",
+		                                                   .alt_text = "The Acme logo"}});
+		CHECK(admin::publish_sponsor_draft(ctx, sponsor).outcome == admin::publish_outcome::published);
+		CHECK(fx.content.find_sponsor_by_id(sponsor)->name == "Acme Tools");
+		CHECK(fx.manifest.load().on_disk_text == before);
+
+		snap.name = "Acme Tools and Dies";
+		save_sponsor_draft(fx, snap, me, {admin::placement{.where = "sponsor-logo", .key = "robot.hero",
+		                                                   .alt_text = "The new Acme logo"}});
+		const auto refused = admin::publish_sponsor_draft(ctx, sponsor);
+		CHECK(refused.outcome == admin::publish_outcome::media_failed);
+		CHECK(refused.message.find("has errors") != std::string::npos);
+		CHECK(fx.content.find_sponsor_by_id(sponsor)->name == "Acme Tools");
+		CHECK(fx.manifest.load().on_disk_text == before);
+	}
+}
+
 TEST_CASE("Publish accepts a section, robot hero and sponsor logo whose key the image list lacks, with no words")
 {
 	// Nothing to describe, and nothing is written for them.
@@ -2201,6 +2427,24 @@ namespace
 	{
 		return place_in_manifest(fx, {.kind = kind, .id = id}).has_value();
 	}
+
+	// A robot's or sponsor's live row showing robot.hero, as its place says.
+	long long showing_image(editor_fixture& fx, media::place_kind kind, long long id)
+	{
+		if(kind == media::place_kind::robot)
+		{
+			auto robot           = *fx.content.find_robot_by_id(id);
+			robot.hero_asset_key = "robot.hero";
+			REQUIRE(fx.content.update_robot(robot));
+		}
+		else
+		{
+			auto sponsor           = *fx.content.find_sponsor_by_id(id);
+			sponsor.logo_asset_key = "robot.hero";
+			REQUIRE(fx.content.update_sponsor(sponsor));
+		}
+		return id;
+	}
 } // namespace
 
 TEST_CASE("deleting a page removes its sections' places, and leaves another page's")
@@ -2240,8 +2484,8 @@ TEST_CASE("deleting a robot or a sponsor removes its place, and leaves another's
 
 	SECTION("a robot")
 	{
-		const auto doomed = add_robot(fx, "rex");
-		const auto kept   = add_robot(fx, "tim");
+		const auto doomed = showing_image(fx, media::place_kind::robot, add_robot(fx, "rex"));
+		const auto kept   = showing_image(fx, media::place_kind::robot, add_robot(fx, "tim"));
 		REQUIRE(fx.seed_described({"robot.hero"}, {described_as(media::place_kind::robot, doomed, "Rex"),
 		                                           described_as(media::place_kind::robot, kept, "Tim")})
 		          .ok);
@@ -2256,8 +2500,8 @@ TEST_CASE("deleting a robot or a sponsor removes its place, and leaves another's
 	}
 	SECTION("a sponsor")
 	{
-		const auto doomed = add_sponsor(fx);
-		const auto kept   = add_sponsor(fx);
+		const auto doomed = showing_image(fx, media::place_kind::sponsor, add_sponsor(fx));
+		const auto kept   = showing_image(fx, media::place_kind::sponsor, add_sponsor(fx));
 		REQUIRE(fx.seed_described({"robot.hero"}, {described_as(media::place_kind::sponsor, doomed, "Acme"),
 		                                           described_as(media::place_kind::sponsor, kept, "Other")})
 		          .ok);
@@ -2278,7 +2522,7 @@ TEST_CASE("a delete whose place cannot be removed still deletes, and says the wo
 	Wt::WApplication           app{env};
 	editor_fixture             fx{"delete-item-places-refused"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto doomed = add_robot(fx, "rex");
+	const auto doomed = showing_image(fx, media::place_kind::robot, add_robot(fx, "rex"));
 	REQUIRE(fx.seed_described({"robot.hero", "gone.image"},
 	                          {described_as(media::place_kind::robot, doomed, "Rex")})
 	          .ok);
@@ -2297,6 +2541,45 @@ TEST_CASE("a delete whose place cannot be removed still deletes, and says the wo
 	CHECK(html.find("Deleted the robot") != std::string::npos);
 	CHECK(html.find("Its image descriptions could not be removed from the image list, but nothing shows them now.") !=
 	      std::string::npos);
+}
+
+TEST_CASE("deleting a page or robot with no image over an unreadable image list says nothing of descriptions")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"delete-no-image-places"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page  = fx.add_page("frc", true);
+	add_text_section(fx, page, 1, "Words only");
+	const auto robot = add_robot(fx, "rex");
+	REQUIRE(fx.seed_described({"robot.hero"}).ok);
+	{
+		std::ofstream out{fx.media_root / "manifest.json", std::ios::trunc};
+		out << "{ not json";
+	}
+	REQUIRE(fx.manifest.load().parse_failed);
+
+	auto ctx = fx.context();
+	SECTION("a page")
+	{
+		auto ed = admin::make_page_editor("frc", ctx);
+		REQUIRE(ed != nullptr);
+		click(*ed, "delete-page");
+		click(*ed, "delete-page-confirm");
+		CHECK_FALSE(fx.content.find_page_by_id(page).has_value());
+		CHECK(render(*ed).find("could not be removed") == std::string::npos);
+		CHECK(app.internalPath() == admin::path_for(admin::screen::pages));
+	}
+	SECTION("a robot")
+	{
+		auto ed = admin::make_robot_editor(robot, ctx);
+		REQUIRE(ed != nullptr);
+		click(*ed, "delete-robot");
+		click(*ed, "delete-robot-confirm");
+		CHECK_FALSE(fx.content.find_robot_by_id(robot).has_value());
+		CHECK(render(*ed).find("could not be removed") == std::string::npos);
+		CHECK(app.internalPath() == admin::path_for(admin::screen::robots));
+	}
 }
 
 TEST_CASE("deleting over an image list not yet migrated deletes the content and writes nothing")

@@ -1,5 +1,6 @@
 #include "tray_db.hpp"
 
+#include <Wt/Dbo/Exception.h>
 #include <Wt/Dbo/Transaction.h>
 
 #include <memory>
@@ -121,18 +122,30 @@ namespace media
 	                                                 const std::function<std::string(const tray_photo&)>& before)
 	{
 		db::read_then_write t{*m_conn, m_dbo};
-		auto                row = m_dbo.find<tray_record>().where("id = ?").bind(id).resultValue();
-		if(!row)
+		try
 		{
-			return std::nullopt;
+			auto row = m_dbo.find<tray_record>().where("id = ?").bind(id).resultValue();
+			if(!row)
+			{
+				return std::nullopt;
+			}
+			if(auto refused = before(to_photo(row)); !refused.empty())
+			{
+				return refused;
+			}
+			row.remove();
+			t.commit();
+			return std::string{};
 		}
-		if(auto refused = before(to_photo(row)); !refused.empty())
+		catch(const Wt::Dbo::Exception&)
 		{
-			return refused;
+			// Rolled back and forgotten before it is rethrown: Wt::Dbo
+			// re-queues a delete whose commit failed, and this long-lived
+			// session's next transaction, even a read, would otherwise apply
+			// it after the caller was told the row stayed.
+			t.rollback();
+			throw;
 		}
-		row.remove();
-		t.commit();
-		return std::string{};
 	}
 
 	std::vector<std::string> tray_db::keys_on(std::string_view yyyy_mm_dd)

@@ -38,6 +38,16 @@ namespace media
 			return decorative || !text::is_blank(alt_text);
 		}
 
+		// The words as they are stored: trimmed, and no alt text under
+		// Decorative. The one spelling of it: admin::place_fields::get()
+		// reads its fields through it.
+		place_words normalized() const
+		{
+			return place_words{.alt_text   = decorative ? std::string{} : text::trim_copy(alt_text),
+			                   .credit     = text::trim_copy(credit),
+			                   .decorative = decorative};
+		}
+
 		bool operator==(const place_words&) const = default;
 	};
 

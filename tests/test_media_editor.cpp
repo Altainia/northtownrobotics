@@ -70,11 +70,6 @@ namespace
 	{
 		return decodable_png(0x80, png_chunk("eXIf", "GPSLatitude 41.8781"));
 	}
-
-	media::place_words described_photo()
-	{
-		return media::place_words{.alt_text = "A photo described in its album", .credit = "", .decorative = false};
-	}
 } // namespace
 
 TEST_CASE("the media editor lists what the manifest holds", "[media_editor]")
@@ -150,8 +145,11 @@ TEST_CASE("an image's row on /admin/media has no alt text, credit or Save", "[me
 	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-alt-logo.site") == nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-credit-logo.site") == nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-save-logo.site") == nullptr);
-	CHECK(text_of(*widget, "asset-file-logo.site") == "File: img/logo.png");
-	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-delete-logo.site") != nullptr);
+	// The row's own id spelling (form_id_part), as asset-form-<key> is:
+	// '.' is "_2e", so no key's id can be another's.
+	CHECK(text_of(*widget, "asset-file-logo_2esite") == "File: img/logo.png");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-file-logo.site") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "asset-delete-logo_2esite") != nullptr);
 }
 
 TEST_CASE("deleting an asset removes it from the manifest and from the store", "[media_editor]")
@@ -184,8 +182,8 @@ TEST_CASE("deleting an asset removes it from the manifest and from the store", "
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 
 	const auto reloaded = fixture.manifest.load();
 	CHECK(reloaded.document.assets.empty());
@@ -512,8 +510,8 @@ TEST_CASE("deleting an asset announces the gallery count actually on disk, not t
 	reduced.media_items.pop_back();
 	REQUIRE(fixture.manifest.save(reduced, fixture.manifest.load().on_disk_text).ok);
 
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 
 	// The confirmation has to name what the fresh reload actually found
 	// (one entry) at the moment of deletion, not what this screen was
@@ -795,7 +793,7 @@ TEST_CASE("one press of an image's Delete asks first, and Cancel keeps it", "[me
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "asset-delete-logo.site");
+	click(*widget, "asset-delete-logo_2esite");
 	CHECK(fixture.manifest.load().document.assets.size() == 1);
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
 	// In the screen's popup, the question its heading, Cancel first.
@@ -805,18 +803,18 @@ TEST_CASE("one press of an image's Delete asks first, and Cancel keeps it", "[me
 	CHECK(dialog->title() ==
 	      "Delete \"logo.site\" from the image list, with its gallery entries and its image file?");
 	CHECK(render(*dialog).find("There is no undo.") != std::string::npos);
-	auto* const action = find_by_id<Wt::WPushButton>(*widget, "asset-delete-confirm-logo.site-action");
+	auto* const action = find_by_id<Wt::WPushButton>(*widget, "asset-delete-confirm-logo_2esite-action");
 	REQUIRE(action != nullptr);
 	CHECK(action->text().toUTF8() == "Delete permanently");
 	CHECK(action->hasStyleClass("button-destructive"));
-	CHECK(find_by_id<Wt::WPushButton>(*widget, "asset-delete-confirm-logo.site-safe")->text().toUTF8() == "Cancel");
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "asset-delete-confirm-logo_2esite-safe")->text().toUTF8() == "Cancel");
 
-	click(*widget, "asset-delete-confirm-logo.site-safe");
+	click(*widget, "asset-delete-confirm-logo_2esite-safe");
 	CHECK_FALSE(dialog->is_open());
 	CHECK(fixture.manifest.load().document.assets.size() == 1);
 
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 	CHECK(fixture.manifest.load().document.assets.empty());
 }
 
@@ -835,20 +833,20 @@ TEST_CASE("without JavaScript an image's Delete asks in its row, with the same i
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "asset-delete-logo.site");
+	click(*widget, "asset-delete-logo_2esite");
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "media-confirm")->is_open());
 	auto* const row = find_by_id<Wt::WWidget>(*widget, "asset-form-logo_2esite");
 	REQUIRE(row != nullptr);
-	CHECK(text_of(*row, "asset-delete-confirm-logo.site-question") ==
+	CHECK(text_of(*row, "asset-delete-confirm-logo_2esite-question") ==
 	      "Delete \"logo.site\" from the image list, with its gallery entries and its image file?");
-	CHECK(find_by_id<Wt::WPushButton>(*row, "asset-delete-logo.site") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*row, "asset-delete-logo_2esite") == nullptr);
 
-	click(*widget, "asset-delete-confirm-logo.site-safe");
-	CHECK(find_by_id<Wt::WPushButton>(*widget, "asset-delete-logo.site") != nullptr);
+	click(*widget, "asset-delete-confirm-logo_2esite-safe");
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "asset-delete-logo_2esite") != nullptr);
 	CHECK(fixture.manifest.load().document.assets.size() == 1);
 
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 	CHECK(fixture.manifest.load().document.assets.empty());
 	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
 }
@@ -1325,8 +1323,8 @@ TEST_CASE("a failure clears the confirmation from the press before it", "[media_
 	REQUIRE(widget != nullptr);
 
 	// A success first, so the live region has something in it.
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 	REQUIRE_FALSE(text_of(*widget, "media-editor-live").empty());
 
 	// Then a failure, on the other asset. Someone else empties the manifest
@@ -1367,8 +1365,8 @@ TEST_CASE("deleting an asset deletes its file", "[media_editor]")
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 
 	CHECK(fixture.manifest.load().document.assets.empty());
 	// img/ is served straight from disk, so a file left behind would still be
@@ -1408,8 +1406,8 @@ TEST_CASE("deleting an image removes every place whose words were written for it
 	auto ctx    = fixture.context();
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
-	click(*widget, "asset-delete-logo.site");
-	click(*widget, "asset-delete-confirm-logo.site-action");
+	click(*widget, "asset-delete-logo_2esite");
+	click(*widget, "asset-delete-confirm-logo_2esite-action");
 
 	const auto loaded = fixture.manifest.load();
 	CHECK(loaded.errors.empty());
@@ -1452,8 +1450,8 @@ TEST_CASE("a file another entry names is kept", "[media_editor]")
 	REQUIRE(fixture.manifest.save(again, reloaded.on_disk_text).ok);
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
-	click(*widget, "asset-delete-logo.footer");
-	click(*widget, "asset-delete-confirm-logo.footer-action");
+	click(*widget, "asset-delete-logo_2efooter");
+	click(*widget, "asset-delete-confirm-logo_2efooter-action");
 	CHECK(std::filesystem::exists(fixture.media_root / "img/logo.png"));
 	CHECK(text_of(*widget, "media-editor-live").find("kept") != std::string::npos);
 }
@@ -2310,130 +2308,6 @@ TEST_CASE("moving an entry into an album that already holds the key is refused",
 
 	CHECK(text_of(*widget, "media-editor-summary") == "That image is already in 2025.");
 	CHECK(fixture.manifest.load().on_disk_text == before);
-}
-
-// ── add_gallery_entry (the page editor's Add to album) ─────────────────────
-
-namespace
-{
-	const media_item_entry* find_item(const media::manifest_document& doc, const std::string& key,
-	                                  const std::string& album)
-	{
-		for(const auto& item: doc.media_items)
-		{
-			if(item.asset_key == key && item.album == album)
-			{
-				return &item;
-			}
-		}
-		return nullptr;
-	}
-
-	// logo.site in 2025 at ordinal 1, plus a second image to add.
-	media::manifest_document album_with_room(editor_fixture& fixture)
-	{
-		fixture.write_media_file("img/second.png");
-		auto        document = one_photo_in_two_albums();
-		asset_entry second;
-		second.key      = "second.photo";
-		second.path     = "img/second.png";
-		second.alt_text = "A second photo";
-		document.assets.push_back(second);
-		// A gap and a high ordinal: max + 1, not count + 1.
-		document.media_items.front().ordinal = 7;
-		return document;
-	}
-} // namespace
-
-TEST_CASE("add_gallery_entry appends with ordinal max+1 and the given year", "[media_editor][gallery][album]")
-{
-	editor_fixture fixture{"album-add-append"};
-	fixture.write_media_file("img/logo.png");
-	REQUIRE(fixture.seed_manifest(album_with_room(fixture)).ok);
-	auto ctx = fixture.context();
-
-	CHECK(admin::add_gallery_entry(ctx, "second.photo", "  2025 ", "On the field", 2031, described_photo()).empty());
-
-	const auto  doc   = fixture.manifest.load().document;
-	const auto* added = find_item(doc, "second.photo", "2025");
-	REQUIRE(added != nullptr);
-	CHECK(added->ordinal == 8);
-	CHECK(added->year == 2031);
-	CHECK(added->caption == "On the field");
-	// The other album's ordinals are not this album's.
-	CHECK(find_item(doc, "logo.site", "2024")->ordinal == 1);
-	// And the live site reads it now: the rescan ran.
-	const auto album = ctx.media.load_album("2025");
-	CHECK(std::ranges::any_of(album, [](const media_item_entry& e) { return e.asset_key == "second.photo"; }));
-}
-
-TEST_CASE("add_gallery_entry gives the first photo in a new album ordinal 1", "[media_editor][gallery][album]")
-{
-	editor_fixture fixture{"album-add-first"};
-	fixture.write_media_file("img/logo.png");
-	REQUIRE(fixture.seed_manifest(album_with_room(fixture)).ok);
-	auto ctx = fixture.context();
-
-	CHECK(admin::add_gallery_entry(ctx, "logo.site", "Robot reveal", "", 2026, described_photo()).empty());
-	const auto* added = find_item(fixture.manifest.load().document, "logo.site", "Robot reveal");
-	REQUIRE(added != nullptr);
-	CHECK(added->ordinal == 1);
-	CHECK(added->caption.empty());
-}
-
-TEST_CASE("add_gallery_entry refuses a duplicate, a blank album and an unknown key", "[media_editor][gallery][album]")
-{
-	editor_fixture fixture{"album-add-refusals"};
-	fixture.write_media_file("img/logo.png");
-	REQUIRE(fixture.seed_manifest(album_with_room(fixture)).ok);
-	auto       ctx    = fixture.context();
-	const auto before = fixture.manifest.load().on_disk_text;
-
-	SECTION("a duplicate (key, album) is refused with the exact sentence")
-	{
-		CHECK(admin::add_gallery_entry(ctx, "logo.site", " 2025", "Again", 2026, described_photo()) ==
-		      "That image is already in this album.");
-	}
-	SECTION("a blank album is refused")
-	{
-		CHECK(admin::add_gallery_entry(ctx, "logo.site", "   ", "", 2026, described_photo()) == "Name the album first");
-	}
-	SECTION("an unknown key is refused")
-	{
-		// Said before the save, not left to validate_manifest's wording.
-		CHECK(admin::add_gallery_entry(ctx, "no.such.image", "2025", "", 2026, described_photo()) ==
-		      "The image list has no image called \"no.such.image\" — someone else may have removed it since this "
-		      "popup opened — so nothing was added to the album.");
-	}
-	SECTION("a photo neither described nor Decorative is refused")
-	{
-		CHECK(admin::add_gallery_entry(ctx, "second.photo", "2025", "", 2026, media::place_words{}) ==
-		      "Describe this photo, or tick Decorative.");
-	}
-	CHECK(fixture.manifest.load().on_disk_text == before);
-}
-
-TEST_CASE("add_gallery_entry stores the photo's words in that album", "[media_editor][gallery][album]")
-{
-	editor_fixture fixture{"album-add-words"};
-	fixture.write_media_file("img/logo.png");
-	REQUIRE(fixture.seed_manifest(album_with_room(fixture)).ok);
-	auto ctx = fixture.context();
-
-	CHECK(admin::add_gallery_entry(ctx, "second.photo", "Robot reveal", "", 2026,
-	                               media::place_words{.alt_text = "  Tim on the field ", .credit = " A parent ",
-	                                                  .decorative = false})
-	        .empty());
-	CHECK(admin::add_gallery_entry(ctx, "logo.site", "Robot reveal", "", 2026,
-	                               media::place_words{.alt_text = "ignored", .credit = "", .decorative = true})
-	        .empty());
-	const auto  doc       = fixture.manifest.load().document;
-	const auto* described = find_item(doc, "second.photo", "Robot reveal");
-	const auto* plain     = find_item(doc, "logo.site", "Robot reveal");
-	REQUIRE(described != nullptr);
-	REQUIRE(plain != nullptr);
-	CHECK(described->words == media::place_words{.alt_text = "Tim on the field", .credit = "A parent", .decorative = false});
-	CHECK(plain->words == media::place_words{.alt_text = "", .credit = "", .decorative = true});
 }
 
 TEST_CASE("detach_asset removes the entry and its gallery entries in memory and returns its path",

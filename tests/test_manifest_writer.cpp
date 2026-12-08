@@ -647,6 +647,7 @@ TEST_CASE("a save that would add places to an unmigrated manifest is refused, th
 	const auto result = fixture.writer.save(candidate, loaded.on_disk_text);
 	CHECK_FALSE(result.ok);
 	CHECK(result.unmigrated_on_disk);
+	CHECK_FALSE(result.drops_places);
 	REQUIRE(result.errors.size() == 1);
 	CHECK(result.errors[0] ==
 	      "The image list has not been updated to per-place descriptions yet. Restart the site to update it, then "
@@ -680,4 +681,83 @@ TEST_CASE("a save adding a place to a migrated manifest is an ordinary save", "[
 	candidate.places.push_back({.key = {media::place_kind::section, 4}, .image_key = "logo.site",
 	                            .words = {.alt_text = "Our logo", .credit = "", .decorative = false}});
 	CHECK(fixture.writer.save(candidate, loaded.on_disk_text).ok);
+}
+
+TEST_CASE("a save that would drop places from a migrated manifest is refused, the file untouched", "[manifest_writer][places]")
+{
+	// A candidate with no "places" section over a migrated file would write
+	// no place at all, and mark the manifest unmigrated with no image
+	// holding words to migrate: every place's words gone. No caller builds
+	// one today (load() of a migrated file keeps the mark); this is the
+	// guard for the first that does.
+	writer_fixture fixture{"writer-drop-places"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": [{"key": "logo.site", "file": "img/logo.png", "width": 0, "height": 0}],
+	  "places": [{"place": "section:4", "image": "logo.site", "alt": "Our logo", "credit": "", "decorative": false}]})");
+	const auto before = fixture.read_manifest();
+
+	const auto loaded = fixture.writer.load();
+	REQUIRE(loaded.errors.empty());
+	REQUIRE(loaded.document.has_places_section);
+
+	auto candidate               = loaded.document;
+	candidate.has_places_section = false;
+	candidate.places.clear();
+
+	const auto result = fixture.writer.save(candidate, loaded.on_disk_text);
+	CHECK_FALSE(result.ok);
+	CHECK(result.drops_places);
+	CHECK_FALSE(result.unmigrated_on_disk);
+	CHECK_FALSE(result.changed_on_disk);
+	CHECK_FALSE(result.unreadable_on_disk);
+	REQUIRE(result.errors.size() == 1);
+	CHECK(result.errors[0] == media::drops_places_sentence);
+	CHECK(fixture.read_manifest() == before);
+
+	// Places held in memory without the mark are not written either.
+	auto unmarked               = loaded.document;
+	unmarked.has_places_section = false;
+	const auto unmarked_result  = fixture.writer.save(unmarked, loaded.on_disk_text);
+	CHECK_FALSE(unmarked_result.ok);
+	CHECK(unmarked_result.drops_places);
+	CHECK(fixture.read_manifest() == before);
+
+	// The migration's mode is no way round it.
+	CHECK_FALSE(fixture.writer.save(candidate, loaded.on_disk_text, media::save_mode::alt_migration).ok);
+	CHECK(fixture.read_manifest() == before);
+}
+
+TEST_CASE("a first save with no manifest writes one already migrated", "[manifest_writer][places]")
+{
+	// No file has no image words to carry, so the first save writes "places"
+	// (empty) and the migration never needs to run; a file born without it
+	// would refuse every place's words until a restart.
+	writer_fixture fixture{"writer-first-save"};
+	fixture.write_image("logo.png");
+	REQUIRE_FALSE(std::filesystem::exists(fixture.root / "manifest.json"));
+
+	const auto loaded = fixture.writer.load();
+	REQUIRE_FALSE(loaded.exists);
+	REQUIRE(loaded.document.has_places_section);
+
+	auto       candidate = loaded.document;
+	asset_entry asset;
+	asset.key  = "logo.site";
+	asset.path = "img/logo.png";
+	candidate.assets.push_back(asset);
+
+	const auto result = fixture.writer.save(candidate, loaded.on_disk_text);
+	REQUIRE(result.ok);
+	CHECK(result.backup.empty());
+	const auto written = fixture.read_manifest();
+	CHECK(written.find(R"("places")") != std::string::npos);
+	CHECK(written.find("logo.site") != std::string::npos);
+
+	// And the next save, adding a place, is an ordinary one.
+	const auto reloaded = fixture.writer.load();
+	REQUIRE(reloaded.document.has_places_section);
+	auto with_place = reloaded.document;
+	with_place.places.push_back({.key = {media::place_kind::section, 4}, .image_key = "logo.site",
+	                             .words = {.alt_text = "Our logo", .credit = "", .decorative = false}});
+	CHECK(fixture.writer.save(with_place, reloaded.on_disk_text).ok);
 }

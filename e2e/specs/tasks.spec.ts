@@ -129,8 +129,11 @@ async function openTaskByTitle(page: Page, title: string) {
   await expect(page.locator('.task-editor')).toBeVisible();
 }
 
-// The bell's unread count from its accessible name: 0 shows no numeral and
-// is named "No unread notifications".
+// The bell's unread count, from the toggle's whole text: its visually hidden
+// name ("Notifications: 3 unread", or "No unread notifications" at 0), with
+// the aria-hidden numeral and the tooltip beside it. Not the accessible name
+// itself, which Playwright offers only as an assertion (toHaveAccessibleName),
+// and the name's words are the only "<n> unread" in that text.
 async function bellCount(page: Page): Promise<number> {
   const text = (await page.locator('#notification-toggle').textContent()) ?? '';
   const m = /(\d+) unread/.exec(text);

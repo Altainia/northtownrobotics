@@ -34,6 +34,60 @@ namespace admin
 			}
 			return text::join(keys, ", ");
 		}
+
+		// What an unwritten place step leaves on the live site, for the
+		// places whose words it would have changed: an image whose place
+		// held no words for it is not shown, one whose place held other
+		// words still shows those. A place whose words are stored already
+		// is no change, and named nowhere. "" when nothing shown changed;
+		// else ", so …", to follow "…were not saved".
+		std::string unsaved_words_effect(const render_context& ctx, const std::vector<place_write>& writes)
+		{
+			const auto               loaded = ctx.manifest.load();
+			std::vector<std::string> not_shown;
+			std::vector<std::string> previous;
+			const auto               add = [](std::vector<std::string>& to, const std::string& key)
+			{
+				if(std::ranges::find(to, key) == to.end())
+				{
+					to.push_back(key);
+				}
+			};
+			for(const auto& write: writes)
+			{
+				if(write.image_key.empty() || !write.words.described())
+				{
+					continue;
+				}
+				const auto stored =
+				  loaded.parse_failed ? loaded.document.places.end()
+				                      : std::ranges::find(loaded.document.places, write.key, &media::place_entry::key);
+				const bool for_this_image = stored != loaded.document.places.end() &&
+				                            stored->image_key == write.image_key && stored->words.described();
+				if(!for_this_image)
+				{
+					add(not_shown, write.image_key);
+				}
+				else if(stored->words != write.words)
+				{
+					add(previous, write.image_key);
+				}
+			}
+			const auto images = [](const std::vector<std::string>& keys)
+			{ return (keys.size() == 1 ? "the image " : "the images ") + text::join_and(keys); };
+			std::vector<std::string> parts;
+			if(!not_shown.empty())
+			{
+				parts.push_back(images(not_shown) + (not_shown.size() == 1 ? " is" : " are") + " not shown yet");
+			}
+			if(!previous.empty())
+			{
+				parts.push_back(images(previous) +
+				                (previous.size() == 1 ? " still shows its previous description"
+				                                      : " still show their previous descriptions"));
+			}
+			return parts.empty() ? std::string{} : ", so " + text::join(parts, ", and ");
+		}
 	} // namespace
 
 	bool image_list_holds(const media::manifest_document& doc, const std::string& key)
@@ -450,9 +504,20 @@ namespace admin
 		const auto image_places = !source->from_live && ops.image_places
 		                            ? places_with_images(ctx, ops.image_places())
 		                            : std::vector<image_place>{};
-		if(const auto refusal = places_refusal(payload.placements, image_places))
+		// A place the draft holds no placement for keeps its live words
+		// (the place step writes none for it), so words already live for
+		// its image describe it: a draft saved before every place carried
+		// words publishes when each of its places has them. Named, because
+		// Publish is pressed with no field to mark.
+		const auto described_by = with_live_words(ctx, payload.placements, image_places);
+		for(const auto& place: image_places)
 		{
-			return refused(refusal.led("Nothing was published"));
+			if(places_refusal(described_by, {place}))
+			{
+				return refused("Nothing was published: " +
+				               (place.label.empty() ? "the image " + place.key : place.label + "'s image " + place.key) +
+				               " has no description. " + std::string{undescribed_image});
+			}
 		}
 		for(const auto& change: payload.album_changes)
 		{
@@ -461,7 +526,8 @@ namespace admin
 			                                      { return p.where == where && p.key == change.key &&
 			                                               p.words().described(); }))
 			{
-				return refused("Nothing was published. " + std::string{undescribed_photo});
+				return refused("Nothing was published: the photo " + change.key + " added to the album " +
+				               change.album + " has no description. " + std::string{undescribed_photo});
 			}
 		}
 
@@ -585,17 +651,19 @@ namespace admin
 		// content write gave it.
 		std::string            places_error;
 		std::vector<placement> live_placements = payload.placements;
+		std::vector<place_write> place_writes;
 		if(!source->from_live && ops.places)
 		{
 			try
 			{
+				auto step       = ops.places();
+				live_placements = std::move(step.placements);
+				place_writes    = std::move(step.writes);
 				if(hooks.before_places)
 				{
 					hooks.before_places();
 				}
-				auto step       = ops.places();
-				live_placements = std::move(step.placements);
-				places_error    = write_place_words(ctx, step.writes, nullptr);
+				places_error = write_place_words(ctx, place_writes, nullptr);
 			}
 			catch(const std::exception& e)
 			{
@@ -674,9 +742,8 @@ namespace admin
 				return {.outcome = publish_outcome::albums_failed, .message = with_note(message), .summary = history.summary};
 			}
 			return {.outcome = publish_outcome::places_failed,
-			        .message = with_note("Published, but the images' descriptions were not saved, so those images "
-			                             "are not shown yet. " +
-			                             places_error + kept),
+			        .message = with_note("Published, but the images' descriptions were not saved" +
+			                             unsaved_words_effect(ctx, place_writes) + ". " + places_error + kept),
 			        .summary = history.summary};
 		}
 

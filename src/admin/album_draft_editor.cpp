@@ -337,8 +337,20 @@ namespace admin
 			  *added = add_photo(names, made, step.report, step.report);
 			  return *added;
 		  }};
-		options.finish_step = [ctx = m_ctx, hook](const picker_review& step, const std::string& key)
-		{ build_placement_step(step, ctx, hook, key, true); };
+		options.finish_step = [this, ctx = m_ctx, hook, names](const picker_review& step, const std::string& key)
+		{
+			// A photo this draft removes, chosen again, is the removal
+			// undone: its live words stay, so no words are asked.
+			if(removed_in_draft(names, key))
+			{
+				if(hook.placed(placement{.where = hook.where, .key = key}, step))
+				{
+					step.confirm();
+				}
+				return;
+			}
+			build_placement_step(step, ctx, hook, key, true);
+		};
 
 		const auto prefix = block.prefix;
 		open_image_picker(m_picker, m_ctx, options,
@@ -431,8 +443,9 @@ namespace admin
 			m_host.report("Nothing was added: no image or tray photo has that key.");
 			return;
 		}
-		// Described here or Decorative: the photo's place is this album.
-		if(!typed.described())
+		// Described here or Decorative: the photo's place is this album
+		// (a removal undone keeps the live photo's own words).
+		if(!typed.described() && !removed_in_draft(names, key))
 		{
 			set_field_error(words.alt, std::string{undescribed_photo});
 			m_host.report("Nothing was added. " + std::string{undescribed_photo});
@@ -482,13 +495,6 @@ namespace admin
 			refuse("The image list could not be read, so nothing was added.");
 			return false;
 		}
-		// A photo goes in an album only with its words there, or Decorative.
-		if(!made.words().described())
-		{
-			refuse(std::string{undescribed_photo});
-			return false;
-		}
-
 		auto       changes    = m_host.saved_changes();
 		const auto change_for = [&](bool add)
 		{
@@ -497,14 +503,24 @@ namespace admin
 		};
 		const bool live = std::ranges::any_of(loaded.document.media_items, [&](const media_item_entry& item)
 		                                      { return in_album(item, names) && item.asset_key == made.key; });
+		bool undo_removal = false;
 		if(const auto removal = change_for(false); removal != changes.end())
 		{
-			// Removed in this draft: adding it back undoes the removal.
+			// Removed in this draft: adding it back undoes the removal, and
+			// the live photo keeps its own words here.
 			changes.erase(removal);
+			undo_removal = true;
 		}
 		else if(live || change_for(true) != changes.end())
 		{
 			refuse("That image is already in this album.");
+			return false;
+		}
+		else if(!made.words().described())
+		{
+			// A photo goes in an album only with its words there, or
+			// Decorative.
+			refuse(std::string{undescribed_photo});
 			return false;
 		}
 		else
@@ -513,12 +529,16 @@ namespace admin
 		}
 
 		// What is typed goes into the draft with it, as Add section does, so
-		// the rebuild from the draft loses nothing.
+		// the rebuild from the draft loses nothing. A removal undone keeps
+		// no placement: nothing would ever write it.
 		made.where = "album:" + names.draft;
-		const auto edit = [&made](std::vector<placement>& placements)
+		const auto edit = [&made, undo_removal](std::vector<placement>& placements)
 		{
 			std::erase_if(placements, [&made](const placement& p) { return p.where == made.where && p.key == made.key; });
-			placements.push_back(made);
+			if(!undo_removal)
+			{
+				placements.push_back(made);
+			}
 		};
 		const auto written = m_host.write(edit, std::move(changes));
 		if(written.refusal.has_value())
@@ -540,6 +560,12 @@ namespace admin
 		}
 		m_host.rebuilt();
 		return true;
+	}
+
+	bool album_draft_editor::removed_in_draft(const album_names& names, const std::string& key) const
+	{
+		return std::ranges::any_of(m_host.saved_changes(), [&](const album_change& c)
+		                           { return c.album == names.draft && c.key == key && !c.add; });
 	}
 
 	void album_draft_editor::remove_photo(const album_names& names, const std::string& key, const std::string& prefix)

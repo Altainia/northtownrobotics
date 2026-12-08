@@ -62,3 +62,34 @@ TEST_CASE("type_label", "[file_types]")
 	CHECK(media::type_label("webp") == "WebP");
 	CHECK(media::type_label("svg") == "SVG");
 }
+
+TEST_CASE("kind_list names the kinds by their labels, in the list's order", "[file_types]")
+{
+	CHECK(media::kind_list(media::image_file_kinds, " or ") == "JPEG, PNG, WebP or SVG");
+	CHECK(media::kind_list(media::image_file_kinds, ", ") == "JPEG, PNG, WebP, SVG");
+	CHECK(media::kind_list(media::file_kinds, " and ") ==
+	      "PDF, Word, Excel, PowerPoint, CSV, Text, STEP, STL and F3D");
+	// Every kind in file_kinds is named, and only those.
+	const auto files = media::kind_list(media::file_kinds, ", ");
+	for(const auto k: media::file_kinds)
+	{
+		INFO(k);
+		CHECK(files.find(media::type_label(k)) != std::string::npos);
+	}
+	CHECK(files.find("JPEG") == std::string::npos);
+}
+
+TEST_CASE("is_image_extension is an image kind's extension in any case, jpg included", "[file_types]")
+{
+	for(const auto k: media::image_file_kinds)
+	{
+		INFO(k);
+		CHECK(media::is_image_extension(k));
+	}
+	CHECK(media::is_image_extension("jpg"));
+	CHECK(media::is_image_extension("JPG"));
+	CHECK(media::is_image_extension("Png"));
+	CHECK_FALSE(media::is_image_extension("pdf"));
+	CHECK_FALSE(media::is_image_extension("gif"));
+	CHECK_FALSE(media::is_image_extension(""));
+}

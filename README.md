@@ -753,7 +753,7 @@ attachment is uploaded.
 name — is handled exactly as a site image upload is, by the same code: up to 40 MB received,
 every camera detail stripped, a photo shrunk and stored at no more than 8 MB, and an SVG rebuilt
 by the site's allow-list (what that removed is said on the new attachment's row, "Removed from the
-SVG: …"). Any other file must be PDF, Word, Excel, PowerPoint, CSV, TXT, STEP, STL or F3D, and is stored as it is, up to
+SVG: …"). Any other file must be PDF, Word, Excel, PowerPoint, CSV, Text, STEP, STL or F3D, and is stored as it is, up to
 **Largest task attachment (MB)** in Board settings' Attachments card (`/tasks/settings`, default
 40). That setting runs from 1 to this server's ceiling, shown beside the field: `max-request-size`
 in `wt_config.xml` (51200 KB, 50 MB, in `wt_config.template.xml`) less 2 MB for the request's other

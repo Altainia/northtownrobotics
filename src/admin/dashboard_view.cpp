@@ -913,8 +913,7 @@ namespace admin
 				                   }
 				                   else if(was_missing)
 				                   {
-					                   message = added + " Every place that refers to \"" + adopted +
-					                             "\" shows it now, but \"" + key + "\" is still missing.";
+					                   message = added + shown_now(adopted) + " \"" + key + "\" is still missing.";
 				                   }
 				                   else
 				                   {

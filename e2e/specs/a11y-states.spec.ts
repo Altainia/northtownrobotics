@@ -689,10 +689,12 @@ async function onNotificationsAs(page: Page, username: string, claim: string) {
   await expect(page.locator('#notifications-heading')).toBeVisible();
 }
 
-// The tray photos this file's states have uploaded and not yet deleted. The
-// states of this file run one after another in one worker, so the photos a
-// state's undo() finds here are the ones its own reach() added.
-let uploadedTrayPhotos: { key: string; file: string }[] = [];
+// The tray photos this file's states have uploaded and whose rows are not yet
+// gone. The states of this file run one after another in one worker, so the
+// photos a state's undo() finds here are the ones its own reach() added. A
+// photo an undo failed to delete is reported by that undo and then forgotten,
+// so one stuck photo fails one state, not every tray state after it.
+let uploadedTrayPhotos: { id: number; key: string; file: string }[] = [];
 
 // A one-pixel photo uploaded to the tray through its own control, leaving the
 // page on /admin/photos with the card showing; the photo is the one row the
@@ -710,22 +712,42 @@ async function uploadTrayPhoto(page: Page): Promise<{ key: string; file: string 
   await clickSettled(page, '#photo-tray-submit');
   await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
   const added = trayPhotosOf(a11yCoachCredentials.username).filter((p) => !before.has(p.id));
-  uploadedTrayPhotos.push(...added.map(({ key, file }) => ({ key, file })));
+  uploadedTrayPhotos.push(...added);
   expect(added, 'the upload added exactly one photo to the coach\'s tray').toHaveLength(1);
   return { key: added[0].key, file: added[0].file };
 }
 
 // Deletes the photos this state uploaded, each by its own card, and nothing
 // else: another state's or another spec's photo is never this undo's to take.
+// A photo counts as deleted when its row is gone from the tray (trayPhotosOf),
+// never only when its card is: every photo is tried even when one fails, and a
+// stored photo whose card the page does not show fails here rather than
+// leaking silently. One error at the end names them all; each photo is
+// reported once and then no longer tracked, so a later state's undo does not
+// fail again for the same photo.
 async function deleteTrayPhotos(page: Page) {
-  const photos = uploadedTrayPhotos;
-  uploadedTrayPhotos = [];
-  if (photos.length === 0) return;
+  if (uploadedTrayPhotos.length === 0) return;
   await gotoSettled(page, '/admin/photos');
   await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-  for (const photo of photos) {
-    if ((await trayCard(page, photo.file).count()) === 0) continue;
-    await deleteTrayCard(page, photo);
+  const stored = () => new Set(trayPhotosOf(a11yCoachCredentials.username).map((p) => p.id));
+  const failures: string[] = [];
+  for (const photo of [...uploadedTrayPhotos]) {
+    let threw = false;
+    if (stored().has(photo.id)) {
+      try {
+        await deleteTrayCard(page, photo);
+      } catch (error) {
+        threw = true;
+        failures.push((error as Error).message);
+      }
+    }
+    if (stored().has(photo.id) && !threw) {
+      failures.push(`the tray photo ${photo.key} (${photo.file}) left its card but its row is still stored`);
+    }
+    uploadedTrayPhotos = uploadedTrayPhotos.filter((p) => p.id !== photo.id);
+  }
+  if (failures.length > 0) {
+    throw new Error(`${failures.length} tray photo(s) not deleted:\n${failures.join('\n')}`);
   }
 }
 
@@ -4686,11 +4708,13 @@ const states: PageState[] = [
       const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
       await expect(row.locator('input[id^="staff-photo-"][id$="-alt"]')).toBeVisible();
     },
+    // Within that row: a row with no photo hides its words' fields, and the
+    // first row on the page need not be this one.
     present: [
-      'label[for^="staff-photo-"][for$="-alt"]',
-      '[id^="staff-photo-"][id$="-alt-hint"]',
-      'label[for^="staff-photo-"][for$="-credit"]',
-      '[id^="staff-photo-"][id$="-placement"] .place-decorative-box input[type="checkbox"]',
+      `.people-row:has(input[value="${STAFF_WITH_PHOTO}"]) label[for^="staff-photo-"][for$="-alt"]`,
+      `.people-row:has(input[value="${STAFF_WITH_PHOTO}"]) [id^="staff-photo-"][id$="-alt-hint"]`,
+      `.people-row:has(input[value="${STAFF_WITH_PHOTO}"]) label[for^="staff-photo-"][for$="-credit"]`,
+      `.people-row:has(input[value="${STAFF_WITH_PHOTO}"]) [id^="staff-photo-"][id$="-placement"] .place-decorative-box input[type="checkbox"]`,
     ],
   },
   {

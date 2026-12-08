@@ -71,17 +71,6 @@ namespace admin
 			return out;
 		}
 
-		// A photo's words in an album as they are stored: trimmed, and no alt
-		// text under Decorative, as place_fields::get() reads them.
-		media::place_words album_words(const media::place_words& words)
-		{
-			media::place_words out;
-			out.decorative = words.decorative;
-			out.alt_text   = words.decorative ? std::string{} : text::trim_copy(words.alt_text);
-			out.credit     = text::trim_copy(words.credit);
-			return out;
-		}
-
 		// Both of the "the file cannot be parsed at all" refusals — a reload
 		// at the top of a mutation, and save()'s unreadable_on_disk — are the
 		// same failure caught at two different moments, and both need the
@@ -554,7 +543,7 @@ namespace admin
 				add_heading(row, "h3", key);
 				// The file it names, as the picker's tiles show it: a key alone
 				// does not say which file is on the server.
-				add_paragraph(row, "File: " + asset.path, "field-help")->setId("asset-file-" + key);
+				add_paragraph(row, "File: " + asset.path, "field-help")->setId("asset-file-" + form_id_part(key));
 
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
@@ -571,7 +560,7 @@ namespace admin
 			if(!confirming)
 			{
 				auto* const delete_button =
-				  ui::add_button(actions, "Delete…", ui::button_kind::destructive, "asset-delete-" + key);
+				  ui::add_button(actions, "Delete…", ui::button_kind::destructive, "asset-delete-" + form_id_part(key));
 				delete_button->clicked().connect(
 				  [this, actions, delete_button, key]
 				  {
@@ -605,7 +594,7 @@ namespace admin
 			  .safe_label   = "Cancel",
 			  .action_label = "Delete permanently",
 			  .action_kind  = ui::button_kind::destructive,
-			  .id           = "asset-delete-confirm-" + key,
+			  .id           = "asset-delete-confirm-" + form_id_part(key),
 			  .must_type    = std::nullopt,
 			  .on_confirm   = [this, key](const std::string&)
 			  {
@@ -865,7 +854,7 @@ namespace admin
 
 			m_saving_form = row.form_id;
 			apply(
-			  [this, asset_key, original_album, caption, album, year_text, ordinal_text, words = album_words(words)](
+			  [this, asset_key, original_album, caption, album, year_text, ordinal_text, words](
 			    media::manifest_document& document) -> bool
 			  {
 				  for(auto& item: document.media_items)
@@ -1789,76 +1778,5 @@ namespace admin
 		}
 		const auto refs = collect_image_references(ctx, loaded.document);
 		return std::ranges::none_of(refs, [&key](const image_reference& r) { return r.key == key; });
-	}
-
-	std::string add_gallery_entry(const render_context&     ctx,
-	                              const std::string&        key,
-	                              const std::string&        album,
-	                              const std::string&        caption,
-	                              int                       year,
-	                              const media::place_words& words)
-	{
-		if(!words.described())
-		{
-			return std::string{undescribed_photo};
-		}
-		const auto named = std::string{trim(album)};
-		if(named.empty())
-		{
-			return "Name the album first";
-		}
-
-		// A fresh load, never what the page editor showed when it rendered:
-		// the save below is compare-and-set against exactly this text, and
-		// held to it: see manifest_writer::hold_writes.
-		const auto held   = ctx.manifest.hold_writes();
-		auto       loaded = ctx.manifest.load();
-		if(!loaded.errors.empty())
-		{
-			return hand_repair_message(loaded.errors);
-		}
-		if(!key_is_listed(loaded.document, key))
-		{
-			return "The image list has no image called \"" + key +
-			       "\" — someone else may have removed it since this popup opened — so nothing was added to the "
-			       "album.";
-		}
-
-		// An entry is identified by (asset_key, album), the pair
-		// validate_manifest refuses a duplicate of and /admin/media's rows
-		// are keyed on.
-		int highest = 0;
-		for(const auto& item: loaded.document.media_items)
-		{
-			if(item.album != named)
-			{
-				continue;
-			}
-			if(item.asset_key == key)
-			{
-				return "That image is already in this album.";
-			}
-			highest = std::max(highest, item.ordinal);
-		}
-
-		media_item_entry entry;
-		entry.asset_key = key;
-		entry.album     = named;
-		entry.caption   = caption;
-		entry.year      = year;
-		entry.ordinal   = highest + 1;
-		entry.words     = album_words(words);
-		loaded.document.media_items.push_back(std::move(entry));
-
-		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);
-		if(!result.ok)
-		{
-			return save_refusal_message(result);
-		}
-		if(result.rescan_incomplete)
-		{
-			return std::string{rescan_incomplete_message};
-		}
-		return {};
 	}
 } // namespace admin

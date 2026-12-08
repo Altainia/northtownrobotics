@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -29,6 +30,19 @@ namespace media
 		bool                     parse_failed{false};
 	};
 
+	// Whether a place showing image `key` has an image to describe, so is
+	// asked for words: the image list lists `key`, or could not be read (when
+	// whether an image exists cannot be told, so every place is asked). A key
+	// naming nothing is a missing image, and its place is not asked (the
+	// Missing-descriptions worklist names it once the image arrives). The one
+	// rule for Save draft and Publish (admin::places_with_images, which adds
+	// the tray) and a person's photo on People.
+	inline bool has_image_to_describe(const loaded_manifest& loaded, std::string_view key)
+	{
+		return loaded.parse_failed ||
+		       std::ranges::any_of(loaded.document.assets, [key](const asset_entry& a) { return a.key == key; });
+	}
+
 	struct save_result
 	{
 		bool ok{false};
@@ -49,6 +63,12 @@ namespace media
 		// holds the sentence for a person, unmigrated_sentence. The remedy is
 		// a restart, which runs the migration.
 		bool                     unmigrated_on_disk{false};
+		// True when the refusal was specifically "this would write no
+		// \"places\" over a manifest that has them" (save step 1c's reverse),
+		// dropping every place's words. errors holds drops_places_sentence.
+		// The remedy is a reload: the candidate was built from something
+		// other than the file as loaded.
+		bool                     drops_places{false};
 		std::vector<std::string> errors;
 		scan_result              rescan;
 		// True when the write itself succeeded (ok is ALSO true when this is
@@ -94,6 +114,12 @@ namespace media
 	inline constexpr std::string_view unmigrated_sentence =
 	  "The image list has not been updated to per-place descriptions yet. Restart the site to update it, then "
 	  "try again.";
+
+	// The sentence for a save refused because it would write no "places" over
+	// a manifest that has them, dropping every place's words (save step 1c).
+	inline constexpr std::string_view drops_places_sentence =
+	  "This change would remove every image's per-place descriptions from the image list, so nothing was "
+	  "written. Reload this screen and try again.";
 
 	// The ONLY thing that writes media/manifest.json.
 	//
@@ -151,7 +177,8 @@ namespace media
 		//      than as an ordinary success.
 		//   (1c, between 1b and 2: a candidate that would write "places" over
 		//   an unmigrated manifest is refused unless `mode` is alt_migration;
-		//   see save_mode.)
+		//   see save_mode. One that would write no "places" over a migrated
+		//   manifest is refused in every mode: drops_places_sentence.)
 		save_result save(const manifest_document& candidate,
 		                 const std::string&       expected_on_disk_text,
 		                 save_mode                mode = save_mode::ordinary);

@@ -1,6 +1,5 @@
 #include "document_store.hpp"
 
-#include <array>
 #include <atomic>
 #include <fstream>
 #include <iostream>
@@ -47,16 +46,7 @@ namespace documents
 			{
 				return false;
 			}
-			const auto ext = text::to_lower(name.substr(dot + 1));
-			constexpr std::array<std::string_view, 5> image_extensions{"jpg", "jpeg", "png", "webp", "svg"};
-			for(const auto e: image_extensions)
-			{
-				if(e == ext)
-				{
-					return true;
-				}
-			}
-			return false;
+			return media::is_image_extension(name.substr(dot + 1));
 		}
 
 		std::string relative_of(long long id, std::string_view kind)
@@ -118,8 +108,9 @@ namespace documents
 		auto kind = media::file_kind_for_name(name);
 		if(!kind)
 		{
-			return std::unexpected{std::string{"That file type is not accepted. Accepted: PDF, Word, Excel, PowerPoint, "
-			                                   "CSV, text, STEP, STL, F3D and images (JPEG, PNG, WebP, SVG)."}};
+			return std::unexpected{"That file type is not accepted. Accepted: " +
+			                       media::kind_list(media::file_kinds, ", ") + " and images (" +
+			                       media::kind_list(media::image_file_kinds, ", ") + ")."};
 		}
 		out.kind = std::move(*kind);
 		return out;

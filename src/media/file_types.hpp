@@ -2,6 +2,7 @@
 
 #include <array>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -103,5 +104,44 @@ namespace media
 		if(kind == "webp") { return "WebP"; }
 		if(kind == "svg") { return "SVG"; }
 		return "File";
+	}
+
+	// The labels of `kinds`, in that order, ", " between them and `last`
+	// before the final one: kind_list(image_file_kinds, " or ") is "JPEG,
+	// PNG, WebP or SVG". Every sentence that says what is accepted is built
+	// from this, so it can never name a list other than the one enforced.
+	inline std::string kind_list(std::span<const std::string_view> kinds, std::string_view last)
+	{
+		std::string out;
+		for(std::size_t i = 0; i < kinds.size(); ++i)
+		{
+			if(i > 0)
+			{
+				out += i + 1 == kinds.size() ? last : std::string_view{", "};
+			}
+			out += type_label(kinds[i]);
+		}
+		return out;
+	}
+
+	// An extension (without the dot, any case) an image kind is written with:
+	// each of image_file_kinds, and "jpg", JPEG's other spelling. Asked only
+	// once the bytes have said they are not an image, to tell a misnamed file
+	// from one of another kind.
+	inline bool is_image_extension(std::string_view ext)
+	{
+		const auto lower = text::to_lower(ext);
+		if(lower == "jpg")
+		{
+			return true;
+		}
+		for(const auto k: image_file_kinds)
+		{
+			if(k == lower)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 } // namespace media

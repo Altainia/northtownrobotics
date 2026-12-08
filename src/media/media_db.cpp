@@ -198,11 +198,13 @@ namespace
 		return e;
 	}
 
-	media::place_entry to_entry(const Wt::Dbo::ptr<place_record>& r)
+	// The row found under `key`: the key it was looked up by, never the
+	// stored text parsed again, so no unreadable text can become some other
+	// place's key.
+	media::place_entry to_entry(const Wt::Dbo::ptr<place_record>& r, const media::place_key& key)
 	{
 		media::place_entry e;
-		// Written only by upsert_place from a key that read, so it reads back.
-		e.key       = media::parse_place_key(r->place).value_or(media::place_key{});
+		e.key       = key;
 		e.image_key = r->image_key;
 		e.words     = words_of(r);
 		return e;
@@ -370,7 +372,7 @@ std::optional<media::place_entry> media_db::find_place(const media::place_key& k
 	{
 		return std::nullopt;
 	}
-	return to_entry(r);
+	return to_entry(r, key);
 }
 
 std::optional<asset_entry> media_db::find_asset(const std::string& key)

@@ -24,6 +24,7 @@
 #include "documents/document_store.hpp"
 #include "media/request_limit.hpp"
 #include "request_limit_guard.hpp"
+#include "tasks/attachment_limits.hpp"
 #include "widgets/modal_dialog.hpp"
 
 // The Site admin Documents tab (spec 2026-12-07-team-documents-design.md,
@@ -450,6 +451,9 @@ TEST_CASE("the add popup holds every field, and each refusal is said on its fiel
 		CHECK(has(html, "id=\"" + std::string{id} + "\""));
 	}
 	CHECK(has(html, "Files are shared exactly as uploaded, including any location a camera saved in a photo."));
+	CHECK(text_of(*screen, "documents-file-hint") ==
+	      "PDF, Word, Excel, PowerPoint, CSV, Text, STEP, STL, F3D or an image (JPEG, PNG, WebP, SVG), up to " +
+	        std::to_string(tasks::attachment_ceiling_mb()) + " MB.");
 	CHECK(has(html, ">Who can open it<"));
 	CHECK(at(html, ">Students<") < at(html, ">Parents<"));
 	CHECK(at(html, ">Parents<") < at(html, ">Mentors<"));
@@ -484,13 +488,50 @@ TEST_CASE("the add popup holds every field, and each refusal is said on its fiel
 	tick(*screen, "documents-role-parent");
 	form_in(*screen).deliver("setup.exe", "MZ");
 	CHECK(text_of(*screen, "documents-file-error") ==
-	      "That file type is not accepted. Accepted: PDF, Word, Excel, PowerPoint, CSV, text, STEP, STL, F3D and "
+	      "That file type is not accepted. Accepted: PDF, Word, Excel, PowerPoint, CSV, Text, STEP, STL, F3D and "
 	      "images (JPEG, PNG, WebP, SVG).");
 	form_in(*screen).deliver("photo.jpg", "not a picture");
 	CHECK(text_of(*screen, "documents-file-error") == "That file is named as an image but is not one.");
 
 	CHECK(f.db.documents().empty());
 	CHECK(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+}
+
+TEST_CASE("a heading deleted while the form was open is refused, and the Heading select no longer offers it",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	f.heading("Forms");
+	const auto trips  = f.heading("Field trips");
+	f.heading("Robots");
+	auto       screen = f.open();
+
+	click(*screen, "documents-add");
+	type_into(*screen, "documents-title", "Permission slip");
+	find_by_id<Wt::WComboBox>(*screen, "documents-heading-select")->setCurrentIndex(1);
+	tick(*screen, "documents-role-parent");
+	// Another session deletes Field trips, empty, while the popup is open.
+	REQUIRE(f.db.delete_heading(trips).has_value());
+	form_in(*screen).deliver("slip.pdf", pdf);
+
+	CHECK(text_of(*screen, "documents-heading-select-error") == "That heading no longer exists.");
+	CHECK(f.db.documents().empty());
+	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	auto* const select = find_by_id<Wt::WComboBox>(*screen, "documents-heading-select");
+	REQUIRE(select != nullptr);
+	REQUIRE(select->count() == 2);
+	CHECK(select->itemText(0).toUTF8() == "Forms");
+	CHECK(select->itemText(1).toUTF8() == "Robots");
+	CHECK(value_of(*screen, "documents-title") == "Permission slip");
+
+	// Saved again, it goes under the heading the select now shows.
+	select->setCurrentIndex(1);
+	form_in(*screen).deliver("slip.pdf", pdf);
+	const auto docs = f.db.documents();
+	REQUIRE(docs.size() == 1);
+	CHECK(docs.front().heading_id == f.db.headings().back().id);
 }
 
 TEST_CASE("a valid add creates the row and the file, byte for byte, and closes the popup", "[documents_admin]")
@@ -605,6 +646,40 @@ TEST_CASE("an edit saved after another session deleted the document says so, and
 	CHECK(summary(*screen) == "That document no longer exists.");
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
 	CHECK_FALSE(has(render(*screen), "documents-row-" + std::to_string(slip)));
+}
+
+namespace
+{
+	// Stands in for Wt's progressive bootstrap: a page rendered as plain HTML,
+	// then upgraded, calls enableAjax() down the widget tree.
+	struct upgradable_host: Wt::WContainerWidget
+	{
+		void upgrade() { enableAjax(); }
+	};
+} // namespace
+
+TEST_CASE("the add page loaded without scripts gains the upload preview when scripts arrive", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication        app{environment};
+	documents_admin_fixture f;
+	f.heading("Field trips");
+
+	upgradable_host host;
+	host.addWidget(f.open("/admin/documents/new"));
+	CHECK(has(render(host), "id=\"documents-file\""));
+	CHECK_FALSE(has(render(host), "id=\"documents-file-preview\""));
+
+	environment.setAjax(true);
+	host.upgrade();
+	const auto html = render(host);
+	CHECK(has(html, "id=\"documents-file-preview\""));
+	CHECK(has(html, "id=\"documents-file-preview-fallback\""));
+	// Built once: a second upgrade adds nothing.
+	host.upgrade();
+	const auto again = render(host);
+	CHECK(again.find("id=\"documents-file-preview\"") == again.rfind("id=\"documents-file-preview\""));
 }
 
 TEST_CASE("the no-JavaScript add and edit pages", "[documents_admin]")

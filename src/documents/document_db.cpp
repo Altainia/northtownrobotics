@@ -12,6 +12,7 @@
 
 #include "db/collect.hpp"
 #include "db/immediate_transaction.hpp"
+#include "db/lock_fault.hpp"
 #include "db/open.hpp"
 #include "text.hpp"
 
@@ -55,18 +56,6 @@ namespace documents
 			return std::nullopt;
 		}
 
-		// SQLITE_BUSY's and SQLITE_LOCKED's own words (sqlite3_errstr), which
-		// Wt's Sqlite3 backend puts in the message of everything it throws for
-		// them ("Sqlite3: commit transaction: database is locked"): its
-		// exceptions carry no code, so the words are the only way to tell the
-		// lock not had from any other fault.
-		bool is_lock_fault(const Wt::Dbo::Exception& e)
-		{
-			const std::string_view what = e.what();
-			return what.find("database is locked") != std::string_view::npos ||
-			       what.find("database table is locked") != std::string_view::npos;
-		}
-
 		// Every write: `body` under the write lock (db::read_then_write),
 		// committed when it answered a value and rolled back when it answered
 		// a refusal. A Wt::Dbo::Exception anywhere in it, the COMMIT's among
@@ -101,7 +90,7 @@ namespace documents
 			catch(const Wt::Dbo::Exception& e)
 			{
 				t.rollback();
-				const bool lock = is_lock_fault(e);
+				const bool lock = db::is_lock_fault(e);
 				std::cerr << "documents: " << what << " failed" << (lock ? " (the database was busy)" : "") << ": "
 				          << e.what() << '\n';
 				return std::unexpected{lock ? document_error::busy : document_error::failed};

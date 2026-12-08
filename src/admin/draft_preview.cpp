@@ -255,8 +255,10 @@ namespace admin
 		void draw_item(Wt::WContainerWidget* view, const robot_entry& entry, const robot_entry& live,
 		               const draft_payload* payload, const render_context& ctx)
 		{
+			// entry.id, as robot_page keys the place it asks words_for about
+			// (subject_of gave the drawn entry the live row's id).
 			preview_images images{ctx, payload, std::pair{live.slug, entry.slug},
-			                      media::place_key{.kind = media::place_kind::robot, .id = live.id}};
+			                      media::place_key{.kind = media::place_kind::robot, .id = entry.id}};
 			view->addNew<robot_page>(entry, images.get(), ctx.site_url);
 		}
 
@@ -264,13 +266,16 @@ namespace admin
 		// and the section with no heading of its own (so the tiers are h2s),
 		// the sponsor drawn in its tier in place of its live row (or added
 		// there when it is Not on site).
-		void draw_item(Wt::WContainerWidget* view, const sponsor_entry& entry, const sponsor_entry& live,
+		void draw_item(Wt::WContainerWidget* view, const sponsor_entry& entry, const sponsor_entry&,
 		               const draft_payload* payload, const render_context& ctx)
 		{
 			ui::add_heading(view, "h1", "Sponsors");
 			section_entry section;
 			section.type = "sponsors";
-			preview_images images{ctx, payload, std::nullopt, media::place_key{.kind = media::place_kind::sponsor, .id = live.id}};
+			// entry.id, as the sponsors section keys the place it asks
+			// words_for about.
+			preview_images images{ctx, payload, std::nullopt,
+			                      media::place_key{.kind = media::place_kind::sponsor, .id = entry.id}};
 			view->addWidget(make_sponsors_section(section, ctx.content, images.get(), ctx.site_url, entry));
 		}
 

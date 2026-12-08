@@ -251,6 +251,45 @@ TEST_CASE("write_place_words writes only the places it is given, and refuses an 
 	}
 }
 
+TEST_CASE("places_after_revert gives a removed place's words only to the one restored section showing its image")
+{
+	// Pure. A revert gives every section a new id; one removed place on an
+	// image moves to the restored section showing that image, unless two
+	// restored sections show it, when which one it described cannot be told.
+	media::manifest_document doc;
+	doc.assets.push_back(asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png", .alt_text = {},
+	                                 .credit = {}, .width = 0, .height = 0});
+	const media::place_key old_place{.kind = media::place_kind::section, .id = 7};
+	doc.places.push_back({.key = old_place, .image_key = "robot.hero",
+	                      .words = {.alt_text = "The pit", .credit = {}, .decorative = false}});
+	const auto image_section = [](long long id) {
+		section_entry s;
+		s.id        = id;
+		s.page_id   = 1;
+		s.type      = "hero";
+		s.asset_key = "robot.hero";
+		return s;
+	};
+
+	SECTION("one restored section: it takes the words")
+	{
+		const auto planned = admin::places_after_revert(doc, {7}, {image_section(20)});
+		CHECK(planned.undescribed == 0);
+		CHECK(planned.writes ==
+		      std::vector<admin::place_write>{
+		        {old_place, {}, {}},
+		        {{.kind = media::place_kind::section, .id = 20},
+		         "robot.hero",
+		         {.alt_text = "The pit", .credit = {}, .decorative = false}}});
+	}
+	SECTION("two restored sections on the one image: neither takes them, both are undescribed")
+	{
+		const auto planned = admin::places_after_revert(doc, {7}, {image_section(20), image_section(21)});
+		CHECK(planned.undescribed == 2);
+		CHECK(planned.writes == std::vector<admin::place_write>{{old_place, {}, {}}});
+	}
+}
+
 TEST_CASE("run_publish records History before writing content")
 {
 	Wt::Test::WTestEnvironment env;

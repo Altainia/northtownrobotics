@@ -1567,8 +1567,12 @@ TEST_CASE("adopting under another missing key says that key is resolved, and its
 	click(*screen, "picker-adopt-submit");
 
 	CHECK(listed(fixture, "team.logo", "img/loose-photo.png"));
-	CHECK(render(*screen).find("Added the file to the image list as \"team.logo\". Every place that refers to "
-	                           "\"team.logo\" shows it now, but \"team.photo\" is still missing.") != std::string::npos);
+	// Its section has no words for it, so it is not shown yet: the sentence
+	// is shown_now's, never "every place shows it".
+	CHECK(render(*screen).find("Added the file to the image list as \"team.logo\". The places that refer to it show "
+	                           "it once each is described: Missing descriptions lists those that are not. "
+	                           "\"team.photo\" is still missing.") != std::string::npos);
+	CHECK(render(*screen).find("shows it now") == std::string::npos);
 	CHECK(render(*screen).find("Nothing refers to it yet") == std::string::npos);
 	CHECK(text_of(*screen, "count-unresolved") == "1");
 	const auto missing = render(*find_by_id<Wt::WWidget>(*screen, "dashboard-missing"));
@@ -1888,7 +1892,18 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 
 	SECTION("an image already in the album is refused inside the popup")
 	{
-		REQUIRE(admin::add_gallery_entry(ctx, "sponsor.atlas", "Robot reveal", "", 2025, media::place_words{.alt_text = "A robot reveal photo", .credit = "", .decorative = false}).empty());
+		{
+			// sponsor.atlas already in the album, as /admin/media would put it.
+			auto             doc = fixture.manifest.load();
+			media_item_entry item;
+			item.asset_key      = "sponsor.atlas";
+			item.album          = "Robot reveal";
+			item.year           = 2025;
+			item.ordinal        = 99;
+			item.words.alt_text = "A robot reveal photo";
+			doc.document.media_items.push_back(item);
+			REQUIRE(fixture.manifest.save(doc.document, doc.on_disk_text).ok);
+		}
 		const auto listed = fixture.manifest.load().on_disk_text;
 		press(root, tile_for(root, "sponsor.atlas"));
 		click(root, "picker-use");
@@ -1957,14 +1972,16 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 	CHECK(text_of(root, "page-editor-live") ==
 	      "Removed from the album in the draft. It leaves the site when the page is published.");
 
-	SECTION("adding a removed photo back undoes the removal")
+	SECTION("adding a removed photo back undoes the removal, asking for no words and keeping none")
 	{
 		click(root, ed.prefix + "-album-add");
 		press(root, tile_for(root, "robot.tim.hero"));
 		click(root, "picker-use");
-		describe_and_done(root);
+		// The live photo keeps its own words in this album: no step asks.
+		CHECK(find_by_id<Wt::WWidget>(root, "placement-alt") == nullptr);
 		CHECK_FALSE(find_by_id<ui::modal_dialog>(root, "picker-dialog")->is_open());
 		CHECK(album_draft(fixture).album_changes.empty());
+		CHECK(album_draft(fixture).placements.empty());
 		CHECK(album_row_html(root, ed.prefix, "robot.tim.hero").find("in this draft") == std::string::npos);
 		CHECK(fixture.manifest.load().on_disk_text == before);
 	}
@@ -2981,6 +2998,42 @@ TEST_CASE("a drafter's typed key previews only a key they may see", "[picker][dr
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
 }
 
+TEST_CASE("a tray photo placed Decorative previews as described, never as having no alt text",
+          "[picker][drafter][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	const auto                 w = build_drafter_world(fixture);
+	sign_in_drafter(fixture);
+
+	// The FRC page's draft shows the tray photo in its first hero, Decorative.
+	auto sections = fixture.content.load_sections(w.frc);
+	for(auto& section: sections)
+	{
+		if(section.id == w.frc_hero)
+		{
+			section.asset_key = tray_key;
+		}
+	}
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(admin::page_snapshot{*fixture.content.find_page_by_id(w.frc), sections});
+	payload.placements    = {{.where      = "section:" + std::to_string(w.frc_hero),
+	                          .key        = tray_key,
+	                          .from_tray  = true,
+	                          .decorative = true}};
+	REQUIRE(fixture.drafts.save(admin::entity_kind::page, w.frc, payload, std::nullopt, 1, 0) ==
+	        admin::draft_save::saved);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_page_editor("frc", ctx);
+	REQUIRE(editor != nullptr);
+	const auto html = preview_html(*editor, asset_field(w.frc_hero));
+	CHECK(html.find(tray_file) != std::string::npos);
+	CHECK(html.find("Not yet on the site.") != std::string::npos);
+	CHECK(html.find("no alt text yet") == std::string::npos);
+}
+
 TEST_CASE("a drafter's Add section and Delete section do not save a key they may not use", "[picker][drafter]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -3426,6 +3479,30 @@ TEST_CASE("without JavaScript a coach's album form takes a listed key with the w
 	      std::vector<admin::album_change>{{.album = "Robot reveal", .key = "sponsor.atlas", .add = true}});
 	REQUIRE(payload.placements.size() == 1);
 	CHECK(payload.placements.front().alt_text == "The logo at the reveal");
+}
+
+TEST_CASE("without JavaScript a removed photo typed back undoes the removal with no words asked",
+          "[picker][album]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	editor_fixture   fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
+	auto       ctx  = fixture.context();
+	const auto ed   = open_album_editor(fixture, ctx, "gallery", "2025");
+	auto&      root = *ed.editor;
+
+	click(root, remove_button_for(root, ed.prefix, "robot.tim.hero"));
+	REQUIRE(album_draft(fixture).album_changes.size() == 1);
+
+	find_by_id<Wt::WFormWidget>(root, ed.prefix + "-album-new-key")->setValueText("robot.tim.hero");
+	click(root, ed.prefix + "-album-new-submit");
+	CHECK(text_of(root, ed.prefix + "-album-new-alt-error").empty());
+	const auto payload = album_draft(fixture);
+	CHECK(payload.album_changes.empty());
+	CHECK(payload.placements.empty());
 }
 
 TEST_CASE("a drafter's add and remove of a photo they can no longer see are refused at the press",

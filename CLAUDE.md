@@ -337,7 +337,8 @@ and asks before any way out. **Preview** is `/admin/pages/<slug>/preview` (`draf
 public renderer over `draft_images`; a drafter sees images outside `drafter_visible_keys`
 (`image_picker.hpp`: what published content shows, plus the tray) as a stand-in with no picture or
 alt text (`withholding_images`). **Publish** (`admin::publish_page_draft`, `draft_publish.cpp`,
-`administer_site` only) refuses a draft with an image place no placement describes, lists the draft's
+`administer_site` only) refuses a draft with an image place neither a placement nor the place's live words
+describe, lists the draft's
 tray photos in the image list (media, with no words of their own), records History, writes the content,
 then writes the draft's places' words (each to its own place only) and applies album changes, undoing
 the media step if History or the content step fails; the nav of
@@ -611,9 +612,11 @@ place and exactly one restored section have that image; anything else is undescr
 counts them ("N images on this page now need a description: Missing descriptions lists them."). Otherwise
 a History revert restores content, never descriptions: a restored robot hero or sponsor logo keeps only
 the words its place still holds for that image. **A tray key is never one the
-image list still names** (`admin::tray_taken_keys`: every listed key, every place's `image_key`, and every
-album, coach and alumnus key), so a stale place cannot hand its words to a new photo given the same neutral
-key. **Missing descriptions** is the overview's tile (`#tile-descriptions`, `#count-undescribed`, "Images
+image list or live content still names** (`admin::tray_taken_keys`: every listed key, every place's
+`image_key`, every album, coach and alumnus key, every key a draft or unsaved copy uses, and every key a
+live section, robot or sponsor names, listed or not), so a stale place cannot hand its words to a new photo
+given the same neutral key, and content whose `photo.*` image was deleted cannot show the next photo given
+it once published. **Missing descriptions** is the overview's tile (`#tile-descriptions`, `#count-undescribed`, "Images
 not shown until described") and `/admin/worklists/descriptions` (`admin::find_undescribed_places`, over the
 same references as the other worklists, each with its `edit_path`; `add_descriptions_list`, one row per
 place: where, the key, "No description" and an Edit link to its editor), listing every place whose image is
@@ -633,9 +636,12 @@ held to 8 MB, and an SVG 1 MB; no alt text asked, since each place that shows an
 there; every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
 through `/admin/media/people`, where each person's photo is described on their own row (Alt text,
 Credit, Decorative; "Describe this photo, or tick Decorative." refuses a save of a photo with neither, a
-photo changed with the words left as drawn is refused with "Describe this image, or tick Decorative."
-because words are for the photo they were written for, and a photo whose key the image list lacks is
-asked nothing),
+photo's words follow its key, because words are for the photo they were written for: a new key empties
+them (in the browser, `part_toggle.js`'s `data-key-clears`; without JavaScript at the save, when they
+are still as drawn, refused with "Describe this image, or tick Decorative." and shown empty), so the same
+words typed again or Decorative ticked again is accepted, the row's own key typed back brings its own
+words back, the fields are hidden while the row has no photo, and a photo whose key the image list lacks
+is asked nothing),
 as each gallery entry on `/admin/media` is described in its album on its row. An image row on
 `/admin/media` has no words and no Save, only its file and Delete…. The startup gate refuses only a malformed place (see the
 descriptions paragraph below), dropping it with an error line; an image needs no alt text. A key that names nothing renders **nothing** on a public page (no
@@ -692,7 +698,9 @@ candidate that would write it (`places` non-empty or `has_places_section`) as
 `save_result::unmigrated_on_disk`, saying `media::unmigrated_sentence` ("The image list has not been
 updated to per-place descriptions yet. Restart the site to update it, then try again."), because that save
 would drop every other image's words and mark the file migrated so the migration never ran; the migration
-passes `media::save_mode::alt_migration`. A screen that maps the writer's refusals maps that one too.
+passes `media::save_mode::alt_migration`. A screen that maps the writer's refusals maps that one too. The
+reverse is refused in every mode: a candidate without `"places"` over a file that has it would drop every
+place's words (`media::drops_places_sentence`).
 
 **The dev run command needs its docroot allow-list**, or deep paths 404 before reaching the
 app:
@@ -939,7 +947,7 @@ attachment is added. **An image attachment goes through the site's image path**:
 sniffs as JPEG, PNG, WebP or SVG is `media::prepare_upload`'s (40 MB received, shrunk, 8 MB stored,
 an SVG rebuilt by `clean_svg`, its notes said through `media::notes_sentence` on the new row), never
 a copy of it in `src/tasks`, and is served under the media CSP; anything else is the allow-list
-(`media::file_kinds`: PDF, Word, Excel, PowerPoint, CSV, TXT, STEP, STL, F3D) up to Board settings' "Largest task attachment (MB)"
+(`media::file_kinds`: PDF, Word, Excel, PowerPoint, CSV, Text, STEP, STL, F3D) up to Board settings' "Largest task attachment (MB)"
 (`task_settings.max_attachment_mb`, 1 to `tasks::attachment_ceiling_mb()`, which is the running
 server's `max-request-size` less 2 MB, `src/tasks/attachment_limits.hpp`), refused with "This file is
 larger than the board's limit of N MB."; a file over `max-request-size` itself, which Wt refuses first
@@ -1060,7 +1068,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Forty-six headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Forty-seven headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1105,7 +1113,8 @@ stopped being a copy of its own. The forty-fourth, `request_limit`, came with th
 so that every upload's "larger than the server accepts" sentence says the running server's limit
 rather than a size written in. The forty-fifth, `file_types`, came with the team documents page, so that task attachments and the documents page share one list of file kinds, MIME types and labels. The forty-sixth, `download_headers`, came with
 the documents' download, when `/document/` needed the headers `/attachment/` and `/unlisted/` each wrote
-out and a download name. Adding another copy of any of these is the specific mistake
+out and a download name. The forty-seventh, `lock_fault`, came with the deferred minors, when the tray's
+delete needed the documents' test for a busy database. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1686,9 +1695,12 @@ forget to forward it.
 **`src/admin/draft_publish.hpp` — publishing a draft.** `publish_page_draft`, `publish_robot_draft`,
 `publish_sponsor_draft` and `publish_event_draft` (and an `unpublish_*` each) are the only paths from a
 draft to the live site, and each is a kind's `publish_kind_ops` handed to the one sequence below: re-check
-the sign-in and `publish_refusal`, refuse a draft with an image place no placement describes
-(`places_refusal`, Save draft's own check, so an old draft or unsaved copy is refused with "Describe
-this image, or tick Decorative."; an album add likewise with "… photo …"), list the draft's tray photos
+the sign-in and `publish_refusal`, refuse a draft with an image place no placement describes, the place's
+live words for its image counting as one (`places_refusal` over `with_live_words`, Save draft's own check
+as the editor seeds it, so an old draft or unsaved copy with an undescribed place is refused with "Nothing
+was published: Section 1's image <key> has no description. Describe this image, or tick Decorative."; an
+album add likewise, naming the photo and album, with "… photo …"; undoing an album removal asks for no
+words), list the draft's tray photos
 in the image list (media, no words of their own), record History (a publish it cannot record does not
 happen, and the media step is undone), apply the snapshot (content, one immediate transaction; a failure
 undoes the media step and leaves the History entry), the kind's `after_content` (a robot's album move),
@@ -1809,8 +1821,12 @@ csv, txt, step, stl, f3d) and `image_file_kinds` (jpeg, png, webp, svg), with `i
 `is_served_kind`, `file_kind_for_name` (the last extension of a client's name, any case, only for a
 non-image kind: an image is judged by its bytes, never its name), `mime_for_kind` (the three Office
 kinds their real types; CAD and anything unknown `application/octet-stream`) and `type_label` ("Word",
-"Excel", "PowerPoint"…). Header-only, no Wt. Task attachments (`accept_attachment`, `attachment_resource`)
-read it; growing the list is one deliberate edit here, never a second table.
+"Excel", "PowerPoint"…), `kind_list(kinds, last)` (the labels in order, "JPEG, PNG, WebP or SVG": every
+sentence saying what is accepted, the documents form's hint and refusal and the task attachments' among
+them, is built from it) and `is_image_extension` (an image kind's extension or "jpg", any case: a name
+claiming an image the bytes are not). Header-only, no Wt. Task attachments (`accept_attachment`,
+`attachment_resource`) and team documents read it; growing the list is one deliberate edit here, never a
+second table or a sentence written out by hand.
 
 **`src/media/download_headers.hpp` — what a member's file is served with, and its download name.**
 `media::private_file_headers()` is the media CSP, `nosniff` and `Cache-Control: no-store, private`, set
@@ -1820,6 +1836,13 @@ on every response of `/attachment/`, `/unlisted/` and `/document/`, refusals inc
 200 bytes; empty is the caller's to default), and `media::rfc5987_encode` the `filename*=UTF-8''…` value
 that keeps the real name. Header-only, no Wt. **A resource serving a member's file, or offering a
 download name, uses these**, never its own header list or sanitizer.
+
+**`src/db/lock_fault.hpp` — `db::is_lock_fault`, whether a write failed for want of the lock.** A
+`Wt::Dbo::Exception` carries no SQLite code, so this reads the words SQLITE_BUSY and SQLITE_LOCKED put in
+its message ("database is locked", "database table is locked"), which is how a screen tells "try again in
+a moment" from any other fault. Header-only. `document_db`'s `write_under_lock` and the tray's delete
+(`media::delete_tray_photo`) ask it; **a third write that must say "busy" asks it too**, never a third
+substring match.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a

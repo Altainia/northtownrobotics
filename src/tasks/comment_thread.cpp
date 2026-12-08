@@ -15,6 +15,7 @@
 #include <system_error>
 #include <utility>
 
+#include "media/file_types.hpp"
 #include "media/request_limit.hpp"
 #include "media/upload_guard.hpp"
 #include "tasks/activity_feed.hpp"
@@ -59,11 +60,12 @@ namespace tasks
 			case attachment_error::too_large:
 				return board_limit_sentence(limit_mb);
 			case attachment_error::not_an_image:
-				return "That file's name says it is an image (JPEG, PNG, WebP or SVG), but its contents are not one. "
-				       "Nothing was attached.";
+				return "That file's name says it is an image (" + media::kind_list(media::image_file_kinds, " or ") +
+				       "), but its contents are not one. Nothing was attached.";
 			case attachment_error::disallowed_type:
-				return "That file's type isn't on the allow-list for task attachments (PDF, Word, Excel, PowerPoint, CSV, "
-				       "TXT, STEP, STL, F3D, JPEG, PNG, WebP, SVG). Nothing was attached.";
+				return "That file's type isn't on the allow-list for task attachments (" +
+				       media::kind_list(media::file_kinds, ", ") + ", " + media::kind_list(media::image_file_kinds, ", ") +
+				       "). Nothing was attached.";
 			case attachment_error::bad_name:
 				return "That file's name has no usable extension, so its type can't be determined. Nothing was "
 				       "attached.";
@@ -726,9 +728,10 @@ namespace tasks
 		ui::add_tagged(form, "legend", "Attach a file");
 		// What may be attached, and how large, before anything is chosen.
 		ui::add_paragraph(form,
-		                  "Images (JPEG, PNG, WebP or SVG) up to " + std::to_string(image_received_mb) +
+		                  "Images (" + media::kind_list(media::image_file_kinds, " or ") + ") up to " +
+		                    std::to_string(image_received_mb) +
 		                    " MB, resized and stripped of camera details. "
-		                    "Other files (PDF, Word, Excel, PowerPoint, CSV, TXT, STEP, STL or F3D) up to " +
+		                    "Other files (" + media::kind_list(media::file_kinds, " or ") + ") up to " +
 		                    std::to_string(board_limit_mb(m_db)) + " MB.")
 		  ->setStyleClass("field-help attachment-limits");
 

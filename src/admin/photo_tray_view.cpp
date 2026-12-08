@@ -22,6 +22,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_worklists.hpp"
+#include "admin/media_worklist.hpp"
 #include "admin/revocation.hpp"
 #include "admin/upload_form.hpp"
 #include "attendance/team_clock.hpp"
@@ -265,7 +266,7 @@ namespace admin
 
 		std::set<std::string> photo_tray_screen::taken_keys()
 		{
-			return tray_taken_keys(m_manifest, m_drafts);
+			return tray_taken_keys(m_manifest, m_drafts, m_content);
 		}
 
 		void photo_tray_screen::build_list()
@@ -425,19 +426,23 @@ namespace admin
 				finish(true, "Nothing was deleted: you can delete only photos you uploaded.");
 				return;
 			}
-			std::set<std::string> copy_only;
-			const auto            used_by = draft_uses(&copy_only);
-			if(copy_only.contains(photo->key))
-			{
-				finish(true, "Nothing was deleted. " + std::string{copies_use_sentence});
-				return;
-			}
-			if(const auto used = used_by.find(photo->key); used != used_by.end())
-			{
-				finish(true, "Nothing was deleted. It is used in " + used->second + ".");
-				return;
-			}
-			if(const auto error = media::delete_tray_photo(m_tray, m_media_dir, id); !error.empty())
+			// Asked under the delete's write lock: drafts and unsaved copies
+			// are in the same database file, so none can start using the
+			// photo between this answer and the delete.
+			const auto in_use = [this](const media::tray_photo& held) -> std::string {
+				std::set<std::string> copy_only;
+				const auto            used_by = draft_uses(&copy_only);
+				if(copy_only.contains(held.key))
+				{
+					return "Nothing was deleted. " + std::string{copies_use_sentence};
+				}
+				if(const auto used = used_by.find(held.key); used != used_by.end())
+				{
+					return "Nothing was deleted. It is used in " + used->second + ".";
+				}
+				return {};
+			};
+			if(const auto error = media::delete_tray_photo(m_tray, m_media_dir, id, in_use); !error.empty())
 			{
 				finish(true, error);
 				return;
@@ -500,7 +505,7 @@ namespace admin
 		}
 	} // namespace
 
-	std::set<std::string> tray_taken_keys(media::manifest_writer& manifest, draft_db& drafts)
+	std::set<std::string> tray_taken_keys(media::manifest_writer& manifest, draft_db& drafts, content_db& content)
 	{
 		std::set<std::string> taken = drafts.keys_in_use();
 		const auto            doc   = manifest.load().document;
@@ -509,25 +514,19 @@ namespace admin
 			taken.insert(asset.key);
 		}
 		// Every key the image list still NAMES, listed or not: a place left
-		// behind (a removal that failed, or one from before deletes took
-		// their places) or an entry whose image was removed would otherwise
+		// behind (a removal that failed) or an entry whose image was removed would otherwise
 		// hand its words, or its use, to the next tray photo given that
 		// neutral key.
 		for(const auto& place: doc.places)
 		{
 			taken.insert(place.image_key);
 		}
-		for(const auto& item: doc.media_items)
+		// And every key live content or an entry names, listed or not: a
+		// section, robot or sponsor whose photo.* entry was deleted would
+		// otherwise show the next tray photo given that key once published.
+		for(const auto& ref: collect_image_references(content, doc))
 		{
-			taken.insert(item.asset_key);
-		}
-		for(const auto& person: doc.alumni)
-		{
-			taken.insert(person.asset_key);
-		}
-		for(const auto& person: doc.staff)
-		{
-			taken.insert(person.asset_key);
+			taken.insert(ref.key);
 		}
 		taken.erase(std::string{});
 		return taken;

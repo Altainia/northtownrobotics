@@ -100,7 +100,7 @@ TEST_CASE("accept_document refuses a fake image and a type not on the list, in t
 		const auto refused = documents::accept_document(name, "MZ...");
 		REQUIRE_FALSE(refused.has_value());
 		CHECK(refused.error() ==
-		      "That file type is not accepted. Accepted: PDF, Word, Excel, PowerPoint, CSV, text, STEP, STL, F3D and "
+		      "That file type is not accepted. Accepted: PDF, Word, Excel, PowerPoint, CSV, Text, STEP, STL, F3D and "
 		      "images (JPEG, PNG, WebP, SVG).");
 	}
 
