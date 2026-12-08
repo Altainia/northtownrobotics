@@ -95,6 +95,12 @@ namespace
 		return scratch.tableCreationSql();
 	}
 
+	// One row per place: upsert_place serialises its find-then-insert, and
+	// the index is what makes a second row impossible (find_place's
+	// resultValue() throws on two). Built by version 3 on an upgraded
+	// database and by the constructor on a fresh one.
+	constexpr const char* place_index_sql = "create unique index if not exists idx_place_place on place (place)";
+
 	bool has_column(Wt::Dbo::Session& session, const std::string& table, const std::string& column)
 	{
 		return session.query<int>("select count(*) from pragma_table_info(?) where name = ?")
@@ -139,6 +145,7 @@ namespace
 		{
 			session.execute(place_creation_sql());
 		}
+		session.execute(place_index_sql);
 	}
 
 	// The media domain's first real migration. Every deployed northtown.db is
@@ -216,6 +223,11 @@ media_db::media_db(const std::string& db_path)
 		  session.mapClass<place_record>("place");
 	  },
 	  media_migrations());
+	// createTables() builds no index: a fresh database gets the place key's
+	// here (an upgraded one from version 3; "if not exists" either way).
+	Wt::Dbo::Transaction t{m_dbo};
+	m_dbo.execute(place_index_sql);
+	t.commit();
 }
 
 void media_db::upsert_asset(const asset_entry& e)

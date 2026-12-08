@@ -595,14 +595,22 @@ album photo, a coach, an alumnus) has "Alt text", "Credit" and "Decorative (scre
 Decorative."), a publish writes only its own places' words, and Media, People and the picker edit places
 (the review popups' "Used in" fact, each place with its words, "Decorative" or "No description"; the
 picker's search reads the words of every place using an image, and choosing never copies them). **A
-delete takes its places**: a page's delete its sections', a robot's or sponsor's its own, a publish the
-sections it drops, and a page's History revert (which gives every section a new id) the old ids', each
-through `admin::remove_places` (`draft_publish_steps.hpp`), `write_place_words` with an empty image key,
-**after** the content delete commits; a removal that fails (the image list unreadable or holding an error
-elsewhere) is logged by place key and said beside the delete (`places_left_sentence`), never undone or
-blocking: a stale place draws nothing, because words count only for the image they were written for and
-ids are never reused. Over an image list not yet migrated there are no places to remove. A History revert
-restores content, never descriptions: the restored sections are undescribed. **A tray key is never one the
+delete takes its places**: a page's delete its sections', a robot's or sponsor's its own and a publish the
+sections it drops, each through `admin::remove_places` (`draft_publish_steps.hpp`), `write_place_words`
+with an empty image key, **after** the content delete commits; a removal that fails (the image list
+unreadable or holding an error elsewhere) is logged with its place keys (never the words) and said beside
+the delete (`places_left_sentence`), never undone or blocking: a stale place draws nothing, because words
+count only for the image they were written for and section ids are never reused. Over an image list not yet
+migrated there are no places to remove. **Deleting an image takes every place written for it**
+(`admin::detach_asset` erases each place whose `image_key` is the key, in the same save as the image, for
+the Media Delete and a person-photo takedown alike), so a stale place's words never outlive the photo. **A
+page's History revert** gives every section a new id: `admin::move_places_after_revert`
+(`places_after_revert`, pure, in one `write_place_words` save) removes the old ids' places and gives a
+restored image section the words of the one removed place written for its image, when exactly one removed
+place and exactly one restored section have that image; anything else is undescribed, and the message
+counts them ("N images on this page now need a description: Missing descriptions lists them."). Otherwise
+a History revert restores content, never descriptions: a restored robot hero or sponsor logo keeps only
+the words its place still holds for that image. **A tray key is never one the
 image list still names** (`admin::tray_taken_keys`: every listed key, every place's `image_key`, and every
 album, coach and alumnus key), so a stale place cannot hand its words to a new photo given the same neutral
 key. **Missing descriptions** is the overview's tile (`#tile-descriptions`, `#count-undescribed`, "Images
@@ -672,9 +680,13 @@ manifest with no `"places"`: each image section (`content::section_asset_key_is_
 gallery's album name), robot hero and sponsor logo gets a `"places"` entry with its image's old alt and
 credit, every album item, coach and alumnus with a photo gets them on its entry, an image with blank old
 alt gives nothing (undescribed, never a blank entry), and it saves with `"places"` present (empty when
-nothing uses an image) through `manifest_writer::save`, which takes a backup. A refused save (changed on
-disk, unreadable, any validation error in the file) leaves the file as it was, prints why to stderr, and
-runs again at the next start; until it succeeds the manifest stays unmigrated. **Only the migration may
+nothing uses an image) through `manifest_writer::save`, which takes a backup. **A validation error the
+file on disk already has does not refuse it** (an image's file gone by hand, a duplicated row: in
+`save_mode::alt_migration` the save accepts errors the on-disk document has, and refuses only one the
+migration would add), and the scan then reports and drops that entry as it always has. A refused save
+(changed on disk, unreadable, or an error of its own) leaves the file as it was, prints why to stderr,
+saying images are not shown on the site until it succeeds, and runs again at the next start; until then
+the manifest stays unmigrated and no image is drawn. **Only the migration may
 write the first `"places"`**: while the file on disk has none, `manifest_writer::save` refuses any other
 candidate that would write it (`places` non-empty or `has_places_section`) as
 `save_result::unmigrated_on_disk`, saying `media::unmigrated_sentence` ("The image list has not been

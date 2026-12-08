@@ -1,3 +1,4 @@
+#include <Wt/Dbo/Exception.h>
 #include <Wt/Dbo/Session.h>
 #include <Wt/Dbo/Transaction.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
@@ -654,6 +655,31 @@ namespace
 	}
 
 	constexpr const char* place_table = "select count(*) from sqlite_master where type = 'table' and name = 'place'";
+	constexpr const char* place_index =
+	  "select count(*) from sqlite_master where type = 'index' and name = 'idx_place_place' and sql like '%UNIQUE%'";
+
+	// A second row for a place key, written past media_db: the unique index
+	// refuses it.
+	bool second_row_for_one_place_refused(const std::string& file)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file));
+		try
+		{
+			Wt::Dbo::Transaction t{session};
+			for(int i = 0; i < 2; ++i)
+			{
+				session.execute("insert into place (version, place, image_key, alt_text, credit, decorative) "
+				                "values (0, 'section:77', 'k', 'a', '', 0)");
+			}
+			t.commit();
+		}
+		catch(const Wt::Dbo::Exception&)
+		{
+			return true;
+		}
+		return false;
+	}
 } // namespace
 
 TEST_CASE("the media domain migrates 2 -> 3 in place, keeping its rows", "[media_db][migration]")
@@ -690,6 +716,8 @@ TEST_CASE("the media domain migrates 2 -> 3 in place, keeping its rows", "[media
 	CHECK(column_count(file, "staff") == 3);
 	CHECK(column_count(file, "alumni") == 3);
 	CHECK(raw_int(file, place_table) == 1);
+	CHECK(raw_int(file, place_index) == 1);
+	CHECK(second_row_for_one_place_refused(file));
 
 	// A second open does nothing and throws nothing.
 	{
@@ -711,6 +739,8 @@ TEST_CASE("a fresh media database has the place table and the words columns", "[
 	CHECK(column_count(file, "staff") == 3);
 	CHECK(column_count(file, "alumni") == 3);
 	CHECK(raw_int(file, place_table) == 1);
+	CHECK(raw_int(file, place_index) == 1);
+	CHECK(second_row_for_one_place_refused(file));
 }
 
 TEST_CASE("a place's words are stored, found, replaced and pruned", "[media_db][places]")

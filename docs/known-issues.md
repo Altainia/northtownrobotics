@@ -4789,17 +4789,33 @@ vertically and never the window sideways.
 
 ## Alt text per use: deletes and stale places
 
-- **A delete removes its places after the content, never with it.** A page, robot or sponsor delete (and
-  a page's History revert, which gives every section a new id) commits the content first, then removes
-  the places in one image-list save (`admin::remove_places`). When that save cannot run (the image list
-  unreadable, or holding an error elsewhere such as a listed file removed by hand), the content stays
-  deleted, the editor says "Its image descriptions could not be removed from the image list, but
-  nothing shows them now." instead of going back to the list, and the place stays in
-  `media/manifest.json`. That is harmless to the site: a place's words draw only for the image they were
-  written for, and content ids are never reused (a History restore of a deleted robot or sponsor reuses
-  its id, but the delete already removed its place). The stale entry is left until someone removes it by
-  hand; nothing lists it.
-- **A History restore brings back content, not words.** A restored section, robot hero or sponsor logo
+- **The migration keeps the errors a manifest already has.** `media::migrate_alt_to_places` saves with
+  `save_mode::alt_migration`, which accepts a validation error the file on disk already has (an image's
+  file removed by hand, a duplicated album or staff row) and refuses only one the migration itself would
+  add. The bad entry is written back as it was, and the scan drops it and reports it at every start, as it
+  did before. Only a changed, unreadable or newly invalid file refuses the migration, and then its stderr
+  line says images are not shown on the site until it succeeds: an unmigrated manifest has no place words,
+  so nothing is drawn.
+
+- **A delete removes its places after the content, never with it.** A page, robot or sponsor delete
+  commits the content first, then removes the places in one image-list save (`admin::remove_places`).
+  When that save cannot run (the image list unreadable, or holding an error elsewhere such as a listed
+  file removed by hand), the content stays deleted, the editor says "Its image descriptions could not be
+  removed from the image list, but nothing shows them now." instead of going back to the list, the place
+  keys are logged, and the place stays in `media/manifest.json`. That is harmless to the site: a place's
+  words draw only for the image they were written for, and section ids are never reused. A History
+  restore of a deleted robot or sponsor does reuse its id: the delete normally removed its place, but when
+  that removal failed, the restored item gets its own old words back, for the same image only. The stale
+  entry is left until someone removes it by hand or deletes its image (deleting an image removes every
+  place written for it, `admin::detach_asset`); nothing lists it.
+- **A page's History revert moves words only when the match is certain.** The revert gives every section
+  a new id. A restored image section takes the words of the removed place written for its image when
+  exactly one removed place and exactly one restored section have that image; two sections showing the
+  same image are ambiguous and both are left undescribed, as is a section whose snapshot names a
+  different image. The success message counts the images left needing a description. If the image-list
+  save fails, no words move, the old places stay (stale, drawing nothing) and the message says so.
+- **A History restore otherwise brings back content, not words.** A restored robot hero or sponsor logo
+  draws only with words its place still holds for that image; a restored section with no certain match
   is undescribed, drawn as nothing and listed on Missing descriptions until a coach describes it.
 - **A neutral tray key avoids every key the image list names**, not only the listed ones
   (`admin::tray_taken_keys`): a stale place, or an album, coach or alumnus entry whose image was removed,
