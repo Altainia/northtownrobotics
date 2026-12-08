@@ -97,6 +97,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-06-editors-design.md` — group 5: event date and time controls with All
   day and "Happening now", the Markdown toolbar with its link popup and per-field preview, @mention
   suggestions, and task attachments taking the site's images with a Board limit for other files
+- `docs/superpowers/specs/2026-12-07-team-documents-design.md` — team documents: `/documents` for
+  every signed-in role, each document open to the roles a coach ticked, the Site admin Documents tab,
+  and why `/document/<id>` is checked on every request and the files are stored byte for byte
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -552,6 +555,27 @@ as it arrives (a `MutationObserver`), before any list opens; a polite `#mention-
 names are listed, put in place empty when the field takes the focus and filled on a later tick (a live
 region that arrives holding its text is often not read).
 Without JavaScript there is no list, and typing a name mentions as before.
+
+Team documents (spec `2026-12-07-team-documents-design.md`) is complete: the `documents` domain and
+`src/documents/` (headings, documents, a document's roles one bit set, `documents::may_open`), the
+members' `/documents` page, the `/document/<id>` download (hazards, below), and the Site admin
+**Documents** tab, `/admin/documents` (`src/admin/documents_admin.cpp`, `administer_site` only, last in
+the Content row): a section per heading with Move up / Move down, Rename… and Delete… (only when empty:
+"Move or delete its documents first."), and per document Move up / Move down, Edit… and Delete…, every
+press re-checking the sign-in and `administer_site`. **Adding and editing is one form**,
+`admin::document_form` (`#documents-form`), in `#documents-dialog` or, without JavaScript, on
+`/admin/documents/new` and `/admin/documents/<id>`: File (adding only), Title, Description (one line,
+optional), Heading (the first by default), "Who can open it" (five `ui::form_checkbox`es,
+`#documents-role-<role>`), the upload note and Save. **Upload and the first save are one press**: with
+JavaScript Save starts the upload and `uploaded()` delivers it, without it the file came with the post,
+and either way `document_form::deliver` checks every field (each refusal on its field, the typing kept),
+holds the file to `tasks::attachment_ceiling_mb()` ("This file is larger than the limit of N MB."),
+then `documents::accept_document` and `add_document`; an edit is `document_db::update_document` and
+never offers a file. A request over `max-request-size` is `fileTooLarge`, said with
+`media::server_refused_sentence("uploaded")`. "+ Add document" with no heading yet says "Add a heading
+first." and opens nothing. `document_db`'s heading and update writes throw a `Wt::Dbo::Exception` when
+the lock is not had; the tab's presses turn that into `busy` ("nothing changed") through its own
+`guarded`, and a busy heading save keeps its popup and the typing.
 
 ## Project-specific hazards
 
@@ -1707,9 +1731,10 @@ pass.
 when a `main` test fails. It holds states global to the shared server: today the empty-inbox axe
 scan, whose setup deletes only messages from the suite's `@example.invalid` senders and fails on
 any other, and the empty `/documents` scan for a parent (`empty-documents.spec.ts`), whose setup removes
-only documents under the suite's "E2E …" headings and fails on any other. Specs seed documents straight
-into the server's database and `media/documents/` (`e2e/document-fixtures.ts`, until the coaches' upload
-screen exists) and remove them when done. The admin overview with no tiles ("Nothing needs attention right now.") cannot be
+only documents under the suite's "E2E …" headings and fails on any other. Specs that need a document
+already in place seed it straight into the server's database and `media/documents/`
+(`e2e/document-fixtures.ts`) and remove it when done; `documents-admin.spec.ts` uploads, edits and
+deletes through the Documents tab itself. The admin overview with no tiles ("Nothing needs attention right now.") cannot be
 reached on the shared server at all, so
 `e2e/specs/glance-empty.spec.ts` starts a second server of its own, on port 9121.
 A third project, `webkit-iphone`, runs `board-drag.spec.ts` alone again in WebKit (Safari's

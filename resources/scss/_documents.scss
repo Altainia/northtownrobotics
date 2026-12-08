@@ -91,3 +91,24 @@
   gap: v.$space-sm;
   margin-top: v.$space-md;
 }
+
+// The add and edit form (documents_admin.cpp's document_form): the roles a
+// fieldset of five boxes, each with its label beside it.
+.documents-roles {
+  border: 0;
+  margin: v.$space-md 0 0;
+  padding: 0;
+
+  legend {
+    font-weight: 600;
+    padding: 0;
+    margin-bottom: v.$space-xs;
+  }
+}
+
+.documents-role-option {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+  padding: v.$space-xs 0;
+}

@@ -1,11 +1,19 @@
 #include <Wt/Test/WTestEnvironment.h>
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/WApplication.h>
+#include <Wt/WCheckBox.h>
+#include <Wt/WComboBox.h>
+#include <Wt/WFileUpload.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -14,6 +22,8 @@
 #include "auth/role.hpp"
 #include "documents/document_db.hpp"
 #include "documents/document_store.hpp"
+#include "media/request_limit.hpp"
+#include "request_limit_guard.hpp"
 #include "widgets/modal_dialog.hpp"
 
 // The Site admin Documents tab (spec 2026-12-07-team-documents-design.md,
@@ -372,4 +382,309 @@ TEST_CASE("the delete page deletes the document and the heading page renames", "
 	auto heading_delete = f.open("/admin/documents/headings/" + std::to_string(trips) + "/delete");
 	click(*heading_delete, "documents-delete-heading-action");
 	CHECK(f.db.headings().empty());
+}
+
+// ── Adding and editing a document (Task 6) ──────────────────────────────────
+
+namespace
+{
+	void tick(Wt::WWidget& root, const std::string& id, bool on = true)
+	{
+		auto* const box = find_by_id<Wt::WCheckBox>(root, id);
+		REQUIRE(box != nullptr);
+		box->setChecked(on);
+	}
+
+	admin::document_form& form_in(Wt::WWidget& root)
+	{
+		auto* const form = find_by_id<admin::document_form>(root, "documents-form");
+		REQUIRE(form != nullptr);
+		return *form;
+	}
+
+	std::string read_bytes(const std::filesystem::path& path)
+	{
+		std::ifstream in{path, std::ios::binary};
+		return std::string{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+	}
+
+	std::string value_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const control = find_by_id<Wt::WFormWidget>(root, id);
+		REQUIRE(control != nullptr);
+		return control->valueText().toUTF8();
+	}
+
+	const std::string pdf = "%PDF-1.4 the permission slip";
+} // namespace
+
+TEST_CASE("+ Add document with no heading yet says so and opens nothing", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	auto                       screen = f.open();
+
+	click(*screen, "documents-add");
+	CHECK(summary(*screen) == "Add a heading first.");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+}
+
+TEST_CASE("the add popup holds every field, and each refusal is said on its field with the rest kept",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	f.heading("Field trips");
+	auto screen = f.open();
+
+	click(*screen, "documents-add");
+	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	const auto html = render(*screen);
+	for(const auto* id: {"documents-file", "documents-title", "documents-description", "documents-heading-select",
+	                     "documents-role-student", "documents-role-parent", "documents-role-mentor",
+	                     "documents-role-coach", "documents-role-admin", "documents-upload-note", "documents-save"})
+	{
+		INFO(id);
+		CHECK(has(html, "id=\"" + std::string{id} + "\""));
+	}
+	CHECK(has(html, "Files are shared exactly as uploaded, including any location a camera saved in a photo."));
+	CHECK(has(html, ">Who can open it<"));
+	CHECK(at(html, ">Students<") < at(html, ">Parents<"));
+	CHECK(at(html, ">Parents<") < at(html, ">Mentors<"));
+	CHECK(at(html, ">Mentors<") < at(html, ">Coaches<"));
+	CHECK(at(html, ">Coaches<") < at(html, ">Admins<"));
+
+	// No file: said on the file, and the title and the tick kept.
+	type_into(*screen, "documents-title", "Permission slip");
+	tick(*screen, "documents-role-parent");
+	click(*screen, "documents-save");
+	CHECK(text_of(*screen, "documents-file-error") == "Choose a file to upload.");
+	CHECK(value_of(*screen, "documents-title") == "Permission slip");
+	CHECK(find_by_id<Wt::WCheckBox>(*screen, "documents-role-parent")->isChecked());
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+
+	// No title.
+	type_into(*screen, "documents-title", "   ");
+	form_in(*screen).deliver("slip.pdf", pdf);
+	CHECK(text_of(*screen, "documents-title-error") == "Give the document a title.");
+	CHECK(text_of(*screen, "documents-file-error").empty());
+	CHECK(find_by_id<Wt::WCheckBox>(*screen, "documents-role-parent")->isChecked());
+
+	// No role.
+	type_into(*screen, "documents-title", "Permission slip");
+	tick(*screen, "documents-role-parent", false);
+	form_in(*screen).deliver("slip.pdf", pdf);
+	CHECK(text_of(*screen, "documents-roles-error") == "Choose at least one role.");
+	CHECK(text_of(*screen, "documents-title-error").empty());
+	CHECK(value_of(*screen, "documents-title") == "Permission slip");
+
+	// A file of a kind not taken, and one named as an image that is not one.
+	tick(*screen, "documents-role-parent");
+	form_in(*screen).deliver("setup.exe", "MZ");
+	CHECK(text_of(*screen, "documents-file-error") ==
+	      "That file type is not accepted. Accepted: PDF, Word, Excel, PowerPoint, CSV, text, STEP, STL, F3D and "
+	      "images (JPEG, PNG, WebP, SVG).");
+	form_in(*screen).deliver("photo.jpg", "not a picture");
+	CHECK(text_of(*screen, "documents-file-error") == "That file is named as an image but is not one.");
+
+	CHECK(f.db.documents().empty());
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+}
+
+TEST_CASE("a valid add creates the row and the file, byte for byte, and closes the popup", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	f.heading("Forms");
+	const auto trips = f.heading("Field trips");
+	auto       screen = f.open();
+
+	click(*screen, "documents-add");
+	type_into(*screen, "documents-title", "  Permission slip ");
+	type_into(*screen, "documents-description", "Sign and return by Friday.");
+	find_by_id<Wt::WComboBox>(*screen, "documents-heading-select")->setCurrentIndex(1);
+	tick(*screen, "documents-role-parent");
+	tick(*screen, "documents-role-mentor");
+	form_in(*screen).deliver("C:\\fakepath\\slip.pdf", pdf);
+
+	const auto docs = f.db.documents();
+	REQUIRE(docs.size() == 1);
+	const auto& d = docs.front();
+	CHECK(d.title == "Permission slip");
+	CHECK(d.description == "Sign and return by Friday.");
+	CHECK(d.heading_id == trips);
+	CHECK(d.roles == (role_bit(auth::role::parent) | role_bit(auth::role::mentor)));
+	CHECK(d.kind == "pdf");
+	CHECK(d.uploaded_by == f.coach_id);
+	CHECK(read_bytes(documents::stored_path(f.fixture.media_root, d.id, "pdf")) == pdf);
+
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	CHECK(has(render(*screen), "id=\"documents-row-" + std::to_string(d.id) + "\""));
+	CHECK(text_of(*screen, "documents-admin-live") == "Added Permission slip.");
+}
+
+TEST_CASE("a file over the limit is refused with the limit, and one the server refused with the server's",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(4LL * 1024 * 1024);
+
+	documents_admin_fixture f;
+	f.heading("Field trips");
+	auto screen = f.open();
+	click(*screen, "documents-add");
+	type_into(*screen, "documents-title", "Plan");
+	tick(*screen, "documents-role-parent");
+
+	// 4 MB less the 2 MB margin: 2 MB is the largest.
+	form_in(*screen).deliver("plan.pdf", "%PDF" + std::string(2 * 1024 * 1024, 'x'));
+	CHECK(text_of(*screen, "documents-file-error") == "This file is larger than the limit of 2 MB.");
+	CHECK(f.db.documents().empty());
+
+	media::set_max_request_bytes(20LL * 1024 * 1024);
+	auto* const upload = find_by_id<Wt::WFileUpload>(*screen, "documents-file");
+	REQUIRE(upload != nullptr);
+	upload->fileTooLarge().emit(21LL * 1024 * 1024);
+	CHECK(text_of(*screen, "documents-file-error") ==
+	      "That file is larger than the server accepts (20 MB). Nothing was uploaded.");
+	CHECK(value_of(*screen, "documents-title") == "Plan");
+}
+
+TEST_CASE("edit changes title, description, heading and roles, and never offers a file", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	f.heading("Field trips");
+	const auto forms = f.heading("Forms");
+	const auto slip  = f.document(f.db.headings().front().id, "Permission slip");
+	auto       screen = f.open();
+
+	click(*screen, "documents-edit-" + std::to_string(slip));
+	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	const auto html = render(*screen);
+	CHECK_FALSE(has(html, "id=\"documents-file\""));
+	CHECK_FALSE(has(html, "id=\"documents-upload-note\""));
+	CHECK(value_of(*screen, "documents-title") == "Permission slip");
+	CHECK(find_by_id<Wt::WCheckBox>(*screen, "documents-role-parent")->isChecked());
+	CHECK_FALSE(find_by_id<Wt::WCheckBox>(*screen, "documents-role-student")->isChecked());
+
+	type_into(*screen, "documents-title", "Signed slip");
+	type_into(*screen, "documents-description", "Bring it Monday.");
+	find_by_id<Wt::WComboBox>(*screen, "documents-heading-select")->setCurrentIndex(1);
+	tick(*screen, "documents-role-student");
+	click(*screen, "documents-save");
+
+	const auto d = f.db.find(slip);
+	REQUIRE(d.has_value());
+	CHECK(d->title == "Signed slip");
+	CHECK(d->description == "Bring it Monday.");
+	CHECK(d->heading_id == forms);
+	CHECK(d->roles == (role_bit(auth::role::student) | role_bit(auth::role::parent)));
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	CHECK(text_of(*screen, "documents-admin-live") == "Saved Signed slip.");
+}
+
+TEST_CASE("an edit saved after another session deleted the document says so, and closes", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	const auto                 trips = f.heading("Field trips");
+	const auto                 slip  = f.document(trips, "Permission slip");
+	auto                       screen = f.open();
+
+	click(*screen, "documents-edit-" + std::to_string(slip));
+	REQUIRE(documents::remove_document(f.db, f.fixture.media_root, slip).has_value());
+	click(*screen, "documents-save");
+	CHECK(summary(*screen) == "That document no longer exists.");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	CHECK_FALSE(has(render(*screen), "documents-row-" + std::to_string(slip)));
+}
+
+TEST_CASE("the no-JavaScript add and edit pages", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication        app{environment};
+	documents_admin_fixture f;
+
+	// No heading yet: said, and no form.
+	{
+		const auto html = render(*f.open("/admin/documents/new"));
+		CHECK(has(html, "Add a heading first."));
+		CHECK_FALSE(has(html, "id=\"documents-file\""));
+	}
+
+	const auto trips = f.heading("Field trips");
+	const auto slip  = f.document(trips, "Permission slip");
+	{
+		const auto html = render(*f.open("/admin/documents/new"));
+		CHECK(has(html, "id=\"documents-file\""));
+		CHECK(has(html, "id=\"documents-upload-note\""));
+		CHECK(has(html, "id=\"documents-back\""));
+	}
+	auto edit = f.open("/admin/documents/" + std::to_string(slip));
+	CHECK_FALSE(has(render(*edit), "id=\"documents-file\""));
+	type_into(*edit, "documents-title", "Signed slip");
+	tick(*edit, "documents-role-student");
+	click(*edit, "documents-save");
+	CHECK(f.db.find(slip)->title == "Signed slip");
+	CHECK(f.db.find(slip)->roles == (role_bit(auth::role::student) | role_bit(auth::role::parent)));
+
+	// Saving with no file, without JavaScript: said on the file.
+	auto add = f.open("/admin/documents/new");
+	type_into(*add, "documents-title", "Plan");
+	tick(*add, "documents-role-parent");
+	click(*add, "documents-save");
+	CHECK(text_of(*add, "documents-file-error") == "Choose a file to upload.");
+
+	// A document that is gone.
+	CHECK(has(render(*f.open("/admin/documents/999999")), "That document no longer exists."));
+}
+
+TEST_CASE("a heading rename held up by a busy database keeps the popup and the typing", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	const auto                 trips = f.heading("Field trips");
+	auto                       screen = f.open();
+
+	click(*screen, "documents-heading-rename-" + std::to_string(trips));
+	type_into(*screen, "documents-heading-title", "Trips");
+	{
+		// Another connection holds the write past the busy timeout.
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(f.fixture.db_path.string()));
+		Wt::Dbo::Transaction held{other};
+		other.execute("create table if not exists held_write_probe (x integer)");
+		other.execute("insert into held_write_probe (x) values (1)");
+		click(*screen, "documents-heading-save");
+		held.commit();
+	}
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "documents-heading-dialog")->is_open());
+	CHECK(text_of(*screen, "documents-heading-dialog-summary") == documents::heading_sentence_for(documents::document_error::busy));
+	CHECK(value_of(*screen, "documents-heading-title") == "Trips");
+	CHECK(f.db.headings().front().title == "Field trips");
+}
+
+TEST_CASE("a heading delete refused for its documents shows the documents another session added",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	const auto                 trips = f.heading("Field trips");
+	auto                       screen = f.open();
+
+	const auto slip = f.document(trips, "Permission slip");
+	click(*screen, "documents-heading-delete-" + std::to_string(trips));
+	CHECK(summary(*screen) == "Move or delete its documents first.");
+	CHECK(has(render(*screen), "id=\"documents-row-" + std::to_string(slip) + "\""));
 }

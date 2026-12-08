@@ -5,9 +5,9 @@ import { mediaDir, serverDatabaseFile } from './playwright.config';
 
 // Team documents, seeded straight into the server's database and its
 // media/documents/ directory: a heading row, a document row and the file
-// document_store would have written (<media>/documents/<id>.<kind>). The
-// coaches' upload screen is a later task's; until it exists, this is how a
-// spec puts a document on /documents. Every seeded document is the spec's own
+// document_store would have written (<media>/documents/<id>.<kind>): how a
+// spec puts a document in place without driving the Documents tab's upload
+// (documents-admin.spec.ts drives that). Every seeded document is the spec's own
 // heading, so removeSeededDocument takes the heading with it and touches
 // nothing another spec made.
 

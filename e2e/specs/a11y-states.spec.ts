@@ -117,6 +117,26 @@ type Session = 'signed out' | 'coach' | 'admin' | 'parent';
 // cleanup().
 const seededDocuments = new Map<string, SeededDocument>();
 
+// The documents admin states each seed a heading and a document of their own,
+// per state and scheme, and remove them in cleanup().
+const adminDocuments = new Map<string, SeededDocument>();
+
+function seedAdminDocument(state: string, scheme: Scheme): SeededDocument {
+  const doc = seedDocument({
+    heading: `E2E a11y documents admin ${state} (${scheme})`,
+    title: `E2E a11y admin document ${state} (${scheme})`,
+    roles: ['parent'],
+    bytes: pdfBytes(`a11y admin ${state} ${scheme}`),
+  });
+  adminDocuments.set(`${state} ${scheme}`, doc);
+  return doc;
+}
+
+function removeAdminDocument(state: string, scheme: Scheme) {
+  removeSeededDocument(adminDocuments.get(`${state} ${scheme}`));
+  adminDocuments.delete(`${state} ${scheme}`);
+}
+
 // The finger the phone mid-drag state keeps down between reach() and undo().
 let heldFinger: CDPSession | null = null;
 
@@ -5171,6 +5191,89 @@ const states: PageState[] = [
       removeSeededDocument(seededDocuments.get(scheme));
       seededDocuments.delete(scheme);
     },
+  },
+  // The Site admin Documents tab's popups, and the add form as a page. Each
+  // seeds a heading and a document of its own (an add needs a heading; the
+  // delete question and the rename need something to ask about).
+  {
+    name: 'documents admin, add dialog open',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      seedAdminDocument('add', scheme);
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, '#documents-add');
+      await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#documents-dialog[open]',
+      '#documents-file-group input[type="file"]',
+      '#documents-upload-note',
+      'label[for="documents-title"]',
+      'label[for="documents-description"]',
+      'label[for="documents-heading-select"]',
+      'fieldset#documents-roles legend',
+      'label[for="documents-role-parent"]',
+      '#documents-save',
+      '#documents-cancel',
+    ],
+    cleanup: (scheme) => removeAdminDocument('add', scheme),
+  },
+  {
+    name: 'documents admin, add dialog open with a refusal',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      seedAdminDocument('refusal', scheme);
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, '#documents-add');
+      await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+      await submitForm(page, [['#documents-title', 'E2E a11y refused']], '#documents-save');
+      await expect(page.locator('#documents-file-error')).toHaveText('Choose a file to upload.');
+    },
+    present: ['#documents-dialog-summary', '#documents-file-error', '#documents-roles-error', '#documents-save'],
+    cleanup: (scheme) => removeAdminDocument('refusal', scheme),
+  },
+  {
+    name: 'documents admin, delete question open',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('delete', scheme);
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, `#documents-delete-${doc.id}`);
+      await expect(page.locator('dialog#documents-confirm[open]')).toBeVisible();
+    },
+    present: ['dialog#documents-confirm[open]', '#documents-delete-document-safe', '#documents-delete-document-action'],
+    cleanup: (scheme) => removeAdminDocument('delete', scheme),
+  },
+  {
+    name: 'documents admin, heading rename dialog open',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('rename', scheme);
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, `#documents-heading-rename-${doc.headingId}`);
+      await expect(page.locator('dialog#documents-heading-dialog[open]')).toBeVisible();
+    },
+    present: ['dialog#documents-heading-dialog[open]', 'label[for="documents-heading-title"]', '#documents-heading-save'],
+    cleanup: (scheme) => removeAdminDocument('rename', scheme),
+  },
+  {
+    name: 'documents admin, the add page without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page, scheme) => {
+      seedAdminDocument('page', scheme);
+      await gotoSettled(page, '/admin/documents/new');
+      await expect(page.locator('#documents-file')).toBeVisible();
+    },
+    present: [
+      '#documents-file',
+      '#documents-upload-note',
+      'label[for="documents-title"]',
+      'fieldset#documents-roles legend',
+      '#documents-save',
+      '#documents-back',
+    ],
+    cleanup: (scheme) => removeAdminDocument('page', scheme),
   },
   // "documents page, empty" is not here: a parent with nothing to open is
   // global state that documents.spec.ts changes from another worker. It is
