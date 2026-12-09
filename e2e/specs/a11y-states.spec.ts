@@ -1,3 +1,4 @@
+import { expectAlbumTagLayout } from '../album-tag';
 import { test, expect, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -4920,6 +4921,24 @@ const states: PageState[] = [
       '[id$="-album-add"][aria-haspopup="dialog"]',
       'a[id$="-album-edit-link"][href$="/admin/media"]',
     ],
+  },
+  {
+    // A live photo removed in the coach's working copy: its row says "Removed,
+    // still on the site" in a tag after the key, with no Remove left.
+    name: 'gallery photo list with a photo removed in the working copy',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'media');
+      await openPageEditorScripted(page, 'media');
+      const photos = page.locator('[id$="-album-photos"]').first();
+      await clickSettled(page, photos.locator('button[id*="-album-remove-"]').first());
+      await expect(photos.locator('.album-change-tag', { hasText: 'Removed, still on the site' })).toBeVisible();
+      await expectAlbumTagLayout(page, photos, 'Removed, still on the site', false);
+    },
+    present: ['[id$="-album-photos"] li.worklist-row .album-change-tag'],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'media');
+    },
   },
   {
     // Without JavaScript a gallery section's album gets a plain form under
