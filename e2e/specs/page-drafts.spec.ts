@@ -544,9 +544,11 @@ test.describe('Page drafts', () => {
       await setForm(page, [['#page-meta-description', typed]]);
       const failed = "Your last changes couldn't be saved. They're still on this page; we'll try again.";
       await expect(page.locator('#editor-bar-status')).toHaveText(failed, { timeout: 15_000 });
-      // Said through the screen's status, which is announced.
+      // Said through the screen's status, which is announced, and the focus
+      // stays in the field being typed in.
       await expect(page.locator('#page-editor-summary')).toHaveText(failed);
       await expect(page.locator('#working-retry')).toBeVisible();
+      await expect(page.locator('#page-meta-description')).toBeFocused();
 
       // A link asks now, in the site's popup; Keep editing stays.
       const tab = page.locator('a[data-in-session]').filter({ hasText: 'Robots' }).first();

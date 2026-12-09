@@ -656,7 +656,7 @@ namespace admin
 	{
 		if(m_working != nullptr)
 		{
-			store_now();
+			store_now(std::nullopt, true);
 			return;
 		}
 		ui::recheck_dirty(m_form_id);
@@ -666,7 +666,7 @@ namespace admin
 	{
 		if(m_working != nullptr)
 		{
-			store_now();
+			store_now(std::nullopt, true);
 			return;
 		}
 		ui::mark_changed(m_form_id);
@@ -712,18 +712,27 @@ namespace admin
 		m_stopped         = false;
 	}
 
-	std::optional<store_outcome> draft_editor_frame::store_now(std::optional<draft_payload> payload)
+	std::optional<store_outcome> draft_editor_frame::store_now(std::optional<draft_payload> payload, bool background)
 	{
 		if(m_working == nullptr || m_drafts == nullptr)
 		{
 			return std::nullopt;
 		}
-		const int seq = std::exchange(m_store_seq, 0);
+		const int  seq = std::exchange(m_store_seq, 0);
+		const auto say = [this, background](const std::string& message)
+		{
+			if(background && m_hooks.alert)
+			{
+				m_hooks.alert(message);
+				return;
+			}
+			m_hooks.report(message);
+		};
 		// Another tab's copy was found: nothing more is stored from here, and
 		// a press says so again.
 		if(m_stopped)
 		{
-			m_hooks.report(std::string{other_tab_words});
+			say(std::string{other_tab_words});
 			tell_browser(seq, store_outcome::other_tab);
 			return store_outcome::other_tab;
 		}
@@ -749,10 +758,10 @@ namespace admin
 			break;
 		case store_outcome::other_tab:
 			m_stopped = true;
-			m_hooks.report(std::string{other_tab_words});
+			say(std::string{other_tab_words});
 			break;
 		case store_outcome::failed:
-			m_hooks.report(std::string{working_failed_words});
+			say(std::string{working_failed_words});
 			break;
 		case store_outcome::photo_removed:
 		{
@@ -780,7 +789,7 @@ namespace admin
 			   again.outcome == store_outcome::photo_removed)
 			{
 				m_copy_version = result.copy_version;
-				m_hooks.report(std::string{working_failed_words});
+				say(std::string{working_failed_words});
 				tell_browser(seq, store_outcome::failed);
 				return store_outcome::failed;
 			}
@@ -799,7 +808,7 @@ namespace admin
 	void draft_editor_frame::store_from_browser(int seq)
 	{
 		m_store_seq = seq;
-		store_now();
+		store_now(std::nullopt, true);
 		m_store_seq = 0;
 	}
 

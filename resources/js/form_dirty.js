@@ -527,7 +527,14 @@
     if (unsaved.length === 0) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    // A second click while the first waits is the same leave, not another.
+    if (link.ntrWorkingHeld) return;
+    link.ntrWorkingHeld = true;
+    var release = function () {
+      link.ntrWorkingHeld = false;
+    };
     var askNow = function () {
+      release();
       if (ask({ link: link, discard: null, working: true })) return;
       if (window.confirm(WORKING_QUESTION)) followLink(link);
     };
@@ -545,8 +552,10 @@
         allStored = allStored && ok;
         left -= 1;
         if (left > 0) return;
-        if (allStored) followLink(link);
-        else askNow();
+        if (allStored) {
+          release();
+          followLink(link);
+        } else askNow();
       });
     });
   }

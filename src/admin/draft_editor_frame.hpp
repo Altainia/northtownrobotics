@@ -120,7 +120,10 @@ namespace admin
 		// Reload and rebuild from what is stored (after a takedown found by
 		// a store).
 		std::function<void()>                   rebuilt;
+		// A failure from a press (focused), and from a store nobody pressed
+		// for (status_region::alert: announced, the focus left in the field).
 		std::function<void(const std::string&)> report;
+		std::function<void(const std::string&)> alert;
 	};
 
 	// The Publish confirmation's details (confirmation::details): what
@@ -324,7 +327,11 @@ namespace admin
 		// reported (the latter stops every later store); a takedown found is
 		// taken out of the typing, stored again and the form rebuilt with the
 		// note. Tells the browser how the store went.
-		std::optional<store_outcome> store_now(std::optional<draft_payload> payload = std::nullopt);
+		// `background`: a store nobody pressed for (the browser's, a key
+		// typed and left, a pick), whose failure is said without moving the
+		// focus.
+		std::optional<store_outcome> store_now(std::optional<draft_payload> payload = std::nullopt,
+		                                       bool                         background = false);
 		// Whether a copy is stored (the last store's, or load()'s).
 		bool has_copy() const { return m_copy_version != 0; }
 		// The stale sentence (admin::stale_copy_refusal's) when the stored

@@ -64,6 +64,24 @@ public:
 		m_summary->setFocus();
 	}
 
+	// A failure nobody pressed for (a store the browser made as the person
+	// typed): shown and announced as an alert, as report() is, but the focus
+	// stays where the person is typing. Moving it there would pull it out of
+	// the field mid-word, and again at every retry. The same words again are
+	// still a change, as for announce(), so a second failure is heard too.
+	void alert(std::string_view message)
+	{
+		if(m_live != nullptr)
+		{
+			ui::set_plain_text(m_live, "");
+		}
+		const auto current = m_summary->text().toUTF8();
+		ui::set_plain_text(m_summary, !m_summary->isHidden() && current == message
+		                                ? std::string{message} + std::string{repeat_mark}
+		                                : std::string{message});
+		m_summary->show();
+	}
+
 	// A success. Politely announced, and the mirror image of report(): it
 	// hides the summary for the same reason report() clears the live region.
 	//

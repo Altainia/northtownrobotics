@@ -2204,12 +2204,28 @@ TEST_CASE("a failed store is reported, and the next store writes the typing", "[
 	CHECK(attribute_of(*ed, "working-retry", "hidden") == "hidden");
 
 	type_into(*ed, "page-title", "Typed title");
+	auto* const summary = find_by_id<Wt::WText>(*ed, "page-editor-summary");
+	REQUIRE(summary != nullptr);
 	{
 		refuse_copies refusing{fx.db_path};
+		// The person is typing in the title when the browser's store fails:
+		// said, as an alert, but the focus stays in the field.
+		app.setFocus("page-title", 0, 0);
 		store_typing(*ed);
 		CHECK(text_of(*ed, "page-editor-summary") ==
 		      "Your last changes couldn't be saved. They're still on this page; we'll try again.");
+		CHECK_FALSE(summary->isHidden());
+		CHECK(summary->attributeValue("role").toUTF8() == "alert");
+		CHECK(app.focus() == "page-title");
 		CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+		// Failing again is said again, and still leaves the focus alone.
+		store_typing(*ed);
+		CHECK(text_of(*ed, "page-editor-summary").starts_with("Your last changes couldn't be saved."));
+		CHECK(app.focus() == "page-title");
+		// A press's own store failing is the screen's ordinary report:
+		// focused.
+		click(*ed, "save-draft");
+		CHECK(app.focus() == "page-editor-summary");
 	}
 	CHECK(value_of(*ed, "page-title") == "Typed title");
 	store_typing(*ed);

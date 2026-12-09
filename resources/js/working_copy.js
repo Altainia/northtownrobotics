@@ -99,7 +99,11 @@
       clearTimeout(s.timer);
       s.timer = null;
     }
-    if (s.stopped || s.inflight !== 0) return;
+    if (s.stopped) return;
+    // One store at a time: what is waiting goes once the one on its way lands
+    // (result() sends it), so a change made during the round trip, or a Back
+    // flushing it, is never dropped.
+    if (s.inflight !== 0) return;
     var store = window.ntrWorkingStore && window.ntrWorkingStore[id];
     if (typeof store !== 'function') {
       // Not defined yet: kept waiting, and tried again shortly.
@@ -181,13 +185,22 @@
       showRetry(id, true);
       say(id, 'failed');
       settle(id, false);
+      // Changed while it was on its way: tried again after the usual pause
+      // (never at once, which a refusing database would answer as fast).
+      if (s.dirty && s.timer === null) {
+        s.timer = setTimeout(function () {
+          s.timer = null;
+          flush(id);
+        }, QUIET_MS);
+      }
       return;
     }
     s.failed = false;
     showRetry(id, false);
     if (s.dirty || s.timer !== null) {
-      // Typed while it was on its way: a waiting link sends that now.
-      if (s.waiters.length > 0) flush(id);
+      // Changed while it was on its way (a change, or a Back's flush): sent
+      // now. Typing still within its pause keeps its timer.
+      if (s.timer === null || s.waiters.length > 0) flush(id);
       return;
     }
     say(id, 'saved');

@@ -531,7 +531,8 @@ namespace admin
 			                           .may_store = [this] { return may_write_draft("saved"); },
 			                           .payload   = [this] { return payload_now(); },
 			                           .rebuilt   = [this] { rebuilt(false); },
-			                           .report    = [this](const std::string& message) { report(message); }});
+			                           .report    = [this](const std::string& message) { report(message); },
+		                           .alert     = [this](const std::string& message) { status().alert(message); }});
 			// The page's title: the control that opened a confirmation may be
 			// rebuilt away.
 			m_frame->set_focus_target(m_title_text);

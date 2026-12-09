@@ -285,6 +285,10 @@ const REVIEW_CONFIRM = 'dialog#review-confirmation[open][aria-labelledby="review
 // of these states presses the editor's Save.
 async function openRobotPicker(page: Page) {
   await openSeededRobotEditor(page);
+  // The drafted editors store as the person goes: a state before this one
+  // that typed a key left the coach's working copy, which this one must not
+  // start from.
+  await discardMineIfAny(page);
   await clickSettled(page, '#robot-hero-asset-key-choose');
   await expect(page.locator('dialog#picker-dialog[open]')).toBeVisible();
 }
@@ -292,6 +296,8 @@ async function openRobotPicker(page: Page) {
 // A seeded robot's editor, without opening the picker.
 async function openRobotEditor(page: Page) {
   await openSeededRobotEditor(page);
+  // As openRobotPicker: never start from an earlier state's working copy.
+  await discardMineIfAny(page);
 }
 
 const PICKER_DIALOG = 'dialog#picker-dialog[open][aria-labelledby="picker-dialog-title"]';
@@ -1744,6 +1750,11 @@ const states: PageState[] = [
       await expect(page.locator('#robot-hero-asset-key-preview')).toContainText('No image has this key yet.');
     },
     present: ['#robot-hero-asset-key-preview[aria-live="polite"]', '#robot-hero-asset-key-preview .field-help'],
+    // The key typed was stored in the coach's working copy (and would hold
+    // its image in use): openRobotEditor discards it.
+    undo: async (page) => {
+      await openRobotEditor(page);
+    },
   },
   {
     // The same preview for a key that names an image: thumbnail and caption.
@@ -1756,6 +1767,11 @@ const states: PageState[] = [
       await expect(page.locator('#robot-hero-asset-key-preview img.worklist-thumb')).toBeVisible();
     },
     present: ['#robot-hero-asset-key-preview img.worklist-thumb', '#robot-hero-asset-key-preview .key-preview-caption'],
+    // The key typed was stored in the coach's working copy (and would hold
+    // its image in use): openRobotEditor discards it.
+    undo: async (page) => {
+      await openRobotEditor(page);
+    },
   },
   {
     // The external-link tooltip (widgets/external_links.hpp). Like the eye's, it
