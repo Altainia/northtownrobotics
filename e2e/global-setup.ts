@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, cpSync, renameSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { deflateSync, crc32 } from 'node:zlib';
 
 // The e2e server's wt_config.xml, written below, and the redirect endpoint
 // it names: the e2e server's own address (playwright.config.ts's PORT and
@@ -91,6 +92,62 @@ export const ALUMNUS_KEEPS_PHOTO_SCRIPTED = 'Fixture Changer Scripted';
 // photo and words, and takes the photo away again. Appended last, so no other
 // test's row index moves.
 export const ALUMNUS_DESCRIBED_UNSCRIPTED = 'Fixture Describer Unscripted';
+
+// A page of galleries in every display (widgets/gallery.hpp), published in
+// the test content copy and kept out of the nav (no nav label): a grid and a
+// strip of photos of mixed shapes (a phone's tall screenshot, a panorama, a
+// landscape, a portrait and a square), and Automatic with 5, 8 and 3 photos,
+// either side of its thresholds (a strip above 6 photos on a wide screen and
+// above 3 below 48rem). Real sizes, so the startup fill-in makes each photo's
+// 800 px copy and the srcset offers it. Nothing writes to them.
+export const GALLERY_PAGE = '/e2e-galleries';
+export const GALLERY_PAGE_TITLE = 'Gallery Fixtures';
+export const GALLERY_SECTIONS = {
+  grid: 'Mixed shapes in a grid',
+  strip: 'Mixed shapes in a strip',
+  five: 'Five photos, automatic',
+  eight: 'Eight photos, automatic',
+  three: 'Three photos, automatic',
+} as const;
+
+// A PNG of `width` by `height`: a diagonal blend from `from` to `to`, inside
+// a dark frame a twentieth of its short side thick, so a photo cropped to
+// fill its frame visibly loses its edges and one shown whole keeps them.
+function framedPng(width: number, height: number, from: number[], to: number[]): Buffer {
+  const border = Math.max(2, Math.round(Math.min(width, height) / 20));
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * 3 + 1);
+    rows[row] = 0;
+    for (let x = 0; x < width; x++) {
+      const at = row + 1 + x * 3;
+      const edge = x < border || y < border || x >= width - border || y >= height - border;
+      const t = (x / width + y / height) / 2;
+      for (let c = 0; c < 3; c++) {
+        rows[at + c] = edge ? 30 : Math.round(from[c] + (to[c] - from[c]) * t);
+      }
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body) >>> 0);
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bit depth
+  header[9] = 2; // truecolour
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 
 // Build a fixture media store from the asset keys the content fixtures
 // reference, so the suite runs on a machine that has never provisioned the
@@ -227,7 +284,7 @@ export default function globalSetup() {
   ] as const) {
     alumni.push({ name, grad_year, team_role: 'Builder', note: '', asset_key: '', published: true });
   }
-  const mediaItems = galleryKey
+  const mediaItems: { album: string; asset_key: string; caption: string; year: number; ordinal: number }[] = galleryKey
     ? [
         { album: '2025', asset_key: galleryKey, caption: 'A fixture photograph', year: 2025, ordinal: 1 },
       ]
@@ -274,6 +331,34 @@ export default function globalSetup() {
     width: 2,
     height: 5,
   });
+
+  // The gallery page's photos (GALLERY_PAGE above).
+  const galleryShapes = [
+    { key: 'e2e-gallery.phone', width: 1080, height: 2400, from: [40, 90, 160], to: [120, 200, 230], alt: 'A tall phone screenshot of the pit schedule' },
+    { key: 'e2e-gallery.panorama', width: 2400, height: 600, from: [200, 120, 40], to: [240, 210, 120], alt: 'A panorama of the arena from the stands' },
+    { key: 'e2e-gallery.landscape', width: 1600, height: 1200, from: [60, 140, 70], to: [170, 220, 140], alt: 'The robot on the practice field' },
+    { key: 'e2e-gallery.portrait', width: 1200, height: 1600, from: [150, 60, 120], to: [230, 160, 200], alt: 'A driver at the controls' },
+    { key: 'e2e-gallery.square', width: 1000, height: 1000, from: [90, 90, 90], to: [200, 200, 200], alt: 'The team banner' },
+    { key: 'e2e-gallery.wide', width: 1800, height: 1000, from: [30, 120, 120], to: [140, 220, 210], alt: 'The pit crew at work' },
+    { key: 'e2e-gallery.tall', width: 900, height: 1400, from: [120, 80, 30], to: [220, 180, 110], alt: 'The drive base, from above' },
+    { key: 'e2e-gallery.wide-two', width: 1400, height: 1050, from: [70, 60, 150], to: [170, 160, 230], alt: 'Judges at the pit' },
+  ];
+  for (const shape of galleryShapes) {
+    const file = `img/${shape.key.replace(/[^a-z0-9]+/gi, '-')}.png`;
+    writeFileSync(join(mediaScratch, file), framedPng(shape.width, shape.height, shape.from, shape.to));
+    assets.push({ key: shape.key, file, alt: shape.alt, width: shape.width, height: shape.height });
+  }
+  const galleryAlbums: Record<string, string[]> = {
+    'e2e-mixed': galleryShapes.slice(0, 5).map((s) => s.key),
+    'e2e-five': galleryShapes.slice(0, 5).map((s) => s.key),
+    'e2e-eight': galleryShapes.map((s) => s.key),
+    'e2e-three': galleryShapes.slice(2, 5).map((s) => s.key),
+  };
+  for (const [album, keys] of Object.entries(galleryAlbums)) {
+    keys.forEach((asset_key, i) =>
+      mediaItems.push({ album, asset_key, caption: `Photo ${i + 1} of ${album.slice(4)}`, year: 2024, ordinal: i + 1 }),
+    );
+  }
 
   writeFileSync(join(mediaScratch, UNLISTED_PHOTO), pixel);
   writeFileSync(join(mediaScratch, UNLISTED_NOT_IMAGE), Buffer.from([0, 0, 0, 1, 0x42, 0x75, 0x64, 0x31]));
@@ -363,6 +448,23 @@ export default function globalSetup() {
     }
     page.published = true;
   }
+
+  // The gallery page (GALLERY_PAGE), published and out of the nav.
+  pages.pages.push({
+    slug: GALLERY_PAGE.slice(1),
+    title: GALLERY_PAGE_TITLE,
+    nav_label: '',
+    nav_order: 98,
+    published: true,
+    meta_description: 'Galleries in every display, for the e2e suite.',
+    sections: [
+      { type: 'gallery', heading: GALLERY_SECTIONS.grid, body: '', asset_key: 'e2e-mixed', gallery_display: 'grid' },
+      { type: 'gallery', heading: GALLERY_SECTIONS.strip, body: '', asset_key: 'e2e-mixed', gallery_display: 'strip' },
+      { type: 'gallery', heading: GALLERY_SECTIONS.five, body: '', asset_key: 'e2e-five', gallery_display: 'automatic' },
+      { type: 'gallery', heading: GALLERY_SECTIONS.eight, body: '', asset_key: 'e2e-eight' },
+      { type: 'gallery', heading: GALLERY_SECTIONS.three, body: '', asset_key: 'e2e-three' },
+    ],
+  });
 
   // A page that stays dark, so routes.spec.ts's unpublished gate still tests
   // something. Without it that loop would be empty and would pass by having

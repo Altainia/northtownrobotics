@@ -92,6 +92,26 @@ TEST_CASE("a save writes the manifest and re-scans it into the database", "[mani
 	CHECK(fixture.db.find_asset("logo.site").has_value());
 }
 
+TEST_CASE("a save asked not to rescan writes the file and leaves the database alone", "[manifest_writer][perf]")
+{
+	writer_fixture fixture{"writer-no-rescan"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest("{}");
+
+	const auto loaded = fixture.writer.load();
+	REQUIRE(loaded.errors.empty());
+
+	// An upload's pending save (media_store.hpp, step 2): the flip that
+	// follows rescans, so this one need not.
+	const auto result = fixture.writer.save(fixture.one_described_asset(), loaded.on_disk_text,
+	                                        media::save_mode::ordinary, media::rescan_after::skip);
+	REQUIRE(result.ok);
+	CHECK_FALSE(result.rescan_incomplete);
+	CHECK(result.rescan.assets_upserted == 0);
+	CHECK(fixture.read_manifest().find("logo.site") != std::string::npos);
+	CHECK_FALSE(fixture.db.find_asset("logo.site").has_value());
+}
+
 TEST_CASE("a save of an unmigrated manifest keeps every image's alt text and credit", "[manifest_writer][places]")
 {
 	// A coach's save before the alt-text-per-use migration has run must not

@@ -5020,3 +5020,13 @@ already stored it, so nothing is lost. A write that cannot get the lock (`SQLITE
 timeout) mints nothing and lands on `/members` saying the sign-in failed; the press is spent, so the
 person presses again. A grant revoked meanwhile (`*_revoked`, `task_grant_removed`) is
 not on the list and need not be: the minted sign-in's capabilities are read fresh.
+
+## The startup fill-in of sizes and smaller copies can be slow on a first start
+
+`media::fill_in_image_sizes` reads every listed image that lacks a size and makes every missing
+800 px copy, **while holding the media write lock** (`hold_writes`), so the CMS cannot save an image
+list until it finishes. The first start after the smaller copies shipped (and any start where images
+lack sizes or copies, such as a library restored from a backup) decodes each such image once; on a
+large library that can take minutes. It is one-time per image: later starts find the size and the copy
+and do nothing. A file named like a copy (`x.800.jpg`) that another entry lists is never treated as
+`x`'s copy, and is never written over or deleted by `x`'s upload or delete.

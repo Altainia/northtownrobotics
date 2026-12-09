@@ -46,6 +46,9 @@ struct section_entry
 	std::string heading;
 	std::string body;
 	std::string asset_key;
+	// A gallery's layout (content/gallery_display.hpp): "automatic", "grid"
+	// or "strip". Every section has one; only a gallery's is read or shown.
+	std::string gallery_display{"automatic"};
 };
 
 struct section_record
@@ -56,6 +59,8 @@ struct section_record
 	std::string heading;
 	std::string body;
 	std::string asset_key;
+	// Added by the content domain's version 4 migration (content_db.cpp).
+	std::string gallery_display{"automatic"};
 
 	template<class Action>
 	void persist(Action& a)
@@ -66,5 +71,6 @@ struct section_record
 		Wt::Dbo::field(a, heading, "heading");
 		Wt::Dbo::field(a, body, "body");
 		Wt::Dbo::field(a, asset_key, "asset_key");
+		Wt::Dbo::field(a, gallery_display, "gallery_display");
 	}
 };

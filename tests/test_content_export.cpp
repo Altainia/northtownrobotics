@@ -1055,3 +1055,45 @@ TEST_CASE("an export carries no description, even of a fixture that had one")
 		CHECK(exported.find(words) == std::string::npos);
 	}
 }
+
+TEST_CASE("a gallery's display survives export and seed, and is written only for a gallery")
+{
+	const auto dir = make_dir("gallery-display");
+	content_db original{":memory:"};
+	page_entry page;
+	page.slug      = "media";
+	page.title     = "Media";
+	page.published = true;
+	const auto id  = original.add_page(page);
+
+	section_entry strip;
+	strip.page_id         = id;
+	strip.ordinal         = 1;
+	strip.type            = "gallery";
+	strip.asset_key       = "2024";
+	strip.gallery_display = "strip";
+	original.add_section(strip);
+
+	section_entry text;
+	text.page_id = id;
+	text.ordinal = 2;
+	text.type    = "text";
+	text.body    = "Words.";
+	original.add_section(text);
+
+	REQUIRE(admin::export_content(original, dir).errors.empty());
+	auto exported = read_file(dir / "pages.json");
+	std::erase_if(exported, [](char c) { return c == ' ' || c == '\n' || c == '\t'; });
+	CHECK(exported.find(R"("gallery_display":"strip")") != std::string::npos);
+	// One occurrence: the text section carries no display.
+	CHECK(exported.find("gallery_display") == exported.rfind("gallery_display"));
+
+	content_db reseeded{":memory:"};
+	REQUIRE(content::seed_from_directory(reseeded, dir).errors.empty());
+	const auto pages = reseeded.load_pages(false);
+	REQUIRE(pages.size() == 1);
+	const auto sections = reseeded.load_sections(pages[0].id);
+	REQUIRE(sections.size() == 2);
+	CHECK(sections[0].gallery_display == "strip");
+	CHECK(sections[1].gallery_display == "automatic");
+}

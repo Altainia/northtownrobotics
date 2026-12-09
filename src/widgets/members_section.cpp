@@ -347,6 +347,17 @@ void members_section::rebuild()
 	m_body->clear();
 	update_page_heading();
 
+	// Signed out, this is a form page (the 35rem centered column); My account
+	// lays out its own wide cards.
+	if(m_session.logged_in)
+	{
+		removeStyleClass("form-page");
+	}
+	else
+	{
+		addStyleClass("form-page");
+	}
+
 	if(m_session.logged_in)
 	{
 		build_account_panel();

@@ -31,7 +31,7 @@ claim_page::claim_page(const std::string& raw_token, auth::user_db& users, std::
                        const auth::google_sign_in* google):
   m_raw_token{raw_token}, m_users{users}, m_on_redeemed{std::move(on_redeemed)}, m_google{google}
 {
-	setStyleClass("claim-page");
+	setStyleClass("claim-page form-page");
 
 	const auto user_id = m_users.claim_token_user(m_raw_token);
 	if(!user_id.has_value())

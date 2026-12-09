@@ -1,6 +1,7 @@
 #include "placed_image_field.hpp"
 
 #include <Wt/WApplication.h>
+#include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 
 #include <algorithm>
@@ -32,8 +33,19 @@ namespace admin
 		row->setAttributeValue("data-part-clears", Wt::WString::fromUTF8(alt_id));
 		row->setAttributeValue("data-part-clears-when", "checked");
 		row->setAttributeValue("data-part-requires", Wt::WString::fromUTF8(alt_id));
-		auto* const box = row->addNew<ui::form_checkbox>("Decorative (screen readers skip it)");
+		// The box with no text of its own and a <label for> beside it: a
+		// WCheckBox given text renders as a <label> holding the <input>, and
+		// carries the id and every attribute on that label, so the hint would
+		// describe an element no screen reader reads it from.
+		auto* const box = row->addNew<ui::form_checkbox>();
 		box->setId(id);
+		auto* const label = row->addNew<Wt::WLabel>();
+		ui::set_plain_text(label, "Decorative only");
+		label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap
+		label->setBuddy(box);
+		// Its meaning, kept when Alt text is hidden beside it.
+		ui::add_paragraph(row, "Screen readers skip this image here.", "field-help")->setId(id + "-hint");
+		box->setAttributeValue("aria-describedby", Wt::WString::fromUTF8(id + "-hint"));
 		return box;
 	}
 
@@ -44,6 +56,11 @@ namespace admin
 		fields.box->setId(box_id.empty() ? prefix + "-placement" : box_id);
 		fields.box->setStyleClass("placement-fields");
 
+		// Decorative only first, then what it hides (Alt text and its hint);
+		// Credit after, outside that group, so ticking the box moves nothing
+		// below it.
+		fields.decorative = add_decorative_box(fields.box, prefix + "-decorative", prefix + "-alt");
+
 		auto* const alt_part = fields.box->addNew<Wt::WContainerWidget>();
 		alt_part->setStyleClass("place-alt-part");
 		fields.alt = add_form_field(alt_part, prefix + "-alt", "Alt text", std::make_unique<Wt::WLineEdit>(), false);
@@ -52,7 +69,6 @@ namespace admin
 		                                      Wt::WString::fromUTF8(prefix + "-alt-hint " + prefix + "-alt-error"));
 
 		fields.credit = add_form_field(fields.box, prefix + "-credit", "Credit", std::make_unique<Wt::WLineEdit>(), false);
-		fields.decorative = add_decorative_box(fields.box, prefix + "-decorative", prefix + "-alt");
 		return fields;
 	}
 

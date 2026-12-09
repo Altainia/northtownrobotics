@@ -6,13 +6,14 @@
 
 verify_page::verify_page(const std::string& raw_token, auth::user_db& users)
 {
-	setStyleClass("verify-page");
+	setStyleClass("verify-page form-page");
 
 	const bool confirmed = users.redeem_verification(raw_token);
 
 	auto* const heading = addNew<Wt::WText>();
 	heading->setInline(false);
 	heading->setHtmlTagName("h1");
+	heading->setStyleClass("page-title");
 	// Plain before setText, always — the house rule this project has shipped
 	// wrong more than once.
 	ui::set_plain_text(heading, confirmed ? "Email address confirmed" : "That link is no longer valid");

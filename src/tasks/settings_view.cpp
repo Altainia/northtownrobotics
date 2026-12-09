@@ -642,8 +642,8 @@ namespace tasks
 		const auto card    = add_card(this, id, "Attachments");
 		ui::track_dirty(card.section, id);
 		ui::add_paragraph(card.head, "Images (" + media::kind_list(media::image_file_kinds, " or ") + ") may be up to " +
-		                               std::to_string(image_received_mb) +
-		                               " MB and are resized and stored at no more than " +
+		                               media::request_limit_text(media::stated_upload_limit_bytes()) +
+		                               " and are resized and stored at no more than " +
 		                               std::to_string(image_stored_mb) + " MB. This limit is for every other file.")
 		  ->setStyleClass("settings-card-note");
 

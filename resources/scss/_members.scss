@@ -229,6 +229,12 @@
   margin-bottom: v.$space-lg;
 }
 
+// The second section of the signed-out page: a clear step below the Sign in
+// button, so it does not read as part of that form.
+.reset-form {
+  margin-top: v.$space-lg;
+}
+
 .claim-google {
   margin-top: v.$space-md;
 }

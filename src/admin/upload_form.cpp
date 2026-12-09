@@ -10,17 +10,22 @@
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
 #include "build_version.hpp"
+#include "media/image_shrink.hpp"
 #include "media/request_limit.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/upload_send.hpp"
 
 namespace admin
 {
 	void add_upload_rules(Wt::WContainerWidget* const parent)
 	{
+		// The size the running server takes (media::stated_upload_limit_bytes),
+		// never the shrinker's own 40 MB alone.
 		add_paragraph(parent,
-		              "JPEG, PNG, WebP or SVG, up to 40 MB (SVG up to 1 MB); large photos are resized to 2400 pixels. The file is renamed after the key you "
+		              "JPEG, PNG, WebP or SVG, up to " + media::request_limit_text(media::stated_upload_limit_bytes()) +
+		              " (SVG up to 1 MB); large photos are resized to 2400 pixels. The file is renamed after the key you "
 		              "give it, and every camera detail it carries — location, date, camera serial number — is "
 		              "removed before it is stored. An SVG is rebuilt without script, editor details or anything "
 		              "it would load from elsewhere. Review every photograph of a student before uploading it. Its "
@@ -197,13 +202,29 @@ namespace admin
 		// accept_upload's own 40 MB cap and the server's limit, the coach
 		// gets that message; above it, without this connection, nothing
 		// happens at all.
-		submit->clicked().connect([file_upload] { file_upload->upload(); });
-		out.file   = file_upload;
-		out.submit = submit;
-		file_upload->uploaded().connect([out, received = std::move(received)] { received(out); });
+		//
+		// While the file is on its way: a photo made smaller in the browser
+		// first (the press waits for it), then the bar and its status.
+		auto* const progress = form_host->addNew<ui::upload_progress>(id_prefix);
+		progress->follow(file_upload);
+		ui::shrink_before_upload(file_group, submit);
+		submit->clicked().connect([file_upload, progress] {
+			progress->start();
+			file_upload->upload();
+		});
+		out.file     = file_upload;
+		out.submit   = submit;
+		out.progress = progress;
+		file_upload->uploaded().connect([out, received = std::move(received)] {
+			out.progress->finish();
+			received(out);
+		});
 		file_upload->fileTooLarge().connect(
-		  [refused = std::move(refused)](::int64_t)
-		  { refused(media::server_refused_sentence("uploaded")); });
+		  [progress, refused = std::move(refused)](::int64_t)
+		  {
+			  progress->finish(false);
+			  refused(media::server_refused_sentence("uploaded"));
+		  });
 		return out;
 	}
 

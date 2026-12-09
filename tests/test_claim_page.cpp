@@ -784,3 +784,18 @@ TEST_CASE("a claim with Google that cannot sign in from here says to sign in, ne
 	CHECK(done->text().toUTF8() == "Your account is set up with Google. Sign in from the Members page.");
 	CHECK(rendered(*page).find("password is set") == std::string::npos);
 }
+
+TEST_CASE("the claim page, form and invalid link alike, is a form page")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+
+	claim_page form{created->claim_token, db, [] {}};
+	CHECK(form.hasStyleClass("form-page"));
+	claim_page invalid{std::string(64, '0'), db, [] {}};
+	CHECK(invalid.hasStyleClass("form-page"));
+}

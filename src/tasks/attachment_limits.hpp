@@ -37,7 +37,7 @@ namespace tasks
 	              "the image limits are stated in whole MB");
 
 	// The margin, in MB, kept for the request's other parts.
-	inline constexpr std::int64_t request_margin_mb = 2;
+	inline constexpr std::int64_t request_margin_mb = media::request_margin_bytes / (1024 * 1024);
 
 	inline constexpr std::int64_t default_max_attachment_mb = 40;
 

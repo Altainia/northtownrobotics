@@ -1,8 +1,14 @@
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "content/content_db.hpp"
 #include "media/media_scanner.hpp"
@@ -645,4 +651,134 @@ TEST_CASE("a malformed place is dropped, named, and prunes nothing", "[places]")
 	REQUIRE(db.find_place({media::place_kind::section, 1}).has_value());
 	CHECK(db.find_place({media::place_kind::section, 1})->words.alt_text == "Kept");
 	CHECK(db.find_place({media::place_kind::robot, 2}).has_value());
+}
+
+namespace
+{
+	// Every row's version, by table: a scan that left a row alone leaves its
+	// version as it was (Wt::Dbo raises it on every write of the row).
+	std::vector<long long> versions_of(const std::string& db_path, const std::string& table)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+		Wt::Dbo::Transaction t{session};
+		std::vector<long long> out;
+		for(const auto v: session.query<long long>("select version from \"" + table + "\" order by id").resultList())
+		{
+			out.push_back(v);
+		}
+		return out;
+	}
+} // namespace
+
+TEST_CASE("a scan writes in one transaction and leaves unchanged rows untouched", "[scan][perf]")
+{
+	const auto dir = make_media_dir("one-transaction");
+	write_file(dir / "img" / "logo.png", "fake-png");
+	write_file(dir / "img" / "team.jpg", "fake-jpg");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [
+	    {"key":"logo.site","file":"img/logo.png","width":400,"height":120},
+	    {"key":"media.2025.01","file":"img/team.jpg"}
+	  ],
+	  "media_items": [
+	    {"album":"2025","year":2025,"caption":"Regional","asset_key":"media.2025.01","ordinal":1,"alt":"The team"}
+	  ],
+	  "alumni": [{"name":"A. Graduate","grad_year":2020,"team_role":"Lead","published":true,"alt":"A"}],
+	  "staff": [{"name":"A. Coach","role":"Head Coach","email":"c@example.org","ordinal":1,"published":true}],
+	  "places": [{"place":"section:3","image":"logo.site","alt":"The logo"}]
+	})");
+
+	const auto db_path = test_support::unique_temp_path("ntr-media-one-transaction.sqlite3").string();
+	media_db   db{db_path};
+
+	const auto before_first = db.transactions_opened();
+	REQUIRE(media::scan(db, dir).errors.empty());
+	// Every upsert and every prune, in one transaction: one lock taken, one
+	// commit, however many rows the image list has.
+	CHECK(db.transactions_opened() - before_first == 1);
+
+	const std::vector<std::string> tables{"asset", "media_item", "alumni", "staff", "place"};
+	std::vector<std::vector<long long>> first;
+	for(const auto& table: tables)
+	{
+		first.push_back(versions_of(db_path, table));
+		REQUIRE_FALSE(first.back().empty());
+	}
+
+	const auto before_second = db.transactions_opened();
+	REQUIRE(media::scan(db, dir).errors.empty());
+	CHECK(db.transactions_opened() - before_second == 1);
+	// Nothing changed in the file, so no row was written again.
+	for(std::size_t i = 0; i < tables.size(); ++i)
+	{
+		INFO(tables[i]);
+		CHECK(versions_of(db_path, tables[i]) == first[i]);
+	}
+
+	// One entry changed: only its row is written.
+	write_file(dir / "manifest.json", R"({
+	  "assets": [
+	    {"key":"logo.site","file":"img/logo.png","width":400,"height":121},
+	    {"key":"media.2025.01","file":"img/team.jpg"}
+	  ],
+	  "media_items": [
+	    {"album":"2025","year":2025,"caption":"Regional","asset_key":"media.2025.01","ordinal":1,"alt":"The team"}
+	  ],
+	  "alumni": [{"name":"A. Graduate","grad_year":2020,"team_role":"Lead","published":true,"alt":"A"}],
+	  "staff": [{"name":"A. Coach","role":"Head Coach","email":"c@example.org","ordinal":1,"published":true}],
+	  "places": [{"place":"section:3","image":"logo.site","alt":"The logo"}]
+	})");
+	REQUIRE(media::scan(db, dir).errors.empty());
+	const auto assets = versions_of(db_path, "asset");
+	REQUIRE(assets.size() == 2);
+	CHECK(assets[0] > first[0][0]);
+	CHECK(assets[1] == first[0][1]);
+	CHECK(db.find_asset("logo.site")->height == 121);
+}
+
+TEST_CASE("scan records whether an image's smaller copy is on disk", "[small_copy]")
+{
+	const auto dir = make_media_dir("small-copy");
+	write_file(dir / "img" / "big.jpg", "fake-jpg");
+	write_file(dir / "img" / "big.800.jpg", "fake-copy");
+	write_file(dir / "img" / "nocopy.jpg", "fake-jpg");
+	write_file(dir / "img" / "small.jpg", "fake-jpg");
+	write_file(dir / "img" / "small.800.jpg", "a stale copy of a smaller photo");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [
+	    {"key":"big","file":"img/big.jpg","width":2400,"height":1600},
+	    {"key":"nocopy","file":"img/nocopy.jpg","width":2400,"height":1600},
+	    {"key":"small","file":"img/small.jpg","width":640,"height":480}
+	  ]
+	})");
+
+	media_db db{":memory:"};
+	REQUIRE(media::scan(db, dir).errors.empty());
+	CHECK(db.find_asset("big")->small_copy);
+	CHECK_FALSE(db.find_asset("nocopy")->small_copy);
+	// No larger than the copy: never offered, whatever is on disk.
+	CHECK_FALSE(db.find_asset("small")->small_copy);
+
+	// The copy gone: the next scan says so.
+	std::filesystem::remove(dir / "img" / "big.800.jpg");
+	REQUIRE(media::scan(db, dir).errors.empty());
+	CHECK_FALSE(db.find_asset("big")->small_copy);
+}
+
+TEST_CASE("a copy-shaped file another entry names is never offered as an image's copy", "[small_copy]")
+{
+	const auto dir = make_media_dir("small-copy-named");
+	write_file(dir / "img" / "x.jpg", "fake-jpg");
+	write_file(dir / "img" / "x.800.jpg", "another listed image");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [
+	    {"key":"x","file":"img/x.jpg","width":2400,"height":1600},
+	    {"key":"k","file":"img/x.800.jpg","width":1000,"height":700}
+	  ]
+	})");
+
+	media_db db{":memory:"};
+	REQUIRE(media::scan(db, dir).errors.empty());
+	CHECK_FALSE(db.find_asset("x")->small_copy);
 }

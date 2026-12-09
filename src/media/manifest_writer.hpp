@@ -110,6 +110,17 @@ namespace media
 		alt_migration,
 	};
 
+	// Whether a save mirrors the file into the database at once (step 6
+	// below). `skip` is only for a save another follows straight away: an
+	// upload's or a listing's entry naming pending/ (media_store.hpp's step
+	// 2), which nothing serves and whose flip (step 4) rescans. Skipped,
+	// the database still holds the list as it was before this save.
+	enum class rescan_after
+	{
+		rescan,
+		skip,
+	};
+
 	// The sentence for an unmigrated_on_disk refusal.
 	inline constexpr std::string_view unmigrated_sentence =
 	  "The image list has not been updated to per-place descriptions yet. Restart the site to update it, then "
@@ -175,13 +186,20 @@ namespace media
 		//      fact — but so does rescan_incomplete, and the caller must
 		//      treat that as "written, not yet reflected on the site" rather
 		//      than as an ordinary success.
+		//   Step 6 is left out when `rescan` is rescan_after::skip.
 		//   (1c, between 1b and 2: a candidate that would write "places" over
 		//   an unmigrated manifest is refused unless `mode` is alt_migration;
 		//   see save_mode. One that would write no "places" over a migrated
 		//   manifest is refused in every mode: drops_places_sentence.)
 		save_result save(const manifest_document& candidate,
 		                 const std::string&       expected_on_disk_text,
-		                 save_mode                mode = save_mode::ordinary);
+		                 save_mode                mode   = save_mode::ordinary,
+		                 rescan_after             rescan = rescan_after::rescan);
+
+		// The rescan alone (save's step 6), under the write lock: for a
+		// change on disk the database records that is no manifest change (the
+		// startup fill-in's smaller copies).
+		scan_result rescan();
 
 		// Hold this from a change's load() to its save(), so no other CMS save
 		// lands in between. Every CMS change is load-fresh, mutate, save, and

@@ -227,7 +227,7 @@ namespace admin
 			}
 			auto* const li = ul->addNew<Wt::WContainerWidget>();
 			li->setHtmlTagName("li");
-			li->setStyleClass("worklist-row");
+			li->setStyleClass("worklist-row album-row");
 
 			// The words this draft gives the photo in this album, else its
 			// live words here, else alt="" (an image has none of its own, and
@@ -268,24 +268,31 @@ namespace admin
 
 			auto* const details = li->addNew<Wt::WContainerWidget>();
 			details->setStyleClass("worklist-details");
-			ui::add_text(details, row.key, "worklist-key");
+			// The key and, after it, what is pending as a tag: beside the key
+			// while there is room, else under it, never broken across lines.
+			auto* const key_line = details->addNew<Wt::WContainerWidget>();
+			key_line->setStyleClass("album-key-line");
+			ui::add_text(key_line, row.key, "worklist-key");
+			if(row.added || row.removed)
+			{
+				// In words: what is pending is not a colour.
+				ui::add_text(key_line, row.added ? "Added, not on the site yet" : "Removed, still on the site",
+				             "album-change-tag");
+			}
 			if(!row.caption.empty())
 			{
 				ui::add_text(details, row.caption, "worklist-meta");
 			}
-			if(row.added || row.removed)
-			{
-				// In words: what is pending is not a colour.
-				ui::add_text(details, row.added ? "Added, not on the site yet" : "Removed, still on the site", "worklist-badge");
-			}
 
 			if(may_change && !row.removed)
 			{
-				auto* const remove = ui::add_button(li, "Remove from this album", ui::button_kind::destructive,
+				auto* const remove = ui::add_button(li, "Remove", ui::button_kind::destructive,
 				                                    prefix + "-album-remove-" + std::to_string(buttons++),
 				                                    ui::button_size::small);
+				ui::set_button_label(remove, "Remove", "from this album");
 				// Every row's button would otherwise share one name.
 				remove->setAttributeValue("aria-label", Wt::WString::fromUTF8("Remove " + row.key + " from this album"));
+				remove->addStyleClass("album-remove");
 				remove->clicked().connect([this, names, prefix, key = row.key] { remove_photo(names, key, prefix); });
 			}
 		}

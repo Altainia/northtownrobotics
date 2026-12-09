@@ -148,7 +148,7 @@ namespace contact
 				  item->addNew<Wt::WAnchor>(ui::page_link(inbox_path() + "/" + std::to_string(notice.id)));
 				link->setStyleClass("mail-subject");
 				// Typed by a stranger on the public form: Plain before setText.
-				ui::set_plain_text(link, notice.subject.empty() ? std::string{"(no subject)"} : notice.subject);
+				ui::set_plain_text(link, contact::subject_or_placeholder(notice.subject));
 
 				auto* const meta = item->addNew<Wt::WContainerWidget>();
 				meta->setStyleClass("mail-meta");

@@ -16,6 +16,10 @@ struct resolved_image
 	std::string alt;
 	int         width{0};
 	int         height{0};
+	// The image's smaller copy (media/small_copy.hpp), when the scan found it
+	// on disk: its address and width, for a srcset. Empty otherwise.
+	std::string small_src;
+	int         small_width{0};
 	// The key names an image, but the place has no words for it: not drawn,
 	// and not a missing image either (nothing is logged).
 	bool        undescribed{false};
@@ -43,3 +47,15 @@ resolved_image resolve_image(image_source& images, const std::string& asset_key,
 // stand-in words whatever the place's words are.
 std::unique_ptr<Wt::WWidget> make_asset_image(image_source& images, const std::string& asset_key,
                                               const std::optional<media::place_words>& words);
+
+// make_asset_image, with what it resolved: the gallery draws the same <img>
+// (or stand-in, or nothing) and then reads the image's size and smaller copy
+// from `image` to frame it and offer a srcset. `image` is unresolved for a
+// stand-in or nothing.
+struct drawn_image
+{
+	std::unique_ptr<Wt::WWidget> widget;
+	resolved_image               image;
+};
+drawn_image draw_asset_image(image_source& images, const std::string& asset_key,
+                             const std::optional<media::place_words>& words);

@@ -148,7 +148,8 @@ namespace media
 		entry.width    = photo.width;
 		entry.height   = photo.height;
 		loaded.document.assets.push_back(entry);
-		const auto saved = writer.save(loaded.document, loaded.on_disk_text);
+		// No rescan: the flip below rescans.
+		const auto saved = writer.save(loaded.document, loaded.on_disk_text, save_mode::ordinary, rescan_after::skip);
 		if(!saved.ok)
 		{
 			put_back();
@@ -229,6 +230,7 @@ namespace media
 		if(!path_named_by_other_entry(loaded.document, media_dir, path, photo.key))
 		{
 			std::filesystem::remove(*named, ec);
+			remove_small_copy(media_dir, path, loaded.document, photo.key);
 		}
 		if(is_pending_path(path))
 		{
@@ -236,6 +238,7 @@ namespace media
 			if(!path_named_by_other_entry(loaded.document, media_dir, twin, photo.key))
 			{
 				std::filesystem::remove(media_dir / twin, ec);
+				remove_small_copy(media_dir, twin, loaded.document, photo.key);
 			}
 		}
 		return {};

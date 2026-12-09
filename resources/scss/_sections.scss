@@ -81,6 +81,22 @@ $reading-width: 35rem;
   margin-inline: auto;
 }
 
+// Form pages: the claim page, the verify page and signed-out /members. The
+// page keeps the content container and its side gutters (as /contact); the
+// heading keeps the page's left edge and the form column is centered below.
+// The root of claim and verify is the container itself; /members is a
+// .section already.
+.form-page {
+  max-width: $content-width;
+  margin-inline: auto;
+  padding: v.$space-xl v.$space-lg;
+}
+
+.form-page > :not(.page-title) {
+  max-width: $reading-width;
+  margin-inline: auto;
+}
+
 // An image under a text section's words, in the same column.
 .section-text:not(.section-split) > img {
   display: block;
@@ -165,8 +181,7 @@ $reading-width: 35rem;
   margin: 0 auto;
 }
 
-.card-grid ul,
-.gallery-grid {
+.card-grid ul {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
   gap: v.$space-lg;
@@ -227,14 +242,129 @@ $reading-width: 35rem;
   text-decoration: underline;
 }
 
-.gallery-grid figure {
+// A gallery (widgets/gallery.hpp): Grid, Strip, or Automatic, which the
+// server marks with its count (.gallery-some above 3, .gallery-many above 6)
+// and this chooses by width with no script. One markup for all three: a list
+// of figures, in .gallery-track (the strip's scrolling region) when the
+// gallery is ever a strip.
+$strip-height: 20rem;
+$strip-height-phone: 16rem;
+
+.gallery-items {
+  list-style: none;
   margin: 0;
+  padding: 0;
 }
 
-.gallery-grid figcaption {
+.gallery-photo {
+  margin: 0;
+
+  img {
+    display: block;
+  }
+
+  figcaption {
+    margin-top: v.$space-sm;
+    color: v.role(text-muted);
+    font-size: 0.9375rem;
+  }
+}
+
+// Every photo in one 4:3 frame: cropped to fill, or, for a shape far from it
+// (is-contain: wider than 2:1 or taller than 1:2, decided on the server from
+// its recorded size), whole on the surface fill, never a sliver.
+@mixin gallery-grid {
+  .gallery-items {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: v.$space-lg;
+  }
+
+  .gallery-photo img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+  }
+
+  .gallery-photo.is-contain img {
+    object-fit: contain;
+    background: v.role(surface);
+  }
+
+  .gallery-controls {
+    display: none;
+  }
+}
+
+// One row at a fixed height, each photo whole: its item is its height times
+// its shape (--ratio, from the server), never wider than the strip, so a
+// panorama is shown whole across it on the surface fill. Snaps photo by
+// photo; .scroll-region (_base.scss) scrolls it and keeps it a containing
+// block.
+@mixin gallery-strip($height) {
+  .gallery-track {
+    scroll-snap-type: x mandatory;
+    // The region's padding (for the focus ring) is where a photo snaps to,
+    // so the first one snaps at the very start.
+    scroll-padding-inline: v.$space-xs;
+    overscroll-behavior-x: contain;
+    padding-bottom: v.$space-sm;
+  }
+
+  .gallery-items {
+    display: flex;
+    gap: v.$space-md;
+  }
+
+  .gallery-items > li {
+    flex: none;
+    width: min(calc(var(--ratio, 1.3333) * #{$height}), 100%);
+    scroll-snap-align: start;
+  }
+
+  .gallery-photo img {
+    width: 100%;
+    height: $height;
+    aspect-ratio: auto;
+    object-fit: contain;
+    background: v.role(surface);
+  }
+
+  .gallery-controls {
+    display: flex;
+  }
+}
+
+.gallery:is([data-display="grid"], [data-display="automatic"]) {
+  @include gallery-grid;
+}
+
+.gallery[data-display="strip"],
+.gallery.gallery-many {
+  @include gallery-strip($strip-height);
+}
+
+@media (max-width: v.$bp-mobile) {
+  .gallery[data-display="strip"],
+  .gallery.gallery-many,
+  .gallery.gallery-some {
+    @include gallery-strip($strip-height-phone);
+  }
+}
+
+// Previous and Next (only with scripts: gallery_strip.js), under the strip at
+// its right, the order they are read in.
+.gallery-controls {
+  justify-content: flex-end;
+  gap: v.$space-sm;
   margin-top: v.$space-sm;
-  color: v.role(text-muted);
-  font-size: 0.9375rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gallery-track {
+    scroll-behavior: smooth;
+  }
 }
 
 .event-list {

@@ -16,10 +16,6 @@ namespace ui
 {
 	form_field add_name_field(Wt::WContainerWidget* parent, const std::string& id_prefix, const std::string& current)
 	{
-		// The rules' hint before the control, as .field-help is everywhere
-		// (change password's guidance), and read with it.
-		auto* const help = add_paragraph(parent, name_field_hint, "field-help");
-		help->setId(id_prefix + "-hint");
 		const auto field_id = id_prefix + "-field";
 		auto       edit     = std::make_unique<Wt::WLineEdit>(Wt::WString::fromUTF8(current));
 		// A name is not a credential or an address the browser should offer.
@@ -27,6 +23,15 @@ namespace ui
 		edit->setAttributeValue("spellcheck", "false");
 		auto field = add_form_field(parent, field_id, std::string{name_field_label}, std::move(edit), false);
 		field.control->setAttributeValue("aria-describedby", id_prefix + "-hint " + field_id + "-error");
+
+		// The rules' hint (.field-help, as change password's guidance is)
+		// between the label and the control, so it is read after the name of
+		// the field it is about and before the field.
+		auto* const group = dynamic_cast<Wt::WContainerWidget*>(field.control->parent());
+		auto* const help  = add_paragraph(group, name_field_hint, "field-help");
+		help->setId(id_prefix + "-hint");
+		auto owned = group->removeWidget(help);
+		group->insertWidget(group->indexOf(field.control), std::move(owned));
 		return field;
 	}
 

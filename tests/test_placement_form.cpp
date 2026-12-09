@@ -6,10 +6,13 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <optional>
+#include <regex>
 #include <string>
 #include <vector>
 
+#include "admin/placed_image_field.hpp"
 #include "admin/placement_form.hpp"
+#include "widgets/form_checkbox.hpp"
 #include "admin_test_fixture.hpp"
 
 // The placement step (admin/placement_form.hpp): the questions asked after an
@@ -163,4 +166,104 @@ TEST_CASE("Back, when given, is beside Done and calls back", "[placement]")
 	admin::add_placement_form(&root, listed(), false, {}, [](admin::placement) {}, [&back] { back = true; });
 	click(root, "placement-back");
 	CHECK(back);
+}
+
+// "Decorative only" first (test-drive feedback, spec section 3): the box, its
+// hint, then Alt text and its hint, all that ticking it hides; Credit after,
+// outside that group, so ticking the box moves nothing below it. The ids are
+// unchanged. The picker's placement step asks in the same order.
+namespace
+{
+	// Where each id first appears in the rendered markup, npos when absent.
+	std::size_t at(const std::string& html, const std::string& id)
+	{
+		return html.find("id=\"" + id + "\"");
+	}
+
+	bool inside_class(Wt::WWidget* widget, const std::string& style_class)
+	{
+		for(auto* w = widget; w != nullptr; w = w->parent())
+		{
+			if(w->hasStyleClass(style_class))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// A form whose Decorative box is first, labelled "Decorative only", with
+	// its hint named by the box, before Alt text and its hint; Credit after
+	// and outside the group Decorative hides.
+	void check_decorative_first(Wt::WContainerWidget& root, const std::string& prefix, const std::string& alt_hint)
+	{
+		auto* const box = find_by_id<Wt::WCheckBox>(root, prefix + "-decorative");
+		REQUIRE(box != nullptr);
+		CHECK(text_of(root, prefix + "-decorative-hint") == "Screen readers skip this image here.");
+		CHECK(box->attributeValue("aria-describedby").toUTF8() == prefix + "-decorative-hint");
+
+		// The id, and so aria-describedby, on the <input> itself: a WCheckBox
+		// given text renders as a <label> carrying both, which names the hint
+		// from an element no screen reader reads it from. Its label is a
+		// <label for> beside it.
+		const auto html = render(root);
+		CHECK(std::regex_search(html, std::regex{"<input[^>]*id=\"" + prefix + "-decorative\""}));
+		CHECK(std::regex_search(html, std::regex{"<input[^>]*aria-describedby=\"" + prefix + "-decorative-hint\""}));
+		CHECK(std::regex_search(html,
+		                        std::regex{"<label[^>]*for=\"" + prefix + "-decorative\"[^>]*>(<span[^>]*>)?Decorative only<"}));
+		REQUIRE(at(html, prefix + "-decorative") != std::string::npos);
+		REQUIRE(at(html, prefix + "-alt") != std::string::npos);
+		REQUIRE(at(html, prefix + "-credit") != std::string::npos);
+		CHECK(at(html, prefix + "-decorative") < at(html, prefix + "-decorative-hint"));
+		CHECK(at(html, prefix + "-decorative-hint") < at(html, prefix + "-alt"));
+		CHECK(at(html, prefix + "-alt") < at(html, alt_hint));
+		CHECK(at(html, alt_hint) < at(html, prefix + "-credit"));
+
+		CHECK(inside_class(find_by_id<Wt::WWidget>(root, prefix + "-alt"), "place-alt-part"));
+		CHECK(inside_class(find_by_id<Wt::WWidget>(root, alt_hint), "place-alt-part"));
+		CHECK_FALSE(inside_class(find_by_id<Wt::WWidget>(root, prefix + "-credit"), "place-alt-part"));
+		CHECK_FALSE(inside_class(box, "place-alt-part"));
+	}
+} // namespace
+
+TEST_CASE("a place's fields ask Decorative only first, then Alt text, then Credit outside it", "[placement]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       root;
+
+	const auto fields = admin::add_place_fields(&root, "section-4");
+	CHECK(fields.box->id() == "section-4-placement");
+	check_decorative_first(root, "section-4", "section-4-alt-hint");
+}
+
+TEST_CASE("the picker's placement step asks Decorative only first too", "[placement]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       root;
+
+	admin::add_placement_form(&root, listed(), false, {}, [](admin::placement) {});
+	check_decorative_first(root, "placement", "placement-alt-help");
+}
+
+// Without scripts every field shows, so Alt text can hold words under a
+// ticked box: a posted form (form_checkbox, Ajax off) saves the place
+// Decorative and the typed words are ignored.
+TEST_CASE("without scripts a ticked Decorative only saves decorative, ignoring typed Alt text", "[placement]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication     app{env};
+	Wt::WContainerWidget root;
+
+	const auto fields = admin::add_place_fields(&root, "robot-hero");
+	type_into(root, "robot-hero-alt", "Typed before the box was ticked");
+	type_into(root, "robot-hero-credit", "Photo: Ava");
+	fields.decorative->setChecked(true);
+	const auto words = fields.get();
+	CHECK(words.decorative);
+	CHECK(words.alt_text.empty());
+	CHECK(words.credit == "Photo: Ava");
+	CHECK(words.described());
 }

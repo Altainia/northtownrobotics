@@ -6,6 +6,9 @@
 #include <string>
 #include <system_error>
 
+#include "image_shrink.hpp"
+#include "small_copy.hpp"
+#include "text.hpp"
 #include "upload_guard.hpp"
 
 namespace media
@@ -172,6 +175,10 @@ namespace media
 				return "An unfinished upload could not be finished: its file is missing.";
 			}
 
+			// Its smaller copy, before the flip whose rescan records it. Not
+			// fatal: without one the image is listed and drawn all the same.
+			refresh_small_copy(media_dir, published_relative, loaded.document, key);
+
 			// Step 4. img/<file> exists now, so the flipped entry validates.
 			entry->path       = published_relative;
 			const auto result = writer.save(loaded.document, loaded.on_disk_text);
@@ -304,6 +311,165 @@ namespace media
 		return errors;
 	}
 
+	std::string refresh_small_copy(const std::filesystem::path& media_dir,
+	                               const std::string&           relative,
+	                               const manifest_document&     doc,
+	                               const std::string&           except_key)
+	{
+		const auto copy_relative = small_copy_path(relative);
+		const auto original      = store_file(media_dir, relative);
+		if(!copy_relative.has_value() || !original.has_value() ||
+		   path_named_by_other_entry(doc, media_dir, *copy_relative, except_key))
+		{
+			return {};
+		}
+		const auto copy  = media_dir / *copy_relative;
+		const auto bytes = text::read_file(*original);
+		if(!bytes.has_value())
+		{
+			return "An image's smaller copy could not be made: the image could not be read.";
+		}
+		const auto size = image_size(*bytes);
+		if(!size.has_value() || !wants_small_copy(size->width, size->height))
+		{
+			std::error_code ignored;
+			std::filesystem::remove(copy, ignored);
+			return {};
+		}
+		const auto made = make_small_copy(*bytes);
+		if(!made.error.empty())
+		{
+			return "An image's smaller copy could not be made: the image could not be resized.";
+		}
+
+		std::error_code ec;
+		const auto      staging = media_dir / pending_dirname;
+		std::filesystem::create_directories(staging, ec);
+		auto temporary = staging / copy.filename();
+		temporary += ".copying";
+		const auto failed = [&]
+		{
+			std::error_code ignored;
+			std::filesystem::remove(temporary, ignored);
+			return std::string{"An image's smaller copy could not be written."};
+		};
+		if(ec)
+		{
+			return failed();
+		}
+		{
+			std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
+			out.write(made.bytes.data(), static_cast<std::streamsize>(made.bytes.size()));
+			out.close();
+			if(!out)
+			{
+				return failed();
+			}
+		}
+		std::filesystem::rename(temporary, copy, ec);
+		if(ec)
+		{
+			return failed();
+		}
+		return {};
+	}
+
+	void remove_small_copy(const std::filesystem::path& media_dir,
+	                       const std::string&           relative,
+	                       const manifest_document&     doc,
+	                       const std::string&           except_key)
+	{
+		if(const auto copy = small_copy_path(relative);
+		   copy.has_value() && !path_named_by_other_entry(doc, media_dir, *copy, except_key))
+		{
+			std::error_code ignored;
+			std::filesystem::remove(media_dir / *copy, ignored);
+		}
+	}
+
+	size_fill_in fill_in_image_sizes(manifest_writer& writer, const std::filesystem::path& media_dir)
+	{
+		size_fill_in out;
+		// From the load to the save, as every CMS change (hold_writes).
+		const auto held   = writer.hold_writes();
+		auto       loaded = writer.load();
+		if(!loaded.exists)
+		{
+			return out;
+		}
+		if(!loaded.errors.empty())
+		{
+			out.errors.push_back(loaded.parse_failed
+			                       ? "Image sizes were not filled in: the media manifest could not be read."
+			                       : "Image sizes were not filled in: the image list has errors.");
+			return out;
+		}
+		for(auto& asset: loaded.document.assets)
+		{
+			if((asset.width > 0 && asset.height > 0) || is_pending_path(asset.path))
+			{
+				continue;
+			}
+			const auto file = store_file(media_dir, asset.path);
+			if(!file.has_value())
+			{
+				continue;
+			}
+			const auto bytes = text::read_file(*file);
+			if(!bytes.has_value())
+			{
+				continue;
+			}
+			if(const auto size = image_size(*bytes); size.has_value())
+			{
+				asset.width  = size->width;
+				asset.height = size->height;
+				++out.filled;
+			}
+		}
+		// Every listed image's missing copy, before the save (or the rescan)
+		// that records it. One reason said once, as the sizes' are.
+		for(const auto& asset: loaded.document.assets)
+		{
+			const auto copy = small_copy_path(asset.path);
+			std::error_code ec;
+			if(!copy.has_value() || !wants_small_copy(asset.width, asset.height) ||
+			   std::filesystem::exists(media_dir / *copy, ec))
+			{
+				continue;
+			}
+			if(auto error = refresh_small_copy(media_dir, asset.path, loaded.document, asset.key); !error.empty())
+			{
+				if(std::ranges::find(out.errors, error) == out.errors.end())
+				{
+					out.errors.push_back(std::move(error));
+				}
+				continue;
+			}
+			if(std::filesystem::exists(media_dir / *copy, ec))
+			{
+				++out.copies;
+			}
+		}
+		if(out.filled == 0)
+		{
+			if(out.copies > 0)
+			{
+				writer.rescan();
+			}
+			return out;
+		}
+		const auto saved = writer.save(loaded.document, loaded.on_disk_text);
+		if(!saved.ok)
+		{
+			out.errors.push_back("Image sizes were not filled in: the image list refused the change (" +
+			                     std::to_string(saved.errors.size()) + " problem(s)). It is tried again at the next "
+			                     "start.");
+			out.filled = 0;
+		}
+		return out;
+	}
+
 	bool path_named_by_other_entry(const manifest_document&     doc,
 	                               const std::filesystem::path& media_dir,
 	                               const std::string&           relative_path,
@@ -369,7 +535,14 @@ namespace media
 					// iterator's paths are media_dir joined with what it
 					// found, so the lexical answer is the right one.
 					const auto relative = it->path().lexically_relative(media_dir).generic_string();
-					if(!relative.empty() && !named.contains(relative))
+					// An image's smaller copy belongs to it: listed or not,
+					// the image is the row (and its delete takes the copy).
+					// Only a copy whose image is gone is a file of its own.
+					const auto original = original_of_small_copy(relative);
+					std::error_code original_error;
+					const bool      a_copy =
+					  original.has_value() && std::filesystem::exists(media_dir / *original, original_error);
+					if(!relative.empty() && !named.contains(relative) && !a_copy)
 					{
 						std::error_code size_error;
 						std::error_code time_error;

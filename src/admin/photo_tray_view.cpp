@@ -25,6 +25,8 @@
 #include "admin/media_worklist.hpp"
 #include "admin/revocation.hpp"
 #include "admin/upload_form.hpp"
+#include "media/image_shrink.hpp"
+#include "widgets/upload_send.hpp"
 #include "attendance/team_clock.hpp"
 #include "auth/display_name.hpp"
 #include "auth/user_db.hpp"
@@ -85,6 +87,8 @@ namespace admin
 			bool                  m_scripted{false};
 			// The chosen files' preview (scripted only).
 			Wt::WContainerWidget* m_preview{nullptr};
+			// While the files are sent (scripted only).
+			ui::upload_progress*  m_progress{nullptr};
 			// The control just replaced: it is still emitting uploaded() when
 			// it is taken out, so it is kept until the next replacement.
 			std::unique_ptr<Wt::WWidget> m_retired_file;
@@ -116,9 +120,13 @@ namespace admin
 			attach_status("photo-tray-summary");
 			status().live()->setId("photo-tray-live");
 
+			// The size the running server takes in one upload, however many
+			// photos are in it (media::stated_upload_limit_bytes).
 			ui::add_paragraph(body(),
-			                  "Photos uploaded here wait until a page that uses them is published. Large photos are "
-			                  "resized.");
+			                  "Photos uploaded here wait until a page that uses them is published. Each upload can be up "
+			                  "to " + media::request_limit_text(media::stated_upload_limit_bytes()) +
+			                  " in all; large photos are resized.")
+			  ->setId("photo-tray-rules");
 
 			// Built once, here: a <dialog> cannot be created in an Ajax update.
 			m_confirm = body()->addNew<ui::confirm_popup>("photo-tray-dialog");
@@ -148,7 +156,13 @@ namespace admin
 
 				  auto* const submit =
 				    ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
-				  submit->clicked().connect([this] { m_file->upload(); });
+				  m_progress = host->addNew<ui::upload_progress>("photo-tray");
+				  m_progress->follow(m_file);
+				  ui::shrink_before_upload(group, submit);
+				  submit->clicked().connect([this] {
+					  m_progress->start();
+					  m_file->upload();
+				  });
 			  },
 			  [this](Wt::WContainerWidget* const parent)
 			  {
@@ -183,10 +197,26 @@ namespace admin
 			{
 				hide_upload_iframe(m_file_group, m_file);
 			}
-			m_file->uploaded().connect([this] { handle_uploaded(); });
+			m_file->uploaded().connect([this] {
+				if(m_progress != nullptr)
+				{
+					m_progress->finish();
+				}
+				handle_uploaded();
+			});
 			m_file->fileTooLarge().connect(
 			  [this](::int64_t)
-			  { report(media::server_refused_sentence("uploaded")); });
+			  {
+				  if(m_progress != nullptr)
+				  {
+					  m_progress->finish(false);
+				  }
+				  report(media::server_refused_sentence("uploaded"));
+			  });
+			if(m_progress != nullptr)
+			{
+				m_progress->follow(m_file);
+			}
 		}
 
 		void photo_tray_screen::reset_file_control()

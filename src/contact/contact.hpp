@@ -6,6 +6,8 @@
 
 #include <string>
 
+#include "text.hpp"
+
 // A message from the public contact form. This is the only untrusted content
 // in the system: it is stored raw and never passes through the Markdown path
 // that trusted copy uses. "Escaped at render" means rendered with
@@ -86,3 +88,14 @@ struct contact_notice
 	// UTC, as contact_submission.received_at is stored.
 	Wt::WDateTime received_at;
 };
+
+namespace contact
+{
+	// A subject as a list shows it: "(no subject)" when the sender left it blank.
+	// The mail icon's panel and the inbox's links both ask, so the two say the
+	// same thing.
+	inline std::string subject_or_placeholder(const std::string& subject)
+	{
+		return text::is_blank(subject) ? std::string{"(no subject)"} : subject;
+	}
+} // namespace contact

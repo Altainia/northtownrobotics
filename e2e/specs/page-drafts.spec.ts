@@ -1,3 +1,4 @@
+import { expectAlbumTagLayout } from '../album-tag';
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join as joinPath } from 'node:path';
@@ -945,6 +946,7 @@ test.describe('Page drafts', () => {
       const thumb = photos.locator(`img[alt="${alt}"]`);
       await expect(thumb).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
       await expect(photos.getByRole('button', { name: `Remove ${photo.key} from this album` })).toBeVisible();
+      await expectAlbumTagLayout(drafterPage, photos, 'Added, not on the site yet', true);
       await scanBothSchemes(drafterPage, "a gallery section's album with a photo added in the draft");
 
       // Not public: the album on the site is unchanged.

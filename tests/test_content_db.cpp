@@ -200,8 +200,29 @@ TEST_CASE("restore_robot, restore_sponsor and restore_event preserve their ids t
 namespace
 {
 	// The three records exactly as main left them before Part B: no
-	// published column. Pages and sections are unchanged, so they map as
-	// they are.
+	// published column. Pages are unchanged, so they map as they are; a
+	// section as it was before its gallery display (version 4).
+	struct section_record_v1
+	{
+		long long   page_id{0};
+		int         ordinal{0};
+		std::string type;
+		std::string heading;
+		std::string body;
+		std::string asset_key;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, page_id, "page_id");
+			Wt::Dbo::field(a, ordinal, "ordinal");
+			Wt::Dbo::field(a, type, "type");
+			Wt::Dbo::field(a, heading, "heading");
+			Wt::Dbo::field(a, body, "body");
+			Wt::Dbo::field(a, asset_key, "asset_key");
+		}
+	};
+
 	struct robot_record_v1
 	{
 		int         year{0};
@@ -282,7 +303,7 @@ namespace
 		Wt::Dbo::Session s;
 		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
 		s.mapClass<page_record>("page");
-		s.mapClass<section_record>("section");
+		s.mapClass<section_record_v1>("section");
 		s.mapClass<robot_record_v1>("robot");
 		s.mapClass<sponsor_record_v1>("sponsor");
 		s.mapClass<event_record_v1>("event");
@@ -317,6 +338,14 @@ namespace
 		later_day->ends_at   = Wt::WDateTime{far_future(3).date().addDays(2), Wt::WTime{14, 0}};
 		later_day->season    = 2099;
 		s.add(std::move(later_day));
+		// A gallery section, from before a gallery had a display (version 4).
+		auto gallery     = std::make_unique<section_record_v1>();
+		gallery->page_id = 1;
+		gallery->ordinal = 1;
+		gallery->type    = "gallery";
+		gallery->heading = "2024";
+		gallery->asset_key = "2024";
+		s.add(std::move(gallery));
 		t.commit();
 	}
 
@@ -345,6 +374,11 @@ namespace
 		return raw_int(path, "select (select count(*) from pragma_table_info('robot') where name = 'published')"
 		                     " + (select count(*) from pragma_table_info('sponsor') where name = 'published')"
 		                     " + (select count(*) from pragma_table_info('event') where name = 'published')");
+	}
+
+	int gallery_display_columns(const std::string& path)
+	{
+		return raw_int(path, "select count(*) from pragma_table_info('section') where name = 'gallery_display'");
 	}
 
 	int event_flag_columns(const std::string& path)
@@ -381,7 +415,7 @@ TEST_CASE("content_db: a database without published columns migrates through ver
 		REQUIRE(events.size() == 3);
 		CHECK(events[0].published);
 	}
-	CHECK(content_version(path) == 3);
+	CHECK(content_version(path) == 4);
 	CHECK(published_columns(path) == 3);
 
 	// A second open alters nothing and throws nothing.
@@ -389,7 +423,7 @@ TEST_CASE("content_db: a database without published columns migrates through ver
 		content_db db{path};
 		CHECK(db.find_robot("tim-2016").has_value());
 	}
-	CHECK(content_version(path) == 3);
+	CHECK(content_version(path) == 4);
 	CHECK(published_columns(path) == 3);
 	CHECK(raw_int(path, "select count(*) from robot") == 1);
 }
@@ -424,7 +458,7 @@ TEST_CASE("content_db: version 3 adds the three event columns and derives flags 
 		CHECK(later_day.has_end_date);
 		CHECK(later_day.ends_at == Wt::WDateTime{far_future(3).date().addDays(2), Wt::WTime{14, 0}});
 	}
-	CHECK(content_version(path) == 3);
+	CHECK(content_version(path) == 4);
 	CHECK(event_flag_columns(path) == 3);
 }
 
@@ -468,20 +502,22 @@ TEST_CASE("content_db: a re-run of versions 2 and 3 is a no-op on tables that al
 		REQUIRE(events.size() == 1);
 		CHECK(events[0].all_day);
 	}
-	CHECK(content_version(path) == 3);
+	CHECK(content_version(path) == 4);
 	CHECK(published_columns(path) == 3);
 	CHECK(event_flag_columns(path) == 3);
+	CHECK(gallery_display_columns(path) == 1);
 }
 
-TEST_CASE("content_db: a fresh database is created at version 3", "[content_db][migration]")
+TEST_CASE("content_db: a fresh database is created at version 4", "[content_db][migration]")
 {
 	const auto path = test_support::unique_temp_path("content-fresh-v3").string();
 	{
 		content_db db{path};
 	}
-	CHECK(content_version(path) == 3);
+	CHECK(content_version(path) == 4);
 	CHECK(published_columns(path) == 3);
 	CHECK(event_flag_columns(path) == 3);
+	CHECK(gallery_display_columns(path) == 1);
 }
 
 TEST_CASE("content_db: an event's three flags are stored and read back", "[content_db]")
@@ -728,4 +764,59 @@ TEST_CASE("restore_robot, restore_sponsor and restore_event keep published=false
 	REQUIRE(db.delete_robot(lid));
 	REQUIRE(db.restore_robot(live, lid));
 	CHECK(db.find_robot("live-robot").has_value());
+}
+
+TEST_CASE("content_db: version 4 gives every section a gallery display, automatic, once",
+          "[content_db][migration]")
+{
+	const auto path = test_support::unique_temp_path("content-migrate-gallery-display").string();
+	build_version_1_database(path);
+	REQUIRE(gallery_display_columns(path) == 0);
+
+	{
+		content_db db{path};
+		const auto sections = db.load_sections(1);
+		REQUIRE(sections.size() == 1);
+		CHECK(sections[0].gallery_display == "automatic");
+	}
+	CHECK(content_version(path) == 4);
+	CHECK(gallery_display_columns(path) == 1);
+
+	// A second open finds the column and adds nothing.
+	{
+		content_db db{path};
+		CHECK(db.load_sections(1).size() == 1);
+	}
+	CHECK(gallery_display_columns(path) == 1);
+}
+
+TEST_CASE("content_db: a section's gallery display is stored and read back", "[content_db]")
+{
+	content_db db{":memory:"};
+	const auto page_id = db.add_page(make_page("media", 1, true));
+
+	section_entry gallery;
+	gallery.page_id         = page_id;
+	gallery.ordinal         = 1;
+	gallery.type            = "gallery";
+	gallery.asset_key       = "2024";
+	gallery.gallery_display = "strip";
+	const auto id           = db.add_section(gallery);
+
+	auto sections = db.load_sections(page_id);
+	REQUIRE(sections.size() == 1);
+	CHECK(sections[0].gallery_display == "strip");
+
+	sections[0].gallery_display = "grid";
+	REQUIRE(db.update_section(sections[0]));
+	CHECK(db.load_sections(page_id)[0].gallery_display == "grid");
+	CHECK(id == sections[0].id);
+
+	// A section made without saying is automatic.
+	section_entry plain;
+	plain.page_id = page_id;
+	plain.ordinal = 2;
+	plain.type    = "gallery";
+	db.add_section(plain);
+	CHECK(db.load_sections(page_id)[1].gallery_display == "automatic");
 }

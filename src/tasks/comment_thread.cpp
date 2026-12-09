@@ -17,6 +17,7 @@
 
 #include "media/file_types.hpp"
 #include "media/request_limit.hpp"
+#include "widgets/upload_send.hpp"
 #include "media/upload_guard.hpp"
 #include "tasks/activity_feed.hpp"
 #include "tasks/attachment_guard.hpp"
@@ -729,8 +730,8 @@ namespace tasks
 		// What may be attached, and how large, before anything is chosen.
 		ui::add_paragraph(form,
 		                  "Images (" + media::kind_list(media::image_file_kinds, " or ") + ") up to " +
-		                    std::to_string(image_received_mb) +
-		                    " MB, resized and stripped of camera details. "
+		                    media::request_limit_text(media::stated_upload_limit_bytes()) +
+		                    ", resized and stripped of camera details. "
 		                    "Other files (" + media::kind_list(media::file_kinds, " or ") + ") up to " +
 		                    std::to_string(board_limit_mb(m_db)) + " MB.")
 		  ->setStyleClass("field-help attachment-limits");
@@ -818,12 +819,26 @@ namespace tasks
 		// the browser's own full-page form submit has already delivered
 		// the file by the time this click reaches the server, and upload()
 		// is a no-op either way — uploaded() fires next regardless.
-		submit->clicked().connect([this] { m_attachment_upload->upload(); });
+		//
+		// An image is made smaller in the browser first (the press waits for
+		// it; any other file is sent as it is), then the bar and its status
+		// follow the send. Neither exists without JavaScript.
+		auto* const progress = form->addNew<ui::upload_progress>("attachment");
+		progress->follow(m_attachment_upload);
+		ui::shrink_before_upload(file_group, submit);
+		submit->clicked().connect([this, progress] {
+			progress->start();
+			m_attachment_upload->upload();
+		});
 		m_attachment_upload->changed().connect([this] { m_file_chosen = true; });
-		m_attachment_upload->uploaded().connect(this, &comment_thread::handle_attachment_uploaded);
+		m_attachment_upload->uploaded().connect([this, progress] {
+			progress->finish();
+			handle_attachment_uploaded();
+		});
 		m_attachment_upload->fileTooLarge().connect(
-		  [this](::int64_t)
+		  [this, progress](::int64_t)
 		  {
+			  progress->finish(false);
 			  // Over max-request-size: Wt refused the request before any
 			  // of it reached the guard (media::server_refused_sentence: the signal
 			  // carries a size and no name, so the server's limit is what it says).

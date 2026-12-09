@@ -346,6 +346,16 @@ export const removeEmailAdminCredentials = {
 };
 export const removeEmailAdminClaimLinkFile = path.join(TEST_DIR, 'remove-email-admin-claim.txt');
 export const removeEmailAdminStateFile = path.join(TEST_DIR, 'remove-email-admin-storage-state.json');
+// form-pages.spec.ts's own: it makes an account for its claim link, which needs
+// manage_users, and every other bootstrap admin's single-use link is claimed by
+// another file, in another worker.
+const FORM_PAGES_ADMIN_USERNAME = 'e2e-form-pages-admin';
+export const formPagesAdminCredentials = {
+  username: FORM_PAGES_ADMIN_USERNAME,
+  password: 'e2e-form-pages-passphrase',
+};
+export const formPagesAdminClaimLinkFile = path.join(TEST_DIR, 'form-pages-admin-claim.txt');
+export const formPagesAdminStateFile = path.join(TEST_DIR, 'form-pages-admin-storage-state.json');
 // documents.spec.ts's own: it creates a parent, a student and a coach, which
 // needs manage_users, and every other bootstrap admin's single-use link is
 // claimed by another file, in another worker.
@@ -573,6 +583,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${EVENT_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/event-drafts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PREVIEW_COPY_ADMIN_USERNAME} > ${TEST_DIR}/preview-copy-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${GOOGLE_ADMIN_USERNAME} > ${TEST_DIR}/google-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${FORM_PAGES_ADMIN_USERNAME} > ${TEST_DIR}/form-pages-admin-claim.txt &&`,
       // In braces so the redirections below apply to the server alone.
       `{ ${BINARY}`,
       `--approot ${TEST_DIR}`,

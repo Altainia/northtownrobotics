@@ -22,6 +22,10 @@ struct asset_entry
 	std::string credit;
 	int         width{0};
 	int         height{0};
+	// The database's alone, never the manifest's: whether the scan found the
+	// image's smaller copy (media/small_copy.hpp) on disk, so a gallery offers
+	// it in a srcset only when it is there to serve.
+	bool        small_copy{false};
 };
 
 struct asset_record
@@ -34,6 +38,8 @@ struct asset_record
 	std::string credit;
 	int         width{0};
 	int         height{0};
+	// Added by the media domain's version 4 migration (media_db.cpp).
+	bool        small_copy{false};
 
 	template<class Action>
 	void persist(Action& a)
@@ -44,6 +50,7 @@ struct asset_record
 		Wt::Dbo::field(a, credit, "credit");
 		Wt::Dbo::field(a, width, "width");
 		Wt::Dbo::field(a, height, "height");
+		Wt::Dbo::field(a, small_copy, "small_copy");
 	}
 };
 

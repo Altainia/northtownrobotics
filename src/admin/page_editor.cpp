@@ -36,6 +36,7 @@
 #include "admin/revocation.hpp"
 #include "attendance/team_clock.hpp"
 #include "auth/user_db.hpp"
+#include "content/gallery_display.hpp"
 #include "content/section_types.hpp"
 #include "paths.hpp"
 #include "text.hpp"
@@ -318,6 +319,9 @@ namespace admin
 				form_field heading;
 				form_field body;
 				form_field asset_key;
+				// A gallery's Display select (content/gallery_display.hpp);
+				// null for every other type.
+				form_field display;
 				// An image section's place fields (alt text per use), plain
 				// form fields so they work without JavaScript: shown for every
 				// image key the viewer may see, filled from this section's own
@@ -772,6 +776,15 @@ namespace admin
 				{
 					entry.asset_key = trim(fields.asset_key.control->valueText().toUTF8());
 				}
+				if(fields.display.control != nullptr)
+				{
+					const auto shown = dynamic_cast<const Wt::WComboBox*>(fields.display.control)->currentIndex();
+					if(shown >= 0 && static_cast<std::size_t>(shown) < content::gallery_displays.size())
+					{
+						entry.gallery_display =
+						  std::string{content::gallery_displays.at(static_cast<std::size_t>(shown)).spelling};
+					}
+				}
 				sections.push_back(std::move(entry));
 			}
 			// Ordinals are typed by hand, so they leave gaps and ties behind.
@@ -1101,6 +1114,27 @@ namespace admin
 					// draft is saved and rebuilt, not before.
 					if(info != nullptr && info->id == "gallery")
 					{
+						// How the photos are laid out. A select, so it is
+						// stored the moment it changes (working_copy.js).
+						auto display = std::make_unique<Wt::WComboBox>();
+						for(const auto& option: content::gallery_displays)
+						{
+							display->addItem(std::string{option.label});
+						}
+						display->setCurrentIndex(
+						  static_cast<int>(content::gallery_display_of(section.gallery_display)));
+						const auto display_id = prefix + "-display";
+						fields.display = add_form_field(block, display_id, "Display", std::move(display), false);
+						auto* const display_help = add_paragraph(
+						  block,
+						  "Grid shows every photo in the same frame. Strip shows one row that slides sideways, "
+						  "each photo whole. Automatic shows a grid, or a strip when there are more than 6 photos "
+						  "on a wide screen or more than 3 on a phone.",
+						  "field-help");
+						display_help->setId(display_id + "-help");
+						fields.display.control->setAttributeValue("aria-describedby",
+						                                          display_id + "-help " + display_id + "-error");
+
 						auto* const field = fields.asset_key.control;
 						m_album->build(block, album_block{.prefix = prefix,
 						                                  .names  = [field]
@@ -1788,7 +1822,7 @@ namespace admin
 				const auto& b = before.sections[i];
 				const auto& a = after.sections[i];
 				if(b.id != a.id || b.ordinal != a.ordinal || b.type != a.type || b.heading != a.heading ||
-				   b.body != a.body || b.asset_key != a.asset_key)
+				   b.body != a.body || b.asset_key != a.asset_key || b.gallery_display != a.gallery_display)
 				{
 					changed.emplace_back("section content");
 					break;

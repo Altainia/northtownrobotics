@@ -279,4 +279,103 @@ test.describe('Photos tab', () => {
       await context.close();
     }
   });
+  // A large photo, made in the page: 4000 x 3000 of noise, so it is well over
+  // the 1 MB the browser leaves alone.
+  async function largePhoto(page: Page): Promise<Buffer> {
+    const base64 = await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 4000;
+      canvas.height = 3000;
+      const context = canvas.getContext('2d')!;
+      const image = context.createImageData(4000, 3000);
+      let seed = 7;
+      for (let i = 0; i < image.data.length; i += 4) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        image.data[i] = seed & 0xff;
+        image.data[i + 1] = (seed >> 8) & 0xff;
+        image.data[i + 2] = (seed >> 16) & 0xff;
+        image.data[i + 3] = 255;
+      }
+      context.putImageData(image, 0, 0);
+      const blob: Blob = await new Promise((done) => canvas.toBlob((b) => done(b!), 'image/jpeg', 0.92));
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(text);
+    });
+    return Buffer.from(base64, 'base64');
+  }
+
+  test('a large photo is made smaller in the browser, and its send shows progress, announced at start and end',
+    async ({ browser }) => {
+      test.setTimeout(90_000);
+      const context = await newContext(browser);
+      const page = await context.newPage();
+      try {
+        await signIn(page, ben);
+        await gotoSettled(page, '/admin/photos');
+        await expect(page.locator('#photo-tray-rules')).toContainText(/Each upload can be up to \d+ MB in all/);
+        const photo = await largePhoto(page);
+        expect(photo.length).toBeGreaterThan(2 * 1024 * 1024);
+
+        // Every text the status region takes, in order.
+        await page.evaluate(() => {
+          const status = document.getElementById('photo-tray-progress-status')!;
+          const said: string[] = [];
+          (window as unknown as { ntrSaid: string[] }).ntrSaid = said;
+          new MutationObserver(() => {
+            const text = status.textContent ?? '';
+            if (text !== said[said.length - 1]) said.push(text);
+          }).observe(status, { childList: true, characterData: true, subtree: true });
+        });
+
+        // Slow the send, so the bar can be seen moving.
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Network.enable');
+        await cdp.send('Network.emulateNetworkConditions', {
+          offline: false,
+          latency: 20,
+          downloadThroughput: 4 * 1024 * 1024,
+          uploadThroughput: 256 * 1024,
+        });
+
+        // The upload is the largest request the page sends (the file control's
+        // form, posted into its hidden frame).
+        // Its body is not exposed for a file, so its length is read off the
+        // request's own Content-Length.
+        let sentBytes = -1;
+        const lengths: Promise<void>[] = [];
+        page.on('request', (request) => {
+          if (request.method() !== 'POST') return;
+          lengths.push(
+            request.allHeaders().then((headers) => {
+              sentBytes = Math.max(sentBytes, Number(headers['content-length'] ?? -1));
+            }),
+          );
+        });
+
+        await fileInput(page).setInputFiles([{ name: 'big.jpg', mimeType: 'image/jpeg', buffer: photo }]);
+        await page.locator('#photo-tray-submit').click();
+        await expect(page.locator('#photo-tray-progress-status')).toHaveText('Sending…', { timeout: 20_000 });
+        await expect(page.locator('#photo-tray-progress-bar')).toBeVisible();
+        // The bar follows the bytes the server has received.
+        await expect(page.locator('#photo-tray-progress-percent')).toHaveText(/^[1-9]\d?%$/, { timeout: 30_000 });
+        await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 60_000 });
+        await expect(page.locator('#photo-tray-progress-status')).toHaveText('Sent.');
+        await expect(page.locator('#photo-tray-progress-bar')).toBeHidden();
+        await cdp.send('Network.emulateNetworkConditions', {
+          offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+        });
+
+        // Announced twice: never once per percent.
+        const said = await page.evaluate(() => (window as unknown as { ntrSaid: string[] }).ntrSaid);
+        expect(said.filter((text) => text !== '')).toEqual(['Sending…', 'Sent.']);
+        // What was sent is the browser's smaller copy, not the original.
+        await Promise.all(lengths);
+        expect(sentBytes).toBeGreaterThan(100 * 1024);
+        expect(sentBytes).toBeLessThan(photo.length * 0.6);
+      } finally {
+        await context.close();
+      }
+    });
 });

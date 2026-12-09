@@ -6,7 +6,7 @@ import { overflowAdminClaimLinkFile, overflowAdminCredentials } from '../playwri
 import { claimAccount } from '../claim-flow';
 import { accountId, allowAttendanceEditing, createAccount, deleteAccountIfPresent, setAttendanceNumber } from '../accounts';
 import { addAssignee, openNewTaskPopup } from '../task-board';
-import { E2E_SENDER_DOMAIN, deleteContactMessages, submitContactMessage } from '../contact-fixtures';
+import { E2E_SENDER_DOMAIN, deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
 // No signed-in screen scrolls the page sideways, on a phone or a laptop.
@@ -345,6 +345,10 @@ test.describe.serial('no page scrolls sideways', () => {
     '/admin/pages',
     '/admin/pages/frc',
     '/admin/pages/frc/preview',
+    // Galleries in every display (global-setup.ts's GALLERY_PAGE): a strip
+    // scrolls inside its own named region, never the page.
+    '/e2e-galleries',
+    '/admin/pages/e2e-galleries',
     '/admin/robots',
     `/admin/robots/${robotId}`,
     `/admin/robots/${robotId}/preview`,
@@ -471,7 +475,7 @@ test.describe.serial('no page scrolls sideways', () => {
         body: 'A long sender.',
       });
       await gotoSettled(page, '/admin/inbox/all');
-      const link = page.getByRole('link', { name: `Read the message from ${sender}`, exact: true }).first();
+      const link = page.getByRole('link', { name: messageLinkName(sender) }).first();
       const path = new URL((await link.getAttribute('href'))!, page.url()).pathname;
       expect(path).toMatch(/^\/admin\/inbox\/\d+$/);
       for (const viewport of VIEWPORTS) {
@@ -481,6 +485,38 @@ test.describe.serial('no page scrolls sideways', () => {
         const o = await overflow(page);
         expect(o.scrollWidth, `${path} at ${viewport.width}: ${o.culprits.join(', ')}`).toBeLessThanOrEqual(o.width);
       }
+    } finally {
+      await deleteContactMessages(page, sender);
+    }
+  });
+
+  // The list's only way into a message is its subject link, so on a phone it
+  // must be on screen as the list opens, never reached by scrolling the region.
+  test('the inbox subject link is inside the phone viewport without scrolling', async ({ page }) => {
+    test.setTimeout(150_000);
+    const sender = `Reach ${randomUUID().slice(0, 8)}`;
+    await signIn(page);
+    try {
+      await submitContactMessage(page, {
+        name: sender,
+        email: `reach${E2E_SENDER_DOMAIN}`,
+        subject: 'A subject that is fairly long for a narrow phone screen',
+        body: 'Reachable.',
+      });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await gotoSettled(page, '/admin/inbox');
+      const link = page.getByRole('link', { name: messageLinkName(sender) }).first();
+      await expect(link).toBeVisible();
+      const box = (await link.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      const scrolled = await link.evaluate((el) => {
+        const region = el.closest('.scroll-region');
+        return region ? region.scrollLeft : 0;
+      });
+      expect(scrolled).toBe(0);
+      // Horizontally on screen, and wide enough to read, with the region unscrolled.
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      expect(box.width).toBeGreaterThan(120);
     } finally {
       await deleteContactMessages(page, sender);
     }

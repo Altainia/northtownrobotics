@@ -4,7 +4,9 @@
 
 #include <cstddef>
 #include <mutex>
+#include <utility>
 
+#include "media/small_copy.hpp"
 #include "media/upload_guard.hpp"
 
 namespace
@@ -61,8 +63,13 @@ namespace media
 		std::call_once(once, [] { VIPS_INIT("northtown"); });
 	}
 
-	shrink_result shrink_image(std::string_view bytes)
+	namespace
 	{
+		// shrink_image's whole pipeline, to `long_side`: the header-only
+		// pixel bound, then thumbnail (orientation, sRGB, scaled down only)
+		// and the format's own save with no metadata.
+		shrink_result resize_raster(std::string_view bytes, int long_side)
+		{
 		try
 		{
 			init_vips();
@@ -98,8 +105,8 @@ namespace media
 			// carries a profile, and scales down only (VIPS_SIZE_DOWN), all while
 			// streaming the decode.
 			VipsImage* resized = nullptr;
-			if(vips_thumbnail_buffer(const_cast<char*>(bytes.data()), bytes.size(), &resized, shrink_long_side,
-			                         "height", shrink_long_side, "size", VIPS_SIZE_DOWN, "export_profile", "srgb",
+			if(vips_thumbnail_buffer(const_cast<char*>(bytes.data()), bytes.size(), &resized, long_side,
+			                         "height", long_side, "size", VIPS_SIZE_DOWN, "export_profile", "srgb",
 			                         nullptr) != 0
 			   || resized == nullptr)
 			{
@@ -140,6 +147,58 @@ namespace media
 		{
 			return refused(unreadable);
 		}
+		}
+	} // namespace
+
+	shrink_result shrink_image(std::string_view bytes)
+	{
+		return resize_raster(bytes, shrink_long_side);
+	}
+
+	shrink_result make_small_copy(std::string_view bytes)
+	{
+		return resize_raster(bytes, small_copy_long_side);
+	}
+
+	std::optional<image_dimensions> image_size(std::string_view bytes)
+	{
+		try
+		{
+			init_vips();
+			const auto kind = sniff(bytes);
+			if(!kind.has_value() || *kind == image_kind::svg)
+			{
+				return std::nullopt;
+			}
+			vips_ref header{vips_image_new_from_buffer(bytes.data(), bytes.size(), "", "access",
+			                                           VIPS_ACCESS_SEQUENTIAL, nullptr)};
+			if(header.object == nullptr)
+			{
+				vips_error_clear();
+				return std::nullopt;
+			}
+			auto* const image = static_cast<VipsImage*>(header.object);
+			image_dimensions out{vips_image_get_width(image), vips_image_get_height(image)};
+			if(out.width <= 0 || out.height <= 0)
+			{
+				return std::nullopt;
+			}
+			// vips_image_get_int on the orientation field, which every
+			// libvips has (vips_image_get_orientation_swap is newer than
+			// some): 5 to 8 are drawn turned a quarter.
+			int orientation = 1;
+			if(vips_image_get_typeof(image, VIPS_META_ORIENTATION) != 0 &&
+			   vips_image_get_int(image, VIPS_META_ORIENTATION, &orientation) == 0 && orientation >= 5 &&
+			   orientation <= 8)
+			{
+				std::swap(out.width, out.height);
+			}
+			return out;
+		}
+		catch(...)
+		{
+			return std::nullopt;
+		}
 	}
 
 	prepared_upload prepare_upload(std::string_view bytes)
@@ -157,34 +216,40 @@ namespace media
 			            "contents do.";
 			return out;
 		}
-		out.kind      = *kind;
-		auto stripped = strip_metadata(bytes);
-		if(!stripped.error.empty())
+		out.kind = *kind;
+		// strip_metadata is the gate for every kind: for a raster it is the
+		// structure check (a truncated JPEG, a PNG whose checksum does not
+		// match), which libvips would otherwise decode leniently and store
+		// padded grey. Only an SVG keeps its output, the cleaner's rebuild.
+		auto gated = strip_metadata(bytes);
+		if(!gated.error.empty())
 		{
-			out.error = stripped.error;
+			out.error = gated.error;
 			return out;
 		}
-		out.notes = stripped.notes;
-		out.bytes = std::move(stripped.bytes);
-		if(*kind != image_kind::svg)
+		if(*kind == image_kind::svg)
 		{
-			auto shrunk = shrink_image(bytes);
-			if(!shrunk.error.empty())
-			{
-				out.error = shrunk.error;
-				out.bytes.clear();
-				return out;
-			}
-			if(shrunk.bytes.size() > max_upload_bytes)
-			{
-				out.error = "This photo is still over 8 MB after resizing. Nothing was uploaded.";
-				out.bytes.clear();
-				return out;
-			}
-			out.bytes  = std::move(shrunk.bytes);
-			out.width  = shrunk.width;
-			out.height = shrunk.height;
+			out.notes = std::move(gated.notes);
+			out.bytes = std::move(gated.bytes);
+			return out;
 		}
+		// What is stored is shrink's re-encode of the ORIGINAL bytes: the
+		// stripped ones lost the orientation and profile it needs.
+		gated = {};
+		auto shrunk = shrink_image(bytes);
+		if(!shrunk.error.empty())
+		{
+			out.error = shrunk.error;
+			return out;
+		}
+		if(shrunk.bytes.size() > max_upload_bytes)
+		{
+			out.error = "This photo is still over 8 MB after resizing. Nothing was uploaded.";
+			return out;
+		}
+		out.bytes  = std::move(shrunk.bytes);
+		out.width  = shrunk.width;
+		out.height = shrunk.height;
 		return out;
 	}
 } // namespace media

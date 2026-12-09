@@ -10,6 +10,8 @@
 #include <cmath>
 
 #include "media/image_shrink.hpp"
+#include "media/small_copy.hpp"
+#include <algorithm>
 #include "media/upload_guard.hpp"
 #include "png_fixtures.hpp"
 
@@ -286,4 +288,94 @@ TEST_CASE("a Display-P3 tagged JPEG comes back sRGB", "[image_shrink]")
 	const double moved =
 	  std::abs(before[0] - after[0]) + std::abs(before[1] - after[1]) + std::abs(before[2] - after[2]);
 	CHECK(moved > 6.0);
+}
+
+TEST_CASE("image_size reads a raster's size from its header, turned as it is shown", "[image_shrink][image_size]")
+{
+	const auto jpeg = media::image_size(make_jpeg(3000, 2000));
+	REQUIRE(jpeg.has_value());
+	CHECK(jpeg->width == 3000);
+	CHECK(jpeg->height == 2000);
+
+	// Orientation 6 is drawn turned a quarter: the browser shows it 2000 wide.
+	const auto turned = media::image_size(make_jpeg(3000, 2000, 6));
+	REQUIRE(turned.has_value());
+	CHECK(turned->width == 2000);
+	CHECK(turned->height == 3000);
+
+	const auto png = media::image_size(make_png16(1200, 800));
+	REQUIRE(png.has_value());
+	CHECK(png->width == 1200);
+	CHECK(png->height == 800);
+
+	const auto webp = media::image_size(make_webp(640, 480));
+	REQUIRE(webp.has_value());
+	CHECK(webp->width == 640);
+
+	// An SVG has no pixel size to read, and garbage none at all.
+	CHECK_FALSE(media::image_size(R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>)").has_value());
+	CHECK_FALSE(media::image_size("not an image").has_value());
+}
+
+TEST_CASE("prepare_upload refuses a damaged raster with strip_metadata's sentence", "[image_shrink][prepare_upload]")
+{
+	// Truncated: the scan data cut short and no end-of-image marker. libvips
+	// would decode it leniently and pad it grey; the structure check is what
+	// refuses it.
+	// A truncated JPEG: its scan cut short, no end-of-image marker (what an
+	// interrupted copy leaves). libvips decodes it leniently and pads it grey;
+	// the structure check refuses it, with its own sentence.
+	auto jpeg = make_jpeg(800, 600);
+	REQUIRE(jpeg.ends_with("\xff\xd9"));
+	for(const auto keep: {jpeg.size() - 2, jpeg.size() * 2 / 3})
+	{
+		const auto cut       = jpeg.substr(0, keep);
+		const auto truncated = media::prepare_upload(cut);
+		CHECK(truncated.error == "That JPEG is malformed and was not uploaded.");
+		CHECK(truncated.error == media::strip_metadata(cut).error);
+		CHECK(truncated.bytes.empty());
+	}
+
+	// One byte inside the IDAT data changed: its CRC no longer matches.
+	auto png = make_png16(400, 300);
+	const auto idat = png.find("IDAT");
+	REQUIRE(idat != std::string::npos);
+	png[idat + 4 + 10] = static_cast<char>(png[idat + 4 + 10] ^ 0x5a);
+	const auto damaged = media::prepare_upload(png);
+	CHECK(damaged.error ==
+	      "That PNG is damaged — one of its internal checksums does not match — and was not uploaded.");
+	CHECK(damaged.bytes.empty());
+
+	// A whole raster still goes through: shrink's re-encode of the original.
+	const auto whole = media::prepare_upload(make_jpeg(800, 600));
+	CHECK(whole.error.empty());
+	CHECK(whole.width == 800);
+}
+
+TEST_CASE("make_small_copy is 800 on the long side, in the same format, as small_copy_size says", "[image_shrink][small_copy]")
+{
+	struct shape
+	{
+		std::string bytes;
+		media::image_kind kind;
+		int width;
+		int height;
+	};
+	for(const auto& [bytes, kind, width, height]:
+	    {shape{make_jpeg(2400, 1080), media::image_kind::jpeg, 2400, 1080},
+	     shape{make_png16(1080, 2400), media::image_kind::png, 1080, 2400},
+	     shape{make_webp(2400, 600), media::image_kind::webp, 2400, 600},
+	     shape{make_jpeg(1000, 999), media::image_kind::jpeg, 1000, 999}})
+	{
+		INFO(width << "x" << height);
+		const auto copy = media::make_small_copy(bytes);
+		REQUIRE(copy.error.empty());
+		CHECK(media::sniff(copy.bytes) == kind);
+		const auto expected = media::small_copy_size(width, height);
+		CHECK(copy.width == expected.width);
+		CHECK(copy.height == expected.height);
+		CHECK(std::max(copy.width, copy.height) == 800);
+	}
+	CHECK_FALSE(media::make_small_copy("<svg xmlns=\"http://www.w3.org/2000/svg\"/>").error.empty());
+	CHECK_FALSE(media::make_small_copy("garbage").error.empty());
 }

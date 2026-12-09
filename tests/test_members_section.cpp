@@ -417,6 +417,7 @@ TEST_CASE("signed out, the gate renders a sign-in form and no account panel")
 	REQUIRE(find_by_id(widget.get(), "signin-username") != nullptr);
 	REQUIRE(find_by_id(widget.get(), "signin-password") != nullptr);
 	CHECK(find_by_style_class(widget.get(), "account-panel") == nullptr);
+	CHECK(widget->hasStyleClass("form-page"));
 }
 
 TEST_CASE("the signed-out gate puts focus in the username field")
@@ -539,6 +540,7 @@ TEST_CASE("signed in, the gate renders the account panel and no sign-in form")
 	REQUIRE(find_by_style_class(widget.get(), "account-panel") != nullptr);
 	CHECK(find_by_id(widget.get(), "signin-username") == nullptr);
 	CHECK(find_by_id(widget.get(), "signin-password") == nullptr);
+	CHECK_FALSE(widget->hasStyleClass("form-page"));
 }
 
 TEST_CASE("a display name containing markup survives verbatim in the account panel")

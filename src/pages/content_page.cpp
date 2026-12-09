@@ -48,6 +48,7 @@ void content_page::build(const page_entry&                 page,
 	heading->setInline(false);
 	heading->setHtmlTagName("h1");
 	heading->setStyleClass("page-title");
+	heading->setId(std::string{content_page_title_id});
 
 	for(const auto& section: sections)
 	{

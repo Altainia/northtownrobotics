@@ -30,7 +30,7 @@ async function deleteRemainingE2eMessages(page: Page): Promise<string[]> {
   const notOurs: string[] = [];
   for (let guard = 0; guard < 200; guard += 1) {
     await gotoSettled(page, '/admin/inbox');
-    const links = page.getByRole('link', { name: /^Read the message from / });
+    const links = page.getByRole('link', { name: /, from / });
     if ((await links.count()) <= notOurs.length) {
       return notOurs;
     }

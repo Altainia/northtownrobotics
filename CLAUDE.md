@@ -109,6 +109,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-07-alt-text-per-use-design.md` — alt text per use: a description
   belongs to the place an image is shown, never the image; the manifest's `places`, the one-time
   migration, Decorative, deletes taking their words, and the Missing descriptions worklist
+- `docs/superpowers/specs/2026-12-08-test-drive-feedback-design.md` — the partner's test drive: form pages
+  centered, the inbox subject as its link, "Decorative only" first, faster uploads and their true limit, the
+  album's pending tag, and a gallery's Display (Automatic, Grid, Strip) with each photo's 800 px copy
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -607,7 +610,7 @@ row names, while the delete answers success.
 Alt text per use (spec `2026-12-07-alt-text-per-use-design.md`) is complete. **Words belong to the place,
 never the image** (the hazard paragraph on descriptions below has the manifest's `places`, the startup gate
 and the migration): every editor of an image place (a page section, a robot's hero, a sponsor's logo, an
-album photo, a coach, an alumnus) has "Alt text", "Credit" and "Decorative (screen readers skip it)"
+album photo, a coach, an alumnus) has "Alt text", "Credit" and "Decorative only"
 (`admin::place_fields`), Submit for review and Publish refuse an undescribed place ("Describe this image, or tick
 Decorative."), a publish writes only its own places' words, and Media, People and the picker edit places
 (the review popups' "Used in" fact, each place with its words, "Decorative" or "No description"; the
@@ -672,13 +675,33 @@ deleted, a link still counts, and startup prints one line with the number of Goo
 (`auth::google_off_warning`, `user_db::google_only_count`); "Remove password…" is never offered while Google
 is off. The notice mail for each change is `ui::install_sign_in_notices` (`mail::compose_sign_in_changed`).
 
+Test-drive feedback (spec `2026-12-08-test-drive-feedback-design.md`) is complete. **Form pages**: the claim
+page, every verify state and signed-out `/members` carry `.form-page` (the heading keeps the page's left
+edge, the 35rem form column is centered below it), and `ui::add_name_field` puts its hint between the label
+and the field. **The inbox list's first column is the subject**, a `ui::page_link` to `/admin/inbox/<id>`
+named by `contact::subject_or_placeholder(subject)` ("(no subject)" for a blank one) then a visually hidden
+", from <sender>"; there is no Actions column, and specs find a message with `messageLinkName(sender)`
+(`e2e/contact-fixtures.ts`). **"Decorative only" comes first** in every place's fields (below), and a checkbox
+in a `.field` sits beside its words. **Uploads** shrink in the browser, show their progress, state the true
+limit and record each raster's size (`upload_send.hpp`, the `media/pending/` hazard). **A gallery section has
+Display: Automatic (default), Grid or Strip** (content migration version 4; `gallery.hpp`, a select in the
+page editor after Album, part of the working copy, the draft, History and `--export-content`, written only for
+a gallery section; a robot's gallery is Automatic): Grid is one 4:3 frame, `cover`, or `contain` on the
+surface fill when the recorded ratio is wider than 2:1 or taller than 1:2; Strip is a `ui::add_scroll_region`
+named by the section heading (else `content-page-title`, the content page's `h1` id), photos whole at 20rem
+(16rem below 48rem), scroll snap, Previous / Next only with scripts (`ui::scripted_slot`,
+`resources/js/gallery_strip.js`, `aria-disabled` at an end, never autoplay); Automatic is marked by the server
+(`data-count`, `.gallery-some` above 3, `.gallery-many` above 6) and chosen by the stylesheet by width. The
+e2e fixture `/e2e-galleries` is a published page left out of the nav.
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
 staff contacts, and alumni entries. Nothing renders images until you run
 `./scripts/provision-media.sh media` and write `media/manifest.json` by hand — or, on a running
-site, upload through `/admin/media` (JPEG, PNG, WebP or SVG; a photo up to 40 MB, shrunk and then
-held to 8 MB, and an SVG 1 MB; no alt text asked, since each place that shows an image describes it
+site, upload through `/admin/media` (JPEG, PNG, WebP or SVG; a photo up to 40 MB, or the server's request size less 2 MB
+when that is smaller (the help text says which), made smaller in the browser first, shrunk and then held
+to 8 MB, and an SVG 1 MB; no alt text asked, since each place that shows an image describes it
 there; every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
 through `/admin/media/people`, where each person's photo is described on their own row (Alt text,
 Credit, Decorative; "Describe this photo, or tick Decorative." refuses a save of a photo with neither, a
@@ -909,14 +932,33 @@ adds this tab's `?wtd=` session id, which another tab is refused with a 403.
 **Never construct a bare `Wt::WCheckBox`; use `ui::form_checkbox`**
 (`src/widgets/form_checkbox.hpp`). Without JavaScript, Wt's own checkbox silently ignores an
 un-tick, so a ticked destructive or Published box acts against the visitor's choice. Every scripted
-test passes either way; only a `javaScriptEnabled: false` test sees it.
+test passes either way; only a `javaScriptEnabled: false` test sees it. Any checkbox inside a `.field` is
+drawn as a box beside its words (`_forms.scss`: `.field input[type='checkbox']` and
+`.field label:has(> input[type='checkbox'])`); `admin.spec.ts`'s "checkboxes beside their labels" measures it.
 
 **`media/pending/` holds uploads whose manifest entry is being written, outside git like the
 rest of `media/`.** Created on first upload, served by nothing. An upload writes there, saves its
 entry naming `pending/<file>`, publishes to `img/`, flips the entry, and removes the pending copy
 (`src/media/media_store.hpp`); every step leaves a valid manifest. An entry still naming
 `pending/` is an unfinished upload, finished at startup. Deleting an entry on `/admin/media` now
-deletes its file too, unless another entry names it. See `docs/known-issues.md`.
+deletes its file too, unless another entry names it. See `docs/known-issues.md`. The pending save is
+`manifest_writer::save(..., rescan_after::skip)`: the flip rescans, so an upload is one scan; a scan is one
+transaction (`media_db::in_one_write`) and writes only rows that changed. Every listed raster's width and
+height are on its manifest entry: uploads and adoptions record them, and `media::fill_in_image_sizes` (main,
+after the migration, the scan and the unfinished uploads) sizes any entry without, in one backed-up save.
+
+**`img/<name>.800.<ext>` is an image's smaller copy** (`src/media/small_copy.hpp`), for a raster larger than
+800 px on its long side, offered in the `<img>`'s `srcset`: made when the image reaches `img/`
+(`finish_pending_upload` before its flip, so uploads and tray publishes; `adopt_file`), by the startup
+fill-in for any listed image without one, and removed with its image (`remove_unnamed_file`,
+`delete_unlisted_file`, `unlist_tray_photo`) through `media::refresh_small_copy` / `remove_small_copy`.
+**A copy is offered only when the scan found it** (`asset_entry::small_copy`, database only, never the
+manifest), so a missing copy is never in a srcset. A copy-shaped name is never an image: adoption refuses
+one, and no copy is written, removed or offered over a path a manifest entry names.
+`find_unlisted_files` hides a copy whose image is on disk. **Caddy file-serves these like the rest of
+`/asset/img/`, so a new path that writes or deletes an `img/` file calls those two**, or a deleted student
+photo leaves its copy on the web. Never hand-copy a file named `*.800.*` into `img/`. The first start
+after images lack sizes or copies decodes each under the media write lock (`docs/known-issues.md`).
 
 **`media/tray/` holds the photo tray's files (sub-project 14), outside git like the rest of
 `media/`.** Created on first upload, never provisioned; served only through `/unlisted/tray/<file>`
@@ -1141,16 +1183,18 @@ refusal stops the boot rather than every request; version 8, `auth_user.google_s
 `claim`, guarded on `pragma_table_info`), so a reset replaces an existing password (never adds one) and keeps the
 Google link while a claim resets the ways in); `contact` has one (version 2,
 `contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
-4 is); `media` has two (version 2, `staff.asset_key`, a coach's photo, guarded on
+4 is); `media` has three (version 2, `staff.asset_key`, a coach's photo, guarded on
 `pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,
 never rebuilt; version 3, alt text per use: `alt_text`, `credit` and `decorative` on `media_item`,
 `alumni` and `staff`, each guarded on `pragma_table_info`, and the `place` table, guarded on
-`sqlite_master`; it copies no words, which the next scan mirrors from the manifest); `content` has two (version 2, "Robots, sponsors and events: published": a
+`sqlite_master`; it copies no words, which the next scan mirrors from the manifest; version 4,
+`asset.small_copy`, whether the scan found the image's `.800` copy, guarded on `pragma_table_info`); `content` has three (version 2, "Robots, sponsors and events: published": a
 `published` column on `robot`, `sponsor` and `event`, default 1 so every existing row stays on the
 site, guarded on `pragma_table_info` per table, `content_migrations()` in `content_db.cpp`; version 3,
 an event's `all_day`, `has_end_time` and `has_end_date`, each guarded on `pragma_table_info`, the
 existing rows' flags worked out from their times by `content::derive_event_flags` (`event.hpp`) when a
-column was added). **Event JSON without the three keys** (a draft, working copy or History snapshot from
+column was added; version 4, `section.gallery_display`, default `automatic`, guarded on
+`pragma_table_info`). **Event JSON without the three keys** (a draft, working copy or History snapshot from
 before, an old export or fixture) **gets its flags from `derive_event_flags` too**, never false, so an
 end on a later day keeps its date and time through a publish or a revert: `entity_snapshot.cpp` and
 `seed_loader.cpp` each read them through `content::read_event_flags` (`content/event_json.hpp`), and a new
@@ -1186,7 +1230,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Forty-nine headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Fifty-three headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1234,7 +1278,9 @@ the documents' download, when `/document/` needed the headers `/attachment/` and
 out and a download name. The forty-seventh, `lock_fault`, came with the deferred minors, when the tray's
 delete needed the documents' test for a busy database. The forty-eighth and forty-ninth, `sign_in_methods`
 and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
-guard on every hand-written cookie. Adding another copy of any of these is the specific mistake
+guard on every hand-written cookie. The fiftieth to fifty-third, `upload_send`, `gallery`,
+`small_copy` and `gallery_display`, came with the test-drive feedback: one way to send an image, one gallery
+for pages and robots, and one rule for an image's smaller copy. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1888,10 +1934,13 @@ copy of an editor. **`placed_image_field`** (`placed_image_field.hpp`) is an ite
 Choose image… (the picker with the tray), and the place's fields under it for every image the viewer
 may see, so any image can be described without JavaScript; a drafter may save only a key they may see
 (or the one already kept), and every image needs a description or Decorative. **`admin::place_fields`**
-(`add_place_fields`, same header) is those fields: "Alt text" with the hint "Describe what this image
-shows here.", "Credit" and "Decorative (screen readers skip it)" (a `ui::form_checkbox`, its row marked
-`data-part-clears` / `data-part-requires` for `part_toggle.js`, Alt text hidden by `_admin.scss` while
-ticked), ids `<prefix>-alt`, `-alt-hint`, `-credit`, `-decorative` in `<prefix>-placement`; the page
+(`add_place_fields`, same header) is those fields, in this order: "Decorative only" (a `ui::form_checkbox`
+with a `<label for>` beside it, never a `WCheckBox` given text, which would put the id and
+`aria-describedby` on a wrapping `<label>`; its row marked `data-part-clears` / `data-part-requires` for
+`part_toggle.js`) with the hint "Screen readers skip this image here." (`<prefix>-decorative-hint`), then
+"Alt text" with the hint "Describe what this image shows here." (hidden by `_admin.scss` while the box is
+ticked), then "Credit", outside that group; ids `<prefix>-decorative`, `-decorative-hint`, `-alt`,
+`-alt-hint`, `-credit` in `<prefix>-placement`; the page
 editor's section images and the album's no-JavaScript add use it too, and the picker's placement step
 uses its `add_decorative_box`. **An editor starts each image place from its own live words**
 (`with_live_words`, `draft_checks.hpp`, over `image_source::words_for`, so only words written for the
@@ -1900,8 +1949,10 @@ compares with, so an untouched form is no change.
 
 **`src/admin/album_draft_editor.hpp` — an album edited inside a working copy.** Its photos as the
 person's copy (else the draft) has them (from a fresh read of the image list, each pending add or
-remove marked "Added, not on the site yet" / "Removed, still on the site"), "Add image to this album"
-and each photo's "Remove from this album", every change a store of the working copy ("Added to your
+remove marked "Added, not on the site yet" / "Removed, still on the site", a `.album-change-tag` after
+its key that never wraps and drops whole under a long key on a phone), "Add image to this album" and each
+photo's Remove (visible "Remove", named "Remove <key> from this album" through `ui::set_button_label`, at
+the row's end, on its own line below 48rem; `e2e/album-tag.ts` measures it), every change a store of the working copy ("Added to your
 changes. It goes on the site when the <kind> is published."). A page's gallery section and a robot's
 gallery are its two callers, so the two ask the same questions and refuse the same things; for a robot
 whose copy changes its slug it shows the live album's photos and the copy's (the album moves on
@@ -1956,7 +2007,9 @@ it; tests set it through `test_support::request_limit_guard`). The size is whole
 KB from 1 KB, and bytes below that ("1 byte", "512 bytes") (`request_limit_text`). Header-only, no Wt. The four `fileTooLarge`
 handlers (`/admin/media`'s upload form, the picker's Add tab, the Photos tab, and a task attachment)
 use it, and so does `tasks::attachment_ceiling_mb`. **A fifth upload's refusal uses it**, never a
-size written into a sentence.
+size written into a sentence. `media::stated_upload_limit_bytes()` (`image_shrink.hpp`) is the size every
+image upload's help text states: the smaller of the shrinker's 40 MB and `max-request-size` less
+`media::request_margin_bytes` (2 MB).
 
 **`src/media/file_types.hpp` — the one list of file types.** `media::file_kinds` (pdf, docx, xlsx, pptx,
 csv, txt, step, stl, f3d) and `image_file_kinds` (jpeg, png, webp, svg), with `is_file_kind`,
@@ -1997,6 +2050,28 @@ change goes through these, never a password held between presses.
 answers nullopt for a name that is not an RFC 6265 token or a value or path outside the cookie-octets, and
 the resources add a cookie only through `add_cookie`, which skips a refused one. A header built from
 request data any other way is the copy that lets CR LF through.
+
+**`src/widgets/upload_send.hpp` and `resources/js/upload_shrink.js` — what happens while an image is
+sent.** `ui::shrink_before_upload(group, submit)` binds the script to a file control's stable group: a
+JPEG, PNG or WebP over 1 MB whose header (read before any decode, `readSize`) declares at most 100
+megapixels is drawn at 2400 px on its long side in the browser and re-encoded in its own type (kept only
+when smaller and the same type), one file at a time, and a press of `submit` waits for it; SVG, HEIC, small
+files, an unreadable header and anything the browser cannot decode are sent as is. **The server's checks
+and shrink are unchanged: it is the boundary** (`prepare_upload` still runs `strip_metadata` as the raster
+gate, discarding its bytes, then shrinks the original). `ui::upload_progress` is the bar (from
+`WFileUpload::dataReceived()`, `aria-hidden`) and a polite status, no `role`, that says "Sending…" at the
+press and "Sent." at `uploaded()` (empty at `fileTooLarge`), never each percent. `/admin/media`, the
+picker's Add tab, the Photos tab and a task attachment use both; a team document never (stored byte for
+byte). `site_shell` loads the script with every page (never inside an Ajax response). Pure logic is
+`window.ntrUploadShrink` (`tests/js/test_upload_shrink.mjs`, ctest `js_upload_shrink`). A fifth image
+upload uses these.
+
+**`src/widgets/gallery.hpp` and `src/content/gallery_display.hpp` — every gallery.** `ui::gallery_photos`
+and `ui::add_gallery` draw a page's gallery section and a robot's gallery alike, through
+`draw_asset_image` (the only place an image is drawn, keeping `make_asset_image`'s withheld, undescribed
+and logging rules, plus the `srcset` of `small_copy.hpp`). `content::gallery_display` is the section's
+Display, "automatic" (also any missing or unknown value), "grid" or "strip". A second gallery layout is the
+copy that drifts.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a

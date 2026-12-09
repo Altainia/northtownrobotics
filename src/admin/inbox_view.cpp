@@ -143,14 +143,8 @@ namespace admin
 				return;
 			}
 
-			// "Actions", not "": the first time this table was scanned
-			// populated (it has no seeded fixture, so no earlier axe sweep
-			// ever saw a real row here), axe flagged the empty trailing
-			// header as "Table header text should not be empty" —
-			// history_view.cpp's own action column already uses a real
-			// label ("Restore") for the identical reason.
 			auto* const rows =
-			  ui::add_scrolling_table(m_rows_host, "Contact submissions", {"Received", "From", "Subject", "Status", "Actions"});
+			  ui::add_scrolling_table(m_rows_host, "Contact submissions", {"Subject", "From", "Received", "Status"});
 
 			// Once per build, not per row: team_zone() locks and looks the zone up.
 			const auto* const zone = attendance::team_zone().value_or(nullptr);
@@ -181,14 +175,19 @@ namespace admin
 					row->addStyleClass("inbox-row-handled");
 				}
 
-				add_cell(row, ui::short_when(submission.received_at, m_formats, zone));
+				// The subject is the link, bold on a new row (_admin.scss). Its name is
+				// the subject, then the sender as hidden text, so two messages with one
+				// subject differ in a screen reader's list of links.
+				auto* const open = ui::add_data_cell(row, "inbox-subject")
+				                     ->addNew<Wt::WAnchor>(ui::page_link(detail_path(submission.id)));
+				ui::add_text(open, contact::subject_or_placeholder(submission.subject));
+				ui::add_text(open, ", from " + submission.name, "visually-hidden");
+
 				// Every one of these is person-typed and hostile by assumption.
 				// add_cell routes through set_plain_text; nothing here may
 				// bypass it.
 				add_cell(row, submission.name);
-
-				// The subject alone: bold on a new row (_admin.scss).
-				ui::add_text(ui::add_data_cell(row, "inbox-subject"), submission.subject);
+				add_cell(row, ui::short_when(submission.received_at, m_formats, zone));
 
 				// Words, not a colour. Colour alone must never be what carries
 				// the meaning: "New" (never a dot) and "Handled"/"Unhandled"
@@ -202,15 +201,6 @@ namespace admin
 				ui::add_text(status, status_word(submission.handled),
 				             submission.handled ? "inbox-status inbox-status-handled"
 				                                : "inbox-status inbox-status-unhandled");
-
-				auto* const action = row->addNew<Wt::WContainerWidget>();
-				action->setHtmlTagName("td");
-				auto* const open =
-				  action->addNew<Wt::WAnchor>(ui::page_link(detail_path(submission.id)));
-				// The sender in the link text, not just "Read": a screen reader
-				// reading the links out of this table gets fifteen identical
-				// ones otherwise.
-				ui::set_plain_text(open, "Read the message from " + submission.name);
 			}
 		}
 

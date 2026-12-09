@@ -224,9 +224,16 @@ namespace media
 		return std::unique_lock<std::recursive_mutex>{m_write_lock};
 	}
 
+	scan_result manifest_writer::rescan()
+	{
+		const std::lock_guard<std::recursive_mutex> guard{m_write_lock};
+		return scan(m_db, m_media_dir);
+	}
+
 	save_result manifest_writer::save(const manifest_document& candidate,
 	                                  const std::string&       expected_on_disk_text,
-	                                  save_mode                mode)
+	                                  save_mode                mode,
+	                                  rescan_after             rescan)
 	{
 		const std::lock_guard<std::recursive_mutex> guard{m_write_lock};
 
@@ -428,6 +435,13 @@ namespace media
 		//
 		// A no-op in production; see the declaration for why this exists.
 		after_write_before_rescan();
+		if(rescan == rescan_after::skip)
+		{
+			// The caller saves again at once and that save rescans (an
+			// upload's pending entry, flipped by finish_pending_upload).
+			result.ok = true;
+			return result;
+		}
 		result.rescan = scan(m_db, m_media_dir);
 
 		// The text just written passed validate_manifest twice above — once

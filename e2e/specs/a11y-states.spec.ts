@@ -1,3 +1,4 @@
+import { expectAlbumTagLayout } from '../album-tag';
 import { test, expect, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,7 +18,7 @@ import {
 import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
 import { useGoogleIdentity } from '../fake-google';
-import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
+import { ALUMNUS_WITH_SHARED_PHOTO, GALLERY_PAGE, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
 import {
@@ -32,7 +33,7 @@ import {
 } from '../draft-fixtures';
 import { openSeededRobotEditor } from '../robot-editor';
 import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
-import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
+import { deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import {
   ACCOUNT_CONFIRM,
@@ -1773,6 +1774,56 @@ const states: PageState[] = [
       await openRobotEditor(page);
     },
   },
+  // The gallery page (global-setup.ts's GALLERY_PAGE): the route sweep scans
+  // it at the desktop width, where Automatic with five photos is a grid.
+  {
+    // Below 48rem Automatic with five and eight photos is a strip: each a
+    // region named by its heading, with Previous and Next under it.
+    name: 'the gallery page at phone width, its strips with Previous and Next',
+    session: 'signed out',
+    reach: async (page) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await gotoSettled(page, GALLERY_PAGE);
+    },
+    present: [
+      `.gallery[data-display="automatic"].gallery-some .gallery-track[role="region"][tabindex="0"][aria-labelledby]`,
+      `.gallery[data-display="strip"] .gallery-controls [data-gallery-step="1"][aria-controls]`,
+      '.gallery[data-display="grid"] .gallery-photo.is-contain img',
+    ],
+  },
+  {
+    // Next pressed: the strip moved one photo, so Previous is no longer
+    // aria-disabled.
+    name: 'a gallery strip moved on by Next',
+    session: 'signed out',
+    reach: async (page) => {
+      await gotoSettled(page, GALLERY_PAGE);
+      const strip = page.locator('.gallery[data-display="strip"]');
+      await strip.locator('[data-gallery-step="1"]').click();
+      await expect(strip.locator('[data-gallery-step="-1"]')).not.toHaveAttribute('aria-disabled', 'true');
+    },
+    present: ['.gallery[data-display="strip"] [data-gallery-step="-1"]:not([aria-disabled])'],
+  },
+  {
+    // Without JavaScript a strip is the same region, and no Previous or Next.
+    name: 'the gallery page without JavaScript',
+    session: 'signed out',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, GALLERY_PAGE);
+      await expect(page.locator('[data-gallery-step]')).toHaveCount(0);
+    },
+    present: ['.gallery[data-display="strip"] .gallery-track[role="region"]'],
+  },
+  {
+    // A gallery section's Display select in the page editor, with its help.
+    name: "page editor, a gallery section's Display select",
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages/media');
+    },
+    present: ['select[id$="-display"][aria-describedby]', '[id$="-display-help"]'],
+  },
   {
     // The external-link tooltip (widgets/external_links.hpp). Like the eye's, it
     // shows only on hover or keyboard focus, so a route scan never sees it.
@@ -2192,6 +2243,17 @@ const states: PageState[] = [
     ],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('field', scheme))),
+  },
+  {
+    // The verify page's invalid-link state, a form page since the layout fix:
+    // its heading and the column under it.
+    name: 'the verify page with an invalid link',
+    session: 'signed out',
+    reach: async (page) => {
+      await gotoSettled(page, `/verify/${'0'.repeat(64)}`);
+      await expect(page.locator('.verify-page h1')).toHaveText('That link is no longer valid');
+    },
+    present: ['.verify-page.form-page', '.verify-page p'],
   },
   {
     // The same page for a student whose "Allow changing their own name" was
@@ -3417,7 +3479,12 @@ const states: PageState[] = [
     reach: async (page) => {
       await uploadTrayPhoto(page);
     },
-    present: ['li.photo-tray-card img[alt^="Uploaded photo"]', 'li.photo-tray-card button[id^="photo-delete-"]'],
+    // ...and the upload's progress status, which says "Sent." once it is in.
+    present: [
+      'li.photo-tray-card img[alt^="Uploaded photo"]',
+      'li.photo-tray-card button[id^="photo-delete-"]',
+      '#photo-tray-progress-status:has-text("Sent.")',
+    ],
     undo: async (page) => {
       await deleteTrayPhotos(page);
     },
@@ -3574,9 +3641,34 @@ const states: PageState[] = [
     },
   },
   {
+    // A section image's place fields (alt text per use) as they open:
+    // "Decorative only" first, unticked, with its hint, then Alt text and its
+    // hint, then Credit. On ftc-1's seeded image section; nothing is saved.
+    name: 'page editor, section image with Decorative only unticked',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      const fields = page.locator('[id^="section-"][id$="-placement"]').first();
+      await expect(fields).toBeVisible();
+      await expect(fields.getByRole('checkbox', { name: 'Decorative only' })).not.toBeChecked();
+      await expect(fields.locator('input[id$="-alt"]')).toBeVisible();
+    },
+    present: [
+      '[id^="section-"][id$="-placement"] .place-decorative-box input[type="checkbox"]:not(:checked)',
+      '[id^="section-"][id$="-placement"] [id$="-decorative-hint"]',
+      '[id^="section-"][id$="-placement"] input[id$="-alt"]',
+      '[id^="section-"][id$="-placement"] [id$="-alt-hint"]',
+      '[id^="section-"][id$="-placement"] input[id$="-credit"]',
+    ],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
     // A section image's place fields (alt text per use) with Decorative
-    // ticked: Alt text hidden and cleared, Credit and the ticked box shown.
-    // On ftc-1's seeded image section; nothing is saved.
+    // only ticked: Alt text hidden and cleared, the ticked box and its hint
+    // and Credit shown. On ftc-1's seeded image section; nothing is saved.
     name: 'page editor, section image with Decorative ticked',
     session: 'coach',
     reach: async (page) => {
@@ -3589,6 +3681,7 @@ const states: PageState[] = [
     },
     present: [
       '[id^="section-"][id$="-placement"] .place-decorative-box input[type="checkbox"]:checked',
+      '[id^="section-"][id$="-placement"] [id$="-decorative-hint"]',
       '[id^="section-"][id$="-placement"] input[id$="-credit"]',
     ],
     undo: async (page) => {
@@ -4880,6 +4973,24 @@ const states: PageState[] = [
     ],
   },
   {
+    // A live photo removed in the coach's working copy: its row says "Removed,
+    // still on the site" in a tag after the key, with no Remove left.
+    name: 'gallery photo list with a photo removed in the working copy',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'media');
+      await openPageEditorScripted(page, 'media');
+      const photos = page.locator('[id$="-album-photos"]').first();
+      await clickSettled(page, photos.locator('button[id*="-album-remove-"]').first());
+      await expect(photos.locator('.album-change-tag', { hasText: 'Removed, still on the site' })).toBeVisible();
+      await expectAlbumTagLayout(page, photos, 'Removed, still on the site', false);
+    },
+    present: ['[id$="-album-photos"] li.worklist-row .album-change-tag'],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'media');
+    },
+  },
+  {
     // Without JavaScript a gallery section's album gets a plain form under
     // its list in place of Add image to this album: a key, alt text as used
     // here, credit and caption. Never submitted, so the page has no draft.
@@ -5560,7 +5671,7 @@ const states: PageState[] = [
         body: 'Filed for the delete question scan.',
       });
       await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await clickSettled(page, '#inbox-delete');
       await expect(page.locator('dialog#inbox-confirm[open]')).toBeVisible();
@@ -5590,7 +5701,7 @@ const states: PageState[] = [
         body: 'Filed for the in-place delete question scan.',
       });
       await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       await clickSettled(page, '#inbox-delete');
       await expect(page.locator('#inbox-delete-confirm-question')).toBeVisible();
     },
@@ -5648,7 +5759,7 @@ const states: PageState[] = [
         body: 'Marked handled, so it shows only in the full list.',
       });
       await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       await clickSettled(page, '#inbox-mark-handled');
       await expect(page.locator('#inbox-status')).toHaveText('Handled');
       await gotoSettled(page, '/admin/inbox/all');
@@ -5671,7 +5782,7 @@ const states: PageState[] = [
         body: 'Marked handled, so its row is muted.',
       });
       await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       await clickSettled(page, '#inbox-mark-handled');
       await expect(page.locator('#inbox-status')).toHaveText('Handled');
       await gotoSettled(page, '/admin/inbox/all');
@@ -5837,7 +5948,7 @@ function inboxFixtureName(what: string, scheme: Scheme): string {
 function inboxRow(page: Page, name: string) {
   return page
     .locator('table.admin-table tbody tr')
-    .filter({ has: page.getByRole('link', { name: `Read the message from ${name}`, exact: true }) })
+    .filter({ has: page.getByRole('link', { name: messageLinkName(name) }) })
     .first();
 }
 

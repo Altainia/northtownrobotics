@@ -33,12 +33,14 @@
 #include "admin/upload_form.hpp"
 #include "media/image_shrink.hpp"
 #include "media/media_store.hpp"
+#include "media/small_copy.hpp"
 #include "media/upload_guard.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/page_link.hpp"
@@ -210,6 +212,10 @@ namespace admin
 			std::string        key;   // trimmed
 			media::image_kind  kind{};
 			media::strip_result stripped;
+			// The stored image's pixel size (0 for an SVG): recorded on the
+			// entry, for the <img> that draws it.
+			int                width{0};
+			int                height{0};
 		};
 
 		// The size and type rules alone: what decides whether a file could
@@ -254,6 +260,8 @@ namespace admin
 				return out;
 			}
 			out.kind           = prepared.kind;
+			out.width          = prepared.width;
+			out.height         = prepared.height;
 			out.stripped.bytes = std::move(prepared.bytes);
 			out.stripped.notes = std::move(prepared.notes);
 			return out;
@@ -269,6 +277,8 @@ namespace admin
 			void build_upload_section();
 			void build_upload_form(Wt::WContainerWidget* parent);
 			void build_assets();
+			// One image's row, in m_asset_list: at `index`, or last.
+			Wt::WContainerWidget* add_asset_row(const asset_entry& asset, int index = -1);
 			void build_items();
 
 			// Fires when WFileUpload finishes spooling the file — whether or
@@ -367,6 +377,16 @@ namespace admin
 			// The "Assets" heading, rebuilt with m_host: where focus goes once
 			// a deleted image's row has gone with its opener.
 			Wt::WWidget*          m_assets_heading{nullptr};
+			// The images' rows, rebuilt with m_host; an upload adds or replaces
+			// its own row here and touches no other.
+			Wt::WContainerWidget* m_asset_list{nullptr};
+			// Where the upload form is, and the form itself: after an upload a
+			// fresh, empty form replaces it. The form just replaced is still
+			// emitting uploaded() when it is taken out, so it is kept until
+			// the next replacement.
+			Wt::WContainerWidget*        m_upload_parent{nullptr};
+			Wt::WContainerWidget*        m_upload_box{nullptr};
+			std::unique_ptr<Wt::WWidget> m_retired_upload;
 			// "Gallery entries", the same for a removed gallery entry.
 			Wt::WWidget*          m_items_heading{nullptr};
 
@@ -414,6 +434,9 @@ namespace admin
 		{
 			m_host->clear();
 			m_assets_heading = nullptr;
+			m_asset_list     = nullptr;
+			m_upload_parent  = nullptr;
+			m_upload_box     = nullptr;
 			m_items_heading  = nullptr;
 			m_caption_fields.clear();
 
@@ -481,8 +504,10 @@ namespace admin
 
 		void media_editor_screen::build_upload_form(Wt::WContainerWidget* const parent)
 		{
+			m_upload_parent = parent;
+			m_upload_box    = parent->addNew<Wt::WContainerWidget>();
 			add_upload_form(
-			  parent, "upload", [this](const upload_form& form) { handle_uploaded(form); },
+			  m_upload_box, "upload", [this](const upload_form& form) { handle_uploaded(form); },
 			  [this](const std::string& message) { report(message); });
 		}
 
@@ -520,7 +545,36 @@ namespace admin
 
 			const auto removed = notes_sentence(notes);
 			announce("Uploaded the image for " + key + "." + (removed.empty() ? "" : " " + removed));
-			build();
+
+			const auto asset = std::ranges::find(m_document.assets, key, &asset_entry::key);
+			if(!m_load_errors.empty() || asset == m_document.assets.end() || m_asset_list == nullptr ||
+			   m_upload_parent == nullptr)
+			{
+				build();
+				return;
+			}
+			// Only the new image's row: added last, or put in place of the
+			// row a re-upload replaced. Every other row, and anything typed
+			// in it, is left as it is.
+			const auto row_id = "asset-form-" + form_id_part(key);
+			int        index  = -1;
+			const auto rows   = m_asset_list->children();
+			for(std::size_t i = 0; i < rows.size(); ++i)
+			{
+				if(rows[i]->id() == row_id)
+				{
+					index = static_cast<int>(i);
+					m_asset_list->removeWidget(rows[i]);
+					break;
+				}
+			}
+			add_asset_row(*asset, index);
+
+			// A fresh, empty form for the next image (no key, no file, no
+			// preview), and the focus back on its Upload button.
+			m_retired_upload = m_upload_parent->removeWidget(m_upload_box);
+			build_upload_form(m_upload_parent);
+			ui::focus_in_place({"upload-submit"});
 		}
 
 		void media_editor_screen::build_assets()
@@ -532,23 +586,41 @@ namespace admin
 			              "describes it there, in that place's editor, and a gallery entry below describes it in its "
 			              "album.");
 
+			m_asset_list = m_host->addNew<Wt::WContainerWidget>();
+			m_asset_list->setId("media-asset-list");
 			for(const auto& asset: m_document.assets)
 			{
-				const auto key = asset.key;
-
-				auto* const row = m_host->addNew<Wt::WContainerWidget>();
-				row->setStyleClass("admin-form media-asset-row");
-				row->setId("asset-form-" + form_id_part(key));
-
-				add_heading(row, "h3", key);
-				// The file it names, as the picker's tiles show it: a key alone
-				// does not say which file is on the server.
-				add_paragraph(row, "File: " + asset.path, "field-help")->setId("asset-file-" + form_id_part(key));
-
-				auto* const actions = row->addNew<Wt::WContainerWidget>();
-				actions->setStyleClass("admin-actions");
-				show_asset_actions(actions, key, false);
+				add_asset_row(asset);
 			}
+		}
+
+		Wt::WContainerWidget* media_editor_screen::add_asset_row(const asset_entry& asset, int index)
+		{
+			const auto key = asset.key;
+
+			auto row = std::make_unique<Wt::WContainerWidget>();
+			row->setStyleClass("admin-form media-asset-row");
+			row->setId("asset-form-" + form_id_part(key));
+
+			add_heading(row.get(), "h3", key);
+			// The file it names, as the picker's tiles show it: a key alone
+			// does not say which file is on the server.
+			add_paragraph(row.get(), "File: " + asset.path, "field-help")->setId("asset-file-" + form_id_part(key));
+
+			auto* const actions = row->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("admin-actions");
+			show_asset_actions(actions, key, false);
+
+			auto* const added = row.get();
+			if(index < 0 || index >= m_asset_list->count())
+			{
+				m_asset_list->addWidget(std::move(row));
+			}
+			else
+			{
+				m_asset_list->insertWidget(index, std::move(row));
+			}
+			return added;
 		}
 
 		// `key` by value, and each handler below copies what it captured before
@@ -1238,6 +1310,8 @@ namespace admin
 		asset_entry entry;
 		entry.key      = key;
 		entry.path     = staged_relative;
+		entry.width    = checked.width;
+		entry.height   = checked.height;
 		// The file a re-upload replaces. When its name is the new one's, the
 		// publish step renames over it; when it is not, it is deleted below,
 		// once the new entry is finished.
@@ -1261,8 +1335,11 @@ namespace admin
 		}
 
 		// STEP 2: the entry, naming pending/. Valid, because the file exists;
-		// listed but not yet reachable.
-		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);
+		// listed but not yet reachable. No rescan: the flip below rescans, and
+		// until then the database keeps the list as it was (a replaced image
+		// still served from its old file, as before this upload).
+		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text, media::save_mode::ordinary,
+		                                      media::rescan_after::skip);
 		if(!result.ok)
 		{
 			discard_staged();
@@ -1383,12 +1460,21 @@ namespace admin
 		{
 			std::filesystem::remove(*file, ec);
 		}
+		// Its smaller copy goes with it, never left to be served alone.
+		if(file.has_value() && !ec)
+		{
+			media::remove_small_copy(ctx.media_dir, relative_path, doc, except_key);
+		}
 		if(file.has_value() && !ec && media::is_pending_path(relative_path))
 		{
 			const auto published_relative = "img/" + relative_path.substr(media::pending_dirname.size() + 1);
 			if(!media::path_named_by_other_entry(doc, ctx.media_dir, published_relative, except_key))
 			{
 				std::filesystem::remove(ctx.media_dir / published_relative, ec);
+				if(!ec)
+				{
+					media::remove_small_copy(ctx.media_dir, published_relative, doc, except_key);
+				}
 			}
 		}
 		return !file.has_value() || ec ? file_fate::failed : file_fate::deleted;
@@ -1474,7 +1560,7 @@ namespace admin
 		{
 			return media::is_pending_path(relative_path) &&
 			       (relative_path.ends_with(".uploading") || relative_path.ends_with(".publishing") ||
-			        relative_path.ends_with(".adopting"));
+			        relative_path.ends_with(".adopting") || relative_path.ends_with(".copying"));
 		}
 
 		// check_adoption's rules, for a file locate_unlisted has accepted.
@@ -1484,6 +1570,10 @@ namespace admin
 			{
 				return "This is a temporary file an upload writes while it is in progress, or one a failed upload "
 				       "left behind. It can only be deleted.";
+			}
+			if(media::original_of_small_copy(relative_path).has_value())
+			{
+				return "This file is a smaller copy the site makes itself and cannot be added as an image.";
 			}
 			std::error_code ec;
 			const auto      size = std::filesystem::file_size(file, ec);
@@ -1545,6 +1635,9 @@ namespace admin
 		{
 			return "That file could not be deleted. It is still on the server.";
 		}
+		// An image's smaller copy is not a row of its own while the image is
+		// there (find_unlisted_files), so it goes with it.
+		media::remove_small_copy(ctx.media_dir, relative_path, target.loaded.document, {});
 		return {};
 	}
 
@@ -1683,11 +1776,22 @@ namespace admin
 		}
 
 		asset_entry entry;
-		entry.key  = checked.key;
-		entry.path = relative_path;
+		entry.key    = checked.key;
+		entry.path   = relative_path;
+		entry.width  = checked.width;
+		entry.height = checked.height;
 		loaded.document.assets.push_back(entry);
 
-		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);
+		// An img/ file's smaller copy, before the save whose rescan records
+		// it (a pending/ file's is made by its flip below). Not fatal.
+		if(!pending)
+		{
+			media::refresh_small_copy(ctx.media_dir, relative_path, loaded.document, checked.key);
+		}
+
+		// A pending/ file's entry is flipped below, and that save rescans.
+		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text, media::save_mode::ordinary,
+		                                      pending ? media::rescan_after::skip : media::rescan_after::rescan);
 		if(!result.ok)
 		{
 			return save_refusal_message(result);

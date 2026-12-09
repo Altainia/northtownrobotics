@@ -12,6 +12,7 @@
 #include <ranges>
 
 #include "content/event_json.hpp"
+#include "content/gallery_display.hpp"
 
 namespace
 {
@@ -209,6 +210,12 @@ namespace admin
 			section_obj["heading"]   = put_string(section.heading);
 			section_obj["body"]      = put_string(section.body);
 			section_obj["asset_key"] = put_string(section.asset_key);
+			// Only a gallery's: every other type has none to say, and the
+			// fixtures (content/*.json, which an export writes) stay as they were.
+			if(section.type == "gallery")
+			{
+				section_obj["gallery_display"] = put_string(content::normalize_gallery_display(section.gallery_display));
+			}
 			sections.push_back(Wt::Json::Value{section_obj});
 		}
 
@@ -288,6 +295,9 @@ namespace admin
 				section.heading   = get_string(section_obj, "heading");
 				section.body      = get_string(section_obj, "body");
 				section.asset_key = get_string(section_obj, "asset_key");
+				// A snapshot from before the setting: automatic.
+				section.gallery_display =
+				  content::normalize_gallery_display(get_string(section_obj, "gallery_display"));
 				snap.sections.push_back(std::move(section));
 			}
 		}

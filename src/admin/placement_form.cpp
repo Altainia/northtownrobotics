@@ -48,6 +48,10 @@ namespace admin
 
 		// Its words here, and here only: every other place that shows the
 		// image keeps its own.
+		// Decorative only first, then what it hides (Alt text and its hint),
+		// then Credit outside that group, as add_place_fields asks.
+		auto* const decorative = add_decorative_box(form, "placement-decorative", "placement-alt");
+		decorative->setChecked(initial.decorative);
 		auto* const alt_part = form->addNew<Wt::WContainerWidget>();
 		alt_part->setStyleClass("place-alt-part");
 		const auto alt =
@@ -63,9 +67,6 @@ namespace admin
 		ui::add_paragraph(form, "Optional. Who took the photo, if they should be named on the site.", "field-help")
 		  ->setId("placement-credit-help");
 		credit.control->setAttributeValue("aria-describedby", "placement-credit-help placement-credit-error");
-
-		auto* const decorative = add_decorative_box(form, "placement-decorative", "placement-alt");
-		decorative->setChecked(initial.decorative);
 
 		form_field caption;
 		if(album)

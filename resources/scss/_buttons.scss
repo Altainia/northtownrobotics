@@ -18,7 +18,8 @@ button {
   white-space: normal;
   min-height: 24px;
 
-  &:disabled {
+  &:disabled,
+  &[aria-disabled="true"] {
     cursor: not-allowed;
     opacity: 0.6;
   }

@@ -1,3 +1,4 @@
+#include <Wt/WLabel.h>
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
@@ -120,6 +121,13 @@ TEST_CASE("the name form holds the current name under a Display name label, with
 	CHECK(hint->textFormat() == Wt::TextFormat::Plain);
 	// The hint and the field's error are both read with the field.
 	CHECK(f.field()->attributeValue("aria-describedby") == "change-name-hint change-name-field-error");
+
+	// Read in order: the label, then the hint, then the field.
+	auto* const group = dynamic_cast<Wt::WContainerWidget*>(f.field()->parent());
+	REQUIRE(group != nullptr);
+	CHECK(hint->parent() == group);
+	CHECK(group->indexOf(static_cast<Wt::WWidget*>(f.field()->label())) < group->indexOf(hint));
+	CHECK(group->indexOf(hint) < group->indexOf(f.field()));
 
 	auto* const save = dynamic_cast<Wt::WPushButton*>(f.form->findById("change-name-save"));
 	REQUIRE(save != nullptr);

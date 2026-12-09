@@ -7,6 +7,8 @@
 
 #include <iostream>
 
+#include "media/small_copy.hpp"
+
 resolved_image resolve_image(image_source& images, const std::string& asset_key,
                              const std::optional<media::place_words>& words)
 {
@@ -31,11 +33,25 @@ resolved_image resolve_image(image_source& images, const std::string& asset_key,
 	out.alt      = words->decorative ? std::string{} : words->alt_text;
 	out.width    = asset->width;
 	out.height   = asset->height;
+	if(const auto copy = media::small_copy_path(asset->path);
+	   asset->small_copy && copy.has_value() && media::wants_small_copy(asset->width, asset->height))
+	{
+		auto small        = *asset;
+		small.path        = *copy;
+		out.small_src     = images.url_for(small);
+		out.small_width   = media::small_copy_size(asset->width, asset->height).width;
+	}
 	return out;
 }
 
 std::unique_ptr<Wt::WWidget> make_asset_image(image_source& images, const std::string& asset_key,
                                               const std::optional<media::place_words>& words)
+{
+	return draw_asset_image(images, asset_key, words).widget;
+}
+
+drawn_image draw_asset_image(image_source& images, const std::string& asset_key,
+                             const std::optional<media::place_words>& words)
 {
 	// Withheld from this viewer: words in its place, no picture and no alt
 	// text, and nothing logged — the key is not missing.
@@ -47,7 +63,7 @@ std::unique_ptr<Wt::WWidget> make_asset_image(image_source& images, const std::s
 		stand_in->setText(Wt::WString::fromUTF8(*stand_in_words));
 		stand_in->setInline(false);
 		stand_in->setStyleClass("image-withheld");
-		return stand_in;
+		return {.widget = std::move(stand_in), .image = {}};
 	}
 	const auto image = resolve_image(images, asset_key, words);
 
@@ -59,7 +75,7 @@ std::unique_ptr<Wt::WWidget> make_asset_image(image_source& images, const std::s
 		{
 			std::cerr << "media: unresolved asset key '" << asset_key << "'\n";
 		}
-		return nullptr;
+		return {};
 	}
 
 	auto img = std::make_unique<Wt::WImage>(Wt::WLink{image.src}, image.alt);
@@ -72,5 +88,5 @@ std::unique_ptr<Wt::WWidget> make_asset_image(image_source& images, const std::s
 		img->setAttributeValue("height", std::to_string(image.height));
 	}
 	img->setAttributeValue("loading", "lazy");
-	return img;
+	return {.widget = std::move(img), .image = image};
 }

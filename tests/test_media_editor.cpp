@@ -2406,3 +2406,16 @@ TEST_CASE("a file the server refused on the media screen names the server's limi
 	CHECK(render(*widget).find("That file is larger than the server accepts (20 MB). Nothing was uploaded.") !=
 	      std::string::npos);
 }
+
+TEST_CASE("a file named like an image's smaller copy cannot be adopted", "[media_editor][review][small_copy]")
+{
+	editor_fixture fixture{"review-adopt-copy-shaped"};
+	auto           ctx = fixture.context();
+	write_bytes_to(fixture.media_root / "img" / "x.800.jpg", valid_png());
+
+	const std::string sentence = "This file is a smaller copy the site makes itself and cannot be added as an image.";
+	CHECK(admin::check_adoption(ctx, "img/x.800.jpg").refusal == sentence);
+	CHECK(admin::check_adoption(ctx, "img/x.800.jpg").only_delete);
+	CHECK(admin::adopt_unlisted_file(ctx, "img/x.800.jpg", "photo.x") == sentence);
+	CHECK(fixture.manifest.load().document.assets.empty());
+}

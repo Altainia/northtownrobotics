@@ -2,6 +2,7 @@
 
 #include <Wt/Dbo/Session.h>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -14,6 +15,20 @@ class media_db
 {
 public:
 	explicit media_db(const std::string& db_path);
+
+	// Runs `writes` (upserts and prunes) in ONE write transaction, taken
+	// with the write lock first: media::scan writes the whole image list
+	// through this, so a scan is one lock and one commit however many rows
+	// the list has, never one each. Each upsert and prune inside rides it.
+	// An exception rolls every write back and is rethrown.
+	void in_one_write(const std::function<void()>& writes);
+
+	// Outermost transactions opened on this store's connection (tests: a
+	// scan is one).
+	long long transactions_opened() const;
+
+	// Every upsert below writes a row only when it differs from what is
+	// stored: a rescan of an unchanged image list writes nothing.
 
 	// Insert, or update in place when the key already exists. Keys are stable
 	// identifiers referenced from tier 1 fixtures, so re-provisioning the media
