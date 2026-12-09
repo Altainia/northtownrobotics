@@ -2478,7 +2478,12 @@ TEST_CASE("a takedown found by a store leaves the photo out of the typing and ke
 	// A person-photo takedown, while this tab is open.
 	REQUIRE(fx.drafts.strip_key_from_unsaved("staff.rivera"));
 	type_into(*ed, "page-title", "Typed again");
+	// Found by a store nobody pressed for: said as an alert, and the focus
+	// stays where the person is typing.
+	app.setFocus("page-title", 0, 0);
 	store_typing(*ed);
+	CHECK(app.focus() == "page-title");
+	CHECK(find_by_id<Wt::WText>(*ed, "page-editor-summary")->attributeValue("role").toUTF8() == "alert");
 	const auto copy = copy_of(fx, me, page);
 	REQUIRE(copy.has_value());
 	CHECK(copy->page.title == "Typed again");

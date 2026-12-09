@@ -574,10 +574,11 @@ namespace admin
 				return store_outcome::failed;
 			}
 			// The form shows what is stored now: the photo gone, the rest of
-			// the typing kept.
+			// the typing kept. Found by a store nobody pressed for, it is
+			// said without taking the focus from where the person types.
 			withdraw_failure();
 			m_hooks.rebuilt();
-			m_hooks.report("A photo in your changes was removed from the site, so it was taken out here too.");
+			say("A photo in your changes was removed from the site, so it was taken out here too.");
 			return again.outcome;
 		}
 		}
