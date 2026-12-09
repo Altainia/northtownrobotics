@@ -9,6 +9,7 @@
 #include "content/needs_input.hpp"
 #include "widgets/asset_image.hpp"
 #include "widgets/external_links.hpp"
+#include "widgets/gallery.hpp"
 #include "widgets/ui_text.hpp"
 #include "paths.hpp"
 
@@ -99,15 +100,9 @@ robot_page::robot_page(const robot_entry& robot, image_source& images, const std
 	add_prose(this, "Awards", robot.awards, site_url);
 
 	// Gallery images come from media_item rows in the album named for the
-	// robot's slug, so no image reference lives in tier 1.
-	std::vector<std::pair<std::unique_ptr<Wt::WWidget>, std::string>> photos;
-	for(const auto& item: images.load_album(robot.slug))
-	{
-		if(auto image = make_asset_image(images, item.asset_key, item.words))
-		{
-			photos.emplace_back(std::move(image), item.caption);
-		}
-	}
+	// robot's slug, so no image reference lives in tier 1. Automatic: a robot
+	// has no Display setting.
+	auto photos = ui::gallery_photos(images, robot.slug, content::gallery_display::automatic);
 	// Only photos that resolve, and no "Gallery" heading over none.
 	if(photos.empty())
 	{
@@ -117,19 +112,8 @@ robot_page::robot_page(const robot_entry& robot, image_source& images, const std
 	auto* const gallery_heading = addNew<Wt::WText>("Gallery");
 	gallery_heading->setInline(false);
 	gallery_heading->setHtmlTagName("h2");
+	gallery_heading->setId("robot-gallery-heading");
 
-	auto* const grid = addNew<Wt::WContainerWidget>();
-	grid->setStyleClass("gallery-grid");
-
-	for(auto& [image, caption]: photos)
-	{
-		auto* const figure = grid->addNew<Wt::WContainerWidget>();
-		figure->setHtmlTagName("figure");
-		figure->addWidget(std::move(image));
-
-		if(content::is_shown_text(caption))
-		{
-			ui::add_tagged(figure, "figcaption", caption);
-		}
-	}
+	ui::add_gallery(this, std::move(photos), content::gallery_display::automatic, "robot-gallery",
+	                "robot-gallery-heading", "the gallery");
 }

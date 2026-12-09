@@ -263,6 +263,7 @@ set(NTR_PUBLIC_RENDER_SRC
   ${CMAKE_SOURCE_DIR}/src/pages/content_page.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/robot_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/section_renderers.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/gallery.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
@@ -580,6 +581,12 @@ if(NODE_EXECUTABLE)
     NAME    js_upload_shrink
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_upload_shrink.mjs
   )
+
+  # A gallery strip's Previous and Next: where the track scrolls to, pure.
+  add_test(
+    NAME    js_gallery_strip
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_gallery_strip.mjs
+  )
 else()
   message(STATUS "Node.js not found — skipping the CSS contrast gate")
 endif()
@@ -594,6 +601,18 @@ target_include_directories(test_asset_image PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # constructed outside a running application and the process segfaults.
 target_link_libraries(test_asset_image PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_asset_image)
+
+# test_gallery — a gallery's display, its count, each photo's frame, the
+# strip's region, Previous and Next, and the srcset (widgets/gallery.hpp).
+add_executable(test_gallery test_gallery.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/gallery.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
+  ${NTR_MEDIA_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_gallery PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_gallery PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+catch_discover_tests(test_gallery)
 
 # test_media_resource — path traversal containment
 add_executable(test_media_resource test_media_resource.cpp
@@ -681,6 +700,8 @@ catch_discover_tests(test_sponsors_section)
 # test_robot_routing — legacy slug redirects
 add_executable(test_robot_routing test_robot_routing.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/robot_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/gallery.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
@@ -696,6 +717,8 @@ catch_discover_tests(test_robot_routing)
 # image_source, so a draft's preview is the public page's own code.
 add_executable(test_robot_page test_robot_page.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/robot_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/gallery.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
@@ -1471,6 +1494,12 @@ add_executable(test_documents_admin test_documents_admin.cpp
 target_include_directories(test_documents_admin PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_documents_admin PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_documents_admin)
+
+# test_small_copy — the smaller copy's name and size, pure.
+add_executable(test_small_copy test_small_copy.cpp)
+target_include_directories(test_small_copy PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_small_copy PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_small_copy)
 
 # test_image_shrink — media::shrink_image against libvips-made fixtures.
 add_executable(test_image_shrink test_image_shrink.cpp

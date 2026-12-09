@@ -345,6 +345,10 @@ test.describe.serial('no page scrolls sideways', () => {
     '/admin/pages',
     '/admin/pages/frc',
     '/admin/pages/frc/preview',
+    // Galleries in every display (global-setup.ts's GALLERY_PAGE): a strip
+    // scrolls inside its own named region, never the page.
+    '/e2e-galleries',
+    '/admin/pages/e2e-galleries',
     '/admin/robots',
     `/admin/robots/${robotId}`,
     `/admin/robots/${robotId}/preview`,

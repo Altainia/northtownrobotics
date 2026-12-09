@@ -368,7 +368,7 @@ TEST_CASE("the media domain migrates 1 -> 2 in place", "[media_db][migration]")
 		with_photo.asset_key = "staff.first";
 		store.upsert_staff(with_photo);
 	}
-	CHECK(media_version(file.path()) == 3);
+	CHECK(media_version(file.path()) == 4);
 	CHECK(raw_int(file.path(), asset_key_column) == 1);
 
 	// A second open does nothing and throws nothing.
@@ -379,7 +379,7 @@ TEST_CASE("the media domain migrates 1 -> 2 in place", "[media_db][migration]")
 		CHECK(staff[0].asset_key == "staff.first");
 		CHECK(staff[1].asset_key.empty());
 	}
-	CHECK(media_version(file.path()) == 3);
+	CHECK(media_version(file.path()) == 4);
 	CHECK(raw_int(file.path(), "select count(*) from staff") == 2);
 }
 
@@ -407,17 +407,17 @@ TEST_CASE("the media version 2 migration is a no-op on a staff table that alread
 		media_db store{file.path()};
 		CHECK(store.load_staff(false).empty());
 	}
-	CHECK(media_version(file.path()) == 3);
+	CHECK(media_version(file.path()) == 4);
 	CHECK(raw_int(file.path(), asset_key_column) == 1);
 }
 
-TEST_CASE("a fresh media database is created at version 3 with staff.asset_key", "[media_db][migration]")
+TEST_CASE("a fresh media database is created at version 4 with staff.asset_key", "[media_db][migration]")
 {
 	temp_db file{"media-fresh-v3"};
 	{
 		media_db store{file.path()};
 	}
-	CHECK(media_version(file.path()) == 3);
+	CHECK(media_version(file.path()) == 4);
 	CHECK(raw_int(file.path(), asset_key_column) == 1);
 }
 
@@ -545,7 +545,29 @@ TEST_CASE("read_then_write opens IMMEDIATE alone and rides a caller's transactio
 namespace
 {
 	// The three records as version 2 left them: no alt_text, credit or
-	// decorative. asset_record is unchanged, and there is no place table.
+	// decorative. There is no place table, and the asset has no small_copy
+	// (version 4).
+	struct asset_record_v3
+	{
+		std::string key;
+		std::string path;
+		std::string alt_text;
+		std::string credit;
+		int         width{0};
+		int         height{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, key, "key");
+			Wt::Dbo::field(a, path, "path");
+			Wt::Dbo::field(a, alt_text, "alt_text");
+			Wt::Dbo::field(a, credit, "credit");
+			Wt::Dbo::field(a, width, "width");
+			Wt::Dbo::field(a, height, "height");
+		}
+	};
+
 	struct media_item_record_v2
 	{
 		int         year{0};
@@ -612,7 +634,7 @@ namespace
 	{
 		Wt::Dbo::Session s;
 		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		s.mapClass<asset_record>("asset");
+		s.mapClass<asset_record_v3>("asset");
 		s.mapClass<media_item_record_v2>("media_item");
 		s.mapClass<alumni_record_v2>("alumni");
 		s.mapClass<staff_record_v2>("staff");
@@ -625,7 +647,7 @@ namespace
 		}
 
 		Wt::Dbo::Transaction t{s};
-		auto                 asset = std::make_unique<asset_record>();
+		auto                 asset = std::make_unique<asset_record_v3>();
 		asset->key                 = "photo.team";
 		asset->path                = "img/team.jpg";
 		asset->alt_text            = "The team";
@@ -711,7 +733,7 @@ TEST_CASE("the media domain migrates 2 -> 3 in place, keeping its rows", "[media
 		store.upsert_media_item(item);
 		store.upsert_place({{media::place_kind::section, 1}, "photo.team", {.alt_text = "Our team"}});
 	}
-	CHECK(media_version(file) == 3);
+	CHECK(media_version(file) == 4);
 	CHECK(column_count(file, "media_item") == 3);
 	CHECK(column_count(file, "staff") == 3);
 	CHECK(column_count(file, "alumni") == 3);
@@ -725,7 +747,7 @@ TEST_CASE("the media domain migrates 2 -> 3 in place, keeping its rows", "[media
 		CHECK(store.load_album("2025").at(0).words.alt_text == "The team lifting a crate");
 		CHECK(store.find_place({media::place_kind::section, 1})->words.alt_text == "Our team");
 	}
-	CHECK(media_version(file) == 3);
+	CHECK(media_version(file) == 4);
 }
 
 TEST_CASE("a fresh media database has the place table and the words columns", "[media_db][migration]")
@@ -734,7 +756,7 @@ TEST_CASE("a fresh media database has the place table and the words columns", "[
 	{
 		media_db store{file};
 	}
-	CHECK(media_version(file) == 3);
+	CHECK(media_version(file) == 4);
 	CHECK(column_count(file, "media_item") == 3);
 	CHECK(column_count(file, "staff") == 3);
 	CHECK(column_count(file, "alumni") == 3);
@@ -803,4 +825,32 @@ TEST_CASE("an album item, a coach and an alumnus keep their words", "[media_db][
 	db.upsert_staff(coach);
 	CHECK_FALSE(db.load_staff(false).at(0).words.described());
 	CHECK(db.load_staff(false).at(0).words.credit.empty());
+}
+
+TEST_CASE("version 4 gives every image a small_copy flag, false until a scan finds the copy",
+          "[media_db][migration]")
+{
+	const auto file = test_support::unique_temp_path("media-migrate-small-copy").string();
+	build_version_2_database(file);
+	const auto small_copy_column = "select count(*) from pragma_table_info('asset') where name = 'small_copy'";
+	REQUIRE(raw_int(file, small_copy_column) == 0);
+	{
+		media_db store{file};
+		const auto asset = store.find_asset("photo.team");
+		REQUIRE(asset.has_value());
+		CHECK_FALSE(asset->small_copy);
+
+		auto copied       = *asset;
+		copied.small_copy = true;
+		store.upsert_asset(copied);
+		CHECK(store.find_asset("photo.team")->small_copy);
+	}
+	CHECK(media_version(file) == 4);
+	CHECK(raw_int(file, small_copy_column) == 1);
+	// Again: nothing added twice.
+	{
+		media_db store{file};
+		CHECK(store.find_asset("photo.team")->small_copy);
+	}
+	CHECK(raw_int(file, small_copy_column) == 1);
 }

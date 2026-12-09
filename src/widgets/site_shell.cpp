@@ -187,6 +187,9 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// comment box, a comment's edit form, the archive reason). After
 	// md_editor.js, whose apply() inserts a chosen name.
 	app->require("/js/mention_suggest.js?v=" BUILD_VERSION);
+	// A gallery strip's Previous and Next (widgets/gallery.hpp), with the
+	// page for the same reason: they arrive with the Ajax upgrade.
+	app->require("/js/gallery_strip.js?v=" BUILD_VERSION);
 }
 
 void site_shell::build_links()

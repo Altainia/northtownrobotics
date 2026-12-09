@@ -53,6 +53,7 @@ namespace
 		e.credit   = r->credit;
 		e.width    = r->width;
 		e.height   = r->height;
+		e.small_copy = r->small_copy;
 		return e;
 	}
 
@@ -180,7 +181,16 @@ namespace
 			          }
 		          }},
 		        db::migrator::migration{3, "Alt text per use: words on each place, and the place table",
-		                                words_for_each_place}};
+		                                words_for_each_place},
+		        // Whether an image's smaller copy is on disk (media/small_copy.hpp),
+		        // which the next scan fills in. Guarded on pragma_table_info as
+		        // version 2 is.
+		        db::migrator::migration{4, "Images: whether a smaller copy is on disk", [](Wt::Dbo::Session& session) {
+			        if(!has_column(session, "asset", "small_copy"))
+			        {
+				        session.execute("alter table \"asset\" add column \"small_copy\" boolean not null default 0");
+			        }
+		        }}};
 	}
 
 	alumni_entry to_entry(const Wt::Dbo::ptr<alumni_record>& r)
@@ -280,6 +290,7 @@ void media_db::upsert_asset(const asset_entry& e)
 	set_if_changed(existing, &asset_record::credit, e.credit);
 	set_if_changed(existing, &asset_record::width, e.width);
 	set_if_changed(existing, &asset_record::height, e.height);
+	set_if_changed(existing, &asset_record::small_copy, e.small_copy);
 }
 
 void media_db::upsert_media_item(const media_item_entry& e)

@@ -84,6 +84,9 @@ TEST_CASE("robot_page renders the hero through the image_source", "[robot_page]"
 	CHECK(html.find("/unlisted/tray/2026-12-01-1.jpg") != std::string::npos);
 	CHECK(html.find("Dennis on the field") != std::string::npos);
 	CHECK(html.find(">Gallery<") != std::string::npos);
+	// A robot's gallery is Automatic, named by its heading.
+	CHECK(html.find("data-display=\"automatic\"") != std::string::npos);
+	CHECK(html.find("id=\"robot-gallery-heading\"") != std::string::npos);
 	CHECK(html.find("/asset/img/gallery.jpg") != std::string::npos);
 	CHECK(html.find("In the pits") != std::string::npos);
 	CHECK(html.find("alt=\"The pit crew at work\"") != std::string::npos);

@@ -60,11 +60,29 @@ namespace media
 	                                  const std::filesystem::path& media_dir,
 	                                  const std::string&           key);
 
-	// What fill_in_image_sizes did: how many entries it sized, and why it
-	// could not, as key-free sentences for the log.
+	// The smaller copy of the image at `relative` (small_copy.hpp), made to
+	// match it: written beside it (a temporary in pending/, renamed into
+	// img/, so it never appears half-written) for a raster larger than the
+	// copy, and removed for anything else, so a smaller photo under the same
+	// name never keeps a larger one's copy. Called once the image is in img/
+	// and before the save that lists it there, whose rescan records it
+	// (asset_entry::small_copy). Returns "" on success or when there is
+	// nothing to do; otherwise a key-free sentence. A failure is never fatal
+	// to its caller: the image is listed without a copy, none is offered,
+	// and the startup fill-in tries again.
+	std::string refresh_small_copy(const std::filesystem::path& media_dir, const std::string& relative);
+
+	// Removes the copy of the image at `relative`, if it has one on disk.
+	// Every delete of an img/ file calls it, after the file itself.
+	void remove_small_copy(const std::filesystem::path& media_dir, const std::string& relative);
+
+	// What fill_in_image_sizes did: how many entries it sized, how many
+	// smaller copies it made, and why it could not, as key-free sentences for
+	// the log.
 	struct size_fill_in
 	{
 		int                      filled{0};
+		int                      copies{0};
 		std::vector<std::string> errors;
 	};
 
@@ -76,8 +94,11 @@ namespace media
 	// sizes what came before, and a hand-provisioned manifest. An SVG, an
 	// unfinished pending/ entry and a file that does not read keep 0 ("not
 	// known": no width or height is drawn). Nothing to size is no save; a
-	// manifest with errors is left alone and said once. Task 6 extends this
-	// pass (a smaller copy of each image) rather than adding a second one.
+	// manifest with errors is left alone and said once. It also makes the
+	// smaller copy (refresh_small_copy) of every listed img/ raster larger
+	// than the copy that has none on disk, before that save, whose rescan
+	// records them; with copies made and nothing sized, it rescans alone.
+	// Kept after the upgrade paths go: a hand-provisioned image has neither.
 	size_fill_in fill_in_image_sizes(manifest_writer& writer, const std::filesystem::path& media_dir);
 
 	// resolve_within, the containment rule, is in resolve_within.hpp.

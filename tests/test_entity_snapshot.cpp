@@ -366,3 +366,38 @@ TEST_CASE("entity_snapshot: robot, sponsor and event json without \"published\" 
 	REQUIRE(explicit_false.has_value());
 	CHECK_FALSE(explicit_false->published);
 }
+
+TEST_CASE("a gallery section's display round-trips, and a snapshot without it reads automatic")
+{
+	admin::page_snapshot snap;
+	snap.page.slug  = "media";
+	snap.page.title = "Media";
+
+	section_entry gallery;
+	gallery.id              = 21;
+	gallery.ordinal         = 1;
+	gallery.type            = "gallery";
+	gallery.asset_key       = "2024";
+	gallery.gallery_display = "strip";
+	snap.sections.push_back(gallery);
+
+	const auto parsed = admin::page_from_json(admin::to_json(snap));
+	REQUIRE(parsed.has_value());
+	REQUIRE(parsed->sections.size() == 1);
+	CHECK(parsed->sections[0].gallery_display == "strip");
+
+	// History, a draft or a working copy from before the setting existed.
+	const auto old = admin::page_from_json(
+	  R"({"entity_kind":"page","page":{"slug":"media","title":"Media"},)"
+	  R"("sections":[{"id":21,"ordinal":1,"type":"gallery","heading":"","body":"","asset_key":"2024"}]})");
+	REQUIRE(old.has_value());
+	REQUIRE(old->sections.size() == 1);
+	CHECK(old->sections[0].gallery_display == "automatic");
+
+	// A value this build does not know is automatic, never kept as typed.
+	const auto odd = admin::page_from_json(
+	  R"({"entity_kind":"page","page":{"slug":"media","title":"Media"},)"
+	  R"("sections":[{"id":21,"ordinal":1,"type":"gallery","asset_key":"2024","gallery_display":"carousel"}]})");
+	REQUIRE(odd.has_value());
+	CHECK(odd->sections[0].gallery_display == "automatic");
+}

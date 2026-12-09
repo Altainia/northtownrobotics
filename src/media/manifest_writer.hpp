@@ -196,6 +196,11 @@ namespace media
 		                 save_mode                mode   = save_mode::ordinary,
 		                 rescan_after             rescan = rescan_after::rescan);
 
+		// The rescan alone (save's step 6), under the write lock: for a
+		// change on disk the database records that is no manifest change (the
+		// startup fill-in's smaller copies).
+		scan_result rescan();
+
 		// Hold this from a change's load() to its save(), so no other CMS save
 		// lands in between. Every CMS change is load-fresh, mutate, save, and
 		// save()'s step 2 compares against what that load read — so without

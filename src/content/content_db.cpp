@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "content/gallery_display.hpp"
 #include "content/section_types.hpp"
 #include "db/collect.hpp"
 #include "db/immediate_transaction.hpp"
@@ -43,6 +44,7 @@ namespace
 		e.heading   = r->heading;
 		e.body      = r->body;
 		e.asset_key = r->asset_key;
+		e.gallery_display = content::normalize_gallery_display(r->gallery_display);
 		return e;
 	}
 
@@ -187,6 +189,20 @@ namespace
 				    .bind(e.has_end_date)
 				    .bind(id);
 			  }
+		  }},
+		  // A gallery's Display (content/gallery_display.hpp): a column on every
+		  // section, "automatic" for the rows already there, which is how every
+		  // gallery drew before. Guarded on pragma_table_info as versions 2 and
+		  // 3 are.
+		  db::migrator::migration{4, "Sections: a gallery's display", [](Wt::Dbo::Session& session) {
+			  const auto already =
+			    session.query<int>("select count(*) from pragma_table_info('section') where name = 'gallery_display'")
+			      .resultValue();
+			  if(already == 0)
+			  {
+				  session.execute(
+				    "alter table \"section\" add column \"gallery_display\" text not null default 'automatic'");
+			  }
 		  }}};
 	}
 } // namespace
@@ -232,6 +248,7 @@ long long content_db::add_section(const section_entry& e)
 	r->heading             = e.heading;
 	r->body                = e.body;
 	r->asset_key           = e.asset_key;
+	r->gallery_display     = content::normalize_gallery_display(e.gallery_display);
 	auto p                 = m_dbo.add(std::move(r));
 	m_dbo.flush();
 	return p.id();
@@ -485,6 +502,7 @@ bool content_db::update_section(const section_entry& e)
 	row.modify()->heading   = e.heading;
 	row.modify()->body      = e.body;
 	row.modify()->asset_key = e.asset_key;
+	row.modify()->gallery_display = content::normalize_gallery_display(e.gallery_display);
 
 	t.commit();
 	return true;

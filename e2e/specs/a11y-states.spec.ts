@@ -18,7 +18,7 @@ import {
 import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
 import { useGoogleIdentity } from '../fake-google';
-import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
+import { ALUMNUS_WITH_SHARED_PHOTO, GALLERY_PAGE, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
 import {
@@ -1773,6 +1773,56 @@ const states: PageState[] = [
     undo: async (page) => {
       await openRobotEditor(page);
     },
+  },
+  // The gallery page (global-setup.ts's GALLERY_PAGE): the route sweep scans
+  // it at the desktop width, where Automatic with five photos is a grid.
+  {
+    // Below 48rem Automatic with five and eight photos is a strip: each a
+    // region named by its heading, with Previous and Next under it.
+    name: 'the gallery page at phone width, its strips with Previous and Next',
+    session: 'signed out',
+    reach: async (page) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await gotoSettled(page, GALLERY_PAGE);
+    },
+    present: [
+      `.gallery[data-display="automatic"].gallery-some .gallery-track[role="region"][tabindex="0"][aria-labelledby]`,
+      `.gallery[data-display="strip"] .gallery-controls [data-gallery-step="1"][aria-controls]`,
+      '.gallery[data-display="grid"] .gallery-photo.is-contain img',
+    ],
+  },
+  {
+    // Next pressed: the strip moved one photo, so Previous is no longer
+    // aria-disabled.
+    name: 'a gallery strip moved on by Next',
+    session: 'signed out',
+    reach: async (page) => {
+      await gotoSettled(page, GALLERY_PAGE);
+      const strip = page.locator('.gallery[data-display="strip"]');
+      await strip.locator('[data-gallery-step="1"]').click();
+      await expect(strip.locator('[data-gallery-step="-1"]')).not.toHaveAttribute('aria-disabled', 'true');
+    },
+    present: ['.gallery[data-display="strip"] [data-gallery-step="-1"]:not([aria-disabled])'],
+  },
+  {
+    // Without JavaScript a strip is the same region, and no Previous or Next.
+    name: 'the gallery page without JavaScript',
+    session: 'signed out',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, GALLERY_PAGE);
+      await expect(page.locator('[data-gallery-step]')).toHaveCount(0);
+    },
+    present: ['.gallery[data-display="strip"] .gallery-track[role="region"]'],
+  },
+  {
+    // A gallery section's Display select in the page editor, with its help.
+    name: "page editor, a gallery section's Display select",
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages/media');
+    },
+    present: ['select[id$="-display"][aria-describedby]', '[id$="-display-help"]'],
   },
   {
     // The external-link tooltip (widgets/external_links.hpp). Like the eye's, it

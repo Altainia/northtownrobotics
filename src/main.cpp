@@ -506,8 +506,9 @@ int main(int argc, char** argv)
 		}
 
 		// Every listed image's width and height, for the <img> that draws it
-		// (no layout shift). Uploads record them; this sizes what came before
-		// them and a hand-written manifest. After the alt-text migration and
+		// (no layout shift), and its smaller copy for a gallery's srcset.
+		// Uploads make both; this does what came before them and a
+		// hand-written manifest. After the alt-text migration and
 		// the scan above, and after the unfinished uploads, whose entries name
 		// img/ only now. One save through the writer, backed up. Counts only.
 		{
@@ -519,6 +520,10 @@ int main(int argc, char** argv)
 			if(sized.filled > 0)
 			{
 				std::cout << "media: recorded the size of " << sized.filled << " image(s)\n";
+			}
+			if(sized.copies > 0)
+			{
+				std::cout << "media: made a smaller copy of " << sized.copies << " image(s)\n";
 			}
 		}
 

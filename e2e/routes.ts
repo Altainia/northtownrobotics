@@ -30,6 +30,10 @@ export const routes: Route[] = [
   { path: '/schedule', heading: 'Season Schedule', published: true, inNav: true },
   { path: '/alumni', heading: 'Alumni', published: true, inNav: true },
 
+  // Exists only in the test content copy: galleries in every display
+  // (global-setup.ts's GALLERY_PAGE), reachable by URL and out of the nav.
+  { path: '/e2e-galleries', heading: 'Gallery Fixtures', published: true, inNav: false },
+
   // Exists only in the test content copy, and only so the unpublished gate has
   // something to gate. Do not publish it.
   { path: '/e2e-draft-gate', heading: null, published: false, inNav: false },

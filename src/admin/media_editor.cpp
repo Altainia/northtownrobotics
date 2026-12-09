@@ -1459,12 +1459,21 @@ namespace admin
 		{
 			std::filesystem::remove(*file, ec);
 		}
+		// Its smaller copy goes with it, never left to be served alone.
+		if(file.has_value() && !ec)
+		{
+			media::remove_small_copy(ctx.media_dir, relative_path);
+		}
 		if(file.has_value() && !ec && media::is_pending_path(relative_path))
 		{
 			const auto published_relative = "img/" + relative_path.substr(media::pending_dirname.size() + 1);
 			if(!media::path_named_by_other_entry(doc, ctx.media_dir, published_relative, except_key))
 			{
 				std::filesystem::remove(ctx.media_dir / published_relative, ec);
+				if(!ec)
+				{
+					media::remove_small_copy(ctx.media_dir, published_relative);
+				}
 			}
 		}
 		return !file.has_value() || ec ? file_fate::failed : file_fate::deleted;
@@ -1550,7 +1559,7 @@ namespace admin
 		{
 			return media::is_pending_path(relative_path) &&
 			       (relative_path.ends_with(".uploading") || relative_path.ends_with(".publishing") ||
-			        relative_path.ends_with(".adopting"));
+			        relative_path.ends_with(".adopting") || relative_path.ends_with(".copying"));
 		}
 
 		// check_adoption's rules, for a file locate_unlisted has accepted.
@@ -1621,6 +1630,9 @@ namespace admin
 		{
 			return "That file could not be deleted. It is still on the server.";
 		}
+		// An image's smaller copy is not a row of its own while the image is
+		// there (find_unlisted_files), so it goes with it.
+		media::remove_small_copy(ctx.media_dir, relative_path);
 		return {};
 	}
 
@@ -1764,6 +1776,13 @@ namespace admin
 		entry.width  = checked.width;
 		entry.height = checked.height;
 		loaded.document.assets.push_back(entry);
+
+		// An img/ file's smaller copy, before the save whose rescan records
+		// it (a pending/ file's is made by its flip below). Not fatal.
+		if(!pending)
+		{
+			media::refresh_small_copy(ctx.media_dir, relative_path);
+		}
 
 		// A pending/ file's entry is flipped below, and that save rescans.
 		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text, media::save_mode::ordinary,

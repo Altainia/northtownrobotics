@@ -10,6 +10,8 @@
 #include <cmath>
 
 #include "media/image_shrink.hpp"
+#include "media/small_copy.hpp"
+#include <algorithm>
 #include "media/upload_guard.hpp"
 #include "png_fixtures.hpp"
 
@@ -348,4 +350,32 @@ TEST_CASE("prepare_upload refuses a damaged raster with strip_metadata's sentenc
 	const auto whole = media::prepare_upload(make_jpeg(800, 600));
 	CHECK(whole.error.empty());
 	CHECK(whole.width == 800);
+}
+
+TEST_CASE("make_small_copy is 800 on the long side, in the same format, as small_copy_size says", "[image_shrink][small_copy]")
+{
+	struct shape
+	{
+		std::string bytes;
+		media::image_kind kind;
+		int width;
+		int height;
+	};
+	for(const auto& [bytes, kind, width, height]:
+	    {shape{make_jpeg(2400, 1080), media::image_kind::jpeg, 2400, 1080},
+	     shape{make_png16(1080, 2400), media::image_kind::png, 1080, 2400},
+	     shape{make_webp(2400, 600), media::image_kind::webp, 2400, 600},
+	     shape{make_jpeg(1000, 999), media::image_kind::jpeg, 1000, 999}})
+	{
+		INFO(width << "x" << height);
+		const auto copy = media::make_small_copy(bytes);
+		REQUIRE(copy.error.empty());
+		CHECK(media::sniff(copy.bytes) == kind);
+		const auto expected = media::small_copy_size(width, height);
+		CHECK(copy.width == expected.width);
+		CHECK(copy.height == expected.height);
+		CHECK(std::max(copy.width, copy.height) == 800);
+	}
+	CHECK_FALSE(media::make_small_copy("<svg xmlns=\"http://www.w3.org/2000/svg\"/>").error.empty());
+	CHECK_FALSE(media::make_small_copy("garbage").error.empty());
 }

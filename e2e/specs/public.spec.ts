@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { publishedRoutes } from '../routes';
-import { STAFF_WITH_PHOTO, STAFF_WITH_PORTRAIT } from '../global-setup';
+import { GALLERY_PAGE, GALLERY_PAGE_TITLE, GALLERY_SECTIONS, STAFF_WITH_PHOTO, STAFF_WITH_PORTRAIT } from '../global-setup';
 import { publicAdminClaimLinkFile, publicAdminCredentials } from '../playwright.config';
 import { CLAIM_LINK } from '../accounts';
 import { claimAccount } from '../claim-flow';
@@ -237,5 +237,156 @@ test.describe('a new robot', () => {
         await deleteRobotAt(page, robotPath);
       }
     }
+  });
+});
+
+// Galleries (widgets/gallery.hpp), on global-setup.ts's page of every display:
+// Grid frames every photo alike and shows a far-off shape whole; Strip is a
+// named region of photos at one height; Automatic is a strip above 6 photos
+// on a wide screen and above 3 below 48rem; Previous and Next only with
+// scripts; every photo offered at its 800 px copy too.
+function gallery(page: Page, heading: string) {
+  return page.locator('section.section-gallery').filter({ has: page.getByRole('heading', { name: heading }) });
+}
+
+async function layoutOf(page: Page, heading: string) {
+  return gallery(page, heading)
+    .locator('.gallery-items')
+    .evaluate((list) => getComputedStyle(list).display);
+}
+
+test.describe('galleries at 1280px', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test('a grid frames every photo alike, and shows a panorama and a tall screenshot whole', async ({ page }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    const grid = gallery(page, GALLERY_SECTIONS.grid);
+    expect(await layoutOf(page, GALLERY_SECTIONS.grid)).toBe('grid');
+    const images = grid.locator('.gallery-photo img');
+    await expect(images).toHaveCount(5);
+    const boxes = await images.evaluateAll((all) =>
+      all.map((img) => {
+        const r = img.getBoundingClientRect();
+        return { width: r.width, height: r.height, fit: getComputedStyle(img).objectFit, alt: img.getAttribute('alt') };
+      }),
+    );
+    for (const b of boxes) {
+      // One 4:3 frame for every shape.
+      expect(Math.abs(b.width / b.height - 4 / 3)).toBeLessThan(0.02);
+      expect(Math.abs(b.height - boxes[0].height)).toBeLessThanOrEqual(1);
+    }
+    const fit = Object.fromEntries(boxes.map((b) => [b.alt, b.fit]));
+    expect(fit['A panorama of the arena from the stands']).toBe('contain');
+    expect(fit['A tall phone screenshot of the pit schedule']).toBe('contain');
+    expect(fit['The robot on the practice field']).toBe('cover');
+    expect(fit['A driver at the controls']).toBe('cover');
+    // A grid has no Previous or Next and no scrolling region.
+    await expect(grid.getByRole('region')).toHaveCount(0);
+    await expect(grid.locator('[data-gallery-step]')).toHaveCount(0);
+  });
+
+  test('a strip is a region named by its heading, every photo whole at one height', async ({ page }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    const region = page.getByRole('region', { name: GALLERY_SECTIONS.strip });
+    await expect(region).toBeVisible();
+    await expect(region).toHaveAttribute('tabindex', '0');
+    expect(await layoutOf(page, GALLERY_SECTIONS.strip)).toBe('flex');
+    const shapes = await region.locator('.gallery-photo img').evaluateAll((all) =>
+      all.map((img) => {
+        const i = img as HTMLImageElement;
+        const r = i.getBoundingClientRect();
+        return { width: r.width, height: r.height, fit: getComputedStyle(i).objectFit };
+      }),
+    );
+    expect(shapes).toHaveLength(5);
+    for (const s of shapes) {
+      // 20rem tall, shown whole.
+      expect(Math.round(s.height)).toBe(320);
+      expect(s.fit).toBe('contain');
+    }
+    // The tall screenshot's item is its own narrow shape, not a 4:3 box.
+    expect(Math.round(shapes[0].width)).toBe(144);
+    // It scrolls inside itself, never the page.
+    expect(await region.evaluate((r) => r.scrollWidth > r.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
+  test('Automatic is a grid up to 6 photos and a strip above', async ({ page }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    expect(await layoutOf(page, GALLERY_SECTIONS.three)).toBe('grid');
+    expect(await layoutOf(page, GALLERY_SECTIONS.five)).toBe('grid');
+    expect(await layoutOf(page, GALLERY_SECTIONS.eight)).toBe('flex');
+    await expect(gallery(page, GALLERY_SECTIONS.five).locator('.gallery-controls')).toBeHidden();
+    await expect(gallery(page, GALLERY_SECTIONS.eight).getByRole('button', { name: /^Next photo in/ })).toBeVisible();
+  });
+
+  test('Next and Previous move a strip by one photo, and nothing moves by itself', async ({ page }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    const strip = gallery(page, GALLERY_SECTIONS.strip);
+    const region = page.getByRole('region', { name: GALLERY_SECTIONS.strip });
+    const previous = strip.getByRole('button', { name: `Previous photo in ${GALLERY_SECTIONS.strip}` });
+    const next = strip.getByRole('button', { name: `Next photo in ${GALLERY_SECTIONS.strip}` });
+    await expect(previous).toHaveAttribute('aria-disabled', 'true');
+
+    // Never on its own.
+    const before = await region.evaluate((r) => r.scrollLeft);
+    await page.waitForTimeout(1500);
+    expect(await region.evaluate((r) => r.scrollLeft)).toBe(before);
+
+    // The second photo's start is where the track starts after Next.
+    const secondStart = await region.evaluate((r) => {
+      const items = r.querySelectorAll('.gallery-items > li');
+      return items[1].getBoundingClientRect().left - items[0].getBoundingClientRect().left;
+    });
+    await next.click();
+    await expect.poll(() => region.evaluate((r) => Math.round(r.scrollLeft))).toBe(Math.round(secondStart));
+    await expect(previous).not.toHaveAttribute('aria-disabled', 'true');
+    await previous.click();
+    await expect.poll(() => region.evaluate((r) => Math.round(r.scrollLeft))).toBe(0);
+  });
+
+  test('every photo offers its 800 px copy and the original, and the copy is served', async ({ page, request }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    const sets = await page.locator('.gallery-photo img').evaluateAll((all) =>
+      all.map((img) => ({ srcset: img.getAttribute('srcset'), sizes: img.getAttribute('sizes'), src: img.getAttribute('src') })),
+    );
+    expect(sets.length).toBeGreaterThan(0);
+    for (const { srcset, sizes, src } of sets) {
+      expect(srcset).toMatch(/\.800\.png 800w|\.800\.png \d+w/);
+      expect(srcset).toContain(`${src} `);
+      expect(sizes).toContain('(min-width: 48rem)');
+    }
+    const copy = sets[0].srcset!.split(' ')[0];
+    const response = await request.get(copy);
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toContain('image/png');
+  });
+});
+
+test.describe('galleries at 390px', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('Automatic is a strip above 3 photos on a phone, and a grid at 3', async ({ page }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    expect(await layoutOf(page, GALLERY_SECTIONS.three)).toBe('grid');
+    expect(await layoutOf(page, GALLERY_SECTIONS.five)).toBe('flex');
+    expect(await layoutOf(page, GALLERY_SECTIONS.eight)).toBe('flex');
+    const region = page.getByRole('region', { name: GALLERY_SECTIONS.five });
+    await expect(region).toBeVisible();
+    // 16rem tall on a phone.
+    const height = await region.locator('.gallery-photo img').first().evaluate((i) => i.getBoundingClientRect().height);
+    expect(Math.round(height)).toBe(256);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+});
+
+test.describe('galleries without JavaScript', () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 1280, height: 900 } });
+
+  test('a strip has no Previous or Next, and still scrolls', async ({ page }) => {
+    await page.goto(GALLERY_PAGE);
+    await expect(page.getByRole('heading', { level: 1, name: GALLERY_PAGE_TITLE })).toBeVisible();
+    await expect(page.locator('[data-gallery-step]')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: GALLERY_SECTIONS.strip })).toBeVisible();
   });
 });

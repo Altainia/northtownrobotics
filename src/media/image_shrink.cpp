@@ -6,6 +6,7 @@
 #include <mutex>
 #include <utility>
 
+#include "media/small_copy.hpp"
 #include "media/upload_guard.hpp"
 
 namespace
@@ -62,8 +63,13 @@ namespace media
 		std::call_once(once, [] { VIPS_INIT("northtown"); });
 	}
 
-	shrink_result shrink_image(std::string_view bytes)
+	namespace
 	{
+		// shrink_image's whole pipeline, to `long_side`: the header-only
+		// pixel bound, then thumbnail (orientation, sRGB, scaled down only)
+		// and the format's own save with no metadata.
+		shrink_result resize_raster(std::string_view bytes, int long_side)
+		{
 		try
 		{
 			init_vips();
@@ -99,8 +105,8 @@ namespace media
 			// carries a profile, and scales down only (VIPS_SIZE_DOWN), all while
 			// streaming the decode.
 			VipsImage* resized = nullptr;
-			if(vips_thumbnail_buffer(const_cast<char*>(bytes.data()), bytes.size(), &resized, shrink_long_side,
-			                         "height", shrink_long_side, "size", VIPS_SIZE_DOWN, "export_profile", "srgb",
+			if(vips_thumbnail_buffer(const_cast<char*>(bytes.data()), bytes.size(), &resized, long_side,
+			                         "height", long_side, "size", VIPS_SIZE_DOWN, "export_profile", "srgb",
 			                         nullptr) != 0
 			   || resized == nullptr)
 			{
@@ -141,6 +147,17 @@ namespace media
 		{
 			return refused(unreadable);
 		}
+		}
+	} // namespace
+
+	shrink_result shrink_image(std::string_view bytes)
+	{
+		return resize_raster(bytes, shrink_long_side);
+	}
+
+	shrink_result make_small_copy(std::string_view bytes)
+	{
+		return resize_raster(bytes, small_copy_long_side);
 	}
 
 	std::optional<image_dimensions> image_size(std::string_view bytes)

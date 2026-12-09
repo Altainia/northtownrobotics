@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <Wt/WCheckBox.h>
+#include <Wt/WComboBox.h>
 #include <string>
 
 #include "admin_test_fixture.hpp"
@@ -2457,4 +2458,70 @@ TEST_CASE("a takedown found by a store leaves the photo out of the typing and ke
 	CHECK(value_of(*ed, "page-title") == "Typed again");
 	CHECK(text_of(*ed, "page-editor-summary") ==
 	      "A photo in your changes was removed from the site, so it was taken out here too.");
+}
+
+TEST_CASE("a gallery section's Display select is stored with the copy, submitted to the draft and read back",
+          "[working]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me      = fx.sign_in_as(auth::role::coach);
+	const auto     page    = fx.add_page("media", true);
+	const auto     gallery = fx.add_section(page, 1, "gallery");
+	const auto     hero    = fx.add_section(page, 2, "hero");
+	const auto     prefix  = "section-" + std::to_string(gallery);
+
+	auto ctx = fx.context();
+	{
+		auto ed = admin::make_page_editor("media", ctx);
+		REQUIRE(ed != nullptr);
+		auto* const display = find_by_id<Wt::WComboBox>(*ed, prefix + "-display");
+		REQUIRE(display != nullptr);
+		REQUIRE(display->count() == 3);
+		CHECK(display->itemText(0).toUTF8() == "Automatic");
+		CHECK(display->itemText(1).toUTF8() == "Grid");
+		CHECK(display->itemText(2).toUTF8() == "Strip");
+		CHECK(display->currentIndex() == 0);
+		// Its help says what Automatic chooses.
+		CHECK(text_of(*ed, prefix + "-display-help").find("more than 6") != std::string::npos);
+		// Only a gallery has one.
+		CHECK(find_by_id<Wt::WComboBox>(*ed, "section-" + std::to_string(hero) + "-display") == nullptr);
+
+		// Nothing chosen: nothing stored.
+		store_typing(*ed);
+		CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+
+		display->setCurrentIndex(2);
+		store_typing(*ed);
+		const auto copy = copy_of(fx, me, page);
+		REQUIRE(copy.has_value());
+		CHECK(copy->sections.at(0).gallery_display == "strip");
+	}
+
+	// Reopened over the copy, the choice is shown; Submit carries it to the
+	// draft.
+	auto ed = admin::make_page_editor("media", ctx);
+	CHECK(find_by_id<Wt::WComboBox>(*ed, prefix + "-display")->currentIndex() == 2);
+	click(*ed, "save-draft");
+	const auto draft = draft_of(fx, page);
+	const auto found = std::ranges::find(draft.sections, gallery, &section_entry::id);
+	REQUIRE(found != draft.sections.end());
+	CHECK(found->gallery_display == "strip");
+	// The live page is untouched until Publish.
+	CHECK(fx.content.load_sections(page).at(0).gallery_display == "automatic");
+}
+
+TEST_CASE("a change summary names a gallery's display")
+{
+	admin::page_snapshot before;
+	before.page.slug = "media";
+	section_entry gallery;
+	gallery.id   = 1;
+	gallery.type = "gallery";
+	before.sections.push_back(gallery);
+	auto after                        = before;
+	after.sections[0].gallery_display = "grid";
+	CHECK(admin::describe_page_change(before, after) == "Changed section content");
 }

@@ -906,3 +906,167 @@ TEST_CASE("the startup fill-in sizes every listed image without one, in one save
 	CHECK(again.filled == 0);
 	CHECK(backups() == backups_before + 1);
 }
+
+// ── The smaller copy (media/small_copy.hpp) ──────────────────────────────────
+
+#include "media/small_copy.hpp"
+#include "media/tray_listing.hpp"
+
+namespace
+{
+	bool on_disk(const std::filesystem::path& p)
+	{
+		std::error_code ec;
+		return std::filesystem::exists(p, ec);
+	}
+
+	std::optional<media::image_dimensions> size_of(const std::filesystem::path& p)
+	{
+		return media::image_size(read_bytes(p));
+	}
+} // namespace
+
+TEST_CASE("an upload larger than 800 gets its copy beside it, recorded once it is there", "[media_store][small_copy]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-small-copy-upload"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	auto ctx = fixture.context();
+
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", vips_fixtures::make_jpeg(3000, 2000)).empty());
+	const auto copy = fixture.media_root / "img" / "robot-tim-hero.800.jpg";
+	REQUIRE(on_disk(copy));
+	const auto copy_size = size_of(copy);
+	REQUIRE(copy_size.has_value());
+	CHECK(copy_size->width == 800);
+	CHECK(copy_size->height == 533);
+	CHECK(fixture.media.find_asset("robot.tim.hero")->small_copy);
+	// Nothing in pending/ is left behind by it, and it is no unlisted file.
+	CHECK(empty_or_absent(fixture.media_root / "pending"));
+	CHECK(media::find_unlisted_files(fixture.manifest.load().document, fixture.media_root).empty());
+
+	// A smaller photo under the same name: its copy goes, and none is offered.
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", vips_fixtures::make_jpeg(640, 480)).empty());
+	CHECK_FALSE(on_disk(copy));
+	CHECK_FALSE(fixture.media.find_asset("robot.tim.hero")->small_copy);
+}
+
+TEST_CASE("deleting an image deletes its copy too", "[media_store][small_copy]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-small-copy-delete"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	auto ctx = fixture.context();
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", vips_fixtures::make_png(1200, 900)).empty());
+	REQUIRE(on_disk(fixture.media_root / "img" / "robot-tim-hero.800.png"));
+
+	CHECK(admin::delete_asset_and_file(ctx, "robot.tim.hero").empty());
+	CHECK_FALSE(on_disk(fixture.media_root / "img" / "robot-tim-hero.png"));
+	CHECK_FALSE(on_disk(fixture.media_root / "img" / "robot-tim-hero.800.png"));
+}
+
+TEST_CASE("a copy whose image is on disk is never an unlisted file; one left alone is", "[media_store][small_copy][unlisted]")
+{
+	editor_fixture fixture{"store-small-copy-unlisted"};
+	write_bytes(fixture.media_root / "img" / "listed.jpg", "a listed image");
+	write_bytes(fixture.media_root / "img" / "listed.800.jpg", "its copy");
+	write_bytes(fixture.media_root / "img" / "stray.jpg", "an unlisted image");
+	write_bytes(fixture.media_root / "img" / "stray.800.jpg", "its copy");
+	write_bytes(fixture.media_root / "img" / "orphan.800.jpg", "a copy whose image is gone");
+
+	media::manifest_document document;
+	document.assets.push_back(listed_asset("listed", "img/listed.jpg"));
+
+	const auto unlisted = media::find_unlisted_files(document, fixture.media_root);
+	REQUIRE(unlisted.size() == 2);
+	CHECK(unlisted[0].relative_path == "img/orphan.800.jpg");
+	CHECK(unlisted[1].relative_path == "img/stray.jpg");
+}
+
+TEST_CASE("deleting an unlisted image deletes its copy; adopting one makes it", "[media_store][small_copy][unlisted]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-small-copy-unlisted-actions"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	write_bytes(fixture.media_root / "img" / "stray.jpg", vips_fixtures::make_jpeg(1600, 1200));
+	write_bytes(fixture.media_root / "img" / "stray.800.jpg", "its copy");
+	write_bytes(fixture.media_root / "img" / "found.png", vips_fixtures::make_png(900, 1800));
+	auto ctx = fixture.context();
+
+	CHECK(admin::delete_unlisted_file(ctx, "img/stray.jpg").empty());
+	CHECK_FALSE(on_disk(fixture.media_root / "img" / "stray.jpg"));
+	CHECK_FALSE(on_disk(fixture.media_root / "img" / "stray.800.jpg"));
+
+	REQUIRE(admin::adopt_unlisted_file(ctx, "img/found.png", "photo.found").empty());
+	const auto copy = size_of(fixture.media_root / "img" / "found.800.png");
+	REQUIRE(copy.has_value());
+	CHECK(copy->width == 400);
+	CHECK(copy->height == 800);
+	CHECK(fixture.media.find_asset("photo.found")->small_copy);
+}
+
+TEST_CASE("the startup fill-in makes every listed image's missing copy, and the store records it", "[media_store][small_copy][sizes]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-small-copy-fill-in"};
+	write_bytes(fixture.media_root / "img" / "a.jpg", vips_fixtures::make_jpeg(2400, 1600));
+	write_bytes(fixture.media_root / "img" / "b.png", vips_fixtures::make_png(300, 200));
+	media::manifest_document doc;
+	doc.has_places_section = true;
+	asset_entry a;
+	a.key    = "photo.a";
+	a.path   = "img/a.jpg";
+	a.width  = 2400; // sized already: only its copy is missing
+	a.height = 1600;
+	asset_entry b;
+	b.key    = "photo.b";
+	b.path   = "img/b.png";
+	b.width  = 300;
+	b.height = 200;
+	doc.assets = {a, b};
+	REQUIRE(fixture.seed_manifest(doc).ok);
+	REQUIRE_FALSE(fixture.media.find_asset("photo.a")->small_copy);
+
+	const auto filled = media::fill_in_image_sizes(fixture.manifest, fixture.media_root);
+	CHECK(filled.errors.empty());
+	CHECK(filled.filled == 0);
+	CHECK(filled.copies == 1);
+	CHECK(on_disk(fixture.media_root / "img" / "a.800.jpg"));
+	CHECK_FALSE(on_disk(fixture.media_root / "img" / "b.800.png"));
+	CHECK(fixture.media.find_asset("photo.a")->small_copy);
+
+	// Nothing more to make.
+	CHECK(media::fill_in_image_sizes(fixture.manifest, fixture.media_root).copies == 0);
+}
+
+TEST_CASE("a tray photo published to img/ gets its copy, and taken back it loses it", "[media_store][small_copy][tray]")
+{
+	editor_fixture fixture{"store-small-copy-tray"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	write_bytes(fixture.media_root / "tray" / "2026-12-01-1.jpg", vips_fixtures::make_jpeg(2400, 1080));
+	media::tray_photo photo;
+	photo.key           = "photo.2026-12-01-1";
+	photo.file          = "2026-12-01-1.jpg";
+	photo.original_name = "IMG_0001.jpg";
+	photo.uploaded_by   = 1;
+	photo.uploaded_at   = Wt::WDateTime::currentDateTime();
+	photo.width         = 2400;
+	photo.height        = 1080;
+	photo.id            = fixture.tray.add(photo);
+
+	REQUIRE(media::list_tray_photo(fixture.manifest, fixture.media_root, fixture.tray, photo).empty());
+	CHECK(on_disk(fixture.media_root / "img" / "2026-12-01-1.800.jpg"));
+	CHECK(fixture.media.find_asset(photo.key)->small_copy);
+
+	REQUIRE(media::unlist_tray_photo(fixture.manifest, fixture.media_root, photo).empty());
+	CHECK_FALSE(on_disk(fixture.media_root / "img" / "2026-12-01-1.jpg"));
+	CHECK_FALSE(on_disk(fixture.media_root / "img" / "2026-12-01-1.800.jpg"));
+}

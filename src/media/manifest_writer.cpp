@@ -224,6 +224,12 @@ namespace media
 		return std::unique_lock<std::recursive_mutex>{m_write_lock};
 	}
 
+	scan_result manifest_writer::rescan()
+	{
+		const std::lock_guard<std::recursive_mutex> guard{m_write_lock};
+		return scan(m_db, m_media_dir);
+	}
+
 	save_result manifest_writer::save(const manifest_document& candidate,
 	                                  const std::string&       expected_on_disk_text,
 	                                  save_mode                mode,

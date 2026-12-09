@@ -10,6 +10,7 @@
 #include <set>
 
 #include "content/event_json.hpp"
+#include "content/gallery_display.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 
@@ -177,6 +178,8 @@ namespace content
 							section.heading   = get_string(section_obj, "heading");
 							section.body      = get_string(section_obj, "body");
 							section.asset_key = get_string(section_obj, "asset_key");
+							section.gallery_display =
+							  content::normalize_gallery_display(get_string(section_obj, "gallery_display"));
 
 							if(section.type.empty())
 							{

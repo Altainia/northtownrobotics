@@ -736,3 +736,32 @@ TEST_CASE("a scan writes in one transaction and leaves unchanged rows untouched"
 	CHECK(assets[1] == first[0][1]);
 	CHECK(db.find_asset("logo.site")->height == 121);
 }
+
+TEST_CASE("scan records whether an image's smaller copy is on disk", "[small_copy]")
+{
+	const auto dir = make_media_dir("small-copy");
+	write_file(dir / "img" / "big.jpg", "fake-jpg");
+	write_file(dir / "img" / "big.800.jpg", "fake-copy");
+	write_file(dir / "img" / "nocopy.jpg", "fake-jpg");
+	write_file(dir / "img" / "small.jpg", "fake-jpg");
+	write_file(dir / "img" / "small.800.jpg", "a stale copy of a smaller photo");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [
+	    {"key":"big","file":"img/big.jpg","width":2400,"height":1600},
+	    {"key":"nocopy","file":"img/nocopy.jpg","width":2400,"height":1600},
+	    {"key":"small","file":"img/small.jpg","width":640,"height":480}
+	  ]
+	})");
+
+	media_db db{":memory:"};
+	REQUIRE(media::scan(db, dir).errors.empty());
+	CHECK(db.find_asset("big")->small_copy);
+	CHECK_FALSE(db.find_asset("nocopy")->small_copy);
+	// No larger than the copy: never offered, whatever is on disk.
+	CHECK_FALSE(db.find_asset("small")->small_copy);
+
+	// The copy gone: the next scan says so.
+	std::filesystem::remove(dir / "img" / "big.800.jpg");
+	REQUIRE(media::scan(db, dir).errors.empty());
+	CHECK_FALSE(db.find_asset("big")->small_copy);
+}

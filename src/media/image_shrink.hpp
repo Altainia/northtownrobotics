@@ -64,6 +64,13 @@ namespace media
 	// libvips 8.15's API only (Ubuntu 24.04, the Docker runtime).
 	shrink_result shrink_image(std::string_view bytes);
 
+	// shrink_image's pipeline to small_copy_long_side (small_copy.hpp): a
+	// listed image's smaller copy, made from the stored file. The same
+	// format; an SVG or anything unreadable is refused with error set. Its
+	// size is small_copy_size's for an image larger than the copy; a smaller
+	// one comes back its own size. libvips 8.15's API only.
+	shrink_result make_small_copy(std::string_view bytes);
+
 	struct image_dimensions
 	{
 		int width{0};

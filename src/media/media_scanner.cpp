@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "manifest_document.hpp"
+#include "small_copy.hpp"
 #include "text.hpp"
 
 namespace media
@@ -60,8 +61,17 @@ namespace media
 		// The upserts write only what changed (media_db), so a rescan of an
 		// unchanged list writes nothing at all.
 		db.in_one_write([&] {
-			for(const auto& e: accepted.assets)
+			for(auto e: accepted.assets)
 			{
+				// Its smaller copy is offered only while it is on disk: a
+				// copy not made yet, or one left over from a larger photo
+				// replaced by a smaller one, is never named in a srcset.
+				e.small_copy = false;
+				if(const auto copy = small_copy_path(e.path); copy.has_value() && wants_small_copy(e.width, e.height))
+				{
+					std::error_code ec;
+					e.small_copy = std::filesystem::is_regular_file(media_dir / *copy, ec) && !ec;
+				}
 				db.upsert_asset(e);
 				++result.assets_upserted;
 				seen_asset_keys.push_back(e.key);

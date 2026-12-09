@@ -12,7 +12,9 @@
 #include "asset_image.hpp"
 #include "contact_form_section.hpp"
 #include "content/markdown.hpp"
+#include "content/gallery_display.hpp"
 #include "content/section_types.hpp"
+#include "widgets/gallery.hpp"
 #include "members_section.hpp"
 #include "schedule_section.hpp"
 #include "external_links.hpp"
@@ -220,14 +222,8 @@ namespace
 		// Only the photos that resolve: a figure with no image is not drawn,
 		// caption and all, and a gallery with none and no body is not drawn
 		// at all — the Media page's empty years reappear with their first photo.
-		std::vector<std::pair<std::unique_ptr<Wt::WWidget>, std::string>> photos;
-		for(const auto& item: media.load_album(section.asset_key))
-		{
-			if(auto image = make_asset_image(media, item.asset_key, item.words))
-			{
-				photos.emplace_back(std::move(image), item.caption);
-			}
-		}
+		const auto display = content::gallery_display_of(section.gallery_display);
+		auto       photos  = ui::gallery_photos(media, section.asset_key, display);
 		if(photos.empty() && !content::is_shown_text(section.body))
 		{
 			return nullptr;
@@ -237,27 +233,21 @@ namespace
 		container->setHtmlTagName("section");
 		container->setStyleClass("section section-gallery");
 
-		ui::add_section_heading(container.get(), section);
+		// The strip's region is named by the section's heading, or the page's
+		// title when the heading is cleared (it repeats the title).
+		const auto prefix = section.id < 0 ? "gallery-new-" + std::to_string(-section.id)
+		                                   : "gallery-" + std::to_string(section.id);
+		std::string labelled_by{content_page_title_id};
+		std::string name = "the gallery";
+		if(content::is_shown_text(section.heading))
+		{
+			auto* const heading = ui::add_heading(container.get(), "h2", section.heading);
+			heading->setId(prefix + "-heading");
+			labelled_by = prefix + "-heading";
+			name        = section.heading;
+		}
 		add_body(container.get(), section.body, site_url);
-
-		if(photos.empty())
-		{
-			return container;
-		}
-		auto* const grid = container->addNew<Wt::WContainerWidget>();
-		grid->setStyleClass("gallery-grid");
-
-		for(auto& [image, caption]: photos)
-		{
-			auto* const figure = grid->addNew<Wt::WContainerWidget>();
-			figure->setHtmlTagName("figure");
-			figure->addWidget(std::move(image));
-
-			if(content::is_shown_text(caption))
-			{
-				ui::add_tagged(figure, "figcaption", caption);
-			}
-		}
+		ui::add_gallery(container.get(), std::move(photos), display, prefix, labelled_by, name);
 		return container;
 	}
 } // namespace
