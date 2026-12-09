@@ -177,7 +177,7 @@ namespace media
 
 			// Its smaller copy, before the flip whose rescan records it. Not
 			// fatal: without one the image is listed and drawn all the same.
-			refresh_small_copy(media_dir, published_relative);
+			refresh_small_copy(media_dir, published_relative, loaded.document, key);
 
 			// Step 4. img/<file> exists now, so the flipped entry validates.
 			entry->path       = published_relative;
@@ -311,11 +311,15 @@ namespace media
 		return errors;
 	}
 
-	std::string refresh_small_copy(const std::filesystem::path& media_dir, const std::string& relative)
+	std::string refresh_small_copy(const std::filesystem::path& media_dir,
+	                               const std::string&           relative,
+	                               const manifest_document&     doc,
+	                               const std::string&           except_key)
 	{
 		const auto copy_relative = small_copy_path(relative);
 		const auto original      = store_file(media_dir, relative);
-		if(!copy_relative.has_value() || !original.has_value())
+		if(!copy_relative.has_value() || !original.has_value() ||
+		   path_named_by_other_entry(doc, media_dir, *copy_relative, except_key))
 		{
 			return {};
 		}
@@ -370,9 +374,13 @@ namespace media
 		return {};
 	}
 
-	void remove_small_copy(const std::filesystem::path& media_dir, const std::string& relative)
+	void remove_small_copy(const std::filesystem::path& media_dir,
+	                       const std::string&           relative,
+	                       const manifest_document&     doc,
+	                       const std::string&           except_key)
 	{
-		if(const auto copy = small_copy_path(relative); copy.has_value())
+		if(const auto copy = small_copy_path(relative);
+		   copy.has_value() && !path_named_by_other_entry(doc, media_dir, *copy, except_key))
 		{
 			std::error_code ignored;
 			std::filesystem::remove(media_dir / *copy, ignored);
@@ -430,7 +438,7 @@ namespace media
 			{
 				continue;
 			}
-			if(auto error = refresh_small_copy(media_dir, asset.path); !error.empty())
+			if(auto error = refresh_small_copy(media_dir, asset.path, loaded.document, asset.key); !error.empty())
 			{
 				if(std::ranges::find(out.errors, error) == out.errors.end())
 				{

@@ -60,6 +60,14 @@ namespace media
 		// row's own transaction took the write lock and synced the file).
 		// The upserts write only what changed (media_db), so a rescan of an
 		// unchanged list writes nothing at all.
+		// Spellings the list names, so a copy-shaped path that is another
+		// entry's own file is never taken for this one's copy (a canonical
+		// comparison per entry per scan would be quadratic).
+		std::set<std::string> listed_paths;
+		for(const auto& e: accepted.assets)
+		{
+			listed_paths.insert(e.path);
+		}
 		db.in_one_write([&] {
 			for(auto e: accepted.assets)
 			{
@@ -67,7 +75,8 @@ namespace media
 				// copy not made yet, or one left over from a larger photo
 				// replaced by a smaller one, is never named in a srcset.
 				e.small_copy = false;
-				if(const auto copy = small_copy_path(e.path); copy.has_value() && wants_small_copy(e.width, e.height))
+				if(const auto copy = small_copy_path(e.path); copy.has_value() && wants_small_copy(e.width, e.height) &&
+				   !listed_paths.contains(*copy))
 				{
 					std::error_code ec;
 					e.small_copy = std::filesystem::is_regular_file(media_dir / *copy, ec) && !ec;

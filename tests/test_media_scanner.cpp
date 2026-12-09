@@ -765,3 +765,20 @@ TEST_CASE("scan records whether an image's smaller copy is on disk", "[small_cop
 	REQUIRE(media::scan(db, dir).errors.empty());
 	CHECK_FALSE(db.find_asset("big")->small_copy);
 }
+
+TEST_CASE("a copy-shaped file another entry names is never offered as an image's copy", "[small_copy]")
+{
+	const auto dir = make_media_dir("small-copy-named");
+	write_file(dir / "img" / "x.jpg", "fake-jpg");
+	write_file(dir / "img" / "x.800.jpg", "another listed image");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [
+	    {"key":"x","file":"img/x.jpg","width":2400,"height":1600},
+	    {"key":"k","file":"img/x.800.jpg","width":1000,"height":700}
+	  ]
+	})");
+
+	media_db db{":memory:"};
+	REQUIRE(media::scan(db, dir).errors.empty());
+	CHECK_FALSE(db.find_asset("x")->small_copy);
+}

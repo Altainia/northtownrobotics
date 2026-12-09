@@ -33,6 +33,7 @@
 #include "admin/upload_form.hpp"
 #include "media/image_shrink.hpp"
 #include "media/media_store.hpp"
+#include "media/small_copy.hpp"
 #include "media/upload_guard.hpp"
 #include "paths.hpp"
 #include "text.hpp"
@@ -1462,7 +1463,7 @@ namespace admin
 		// Its smaller copy goes with it, never left to be served alone.
 		if(file.has_value() && !ec)
 		{
-			media::remove_small_copy(ctx.media_dir, relative_path);
+			media::remove_small_copy(ctx.media_dir, relative_path, doc, except_key);
 		}
 		if(file.has_value() && !ec && media::is_pending_path(relative_path))
 		{
@@ -1472,7 +1473,7 @@ namespace admin
 				std::filesystem::remove(ctx.media_dir / published_relative, ec);
 				if(!ec)
 				{
-					media::remove_small_copy(ctx.media_dir, published_relative);
+					media::remove_small_copy(ctx.media_dir, published_relative, doc, except_key);
 				}
 			}
 		}
@@ -1570,6 +1571,10 @@ namespace admin
 				return "This is a temporary file an upload writes while it is in progress, or one a failed upload "
 				       "left behind. It can only be deleted.";
 			}
+			if(media::original_of_small_copy(relative_path).has_value())
+			{
+				return "This file is a smaller copy the site makes itself and cannot be added as an image.";
+			}
 			std::error_code ec;
 			const auto      size = std::filesystem::file_size(file, ec);
 			std::ifstream   in{file, std::ios::binary};
@@ -1632,7 +1637,7 @@ namespace admin
 		}
 		// An image's smaller copy is not a row of its own while the image is
 		// there (find_unlisted_files), so it goes with it.
-		media::remove_small_copy(ctx.media_dir, relative_path);
+		media::remove_small_copy(ctx.media_dir, relative_path, target.loaded.document, {});
 		return {};
 	}
 
@@ -1781,7 +1786,7 @@ namespace admin
 		// it (a pending/ file's is made by its flip below). Not fatal.
 		if(!pending)
 		{
-			media::refresh_small_copy(ctx.media_dir, relative_path);
+			media::refresh_small_copy(ctx.media_dir, relative_path, loaded.document, checked.key);
 		}
 
 		// A pending/ file's entry is flipped below, and that save rescans.

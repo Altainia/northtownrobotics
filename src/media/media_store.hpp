@@ -70,11 +70,23 @@ namespace media
 	// nothing to do; otherwise a key-free sentence. A failure is never fatal
 	// to its caller: the image is listed without a copy, none is offered,
 	// and the startup fill-in tries again.
-	std::string refresh_small_copy(const std::filesystem::path& media_dir, const std::string& relative);
+	//
+	// A copy-shaped path another entry of `doc` names (an image listed as
+	// img/x.800.jpg) is that image's file, never this one's copy: it is left
+	// alone, so `doc` is the list as it will stand, and `except_key` the
+	// image's own key.
+	std::string refresh_small_copy(const std::filesystem::path& media_dir,
+	                               const std::string&           relative,
+	                               const manifest_document&     doc,
+	                               const std::string&           except_key);
 
 	// Removes the copy of the image at `relative`, if it has one on disk.
 	// Every delete of an img/ file calls it, after the file itself.
-	void remove_small_copy(const std::filesystem::path& media_dir, const std::string& relative);
+	// Not when another entry of `doc` (but `except_key`) names the copy's path.
+	void remove_small_copy(const std::filesystem::path& media_dir,
+	                       const std::string&           relative,
+	                       const manifest_document&     doc,
+	                       const std::string&           except_key);
 
 	// What fill_in_image_sizes did: how many entries it sized, how many
 	// smaller copies it made, and why it could not, as key-free sentences for

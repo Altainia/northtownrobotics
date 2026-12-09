@@ -1070,3 +1070,46 @@ TEST_CASE("a tray photo published to img/ gets its copy, and taken back it loses
 	CHECK_FALSE(on_disk(fixture.media_root / "img" / "2026-12-01-1.jpg"));
 	CHECK_FALSE(on_disk(fixture.media_root / "img" / "2026-12-01-1.800.jpg"));
 }
+
+TEST_CASE("a listed image named like another's copy is never overwritten, deleted or refilled as one",
+          "[media_store][small_copy]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-small-copy-named"};
+	const auto     kept = vips_fixtures::make_jpeg(1000, 700);
+	write_bytes(fixture.media_root / "img" / "x.800.jpg", kept);
+	media::manifest_document document;
+	document.has_places_section = true;
+	auto listed                 = listed_asset("photo.k", "img/x.800.jpg");
+	listed.width                = 1000;
+	listed.height               = 700;
+	document.assets.push_back(listed);
+	REQUIRE(fixture.seed_manifest(document).ok);
+	auto ctx = fixture.context();
+
+	// An upload of key "x" would make img/x.800.jpg as its copy.
+	REQUIRE(admin::accept_upload(ctx, "x", vips_fixtures::make_jpeg(3000, 2000)).empty());
+	CHECK(read_bytes(fixture.media_root / "img" / "x.800.jpg") == kept);
+	CHECK_FALSE(fixture.media.find_asset("x")->small_copy);
+
+	// The startup fill-in leaves it alone too.
+	CHECK(media::fill_in_image_sizes(fixture.manifest, fixture.media_root).copies == 0);
+	CHECK(read_bytes(fixture.media_root / "img" / "x.800.jpg") == kept);
+
+	// Deleting x takes its file and never the other image's.
+	CHECK(admin::delete_asset_and_file(ctx, "x").empty());
+	CHECK_FALSE(on_disk(fixture.media_root / "img" / "x.jpg"));
+	CHECK(read_bytes(fixture.media_root / "img" / "x.800.jpg") == kept);
+}
+
+TEST_CASE("an upload's stored file name is never shaped like a copy", "[media_store][small_copy]")
+{
+	for(const auto* key: {"x.800", "x 800", "x..800", "a.800.b"})
+	{
+		const auto name = media::filename_for(key, media::image_kind::jpeg);
+		REQUIRE(name.has_value());
+		CHECK_FALSE(media::original_of_small_copy("img/" + *name).has_value());
+	}
+}
