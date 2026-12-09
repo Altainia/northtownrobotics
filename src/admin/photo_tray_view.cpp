@@ -62,7 +62,7 @@ namespace admin
 
 			// Each draft's use of a tray key, as the page title it sits on.
 			// Each used key's label; `copy_only`, when given, gets the keys
-			// only someone's unsaved copy uses (no saved draft).
+			// only someone's working copy uses (no saved draft).
 			std::map<std::string, std::string> draft_uses(std::set<std::string>* copy_only = nullptr);
 			bool may_delete(const media::tray_photo& photo) const;
 			std::set<std::string> taken_keys();
@@ -227,7 +227,7 @@ namespace admin
 					uses.emplace(key, label);
 				}
 			}
-			// An unsaved copy holds its photos as a draft does, named
+			// A working copy holds its photos as a draft does, named
 			// without its owner ("someone's unsaved changes to the robot
 			// Tim"): the copy is private, but whoever cannot delete the
 			// photo is told why.
@@ -426,7 +426,7 @@ namespace admin
 				finish(true, "Nothing was deleted: you can delete only photos you uploaded.");
 				return;
 			}
-			// Asked under the delete's write lock: drafts and unsaved copies
+			// Asked under the delete's write lock: drafts and working copies
 			// are in the same database file, so none can start using the
 			// photo between this answer and the delete.
 			const auto in_use = [this](const media::tray_photo& held) -> std::string {

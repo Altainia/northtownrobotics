@@ -982,7 +982,7 @@ namespace admin
 			std::size_t                  gallery = 0;
 			bool                         person  = false;
 			std::size_t drafts = 0;
-			// Someone's unsaved copy: nobody but its owner can change it, so
+			// Someone's working copy: nobody but its owner can change it, so
 			// it is never counted as a draft to go and edit.
 			std::size_t copies = 0;
 			for(const auto& ref: collect_image_references(m_ctx, loaded.document))

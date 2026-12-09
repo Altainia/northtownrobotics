@@ -116,4 +116,44 @@ namespace admin
 		});
 		return out;
 	}
+
+	std::string raw_fields_to_json(const std::map<std::string, std::string>& fields)
+	{
+		if(fields.empty())
+		{
+			return {};
+		}
+		Wt::Json::Object out;
+		for(const auto& [id, text]: fields)
+		{
+			out[id] = put_string(text);
+		}
+		return Wt::Json::serialize(out);
+	}
+
+	std::map<std::string, std::string> raw_fields_from_json(const std::string& text)
+	{
+		std::map<std::string, std::string> out;
+		if(text.empty())
+		{
+			return out;
+		}
+		try
+		{
+			Wt::Json::Object root;
+			Wt::Json::parse(text, root);
+			for(const auto& [id, value]: root)
+			{
+				if(value.type() == Wt::Json::Type::String)
+				{
+					out.emplace(id, value.toString().orIfNull(""));
+				}
+			}
+		}
+		catch(const std::exception&)
+		{
+			out.clear();
+		}
+		return out;
+	}
 } // namespace admin

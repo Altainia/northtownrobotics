@@ -73,8 +73,8 @@ namespace admin
 		// A draft's item title ("FRC"), for a sentence naming the draft;
 		// empty for every other kind.
 		std::string draft_of{};
-		// A `draft` reference that is someone's unsaved copy rather than a
-		// saved draft (preview-unsaved spec): nobody but its owner can change
+		// A `draft` reference that is someone's working copy rather than a
+		// saved draft (working-copy spec): nobody but its owner can change
 		// it, so advice never says to edit it and a person-photo takedown
 		// overrides it.
 		bool unsaved_copy{false};
@@ -135,7 +135,7 @@ namespace admin
 		std::vector<image_reference> uses;
 	};
 
-	// Sorted by key; each row's uses in `refs` order. Someone's unsaved copy
+	// Sorted by key; each row's uses in `refs` order. Someone's working copy
 	// is never a use here: only its owner can change what it names, and
 	// nobody else may see it, so a key only a copy names is not Missing (it
 	// still counts as a use everywhere an image is protected from deletion).
@@ -158,9 +158,9 @@ namespace admin
 	// whose image is in the image list (`doc`) and whose words are not
 	// described() — a content place with no "places" entry for this image, an
 	// album photo, alumnus or coach with blank words and Decorative unticked.
-	// A key the image list lacks is Missing, never this; a draft or unsaved
+	// A key the image list lacks is Missing, never this; a draft or working
 	// copy (words nullopt) is never this either: its words are its
-	// placements, which Save draft and Publish already ask for. In `refs`
+	// placements, which Submit for review and Publish already ask for. In `refs`
 	// order, each carrying its edit_path.
 	std::vector<image_reference> find_undescribed_places(const std::vector<image_reference>& refs,
 	                                                     const media::manifest_document&     doc);

@@ -66,7 +66,7 @@ namespace content
 {
 	// The flags of an event stored before they existed (a row before content
 	// migration version 3, or event JSON with none of the keys: a draft, an
-	// unsaved copy, a History snapshot, an old export), worked out from its
+	// working copy, a History snapshot, an old export), worked out from its
 	// times and never defaulted to false, which would drop an end date and
 	// an end time on the next publish or revert. The migration and every
 	// JSON reader call this; nothing else may guess.

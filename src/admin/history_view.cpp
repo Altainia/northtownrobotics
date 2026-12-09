@@ -529,6 +529,13 @@ namespace admin
 				build();
 				return;
 			}
+			// The item is changed on the site: every working copy begun before
+			// is stale (working-copy spec). After the revert has committed, in
+			// the draft domain; never throws, and a failure leaves the revert.
+			if(revision.has_value())
+			{
+				m_ctx.drafts.raise_after_live_write(revision->kind, revision->entity_id);
+			}
 
 			// Read back off the revision rather than trusting a captured
 			// label: build() has not run yet, and the entity may have been

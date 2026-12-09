@@ -132,7 +132,7 @@ namespace admin
 
 		auto* const body = ui::add_scrolling_table(
 		  section, "Every saved draft, newest first",
-		  {"Item", "Kind", "On the site", "Last saved by", "Saved", "Tray photos", "NEEDS-INPUT"});
+		  {"Item", "Kind", "On the site", "Last saved by", "Saved", "Tray photos", "NEEDS-INPUT", "Preview"});
 		const auto* const zone = attendance::team_zone().value_or(nullptr);
 		for(const auto& row: rows)
 		{
@@ -162,6 +162,14 @@ namespace admin
 			ui::add_cell(tr, ui::short_when(row.saved_at, formats, zone));
 			ui::add_cell(tr, std::to_string(row.tray_photos))->setId("draft-tray-" + id);
 			ui::add_cell(tr, std::to_string(row.needs_input))->setId("draft-needs-input-" + id);
+
+			// The submitted draft as a visitor would see it, named by its
+			// item so each row's link reads apart from the others'.
+			auto* const preview_cell = ui::add_data_cell(tr);
+			auto* const preview      = preview_cell->addNew<Wt::WAnchor>(ui::page_link(row.preview_path));
+			preview->setId("draft-preview-" + id);
+			add_text(preview, "Preview");
+			add_text(preview, " " + row.title, "visually-hidden");
 		}
 	}
 

@@ -21,8 +21,10 @@ import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
 import {
+  allowWorkingCopyStores,
   corruptUnsavedCopiesOf,
   plantUndescribedRobot,
+  refuseWorkingCopyStores,
   removeRobotRow,
   storedUsesOfKey,
   trayCard,
@@ -283,6 +285,10 @@ const REVIEW_CONFIRM = 'dialog#review-confirmation[open][aria-labelledby="review
 // of these states presses the editor's Save.
 async function openRobotPicker(page: Page) {
   await openSeededRobotEditor(page);
+  // The drafted editors store as the person goes: a state before this one
+  // that typed a key left the coach's working copy, which this one must not
+  // start from.
+  await discardMineIfAny(page);
   await clickSettled(page, '#robot-hero-asset-key-choose');
   await expect(page.locator('dialog#picker-dialog[open]')).toBeVisible();
 }
@@ -290,6 +296,8 @@ async function openRobotPicker(page: Page) {
 // A seeded robot's editor, without opening the picker.
 async function openRobotEditor(page: Page) {
   await openSeededRobotEditor(page);
+  // As openRobotPicker: never start from an earlier state's working copy.
+  await discardMineIfAny(page);
 }
 
 const PICKER_DIALOG = 'dialog#picker-dialog[open][aria-labelledby="picker-dialog-title"]';
@@ -309,25 +317,26 @@ async function savePageDraft(page: Page, slug: string, meta: string, title?: str
   if (title) entries.push(['#page-title', title]);
   await setForm(page, entries);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+  await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
 }
 
 // Discards `slug`'s draft, if it has one.
 async function discardPageDraft(page: Page, slug: string) {
   await openPageEditorScripted(page, slug);
+  await discardMineIfAny(page);
   if ((await page.locator('#discard-draft').count()) === 0) return;
   await clickSettled(page, '#discard-draft');
   await clickSettled(page, '#discard-draft-confirm');
   await expect(page.locator('#discard-draft')).toHaveCount(0);
 }
 
-// Types `meta` into `slug`'s editor and presses Preview, which keeps it as
-// this person's unsaved copy, then opens the editor again (it loads the copy).
+// Types `meta` into `slug`'s editor and presses Preview, which stores it as
+// this person's working copy, then opens the editor again (it loads the copy).
 async function keepUnsavedCopy(page: Page, slug: string, meta: string) {
   await openPageEditorScripted(page, slug);
   await setForm(page, [['#page-meta-description', meta]]);
   await clickSettled(page, '#preview-draft');
-  await page.waitForURL(new RegExp(`/admin/pages/${slug}/preview/unsaved$`));
+  await page.waitForURL(new RegExp(`/admin/pages/${slug}/preview$`));
   await openPageEditorScripted(page, slug);
   await expect(page.locator('#unsaved-note')).toBeVisible();
 }
@@ -337,10 +346,15 @@ async function keepUnsavedCopy(page: Page, slug: string, meta: string) {
 // into every later state's editor.
 async function discardUnsavedCopy(page: Page, slug: string) {
   await openPageEditorScripted(page, slug);
-  if ((await page.locator('#discard-unsaved').count()) === 0) return;
-  await clickSettled(page, '#discard-unsaved');
-  await clickSettled(page, '#discard-unsaved-confirm');
-  await expect(page.locator('#unsaved-note')).toHaveCount(0);
+  await discardMineIfAny(page);
+}
+
+// Ends this person's working copy on the editor `page` shows, if any.
+async function discardMineIfAny(page: Page) {
+  if (!(await page.locator('#discard-mine').isVisible())) return;
+  await clickSettled(page, '#discard-mine');
+  await clickSettled(page, '#discard-mine-confirm');
+  await expect(page.locator('#discard-mine')).toBeHidden();
 }
 
 // The robot editor on drafts, on the seeded King Scott robot, which no other
@@ -358,11 +372,12 @@ async function saveRobotDraft(page: Page, season: string) {
   await openRobotDraftEditor(page);
   await setForm(page, [['#robot-season', season]]);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#robot-editor-live')).toHaveText('Saved.');
+  await expect(page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
 }
 
 async function discardRobotDraft(page: Page) {
   await openRobotDraftEditor(page);
+  await discardMineIfAny(page);
   if ((await page.locator('#discard-draft').count()) === 0) return;
   await clickSettled(page, '#discard-draft');
   await clickSettled(page, '#discard-draft-confirm');
@@ -384,11 +399,12 @@ async function saveSponsorDraft(page: Page, name: string) {
   await openSponsorDraftEditor(page);
   await setForm(page, [['#sponsor-name', name]]);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#sponsor-editor-live')).toHaveText('Saved.');
+  await expect(page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
 }
 
 async function discardSponsorDraft(page: Page) {
   await openSponsorDraftEditor(page);
+  await discardMineIfAny(page);
   if ((await page.locator('#discard-draft').count()) === 0) return;
   await clickSettled(page, '#discard-draft');
   await clickSettled(page, '#discard-draft-confirm');
@@ -414,7 +430,7 @@ async function createA11yEvent(page: Page, title: string) {
   await openA11yEvent(page, title);
   await setForm(page, [['#event-title', title]]);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+  await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
   await openA11yEvent(page, title);
 }
 
@@ -856,7 +872,7 @@ async function draftWithTrayPhoto(page: Page, slug: string, alt: string, fields:
   await clickSettled(page, '#placement-done');
   await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+  await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
 }
 
 const states: PageState[] = [
@@ -1734,6 +1750,11 @@ const states: PageState[] = [
       await expect(page.locator('#robot-hero-asset-key-preview')).toContainText('No image has this key yet.');
     },
     present: ['#robot-hero-asset-key-preview[aria-live="polite"]', '#robot-hero-asset-key-preview .field-help'],
+    // The key typed was stored in the coach's working copy (and would hold
+    // its image in use): openRobotEditor discards it.
+    undo: async (page) => {
+      await openRobotEditor(page);
+    },
   },
   {
     // The same preview for a key that names an image: thumbnail and caption.
@@ -1746,6 +1767,11 @@ const states: PageState[] = [
       await expect(page.locator('#robot-hero-asset-key-preview img.worklist-thumb')).toBeVisible();
     },
     present: ['#robot-hero-asset-key-preview img.worklist-thumb', '#robot-hero-asset-key-preview .key-preview-caption'],
+    // The key typed was stored in the coach's working copy (and would hold
+    // its image in use): openRobotEditor discards it.
+    undo: async (page) => {
+      await openRobotEditor(page);
+    },
   },
   {
     // The external-link tooltip (widgets/external_links.hpp). Like the eye's, it
@@ -3441,34 +3467,108 @@ const states: PageState[] = [
       '#tile-drafts[aria-current="page"]',
       '#dashboard-drafts table caption',
       '#dashboard-drafts tr[id^="draft-row-"] th a',
+      // Each row's Preview of the submitted draft (/preview/draft).
+      '#dashboard-drafts a[id^="draft-preview-page-"]',
     ],
     undo: async (page) => {
       await discardPageDraft(page, 'ftc-1');
     },
   },
   {
-    // Typed and not saved: Save draft enabled, "Unsaved changes", and Publish
-    // relabelled "Save & publish…". Nothing reaches the server.
-    name: 'page editor dirty bar',
+    // Typed and stored as the coach's working copy (working-copy spec): the
+    // bar's plain-text status says so, and Discard my changes… is shown.
+    name: 'page editor with a stored working copy',
     session: 'coach',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
-      await setForm(page, [['#page-meta-description', `A11y dirty ${scheme}`]]);
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      await setForm(page, [['#page-meta-description', `A11y stored ${scheme}`]]);
+      await expect(page.locator('#discard-mine')).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
     },
-    present: ['#save-draft:enabled', '#publish-page', '#preview-draft'],
+    present: ['#editor-bar-status', '#discard-mine', '#save-draft', '#publish-page', '#preview-draft'],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
   },
   {
-    // Right after a save: Save draft disabled and reading "Saved ✓".
-    name: 'page editor saved bar',
+    // A store the database refused: the failure in the bar and the screen's
+    // summary, and Try again shown. undo() lets stores through again and
+    // discards whatever copy was stored.
+    name: 'page editor after a failed store, with Try again',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      refuseWorkingCopyStores(a11yCoachCredentials.username);
+      await setForm(page, [['#page-meta-description', `A11y failed store ${scheme}`]]);
+      await expect(page.locator('#working-retry')).toBeVisible({ timeout: 15_000 });
+    },
+    present: ['#working-retry', '#editor-bar-status', '#page-editor-summary'],
+    undo: async (page) => {
+      allowWorkingCopyStores(a11yCoachCredentials.username);
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
+    // Leaving after a failed store: the leave question in its working-copy
+    // words, "Your last changes aren't saved yet. Leave anyway?".
+    name: 'leave question after a failed store',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      refuseWorkingCopyStores(a11yCoachCredentials.username);
+      await setForm(page, [['#page-meta-description', `A11y failed leave ${scheme}`]]);
+      await expect(page.locator('#working-retry')).toBeVisible({ timeout: 15_000 });
+      await page.locator('a.site-brand').click();
+      await expect(page.locator('dialog#leave-dialog[open] #leave-dialog-title')).toHaveText(
+        "Your last changes aren't saved yet. Leave anyway?",
+      );
+    },
+    present: ['dialog#leave-dialog[open] #leave-keep', 'dialog#leave-dialog[open] #leave-discard'],
+    undo: async (page) => {
+      await page.locator('#leave-keep').click();
+      allowWorkingCopyStores(a11yCoachCredentials.username);
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
+    // A second tab of the same person: its store finds the first tab's copy
+    // and it stops, saying so in the bar and the summary.
+    name: 'page editor in a second tab',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      const first = await page.context().newPage();
+      try {
+        await openPageEditorScripted(first, 'ftc-1');
+        await setForm(first, [['#page-meta-description', `A11y first tab ${scheme}`]]);
+        await expect(first.locator('#discard-mine')).toBeVisible({ timeout: 15_000 });
+      } finally {
+        await first.close();
+      }
+      await setForm(page, [['#page-meta-description', `A11y second tab ${scheme}`]]);
+      await expect(page.locator('#page-editor-summary')).toHaveText(
+        "You're editing this in another tab or window. Reload this page to continue here.",
+        { timeout: 15_000 },
+      );
+    },
+    present: ['#page-editor-summary', '#editor-bar-status'],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
+    // Right after Submit for review: the draft banner, no copy.
+    name: 'page editor after Submit for review',
     session: 'coach',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await savePageDraft(page, 'ftc-1', `A11y saved ${scheme}`);
-      await expect(page.locator('#save-draft')).toHaveText('Saved ✓');
     },
-    present: ['#save-draft:disabled', '#editor-bar-status', '#draft-banner'],
+    present: ['#save-draft', '#editor-bar-status', '#draft-banner'],
     undo: async (page) => {
       await discardPageDraft(page, 'ftc-1');
     },
@@ -3491,6 +3591,9 @@ const states: PageState[] = [
       '[id^="section-"][id$="-placement"] .place-decorative-box input[type="checkbox"]:checked',
       '[id^="section-"][id$="-placement"] input[id$="-credit"]',
     ],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
   },
   {
     // The same fields after Save draft found the image with no description:
@@ -3513,6 +3616,9 @@ const states: PageState[] = [
       '[id^="section-"][id$="-alt-hint"]',
       '#page-editor-summary',
     ],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
   },
   {
     // Discard draft…'s question, in the editor's popup.
@@ -3530,141 +3636,82 @@ const states: PageState[] = [
       await expect(page.locator('#discard-draft')).toHaveCount(0);
     },
   },
-  // Preview with typing keeps it as this person's unsaved copy
-  // (preview-unsaved spec); the editor opened again loads it, with the note
-  // and its "Discard them". undo() discards the copy.
+  // The coach's working copy, the editor opened again over it: the note
+  // ("Your changes from … aren't submitted yet.") and Discard my changes….
+  // undo() discards the copy.
   {
-    name: 'page editor with an unsaved copy note',
+    name: 'page editor with a working copy note',
     session: 'coach',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await keepUnsavedCopy(page, 'ftc-1', `A11y unsaved copy ${scheme}`);
     },
-    present: ['#unsaved-note', '#unsaved-note-text', '#discard-unsaved', '#editor-bar-status'],
+    present: ['#unsaved-note', '#unsaved-note-text', '#discard-mine', '#editor-bar-status'],
     undo: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
     },
   },
   {
-    // "Discard them"'s question, in the editor's popup.
-    name: 'discard unsaved changes confirmation',
+    // Discard my changes…'s question, in the editor's popup.
+    name: 'discard my changes confirmation',
     session: 'coach',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await keepUnsavedCopy(page, 'ftc-1', `A11y discard copy ${scheme}`);
-      await clickSettled(page, '#discard-unsaved');
+      await clickSettled(page, '#discard-mine');
       await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
     },
-    present: ['dialog#editor-dialog[open] #discard-unsaved-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    present: ['dialog#editor-dialog[open] #discard-mine-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
     undo: async (page) => {
-      await clickSettled(page, '#discard-unsaved-confirm');
+      await clickSettled(page, '#discard-mine-confirm');
       await expect(page.locator('#unsaved-note')).toHaveCount(0);
     },
   },
   {
-    // /admin/pages/<slug>/preview/unsaved: the copy drawn as the page, under
-    // the bar ("You're previewing unsaved changes.", Back to editing, Save
-    // draft, Publish…). undo() discards the copy.
-    name: 'preview of unsaved changes',
+    // /admin/pages/<slug>/preview with a working copy of this person's: the
+    // copy drawn as the page, under "Preview of your changes — not on the
+    // site" and Back to the editor. undo() discards the copy.
+    name: 'preview of your changes',
     session: 'coach',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
       await setForm(page, [['#page-title', `A11y unsaved title ${scheme}`]]);
       await clickSettled(page, '#preview-draft');
-      await page.waitForURL(/\/admin\/pages\/ftc-1\/preview\/unsaved$/);
+      await page.waitForURL(/\/admin\/pages\/ftc-1\/preview$/);
       // Loaded, not reached in the session: a page reached in place keeps
       // the first document's base for its skip link.
-      await gotoSettled(page, '/admin/pages/ftc-1/preview/unsaved');
+      await gotoSettled(page, '/admin/pages/ftc-1/preview');
+      await expect(page.locator('#preview-note h2')).toHaveText('Preview of your changes — not on the site');
       await expect(page.locator('h1.page-title')).toHaveText(`A11y unsaved title ${scheme}`);
     },
-    present: ['#unsaved-bar', '#unsaved-bar-heading', '#unsaved-back', '#unsaved-save', '#unsaved-publish'],
+    present: ['[role="note"]#preview-note h2', '#preview-back', 'h1.page-title'],
     undo: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
     },
   },
   {
-    // Save draft from that preview refused (a slug no URL can carry): the
-    // bar's error summary, the copy kept. undo() discards the copy.
-    name: 'preview of unsaved changes with Save draft refused',
-    session: 'coach',
-    reach: async (page) => {
-      await discardUnsavedCopy(page, 'ftc-1');
-      await openPageEditorScripted(page, 'ftc-1');
-      await setForm(page, [['#page-slug', 'Not A Slug']]);
-      await clickSettled(page, '#preview-draft');
-      await page.waitForURL(/\/admin\/pages\/ftc-1\/preview\/unsaved$/);
-      await gotoSettled(page, '/admin/pages/ftc-1/preview/unsaved');
-      await clickSettled(page, '#unsaved-save');
-      await expect(page.locator('#unsaved-preview-summary')).toHaveText(
-        'The draft was not saved: a slug may contain lowercase letters, digits and hyphens only.',
-      );
-    },
-    present: ['#unsaved-preview-summary', '#unsaved-bar-heading', '#unsaved-back'],
-    undo: async (page) => {
-      await discardUnsavedCopy(page, 'ftc-1');
-    },
-  },
-  {
-    // Publish… from that preview: the copy saved as the draft (the bar says
-    // so over the draft preview), then the editor's confirmation in the
-    // popup. undo() closes it and discards the draft.
-    name: 'publish confirmation from the preview of unsaved changes',
-    session: 'coach',
-    reach: async (page, scheme) => {
-      await discardUnsavedCopy(page, 'ftc-1');
-      await openPageEditorScripted(page, 'ftc-1');
-      await setForm(page, [['#page-meta-description', `A11y publish from preview ${scheme}`]]);
-      await clickSettled(page, '#preview-draft');
-      await page.waitForURL(/\/admin\/pages\/ftc-1\/preview\/unsaved$/);
-      await gotoSettled(page, '/admin/pages/ftc-1/preview/unsaved');
-      await clickSettled(page, '#unsaved-publish');
-      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
-    },
-    present: [
-      '#unsaved-preview-live',
-      'dialog#editor-dialog[open] #publish-details',
-      'dialog#editor-dialog[open] #publish-confirm',
-      'dialog#editor-dialog[open] #confirm-keep',
-    ],
-    undo: async (page) => {
-      await clickSettled(page, '#confirm-keep');
-      await discardPageDraft(page, 'ftc-1');
-    },
-  },
-  {
-    // The address of the preview with no copy behind it (another person's
-    // link, or after Save draft): one sentence over what is saved.
-    name: 'preview of unsaved changes with none to preview',
-    session: 'coach',
-    reach: async (page) => {
-      await discardUnsavedCopy(page, 'ftc-1');
-      await gotoSettled(page, '/admin/pages/ftc-1/preview/unsaved');
-      await expect(page.locator('#unsaved-bar-text')).toHaveText('There are no unsaved changes to preview.');
-    },
-    present: ['#unsaved-bar', '#unsaved-bar-text', 'h1.page-title'],
-  },
-  {
-    // A copy whose snapshot no longer reads: the bar says so over what is
+    // A copy whose snapshot no longer reads: the note says so over what is
     // saved. undo() discards it from the editor's note.
-    name: 'preview of unsaved changes that could not be read',
+    name: 'preview of your changes that could not be read',
     session: 'coach',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await keepUnsavedCopy(page, 'ftc-1', `A11y unreadable copy ${scheme}`);
       expect(corruptUnsavedCopiesOf(a11yCoachCredentials.username, 'page')).toBeGreaterThan(0);
-      await gotoSettled(page, '/admin/pages/ftc-1/preview/unsaved');
-      await expect(page.locator('#unsaved-bar-text')).toContainText('could not be read');
+      await gotoSettled(page, '/admin/pages/ftc-1/preview');
+      await expect(page.locator('#preview-note-copy')).toContainText('could not be read');
     },
-    present: ['#unsaved-bar', '#unsaved-bar-text', 'h1.page-title'],
+    present: ['[role="note"]#preview-note h2', '#preview-note-copy', 'h1.page-title'],
     undo: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
     },
   },
   {
-    // /admin/pages/<slug>/preview of a saved draft: a changed title, and a new
-    // section showing a photo from the tray, placed through the picker with
-    // its alt text, drawn through /unlisted/tray/.
+    // /admin/pages/<slug>/preview/draft, the submitted draft's own preview
+    // (the drafts list and the editor's banner link it): a changed title, and
+    // a new section showing a photo from the tray, placed through the picker
+    // with its alt text, drawn through /unlisted/tray/.
     name: 'page preview of a draft',
     session: 'coach',
     reach: async (page, scheme) => {
@@ -3673,7 +3720,7 @@ const states: PageState[] = [
         ['#page-title', 'A11y drafted title'],
         ['#<new>-body', `A11y preview ${scheme}`],
       ]);
-      await gotoSettled(page, '/admin/pages/ftc-1/preview');
+      await gotoSettled(page, '/admin/pages/ftc-1/preview/draft');
       await expect(page.locator('h1.page-title')).toHaveText('A11y drafted title');
     },
     present: [
@@ -3789,6 +3836,10 @@ const states: PageState[] = [
     },
     present: ['#robot-hero-placement', '#robot-hero-alt', '#robot-hero-credit'],
     undo: async (page) => {
+      // The key typed was stored in the coach's working copy, which counts
+      // as a use of the photo: the copy goes first.
+      await openRobotDraftEditor(page);
+      await discardMineIfAny(page);
       await deleteTrayPhotos(page);
     },
   },
@@ -3866,6 +3917,10 @@ const states: PageState[] = [
     },
     present: ['#sponsor-logo-placement', '#sponsor-logo-alt', '#sponsor-logo-credit'],
     undo: async (page) => {
+      // The key typed was stored in the coach's working copy, which counts
+      // as a use of the photo: the copy goes first.
+      await openSponsorDraftEditor(page);
+      await discardMineIfAny(page);
       await deleteTrayPhotos(page);
     },
   },
@@ -3970,7 +4025,7 @@ const states: PageState[] = [
       await createA11yEvent(page, title);
       await setForm(page, [['#event-all-day', { checked: true }]]);
       await page.locator('#save-draft').click();
-      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
       await openA11yEvent(page, title);
       await expect(page.locator('#event-start-time')).toBeHidden();
     },
@@ -3996,7 +4051,7 @@ const states: PageState[] = [
         ['#event-end-date', '2099-04-20'],
       ]);
       await page.locator('#save-draft').click();
-      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
       await openA11yEvent(page, title);
     },
     present: ['#event-start-time', '#event-has-end-time', '#event-end-time', '#event-end-date'],
@@ -4068,7 +4123,7 @@ const states: PageState[] = [
       await createA11yEvent(page, title);
       await setForm(page, [['#event-description', `NEEDS-INPUT: a11y event ${scheme}`]]);
       await page.locator('#save-draft').click();
-      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
       await openA11yEvent(page, title);
       await clickSettled(page, '#publish-event');
       await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();

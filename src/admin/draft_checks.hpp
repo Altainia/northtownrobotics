@@ -13,10 +13,11 @@
 #include "media/place.hpp"
 #include "widgets/render_context.hpp"
 
-// Save draft's checks, one per kind of item, with no form: what a draft of
-// that kind may hold. The editors call them (and only mark their fields
-// around the answer), and so does the preview of unsaved changes, so a Save
-// draft from either refuses exactly the same things in the same words.
+// Submit for review's checks, one per kind of item, with no form: what a
+// draft of that kind may hold. The page editor and the item editors call
+// them (and only mark their fields around the answer) for Submit and for
+// Publish's submit first, so every kind refuses the same things in the same
+// words. Each editor builds the base from what it loaded.
 namespace admin
 {
 	// Which control a refusal is about, for an editor to mark.
@@ -111,7 +112,7 @@ namespace admin
 	// with undescribed_image, which is also the sentence, standing alone.
 	// Save draft asks it through page_draft_refusal and item_draft_refusal,
 	// and Publish asks it again before any step, so a draft saved before
-	// this rule (or an unsaved copy) cannot publish an undescribed place.
+	// this rule (or a working copy) cannot publish an undescribed place.
 	draft_refusal places_refusal(const std::vector<placement>& placements, const std::vector<image_place>& places);
 
 	// `places` less those whose image key names nothing: neither an image-list
@@ -142,11 +143,6 @@ namespace admin
 		std::optional<std::vector<section_entry>> draft_sections;
 	};
 
-	// The base for page `page_id` as the stores hold it now, over `draft`
-	// (the saved draft, if any).
-	page_draft_base page_draft_base_of(const render_context& ctx, long long page_id,
-	                                   const std::optional<draft_entry>& draft);
-
 	// Save draft's check of a page: its slug (present, not reserved, slug
 	// shaped, nobody else's), its title, then every image section's key (a
 	// drafter only what they may see, or what is kept) and its description
@@ -154,12 +150,6 @@ namespace admin
 	// may not see: Publish asks the coach).
 	draft_refusal page_draft_refusal(const render_context& ctx, const page_snapshot& state,
 	                                 const std::vector<placement>& placements, const page_draft_base& base);
-
-	// Add section's and Delete section's check: the image keys alone, the
-	// drafter's question only (a description is Save draft's, asked where
-	// its words are written).
-	draft_refusal page_section_keys_refusal(const render_context& ctx, const page_snapshot& state,
-	                                        const page_draft_base& base);
 
 	// What an item draft's checks compare against.
 	template<typename Entry>
@@ -172,12 +162,6 @@ namespace admin
 		// The readable saved draft's image key: kept for a drafter too.
 		std::optional<std::string> draft_image_key;
 	};
-
-	// The base for item `id` as the stores hold it now, over `draft`; none
-	// when the item no longer exists.
-	template<typename Entry>
-	std::optional<item_draft_base<Entry>> item_draft_base_of(const render_context& ctx, long long id,
-	                                                         const std::optional<draft_entry>& draft);
 
 	// Save draft's check of a robot, a sponsor or an event (item_traits):
 	// its name or title and the kind's own fields, then its image key as a
@@ -192,15 +176,24 @@ namespace admin
 	template<typename Entry>
 	void complete_item_draft(Entry& state, const item_draft_base<Entry>& base);
 
+	// Submit's and Publish's check of a working copy (working-copy spec, "The
+	// item revision"): the item has moved on since the copy was begun (a
+	// draft saved or discarded, a publish, an unpublish, a History revert, a
+	// re-point) when its revision is not the copy's base_item_revision, and
+	// the copy is then refused in the spec's words, "This <kind_noun> changed
+	// since you started editing. Discard your changes to start again from the
+	// current version." Nullopt while it has not. `kind_noun` is the item's
+	// own ("page", or item_traits<Entry>::noun). Throws what the database
+	// throws.
+	std::optional<std::string> stale_copy_refusal(draft_db& drafts, const unsaved_copy& copy,
+	                                              std::string_view kind_noun);
+	// That sentence alone, for a check that finds the copy stale another way
+	// (draft_editor_frame::stale_sentence: begun after this editor loaded).
+	std::string stale_copy_sentence(std::string_view kind_noun);
+
 	extern template std::vector<image_place> item_image_places(const robot_entry&);
 	extern template std::vector<image_place> item_image_places(const sponsor_entry&);
 	extern template std::vector<image_place> item_image_places(const event_entry&);
-	extern template std::optional<item_draft_base<robot_entry>>
-	item_draft_base_of(const render_context&, long long, const std::optional<draft_entry>&);
-	extern template std::optional<item_draft_base<sponsor_entry>>
-	item_draft_base_of(const render_context&, long long, const std::optional<draft_entry>&);
-	extern template std::optional<item_draft_base<event_entry>>
-	item_draft_base_of(const render_context&, long long, const std::optional<draft_entry>&);
 	extern template draft_refusal item_draft_refusal(const render_context&, const robot_entry&,
 	                                                 const std::vector<placement>&,
 	                                                 const item_draft_base<robot_entry>&);

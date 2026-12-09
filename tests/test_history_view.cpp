@@ -5,6 +5,7 @@
 #include <string>
 
 #include "admin/admin_shell.hpp"
+#include "admin/draft_checks.hpp"
 #include "admin/history_view.hpp"
 #include "admin_test_fixture.hpp"
 #include "media/manifest_document.hpp"
@@ -713,4 +714,42 @@ TEST_CASE("a revision's time is in the reader's format and the team's zone")
 	REQUIRE(!expected.empty());
 	CHECK(html.find(">" + expected + "<") != std::string::npos);
 	CHECK(!std::regex_search(html, std::regex{R"(>\d{4}-\d{2}-\d{2} \d{2}:\d{2}<)"}));
+}
+
+TEST_CASE("a revert moves the item on, so a working copy begun before is stale; a refused one does not",
+          "[item_revision]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me     = fx.sign_in_as(auth::role::admin);
+	const auto     target = make_edited_page(fx, me);
+
+	admin::page_snapshot live{*fx.content.find_page_by_id(target.page_id), fx.content.load_sections(target.page_id)};
+	admin::draft_payload base;
+	base.snapshot_json = admin::to_json(live);
+	live.page.title    = "Typed in the copy";
+	admin::draft_payload typed;
+	typed.snapshot_json = admin::to_json(live);
+	REQUIRE(fx.drafts.store_working(me, admin::entity_kind::page, target.page_id, typed, base, 0).outcome ==
+	        admin::store_outcome::stored);
+	const auto copy = *fx.drafts.find_unsaved(me, admin::entity_kind::page, target.page_id);
+	const auto was  = fx.drafts.item_revision(admin::entity_kind::page, target.page_id);
+
+	const auto corrupt = fx.revisions.record(admin::entity_kind::page, target.page_id, "{not json", me, "corrupt");
+	auto       ctx     = fx.context();
+	auto       view    = admin::make_history_view(ctx);
+	REQUIRE(view != nullptr);
+
+	click(*view, "revert-" + std::to_string(corrupt));
+	CHECK(fx.drafts.item_revision(admin::entity_kind::page, target.page_id) == was);
+	CHECK_FALSE(admin::stale_copy_refusal(fx.drafts, copy, "page").has_value());
+
+	click(*view, "revert-" + std::to_string(target.revision_id));
+	REQUIRE(fx.content.find_page_by_id(target.page_id)->title == "Original title");
+	CHECK(fx.drafts.item_revision(admin::entity_kind::page, target.page_id) == was + 1);
+	CHECK(admin::stale_copy_refusal(fx.drafts, copy, "page") ==
+	      std::optional<std::string>{"This page changed since you started editing. Discard your changes to start "
+	                                 "again from the current version."});
 }

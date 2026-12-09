@@ -289,6 +289,9 @@ namespace admin
 				if(const auto before = repoint_sections(ctx.content, pages.at(page_id), refs, from, chosen_key, out);
 				   before.has_value())
 				{
+					// Committed: working copies of the page begun before are
+					// stale. Never throws.
+					ctx.drafts.raise_after_live_write(entity_kind::page, page_id);
 					const page_snapshot after{ctx.content.find_page_by_id(page_id).value_or(before->page),
 					                          ctx.content.load_sections(page_id)};
 					recording = true;
@@ -308,6 +311,7 @@ namespace admin
 				}
 				// Listed first: if recording fails, the change is still made.
 				out.changed.push_back(ref);
+				ctx.drafts.raise_after_live_write(entity_kind::robot, ref.owner_id);
 				auto after           = *before;
 				after.hero_asset_key = chosen_key;
 				recording = true;
@@ -326,6 +330,7 @@ namespace admin
 				}
 				// Listed first: if recording fails, the change is still made.
 				out.changed.push_back(ref);
+				ctx.drafts.raise_after_live_write(entity_kind::sponsor, ref.owner_id);
 				auto after           = *before;
 				after.logo_asset_key = chosen_key;
 				recording = true;

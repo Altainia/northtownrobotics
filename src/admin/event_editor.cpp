@@ -13,6 +13,7 @@
 #include <chrono>
 #include <format>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -37,7 +38,8 @@
 
 namespace admin
 {
-	// The editor's words, which the preview of unsaved changes asks Publish… in too.
+	// The editor's words: its title, its Publish… and Unpublish… questions
+	// and its publish functions (draft_item_editor.hpp's item_editor_words).
 	template<>
 	const item_editor_words& item_words<event_entry>()
 	{
@@ -275,7 +277,9 @@ namespace admin
 			event_entry form_state() const override;
 			std::vector<placement> form_placements(const event_entry& state) const override;
 			bool valid(event_entry& state, const std::string& refused) override;
-			bool previewable(const event_entry& state) override;
+			bool previewable(const event_entry& state, const std::string& refused) override;
+			std::map<std::string, std::string> raw_fields_now() const override;
+			void restore_raw_fields(const std::map<std::string, std::string>& raw) override;
 
 			// Whether every picker whose part is on reads: the entry cannot
 			// hold a value that does not, so this is the form's own question,
@@ -545,14 +549,69 @@ namespace admin
 			return true;
 		}
 
-		bool event_editor_screen::previewable(const event_entry&)
+		bool event_editor_screen::previewable(const event_entry&, const std::string& refused)
 		{
-			// A copy holds the entry, and the entry cannot hold a picker that
-			// does not read: previewed, it would show the event without it,
-			// and Save draft from the preview would save it so. The same
-			// fields and sentences as Save draft's; the typing is kept.
+			// The entry cannot hold a picker that does not read (the working
+			// copy keeps its text as a raw field): previewed, submitted or
+			// published, the event would go without it. The same fields and
+			// sentences as Submit's; the typing is kept.
 			clear_time_errors();
-			return fields_read("Nothing was previewed");
+			return fields_read(refused);
+		}
+
+		std::map<std::string, std::string> event_editor_screen::raw_fields_now() const
+		{
+			std::map<std::string, std::string> raw;
+			if(m_date.control == nullptr)
+			{
+				return raw;
+			}
+			// What each picker would show again from the entry the form holds
+			// (build_fields' own rule): a picker whose typing differs from it
+			// is typing the entry could not hold, kept as written.
+			const auto  state         = form_state();
+			const bool  has_end_time  = state.has_end_time && !state.all_day && state.ends_at.isValid();
+			const bool  has_end_date  = state.has_end_date && state.ends_at.isValid();
+			// Only a part that is on: a field whose box is off is ignored, as
+			// form_state() ignores it.
+			const auto  keep          = [&raw](const form_field& field, bool on, const std::string& shown)
+			{
+				const auto typed = text_of(field);
+				if(on && !typed.empty() && typed != shown)
+				{
+					raw.emplace(field.control->id(), typed);
+				}
+			};
+			keep(m_date, true, date_text(state.starts_at));
+			keep(m_start_time, !state.all_day, state.all_day ? std::string{} : time_text(state.starts_at));
+			keep(m_end_time, end_time_on(), has_end_time ? time_text(state.ends_at) : std::string{});
+			keep(m_end_date, end_date_on(), has_end_date ? date_text(state.ends_at) : std::string{});
+			return raw;
+		}
+
+		void event_editor_screen::restore_raw_fields(const std::map<std::string, std::string>& raw)
+		{
+			for(const auto* const field: {&m_date, &m_start_time, &m_end_time, &m_end_date})
+			{
+				if(field->control == nullptr)
+				{
+					continue;
+				}
+				if(const auto found = raw.find(field->control->id()); found != raw.end())
+				{
+					field->control->setValueText(Wt::WString::fromUTF8(found->second));
+				}
+			}
+			// An end the entry could not hold was built with its box off (the
+			// box follows a readable end): typed, the part was on.
+			if(m_has_end_time != nullptr && m_end_time.control != nullptr && raw.contains(m_end_time.control->id()))
+			{
+				m_has_end_time->setChecked(true);
+			}
+			if(m_ends_later_day != nullptr && m_end_date.control != nullptr && raw.contains(m_end_date.control->id()))
+			{
+				m_ends_later_day->setChecked(true);
+			}
 		}
 	} // namespace
 

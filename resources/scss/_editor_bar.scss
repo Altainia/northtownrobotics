@@ -199,6 +199,20 @@ html:has(.editor-bar) {
   font-size: 0.875rem;
 }
 
+// The working copy's save status and its Try again (working_copy.js shows it
+// after a failed store by removing [hidden], which a button's own display
+// would otherwise beat).
+.editor-bar-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+
+  > [hidden] {
+    display: none;
+  }
+}
+
 .editor-bar-actions {
   display: flex;
   flex-wrap: wrap;

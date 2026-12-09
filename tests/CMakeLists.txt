@@ -550,6 +550,12 @@ if(NODE_EXECUTABLE)
     NAME    js_field_value
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_field_value.mjs
   )
+  # working_copy.js's store as the person goes: a change during a store's
+  # round trip is sent once it lands (resources/js/working_copy.js).
+  add_test(
+    NAME    js_working_copy
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_working_copy.mjs
+  )
   # confirm.js's must-type match and double-click rule, without a browser.
   add_test(
     NAME    js_confirm_rules

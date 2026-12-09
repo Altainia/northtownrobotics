@@ -345,19 +345,15 @@ test.describe.serial('no page scrolls sideways', () => {
     '/admin/pages',
     '/admin/pages/frc',
     '/admin/pages/frc/preview',
-    '/admin/pages/frc/preview/unsaved',
     '/admin/robots',
     `/admin/robots/${robotId}`,
     `/admin/robots/${robotId}/preview`,
-    `/admin/robots/${robotId}/preview/unsaved`,
     '/admin/sponsors',
     `/admin/sponsors/${sponsorId}`,
     `/admin/sponsors/${sponsorId}/preview`,
-    `/admin/sponsors/${sponsorId}/preview/unsaved`,
     '/admin/events',
     `/admin/events/${eventId}`,
     `/admin/events/${eventId}/preview`,
-    `/admin/events/${eventId}/preview/unsaved`,
     '/admin/media',
     '/admin/media/people',
     '/admin/documents',
@@ -425,22 +421,20 @@ test.describe.serial('no page scrolls sideways', () => {
           await expect(page.locator('#board-dialog')).toBeHidden();
         }
         if (route === '/admin/pages/frc') {
-          // The preview of unsaved changes with a copy in it: the bar
-          // (heading, Back to editing, Save draft, Publish…) over the page.
-          // The route list's own visit has no copy, so this makes one and
-          // discards it again.
+          // The preview of this person's working copy: its note over the
+          // page. The route list's own visit has no copy, so this makes one
+          // and discards it again.
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
           await setForm(page, [['#page-meta-description', `Overflow preview ${viewport.width}`]]);
           await clickSettled(page, '#preview-draft');
-          await page.waitForURL(/\/admin\/pages\/frc\/preview\/unsaved$/);
-          await gotoSettled(page, '/admin/pages/frc/preview/unsaved');
-          await expect(page.locator('#unsaved-bar-heading')).toBeVisible();
-          await expect(page.locator('#unsaved-publish')).toBeVisible();
-          await check('/admin/pages/frc/preview/unsaved, with a copy');
+          await page.waitForURL(/\/admin\/pages\/frc\/preview$/);
+          await gotoSettled(page, '/admin/pages/frc/preview');
+          await expect(page.locator('#preview-note h2')).toHaveText('Preview of your changes — not on the site');
+          await check('/admin/pages/frc/preview, with a copy');
           await gotoSettled(page, '/admin/pages/frc');
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-          await clickSettled(page, '#discard-unsaved');
-          await clickSettled(page, '#discard-unsaved-confirm');
+          await clickSettled(page, '#discard-mine');
+          await clickSettled(page, '#discard-mine-confirm');
           await expect(page.locator('#unsaved-note')).toHaveCount(0);
         }
         if (viewport.width === 390 && route.startsWith('/tasks/timeline')) {

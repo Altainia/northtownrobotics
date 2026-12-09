@@ -36,7 +36,7 @@ namespace admin
 	}
 
 	// "Someone's unsaved changes to the FRC page", "... to the robot Tim":
-	// how an unsaved copy is named wherever a list says what uses an image.
+	// how a working copy is named wherever a list says what uses an image.
 	// Never its owner and never what it holds (the copy is private to its
 	// owner), only the item's live name; a coach still learns why the image
 	// is in use.
@@ -89,7 +89,7 @@ namespace admin
 	// with it; one left behind shows nothing anywhere).
 	std::optional<draft_subject> subject_of(const draft_entry& draft, content_db& content);
 
-	// What an unsaved copy is of, named by the live item alone (never the
+	// What a working copy is of, named by the live item alone (never the
 	// copy's own title: that is what its owner typed): label unsaved_label,
 	// title the live name. Null when the live row is gone.
 	std::optional<draft_subject> subject_of(const unsaved_copy& copy, content_db& content);

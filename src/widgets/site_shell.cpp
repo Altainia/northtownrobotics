@@ -167,6 +167,9 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// Leave page? prompt), with the page for the same reason. After
 	// in_session.js, whose links it may stop first.
 	app->require("/js/form_dirty.js?v=" BUILD_VERSION);
+	// Saving as you go in the drafted editors (admin::working_form), with the
+	// page for the same reason; form_dirty.js asks it for its reduced guard.
+	app->require("/js/working_copy.js?v=" BUILD_VERSION);
 	// Dragging a task board card between columns (board_view's ntrBoardDrop).
 	app->require("/js/board_drag.js?v=" BUILD_VERSION);
 	// An optional part's box clearing its fields (the event editor's All

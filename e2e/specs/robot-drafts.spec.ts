@@ -10,13 +10,13 @@ import {
 import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
-import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
-import { newestTrayPhotoOf } from '../draft-fixtures';
+import { clickSettled, expectAllSaved, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
+import { newestTrayPhotoOf, workingCopyOf } from '../draft-fixtures';
 import { removeUnusedImage } from '../media-cleanup';
 import { deleteRobotAt } from '../robot-editor';
 import { scanBothSchemes } from '../axe-scan';
 
-// The robot editor on drafts (drafts Part B): Save draft writes the robot's
+// The robot editor on drafts (drafts Part B): Submit for review writes the robot's
 // draft and never the live robot; a new robot is Not on site (its page the
 // ordinary 404) until a coach publishes it; its hero is placed from the tray
 // with its alt text; its gallery is the album its slug names, edited in the
@@ -206,7 +206,7 @@ test.describe('Robot drafts', () => {
       await expect(page.locator('.editor-title-pills')).toContainText('Not on site');
       await expect(page.locator('#robot-state-text')).toHaveText('This robot is not on the site.');
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#robot-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
       await expect(page.locator('#draft-banner-text')).toContainText('This robot is not on the site yet.');
 
       // The list says so in words (the row is the live robot's, under the
@@ -253,14 +253,13 @@ test.describe('Robot drafts', () => {
       await gotoSettled(page, path);
       await scripted(page);
       await setForm(page, [['#robot-season', 'Typed before Unpublish']]);
-      await expect(page.locator('#robot-editor-form')).toHaveAttribute('data-dirty', '1');
       await clickSettled(page, '#unpublish-robot');
       await clickSettled(page, page.locator('dialog#editor-dialog[open] #unpublish-confirm'));
       await expect(page.locator('#robot-editor-live')).toContainText('Saved your changes to the draft. Unpublished.');
       await expect(page.locator('.editor-title-pills')).toContainText('Not on site');
       await expect(page.locator('#robot-season')).toHaveValue('Typed before Unpublish');
-      await expect(page.locator('#robot-editor-form')).toHaveAttribute('data-dirty', '0');
-      await expect(page.locator('#editor-bar-status')).not.toHaveText('Unsaved changes');
+      await expect(page.locator('#discard-mine')).toBeHidden();
+      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
       await expect(page.locator('#draft-banner')).toBeVisible();
     } finally {
       try {
@@ -272,9 +271,9 @@ test.describe('Robot drafts', () => {
   });
 
   // The Markdown toolbar on a robot's three text fields (ui::md_editor): a
-  // press is typing (Save draft follows it, Ctrl+Z takes it back), and the
+  // press is typing (stored as it goes, Ctrl+Z takes it back), and the
   // field's Preview is what the robot's page draws.
-  test("a robot's description: the toolbar enables Save draft, Ctrl+Z undoes it, and Preview is the page's rendering", async ({
+  test("a robot's description: a toolbar press is stored, Ctrl+Z undoes it, and Preview is the page's rendering", async ({
     browser,
   }) => {
     test.setTimeout(90_000);
@@ -290,18 +289,19 @@ test.describe('Robot drafts', () => {
       const description = page.locator('#robot-description');
       await description.fill('Built **fast** with [plans](https://example.org/plans) and _care_.');
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#robot-editor-live')).toHaveText('Saved.');
-      await expect(page.locator('#save-draft')).toBeDisabled();
+      await expect(page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
+      await expect(page.locator('#discard-mine')).toBeHidden();
 
-      // Italic over "Built": a toolbar press is a change.
+      // Italic over "Built": a toolbar press is a change, stored.
       await description.focus();
       await description.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(0, 5));
       await page.locator('#robot-description-italic').click();
       await expect(description).toHaveValue('*Built* **fast** with [plans](https://example.org/plans) and _care_.');
-      await expect(page.locator('#save-draft')).toBeEnabled();
+      await expect(page.locator('#discard-mine')).toBeVisible({ timeout: 15_000 });
       await page.keyboard.press('ControlOrMeta+z');
       await expect(description).toHaveValue('Built **fast** with [plans](https://example.org/plans) and _care_.');
-      await expect(page.locator('#save-draft')).toBeDisabled();
+      // Typed back to the draft: the copy ends.
+      await expect(page.locator('#discard-mine')).toBeHidden({ timeout: 15_000 });
 
       await clickSettled(page, '#robot-description-preview-tab');
       const previewed = page.locator('#robot-description-preview .md-preview-body');
@@ -359,15 +359,18 @@ test.describe('Robot drafts', () => {
       await clickSettled(page, '#robot-gallery-album-add');
       await placeFromTray(page, photo.key, { alt, caption });
       await expect(page.locator('#robot-editor-live')).toHaveText(
-        'Added to the draft. It goes on the site when the robot is published.',
+        'Added to your changes. It goes on the site when the robot is published.',
       );
-      await expect(photos).toContainText('Added in this draft');
+      await expect(photos).toContainText('Added, not on the site yet');
       await expect(photos).toContainText(caption);
       await expect(photos.locator(`img[alt="${alt}"]`)).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
       await scanBothSchemes(page, "a robot's gallery with a photo added in the draft");
 
       // Not public: the robot's page has no gallery yet.
       await visitorSees(false);
+      // In the coach's own copy until it is submitted for review.
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
       // The preview shows the draft's gallery.
       await gotoSettled(page, `${path}/preview`);
       await expect(page.locator(`main img[alt="${alt}"]`)).toBeVisible();
@@ -376,7 +379,7 @@ test.describe('Robot drafts', () => {
       await scripted(page);
       await publish(page);
       albumPublished = true;
-      await expect(photos).not.toContainText('in this draft');
+      await expect(photos).not.toContainText(/Added, not on the site yet|Removed, still on the site/);
       await visitorSees(true);
     } finally {
       try {
@@ -395,7 +398,7 @@ test.describe('Robot drafts', () => {
     }
   });
 
-  test('a second Save draft over a newer one is refused and keeps the typing', async ({ browser }) => {
+  test('a second Submit over a newer one is refused and keeps the typing', async ({ browser }) => {
     test.setTimeout(90_000);
     const stamp = Date.now().toString(36);
     const slug = `e2e-rdraft-stale-${stamp}`;
@@ -405,21 +408,27 @@ test.describe('Robot drafts', () => {
     try {
       path = await newRobot(first.page, { name: `E2E Stale Robot ${stamp}`, slug });
       await clickSettled(first.page, '#save-draft');
-      await expect(first.page.locator('#robot-editor-live')).toHaveText('Saved.');
+      await expect(first.page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
 
       // Both open the draft; the first saves again, then the second saves.
       await gotoSettled(second.page, path);
       await scripted(second.page);
       await first.page.locator('#robot-season').fill('Saved first');
       await clickSettled(first.page, '#save-draft');
-      await expect(first.page.locator('#robot-editor-live')).toHaveText('Saved.');
+      await expect(first.page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
 
       await second.page.locator('#robot-season').fill('Typed second');
       await clickSettled(second.page, '#save-draft');
-      await expect(second.page.locator('#robot-editor-summary')).toContainText(
-        'Someone else saved this draft since you opened it. Your changes are still here',
+      await expect(second.page.locator('#robot-editor-summary')).toHaveText(
+        'This robot changed since you started editing. Discard your changes to start again from the current version.',
       );
       await expect(second.page.locator('#robot-season')).toHaveValue('Typed second');
+
+      // Both tabs are the one coach: Discard my changes in the second, as
+      // the sentence says, starts again from the current version.
+      await clickSettled(second.page, '#discard-mine');
+      await clickSettled(second.page, '#discard-mine-confirm');
+      await expect(second.page.locator('#discard-mine')).toBeHidden();
 
       // The draft is the first one's.
       await gotoSettled(first.page, path);
@@ -430,6 +439,68 @@ test.describe('Robot drafts', () => {
       } finally {
         await first.context.close();
         await second.context.close();
+      }
+    }
+  });
+
+  // Publish… asks about the coach's own typing, but hands it to the shared
+  // draft only on the question's Publish: Keep editing leaves the drafter's
+  // submitted draft as it was and the coach's copy private.
+  test("Publish… cancelled keeps the coach's changes private and the drafter's draft as it was", async ({ browser }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now().toString(36);
+    const slug = `e2e-rdraft-cancel-${stamp}`;
+    const drafted = `Drafter's season ${stamp}`;
+    const typed = `Coach's season ${stamp}`;
+    const coachSide = await as(browser, 'coach');
+    const drafterSide = await as(browser, 'drafter');
+    let path = '';
+    try {
+      path = await newRobot(coachSide.page, { name: `E2E Cancel Robot ${stamp}`, slug });
+      await publish(coachSide.page);
+
+      // The drafter submits a draft.
+      await gotoSettled(drafterSide.page, path);
+      await scripted(drafterSide.page);
+      await setForm(drafterSide.page, [['#robot-season', drafted]]);
+      await clickSettled(drafterSide.page, '#save-draft');
+      await expect(drafterSide.page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
+
+      // The coach types over it, asks to publish, and keeps editing.
+      const page = coachSide.page;
+      await gotoSettled(page, path);
+      await scripted(page);
+      await setForm(page, [['#robot-season', typed]]);
+      await expectAllSaved(page);
+      await clickSettled(page, '#publish-robot');
+      const dialog = page.locator('dialog#editor-dialog[open]');
+      await expect(dialog.locator('#publish-confirm')).toBeVisible();
+      await expect(dialog.locator('#publish-summary')).toHaveText('Changed season');
+      await clickSettled(page, dialog.locator('#confirm-keep'));
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator('#robot-season')).toHaveValue(typed);
+      expect(workingCopyOf(coach.username, 'robot')).toContain(typed);
+
+      // The drafter's draft is untouched: their editor still shows it.
+      await gotoSettled(drafterSide.page, path);
+      await expect(drafterSide.page.locator('#robot-season')).toHaveValue(drafted);
+
+      // Publish… then Publish: the coach's typing goes live, and no copy is left.
+      await publish(page);
+      await expect(page.locator('#robot-season')).toHaveValue(typed);
+      expect(workingCopyOf(coach.username, 'robot')).toBeNull();
+      const seen = await visit(browser, slug);
+      try {
+        await expect(seen.page.locator('main')).toContainText(typed);
+      } finally {
+        await seen.context.close();
+      }
+    } finally {
+      try {
+        if (path) await deleteRobotAt(coachSide.page, path);
+      } finally {
+        await coachSide.context.close();
+        await drafterSide.context.close();
       }
     }
   });
@@ -478,7 +549,7 @@ test.describe('Robot drafts', () => {
       await expect(page.locator('#robot-hero-asset-key')).toHaveValue(photo.key);
       await expect(page.locator('#robot-hero-alt')).toHaveValue(alt);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#robot-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
 
       await visitorSeesHero(false);
 
@@ -525,7 +596,7 @@ test.describe('Robot drafts', () => {
       await gotoSettled(drafterSide.page, path);
       await expect(drafterSide.page.locator('#save-draft')).toBeEnabled();
       await submitForm(drafterSide.page, [['#robot-season', `Drafted without scripts ${stamp}`]], '#save-draft');
-      await expect(drafterSide.page.locator('#robot-editor-live')).toHaveText('Saved.');
+      await expect(drafterSide.page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
       await expect(drafterSide.page.locator('#draft-banner')).toBeVisible();
 
       // The coach, without scripts: Publish… asks in the page, then publishes.
@@ -578,7 +649,7 @@ test.describe('Robot drafts', () => {
         ],
         '#save-draft',
       );
-      await expect(page.locator('#robot-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
 
       await clickSettled(page, '#publish-robot');
       await expect(page.locator('#editor-confirm #publish-confirm')).toBeVisible();
@@ -608,9 +679,9 @@ test.describe('Robot drafts', () => {
       }
     }
   });
-  // Preview with typing (preview-unsaved spec): the typing is kept as this
-  // person's copy, never the draft; Back to the editor brings it back.
-  test('Preview keeps the typing as a private copy: no question, no draft, and Back brings it back', async ({
+  // Typing is kept as this person's working copy, never the draft; Preview
+  // shows it, and Back to the editor brings it back.
+  test('typing is kept as a private copy: Preview asks nothing, no draft, and Back brings it back', async ({
     browser,
   }) => {
     test.setTimeout(90_000);
@@ -626,9 +697,12 @@ test.describe('Robot drafts', () => {
     try {
       // A new robot has no draft.
       path = await newRobot(page, { name, slug: `e2e-rdraft-preview-${stamp}` });
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      await expectAllSaved(page);
+      await expect(page.locator('#discard-mine')).toBeVisible();
       await clickSettled(page, '#preview-draft');
-      await page.waitForURL(new RegExp(`${path}/preview/unsaved$`));
+      await page.waitForURL(new RegExp(`${path}/preview$`));
+      await expect(page.locator('#preview-note h2')).toHaveText('Preview of your changes — not on the site');
+      await expect(page.locator('main')).toContainText(name);
       expect(asked).toEqual([]);
 
       // Not a draft: the drafts list does not name it.
@@ -640,14 +714,13 @@ test.describe('Robot drafts', () => {
 
       await page.evaluate(() => window.history.back());
       await expect(page).toHaveURL(new RegExp(`${path}$`));
-      await expect(page.locator('#unsaved-note-text')).toContainText('You have unsaved changes from');
+      await expect(page.locator('#unsaved-note-text')).toContainText("aren't submitted yet.");
       await expect(page.locator('#robot-name')).toHaveValue(name);
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
-      await expect(page.locator('#save-draft')).toBeEnabled();
+      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
 
-      // Save draft: the copy goes into the draft, and the note with it.
+      // Submit for review: the copy goes into the draft, and the note with it.
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#robot-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
       await expect(page.locator('#unsaved-note')).toHaveCount(0);
       await gotoSettled(page, path);
       await scripted(page);
@@ -663,7 +736,7 @@ test.describe('Robot drafts', () => {
     }
   });
 
-  test('without JavaScript Preview keeps the typing, and Discard them asks in the page', async ({ browser }) => {
+  test('without JavaScript Preview stores the typing first, and Discard my changes asks in the page', async ({ browser }) => {
     test.setTimeout(90_000);
     const stamp = Date.now().toString(36);
     const scriptedSide = await as(browser, 'coach');
@@ -672,24 +745,23 @@ test.describe('Robot drafts', () => {
     try {
       path = await newRobot(scriptedSide.page, { name: `E2E No-script Preview ${stamp}`, slug: `e2e-rdraft-npv-${stamp}` });
       await clickSettled(scriptedSide.page, '#save-draft');
-      await expect(scriptedSide.page.locator('#robot-editor-live')).toHaveText('Saved.');
+      await expect(scriptedSide.page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
 
       await gotoSettled(page, path);
       await submitForm(page, [['#robot-season', 'Typed without scripts']], '#preview-draft');
-      await expect(page).toHaveURL(new RegExp(`${path}/preview/unsaved$`));
+      await expect(page).toHaveURL(new RegExp(`${path}/preview$`));
+      await expect(page.locator('main')).toContainText('Typed without scripts');
 
       await gotoSettled(page, path);
-      await expect(page.locator('#unsaved-note-text')).toContainText("They're not in the draft yet.");
+      await expect(page.locator('#unsaved-note-text')).toContainText("aren't submitted yet.");
       await expect(page.locator('#robot-season')).toHaveValue('Typed without scripts');
 
-      await clickSettled(page, '#discard-unsaved');
-      await expect(page.locator('#editor-confirm')).toContainText(
-        'Discard your unsaved changes? The draft is not affected.',
-      );
-      await clickSettled(page, '#discard-unsaved-confirm');
+      await clickSettled(page, '#discard-mine');
+      await expect(page.locator('#editor-confirm')).toContainText('Discard your changes? The draft is not affected.');
+      await clickSettled(page, '#discard-mine-confirm');
       await expect(page.locator('#unsaved-note')).toHaveCount(0);
       await expect(page.locator('#robot-season')).toHaveValue('');
-      await expect(page.locator('#robot-editor-live')).toHaveText('Discarded your unsaved changes. This is the draft.');
+      await expect(page.locator('#robot-editor-live')).toHaveText('Discarded your changes. This is the draft.');
       // The draft is untouched.
       await expect(page.locator('#draft-banner')).toBeVisible();
     } finally {

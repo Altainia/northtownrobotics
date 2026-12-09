@@ -14,7 +14,8 @@
 // A form is tracked (track_dirty): it is dirty in the browser while a field
 // differs from what it held when the form was loaded or last cleaned (a field
 // typed and put back is clean again), or while the server's own mark
-// (mark_changed, mark_restored) stands; a clean or a settle ends both. Its Save button follows it (follow_dirty): disabled with its own
+// (mark_changed) stands; a clean or a settle ends both. Its Save button
+// follows it (follow_dirty): disabled with its own
 // label, or "Saved ✓" straight after a save, while the form is clean, and
 // enabled with its own label once something is typed. After a successful save
 // the server says so (mark_saved, or mark_clean when the label stays); after a
@@ -32,16 +33,9 @@
 // leaving the page asks first; one inside a <dialog> follows the same marks
 // but leaves the question to the popup (ui::modal_dialog).
 //
-// Typing the server has already stored is "kept" (data-dirty-kept). The
-// preview of unsaved changes is such a form for as long as it shows a copy
-// (keep_dirty, render_dirty): reloading, closing the tab and Back lose
-// nothing and ask nothing, while a link off the page asks, and a confirmed
-// one calls the page's own discard function (data-dirty-discard) in place of
-// following the link. An editor whose form was restored from a stored copy
-// is kept too until the first new typing (mark_restored): it is dirty, so
-// its bar offers Save draft, but leaving it asks nothing, because nothing
-// would be lost. A link marked exempt_from_leave never asks (Back to
-// editing: the editor loads the kept typing again).
+// A drafted editor (page, robot, sponsor, event) is none of this: its form
+// is stored as the person goes (track_working, below), and nothing in it is
+// compared with a baseline.
 //
 // A form id is written into a JavaScript string, so it must be a plain id
 // (letters, digits, '_' and '-'); anything else is refused with
@@ -70,23 +64,6 @@ namespace ui
 			return form_id;
 		}
 
-		// A discard function's name: one of this site's own (ntr…), which is
-		// all form_dirty.js will call.
-		inline std::string checked_discard_function(std::string_view name)
-		{
-			bool plain = name.size() > 3 && name.starts_with("ntr");
-			for(const char c: name)
-			{
-				plain = plain && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'));
-			}
-			if(!plain)
-			{
-				throw std::invalid_argument("ui dirty form: \"" + std::string{name} +
-				                            "\" is not a discard function's name (ntr and letters)");
-			}
-			return std::string{name};
-		}
-
 		inline Wt::WString utf8(std::string_view text)
 		{
 			return Wt::WString::fromUTF8(std::string{text});
@@ -111,30 +88,17 @@ namespace ui
 		form->setAttributeValue("data-dirty-form", "1");
 	}
 
-	// A tracked form whose typing the server has stored (see the header):
-	// leaving asks only on a link, and a confirmed link calls
-	// window[`discard_function`](href) in place of following it. The name
-	// must be ntr followed by letters, or std::invalid_argument.
-	inline void keep_dirty(Wt::WWebWidget* form, std::string_view discard_function)
+	// A drafted editor's form whose typing is stored as the person goes
+	// (working-copy spec): resources/js/working_copy.js stores it, and
+	// form_dirty.js's guard for it is reduced to "a store pending or failed"
+	// (a link waits for a pending store, then follows; it asks
+	// "Your last changes aren't saved yet. Leave anyway?" only after a failed
+	// one; beforeunload asks only then; Back flushes and asks nothing). Never
+	// data-dirty-form: nothing here compares fields with a baseline.
+	inline void track_working(Wt::WWebWidget* form, const std::string& form_id)
 	{
-		const auto name = detail::checked_discard_function(discard_function);
-		form->setAttributeValue("data-dirty-kept", "1");
-		form->setAttributeValue("data-dirty-discard", detail::utf8(name));
-	}
-
-	// The form's dirty mark as rendered, for a form whose state the server
-	// knows when it draws it (the preview, dirty while it shows a copy).
-	// A change after the first render goes through mark_changed or
-	// mark_clean: an attribute Wt has already sent is not sent again.
-	inline void render_dirty(Wt::WWebWidget* form, bool dirty)
-	{
-		form->setAttributeValue("data-dirty", dirty ? "1" : "0");
-	}
-
-	// A link that never asks before leaving a dirty form.
-	inline void exempt_from_leave(Wt::WWebWidget* link)
-	{
-		link->setAttributeValue("data-dirty-exempt", "1");
+		form->setId(detail::checked_form_id(form_id));
+		form->setAttributeValue("data-working-copy", "1");
 	}
 
 	// `control`'s text follows the form: `dirty_label` while it holds unsaved
@@ -203,8 +167,7 @@ namespace ui
 
 	// The server heard of a field's change (an image key typed and left):
 	// the form is judged by its fields as typing is, so a key put back to
-	// what it held is no change. Ends a restored form's "kept"
-	// (mark_restored) when a field now differs. A pick is mark_changed.
+	// what it held is no change. A pick is mark_changed.
 	inline void recheck_dirty(const std::string& form_id)
 	{
 		detail::send_dirty_call("check", form_id);
@@ -212,19 +175,9 @@ namespace ui
 
 	// A change the browser did not type (an image picked in a popup, a chip
 	// added, a refused edit drawn again): dirty until a clean or settle,
-	// whatever the fields hold. Ends
-	// a restored form's "kept" (mark_restored): the change is new.
+	// whatever the fields hold.
 	inline void mark_changed(const std::string& form_id)
 	{
 		detail::send_dirty_call("mark", form_id);
-	}
-
-	// The form was just filled from typing the server has stored (an
-	// editor restored from the person's unsaved copy): dirty, and kept
-	// until the first new typing or change, so leaving asks nothing until
-	// then. A mark_clean ends it.
-	inline void mark_restored(const std::string& form_id)
-	{
-		detail::send_dirty_call("restore", form_id);
 	}
 } // namespace ui

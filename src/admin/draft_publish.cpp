@@ -40,7 +40,24 @@ namespace admin
 		};
 
 		// nullopt with `why` set when there is nothing publishable.
-		std::optional<page_draft> read_page_draft(const render_context& ctx, long long page_id, std::string& why)
+		// `pending`: a working copy about to be submitted, read as the draft
+		// it will make (describe_publish's).
+		std::optional<draft_entry> draft_or_pending(const render_context& ctx, entity_kind kind, long long id,
+		                                            const draft_payload* pending)
+		{
+			auto draft = ctx.drafts.find(kind, id);
+			if(pending == nullptr)
+			{
+				return draft;
+			}
+			auto submitted     = draft.value_or(draft_entry{});
+			submitted.payload  = *pending;
+			submitted.saved_by = ctx.session.user_id;
+			return submitted;
+		}
+
+		std::optional<page_draft> read_page_draft(const render_context& ctx, long long page_id, std::string& why,
+		                                          const draft_payload* pending = nullptr)
 		{
 			const auto live = ctx.content.find_page_by_id(page_id);
 			if(!live.has_value())
@@ -48,7 +65,7 @@ namespace admin
 				why = "This page no longer exists, so nothing was published.";
 				return std::nullopt;
 			}
-			const auto draft = ctx.drafts.find(entity_kind::page, page_id);
+			const auto draft = draft_or_pending(ctx, entity_kind::page, page_id, pending);
 			if(!draft.has_value() && !live->published)
 			{
 				// Nothing drafted, and not on the site: what Publish puts
@@ -521,7 +538,8 @@ namespace admin
 
 		// nullopt with `why` set when there is nothing publishable.
 		template<typename Entry>
-		std::optional<item_draft<Entry>> read_item_draft(const render_context& ctx, long long id, std::string& why)
+		std::optional<item_draft<Entry>> read_item_draft(const render_context& ctx, long long id, std::string& why,
+		                                                 const draft_payload* pending = nullptr)
 		{
 			using traits    = item_traits<Entry>;
 			const auto noun = noun_of<Entry>();
@@ -531,7 +549,7 @@ namespace admin
 				why = "This " + noun + " no longer exists, so nothing was published.";
 				return std::nullopt;
 			}
-			const auto draft = ctx.drafts.find(traits::kind, id);
+			const auto draft = draft_or_pending(ctx, traits::kind, id, pending);
 			if(!draft.has_value() && !live->published)
 			{
 				item_draft<Entry> read{*live, draft_entry{}, *live, true};
@@ -751,13 +769,13 @@ namespace admin
 		};
 
 		template<typename Entry>
-		publish_preview describe_item(const render_context& ctx, long long id,
+		publish_preview describe_item(const render_context& ctx, long long id, const draft_payload* pending,
 		                              const std::optional<item_image_words>& image,
 		                              const std::function<void(const item_draft<Entry>&, const Entry&, publish_preview&)>& extra)
 		{
 			publish_preview preview;
 			std::string     why;
-			const auto      read = read_item_draft<Entry>(ctx, id, why);
+			const auto      read = read_item_draft<Entry>(ctx, id, why, pending);
 			if(!read.has_value())
 			{
 				return preview;
@@ -881,11 +899,11 @@ namespace admin
 		   }});
 	}
 
-	publish_preview describe_publish(const render_context& ctx, long long page_id)
+	publish_preview describe_publish(const render_context& ctx, long long page_id, const draft_payload* pending)
 	{
 		publish_preview preview;
 		std::string     why;
-		const auto      pd = read_page_draft(ctx, page_id, why);
+		const auto      pd = read_page_draft(ctx, page_id, why, pending);
 		if(!pd.has_value())
 		{
 			return preview;
@@ -988,10 +1006,10 @@ namespace admin
 		return unpublish_item<robot_entry>(ctx, robot_id);
 	}
 
-	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id)
+	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id, const draft_payload* pending)
 	{
 		return describe_item<robot_entry>(
-		  ctx, robot_id, item_image_words{"the robot's page shows no hero image until it is added."},
+		  ctx, robot_id, pending, item_image_words{"the robot's page shows no hero image until it is added."},
 		  [&ctx](const item_draft<robot_entry>& read, const robot_entry& after, publish_preview& preview)
 		  {
 			  if(content::is_needs_input(after.name))
@@ -1064,10 +1082,10 @@ namespace admin
 		return unpublish_item<sponsor_entry>(ctx, sponsor_id);
 	}
 
-	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id)
+	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id, const draft_payload* pending)
 	{
 		return describe_item<sponsor_entry>(
-		  ctx, sponsor_id, item_image_words{"the sponsor shows no logo until it is added."},
+		  ctx, sponsor_id, pending, item_image_words{"the sponsor shows no logo until it is added."},
 		  [](const item_draft<sponsor_entry>&, const sponsor_entry& after, publish_preview& preview)
 		  {
 			  // sponsors_section.cpp's rules: a marker for a name leaves the
@@ -1101,10 +1119,10 @@ namespace admin
 		return unpublish_item<event_entry>(ctx, event_id);
 	}
 
-	publish_preview describe_event_publish(const render_context& ctx, long long event_id)
+	publish_preview describe_event_publish(const render_context& ctx, long long event_id, const draft_payload* pending)
 	{
 		return describe_item<event_entry>(
-		  ctx, event_id, std::nullopt,
+		  ctx, event_id, pending, std::nullopt,
 		  [](const item_draft<event_entry>&, const event_entry& after, publish_preview& preview)
 		  {
 			  // schedule_section.cpp's rules: a marker for a title leaves the

@@ -10,7 +10,7 @@ import {
 import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
-import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, expectAllSaved, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { newestTrayPhotoOf } from '../draft-fixtures';
 import { removeUnusedImage } from '../media-cleanup';
 
@@ -308,7 +308,7 @@ test.describe('Drafts and visitors', () => {
         ['#section-new-1-asset-key', album],
       ]);
       await clickSettled(coach.page, '#save-draft');
-      await expect(coach.page.locator('#page-editor-live')).toHaveText('Saved.');
+      await expect(coach.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
       await clickSettled(coach.page, '#publish-page');
       await clickSettled(coach.page, '#publish-confirm');
       await expect(coach.page.locator('#page-editor-live')).toContainText('Published.');
@@ -338,13 +338,16 @@ test.describe('Drafts and visitors', () => {
       await placeFromTray(drafter.page, sectionPhoto.key, { alt: sectionAlt });
       await expect(drafter.page.locator('#section-new-1-asset-key')).toHaveValue(sectionPhoto.key);
       await clickSettled(drafter.page, '#save-draft');
-      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Saved.');
+      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
 
       await clickSettled(drafter.page, gallerySection(drafter.page).locator('[id$="-album-add"]'));
       await placeFromTray(drafter.page, albumPhoto.key, { alt: albumAlt, caption });
       await expect(drafter.page.locator('#page-editor-live')).toHaveText(
-        'Added to the draft. It goes on the site when the page is published.',
+        'Added to your changes. It goes on the site when the page is published.',
       );
+      // The album add is in the drafter's own copy until they submit it.
+      await clickSettled(drafter.page, '#save-draft');
+      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
 
       // Both are in the saved draft: a fresh load of the editor has them.
       await gotoSettled(drafter.page, `/admin/pages/${liveSlug}`);
@@ -371,7 +374,7 @@ test.describe('Drafts and visitors', () => {
         ['#section-new-1-body', newBody],
       ]);
       await clickSettled(drafter.page, '#save-draft');
-      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Saved.');
+      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
 
       // The visitor sees none of it.
       await visitorSees(false);
@@ -478,7 +481,7 @@ test.describe('Drafts and visitors', () => {
     }
   });
 
-  test('the drafts list shows a robot, a sponsor and an event draft with links to their editors', async ({
+  test('the drafts list shows a robot, a sponsor and an event draft with links to their editors and previews', async ({
     browser,
   }) => {
     test.setTimeout(150_000);
@@ -504,7 +507,7 @@ test.describe('Drafts and visitors', () => {
       await scripted(page);
       await setForm(page, fields);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator(`#${kind}-editor-live`)).toHaveText('Saved.');
+      await expect(page.locator(`#${kind}-editor-live`)).toHaveText('Submitted for review.');
       return path;
     };
 
@@ -532,6 +535,10 @@ test.describe('Drafts and visitors', () => {
             item.kind.charAt(0).toUpperCase() + item.kind.slice(1),
           );
           await expect(link).toHaveAttribute('href', new RegExp(`${item.path}$`));
+          // Its Preview is the submitted draft's, named by its item.
+          const preview = row.locator(`#draft-preview-${item.kind}-${id}`);
+          await expect(preview).toHaveAttribute('href', new RegExp(`${item.path}/preview/draft$`));
+          await expect(preview).toHaveAccessibleName(`Preview ${item.title}`);
           await expect(row).toContainText('Not on site');
         }
         // The overview's tile counts them.
@@ -545,6 +552,39 @@ test.describe('Drafts and visitors', () => {
       await clickSettled(drafter.page, robotRow.locator('th a'));
       await drafter.page.waitForURL(new RegExp(`${made[0].path}$`));
       await expect(drafter.page.locator('#robot-name')).toHaveValue(robot);
+
+      // The coach's own typing is theirs alone: the editor's Preview shows it,
+      // while the drafts list's Preview and the editor's banner show the
+      // submitted draft. (The coach's copy ends with the robot, below.)
+      const robotPath = made[0].path;
+      const robotId = robotPath.split('/').pop();
+      const retyped = `${robot} retyped`;
+      await gotoSettled(coach.page, robotPath);
+      await scripted(coach.page);
+      await expect(coach.page.locator('#draft-banner-preview')).toHaveAttribute(
+        'href',
+        new RegExp(`${robotPath}/preview/draft$`),
+      );
+      await setForm(coach.page, [['#robot-name', retyped]]);
+      await expectAllSaved(coach.page);
+      await clickSettled(coach.page, '#preview-draft');
+      await coach.page.waitForURL(new RegExp(`${robotPath}/preview$`));
+      await expect(coach.page.locator('#preview-note h2')).toHaveText('Preview of your changes — not on the site');
+      await expect(coach.page.locator('main h1')).toContainText(retyped);
+
+      await gotoSettled(coach.page, '/admin/worklists/drafts');
+      await clickSettled(coach.page, `#draft-preview-robot-${robotId}`);
+      await coach.page.waitForURL(new RegExp(`${robotPath}/preview/draft$`));
+      await expect(coach.page.locator('#preview-note h2')).toHaveText('Preview of a draft — not on the site');
+      await expect(coach.page.locator('main h1')).toContainText(robot);
+      await expect(coach.page.locator('main h1')).not.toContainText(retyped);
+
+      // The drafter has no copy: their /preview is the draft, never the
+      // coach's typing.
+      await gotoSettled(drafter.page, `${robotPath}/preview`);
+      await expect(drafter.page.locator('#preview-note h2')).toHaveText('Preview of a draft — not on the site');
+      await expect(drafter.page.locator('main h1')).toContainText(robot);
+      await expect(drafter.page.locator('main h1')).not.toContainText(retyped);
     } finally {
       try {
         for (const item of made) {

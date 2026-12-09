@@ -242,19 +242,21 @@ namespace admin
 			// exist (slugify strips it), so anything with a further separator is
 			// a probe and resolves to nullptr — which routing turns into a 404.
 			const std::string rest = path.substr(std::string_view{"/admin/pages/"}.size());
-			// <slug>/preview/unsaved: the viewer's unsaved copy of the page.
-			constexpr std::string_view unsaved = "/preview/unsaved";
-			if(rest.ends_with(unsaved))
+			// <slug>/preview/draft: the shared draft, always (the 404 with
+			// none).
+			constexpr std::string_view draft = "/preview/draft";
+			if(rest.ends_with(draft))
 			{
-				const std::string slug = rest.substr(0, rest.size() - unsaved.size());
+				const std::string slug = rest.substr(0, rest.size() - draft.size());
 				if(slug.empty() || slug.find('/') != std::string::npos)
 				{
 					return nullptr;
 				}
-				return make_unsaved_preview(slug, ctx);
+				return make_page_draft_preview(slug, ctx);
 			}
-			// <slug>/preview, and nothing else after a slug: the draft (or
-			// the live page) drawn by the public renderers.
+			// <slug>/preview, and nothing else after a slug: the viewer's
+			// own working copy, else the draft, else the live page, drawn by
+			// the public renderers.
 			constexpr std::string_view preview = "/preview";
 			if(rest.ends_with(preview))
 			{
@@ -277,23 +279,23 @@ namespace admin
 		// slug. Sponsors and events have no slug at all, and a robot's slug is
 		// the one field its editor exists to repair — a slug-keyed path cannot
 		// open the row whose slug is the problem.
-		// <id>/preview, and nothing else after an id: the draft (or the live
-		// item) drawn by the public renderer — a robot's page, the sponsors
-		// section with the sponsor in its tier, the schedule with the event
-		// in place.
+		// <id>/preview, and nothing else after an id: the viewer's own
+		// working copy, else the draft, else the live item, drawn by the
+		// public renderer — a robot's page, the sponsors section with the
+		// sponsor in its tier, the schedule with the event in place.
+		// <id>/preview/draft: the shared draft, always (the 404 with none).
 		using item_screen = std::unique_ptr<Wt::WWidget> (*)(long long, const render_context&);
-		// <id>/preview/unsaved: the viewer's unsaved copy of the item.
 		struct item_routes
 		{
 			std::string_view prefix;
-			entity_kind      kind;
 			item_screen      editor;
 			item_screen      preview;
+			item_screen      draft_preview;
 		};
 		static constexpr item_routes items[] = {
-		  {"/admin/robots/", entity_kind::robot, make_robot_editor, make_robot_preview},
-		  {"/admin/sponsors/", entity_kind::sponsor, make_sponsor_editor, make_sponsor_preview},
-		  {"/admin/events/", entity_kind::event, make_event_editor, make_event_preview},
+		  {"/admin/robots/", make_robot_editor, make_robot_preview, make_robot_draft_preview},
+		  {"/admin/sponsors/", make_sponsor_editor, make_sponsor_preview, make_sponsor_draft_preview},
+		  {"/admin/events/", make_event_editor, make_event_preview, make_event_draft_preview},
 		};
 		for(const auto& item: items)
 		{
@@ -302,11 +304,11 @@ namespace admin
 				continue;
 			}
 			const auto rest = std::string_view{path}.substr(item.prefix.size());
-			constexpr std::string_view unsaved = "/preview/unsaved";
-			if(rest.ends_with(unsaved))
+			constexpr std::string_view draft = "/preview/draft";
+			if(rest.ends_with(draft))
 			{
-				const auto id = parse_id(rest.substr(0, rest.size() - unsaved.size()));
-				return id.has_value() ? make_unsaved_preview(item.kind, *id, ctx) : nullptr;
+				const auto id = parse_id(rest.substr(0, rest.size() - draft.size()));
+				return id.has_value() ? item.draft_preview(*id, ctx) : nullptr;
 			}
 			constexpr std::string_view preview = "/preview";
 			if(rest.ends_with(preview))

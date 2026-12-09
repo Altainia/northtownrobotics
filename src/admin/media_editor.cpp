@@ -141,9 +141,9 @@ namespace admin
 			// A draft names it: publishing that draft would show nothing
 			// where the image was (drafts spec §3, every worklist counts
 			// drafts), so the image stays until the draft lets go of it.
-			// Someone's unsaved copy holds it the same way, but only its owner
+			// Someone's working copy holds it the same way, but only its owner
 			// can let go, so the refusal says so without naming them.
-			const auto draft_refs = collect_draft_references(ctx.drafts, ctx.content, ctx.tray);
+			const auto draft_refs = collect_draft_references(ctx);
 			const bool copies     = copies_use(draft_refs, key);
 			if(const auto drafts = drafts_using(draft_refs, key); !drafts.empty())
 			{

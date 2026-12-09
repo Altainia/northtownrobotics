@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,15 @@ namespace admin
 		std::string                snapshot_json;
 		std::vector<placement>     placements;
 		std::vector<album_change>  album_changes;
+		// A working copy's typing that its entry cannot hold (an event's date
+		// or time picker that does not read), by field id: kept so nothing
+		// typed lives only in the browser, and put back into the fields on
+		// restore. Submit, Publish and Preview refuse while any is present.
+		// Only a working copy stores it (unsaved_copy.raw_fields_json); a
+		// draft never holds one.
+		std::map<std::string, std::string> raw_fields;
+
+		bool operator==(const draft_payload&) const = default;
 	};
 
 	std::string                placements_to_json(const std::vector<placement>&);
@@ -57,4 +67,9 @@ namespace admin
 	std::vector<placement>     placements_from_json(const std::string&);
 	std::string                album_changes_to_json(const std::vector<album_change>&);
 	std::vector<album_change>  album_changes_from_json(const std::string&);
+	// A JSON object of field id to text; empty (no JSON at all) for none.
+	std::string                raw_fields_to_json(const std::map<std::string, std::string>&);
+	// Empty for anything malformed, and a member whose value is not text is
+	// left out; never throws.
+	std::map<std::string, std::string> raw_fields_from_json(const std::string&);
 } // namespace admin

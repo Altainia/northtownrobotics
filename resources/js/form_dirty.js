@@ -15,10 +15,9 @@
 //     value the server writes into a field nobody has touched is the
 //     baseline, never a change. Controls inside [data-dirty-ignore], and
 //     those of a form nested in this one, are not compared;
-//   * the server marked it (.mark, .restore, or data-dirty="1" as rendered):
-//     a change the browser did not type (an image picked in a popup, a chip
-//     added, an editor restored from a stored copy), which stays until a
-//     clean or settle, so a picked key typed back stays dirty. A field whose
+//   * the server marked it (.mark): a change the browser did not type (an
+//     image picked in a popup, a chip added), which stays until a clean or
+//     settle, so a picked key typed back stays dirty. A field whose
 //     change the server hears of (an image key typed and left) is not
 //     marked: .check(id) judges the fields again, so that key typed back is
 //     clean.
@@ -44,24 +43,6 @@
 //     address, a form post) gets the browser's own "Leave page?" prompt
 //     (beforeunload).
 //
-// A form marked data-dirty-kept holds typing the server has already stored
-// (the preview of unsaved changes, whose copy outlives the page): reloading,
-// closing the tab and Back and Forward lose nothing, so it pushes no guard and
-// raises no beforeunload. A link off the page still asks; when the question is
-// confirmed and the form names a function in data-dirty-discard, that function
-// (window[name], defined by the server like window.ntrBoardDrop) is called
-// with the link's address in place of following it, so the server can discard
-// what it kept and then go there itself. A link marked data-dirty-exempt never
-// asks (Back to editing: the editor loads the kept typing again).
-// A confirmed leave from a kept form clears every dirty form on the page.
-//
-// data-dirty-kept="restored" is an editor form the server has just filled
-// from typing it stored (.restore(id), the editor reopened over the person's
-// unsaved copy): dirty, so the bar offers Save draft, but kept, and with no
-// discard function a kept form asks on no link either, because leaving loses
-// nothing. The first new typing or change ends it (the guard is pushed
-// then), and so does a clean.
-//
 // A form inside a <dialog> is marked, cleaned and followed by its controls
 // like any other, but is none of the above's business: it pushes no guard,
 // raises no beforeunload and asks on no link. The popup asks its own question
@@ -79,10 +60,42 @@
 // rule, shared with dialog.js and loaded before this file.
 // src/widgets/dirty_form.hpp is its half. One set of delegated listeners,
 // never a Wt JSlot (CLAUDE.md's JSlot hazard).
+//
+// A drafted editor's form (data-working-copy, ui::track_working) is stored as
+// the person goes by resources/js/working_copy.js, so its guard here is
+// reduced to "a store pending or failed" (working-copy spec): a same-tab link
+// waits for a pending store and follows once it lands, asking only if it
+// fails ("Your last changes aren't saved yet. Leave anyway?", in the same
+// #leave-dialog); beforeunload asks only while a store is pending or failed;
+// Back sends what is waiting and asks nothing, with no guard entry. When
+// everything is stored, leaving asks nothing.
 (function () {
   'use strict';
 
   var QUESTION = "Discard what you've entered?";
+  // The working-copy forms' question (see the header), and the answer that
+  // leaves.
+  var WORKING_QUESTION = "Your last changes aren't saved yet. Leave anyway?";
+  var WORKING_LEAVE = 'Leave';
+
+  // ── Working-copy forms (see the header) ─────────────────────────────────
+
+  // A failed store's question answered Leave: beforeunload does not ask again
+  // as the link unloads the page.
+  var leftWorking = false;
+
+  function workingIds(which) {
+    var found = [];
+    var copy = window.ntrWorkingCopy;
+    if (!copy) return found;
+    var forms = document.querySelectorAll('[data-working-copy]');
+    for (var i = 0; i < forms.length; i++) {
+      var form = forms[i];
+      if (!form.id || (form.closest && form.closest('dialog'))) continue;
+      if (copy[which](form.id)) found.push(form.id);
+    }
+    return found;
+  }
 
   function isDirty(form) {
     return !!form && form.getAttribute('data-dirty') === '1';
@@ -93,26 +106,14 @@
     return !!form.closest && form.closest('dialog') !== null;
   }
 
-  // Typing the server has kept already (see the header).
-  function kept(form) {
-    return !!form && form.hasAttribute('data-dirty-kept');
-  }
-
-  // The dirty forms outside any <dialog>; with `withKept` false, only those
-  // whose typing leaving the page would lose.
-  function dirtyForms(withKept) {
-    var found = [];
+  // Whether leaving the page would lose typing: a dirty form outside any
+  // <dialog>.
+  function anyDirty() {
     var forms = document.querySelectorAll('[data-dirty-form]');
     for (var i = 0; i < forms.length; i++) {
-      if (isDirty(forms[i]) && !inPopup(forms[i]) && (withKept || !kept(forms[i]))) found.push(forms[i]);
+      if (isDirty(forms[i]) && !inPopup(forms[i])) return true;
     }
-    return found;
-  }
-
-  // Whether leaving the page would lose typing: a dirty form outside any
-  // <dialog>, its typing not kept by the server.
-  function anyDirty() {
-    return dirtyForms(false).length > 0;
+    return false;
   }
 
   function sync() {
@@ -138,20 +139,6 @@
         }
       }
     }
-  }
-
-  // A form kept only because the server restored it (see the header): the
-  // first change of the person's own ends that.
-  function unrestore(form) {
-    if (!form || form.getAttribute('data-dirty-kept') !== 'restored') return;
-    form.removeAttribute('data-dirty-kept');
-    if (isDirty(form) && !inPopup(form)) pushGuard();
-  }
-
-  // Whether a link off the page asks about this dirty form: not when the
-  // server kept its typing and has nothing to discard on leaving.
-  function asksOnLink(form) {
-    return !kept(form) || form.hasAttribute('data-dirty-discard');
   }
 
   // ── Baselines (see the header) ──────────────────────────────────────────
@@ -195,12 +182,10 @@
     return baselines.differs(controlsOf(form));
   }
 
-  // The server's mark: as rendered (data-dirty="1", the preview of a copy)
-  // until the first call says otherwise.
+  // The server's mark (.mark), until a clean or settle.
   var MARK = 'ntrServerMark';
   function marked(form) {
-    if (!(MARK in form)) form[MARK] = form.getAttribute('data-dirty') === '1';
-    return form[MARK];
+    return !!form[MARK];
   }
 
   // Brings data-dirty, the controls following it and the guard into line
@@ -211,7 +196,7 @@
     if (dirty === isDirty(form)) return;
     form.setAttribute('data-dirty', dirty ? '1' : '0');
     sync();
-    if (dirty && !inPopup(form) && !kept(form)) pushGuard();
+    if (dirty && !inPopup(form)) pushGuard();
   }
 
   function mark(form) {
@@ -222,7 +207,6 @@
 
   function clean(form) {
     if (form) {
-      if (form.getAttribute('data-dirty-kept') === 'restored') form.removeAttribute('data-dirty-kept');
       form[MARK] = false;
       forgetBaselines(form);
       form.setAttribute('data-dirty', '0');
@@ -236,14 +220,6 @@
   function check(form) {
     if (!form) return;
     recompute(form);
-    if (differs(form)) unrestore(form);
-  }
-
-  // Filled by the server from stored typing: dirty and kept (see the header).
-  function restore(form) {
-    if (!form) return;
-    form.setAttribute('data-dirty-kept', 'restored');
-    mark(form);
   }
 
   // Typing the server has not been told about yet: an `input` since the last
@@ -270,7 +246,6 @@
     // Edited with no touch seen first: what it held is not known.
     if (target.matches && target.matches('input, select, textarea')) baselines.unknown(target);
     recompute(form);
-    unrestore(form);
     form[TYPED] = event.type === 'input';
   }
 
@@ -294,7 +269,7 @@
   document.addEventListener('change', onEdit, true);
 
   window.addEventListener('beforeunload', function (event) {
-    if (!anyDirty()) return undefined;
+    if (!anyDirty() && (leftWorking || workingIds('unsaved').length === 0)) return undefined;
     event.preventDefault();
     // Older engines show the prompt only for a non-empty returnValue.
     event.returnValue = '';
@@ -342,7 +317,7 @@
   // The leave question (site_shell.cpp's #leave-dialog, a native dialog built by
   // ui::add_scripted_question (confirm_popup.cpp), which this script opens and closes alone; dialog.js gives it Escape, Close and
   // the outside click, each of which closes it). `leaving` is what is waiting
-  // on the answer: a link ({link, discard}) or a Back ({back: true}). Any
+  // on the answer: a link ({link}) or a Back ({back: true}). Any
   // close that is not Discard is Keep editing.
   var LEAVE = 'leave-dialog';
   var leaving = null;
@@ -350,6 +325,23 @@
   // click through, so in_session.js and Wt's own handlers follow it as they
   // would have followed the first.
   var passing = null;
+
+  // The question and the answer that leaves, in the words for what is asked
+  // about: typing (the dialog as built) or a working copy's failed store.
+  function wordQuestion(dialog, working) {
+    var title = document.getElementById(LEAVE + '-title');
+    var leave = document.getElementById('leave-discard');
+    if (title) {
+      if (title.ntrBuilt === undefined) title.ntrBuilt = title.textContent;
+      var question = working ? WORKING_QUESTION : title.ntrBuilt;
+      if (title.textContent !== question) title.textContent = question;
+    }
+    if (leave) {
+      if (leave.ntrBuilt === undefined) leave.ntrBuilt = leave.textContent;
+      var answer = working ? WORKING_LEAVE : leave.ntrBuilt;
+      if (leave.textContent !== answer) leave.textContent = answer;
+    }
+  }
 
   function leaveDialog() {
     var dialog = document.getElementById(LEAVE);
@@ -371,6 +363,7 @@
       });
     }
     leaving = what;
+    wordQuestion(dialog, !!what.working);
     // No report: the server never hears of this dialog.
     window.ntrDialog.open(LEAVE, null);
     // showModal() focuses the autofocus button; said again in case a browser
@@ -392,10 +385,9 @@
     }
     // Discarded: nothing on this page is worth a second question.
     clearAll();
+    if (what.working) leftWorking = true;
     if (what.back) {
       window.history.back();
-    } else if (what.discard) {
-      what.discard(what.link.href);
     } else if (what.link.isConnected) {
       passing = what.link;
       try {
@@ -426,30 +418,78 @@
       var target = event.target && event.target.closest ? event.target : null;
       if (!target) return;
       var link = target.closest('a[href]');
-      if (!link || link.hasAttribute('data-dirty-exempt')) return;
+      if (!link) return;
       // Discard's own click, through to the link's handlers.
       if (link === passing) return;
-      var dirty = dirtyForms(true).filter(asksOnLink);
-      if (dirty.length === 0 || !leavesPage(link)) return;
-      // A form whose typing the server kept: on Discard the server discards
-      // it, then goes where the link points.
-      var discard = null;
-      for (var i = 0; i < dirty.length && !discard; i++) {
-        // Only one of this site's own functions (ntr…), never a browser's.
-        var name = kept(dirty[i]) ? dirty[i].getAttribute('data-dirty-discard') || '' : '';
-        var fn = /^ntr[A-Za-z]+$/.test(name) ? window[name] : null;
-        if (typeof fn === 'function') discard = fn;
+      if (!leavesPage(link)) return;
+      if (!anyDirty()) {
+        holdForWorkingCopy(event, link);
+        return;
       }
       // Held: the answer decides.
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (ask({ link: link, discard: discard })) return;
+      if (ask({ link: link })) return;
       if (!window.confirm(QUESTION)) return;
-      leaving = { link: link, discard: discard };
+      leaving = { link: link };
       answer(true);
     },
     true
   );
+
+  // A link off a page whose working copy is not all stored: a pending store is
+  // waited for and the link followed once it lands; a failed one (now, or
+  // while waiting) asks. Nothing waiting: the link goes as it is.
+  function followLink(link) {
+    if (link.isConnected) {
+      passing = link;
+      try {
+        link.click();
+      } finally {
+        passing = null;
+      }
+    } else {
+      location.assign(link.href);
+    }
+  }
+
+  function holdForWorkingCopy(event, link) {
+    var unsaved = workingIds('unsaved');
+    if (unsaved.length === 0) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    // A second click while the first waits is the same leave, not another.
+    if (link.ntrWorkingHeld) return;
+    link.ntrWorkingHeld = true;
+    var release = function () {
+      link.ntrWorkingHeld = false;
+    };
+    var askNow = function () {
+      release();
+      if (ask({ link: link, working: true })) return;
+      if (window.confirm(WORKING_QUESTION)) followLink(link);
+    };
+    var failed = unsaved.filter(function (id) {
+      return window.ntrWorkingCopy.failed(id) && !window.ntrWorkingCopy.pending(id);
+    });
+    if (failed.length > 0) {
+      askNow();
+      return;
+    }
+    var left = unsaved.length;
+    var allStored = true;
+    unsaved.forEach(function (id) {
+      window.ntrWorkingCopy.whenStored(id, function (ok) {
+        allStored = allStored && ok;
+        left -= 1;
+        if (left > 0) return;
+        if (allStored) {
+          release();
+          followLink(link);
+        } else askNow();
+      });
+    });
+  }
 
   // Back and Forward. While a form is dirty this page's history entry has a
   // copy on top of it (the guard: the same address and state, marked), so
@@ -482,7 +522,14 @@
   window.addEventListener(
     'popstate',
     function (event) {
-      if (!anyDirty()) return;
+      if (!anyDirty()) {
+        // A working copy's waiting typing goes now, ahead of Wt's own
+        // handling of the Back, which cannot wait for it.
+        workingIds('pending').forEach(function (id) {
+          window.ntrWorkingCopy.flush(id);
+        });
+        return;
+      }
       // Leaving the guard for the page's own entry: nothing has moved yet.
       event.stopImmediatePropagation();
       // Already asking: a second step back while the question is open is not
@@ -503,12 +550,7 @@
 
   window.ntrFormDirty = {
     mark: function (id) {
-      var form = document.getElementById(id);
-      mark(form);
-      unrestore(form);
-    },
-    restore: function (id) {
-      restore(document.getElementById(id));
+      mark(document.getElementById(id));
     },
     clean: function (id) {
       clean(document.getElementById(id));

@@ -190,7 +190,7 @@ TEST_CASE("an event's three flags round-trip")
 
 TEST_CASE("a draft JSON without the keys, with a later-day ends_at, keeps both flags true")
 {
-	// A draft, unsaved copy or History snapshot written before the flags
+	// A draft, working copy or History snapshot written before the flags
 	// existed. Defaulted to false, its end date and end time would both be
 	// dropped by the next publish or revert.
 	const auto parsed = admin::event_from_json(
