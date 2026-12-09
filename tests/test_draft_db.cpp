@@ -869,8 +869,18 @@ TEST_CASE("a draft domain at version 4 migrates to the newest version, twice har
 		// The first open finds the version 4 copy; the second, the store the first made.
 		CHECK(copy->payload.snapshot_json == (open == 0 ? std::string{"kept"} : std::string{"kept 0"}));
 		CHECK(copy->payload.raw_fields.empty());
-		// Not yet stored by a working-copy tab: version 0, which a tab loading it holds.
-		CHECK(copy->copy_version == open);
+		// Given a version by the migration (never 0, which reads as no copy
+		// and could not be submitted), and the store the first open made
+		// raised it once more.
+		CHECK(copy->copy_version == open + 1);
+		{
+			// The counter has issued it, so an ended copy's version is never
+			// issued again.
+			Wt::Dbo::Transaction t{check};
+			CHECK(check.query<int>("select coalesce(max(last_version), 0) from copy_counter where owner_id = 7 "
+			                       "and entity_kind = 'robot' and entity_id = 3")
+			        .resultValue() == open + 1);
+		}
 		CHECK(db.store_working(7, admin::entity_kind::robot, 3, payload("kept " + std::to_string(open)),
 		                       payload("live"), copy->copy_version)
 		        .outcome == admin::store_outcome::stored);
@@ -1002,6 +1012,16 @@ TEST_CASE("a draft domain at version 5 retires the copy's old base columns and k
 		            "photo_removed, has_base_revision, base_revision, copy_version, base_item_revision, "
 		            "raw_fields_json) values (1, 7, 'event', 3, 'typed', '[]', '[]', 1, 2, "
 		            "'2026-12-01T10:00:00.000', 1, 0, 0, 4, 9, '{\"event-date\":\"10 Jan\"}')");
+		// A copy a version 4 build wrote before this database reached
+		// version 5: no version of its own, and a counter an earlier copy of
+		// the same item left at 3.
+		old.execute("insert into unsaved_copy (version, owner_id, entity_kind, entity_id, snapshot_json, "
+		            "placements_json, album_changes_json, has_base_version, base_draft_version, saved_at, "
+		            "photo_removed, has_base_revision, base_revision, copy_version, base_item_revision, "
+		            "raw_fields_json) values (1, 7, 'page', 5, 'old typing', '[]', '[]', 0, 0, "
+		            "'2026-12-01T09:00:00.000', 0, 0, 0, 0, 0, '')");
+		old.execute("insert into copy_counter (owner_id, entity_kind, entity_id, last_version) values (7, 'page', 5, "
+		            "3)");
 		old.execute("update schema_version set version = 5 where domain = 'draft'");
 		t.commit();
 	}
@@ -1009,6 +1029,14 @@ TEST_CASE("a draft domain at version 5 retires the copy's old base columns and k
 	for(int open = 0; open < 2; ++open)
 	{
 		admin::draft_db  db{path};
+		{
+			// The version 4 copy is a copy a tab can hold and submit: past
+			// every version issued for it, and recorded as issued.
+			const auto old_copy = db.find_unsaved(7, admin::entity_kind::page, 5);
+			REQUIRE(old_copy.has_value());
+			CHECK(old_copy->copy_version == 4);
+			CHECK(old_copy->payload.snapshot_json == "old typing");
+		}
 		Wt::Dbo::Session check;
 		check.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
 		CHECK(db::migrator::current_version(check, "draft") == 6);
@@ -1043,4 +1071,11 @@ TEST_CASE("a draft domain at version 5 retires the copy's old base columns and k
 			t.commit();
 		}
 	}
+
+	// A tab that loaded the old copy holds its version, and its next store
+	// is its own (stored), not another tab's.
+	admin::draft_db db{path};
+	const auto      next = db.store_working(7, admin::entity_kind::page, 5, payload("typed on"), payload("live"), 4);
+	CHECK(next.outcome == admin::store_outcome::stored);
+	CHECK(next.copy_version == 5);
 }

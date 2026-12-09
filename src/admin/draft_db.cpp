@@ -262,6 +262,31 @@ namespace admin
 			session.execute("drop table unsaved_copy_retired");
 		}
 
+		// Draft migration version 6's second half: a copy version 5 added
+		// copy_version to (default 0) is given one more than every version
+		// issued for its owner and item, and the counter is raised to every
+		// copy's version, so versions still only rise per owner and item and
+		// an ended copy's is never issued again. Idempotent: a second run
+		// finds no copy at 0 and no counter below its copy.
+		void number_old_copies(Wt::Dbo::Session& session)
+		{
+			// Correlated on the outer table's own name: an alias on UPDATE's
+			// table needs a newer SQLite than every host may have.
+			session.execute("update unsaved_copy set copy_version = 1 + coalesce((select max(c.last_version) from "
+			                "copy_counter c where c.owner_id = unsaved_copy.owner_id and c.entity_kind = "
+			                "unsaved_copy.entity_kind and c.entity_id = unsaved_copy.entity_id), 0) where "
+			                "copy_version = 0");
+			session.execute("update copy_counter set last_version = (select max(u.copy_version) from unsaved_copy u "
+			                "where u.owner_id = copy_counter.owner_id and u.entity_kind = copy_counter.entity_kind and "
+			                "u.entity_id = copy_counter.entity_id) where last_version < (select max(u.copy_version) "
+			                "from unsaved_copy u where u.owner_id = copy_counter.owner_id and u.entity_kind = "
+			                "copy_counter.entity_kind and u.entity_id = copy_counter.entity_id)");
+			session.execute("insert into copy_counter (owner_id, entity_kind, entity_id, last_version) select "
+			                "u.owner_id, u.entity_kind, u.entity_id, u.copy_version from unsaved_copy u where not "
+			                "exists (select 1 from copy_counter c where c.owner_id = u.owner_id and c.entity_kind = "
+			                "u.entity_kind and c.entity_id = u.entity_id)");
+		}
+
 		// The draft domain's first migration. Every deployed northtown.db that
 		// has drafts is stamped "draft" = 1 and holds only content_draft.
 		std::vector<db::migrator::migration> draft_migrations()
@@ -321,12 +346,19 @@ namespace admin
 			        // Guarded on pragma_table_info: a table version 2 created
 			        // from today's persist() never had them (version 4 adds
 			        // two of them back, which this then takes out again).
+			        // Also gives each copy written before version 5 (copy_version
+			        // 0, which reads as no copy, so it could not be submitted or
+			        // discarded until edited) a version past every one issued for
+			        // it, recorded in copy_counter (number_old_copies).
 			        db::migrator::migration{6, "The working copy: the old base columns retired",
-			                                [](Wt::Dbo::Session& session) { retire_copy_base_columns(session); }}};
+			                                [](Wt::Dbo::Session& session) {
+				                                retire_copy_base_columns(session);
+				                                number_old_copies(session);
+			                                }}};
 		}
 
 		// The image keys a payload of `kind` uses: the rule image_keys_of
-		// states, shared by a draft and an working copy.
+		// states, shared by a draft and a working copy.
 		std::set<std::string> payload_image_keys(entity_kind kind, const draft_payload& payload)
 		{
 			std::set<std::string> keys;
