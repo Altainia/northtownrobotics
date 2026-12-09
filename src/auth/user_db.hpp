@@ -441,7 +441,10 @@ namespace auth
 
 		// The user a valid, unexpired token belongs to. Does NOT consume it:
 		// the claim page calls this to decide whether to render its form, and
-		// opening a link without finishing must not burn it.
+		// opening a link without finishing must not burn it. A reset token
+		// for an account with no password is not valid (redeem_claim refuses
+		// it as invalid_token), so this answers nullopt for it too, leaving
+		// it unspent; claim_token_purpose still reads it.
 		std::optional<long long> claim_token_user(const std::string& raw_token);
 
 		// What a valid, unexpired token was minted for; nullopt for one that

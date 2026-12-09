@@ -645,6 +645,34 @@ TEST_CASE("a password reset link offers no Google")
 	CHECK(google_button(page.get()) == nullptr);
 }
 
+TEST_CASE("a reset link for an account whose password was removed is no longer valid at once")
+{
+	google_claim_fixture f;
+	const auto created = f.db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+	const auto id = created->user_id;
+	REQUIRE(f.db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
+	REQUIRE(f.db.set_email(id, "ada@example.org", auth::actor::user(id)) == auth::email_error::none);
+	const auto verify = f.db.mint_verification_token(id, auth::actor::user(id), "ada@example.org");
+	REQUIRE(verify.has_value());
+	REQUIRE(f.db.redeem_verification(*verify));
+	const auto reset = f.db.begin_password_reset("ada");
+	REQUIRE(reset.has_value());
+	REQUIRE(f.db.link_google(id, "a-fine-passphrase", {"sub-ada", "ada@school.example"}).error ==
+	        auth::credential_error::none);
+	REQUIRE(f.db.remove_password(id, "", "", "a-fine-passphrase").error == auth::credential_error::none);
+
+	const auto page = f.open(reset->raw_token);
+	CHECK(find_by_id(page.get(), "claim-password") == nullptr);
+	CHECK(google_button(page.get()) == nullptr);
+	const auto html = rendered(*page);
+	CHECK(html.find("This link is no longer valid.") != std::string::npos);
+	CHECK(html.find("Choose a password") == std::string::npos);
+	CHECK(count_headings(page.get(), "h1") == 1);
+	// Opening it spends nothing.
+	CHECK(f.db.claim_token_purpose(reset->raw_token) == auth::claim_purpose::reset);
+}
+
 TEST_CASE("setting up with Google spends the token, applies the typed name and signs in")
 {
 	google_claim_fixture f;

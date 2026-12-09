@@ -647,9 +647,13 @@ TEST_CASE("a reset link for an account whose password was removed since is refus
 	REQUIRE(reset.has_value());
 	REQUIRE(f.db.remove_password(id, "", "", password).error == auth::credential_error::none);
 
+	// Invalid up front: the claim page asks this first, and says the link is
+	// no longer valid without showing "Choose a password".
+	CHECK_FALSE(f.db.claim_token_user(reset->raw_token).has_value());
 	const auto r = f.db.redeem_claim(reset->raw_token, "another-fine-passphrase");
 	CHECK(r.error == auth::claim_error::invalid_token);
-	CHECK(f.db.claim_token_user(reset->raw_token) == id);
+	// Unspent: the row is still there, as minted.
+	CHECK(f.db.claim_token_purpose(reset->raw_token) == auth::claim_purpose::reset);
 	CHECK_FALSE(f.db.find_user("alice")->password_set);
 	CHECK(f.db.find_by_google("sub-alice")->id == id);
 }
