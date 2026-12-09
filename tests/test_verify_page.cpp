@@ -91,3 +91,21 @@ TEST_CASE("the page never prints the address either")
 
 	CHECK(render(page).find("ada@example.org") == std::string::npos);
 }
+
+TEST_CASE("the verify page is a form page in both states")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+	REQUIRE(db.set_email(created->user_id, "ada@example.org", auth::actor::user(created->user_id)) == auth::email_error::none);
+	const auto token = db.mint_verification_token(created->user_id, auth::actor::user(created->user_id), "ada@example.org");
+	REQUIRE(token.has_value());
+
+	verify_page good{*token, db};
+	CHECK(good.hasStyleClass("form-page"));
+	verify_page bad{"not-a-real-token", db};
+	CHECK(bad.hasStyleClass("form-page"));
+}

@@ -81,6 +81,22 @@ $reading-width: 35rem;
   margin-inline: auto;
 }
 
+// Form pages: the claim page, the verify page and signed-out /members. The
+// page keeps the content container and its side gutters (as /contact); the
+// heading keeps the page's left edge and the form column is centered below.
+// The root of claim and verify is the container itself; /members is a
+// .section already.
+.form-page {
+  max-width: $content-width;
+  margin-inline: auto;
+  padding: v.$space-xl v.$space-lg;
+}
+
+.form-page > :not(.page-title) {
+  max-width: $reading-width;
+  margin-inline: auto;
+}
+
 // An image under a text section's words, in the same column.
 .section-text:not(.section-split) > img {
   display: block;

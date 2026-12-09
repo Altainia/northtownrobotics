@@ -2194,6 +2194,17 @@ const states: PageState[] = [
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('field', scheme))),
   },
   {
+    // The verify page's invalid-link state, a form page since the layout fix:
+    // its heading and the column under it.
+    name: 'the verify page with an invalid link',
+    session: 'signed out',
+    reach: async (page) => {
+      await gotoSettled(page, `/verify/${'0'.repeat(64)}`);
+      await expect(page.locator('.verify-page h1')).toHaveText('That link is no longer valid');
+    },
+    present: ['.verify-page.form-page', '.verify-page p'],
+  },
+  {
     // The same page for a student whose "Allow changing their own name" was
     // removed first: no field, only the name they will be called.
     name: 'the claim page without the name permission',
