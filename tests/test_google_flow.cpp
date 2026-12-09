@@ -87,16 +87,90 @@ TEST_CASE("the callback without a state, or with one that does not decode, is Wt
 	      400);
 }
 
-TEST_CASE("the callback sends a code on to the press's process, as Wt's own endpoint does")
+TEST_CASE("the callback sends a code on to the press's process, for the browser holding that press's nonce")
 {
 	google_fixture    f;
-	cookies           none;
-	const std::string state = f.google->service().encodeState("http://localhost:9120/?wtd=weak&request=resource");
+	const std::string url   = "http://localhost:9120/?wtd=weak&request=resource";
+	const auto        press = f.returns.begin("http://localhost:9120/members?wtd=weak", url);
+	cookies           presser;
+	presser.jar[auth::google_nonce_cookie_name(press.handle, false)] = press.nonce;
+	const std::string state = f.google->service().encodeState(url);
 	const std::string code  = "the code";
-	const auto answer = auth::google_callback_answer(*f.google, &state, &code, nullptr, none.lookup(), false, f.returns);
+	const auto answer = auth::google_callback_answer(*f.google, &state, &code, nullptr, presser.lookup(), false, f.returns);
 	CHECK(answer.status == 302);
 	CHECK(answer.location.starts_with("http://localhost:9120/?wtd=weak&request=resource&state="));
 	CHECK(answer.location.ends_with("&code=the%20code"));
+	// Forwarding spends nothing: the finish step takes the nonce.
+	CHECK(answer.set_cookies.empty());
+	CHECK(f.returns.outcome_of(press.handle) == auth::google_returns::outcome::waiting);
+}
+
+TEST_CASE("a code reaches no process from a browser without the press's nonce")
+{
+	// The takeover the final review found (C1): an attacker presses, sends
+	// the victim the authorize address, and the victim's code would land in
+	// the attacker's session. Only the presser's browser may carry it on.
+	google_fixture    f;
+	const std::string attacker_url = "http://localhost:9120/?wtd=attacker&request=resource";
+	const std::string other_url    = "http://localhost:9120/?wtd=other&request=resource";
+	const auto        attacker     = f.returns.begin("http://localhost:9120/members?wtd=A", attacker_url);
+	const auto        other        = f.returns.begin("http://localhost:9120/members?wtd=O", other_url);
+	const std::string state        = f.google->service().encodeState(attacker_url);
+	const std::string code         = "the victim's code";
+
+	SECTION("no nonce at all")
+	{
+		cookies victim;
+		const auto answer = auth::google_callback_answer(*f.google, &state, &code, nullptr, victim.lookup(), false, f.returns);
+		CHECK(answer.status == 302);
+		CHECK(answer.location == "/members");
+		CHECK(answer.location.find("code") == std::string::npos);
+	}
+	SECTION("another press's nonce, under this press's cookie name")
+	{
+		cookies victim;
+		victim.jar[auth::google_nonce_cookie_name(attacker.handle, false)] = other.nonce;
+		const auto answer = auth::google_callback_answer(*f.google, &state, &code, nullptr, victim.lookup(), false, f.returns);
+		CHECK(answer.location == "/members");
+	}
+	SECTION("another press's own cookie")
+	{
+		cookies victim;
+		victim.jar[auth::google_nonce_cookie_name(other.handle, false)] = other.nonce;
+		const auto answer = auth::google_callback_answer(*f.google, &state, &code, nullptr, victim.lookup(), false, f.returns);
+		CHECK(answer.location == "/members");
+	}
+	SECTION("a state that names no press, the nonce of some press presented")
+	{
+		const std::string stray = f.google->service().encodeState("http://localhost:9120/?wtd=gone&request=resource");
+		cookies           victim;
+		victim.jar[auth::google_nonce_cookie_name(attacker.handle, false)] = attacker.nonce;
+		const auto answer = auth::google_callback_answer(*f.google, &stray, &code, nullptr, victim.lookup(), false, f.returns);
+		CHECK(answer.location == "/members");
+	}
+	SECTION("the secure cookie name over HTTPS, the plain one presented")
+	{
+		cookies victim;
+		victim.jar[auth::google_nonce_cookie_name(attacker.handle, false)] = attacker.nonce;
+		const auto answer = auth::google_callback_answer(*f.google, &state, &code, nullptr, victim.lookup(), true, f.returns);
+		CHECK(answer.location == "/members");
+	}
+	// Nothing touched either press.
+	CHECK(f.returns.outcome_of(attacker.handle) == auth::google_returns::outcome::waiting);
+	CHECK(f.returns.outcome_of(other.handle) == auth::google_returns::outcome::waiting);
+}
+
+TEST_CASE("google_returns::holds answers the nonce of a live press and spends nothing")
+{
+	auth::google_returns returns;
+	const auto           start = auth::google_returns::clock::now();
+	const auto           press = returns.begin("http://localhost/members", "http://localhost/?wtd=x", start);
+	CHECK(returns.holds(press.handle, press.nonce, start));
+	CHECK(returns.holds(press.handle, press.nonce, start));
+	CHECK_FALSE(returns.holds(press.handle, "", start));
+	CHECK_FALSE(returns.holds(press.handle, press.nonce + "0", start));
+	CHECK_FALSE(returns.holds("0000000000000000", press.nonce, start));
+	CHECK_FALSE(returns.holds(press.handle, press.nonce, start + auth::google_returns::lifetime + std::chrono::seconds{1}));
 }
 
 TEST_CASE("a cancel goes back only to the press its state names, for the browser holding that press's nonce")

@@ -223,13 +223,15 @@ Setting it up, once, in the [Google Cloud console](https://console.cloud.google.
    nothing on this site can change.
 
 Google is only a way in, never a proof: removing the password, and linking or unlinking Google,
-each ask for the current password. A Google-only member gains a password through "Forgot your
-password?" (a verified address) or a coach's claim link.
+each ask for the current password. A Google-only member gains a password only through a coach's
+claim link: "Forgot your password?" replaces a password and never adds one (`docs/known-issues.md`, "A
+Google-only member gains a password only through a coach", has why). Setting up with a password on that
+link replaces Google sign-in; the member can link Google again afterwards in My account.
 
 **Turning Google off later** (removing a setting) deletes no link: each still counts, and turning
 Google back on restores it. Meanwhile a Google-only account has no way in; startup prints how many
-there are, Manage in `/admin/accounts` shows "Google (off)", and the remedy is a claim link or a
-password reset (`docs/known-issues.md`, "Google turned off with Google-only accounts").
+there are, Manage in `/admin/accounts` shows "Google (off)", and the remedy is a claim link
+(`docs/known-issues.md`, "Google turned off with Google-only accounts").
 
 `NORTHTOWN_E2E_GOOGLE_BASE` is the e2e suite's, like `NORTHTOWN_SIGNIN_MAX_PER_HOUR`, and **never
 set in production**: it points Google's authorization, token and userinfo endpoints at

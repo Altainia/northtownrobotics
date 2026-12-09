@@ -116,6 +116,17 @@ namespace auth
 		return found->return_url;
 	}
 
+	bool google_returns::holds(std::string_view handle, std::string_view nonce, clock::time_point now) const
+	{
+		if(nonce.empty())
+		{
+			return false;
+		}
+		const std::scoped_lock held{m_mutex};
+		const auto* const      found = find_locked(handle, now);
+		return found != nullptr && found->nonce_hash == hash_of(nonce);
+	}
+
 	google_returns::outcome google_returns::outcome_of(std::string_view handle, clock::time_point now) const
 	{
 		const std::scoped_lock held{m_mutex};

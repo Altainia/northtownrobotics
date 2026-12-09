@@ -18,7 +18,7 @@ struct claim_token_record
 	Wt::WDateTime expires_at;
 	// "claim" (a coach's link, or a new account's) or "reset" (a member's
 	// own password reset by email). A claim resets the account's ways in to
-	// the one chosen; a reset only adds a password (spec
+	// the one chosen; a reset only replaces an existing password (spec
 	// 2026-12-08-google-sign-in). Text, legible by hand; anything but
 	// "reset" reads as a claim. Added by the auth domain's version-8
 	// migration, every older link a claim.

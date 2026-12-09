@@ -115,8 +115,8 @@ namespace auth
 
 	// What a claim token was minted for. A claim (a new account's link, or
 	// one a coach mints) resets the ways in to the one chosen; a reset (by
-	// email, begin_password_reset) only sets a password, keeps a Google link,
-	// and cannot be redeemed with Google.
+	// email, begin_password_reset) only replaces a password that exists,
+	// keeps a Google link, and cannot be redeemed with Google.
 	enum class claim_purpose
 	{
 		claim,
@@ -209,8 +209,8 @@ namespace auth
 	};
 
 	// The three changes a notice mail reports. (No "set a password": a
-	// Google-only account gains one only through a reset email or a claim
-	// link, spec revised 2026-12-08.)
+	// Google-only account gains one only through a coach's claim link, spec
+	// revised 2026-12-08.)
 	enum class sign_in_change
 	{
 		google_linked,
@@ -567,8 +567,8 @@ namespace auth
 		// proof (spec revised 2026-12-08: Google does not support
 		// re-authentication, so it could not tell the owner of a lab
 		// computer's still-signed-in browser from a passer-by). A Google-only
-		// account gains a password only through a reset email or a claim
-		// link. Each change runs in one immediate transaction with its event
+		// account gains a password only through a coach's claim link (a reset
+		// replaces a password and never adds one). Each change runs in one immediate transaction with its event
 		// and its notice (to a verified address only, through the writer
 		// below), and the removals re-check "never no way in" inside it.
 

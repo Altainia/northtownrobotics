@@ -244,8 +244,8 @@ namespace ui
 			add_row_control(password_row, method_change::remove_password, remove_password_label, button_kind::destructive,
 			                [open] { open(method_change::remove_password); });
 		}
-		// No "Set a password": a Google-only account gains one by a reset
-		// email or a coach's claim link (spec revised 2026-12-08).
+		// No "Set a password": a Google-only account gains one only by a
+		// coach's claim link (spec revised 2026-12-08; a reset never adds one).
 		if(offer.google_only())
 		{
 			add_paragraph(password_row, add_password_note, "field-help")->setId("signin-add-password-note");
@@ -337,7 +337,9 @@ namespace ui
 		case mark_use::good:
 			break;
 		case mark_use::other_sign_in:
-			// Not this sign-in's press: nothing to link and nothing to say.
+			// Not this sign-in's press: nothing is linked, and the tab says
+			// so as Unlink and Remove do.
+			done(false, proof_sign_in_changed_message);
 			return;
 		case mark_use::expired:
 			done(false, proof_expired_message);

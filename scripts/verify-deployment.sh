@@ -308,6 +308,12 @@ curl -s "$BASE/oauth2callback" | grep -q "OAuth Authentication error" \
 	|| fail "/oauth2callback was not answered by the app's callback"
 [ "$(hdr /oauth2callback Cache-Control)" = "no-store, private" ] \
 	&& pass "/oauth2callback is never cached" || fail "/oauth2callback Cache-Control is '$(hdr /oauth2callback Cache-Control)'"
+# Wt's own redirect resource, which forwards a code with no nonce check, is
+# undeployed at startup (auth::google_sign_in::from_config): beneath the
+# callback's path is the callback's 404, never Wt's 400 or a forward.
+for oauth_path in /oauth2callback/wt "/oauth2callback/wt?state=x&code=y"; do
+	[ "$(code "$oauth_path")" = 404 ] && pass "$oauth_path is a 404 (Wt's forwarder undeployed)" 		|| fail "$oauth_path is $(code "$oauth_path"), not 404"
+done
 # One Referrer-Policy, no-referrer, on the endpoint and everything under it:
 # the addresses hold Google's one-time code and the press's handle. Counted,
 # not read with hdr (which keeps the last): a header_down of the block's own

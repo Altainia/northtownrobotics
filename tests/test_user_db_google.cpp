@@ -565,22 +565,108 @@ TEST_CASE("a coach's claim link clears a Google link")
 	CHECK(f.db.authenticate("alice", password, out));
 }
 
-TEST_CASE("a password reset on a Google-linked account sets the password and keeps the link")
+TEST_CASE("a password reset on an account with a password and Google replaces the password and keeps the link")
 {
 	fixture    f;
-	const auto id = f.google_user("alice", "Alice", "sub-alice");
+	const auto id = f.both_user("alice", "Alice", "sub-alice");
 	f.verify_email(id, "alice@example.org");
 
 	const auto reset = f.db.begin_password_reset("alice");
 	REQUIRE(reset.has_value());
 	CHECK(f.db.claim_token_purpose(reset->raw_token) == auth::claim_purpose::reset);
-	REQUIRE(f.db.redeem_claim(reset->raw_token, password).error == auth::claim_error::none);
+	const std::string replaced = "another-fine-passphrase";
+	REQUIRE(f.db.redeem_claim(reset->raw_token, replaced).error == auth::claim_error::none);
 
 	auth::session_data out;
-	CHECK(f.db.authenticate("alice", password, out));
+	CHECK(f.db.authenticate("alice", replaced, out));
 	CHECK(f.db.find_by_google("sub-alice")->id == id);
 	CHECK(f.events(id, "google_unlinked") == 0);
 	CHECK(f.db.can_remove_credential(id));
+}
+
+TEST_CASE("a password reset on a password-only account still works")
+{
+	fixture    f;
+	const auto id = f.password_user("alice", "Alice");
+	f.verify_email(id, "alice@example.org");
+	const auto reset = f.db.begin_password_reset("alice");
+	REQUIRE(reset.has_value());
+	CHECK(reset->address == "alice@example.org");
+	const std::string replaced = "another-fine-passphrase";
+	REQUIRE(f.db.redeem_claim(reset->raw_token, replaced).error == auth::claim_error::none);
+	auth::session_data out;
+	CHECK(f.db.authenticate("alice", replaced, out));
+}
+
+TEST_CASE("a Google-only account with a verified address gets no reset: nothing minted, nothing to mail")
+{
+	// The partner's ruling on the final review's I1: a reset only replaces a
+	// password that exists, so a passer-by who changed the address on a
+	// signed-in lab computer cannot use it to add a lasting password.
+	fixture    f;
+	const auto id = f.google_user("alice", "Alice", "sub-alice");
+	f.verify_email(id, "alice@example.org");
+	const auto before = f.db.events_for(id).size();
+
+	CHECK_FALSE(f.db.begin_password_reset("alice").has_value());
+	// As any other refusal: no token, no event, no trail.
+	CHECK(f.db.events_for(id).size() == before);
+	CHECK(f.events(id, "reset_requested") == 0);
+}
+
+TEST_CASE("a reset link for an account whose password was removed since is refused, and left unspent")
+{
+	fixture    f;
+	const auto id = f.both_user("alice", "Alice", "sub-alice");
+	f.verify_email(id, "alice@example.org");
+	const auto reset = f.db.begin_password_reset("alice");
+	REQUIRE(reset.has_value());
+	REQUIRE(f.db.remove_password(id, "", "", password).error == auth::credential_error::none);
+
+	const auto r = f.db.redeem_claim(reset->raw_token, "another-fine-passphrase");
+	CHECK(r.error == auth::claim_error::invalid_token);
+	CHECK(f.db.claim_token_user(reset->raw_token) == id);
+	CHECK_FALSE(f.db.find_user("alice")->password_set);
+	CHECK(f.db.find_by_google("sub-alice")->id == id);
+}
+
+TEST_CASE("a claim that removes a way in sends the notice")
+{
+	fixture f;
+	SECTION("a password claim on a Google-linked account: Google unlinked")
+	{
+		const auto id = f.google_user("alice", "Alice", "sub-alice");
+		f.verify_email(id, "alice@example.org");
+		const auto raw = f.db.mint_claim_token(id, auth::actor::system());
+		REQUIRE(raw.has_value());
+		f.notices.clear();
+		REQUIRE(f.db.redeem_claim(*raw, password).error == auth::claim_error::none);
+		REQUIRE(f.notices.size() == 1);
+		CHECK(f.notices[0].change == auth::sign_in_change::google_unlinked);
+		CHECK(f.notices[0].address == "alice@example.org");
+	}
+	SECTION("a Google claim on a password account: password removed")
+	{
+		const auto id = f.password_user("alice", "Alice");
+		f.verify_email(id, "alice@example.org");
+		const auto raw = f.db.mint_claim_token(id, auth::actor::system());
+		REQUIRE(raw.has_value());
+		f.notices.clear();
+		REQUIRE(f.db.redeem_claim_with_google(*raw, {"sub-alice", "a@school.example"}, std::nullopt).error ==
+		        auth::claim_error::none);
+		REQUIRE(f.notices.size() == 1);
+		CHECK(f.notices[0].change == auth::sign_in_change::password_removed);
+	}
+	SECTION("a claim that removes nothing sends nothing")
+	{
+		const auto id = f.password_user("alice", "Alice");
+		f.verify_email(id, "alice@example.org");
+		const auto raw = f.db.mint_claim_token(id, auth::actor::system());
+		REQUIRE(raw.has_value());
+		f.notices.clear();
+		REQUIRE(f.db.redeem_claim(*raw, "another-fine-passphrase").error == auth::claim_error::none);
+		CHECK(f.notices.empty());
+	}
 }
 
 TEST_CASE("a coach's claim link is a claim, and a new account's is too")

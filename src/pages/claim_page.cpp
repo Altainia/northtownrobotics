@@ -76,7 +76,7 @@ void claim_page::build_form(long long user_id)
 
 	add_heading();
 
-	// Google only for a claim, never a reset (a reset only adds a password,
+	// Google only for a claim, never a reset (a reset only replaces a password,
 	// and redeem_claim_with_google refuses one), and only while Google is on.
 	const bool offer_google =
 	  m_google != nullptr && m_users.claim_token_purpose(m_raw_token) == auth::claim_purpose::claim;

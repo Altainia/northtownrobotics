@@ -199,6 +199,18 @@ namespace auth
 		// google_callback_resource at callback_path() and
 		// google_finish_resource at finish_path().
 		google->m_service->configureRedirectEndpoint();
+		// ...and taken off the server again at once (the final review's M1).
+		// Wt insists on deploying it (every authorize address it builds
+		// calls configureRedirectEndpoint, which deploys once and remembers
+		// it), but it forwards any state and code to the session the state
+		// names with no nonce check: a second, ungated door beside
+		// google_callback_resource's. With its entry point gone, a request
+		// for that path reaches google_callback_resource as extra path,
+		// which answers 404.
+		if(auto* const server = Wt::WServer::instance())
+		{
+			server->removeEntryPoint(google->m_service->redirectEndpointPath());
+		}
 		return google;
 	}
 
@@ -446,6 +458,25 @@ namespace auth
 			return answer;
 		}
 
+		// A code goes on only from the browser that pressed: the request
+		// must carry the nonce cookie of the press this state names. The
+		// state alone is no proof, since it is in the authorize address the
+		// presser can copy and send anyone: the session it names would then
+		// exchange the code of whoever followed it, and sign that person's
+		// account in for the presser (the final review's C1, for sign-in,
+		// link and claim alike). Anyone else goes to the sign-in page, the
+		// code dropped and no press touched.
+		const auto handle = returns.handle_for_state(onward);
+		if(!handle)
+		{
+			return {302, std::string{paths::members_path}, {}, {}};
+		}
+		const auto* const nonce = cookie(google_nonce_cookie_name(*handle, secure));
+		if(nonce == nullptr || !returns.holds(*handle, *nonce))
+		{
+			return {302, std::string{paths::members_path}, {}, {}};
+		}
+
 		// As Wt's own endpoint does: on to the pressing session's process,
 		// which checks the state and exchanges the code.
 		onward += onward.find('?') == std::string::npos ? '?' : '&';
@@ -486,7 +517,7 @@ namespace auth
 		}
 		return "Google sign-in is off, and " + std::to_string(google_only) +
 		       (google_only == 1 ? " account signs in only with Google: it has" : " accounts sign in only with Google: they have") +
-		       " no way in until Google is on again, a password reset by email, or a coach's claim link "
+		       " no way in until Google is on again or a coach sends a claim link "
 		       "(Manage in /admin/accounts shows \"Google (off)\").";
 	}
 
@@ -588,8 +619,20 @@ namespace auth
 		beingDeleted();
 	}
 
+	google_http_answer google_callback_not_found()
+	{
+		return {404, {}, {}, "<html><body><h1>Not found</h1></body></html>"};
+	}
+
 	void google_callback_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
 	{
+		// Only the path itself: anything beneath it (Wt's moved /wt among
+		// them, its own entry point removed) answers nothing usable.
+		if(!request.pathInfo().empty())
+		{
+			write_answer(google_callback_not_found(), response);
+			return;
+		}
 		write_answer(google_callback_answer(m_google, request.getParameter("state"), request.getParameter("code"),
 		                             request.getParameter("error"), cookies_of(request), request.urlScheme() == "https"),
 		      response);

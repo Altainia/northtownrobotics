@@ -34,9 +34,11 @@ namespace auth
 	public:
 		using clock = std::chrono::steady_clock;
 
-		// How long a press waits for the browser to come back: Wt keeps the
-		// session suspended for its oauth2-redirect-timeout (600 s) at most.
-		static constexpr std::chrono::minutes lifetime{15};
+		// How long a press waits for the browser to come back, and how long
+		// its nonce cookie lives: Wt keeps the session suspended for its
+		// oauth2-redirect-timeout (600 s) at most, so a press abandoned with
+		// Back leaves nothing behind for longer than that.
+		static constexpr std::chrono::minutes lifetime{10};
 
 		// What the callback learned when Google came back with an error.
 		enum class outcome
@@ -95,6 +97,12 @@ namespace auth
 		// unknown or expired handle or a nonce that is not the press's.
 		std::optional<std::string> come_back(std::string_view handle, std::string_view nonce, outcome how,
 		                                     clock::time_point now = clock::now());
+
+		// Whether `nonce` is the live press `handle`'s own, spending nothing:
+		// the callback asks it before it carries a code on to the press's
+		// process, so only the browser that pressed delivers Google's answer
+		// (the final review's C1).
+		bool holds(std::string_view handle, std::string_view nonce, clock::time_point now = clock::now()) const;
 
 		// The press's outcome, as the pressing session asks on its return.
 		outcome outcome_of(std::string_view handle, clock::time_point now = clock::now()) const;
@@ -158,7 +166,7 @@ namespace auth
 	// The press's nonce cookie, named after its handle:
 	// northtown_google_<handle>, or __Host-northtown_google_<handle> over
 	// HTTPS. HttpOnly, SameSite=Lax (it must come back with the top-level
-	// navigation from Google), Path=/, 15 minutes.
+	// navigation from Google), Path=/, google_returns::lifetime (10 minutes).
 	std::string google_nonce_cookie_name(std::string_view handle, bool secure);
 
 	// The landing page's one-shot notice cookie: northtown_google_said, or

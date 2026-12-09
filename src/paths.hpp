@@ -124,7 +124,8 @@ namespace paths
 	inline constexpr std::string_view oauth_prefix        = "/oauth2callback/";
 	// Under it (Task 3 fix round 1): the site's own callback answers the
 	// redirect path itself, Wt's per-service resource is moved to "/wt"
-	// beneath it, unused by Google, and "/finish" is where only the presser's
+	// beneath it and undeployed at once (the callback's 404 answers there),
+	// and "/finish" is where only the presser's
 	// browser (its nonce cookie) takes a Google sign-in.
 	inline constexpr std::string_view oauth_wt_suffix     = "/wt";
 	inline constexpr std::string_view oauth_finish_suffix = "/finish";

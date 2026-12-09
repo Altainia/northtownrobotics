@@ -36,8 +36,8 @@ namespace Wt
 //   Remove password…     the same, offered only while Google is on.
 //
 // A Google-only account has no Change password and no "Set a password": it
-// gains one through "Forgot your password?" or a coach's claim link, and the
-// card says so. With Google off (render_context::google null) no Google
+// gains one only through a coach's claim link (a reset replaces a password
+// and never adds one), and the card says so. With Google off (render_context::google null) no Google
 // control renders anywhere; a stored link still shows, as "Google (off)".
 //
 // With JavaScript each change is a popup on My account (members_section owns
@@ -58,7 +58,8 @@ namespace ui
 	inline constexpr std::string_view remove_password_label  = "Remove password…";
 	inline constexpr std::string_view google_off_label       = "Google (off)";
 	inline constexpr std::string_view add_password_note =
-	  "To add a password, use 'Forgot your password?' on the sign-in page, or ask a coach for a new link.";
+	  "To add a password, ask a coach for a new link. Setting up with a password there replaces Google sign-in; "
+	  "you can link Google again afterwards in My account.";
 	inline constexpr std::string_view google_linked_message = "Google account linked.";
 	inline constexpr std::string_view google_unlinked_message =
 	  "Google unlinked. You've been signed out everywhere else; tabs in this browser stay signed in.";

@@ -169,12 +169,12 @@ TEST_CASE("everything else is answered at once, so the reload never repeats and 
 
 // ── The Google press's nonce (Task 3 fix round 1) ──
 
-TEST_CASE("the Google nonce cookie is HttpOnly, Lax, rooted and short-lived, Secure and __Host- on HTTPS")
+TEST_CASE("the Google nonce cookie is HttpOnly, Lax, rooted and lives ten minutes (Wt's redirect timeout), Secure and __Host- on HTTPS")
 {
 	const auto plain = auth::set_cookie_header(auth::make_google_nonce_cookie("h1", "abc", false));
-	CHECK(plain == "northtown_google_h1=abc; Path=/; Max-Age=900; HttpOnly; SameSite=Lax");
+	CHECK(plain == "northtown_google_h1=abc; Path=/; Max-Age=600; HttpOnly; SameSite=Lax");
 	const auto secure = auth::set_cookie_header(auth::make_google_nonce_cookie("h1", "abc", true));
-	CHECK(secure == "__Host-northtown_google_h1=abc; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Lax");
+	CHECK(secure == "__Host-northtown_google_h1=abc; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax");
 }
 
 TEST_CASE("removing the Google nonce cookie expires it at once")

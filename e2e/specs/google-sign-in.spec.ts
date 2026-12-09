@@ -108,19 +108,132 @@ function watchSessionIds(page: Page): string[] {
   return ids;
 }
 
-// The browser loses the press's nonce cookie on its way to and back from
-// Google, so the finish step's request comes without it, as one from another
-// browser would. Cleared at every step of the way (the press's Set-Cookie
-// lands in the cookie jar at a moment the test cannot see, so no one step
-// is certain to come after it), the finish step's own request last.
+// The browser loses the press's nonce cookie on its way to the finish step,
+// once Google's answer has been carried on (the callback forwards a code
+// only with the nonce): the finish step's request comes without it, as one
+// from another browser would. The callback's own request is sent as is and
+// the jar cleared before its answer reaches the browser; every later request
+// clears it again, and the finish step's own also loses it from its Cookie
+// header.
 async function dropNonceAtFinish(context: BrowserContext) {
   await context.route(
-    (url) => url.pathname === '/authorize' || url.pathname === '/oauth2callback' || url.searchParams.has('wtd'),
+    (url) => url.pathname === '/oauth2callback',
     async (route) => {
+      const response = await route.fetch({ maxRedirects: 0 });
       await context.clearCookies({ name: NONCE_COOKIE });
-      await route.continue();
+      await route.fulfill({ response });
     },
   );
+  await context.route(
+    (url) => url.searchParams.has('wtd') || url.pathname === '/oauth2callback/finish',
+    async (route) => {
+      await context.clearCookies({ name: NONCE_COOKIE });
+      const headers = await route.request().allHeaders();
+      const cookie = (headers['cookie'] ?? '')
+        .split(';')
+        .map((part) => part.trim())
+        .filter((part) => part !== '' && !/^northtown_google_[0-9a-f]{16}=/.test(part))
+        .join('; ');
+      await route.continue({ headers: { ...headers, cookie } });
+    },
+  );
+}
+
+// Takes this page's next trip to Google and keeps it: the authorize address
+// (its state names this page's press), never followed here. The page is
+// answered with a blank 200 so it stays where it is, its session suspended
+// as Google's own sign-in page would leave it. With scripts the trip is a
+// navigation of its own; without, it is the press's own 302, which the
+// browser would follow before any route on Google's address saw it, so a
+// navigation to this site is fetched here and a 302 to Google kept.
+async function capturePress(page: Page): Promise<() => Promise<string>> {
+  let address!: (url: string) => void;
+  const captured = new Promise<string>((resolve) => (address = resolve));
+  const held = { status: 200, contentType: 'text/html', body: '<html><body>held</body></html>' };
+  await page.route('**/authorize**', async (route) => {
+    address(route.request().url());
+    await route.fulfill(held);
+  });
+  await page.route(
+    (url) => url.port === '9120',
+    async (route) => {
+      if (!route.request().isNavigationRequest()) {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch({ maxRedirects: 0 });
+      const location = response.headers()['location'] ?? '';
+      if (response.status() === 302 && location.includes('/authorize')) {
+        address(location);
+        await route.fulfill({ ...held, headers: { 'set-cookie': response.headers()['set-cookie'] ?? '' } });
+        return;
+      }
+      await route.fulfill({ response });
+    },
+  );
+  return () => captured;
+}
+
+// This context's live press: the handle its nonce cookie is named after.
+async function pressHandle(context: BrowserContext): Promise<string> {
+  const nonce = (await context.cookies()).find((c) => NONCE_COOKIE.test(c.name));
+  expect(nonce, 'the press set its nonce cookie').toBeTruthy();
+  return nonce!.name.slice('northtown_google_'.length);
+}
+
+// Another browser follows the authorize address `address`, as Google's own
+// would after the person chose `google`: back at /oauth2callback with that
+// account's code and the presser's state. It must land on /members, signed
+// in as nobody, the code carried nowhere.
+async function followElsewhere(browser: Browser, address: string, google: FakeGoogleIdentity, javaScriptEnabled: boolean) {
+  const victim = await newContext(browser, javaScriptEnabled);
+  try {
+    await useGoogleIdentity(victim, google);
+    const page = await victim.newPage();
+    const callback = page.waitForResponse((r) => new URL(r.url()).pathname === '/oauth2callback');
+    await page.goto(address);
+    const answer = await callback;
+    expect(answer.status()).toBe(302);
+    expect(await answer.headerValue('location')).toBe('/members');
+    await expect(page).toHaveURL(/\/members$/);
+    await expect(page.locator('#signin-username')).toBeVisible();
+    await expect(page.locator('.account-panel')).toHaveCount(0);
+  } finally {
+    await victim.close();
+  }
+}
+
+// The presser's browser asks for the finish step of its own press: nothing
+// is waiting there, so it signs nobody in (no new sign-in cookie).
+async function finishSignsNobodyIn(page: Page, context: BrowserContext) {
+  const handle = await pressHandle(context);
+  const sessionBefore = (await context.cookies()).find((c) => c.name === 'northtown_session')?.value;
+  const finish = page.waitForResponse((r) => new URL(r.url()).pathname === '/oauth2callback/finish');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.goto(`/oauth2callback/finish?press=${handle}`);
+  const answer = await finish;
+  expect(answer.status()).toBe(302);
+  expect(await answer.headerValue('location')).toBe('/members');
+  const cookies = (await answer.headersArray()).filter((h) => h.name.toLowerCase() === 'set-cookie');
+  expect(cookies.some((c) => c.value.startsWith('northtown_session='))).toBe(false);
+  // No sign-in cookie made here: none, or the presser's own (a Link press
+  // is made signed in) unchanged.
+  expect((await context.cookies()).find((c) => c.name === 'northtown_session')?.value).toBe(sessionBefore);
+}
+
+// A Google account linked to nothing here: signing in with it says so.
+async function expectNotLinkedAnywhere(browser: Browser, google: FakeGoogleIdentity) {
+  const context = await newContext(browser);
+  try {
+    await useGoogleIdentity(context, google);
+    const page = await context.newPage();
+    await gotoSettled(page, '/members');
+    await clickSettled(page, '#signin-google');
+    await expect(page.locator('#signin-summary')).toHaveText(NOT_LINKED);
+    await expect(page.locator('.account-panel')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
 }
 
 // The finish step was reached, and refused: on to /members, the nonce
@@ -185,7 +298,8 @@ const WRONG = "That isn't your current password.";
 const TAKEN = 'That Google account is already linked to another account here. Nothing was changed.';
 const SIGNED_OUT = "You've been signed out. Sign in again.";
 const ADD_PASSWORD =
-  "To add a password, use 'Forgot your password?' on the sign-in page, or ask a coach for a new link.";
+  'To add a password, ask a coach for a new link. Setting up with a password there replaces Google sign-in; ' +
+  'you can link Google again afterwards in My account.';
 
 // A new account set up with WAYS_PASSWORD, in a browser of its own.
 async function withPassword(browser: Browser, name: string) {
@@ -1024,6 +1138,120 @@ test.describe('Google', () => {
       await expect(page.locator('dialog#signin-method-dialog[open]')).toHaveCount(0);
       await gotoSettled(page, '/members');
       await expect(page.locator('#signin-google-status')).toHaveText(`Linked to ${google.email}`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // The takeover the final review found (C1): one browser presses and sends
+  // its authorize address to another, whose Google answer must reach
+  // nobody's session. With and without JavaScript in both browsers.
+  for (const javaScriptEnabled of [true, false]) {
+    const how = javaScriptEnabled ? 'with JavaScript' : 'without JavaScript';
+
+    test(`another browser following a sign-in press's Google address signs nobody in, ${how}`, async ({
+      browser,
+    }) => {
+      const victim = await unclaimed(browser, javaScriptEnabled ? 'tvjs' : 'tvnojs');
+      const victimGoogle = googleFor(victim.username);
+      await setUpWithGoogle(browser, victim, victimGoogle);
+
+      const attacker = await newContext(browser, javaScriptEnabled);
+      try {
+        await useGoogleIdentity(attacker, { sub: `sub-attacker-${stamp()}`, email: 'attacker@school.example' });
+        const page = await attacker.newPage();
+        await gotoSettled(page, '/members');
+        const address = await capturePress(page);
+        await page.locator('#signin-google').click();
+        await followElsewhere(browser, await address(), victimGoogle, javaScriptEnabled);
+        await finishSignsNobodyIn(page, attacker);
+        await gotoSettled(page, '/members');
+        await expect(page.locator('#signin-username')).toBeVisible();
+        await expect(page.locator('.account-panel')).toHaveCount(0);
+      } finally {
+        await attacker.close();
+      }
+    });
+
+    test(`another browser following a Link press's Google address links nothing, ${how}`, async ({ browser }) => {
+      const account = await withPassword(browser, javaScriptEnabled ? 'tljs' : 'tlnojs');
+      const victimGoogle = { sub: `sub-victim-${stamp()}`, email: 'victim@school.example' };
+
+      const attacker = await newContext(browser, javaScriptEnabled);
+      try {
+        const page = await attacker.newPage();
+        await signInWithPassword(page, account.username);
+        const address = await capturePress(page);
+        await linkInMyAccount(page, javaScriptEnabled);
+        await followElsewhere(browser, await address(), victimGoogle, javaScriptEnabled);
+        await finishSignsNobodyIn(page, attacker);
+      } finally {
+        await attacker.close();
+      }
+      // Linked to nothing, and the account still has no Google.
+      await expectNotLinkedAnywhere(browser, victimGoogle);
+      const check = await newContext(browser);
+      try {
+        const page = await check.newPage();
+        await signInWithPassword(page, account.username);
+        await expect(page.locator('#signin-google-status')).toHaveText('not linked');
+      } finally {
+        await check.close();
+      }
+    });
+
+    test(`another browser following a claim press's Google address claims nothing, ${how}`, async ({ browser }) => {
+      const account = await unclaimed(browser, javaScriptEnabled ? 'tcjs' : 'tcnojs');
+      const victimGoogle = { sub: `sub-victim-${stamp()}`, email: 'victim@school.example' };
+
+      const attacker = await newContext(browser, javaScriptEnabled);
+      try {
+        const page = await attacker.newPage();
+        const address = await capturePress(page);
+        await gotoSettled(page, account.claim);
+        await expect(page.locator('#claim-google')).toBeVisible();
+        await page.locator('#claim-google').click();
+        await followElsewhere(browser, await address(), victimGoogle, javaScriptEnabled);
+        await finishSignsNobodyIn(page, attacker);
+      } finally {
+        await attacker.close();
+      }
+      await expectNotLinkedAnywhere(browser, victimGoogle);
+      // The link is unspent: it still offers both ways.
+      const check = await newContext(browser);
+      try {
+        const page = await check.newPage();
+        await gotoSettled(page, account.claim);
+        await expect(page.locator('#claim-google')).toBeVisible();
+        await expect(page.locator('main')).not.toContainText('no longer valid');
+      } finally {
+        await check.close();
+      }
+    });
+  }
+
+  test("Wt's own callback beneath the path forwards nothing: 404", async ({ browser }) => {
+    // The final review's M1: Wt deploys its redirect resource at
+    // /oauth2callback/wt, an ungated forwarder. Its entry point is removed,
+    // so even a state that names a live press, with the presser's own
+    // nonce, gets a 404 there.
+    const context = await newContext(browser);
+    try {
+      await useGoogleIdentity(context, { sub: `sub-wt-${stamp()}`, email: 'wt@school.example' });
+      const page = await context.newPage();
+      await gotoSettled(page, '/members');
+      const address = await capturePress(page);
+      await page.locator('#signin-google').click();
+      const state = new URL(await address()).searchParams.get('state') ?? '';
+      expect(state).not.toBe('');
+      for (const path of ['/oauth2callback/wt', '/oauth2callback/anything']) {
+        const answer = await page.request.get(`${path}?state=${encodeURIComponent(state)}&code=forged`, {
+          maxRedirects: 0,
+        });
+        expect(answer.status(), path).toBe(404);
+        expect(answer.headers()['location'], path).toBeUndefined();
+        expect(answer.headers()['referrer-policy'], path).toBe('no-referrer');
+      }
     } finally {
       await context.close();
     }

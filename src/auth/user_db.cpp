@@ -940,6 +940,14 @@ namespace auth
 			out.refusal = claim_result{claim_error::invalid_token, password_problem::none, 0};
 			return out;
 		}
+		if(row->purpose == "reset" && user->password_hash.empty())
+		{
+			// A reset replaces a password and never adds one: a link minted
+			// before the password was removed is no link now, and stays
+			// unspent (begin_password_reset's rule, the final review's I1).
+			out.refusal = claim_result{claim_error::invalid_token, password_problem::none, 0};
+			return out;
+		}
 		// The password and the name typed with it are both judged here,
 		// and a refusal of either says what is wrong with both, so a member
 		// fixes the form in one round. Nothing is written on any of them:
@@ -1033,6 +1041,12 @@ namespace auth
 		{
 			return claim_result{claim_error::invalid_token, password_problem::none, 0};
 		}
+		// Asked again inside the write: the password may have been removed
+		// since the read above.
+		if(row->purpose == "reset" && user->password_hash.empty())
+		{
+			return claim_result{claim_error::invalid_token, password_problem::none, 0};
+		}
 
 		// The name first, in this one transaction with the password and the
 		// token: a refusal here (the permission removed meanwhile, or the
@@ -1060,7 +1074,8 @@ namespace auth
 		// A claim resets the ways in to the one chosen (spec
 		// 2026-12-08-google-sign-in): a claim link is a coach's remedy for a
 		// lost or compromised account, so a Google account linked before it
-		// no longer signs in. A reset by email only adds a password.
+		// no longer signs in. A reset by email only replaces the password
+		// (refused above for an account with none).
 		const bool had_google = purpose != "reset" && user->google_sub.has_value();
 		if(had_google)
 		{
@@ -1089,6 +1104,9 @@ namespace auth
 		if(had_google)
 		{
 			record_event_locked(actor::user(user_id), user_id, "google_unlinked");
+			// A way in removed: the verified address hears of it, as an
+			// unlink in My account does.
+			notify_locked(user_id, sign_in_change::google_unlinked);
 		}
 
 		t.commit();
@@ -1142,7 +1160,7 @@ namespace auth
 		}
 		auto row  = claim_row_locked(raw_token);
 		auto user = m_dbo.find<user_record>().where("id = ?").bind(checked.user_id).resultValue();
-		// A reset link adds a password and is redeemed only with one: setting
+		// A reset link replaces a password and is redeemed only with one: setting
 		// up with Google would remove the password a reset is meant to keep.
 		if(!row || !user || row->purpose == "reset")
 		{
@@ -1180,6 +1198,8 @@ namespace auth
 		if(had_password)
 		{
 			record_event_locked(self, user_id, "password_removed");
+			// A way in removed: the verified address hears of it.
+			notify_locked(user_id, sign_in_change::password_removed);
 		}
 
 		t.commit();
@@ -1302,6 +1322,19 @@ namespace auth
 		}
 		const long long user_id = user.id();
 
+		// A reset only replaces a password that exists (the partner's ruling
+		// on the final review's I1): an account with none, Google-only or
+		// not yet set up, gets nothing, as every other refusal here does.
+		// Otherwise a passer-by at a signed-in lab computer could set the
+		// email address (My account asks no proof for it), confirm it, and
+		// reset to add a lasting password beside the owner's Google. A
+		// Google-only member gains a password only through a coach's claim
+		// link.
+		if(user->password_hash.empty())
+		{
+			return std::nullopt;
+		}
+
 		// A VERIFIED address or nothing. verified_email() already collapses
 		// "absent" and "present but unverified" into the same answer, which is
 		// exactly the distinction this function must not make either — a
@@ -1323,7 +1356,7 @@ namespace auth
 		// account before minting this one, so a second request leaves ONE
 		// live link rather than two, and it records its own "claim_reissued"
 		// event, itself as the system for the same reason below.
-		// A reset, not a claim: it adds a password and keeps a Google link.
+		// A reset, not a claim: it replaces the password and keeps a Google link.
 		const auto token = mint_claim_token_for(user_id, actor::system(), claim_lifetime_days, claim_purpose::reset);
 		if(!token.has_value())
 		{

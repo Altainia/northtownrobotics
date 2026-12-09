@@ -28,9 +28,9 @@ have either way to sign in or both, never neither.
    email" does (spec `2026-11-30-confirm-remove-email-design.md`): the question names what stops
    working, "Keep it" first and taking the focus, a confirming press within a second of the question
    ignored.
-4. **A Google-only account gains a password** through the existing "Forgot your password?" email (which
-   keeps the Google link) or a coach's claim link; My account offers no "Set a password" (revised
-   2026-12-08, below).
+4. **A Google-only account gains a password** only through a coach's claim link; "Forgot your password?"
+   replaces an existing password and never adds one, and My account offers no "Set a password" (revised
+   2026-12-08, below; the reset path removed from this goal after the final review's I1).
 5. **Nothing about Google appears** on a site with no Google settings, exactly as mail is optional.
 
 ## The rule for changing how someone signs in
@@ -48,11 +48,16 @@ so on a lab computer it could not tell the owner from a passer-by.
 | Remove password | the current password |
 | Link Google | the current password (the link needs a password-holding account, or a claim) |
 | Unlink Google | the current password |
-| A password for a Google-only account | the "Forgot your password?" email to a verified address (keeps the link), or a coach's claim link |
+| A password for a Google-only account | a coach's claim link only (setting up with a password there replaces Google sign-in; the member links Google again afterwards in My account) |
+| Replace a forgotten password | the "Forgot your password?" email to a verified address (keeps a Google link); refused for an account with no password |
 
 Someone at a browser left signed in does not know the password, so none of these can be done from an
-unattended browser. A Google-only member with no verified email needs a coach's claim link to add a
-password.
+unattended browser. **A reset never adds a password** (the partner's decision, 2026-12-08, after the
+final review's I1): My account changes the email address with no proof, so a passer-by at a signed-in
+lab computer could set their own address, confirm it, and reset to add a lasting password beside the
+owner's Google link. `begin_password_reset` answers an account with no password as any other refusal
+(nothing mailed, the same page), and a reset link redeemed on an account with no password is refused
+and left unspent.
 
 So a browser left signed in on a shared lab computer cannot be used to add a password, link another
 Google account, or remove anything. Removing and unlinking also ask "are you sure?" (Goal 3).
@@ -93,24 +98,27 @@ Google account, or remove anything. Removing and unlinking also ask "are you sur
 - **Never no way in.** `user_db::can_remove_credential()` (already tested, always false today) becomes
   "the account has more than one credential"; `has_usable_credential_locked()` counts a Google link.
   Every remove and unlink re-checks it inside its write transaction.
-- **Password reset by email** still works for a Google-only account with a verified address; it adds a
-  password.
+- **Password reset by email** replaces an existing password only (revised 2026-12-08, the final review's
+  I1): for a Google-only account it sends nothing, as any refusal, and a reset link on an account whose
+  password was removed since is refused. The claim link is the one way to add a password.
 - **Manage** (`/admin/accounts`) shows a coach how an account signs in ("Password", "Google", "Password,
   Google"; "Not set up" as today). A coach cannot link or unlink; their remedy is the claim link, which
   for an account already set up asks first (as today).
 - **Google turned off later** (my call): a stored link still counts as a credential, so nothing is
   deleted and turning Google back on restores it; but a Google-only account then has no visible way in.
   The server warns at startup with the number of such accounts, Manage shows "Google (off)", and the
-  remedy is a claim link or a password reset. "Remove password" is not offered while Google is off (it
+  remedy is a claim link. "Remove password" is not offered while Google is off (it
   would leave a way in that cannot be used).
-- **Notice mail** (my call): linking, unlinking, setting a password and removing it each send a short
-  notice with no link to a verified address, as Change password does (`mail::compose_password_changed`),
+- **Notice mail** (my call): linking, unlinking and removing a password each send a short notice, and
+  so does a claim that removes a way in (a Google link or a password) with no link to a verified address, as Change password does (`mail::compose_password_changed`),
   written in the change's own transaction. Mail stays optional.
 - **The school's Google Workspace** (from the builder check; the partner is finding out): Workspace for
   Education blocks under-18 users from outside apps until the school's admin marks the app trusted, and
   the OAuth consent screen must be published. README documents both steps.
-- **History.** `auth_event` rows: `google_linked`, `google_unlinked`, `password_set`, `password_removed`,
-  and a Google sign-in recorded like a password sign-in.
+- **History.** `auth_event` rows: `google_linked`, `google_unlinked`, `password_removed`, and a Google
+  sign-in recorded like a password sign-in. (No `password_set`: a password is added only by a claim,
+  recorded as `claimed`, and replaced by a reset or a change, `password_changed` or `claimed`; the final
+  review's M3.)
 - **Rate limiting.** A Google sign-in does not spend the password limiters (Google is the one throttling
   guesses); a refused Google sign-in (unlinked account) is logged.
 

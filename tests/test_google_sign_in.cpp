@@ -145,6 +145,8 @@ TEST_CASE("startup with Google off warns once, naming how many accounts sign in 
 	REQUIRE(three.has_value());
 	CHECK(three->find("3 accounts sign in only with Google") != std::string::npos);
 	CHECK(three->find("claim link") != std::string::npos);
+	// A reset never adds a password, so it is no remedy (the final review's I1).
+	CHECK(three->find("reset") == std::string::npos);
 	// One line.
 	CHECK(three->find('\n') == std::string::npos);
 }

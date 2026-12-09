@@ -175,11 +175,12 @@
 	# endpoint, paths::oauth_redirect_path) and everything under it, all the
 	# site's own (auth/google_sign_in.hpp): /oauth2callback, the site's
 	# callback, which sends Google's one-time code on to the pressing Wt
-	# session's process (or, for a Cancel, the browser back to the page that
-	# pressed); /oauth2callback/finish, which takes a Google sign-in only for
-	# the browser holding the press's nonce cookie and sets the session
-	# cookie in its own response; and /oauth2callback/wt, Wt's own resource,
-	# moved there unused. They must reach the app over reverse_proxy, never a
+	# session's process only for the browser holding that press's nonce
+	# cookie (or, for a Cancel, the browser back to the page that pressed);
+	# /oauth2callback/finish, which takes a Google sign-in only for that same
+	# browser and sets the session cookie in its own response; and anything
+	# else beneath it, /oauth2callback/wt (Wt's own resource, moved there and
+	# undeployed) among it, the callback's 404. They must reach the app over reverse_proxy, never a
 	# file_server or a redirect of Caddy's own, or no Google sign-in ever
 	# completes. Their own block so every answer is forced uncacheable and
 	# sends no referrer at all (the addresses hold Google's code and the

@@ -335,8 +335,9 @@ TEST_CASE("the rows say Linked to, with Unlink and Remove only while both exist 
 	CHECK(contains(google_only, "Password: not set"));
 	CHECK_FALSE(contains(google_only, "Change password…"));
 	CHECK_FALSE(contains(google_only, "Set a password"));
-	CHECK(contains(google_only, "To add a password, use 'Forgot your password?' on the sign-in page, or ask a "
-	                            "coach for a new link."));
+	CHECK(contains(google_only, "To add a password, ask a coach for a new link. Setting up with a password there "
+	                            "replaces Google sign-in; you can link Google again afterwards in My account."));
+	CHECK_FALSE(contains(google_only, "Forgot your password?"));
 	CHECK_FALSE(contains(google_only, "Unlink Google…"));
 }
 
@@ -741,13 +742,19 @@ TEST_CASE("Continue empties the password field for every change")
 	CHECK(h.form->password_field()->valueText().empty());
 }
 
-TEST_CASE("an answer after the presser signed out and someone else signed in links nothing")
+TEST_CASE("an answer after the presser signed out and someone else signed in links nothing and says so")
 {
 	fixture    f;
 	const auto pressed = f.mark();
 	ui::google_link_runner runner{f.deps()};
 	bool                   called = false;
-	runner.start_for_test(pressed, [&](bool, std::string_view) { called = true; });
+	bool                   linked = true;
+	std::string            said;
+	runner.start_for_test(pressed, [&](bool ok, std::string_view s) {
+		called = true;
+		linked = ok;
+		said   = s;
+	});
 
 	// Alice signs out on the shared computer; Bob signs in on the same tab.
 	const auto bob = f.db.create_user("bob", "Bob", auth::role::student, auth::actor::system());
@@ -758,24 +765,36 @@ TEST_CASE("an answer after the presser signed out and someone else signed in lin
 	f.db.create_session_token(f.session);
 
 	runner.answered({auth::google_answer::kind::identity, {"sub-alice", "alice@school.example"}});
-	CHECK_FALSE(called);
+	// The same sentence Unlink and Remove say (the final review's M7).
+	CHECK(called);
+	CHECK_FALSE(linked);
+	CHECK(said == ui::proof_sign_in_changed_message);
 	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
 	CHECK_FALSE(f.db.find_user_by_id(bob->user_id)->google_linked);
 	CHECK_FALSE(f.db.find_user_by_id(f.user_id)->google_linked);
 }
 
-TEST_CASE("an answer after the same account signed in again (a new sign-in) links nothing")
+TEST_CASE("an answer after the same account signed in again (a new sign-in) links nothing and says so")
 {
 	fixture    f;
 	const auto pressed = f.mark();
 	ui::google_link_runner runner{f.deps()};
 	bool                   called = false;
-	runner.start_for_test(pressed, [&](bool, std::string_view) { called = true; });
+	bool                   linked = true;
+	std::string            said;
+	runner.start_for_test(pressed, [&](bool ok, std::string_view s) {
+		called = true;
+		linked = ok;
+		said   = s;
+	});
 	auth::clear_sign_in(f.session);
 	REQUIRE(f.db.authenticate("alice", password, f.session));
 	f.db.create_session_token(f.session);
 	runner.answered({auth::google_answer::kind::identity, {"sub-alice", "alice@school.example"}});
-	CHECK_FALSE(called);
+	// The same sentence Unlink and Remove say (the final review's M7).
+	CHECK(called);
+	CHECK_FALSE(linked);
+	CHECK(said == ui::proof_sign_in_changed_message);
 	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
 }
 

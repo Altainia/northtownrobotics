@@ -105,7 +105,8 @@ namespace auth
 
 		// The path Google sends the browser back to (wt_config.xml's
 		// google-oauth2-redirect-endpoint), where google_callback_resource is
-		// mounted; Wt's own resource is moved beneath it, unused.
+		// mounted; Wt's own resource is moved beneath it and undeployed at once,
+		// so that path is google_callback_resource's 404 (google_callback_not_found).
 		std::string callback_path() const;
 		// Where google_finish_resource is mounted: callback_path() + "/finish".
 		std::string finish_path() const;
@@ -214,7 +215,12 @@ namespace auth
 	// Google's redirect endpoint (callback_path(), google_callback_resource),
 	// in place of Wt's own:
 	// - a code goes on to the pressing session's process, as Wt's endpoint
-	//   would (its state, HMAC-signed by Wt, names the process);
+	//   would (its state, HMAC-signed by Wt, names the process), but only
+	//   for the browser holding the nonce of the press that state names:
+	//   the state is in the authorize address anyone can be sent, and the
+	//   process's ?wtd= address lets any browser into that session, so any
+	//   other request goes to /members, the code dropped and no press
+	//   touched (the final review's C1);
 	// - an error goes back to the page of the press the state names, and only
 	//   for the browser holding that press's nonce, which then says what
 	//   happened; any other error goes to /members, touching no press (a
@@ -272,6 +278,11 @@ namespace auth
 	// why when the press was found.
 	google_http_answer google_finish_answer(user_db& users, const std::string* press, const cookie_lookup& cookie,
 	                                        bool secure, google_returns& returns = google_returns::shared());
+
+	// What google_callback_resource answers for any path beneath its own
+	// (a request with extra path info, Wt's moved /oauth2callback/wt among
+	// them): a 404, forwarding nothing.
+	google_http_answer google_callback_not_found();
 
 	class google_callback_resource final: public Wt::WResource
 	{

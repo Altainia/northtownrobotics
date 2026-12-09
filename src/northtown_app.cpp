@@ -1095,6 +1095,10 @@ bool northtown_app::try_claim_path(const std::string& path)
 	m_shell->content()->addNew<claim_page>(
 	  path.substr(paths::claim_prefix.size()), *m_users,
 	  [this] {
+		  // A claim that removed a way in queued its notice in its own
+		  // transaction (user_db::notify_locked); sent now, not at the next
+		  // tick.
+		  m_mail.wake();
 		  // The claimed account's token is already gone; any other account
 		  // this tab showed is signed out as an explicit Sign out.
 		  if(m_session.logged_in)
