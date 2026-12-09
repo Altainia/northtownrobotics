@@ -37,6 +37,7 @@
 #include "png_fixtures.hpp"
 #include "request_limit_guard.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "put_copy.hpp"
 
 // The image picker (admin/image_picker.hpp), driven through the controls a
 // coach presses: the robot editor's Choose image… button for the field case,
@@ -666,7 +667,7 @@ TEST_CASE("the re-point summary says what is true of unsaved copies, naming nobo
 	robot.hero_asset_key = "robot.gone";
 	admin::draft_payload copy;
 	copy.snapshot_json = admin::to_json(robot);
-	REQUIRE(fixture.drafts.put_unsaved(4242, admin::entity_kind::robot, robot.id, copy, std::nullopt));
+	REQUIRE(test_support::put_copy(fixture.drafts, 4242, admin::entity_kind::robot, robot.id, copy));
 
 	auto       ctx    = fixture.context();
 	const auto screen = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::missing)}, ctx);
@@ -1847,7 +1848,7 @@ namespace
 	}
 
 	constexpr const char* draft_added =
-	  "Added to the draft. It goes on the site when the page is published.";
+	  "Added to your changes. It goes on the site when the page is published.";
 } // namespace
 
 TEST_CASE("Add image to this album records an album_change and does not write the manifest", "[picker][album]")
@@ -1898,7 +1899,7 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 		CHECK(text_of(root, "page-editor-live") == draft_added);
 		CHECK(text_of(root, "page-editor-live").find("on the site now") == std::string::npos);
 		const auto row = album_row_html(root, ed.prefix, "sponsor.atlas");
-		CHECK(row.find("Added in this draft") != std::string::npos);
+		CHECK(row.find("Added, not on the site yet") != std::string::npos);
 		CHECK(row.find("Logo at the reveal") != std::string::npos);
 		// The live page itself is untouched.
 		CHECK(fixture.content.load_sections(fixture.content.find_page("album-page")->id).front().asset_key ==
@@ -1983,9 +1984,9 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 	CHECK(album_draft(fixture).album_changes ==
 	      std::vector<admin::album_change>{{.album = "2025", .key = "robot.tim.hero", .add = false}});
 	const auto row = album_row_html(root, ed.prefix, "robot.tim.hero");
-	CHECK(row.find("Removed in this draft") != std::string::npos);
+	CHECK(row.find("Removed, still on the site") != std::string::npos);
 	CHECK(text_of(root, "page-editor-live") ==
-	      "Removed from the album in the draft. It leaves the site when the page is published.");
+	      "Removed from the album in your changes. It leaves the site when the page is published.");
 
 	SECTION("adding a removed photo back undoes the removal, asking for no words and keeping none")
 	{
@@ -1999,7 +2000,7 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 		const auto stored = stored_payload(fixture, fixture.content.find_page("album-page")->id);
 		CHECK((!stored.has_value() || stored->album_changes.empty()));
 		CHECK((!stored.has_value() || stored->placements.empty()));
-		CHECK(album_row_html(root, ed.prefix, "robot.tim.hero").find("in this draft") == std::string::npos);
+		CHECK(album_row_html(root, ed.prefix, "robot.tim.hero").find("Added, not on the site yet") == std::string::npos);
 		CHECK(fixture.manifest.load().on_disk_text == before);
 	}
 
@@ -2020,14 +2021,14 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 		CHECK(payload.album_changes ==
 		      std::vector<admin::album_change>{{.album = "2025", .key = "robot.tim.hero", .add = false}});
 		CHECK(payload.placements.empty());
-		CHECK(text_of(root, "page-editor-live") == "Taken out of the draft.");
+		CHECK(text_of(root, "page-editor-live") == "Taken out of your changes.");
 		CHECK(album_list_html(root, ed.prefix).find("sponsor.atlas") == std::string::npos);
 		CHECK(fixture.manifest.load().on_disk_text == before);
 	}
 }
 
-TEST_CASE("the album list shows the draft's album with pending changes marked 'Added in this draft' / 'Removed "
-          "in this draft'",
+TEST_CASE("the album list shows the draft's album with pending changes marked 'Added, not on the site yet' / "
+          "'Removed, still on the site'",
           "[picker][album]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -2061,10 +2062,10 @@ TEST_CASE("the album list shows the draft's album with pending changes marked 'A
 	const auto prefix = "section-" + std::to_string(section.id);
 
 	const auto removed = album_row_html(*editor, prefix, "robot.tim.hero");
-	CHECK(removed.find("Removed in this draft") != std::string::npos);
-	CHECK(removed.find("Added in this draft") == std::string::npos);
+	CHECK(removed.find("Removed, still on the site") != std::string::npos);
+	CHECK(removed.find("Added, not on the site yet") == std::string::npos);
 	const auto added = album_row_html(*editor, prefix, "sponsor.atlas");
-	CHECK(added.find("Added in this draft") != std::string::npos);
+	CHECK(added.find("Added, not on the site yet") != std::string::npos);
 	CHECK(added.find("The new sponsor") != std::string::npos);
 	// The words this draft gives it here.
 	CHECK(added.find("alt=\"Atlas, as used here\"") != std::string::npos);
@@ -3297,7 +3298,7 @@ TEST_CASE("a drafter adds a tray photo to an album, with its alt text and captio
 	CHECK(album_placed->from_tray);
 	CHECK(album_placed->alt_text == "Students at the library");
 	const auto row = album_row_html(*editor, prefix, tray_key);
-	CHECK(row.find("Added in this draft") != std::string::npos);
+	CHECK(row.find("Added, not on the site yet") != std::string::npos);
 	CHECK(row.find("/unlisted/tray/" + std::string{tray_file}) != std::string::npos);
 
 	// A drafter may remove a photo they can see.
@@ -3432,8 +3433,8 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 	CHECK(placed.from_tray);
 	CHECK(fixture.manifest.load().on_disk_text == before);
 	CHECK(text_of(*editor, "page-editor-live") ==
-	      "Added to the draft. It goes on the site when the page is published.");
-	CHECK(album_row_html(*editor, prefix, tray_key).find("Added in this draft") != std::string::npos);
+	      "Added to your changes. It goes on the site when the page is published.");
+	CHECK(album_row_html(*editor, prefix, tray_key).find("Added, not on the site yet") != std::string::npos);
 }
 
 TEST_CASE("a drafter's album add and remove are stored with a typed key they may not use, and Submit refuses it",

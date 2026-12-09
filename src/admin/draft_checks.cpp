@@ -46,11 +46,10 @@ namespace admin
 		const std::string not_usable = "That key is not one you can use here. Choose an image with Choose image….";
 
 		// Every image section's key, each section at fault marked, the first
-		// (in the draft's order) reported; then, when `placements` is given
-		// (Save draft, not Add or Delete section), every image's description
+		// (in the draft's order) reported; then every image's description
 		// (places_refusal).
 		draft_refusal page_images(const render_context& ctx, const page_snapshot& state,
-		                          const std::vector<placement>* placements, const page_draft_base& base)
+		                          const std::vector<placement>& placements, const page_draft_base& base)
 		{
 			const key_rule           rule{ctx};
 			draft_refusal            out;
@@ -86,12 +85,9 @@ namespace admin
 				}
 				to_describe.push_back(place);
 			}
-			if(placements != nullptr)
+			for(auto& mark: places_refusal(placements, places_with_images(ctx, std::move(to_describe))).marks)
 			{
-				for(auto& mark: places_refusal(*placements, places_with_images(ctx, std::move(to_describe))).marks)
-				{
-					out.marks.push_back(std::move(mark));
-				}
+				out.marks.push_back(std::move(mark));
 			}
 			if(!out.marks.empty())
 			{
@@ -349,20 +345,6 @@ namespace admin
 		return placements;
 	}
 
-	page_draft_base page_draft_base_of(const render_context& ctx, long long page_id,
-	                                   const std::optional<draft_entry>& draft)
-	{
-		page_draft_base base{.page_id = page_id, .live_sections = ctx.content.load_sections(page_id)};
-		if(draft.has_value())
-		{
-			if(const auto parsed = page_from_json(draft->payload.snapshot_json); parsed.has_value())
-			{
-				base.draft_sections = parsed->sections;
-			}
-		}
-		return base;
-	}
-
 	draft_refusal page_draft_refusal(const render_context& ctx, const page_snapshot& state,
 	                                 const std::vector<placement>& placements, const page_draft_base& base)
 	{
@@ -399,34 +381,7 @@ namespace admin
 			return refused(draft_field::slug, "Another page already uses that slug.",
 			               "another page already uses the slug '" + slug + "'.");
 		}
-		return page_images(ctx, state, &placements, base);
-	}
-
-	draft_refusal page_section_keys_refusal(const render_context& ctx, const page_snapshot& state,
-	                                        const page_draft_base& base)
-	{
-		return page_images(ctx, state, nullptr, base);
-	}
-
-	template<typename Entry>
-	std::optional<item_draft_base<Entry>> item_draft_base_of(const render_context& ctx, long long id,
-	                                                         const std::optional<draft_entry>& draft)
-	{
-		using traits    = item_traits<Entry>;
-		const auto live = traits::find(ctx.content, id);
-		if(!live.has_value())
-		{
-			return std::nullopt;
-		}
-		item_draft_base<Entry> base{.live = *live};
-		if(draft.has_value())
-		{
-			if(const auto parsed = traits::parse(draft->payload.snapshot_json); parsed.has_value())
-			{
-				base.draft_image_key = traits::image_key(*parsed);
-			}
-		}
-		return base;
+		return page_images(ctx, state, placements, base);
 	}
 
 	template<typename Entry>
@@ -497,12 +452,6 @@ namespace admin
 	template std::vector<image_place> item_image_places(const robot_entry&);
 	template std::vector<image_place> item_image_places(const sponsor_entry&);
 	template std::vector<image_place> item_image_places(const event_entry&);
-	template std::optional<item_draft_base<robot_entry>>
-	item_draft_base_of(const render_context&, long long, const std::optional<draft_entry>&);
-	template std::optional<item_draft_base<sponsor_entry>>
-	item_draft_base_of(const render_context&, long long, const std::optional<draft_entry>&);
-	template std::optional<item_draft_base<event_entry>>
-	item_draft_base_of(const render_context&, long long, const std::optional<draft_entry>&);
 	template draft_refusal item_draft_refusal(const render_context&, const robot_entry&, const std::vector<placement>&,
 	                                          const item_draft_base<robot_entry>&);
 	template draft_refusal item_draft_refusal(const render_context&, const sponsor_entry&,

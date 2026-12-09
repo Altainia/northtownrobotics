@@ -526,15 +526,18 @@ draft, listing each at `/admin/worklists/drafts` with a link to its editor.
 
 ### Drafts, and letting students work on the site
 
-Every change to a page, robot, sponsor or event is saved as a **draft** first: **Save draft** in the bar at the bottom of the
-editor keeps it without changing the public page, **Preview** shows the page as it will look, including
-anything typed and not yet saved (kept as a private unsaved copy that comes back when you reopen the
-editor, until you Save draft, Publish or discard it; its bar can Save draft, Publish or go back to editing), and **Publish draft…** (coaches and admins only) asks once, lists any
-`NEEDS-INPUT` text a visitor will not see, and puts it live. **Discard draft…** throws a draft away.
+Every change to a page, robot, sponsor or event is **saved as you go** into your own private copy:
+the bar at the bottom of the editor says "Saving…" and then "All changes saved", leaving the editor asks
+nothing, and reopening it shows your changes with "Your changes from <when> aren't submitted yet."
+Nobody else sees them. **Submit for review** hands them to the item's shared **draft** without changing
+the public page; **Preview** shows the page as it will look with your changes (the drafts list's Preview,
+and the editor's banner, show the submitted draft); **Publish…** (coaches and admins only) asks once,
+lists any `NEEDS-INPUT` text a visitor will not see, and puts your changes, or the submitted draft, live.
+**Discard my changes…** throws your own changes away and **Discard draft…** the shared draft.
 A new page, robot, sponsor or event starts **Not on site** (a new robot, sponsor or event has no draft
-until its first Save draft); **Unpublish…** takes a live one off the site and keeps it. A robot's
+until its first Submit for review); **Unpublish…** takes a live one off the site and keeps it. A robot's
 preview is its page, a sponsor's the whole sponsors section and an event's the whole schedule, each
-with the draft drawn in place.
+with the changes drawn in place.
 
 **Granting a student.** On `/admin/accounts`, open the student's **Manage** and use one of the two
 grants (offered on student, mentor and parent accounts only; a coach or admin already has both):

@@ -22,6 +22,7 @@
 #include "widgets/modal_dialog.hpp"
 #include "content/section_types.hpp"
 #include "media/manifest_document.hpp"
+#include "put_copy.hpp"
 
 namespace
 {
@@ -671,13 +672,11 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 	CHECK_FALSE(fx.content.find_robot("new-robot").has_value());
 
 	// Unsaved copies of both robots, two people's of the one deleted.
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, created.front().id, admin::draft_payload{},
-	                              std::nullopt));
-	REQUIRE(fx.drafts.put_unsaved(me + 100, admin::entity_kind::robot, created.front().id, admin::draft_payload{},
-	                              std::nullopt));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, created.front().id, admin::draft_payload{}));
+	REQUIRE(test_support::put_copy(fx.drafts, me + 100, admin::entity_kind::robot, created.front().id, admin::draft_payload{}));
 	const auto other = fx.content.find_robot("new-robot-2", false);
 	REQUIRE(other.has_value());
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, other->id, admin::draft_payload{}, std::nullopt));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, other->id, admin::draft_payload{}));
 
 	auto ed = admin::make_robot_editor(created.front().id, ctx);
 	REQUIRE(ed != nullptr);
@@ -2577,7 +2576,7 @@ TEST_CASE("item_draft_refusal refuses a robot as Save draft does, in the same wo
 	state.slug           = t.slug;
 	state.hero_asset_key = t.key;
 	auto       ctx       = fx.context();
-	const auto base      = admin::item_draft_base_of<robot_entry>(ctx, robot, std::nullopt);
+	const auto base      = std::optional{admin::item_draft_base<robot_entry>{.live = *fx.content.find_robot_by_id(robot)}};
 	REQUIRE(base.has_value());
 	const auto refusal = admin::item_draft_refusal(ctx, state, {}, *base);
 	CHECK(refusal.sentence == t.sentence);
@@ -2599,7 +2598,7 @@ TEST_CASE("item_draft_refusal passes a robot's tray photo with its alt text, and
 
 	auto state           = *fx.content.find_robot_by_id(robot);
 	state.hero_asset_key = photo.key;
-	const auto base      = *admin::item_draft_base_of<robot_entry>(ctx, robot, std::nullopt);
+	const auto base      = admin::item_draft_base<robot_entry>{.live = *fx.content.find_robot_by_id(robot)};
 	const std::vector<admin::placement> placed{
 	  {.where = "robot-hero", .key = photo.key, .alt_text = "Sparky at the pit", .from_tray = true}};
 	CHECK_FALSE(admin::item_draft_refusal(ctx, state, placed, base));
@@ -2608,14 +2607,9 @@ TEST_CASE("item_draft_refusal passes a robot's tray photo with its alt text, and
 	// though the drafter may not see it.
 	state.hero_asset_key = "staff.coach-rivera";
 	CHECK(admin::item_draft_refusal(ctx, state, {}, base));
-	admin::draft_payload payload;
-	payload.snapshot_json = admin::to_json(state);
-	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
-	const auto with_draft =
-	  admin::item_draft_base_of<robot_entry>(ctx, robot, fx.drafts.find(admin::entity_kind::robot, robot));
-	REQUIRE(with_draft.has_value());
-	CHECK(with_draft->draft_image_key == "staff.coach-rivera");
-	CHECK_FALSE(admin::item_draft_refusal(ctx, state, {}, *with_draft));
+	auto with_draft            = base;
+	with_draft.draft_image_key = "staff.coach-rivera";
+	CHECK_FALSE(admin::item_draft_refusal(ctx, state, {}, with_draft));
 }
 
 TEST_CASE("item_draft_refusal refuses a sponsor as Save draft does, and completes a bare domain")
@@ -2650,7 +2644,7 @@ TEST_CASE("item_draft_refusal refuses a sponsor as Save draft does, and complete
 	state.url            = t.url;
 	state.logo_asset_key = t.key;
 	auto       ctx       = fx.context();
-	const auto base      = admin::item_draft_base_of<sponsor_entry>(ctx, sponsor, std::nullopt);
+	const auto base      = std::optional{admin::item_draft_base<sponsor_entry>{.live = *fx.content.find_sponsor_by_id(sponsor)}};
 	REQUIRE(base.has_value());
 	const auto refusal = admin::item_draft_refusal(ctx, state, {}, *base);
 	CHECK(refusal.sentence == t.sentence);
@@ -2704,7 +2698,7 @@ TEST_CASE("item_draft_refusal refuses an event as Save draft does, in the same w
 	                     : state.has_end_time ? Wt::WDateTime::fromString(t.date + "T" + t.end_time, admin::datetime_format)
 	                                          : Wt::WDateTime{};
 	auto       ctx  = fx.context();
-	const auto base = admin::item_draft_base_of<event_entry>(ctx, event, std::nullopt);
+	const auto base = std::optional{admin::item_draft_base<event_entry>{.live = *fx.content.find_event_by_id(event)}};
 	REQUIRE(base.has_value());
 	const auto refusal = admin::item_draft_refusal(ctx, state, {}, *base);
 	CHECK(refusal.sentence == t.sentence);
@@ -2764,8 +2758,8 @@ TEST_CASE("Preview with typed changes stores a copy and does not write the draft
 	CHECK(season_of_copy(fx, robot) == "Reefscape");
 	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot);
 	REQUIRE(copy.has_value());
-	// No draft when Preview was pressed: the copy is based on none.
-	CHECK_FALSE(copy->base_version.has_value());
+	// Begun from the robot as it stands: its revision now.
+	CHECK(copy->base_item_revision == fx.drafts.item_revision(admin::entity_kind::robot, robot));
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
 	CHECK(fx.content.find_robot_by_id(robot)->season.empty());
 	if(scripted)
@@ -2819,11 +2813,9 @@ TEST_CASE("opening the editor with a copy loads it and shows the note")
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted"), std::nullopt,
 	                       me, 0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept"),
-	                              version));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept")));
 	// Someone else's copy of the same robot is never this person's.
-	REQUIRE(fx.drafts.put_unsaved(me + 1000, admin::entity_kind::robot, robot,
-	                              sparky_with_season(fx, robot, "Not mine"), version));
+	REQUIRE(test_support::put_copy(fx.drafts, me + 1000, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Not mine")));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(robot, ctx);
@@ -2860,8 +2852,7 @@ TEST_CASE("Discard draft… ends this person's copy with it, and Discard my chan
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted"), std::nullopt,
 	                       me, 0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept"),
-	                              version));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept")));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(robot, ctx);
@@ -2877,8 +2868,7 @@ TEST_CASE("Discard draft… ends this person's copy with it, and Discard my chan
 	// A draft and a copy, then Discard my changes…: asked first, in the popup.
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted again"),
 	                       std::nullopt, me, 0) == admin::draft_save::saved);
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept again"),
-	                              fx.drafts.find(admin::entity_kind::robot, robot)->version));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept again")));
 	auto again = admin::make_robot_editor(robot, ctx);
 	click(*again, "discard-mine");
 	auto* const dialog = find_by_id<ui::modal_dialog>(*again, "editor-dialog");
@@ -2906,8 +2896,7 @@ TEST_CASE("Submit from a loaded copy whose base is stale is refused and keeps th
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted"), std::nullopt,
 	                       me, 0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept"),
-	                              version));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept")));
 	// Someone saves the draft after the copy was made.
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Newer"), version, me, 0) ==
 	        admin::draft_save::saved);
@@ -2939,8 +2928,7 @@ TEST_CASE("Submit for review ends the copy")
 	const auto     robot = add_sparky(fx);
 	const auto     me    = fx.sign_in_as(auth::role::admin);
 	// A copy made with no draft, and still none: its base holds.
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept"),
-	                              std::nullopt));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept")));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(robot, ctx);
@@ -2961,8 +2949,7 @@ TEST_CASE("Publish from a loaded copy submits it first, publishes, and ends the 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
 	const auto     me    = fx.sign_in_as(auth::role::admin);
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept"),
-	                              std::nullopt));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept")));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(robot, ctx);
@@ -2979,8 +2966,7 @@ TEST_CASE("Publish from a loaded copy submits it first, publishes, and ends the 
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Same"), std::nullopt, me,
 	                       0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Same"),
-	                              version));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Same")));
 	auto same = admin::make_robot_editor(robot, ctx);
 	click(*same, "publish-robot");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
@@ -3002,7 +2988,7 @@ TEST_CASE("a copy a takedown took a photo out of says so in the note, until the 
 	typed.hero_asset_key = "coach.photo";
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(typed);
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, payload, std::nullopt));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, payload));
 
 	auto ctx = fx.context();
 	{
@@ -3036,8 +3022,7 @@ TEST_CASE("a loaded copy typed back to the draft goes when Preview finds nothing
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted"), std::nullopt,
 	                       me, 0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept"),
-	                              version));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept")));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(robot, ctx);
@@ -3084,7 +3069,7 @@ TEST_CASE("a copy that cannot be read is said so, with Discard my changes…")
 	const auto     me    = fx.sign_in_as(auth::role::admin);
 	admin::draft_payload broken;
 	broken.snapshot_json = "{not json";
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, broken, std::nullopt));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, broken));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(robot, ctx);
@@ -3204,14 +3189,12 @@ TEST_CASE("Discard my changes in a tab whose copy another tab replaced keeps the
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted"), std::nullopt,
 	                       me, 0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Older"),
-	                              version));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Older")));
 
 	auto ctx    = fx.context();
 	auto loaded = admin::make_robot_editor(robot, ctx);
 	// Another tab of the same person stores newer typing.
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Newer"),
-	                              version));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Newer")));
 
 	click(*loaded, "discard-mine");
 	click(*loaded, "discard-mine-confirm");

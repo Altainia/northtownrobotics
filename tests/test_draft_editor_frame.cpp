@@ -33,15 +33,16 @@ namespace
 	{
 		editor_fixture              fx{"draft-editor-frame"};
 		render_context              ctx{fx.context()};
-		Wt::WContainerWidget*       form;
+		admin::working_form*        form;
 		ui::modal_dialog*           dialog;
 		std::unique_ptr<admin::draft_editor_frame> frame;
 		int                         previews{0};
 
 		explicit frame_fixture(Wt::WApplication& app, admin::frame_words words = page_words()):
-		  form{app.root()->addNew<Wt::WContainerWidget>()},
+		  form{app.root()->addNew<admin::working_form>()},
 		  dialog{app.root()->addNew<ui::modal_dialog>("editor-dialog", "Confirm")},
-		  frame{std::make_unique<admin::draft_editor_frame>(form, "page-editor-form", std::move(words), *dialog, ctx)}
+		  frame{std::make_unique<admin::draft_editor_frame>(form, "page-editor-form", std::move(words), *dialog, ctx,
+		                                                    admin::working_hooks{.owner = fx.session.user_id})}
 		{
 		}
 
@@ -61,7 +62,7 @@ namespace
 	};
 }
 
-TEST_CASE("bar for a drafter has Save draft and Preview, no Publish")
+TEST_CASE("bar for a drafter has Submit for review and Preview, no Publish")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -71,12 +72,12 @@ TEST_CASE("bar for a drafter has Save draft and Preview, no Publish")
 
 	auto* const save = find_by_id<Wt::WPushButton>(*f.form, "save-draft");
 	REQUIRE(save != nullptr);
-	CHECK(save->text().toUTF8() == "Save draft");
+	CHECK(save->text().toUTF8() == "Submit for review");
 	CHECK(f.frame->save_button() == save);
 	// The one action a drafter's screen is for.
 	CHECK(save->hasStyleClass("button-primary"));
-	// A button the server answers (preview-unsaved spec), never a link the
-	// browser follows: a press asks whether anything is unsaved.
+	// A button the server answers, never a link the browser follows: a
+	// press stores the form first.
 	auto* const preview = find_by_id<Wt::WPushButton>(*f.form, "preview-draft");
 	REQUIRE(preview != nullptr);
 	CHECK(preview->text().toUTF8() == "Preview");
@@ -99,11 +100,9 @@ TEST_CASE("bar for a publisher with a draft labels Publish draft…")
 	auto* const publish = find_by_id<Wt::WPushButton>(*f.form, "publish-page");
 	REQUIRE(publish != nullptr);
 	CHECK(f.frame->publish_button() == publish);
-	// The server's own text is what a browser without JavaScript keeps;
-	// the clean label is what form_dirty.js shows with it.
-	CHECK(publish->text().toUTF8() == "Publish…");
-	CHECK(publish->attributeValue("data-clean-label").toUTF8() == "Publish draft…");
-	CHECK(publish->attributeValue("data-dirty-label").toUTF8() == "Save & publish…");
+	// Its own words, with or without JavaScript: nothing follows a form.
+	CHECK(publish->text().toUTF8() == "Publish draft…");
+	CHECK(publish->attributeValue("data-dirty-for").empty());
 	CHECK(find_by_id<Wt::WPushButton>(*f.form, "discard-draft") != nullptr);
 	CHECK(f.frame->save_button()->hasStyleClass("button-secondary"));
 }
@@ -133,7 +132,7 @@ TEST_CASE("banner for an unreadable draft says so")
 	f.frame->add_banner(f.form, state);
 
 	CHECK(text_of(*f.form, "draft-banner-text") ==
-	      "The saved draft could not be read, so this shows the live page. Save draft replaces it.");
+	      "The saved draft could not be read, so this shows the live page. Submit for review replaces it.");
 	CHECK(find_by_id<Wt::WWidget>(*f.form, "draft-banner-older") == nullptr);
 	CHECK(find_by_id<Wt::WAnchor>(*f.form, "draft-banner-preview") != nullptr);
 }

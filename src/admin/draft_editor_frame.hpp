@@ -42,21 +42,6 @@ namespace admin
 	// The Live / Not on site pill.
 	void add_state_pill(Wt::WContainerWidget* parent, bool live);
 
-	// A version-checked draft write refused as stale: someone saved the
-	// draft again (`draft_still_there`) or discarded it since this editor
-	// loaded it, or, `from_copy`, since the person's unsaved changes were
-	// made. Reload does not help a copy (it loads the copy again), so that
-	// sentence says to discard them instead. A copy made with no draft to
-	// base it on (`copy_had_draft` false) is stale when a draft has been
-	// saved since, or when the live item was published, unpublished or
-	// reverted since (draft_db::save's expected_revision).
-	std::string stale_draft_sentence(bool draft_still_there, bool from_copy, bool copy_had_draft = true);
-
-	// What "Discard them" says when the copy it discarded had been replaced
-	// since the editor loaded it, by the same person's Preview in another
-	// tab: that newer copy is kept, and the rebuilt form shows it.
-	inline constexpr std::string_view newer_unsaved_words = "Your newer unsaved changes from another tab are shown.";
-
 	// The working copy's words (working-copy spec): the bar's save status,
 	// which resources/js/working_copy.js shows from the status element's
 	// data attributes, and what the editor says when a store fails or finds
@@ -168,11 +153,6 @@ namespace admin
 		// The live row has a recorded change since the draft's
 		// based_on_revision (read only with a readable draft).
 		bool                       draft_older{false};
-		// Right after Save draft: Save draft's clean label is "Saved ✓".
-		bool                       just_saved{false};
-		// Right after Publish: Publish's clean label is a disabled
-		// "Published ✓".
-		bool                       just_published{false};
 		// publish_refusal(session, {}) is empty: Publish, Unpublish and
 		// Delete are offered.
 		bool                       publisher{false};
@@ -182,10 +162,11 @@ namespace admin
 		// goes (this person's copy, else the draft, else live); the
 		// banner links the shared draft's, at <preview_path>/draft.
 		std::string                preview_path;
-		// When the fields were loaded from this person's unsaved copy: when
+		// When the fields were loaded from this person's working copy: when
 		// it was stored (the note under the banner).
 		std::optional<Wt::WDateTime> unsaved_from;
-		// That copy could not be read: the note offers only Discard them.
+		// That copy could not be read: the note says the form shows what is
+		// saved.
 		bool                         unsaved_unreadable{false};
 		// A person-photo takedown took a photo out of that copy.
 		bool                         unsaved_photo_removed{false};
@@ -195,10 +176,12 @@ namespace admin
 	};
 
 	// The parts every draft editor shares (drafts spec §7): the draft banner,
-	// the bottom bar (Discard draft…, Preview, Save draft, Publish…), the
+	// the working copy's note, the bottom bar (the save status, Discard my
+	// changes…, Discard draft…, Preview, Submit for review, Publish…), the
 	// "This <kind>" block (Unpublish…, Delete <kind>…) and the confirmation
 	// host. The editor owns its content fields and every handler; the frame
-	// builds the controls, asks the questions and keeps form_dirty.js's marks.
+	// builds the controls, asks the questions and stores the working copy
+	// (working-copy spec).
 	//
 	// A WObject so the dialog's closed() can name it as the connection's
 	// target, which disconnects when the frame goes first. Each add_* builds
@@ -208,18 +191,11 @@ namespace admin
 	class draft_editor_frame: public Wt::WObject
 	{
 	public:
-		// `form` is the container form_dirty.js watches (given `form_id`
-		// here); `confirm_dialog` is the screen's one confirmation popup,
-		// built in its constructor, never in an Ajax update.
-		draft_editor_frame(Wt::WContainerWidget* form,
-		                   std::string           form_id,
-		                   frame_words           words,
-		                   ui::modal_dialog&     confirm_dialog,
-		                   const render_context& ctx);
-		// A drafted editor (working-copy spec): `form` is stored as the
-		// person goes (ui::track_working), never tracked by form_dirty.js's
-		// baselines. The bar is the working bar, and every store goes
-		// through store_now.
+		// `form` is stored as the person goes (ui::track_working, given
+		// `form_id` here), never tracked by form_dirty.js's baselines, and
+		// every store goes through store_now; `confirm_dialog` is the
+		// screen's one confirmation popup, built in its constructor, never
+		// in an Ajax update.
 		draft_editor_frame(working_form*         form,
 		                   std::string           form_id,
 		                   frame_words           words,
@@ -229,11 +205,11 @@ namespace admin
 
 		// The draft banner (#draft-banner), nothing without a draft.
 		void add_banner(Wt::WContainerWidget* parent, const frame_state& state);
-		// The note for fields loaded from this person's unsaved copy
-		// (#unsaved-note), nothing without one: when it was stored, and
-		// "Discard them" (#discard-unsaved), which asks first and then calls
-		// on_discard. Save draft and Preview are the bar's.
-		void add_unsaved_note(Wt::WContainerWidget* parent, const frame_state& state, std::function<void()> on_discard);
+		// The note for fields loaded from this person's working copy
+		// (#unsaved-note), nothing without one: "Your changes from <when>
+		// aren't submitted yet." (or that they could not be read), and a
+		// takedown's line. Discard my changes… is the bar's.
+		void add_unsaved_note(Wt::WContainerWidget* parent, const frame_state& state);
 		// Where a confirmation goes without JavaScript (#editor-confirm-host):
 		// at the top of the form, where a page load puts the reader.
 		Wt::WContainerWidget* add_confirm_host(Wt::WContainerWidget* parent);
@@ -273,27 +249,14 @@ namespace admin
 		// popup (the control that opened it may be rebuilt away).
 		void set_focus_target(Wt::WWidget* target);
 
-		// form_dirty.js: clean after a write (mark_saved when the last bar
-		// was built just_saved); judged by the fields again after the server
-		// heard of one typed (an image key typed and left: put back, it is no
-		// change); and dirty whatever the fields hold after a change the
-		// browser did not type (a picked image, or the preview's copy after a
-		// refused leave).
-		//
-		// In working mode: mark_clean resets working_copy.js's state for the
-		// form just rebuilt; recheck_dirty and mark_dirty (a key typed and
-		// left, an image picked: the server heard of a change) store at once;
-		// mark_restored does nothing (a stored copy loses nothing on leaving).
+		// working_copy.js: mark_clean resets its state for the form just
+		// rebuilt; recheck_dirty and mark_dirty (a key typed and left, an
+		// image picked: the server heard of a change) store at once.
 		void mark_clean();
 		void recheck_dirty();
 		void mark_dirty();
-		// Dirty, from the person's stored unsaved copy: leaving asks nothing
-		// until they type again (ui::mark_restored).
-		void mark_restored();
 
-		// Leaves the editor for `path` (Preview): the form is marked clean
-		// first, so neither the leave question nor the browser's own
-		// "Leave page?" asks about typing the press has just kept. With
+		// Leaves the editor for `path` (Preview, after its store). With
 		// JavaScript this session moves in place (the screen is retired, so
 		// the caller returns at once); without, a redirect.
 		void leave_for(const std::string& path);
@@ -303,7 +266,7 @@ namespace admin
 		Wt::WPushButton* save_button() const { return m_save.get(); }
 		Wt::WPushButton* publish_button() const { return m_publish.get(); }
 
-		// ── The working copy (working-mode frames only) ─────────────────────
+		// ── The working copy ────────────────────────────────────────────────
 		// After every build: the payload the copy is measured against (the
 		// form as it shows the draft, else live, read through the same
 		// payload function as every store, so an untouched form is no
@@ -345,20 +308,11 @@ namespace admin
 		// working_copy.js's state after a store: `seq` 0 for a press's.
 		void tell_browser(int seq, store_outcome outcome);
 		void show_discard_mine();
-		void add_working_bar(Wt::WContainerWidget*    parent,
-		                     const frame_state&       state,
-		                     std::function<void()>    on_save,
-		                     std::function<void()>    on_publish,
-		                     std::function<void(int)> on_discard,
-		                     std::function<void()>    on_preview,
-		                     std::function<void()>    on_discard_mine);
 
 		std::string                 m_form_id;
 		frame_words                 m_words;
-		// Working mode: the drafts store and the editor's hooks, null and
-		// empty for the preview's frame.
+		// The drafts store and the editor's hooks.
 		draft_db*                   m_drafts{nullptr};
-		working_form*               m_working{nullptr};
 		working_hooks               m_hooks;
 		draft_payload               m_store_base;
 		// What this tab last stored (or loaded from the copy): a takedown's
@@ -382,7 +336,6 @@ namespace admin
 		Wt::Core::observing_ptr<Wt::WPushButton>      m_save;
 		Wt::Core::observing_ptr<Wt::WPushButton>      m_publish;
 		Wt::Core::observing_ptr<Wt::WWidget>          m_focus_target;
-		bool                                          m_just_saved{false};
 		std::optional<confirmation>                   m_confirm;
 	};
 } // namespace admin

@@ -117,14 +117,6 @@ namespace admin
 			c.payload.snapshot_json = row->snapshot_json;
 			c.payload.placements    = placements_from_json(row->placements_json);
 			c.payload.album_changes = album_changes_from_json(row->album_changes_json);
-			if(row->has_base_version)
-			{
-				c.base_version = row->base_version;
-			}
-			if(row->has_base_revision)
-			{
-				c.base_revision = row->base_revision;
-			}
 			c.payload.raw_fields  = raw_fields_from_json(row->raw_fields_json);
 			c.saved_at            = row->saved_at;
 			c.photo_removed       = row->photo_removed;
@@ -243,6 +235,33 @@ namespace admin
 			  .resultValue();
 		}
 
+		// Draft migration version 6 (see draft_migrations).
+		void retire_copy_base_columns(Wt::Dbo::Session& session)
+		{
+			const auto old_columns =
+			  session
+			    .query<int>("select count(*) from pragma_table_info('unsaved_copy') where name in "
+			                "('has_base_version', 'base_draft_version', 'has_base_revision', 'base_revision')")
+			    .resultValue();
+			if(old_columns == 0)
+			{
+				return;
+			}
+			// Renamed first, so today's CREATE statement makes the new table
+			// under its own name; the old table's uniqueness index goes with
+			// it, and draft_db's constructor builds it again on the new one.
+			session.execute("alter table unsaved_copy rename to unsaved_copy_retired");
+			session.execute(unsaved_copy_creation_sql());
+			std::string columns;
+			for(const auto& name:
+			    session.query<std::string>("select name from pragma_table_info('unsaved_copy')").resultList())
+			{
+				columns += (columns.empty() ? "\"" : ", \"") + name + "\"";
+			}
+			session.execute("insert into unsaved_copy (" + columns + ") select " + columns + " from unsaved_copy_retired");
+			session.execute("drop table unsaved_copy_retired");
+		}
+
 		// The draft domain's first migration. Every deployed northtown.db that
 		// has drafts is stamped "draft" = 1 and holds only content_draft.
 		std::vector<db::migrator::migration> draft_migrations()
@@ -277,9 +296,8 @@ namespace admin
 			        // guarded on sqlite_master) and the copy's version, the
 			        // revision it started from and its raw fields (each
 			        // guarded on pragma_table_info, because version 2 creates
-			        // unsaved_copy from today's persist()). The old base
-			        // columns are kept, unread by the working copy, until the
-			        // unsaved-copy API that reads them is retired.
+			        // unsaved_copy from today's persist()). Version 6 retires
+			        // the old base columns.
 			        db::migrator::migration{5, "The working copy and the item revision",
 			                                [](Wt::Dbo::Session& session) {
 				                                if(!table_exists(session, "item_revision"))
@@ -294,7 +312,17 @@ namespace admin
 				                                add_copy_column(session, "base_item_revision",
 				                                                "bigint not null default 0");
 				                                add_copy_column(session, "raw_fields_json", "text not null default ''");
-			                                }}};
+			                                }},
+			        // The unsaved-copy API's base columns, unread since the
+			        // working copy (whose one staleness check is
+			        // base_item_revision): the table is rebuilt from today's
+			        // persist(), keeping every row and every column it still
+			        // has, because SQLite before 3.35 cannot drop a column.
+			        // Guarded on pragma_table_info: a table version 2 created
+			        // from today's persist() never had them (version 4 adds
+			        // two of them back, which this then takes out again).
+			        db::migrator::migration{6, "The working copy: the old base columns retired",
+			                                [](Wt::Dbo::Session& session) { retire_copy_base_columns(session); }}};
 		}
 
 		// The image keys a payload of `kind` uses: the rule image_keys_of
@@ -390,7 +418,7 @@ namespace admin
 
 		// Outside the migration, as contact_read's is, so a fresh database and
 		// an upgraded one both gain it: one copy per owner per item, which
-		// put_unsaved's upsert relies on. Guarded rather than left to throw,
+		// store_working relies on. Guarded rather than left to throw,
 		// because draft_db is constructed once per session; it can fail only
 		// on duplicate rows already present.
 		try
@@ -426,8 +454,7 @@ namespace admin
 	}
 
 	draft_save draft_db::save(entity_kind kind, long long entity_id, const draft_payload& payload,
-	                          std::optional<int> expected_version, long long actor, long long based_on_revision,
-	                          std::optional<long long> expected_revision)
+	                          std::optional<int> expected_version, long long actor, long long based_on_revision)
 	{
 		auto guard = db::begin_immediate(*m_conn, m_dbo);
 		if(!guard)
@@ -448,7 +475,7 @@ namespace admin
 
 			if(!expected_version)
 			{
-				if(row || (expected_revision.has_value() && *expected_revision != based_on_revision))
+				if(row)
 				{
 					return draft_save::stale;
 				}
@@ -641,8 +668,9 @@ namespace admin
 				}
 			}
 
-			// As put_unsaved stamps: whole milliseconds, always later than the
-			// copy it replaces.
+			// Whole milliseconds (all the database keeps), and always later
+			// than the copy it replaces, even for two stores in one
+			// millisecond: the editor's note says when the copy was stored.
 			auto stamp = Wt::WDateTime{std::chrono::time_point_cast<std::chrono::milliseconds>(
 			  Wt::WDateTime::currentDateTime().toTimePoint())};
 			if(row && stamp <= row->saved_at)
@@ -666,7 +694,8 @@ namespace admin
 			}
 			else
 			{
-				// Filled before add(), as put_unsaved's is.
+				// Filled before add(): a modify() on a row just added leaves it
+				// in the session's dirty list after the commit.
 				auto fresh                = std::make_unique<unsaved_copy_record>();
 				fresh->owner_id           = owner;
 				fresh->entity_kind_name   = kind_name;
@@ -752,81 +781,6 @@ namespace admin
 		return to_copy(row);
 	}
 
-	bool draft_db::put_unsaved(long long owner, entity_kind kind, long long entity_id, const draft_payload& payload,
-	                           std::optional<int> base_version, std::optional<long long> base_revision)
-	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
-		if(!guard)
-		{
-			return false;
-		}
-		try
-		{
-			const std::string kind_name{to_string(kind)};
-			auto              row = m_dbo.find<unsaved_copy_record>()
-			             .where("owner_id = ?")
-			             .bind(owner)
-			             .where("entity_kind = ?")
-			             .bind(kind_name)
-			             .where("entity_id = ?")
-			             .bind(entity_id)
-			             .resultValue();
-			// saved_at is how an editor tells the copy it loaded from a newer one
-			// (discard_unsaved compares it), and the database keeps only whole
-			// milliseconds. So the stamp is whole milliseconds, and always later
-			// than the copy it replaces, even for two stores in one millisecond.
-			auto stamp = Wt::WDateTime{std::chrono::time_point_cast<std::chrono::milliseconds>(
-			  Wt::WDateTime::currentDateTime().toTimePoint())};
-			if(row && stamp <= row->saved_at)
-			{
-				stamp = row->saved_at.addMSecs(1);
-			}
-			const auto fill = [&](unsaved_copy_record& r)
-			{
-				r.snapshot_json      = payload.snapshot_json;
-				r.placements_json    = placements_to_json(payload.placements);
-				r.album_changes_json = album_changes_to_json(payload.album_changes);
-				r.has_base_version   = base_version.has_value();
-				r.base_version       = base_version.value_or(0);
-				// Only with no draft base: a draft version says it all.
-				r.has_base_revision  = !base_version.has_value() && base_revision.has_value();
-				r.base_revision      = r.has_base_revision ? *base_revision : 0;
-				r.raw_fields_json    = raw_fields_to_json(payload.raw_fields);
-				r.saved_at           = stamp;
-				r.photo_removed      = false;
-				r.copy_version       = next_copy_version(m_dbo, owner, kind, entity_id, r.copy_version);
-			};
-			if(row)
-			{
-				fill(*row.modify());
-			}
-			else
-			{
-				// Filled before add(): a modify() on a row just added leaves it
-				// in the session's dirty list after the commit.
-				auto fresh                = std::make_unique<unsaved_copy_record>();
-				fresh->owner_id           = owner;
-				fresh->entity_kind_name   = kind_name;
-				fresh->entity_id          = entity_id;
-				fresh->base_item_revision = revision_of(m_dbo, kind, entity_id);
-				fill(*fresh);
-				m_dbo.add(std::move(fresh));
-			}
-			m_dbo.flush();
-			guard->commit();
-			return true;
-		}
-		catch(const std::exception& e)
-		{
-			std::cerr << "draft_db: storing an unsaved copy failed: " << e.what() << "\n";
-			// Caught here, so the guard would COMMIT on scope exit whatever
-			// was flushed before the failure: roll it back (which also
-			// forgets the session's cached changes).
-			guard->rollback();
-			return false;
-		}
-	}
-
 	bool draft_db::discard_unsaved(long long owner, entity_kind kind, long long entity_id)
 	{
 		try
@@ -836,37 +790,6 @@ namespace admin
 			  .bind(owner)
 			  .bind(std::string{to_string(kind)})
 			  .bind(entity_id);
-			t.commit();
-			return true;
-		}
-		catch(const std::exception& e)
-		{
-			std::cerr << "draft_db: discarding an unsaved copy failed: " << e.what() << "\n";
-			forget_unflushed(m_dbo);
-			return false;
-		}
-	}
-
-	bool draft_db::discard_unsaved(long long owner, entity_kind kind, long long entity_id, const Wt::WDateTime& saved_at)
-	{
-		try
-		{
-			// Finds, then deletes: the write lock first (BEGIN IMMEDIATE), so
-			// the delete waits for another writer rather than failing at once
-			// with "database is locked" and leaving the copy behind.
-			db::read_then_write t{*m_conn, m_dbo};
-			auto                 row = m_dbo.find<unsaved_copy_record>()
-			                     .where("owner_id = ?")
-			                     .bind(owner)
-			                     .where("entity_kind = ?")
-			                     .bind(std::string{to_string(kind)})
-			                     .where("entity_id = ?")
-			                     .bind(entity_id)
-			                     .resultValue();
-			if(row && row->saved_at == saved_at)
-			{
-				row.remove();
-			}
 			t.commit();
 			return true;
 		}

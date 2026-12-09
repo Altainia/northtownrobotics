@@ -19,13 +19,17 @@ namespace ui
 	class modal_dialog;
 }
 
-// An album edited inside a draft (drafts spec §5): its photos as the draft
-// has them, from a fresh read of the image list, with what the draft adds and
-// removes marked; "Add image to this album" (the picker, with the tray and
-// the photo's words in this album: alt text, credit and Decorative, one of
-// them required) or, without JavaScript, plain fields; and each
-// photo's "Remove from this album". Every change writes the draft, never the
-// image list: only Publish changes the album on the site. A page's gallery
+// An album edited inside the person's working copy (drafts spec §5, the
+// working-copy spec): its photos as the copy (else the draft) has them, from
+// a fresh read of the image list, with what it adds and removes marked
+// ("Added, not on the site yet", "Removed, still on the site"); "Add image to
+// this album" (the picker, with the tray and the photo's words in this album:
+// alt text, credit and Decorative, one of them required) or, without
+// JavaScript, plain fields; and each photo's "Remove from this album". Every
+// change stores the working copy, never the draft or the image list: Submit
+// for review hands it to the draft, and only Publish changes the album on the
+// site. (The struct and field names still say "draft": the album's name in
+// the changes, album_names::draft, is the one the draft will carry.) A page's gallery
 // section and a robot's gallery are the two callers, so the two ask the same
 // questions and refuse the same things.
 namespace admin
@@ -43,11 +47,10 @@ namespace admin
 		std::string draft;
 	};
 
-	// What a host's write did. `refusal` set: the editor's own checks, the
-	// ones Save draft runs (valid()), refused what is typed; the editor has
-	// said why on its screen (field errors and its summary), `refusal` is
-	// that sentence for a popup to repeat, and nothing was written. Unset:
-	// `saved` says how the write went.
+	// What a host's write did. `refusal` set: the store did not happen (it
+	// failed, another tab holds the copy, or the sign-in or grant is gone);
+	// the editor has said why, `refusal` is that sentence for a popup to
+	// repeat, and nothing was written. Unset: `saved` says how it went.
 	struct album_write
 	{
 		draft_save                 saved{draft_save::failed};
@@ -61,27 +64,26 @@ namespace admin
 	{
 		// "page", "robot": "It goes on the site when the <kind> is published."
 		std::string kind_noun;
-		// The editor's own re-check for a draft write from a press on the
+		// The editor's own re-check for a store from a press on the
 		// list (the sign-in first, then the grant and the item still there):
 		// false when it has already said why, or the sign-in has ended.
 		std::function<bool(const std::string& verb)> may_write;
 		// The item is still there (an add refuses in the popup otherwise).
 		std::function<bool()> exists;
-		// The placements the editor holds now (the draft's, and any made
-		// since), and the saved draft's album changes.
+		// The placements the editor holds now (the copy's or the draft's,
+		// and any made since), and the album changes the form holds.
 		std::function<const std::vector<placement>&()> placements;
 		std::function<std::vector<album_change>()>     saved_changes;
-		// Writes the draft with what is typed: the placements the editor
-		// would write, passed through `edit`, and `changes`. What is typed is
-		// checked first exactly as Save draft checks it (the editor's
-		// valid(), a drafter's image keys among it), because the write saves
-		// it: an album change is never a way round Save draft's refusals.
+		// Stores the working copy with what is typed: the placements the
+		// editor would store, passed through `edit`, and `changes`. A store
+		// like any other: no Submit checks, which Submit and Publish ask.
 		std::function<album_write(const std::function<void(std::vector<placement>&)>& edit,
 		                          std::vector<album_change>                          changes)>
 		  write;
-		// After a write: the editor reloaded and rebuilt, marked clean.
+		// After a store: the editor reloaded and rebuilt from the copy.
 		std::function<void()> rebuilt;
-		// A write refused as stale, from a press on the list.
+		// A store refused because another tab holds the copy, from a press
+		// on the list.
 		std::function<void()> report_stale;
 		std::function<void(const std::string&)> report;
 		std::function<void(const std::string&)> announce;
@@ -121,8 +123,8 @@ namespace admin
 		void build_form(Wt::WContainerWidget* host, const album_block& block, bool coach);
 		void submit_form(const album_block& block, const form_field& key, const place_fields& words,
 		                 const form_field& caption);
-		// The add (or the undoing of a removal) and its placement, written
-		// to the draft with what is typed. False, said through `refuse`,
+		// The add (or the undoing of a removal) and its placement, stored in
+		// the working copy with what is typed. False, said through `refuse`,
 		// when refused; through `refuse_typed`, as the editor's own
 		// sentence, when what is typed is what was refused. Undoing a
 		// removal asks for no words and keeps none: the live photo keeps its

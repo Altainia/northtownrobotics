@@ -14,6 +14,7 @@
 #include "auth/capability.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "content/section_types.hpp"
+#include "put_copy.hpp"
 
 #include <Wt/Dbo/backend/Sqlite3.h>
 
@@ -850,9 +851,9 @@ TEST_CASE("deleting a page records the sections the delete cascades away, and re
 	save_draft_as(fx, frc, "Drafted", me);
 	save_draft_as(fx, alumni, "Alumni draft", me);
 	// Two people's unsaved copies of the page, and one of the other page.
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, frc, admin::draft_payload{}, std::nullopt));
-	REQUIRE(fx.drafts.put_unsaved(me + 100, admin::entity_kind::page, frc, admin::draft_payload{}, 1));
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, alumni, admin::draft_payload{}, 1));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::page, frc, admin::draft_payload{}));
+	REQUIRE(test_support::put_copy(fx.drafts, me + 100, admin::entity_kind::page, frc, admin::draft_payload{}));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::page, alumni, admin::draft_payload{}));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);
@@ -1491,7 +1492,7 @@ TEST_CASE("page_draft_refusal refuses a page's fields as Save draft does, in the
 	state.page.slug  = slug;
 	state.page.title = title;
 	auto       ctx     = fx.context();
-	const auto refusal = admin::page_draft_refusal(ctx, state, {}, admin::page_draft_base_of(ctx, page, std::nullopt));
+	const auto refusal = admin::page_draft_refusal(ctx, state, {}, admin::page_draft_base{.page_id = page, .live_sections = fx.content.load_sections(page)});
 	CHECK(refusal.sentence == sentence);
 	REQUIRE_FALSE(refusal.marks.empty());
 	CHECK(refusal.marks.front().field ==
@@ -1501,7 +1502,7 @@ TEST_CASE("page_draft_refusal refuses a page's fields as Save draft does, in the
 
 	// The page's own slug and title, unchanged, are nothing to refuse.
 	CHECK_FALSE(admin::page_draft_refusal(ctx, live_snapshot(fx, page), {},
-	                                      admin::page_draft_base_of(ctx, page, std::nullopt)));
+	                                      admin::page_draft_base{.page_id = page, .live_sections = fx.content.load_sections(page)}));
 }
 
 TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without alt text as Save draft does")
@@ -1516,7 +1517,7 @@ TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without a
 	const auto photo   = tray_photo_for_check();
 	REQUIRE(fx.tray.add(photo) != 0);
 	auto       ctx  = fx.context();
-	const auto base = admin::page_draft_base_of(ctx, page, std::nullopt);
+	const auto base = admin::page_draft_base{.page_id = page, .live_sections = fx.content.load_sections(page)};
 
 	// What the live section already shows is kept, described as it is.
 	const std::vector<admin::placement> live_words{
@@ -1534,8 +1535,6 @@ TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without a
 		CHECK(refusal.marks.front().section_id == section);
 		CHECK_FALSE(refusal.marks.front().needs_alt_text);
 		CHECK(editor_refusal(fx, state, section) == refusal.led("The draft was not saved"));
-		// Add and Delete section ask the same key question.
-		CHECK(admin::page_section_keys_refusal(ctx, state, base).sentence == refusal.sentence);
 
 		// A key the readable saved draft already holds there is kept too.
 		auto with_draft = base;
@@ -1552,8 +1551,6 @@ TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without a
 		REQUIRE(refusal.marks.size() == 1);
 		CHECK(refusal.marks.front().needs_alt_text);
 		CHECK(editor_refusal(fx, state, section) == refusal.led("The draft was not saved"));
-		// Not Add or Delete section's question.
-		CHECK_FALSE(admin::page_section_keys_refusal(ctx, state, base));
 
 		// With its alt text written where it is used, it may be saved.
 		const std::vector<admin::placement> placed{
@@ -1605,7 +1602,8 @@ TEST_CASE("Preview with typed changes to a page stores a copy and does not write
 	click(*ed, "preview-draft");
 
 	CHECK(title_of_copy(fx, page) == "Typed title");
-	CHECK_FALSE(fx.drafts.find_unsaved(drafter, admin::entity_kind::page, page)->base_version.has_value());
+	CHECK(fx.drafts.find_unsaved(drafter, admin::entity_kind::page, page)->base_item_revision ==
+	      fx.drafts.item_revision(admin::entity_kind::page, page));
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
 	if(scripted)
@@ -1625,7 +1623,7 @@ TEST_CASE("opening the page editor with a copy loads it and shows the note")
 	const auto     page = fx.add_page("frc", true);
 	save_draft_as(fx, page, "Drafted", me);
 	const auto version = fx.drafts.find(admin::entity_kind::page, page)->version;
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, page, page_titled(fx, page, "Kept"), version));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::page, page, page_titled(fx, page, "Kept")));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);
@@ -1659,7 +1657,7 @@ TEST_CASE("Submit of a page from a stale copy is refused and keeps the copy; a f
 	const auto     page = fx.add_page("frc", true);
 	save_draft_as(fx, page, "Drafted", me);
 	const auto version = fx.drafts.find(admin::entity_kind::page, page)->version;
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, page, page_titled(fx, page, "Kept"), version));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::page, page, page_titled(fx, page, "Kept")));
 	save_draft_as(fx, page, "Newer", me);
 
 	auto ctx = fx.context();
@@ -1675,7 +1673,7 @@ TEST_CASE("Submit of a page from a stale copy is refused and keeps the copy; a f
 	// A copy begun on the current draft submits, and goes.
 	REQUIRE(fx.drafts.discard_unsaved(me, admin::entity_kind::page, page));
 	const auto current = fx.drafts.find(admin::entity_kind::page, page)->version;
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, page, page_titled(fx, page, "Kept again"), current));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::page, page, page_titled(fx, page, "Kept again")));
 	auto ed = admin::make_page_editor("frc", ctx);
 	click(*ed, "save-draft");
 	CHECK(draft_of(fx, page).page.title == "Kept again");
@@ -1693,7 +1691,7 @@ TEST_CASE("a loaded page copy typed back to the draft goes when Preview finds no
 	const auto     page = fx.add_page("frc", true);
 	save_draft_as(fx, page, "Drafted", me);
 	const auto version = fx.drafts.find(admin::entity_kind::page, page)->version;
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, page, page_titled(fx, page, "Kept"), version));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::page, page, page_titled(fx, page, "Kept")));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);
@@ -1713,7 +1711,7 @@ TEST_CASE("a page copy that cannot be read is said so, and Discard my changes re
 	const auto     page = fx.add_page("frc", true);
 	admin::draft_payload broken;
 	broken.snapshot_json = "{not json";
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::page, page, broken, std::nullopt));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::page, page, broken));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);

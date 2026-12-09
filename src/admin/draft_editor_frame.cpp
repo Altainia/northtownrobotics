@@ -36,21 +36,6 @@ namespace admin
 		add_pill(parent, live ? "Live" : "Not on site", live ? "live" : "off");
 	}
 
-	std::string stale_draft_sentence(bool draft_still_there, bool from_copy, bool copy_had_draft)
-	{
-		if(from_copy)
-		{
-			const std::string what = !copy_had_draft ? (draft_still_there ? "A draft was saved"
-			                                                              : "It was published, unpublished or reverted")
-			                                         : std::string{"The draft was "} +
-			                                             (draft_still_there ? "saved again" : "discarded");
-			return what + " after you made these changes. Your changes are still here; copy anything you need, then "
-			              "use Discard them to start again from what is saved now.";
-		}
-		return std::string{"Someone else "} + (draft_still_there ? "saved" : "discarded") +
-		       " this draft since you opened it. Your changes are still here; copy anything you need, then reload.";
-	}
-
 	std::string working_note_words(const std::string& when)
 	{
 		return "Your changes from " + when + " aren't submitted yet.";
@@ -113,7 +98,6 @@ namespace admin
 	  m_form_id{std::move(form_id)},
 	  m_words{std::move(words)},
 	  m_drafts{&ctx.drafts},
-	  m_working{form},
 	  m_hooks{std::move(hooks)},
 	  m_dialog{confirm_dialog},
 	  m_users{ctx.users},
@@ -124,24 +108,6 @@ namespace admin
 		form->define_store_function();
 		// Connected before anything renders, so Wt accepts the browser's emit.
 		form->store_requested().connect(this, [this](int seq) { store_from_browser(seq); });
-		m_dialog.closed().connect(this, [this] { m_confirm.reset(); });
-	}
-
-	draft_editor_frame::draft_editor_frame(Wt::WContainerWidget* form,
-	                                       std::string           form_id,
-	                                       frame_words           words,
-	                                       ui::modal_dialog&     confirm_dialog,
-	                                       const render_context& ctx):
-	  m_form_id{std::move(form_id)},
-	  m_words{std::move(words)},
-	  m_dialog{confirm_dialog},
-	  m_users{ctx.users},
-	  m_session{ctx.session},
-	  m_formats{ctx.formats}
-	{
-		// The form form_dirty.js watches: typing anywhere inside marks it
-		// dirty, and the bar's controls follow the mark.
-		ui::track_dirty(form, m_form_id);
 		m_dialog.closed().connect(this, [this] { m_confirm.reset(); });
 	}
 
@@ -162,7 +128,7 @@ namespace admin
 		if(state.draft_unreadable)
 		{
 			words = "The saved draft could not be read, so this shows the live " + kind + ". " +
-			        (m_working != nullptr ? "Submit for review" : "Save draft") + " replaces it.";
+			        "Submit for review replaces it.";
 		}
 		else
 		{
@@ -193,9 +159,7 @@ namespace admin
 		ui::add_text(preview, "Preview the draft");
 	}
 
-	void draft_editor_frame::add_unsaved_note(Wt::WContainerWidget* parent,
-	                                          const frame_state&    state,
-	                                          std::function<void()> on_discard)
+	void draft_editor_frame::add_unsaved_note(Wt::WContainerWidget* parent, const frame_state& state)
 	{
 		if(!state.unsaved_from.has_value())
 		{
@@ -205,46 +169,18 @@ namespace admin
 		note->setId("unsaved-note");
 		note->setStyleClass("editor-unsaved-note");
 		const auto when = ui::short_when(*state.unsaved_from, m_formats, attendance::team_zone().value_or(nullptr));
-		if(m_working != nullptr)
-		{
-			// The working copy: what it holds is in the form already, and
-			// Discard my changes… is the bar's.
-			ui::add_paragraph(note,
-			                  state.unsaved_unreadable
-			                    ? "Your changes from " + when + " could not be read, so this shows what is saved."
-			                    : working_note_words(when),
-			                  "editor-unsaved-note-text")
-			  ->setId("unsaved-note-text");
-			if(state.unsaved_photo_removed && !state.unsaved_unreadable)
-			{
-				ui::add_paragraph(note, "A photo in your changes was removed from the site.")->setId("unsaved-note-photo");
-			}
-			return;
-		}
+		// What the copy holds is in the form already, and Discard my
+		// changes… is the bar's.
 		ui::add_paragraph(note,
 		                  state.unsaved_unreadable
-		                    ? "You have unsaved changes from " + when + ", but they could not be read."
-		                    : "You have unsaved changes from " + when + ". They're not in the draft yet.",
+		                    ? "Your changes from " + when + " could not be read, so this shows what is saved."
+		                    : working_note_words(when),
 		                  "editor-unsaved-note-text")
 		  ->setId("unsaved-note-text");
 		if(state.unsaved_photo_removed && !state.unsaved_unreadable)
 		{
-			ui::add_paragraph(note, "A photo in your unsaved changes was removed from the site.")
-			  ->setId("unsaved-note-photo");
+			ui::add_paragraph(note, "A photo in your changes was removed from the site.")->setId("unsaved-note-photo");
 		}
-
-		auto* const actions = note->addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("admin-actions");
-		auto* const discard = ui::add_button(actions, "Discard them", ui::button_kind::destructive, "discard-unsaved");
-		discard->clicked().connect(
-		  [this, on_discard = std::move(on_discard)]
-		  {
-			  ask({.title         = "Discard unsaved changes",
-			       .question      = "Discard your unsaved changes? The draft is not affected.",
-			       .confirm_label = "Discard them",
-			       .confirm_id    = "discard-unsaved-confirm",
-			       .action        = on_discard});
-		  });
 	}
 
 	Wt::WContainerWidget* draft_editor_frame::add_confirm_host(Wt::WContainerWidget* parent)
@@ -263,113 +199,10 @@ namespace admin
 	                                 std::function<void()>    on_preview,
 	                                 std::function<void()>    on_discard_mine)
 	{
-		m_just_saved   = state.just_saved;
 		m_save         = nullptr;
 		m_publish      = nullptr;
 		m_discard_mine = nullptr;
-		if(m_working != nullptr)
-		{
-			add_working_bar(parent, state, std::move(on_save), std::move(on_publish), std::move(on_discard),
-			                std::move(on_preview), std::move(on_discard_mine));
-			return;
-		}
 
-		// Fixed to the bottom of the viewport while the form is on screen
-		// (_editor_bar.scss; the task page's save bar is the precedent):
-		// the status on the left, the actions on the right.
-		auto* const bar = parent->addNew<Wt::WContainerWidget>();
-		bar->setId("editor-bar");
-		bar->setStyleClass("editor-bar");
-
-		// The status, and every label below, are the server's words for
-		// a clean form; form_dirty.js swaps in the dirty ones while the
-		// form holds unsaved typing. Without JavaScript the clean words
-		// stay, Save draft is always enabled and Publish reads "Publish…".
-		std::string clean_status = "No unsaved changes";
-		const auto  zone         = attendance::team_zone().value_or(nullptr);
-		if(state.just_saved && state.draft.has_value())
-		{
-			clean_status = "Saved by you, " + ui::short_when(state.draft->saved_at, m_formats, zone);
-		}
-		else if(state.just_published)
-		{
-			clean_status = "Published by you, " + ui::short_when(Wt::WDateTime::currentDateTime(), m_formats, zone);
-		}
-		auto* const status = ui::add_text(bar, clean_status, "editor-bar-status");
-		status->setId("editor-bar-status");
-		ui::follow_dirty_label(status, m_form_id, "Unsaved changes", clean_status);
-		// Where focus goes when the button holding it is disabled.
-		status->setAttributeValue("tabindex", "-1");
-
-		auto* const actions = bar->addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("editor-bar-actions");
-
-		if(state.draft.has_value())
-		{
-			auto* const discard = ui::add_button(actions, "Discard draft…", ui::button_kind::destructive, "discard-draft");
-			// What the question asks about is the draft as this bar showed
-			// it: one saved again before the confirm is kept.
-			const int version = state.draft->version;
-			discard->clicked().connect(
-			  [this, version, on_discard = std::move(on_discard)]
-			  {
-				  ask({.title         = "Discard draft",
-				       .question      = "Discard this draft? The live " + m_words.kind_noun + " is not affected.",
-				       .confirm_label = "Discard draft",
-				       .confirm_id    = "discard-draft-confirm",
-				       .action        = [on_discard, version] { on_discard(version); }});
-			  });
-		}
-
-		// A button, not a link (preview-unsaved spec): the press asks the
-		// server whether the form holds anything unsaved, keeps it as this
-		// person's copy when it does, and opens the preview of that or of
-		// the draft. Without JavaScript it is a submit, so the server sees
-		// the typing then too. The banner's "Preview the draft" is the link
-		// that opens the draft in a new tab.
-		auto* const preview = ui::add_button(actions, "Preview", ui::button_kind::secondary, "preview-draft");
-		preview->clicked().connect(std::move(on_preview));
-
-		// The one action a drafter's screen is for; a coach's is Publish.
-		auto* const save = ui::add_button(actions, "Save draft",
-		                                  state.publisher ? ui::button_kind::secondary : ui::button_kind::primary,
-		                                  "save-draft");
-		m_save = save;
-		ui::follow_dirty(save, m_form_id, "Save draft", "editor-bar-status", state.just_saved);
-		save->clicked().connect(std::move(on_save));
-
-		if(!state.publisher)
-		{
-			return;
-		}
-		// Publish's label says what it does (drafts spec §7): "Publish
-		// draft…" with a draft, "Save & publish…" with unsaved typing,
-		// a disabled "Published ✓" right after publishing, and a disabled
-		// "Publish…" with nothing new. The server renders "Publish…"
-		// enabled, which is what a browser without JavaScript keeps: the
-		// press then saves anything typed before it asks.
-		auto* const publish = ui::add_button(actions, "Publish…", ui::button_kind::primary, m_words.publish_id);
-		m_publish = publish;
-		publish->addStyleClass("editor-bar-publish");
-		ui::follow_dirty_label(publish, m_form_id, "Save & publish…",
-		                       state.just_published      ? "Published ✓"
-		                       : state.draft.has_value() ? "Publish draft…"
-		                                                 : "Publish…");
-		// Not on the site, with no draft, it can still be published as it
-		// stands: that is how an Unpublish is undone.
-		const bool publishable = state.draft.has_value() || !state.live;
-		ui::disable_when_clean(publish, "editor-bar-status", !(publishable && !state.just_published));
-		publish->clicked().connect(std::move(on_publish));
-	}
-
-	void draft_editor_frame::add_working_bar(Wt::WContainerWidget*    parent,
-	                                         const frame_state&       state,
-	                                         std::function<void()>    on_save,
-	                                         std::function<void()>    on_publish,
-	                                         std::function<void(int)> on_discard,
-	                                         std::function<void()>    on_preview,
-	                                         std::function<void()>    on_discard_mine)
-	{
 		auto* const bar = parent->addNew<Wt::WContainerWidget>();
 		bar->setId("editor-bar");
 		bar->setStyleClass("editor-bar");
@@ -605,56 +438,25 @@ namespace admin
 		  });
 	}
 
-	// ── form_dirty.js ─────────────────────────────────────────────────────────
+	// ── working_copy.js ───────────────────────────────────────────────────────
 
 	void draft_editor_frame::mark_clean()
 	{
-		if(m_working != nullptr)
+		// A rebuilt form: nothing typed in it is waiting.
+		if(auto* const app = Wt::WApplication::instance(); app != nullptr)
 		{
-			// A rebuilt form: nothing typed in it is waiting.
-			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
-			{
-				app->doJavaScript("window.ntrWorkingCopy&&ntrWorkingCopy.reset(" + js_literal(m_form_id) + ");");
-			}
-			return;
+			app->doJavaScript("window.ntrWorkingCopy&&ntrWorkingCopy.reset(" + js_literal(m_form_id) + ");");
 		}
-		// After a Save draft the bar was rebuilt reading "Saved ✓"
-		// (just_saved); mark_saved says the same of the new button.
-		if(m_just_saved)
-		{
-			ui::mark_saved(m_save.get(), m_form_id);
-			return;
-		}
-		ui::mark_clean(m_form_id);
 	}
 
 	void draft_editor_frame::recheck_dirty()
 	{
-		if(m_working != nullptr)
-		{
-			store_now(std::nullopt, true);
-			return;
-		}
-		ui::recheck_dirty(m_form_id);
+		store_now(std::nullopt, true);
 	}
 
 	void draft_editor_frame::mark_dirty()
 	{
-		if(m_working != nullptr)
-		{
-			store_now(std::nullopt, true);
-			return;
-		}
-		ui::mark_changed(m_form_id);
-	}
-
-	void draft_editor_frame::mark_restored()
-	{
-		if(m_working != nullptr)
-		{
-			return;
-		}
-		ui::mark_restored(m_form_id);
+		store_now(std::nullopt, true);
 	}
 
 	void draft_editor_frame::leave_for(const std::string& path)
@@ -663,10 +465,6 @@ namespace admin
 		if(app == nullptr)
 		{
 			return;
-		}
-		if(m_working == nullptr)
-		{
-			ui::mark_clean(m_form_id);
 		}
 		if(app->environment().ajax())
 		{
@@ -690,7 +488,7 @@ namespace admin
 
 	std::optional<store_outcome> draft_editor_frame::store_now(std::optional<draft_payload> payload, bool background)
 	{
-		if(m_working == nullptr || m_drafts == nullptr)
+		if(m_drafts == nullptr)
 		{
 			return std::nullopt;
 		}

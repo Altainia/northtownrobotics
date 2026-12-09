@@ -3467,6 +3467,8 @@ const states: PageState[] = [
       '#tile-drafts[aria-current="page"]',
       '#dashboard-drafts table caption',
       '#dashboard-drafts tr[id^="draft-row-"] th a',
+      // Each row's Preview of the submitted draft (/preview/draft).
+      '#dashboard-drafts a[id^="draft-preview-page-"]',
     ],
     undo: async (page) => {
       await discardPageDraft(page, 'ftc-1');

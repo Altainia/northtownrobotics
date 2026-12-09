@@ -65,7 +65,7 @@ namespace admin
 		                           .id        = id,
 		                           .may_store = [this] { return may_write_draft("saved"); },
 		                           .payload   = [this] { return payload_now(); },
-		                           .rebuilt   = [this] { rebuilt(false); },
+		                           .rebuilt   = [this] { rebuilt(); },
 		                           .report    = [this](const std::string& message) { report(message); },
 		                           .alert     = [this](const std::string& message) { status().alert(message); }});
 		m_frame->set_focus_target(m_title_text);
@@ -172,11 +172,9 @@ namespace admin
 	}
 
 	template<typename Entry>
-	void draft_item_editor<Entry>::rebuilt(bool just_saved, bool just_published)
+	void draft_item_editor<Entry>::rebuilt()
 	{
 		load();
-		m_just_saved     = just_saved;
-		m_just_published = just_published;
 		build();
 		// What the form shows is what is stored: nothing typed is waiting.
 		m_frame->mark_clean();
@@ -229,7 +227,7 @@ namespace admin
 		}
 		// The typing is in the draft now: the copy has done its job.
 		m_frame->end_copy();
-		rebuilt(true);
+		rebuilt();
 		return true;
 	}
 
@@ -306,7 +304,7 @@ namespace admin
 		build_title();
 		const auto state = frame_now();
 		m_frame->add_banner(m_body, state);
-		m_frame->add_unsaved_note(m_body, state, [this] { discard_unsaved_now(); });
+		m_frame->add_unsaved_note(m_body, state);
 		// Without JavaScript a confirmation is part of the page, here at the
 		// top, where a page load puts the reader.
 		m_frame->add_confirm_host(m_body);
@@ -333,8 +331,6 @@ namespace admin
 		  // since the draft was started.
 		  .draft_older = m_draft.has_value() &&
 		                 m_revisions.latest_revision_id(traits::kind, m_id).value_or(0) != m_draft->based_on_revision,
-		  .just_saved     = m_just_saved,
-		  .just_published = m_just_published,
 		  .publisher      = publish_refusal(m_session, {}).empty(),
 		  .may_delete     = true,
 		  .preview_path   = std::format("{}/{}/preview", path_for(traits::list), m_id),
@@ -368,14 +364,14 @@ namespace admin
 		// render leaves the account present and the write refused.
 		if(const auto refusal = draft_write_refusal(m_session, verb); !refusal.empty())
 		{
-			rebuilt(false);
+			rebuilt();
 			report(refusal);
 			return false;
 		}
 		if(!m_live.has_value() || !traits::find(m_content, m_id).has_value())
 		{
 			report("This " + noun() + " no longer exists, so nothing was " + verb + ".");
-			rebuilt(false);
+			rebuilt();
 			return false;
 		}
 		return true;
@@ -390,14 +386,14 @@ namespace admin
 		}
 		if(const auto refusal = publish_refusal(m_session, verb); !refusal.empty())
 		{
-			rebuilt(false);
+			rebuilt();
 			report(refusal);
 			return false;
 		}
 		if(!m_live.has_value() || !traits::find(m_content, m_id).has_value())
 		{
 			report("This " + noun() + " no longer exists, so nothing was " + verb + ".");
-			rebuilt(false);
+			rebuilt();
 			return false;
 		}
 		return true;
@@ -450,7 +446,7 @@ namespace admin
 		}
 		if(const auto refusal = draft_write_refusal(m_session, "discarded"); !refusal.empty())
 		{
-			rebuilt(false);
+			rebuilt();
 			report(refusal);
 			return;
 		}
@@ -459,14 +455,14 @@ namespace admin
 		// unseen.
 		if(!m_drafts.discard(traits::kind, m_id, version) && m_drafts.find(traits::kind, m_id).has_value())
 		{
-			rebuilt(false);
+			rebuilt();
 			report("Someone saved this draft again, so it was not discarded.");
 			return;
 		}
 		// This person's changes were over the draft just discarded: they go
 		// with it, rather than staying as a copy nothing could submit.
 		m_frame->end_copy();
-		rebuilt(false);
+		rebuilt();
 		announce("Discarded the draft. This is the live " + noun() + ".");
 	}
 
@@ -504,7 +500,7 @@ namespace admin
 			report("Your changes could not be discarded. Try again in a moment.");
 			return;
 		}
-		rebuilt(false);
+		rebuilt();
 		announce(m_draft.has_value() ? "Discarded your changes. This is the draft."
 		                             : "Discarded your changes. This is the live " + noun() + ".");
 	}
@@ -565,7 +561,7 @@ namespace admin
 			// and any typed since the question was asked is over a draft that
 			// is gone now.
 			m_frame->end_copy();
-			rebuilt(false, result.outcome == publish_outcome::published);
+			rebuilt();
 			if(result.outcome == publish_outcome::published)
 			{
 				announce(result.message);
@@ -580,7 +576,7 @@ namespace admin
 			{
 				// The actor lost publish rights: the screen loses its publish
 				// controls with the refusal.
-				rebuilt(false);
+				rebuilt();
 			}
 			report(result.message);
 			return;
@@ -612,12 +608,12 @@ namespace admin
 		const auto lead = *saved ? std::string{"Saved your changes to the draft. "} : std::string{};
 		if(!m_words.unpublish(m_ctx, m_id))
 		{
-			rebuilt(*saved);
+			rebuilt();
 			report(lead + "The " + noun() +
 			       " could not be taken off the site. It may be off it already; this shows it as it is now.");
 			return;
 		}
-		rebuilt(*saved);
+		rebuilt();
 		announce(lead + m_words.unpublished);
 	}
 
@@ -630,7 +626,7 @@ namespace admin
 		// deletes.
 		if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
 		{
-			rebuilt(false);
+			rebuilt();
 			report(refusal);
 			return;
 		}
@@ -639,7 +635,7 @@ namespace admin
 		if(!current.has_value())
 		{
 			report("This " + noun() + " no longer exists.");
-			rebuilt(false);
+			rebuilt();
 			return;
 		}
 
@@ -672,7 +668,7 @@ namespace admin
 			app->setInternalPath(std::string{path_for(traits::list)}, true);
 			return;
 		}
-		rebuilt(false);
+		rebuilt();
 		report(left.empty() ? summary + "." : summary + ". " + left);
 	}
 

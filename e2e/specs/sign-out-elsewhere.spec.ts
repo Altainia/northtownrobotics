@@ -564,7 +564,11 @@ test.describe('sign out elsewhere', () => {
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       const name = page.locator('#sponsor-name');
       const before = await name.inputValue();
-      await name.fill(`${before} (renamed by a signed-out tab)`);
+      const typed = `${before} (renamed by a signed-out tab)`;
+      await name.fill(typed);
+      // Stored as this member's working copy while still signed in (the
+      // drafted editors save as you go), so it is kept whatever follows.
+      await expect(page.locator('#discard-mine')).toBeVisible({ timeout: 15_000 });
 
       await claimElsewhere(browser, member.username, SECOND_PASSWORD);
 
@@ -573,7 +577,12 @@ test.describe('sign out elsewhere', () => {
 
       await signInHere(page, { username: member.username, password: SECOND_PASSWORD });
       await expect(page).toHaveURL(new RegExp(`${editor}$`));
-      // The Save did nothing.
+      // The Submit did nothing: no draft. The typing is the member's own
+      // working copy, stored before the sign-in ended.
+      await expect(page.locator('#draft-banner')).toHaveCount(0);
+      await expect(page.locator('#sponsor-name')).toHaveValue(typed);
+      await clickSettled(page, '#discard-mine');
+      await clickSettled(page, '#discard-mine-confirm');
       await expect(page.locator('#sponsor-name')).toHaveValue(before);
     } finally {
       await a.close();

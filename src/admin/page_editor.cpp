@@ -337,7 +337,7 @@ namespace admin
 			void build_form();
 			// EVERY rebuild after a press goes through here: load(), build()
 			// and working_copy.js's state reset.
-			void rebuilt(bool just_saved, bool just_published = false);
+			void rebuilt();
 			// What the form holds now, as a working copy's payload.
 			draft_payload payload_now() const;
 			draft_payload payload_of(const page_snapshot& state, std::vector<placement> placements) const;
@@ -448,12 +448,6 @@ namespace admin
 			std::vector<placement>     m_saved_placements;
 			// The album changes the form holds: the copy's, else the draft's.
 			std::vector<album_change>  m_album_changes;
-			// True between a Save draft and the next rebuild from elsewhere:
-			// Save draft's clean label is then "Saved ✓".
-			bool                       m_just_saved{false};
-			// True right after a Publish: Publish's clean label is then a
-			// disabled "Published ✓" until the next change.
-			bool                       m_just_published{false};
 
 			Wt::WText*            m_title_text{nullptr};
 			Wt::WContainerWidget* m_title_pills{nullptr};
@@ -530,7 +524,7 @@ namespace admin
 			                           .id        = page.id,
 			                           .may_store = [this] { return may_write_draft("saved"); },
 			                           .payload   = [this] { return payload_now(); },
-			                           .rebuilt   = [this] { rebuilt(false); },
+			                           .rebuilt   = [this] { rebuilt(); },
 			                           .report    = [this](const std::string& message) { report(message); },
 		                           .alert     = [this](const std::string& message) { status().alert(message); }});
 			// The page's title: the control that opened a confirmation may be
@@ -569,7 +563,7 @@ namespace admin
 				    }
 				    return album_write{.saved = draft_save::saved};
 			    },
-			    .rebuilt      = [this] { rebuilt(false); },
+			    .rebuilt      = [this] { rebuilt(); },
 			    .report_stale = [this] { report(std::string{other_tab_words}); },
 			    .report       = [this](const std::string& message) { report(message); },
 			    .announce     = [this](const std::string& message) { announce(message); }});
@@ -577,11 +571,9 @@ namespace admin
 			build();
 		}
 
-		void page_editor_screen::rebuilt(bool just_saved, bool just_published)
+		void page_editor_screen::rebuilt()
 		{
 			load();
-			m_just_saved     = just_saved;
-			m_just_published = just_published;
 			build();
 			// What the form shows is what is stored: nothing typed is waiting.
 			m_frame->mark_clean();
@@ -646,7 +638,7 @@ namespace admin
 			}
 			// The typing is in the draft now: the copy has done its job.
 			m_frame->end_copy();
-			rebuilt(true);
+			rebuilt();
 			return true;
 		}
 
@@ -829,7 +821,7 @@ namespace admin
 			build_title();
 			const auto state = frame_now();
 			m_frame->add_banner(m_body, state);
-			m_frame->add_unsaved_note(m_body, state, [this] { discard_unsaved_now(); });
+			m_frame->add_unsaved_note(m_body, state);
 			// Without JavaScript a confirmation is part of the page, here at
 			// the top, where a page load puts the reader.
 			m_frame->add_confirm_host(m_body);
@@ -856,8 +848,6 @@ namespace admin
 			  .draft_older = m_draft.has_value() &&
 			                 m_revisions.latest_revision_id(entity_kind::page, m_page_id).value_or(0) !=
 			                   m_draft->based_on_revision,
-			  .just_saved     = m_just_saved,
-			  .just_published = m_just_published,
 			  .publisher      = publish_refusal(m_session, {}).empty(),
 			  .may_delete     = true,
 			  .preview_path   = preview_path(m_live->slug),
@@ -1156,14 +1146,14 @@ namespace admin
 			// the render leaves the account present and the write refused.
 			if(const auto refusal = draft_write_refusal(m_session, verb); !refusal.empty())
 			{
-				rebuilt(false);
+				rebuilt();
 				report(refusal);
 				return false;
 			}
 			if(!m_live.has_value() || !m_content.find_page_by_id(m_page_id).has_value())
 			{
 				report("This page no longer exists, so nothing was saved.");
-				rebuilt(false);
+				rebuilt();
 				return false;
 			}
 			return true;
@@ -1416,7 +1406,7 @@ namespace admin
 				report("Your changes could not be discarded. Try again in a moment.");
 				return;
 			}
-			rebuilt(false);
+			rebuilt();
 			announce(m_draft.has_value() ? "Discarded your changes. This is the draft."
 			                             : "Discarded your changes. This is the live page.");
 		}
@@ -1450,7 +1440,7 @@ namespace admin
 			{
 				return;
 			}
-			rebuilt(false);
+			rebuilt();
 			announce("Added a section. Choose its type.");
 		}
 
@@ -1481,7 +1471,7 @@ namespace admin
 			{
 				return;
 			}
-			rebuilt(false);
+			rebuilt();
 			announce("Deleted section " + std::to_string(ordinal) + ".");
 		}
 
@@ -1493,7 +1483,7 @@ namespace admin
 			}
 			if(const auto refusal = draft_write_refusal(m_session, "discarded"); !refusal.empty())
 			{
-				rebuilt(false);
+				rebuilt();
 				report(refusal);
 				return;
 			}
@@ -1503,14 +1493,14 @@ namespace admin
 			if(!m_drafts.discard(entity_kind::page, m_page_id, version) &&
 			   m_drafts.find(entity_kind::page, m_page_id).has_value())
 			{
-				rebuilt(false);
+				rebuilt();
 				report("Someone saved this draft again, so it was not discarded.");
 				return;
 			}
 			// This person's changes were over the draft just discarded: they
 			// go with it, rather than staying as a copy nothing could submit.
 			m_frame->end_copy();
-			rebuilt(false);
+			rebuilt();
 			announce("Discarded the draft. This is the live page.");
 		}
 
@@ -1523,7 +1513,7 @@ namespace admin
 			// that built the button. Publish rights: a drafter never deletes.
 			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
 			{
-				rebuilt(false);
+				rebuilt();
 				report(refusal);
 				return;
 			}
@@ -1532,7 +1522,7 @@ namespace admin
 			if(!current.has_value())
 			{
 				report("This page no longer exists.");
-				rebuilt(false);
+				rebuilt();
 				return;
 			}
 
@@ -1570,7 +1560,7 @@ namespace admin
 				return;
 			}
 			report(left.empty() ? summary + "." : summary + ". " + left);
-			rebuilt(false);
+			rebuilt();
 		}
 
 		// ── Publish and Unpublish ─────────────────────────────────────────────
@@ -1593,14 +1583,14 @@ namespace admin
 			}
 			if(const auto refusal = publish_refusal(m_session, verb); !refusal.empty())
 			{
-				rebuilt(false);
+				rebuilt();
 				report(refusal);
 				return false;
 			}
 			if(!m_live.has_value() || !m_content.find_page_by_id(m_page_id).has_value())
 			{
 				report("This page no longer exists, so nothing was " + verb + ".");
-				rebuilt(false);
+				rebuilt();
 				return false;
 			}
 			return true;
@@ -1664,7 +1654,7 @@ namespace admin
 				// first, and any typed since the question was asked is over
 				// a draft that is gone now.
 				m_frame->end_copy();
-				rebuilt(false, result.outcome == publish_outcome::published);
+				rebuilt();
 				if(result.outcome == publish_outcome::published)
 				{
 					announce(result.message);
@@ -1690,7 +1680,7 @@ namespace admin
 				{
 					// The actor lost publish rights: the screen loses its
 					// publish controls with the refusal.
-					rebuilt(false);
+					rebuilt();
 				}
 				report(result.message);
 				return;
@@ -1721,12 +1711,12 @@ namespace admin
 			const auto lead = *saved ? std::string{"Saved your changes to the draft. "} : std::string{};
 			if(!unpublish_page(m_ctx, m_page_id))
 			{
-				rebuilt(*saved);
+				rebuilt();
 				report(lead + "The page could not be taken off the site. It may be off it already; this shows it as it "
 				              "is now.");
 				return;
 			}
-			rebuilt(*saved);
+			rebuilt();
 			announce(lead + "Unpublished. The page is off the site; it stays here, with its draft, and can be "
 			                "published again.");
 			nav_changed();

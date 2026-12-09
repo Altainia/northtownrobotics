@@ -343,7 +343,7 @@ test.describe('Drafts and visitors', () => {
       await clickSettled(drafter.page, gallerySection(drafter.page).locator('[id$="-album-add"]'));
       await placeFromTray(drafter.page, albumPhoto.key, { alt: albumAlt, caption });
       await expect(drafter.page.locator('#page-editor-live')).toHaveText(
-        'Added to the draft. It goes on the site when the page is published.',
+        'Added to your changes. It goes on the site when the page is published.',
       );
       // The album add is in the drafter's own copy until they submit it.
       await clickSettled(drafter.page, '#save-draft');

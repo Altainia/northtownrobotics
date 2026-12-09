@@ -3946,12 +3946,12 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
       await expect(page.locator('#page-editor-live')).toHaveText(
-        'Added to the draft. It goes on the site when the page is published.',
+        'Added to your changes. It goes on the site when the page is published.',
       );
       await expect(photos.locator('img[alt]')).toHaveCount(1);
       await expect(photos).toContainText(key);
       await expect(photos).toContainText(caption);
-      await expect(photos).toContainText('Added in this draft');
+      await expect(photos).toContainText('Added, not on the site yet');
 
       // Not on the site yet.
       await visitorSees(false);
@@ -3964,7 +3964,7 @@ test.describe('the editing cycle', () => {
       // Before anything can fail: the entry is written now.
       added = true;
       await expect(page.locator('#page-editor-live')).toContainText('Published.');
-      await expect(photos).not.toContainText('Added in this draft');
+      await expect(photos).not.toContainText('Added, not on the site yet');
       await visitorSees(true);
 
       // The same image again: refused inside the popup, which stays open.

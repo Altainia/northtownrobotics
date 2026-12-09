@@ -935,9 +935,9 @@ test.describe('Page drafts', () => {
       await clickSettled(drafterPage, '#placement-done');
       await expect(picker).toHaveCount(0);
       await expect(drafterPage.locator('#page-editor-live')).toHaveText(
-        'Added to the draft. It goes on the site when the page is published.',
+        'Added to your changes. It goes on the site when the page is published.',
       );
-      await expect(photos).toContainText('Added in this draft');
+      await expect(photos).toContainText('Added, not on the site yet');
       await expect(photos).toContainText(caption);
       const thumb = photos.locator(`img[alt="${alt}"]`);
       await expect(thumb).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
@@ -955,13 +955,13 @@ test.describe('Page drafts', () => {
       // the album, and the public gallery shows it.
       await gotoSettled(coachPage, `/admin/pages/${slug}`);
       await coachPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await expect(gallerySection(coachPage).locator('[id$="-album-photos"]')).toContainText('Added in this draft');
+      await expect(gallerySection(coachPage).locator('[id$="-album-photos"]')).toContainText('Added, not on the site yet');
       await clickSettled(coachPage, '#publish-page');
       await expect(coachPage.locator('#publish-confirm')).toBeVisible();
       await clickSettled(coachPage, '#publish-confirm');
       albumPublished = true;
       await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
-      await expect(gallerySection(coachPage).locator('[id$="-album-photos"]')).not.toContainText('in this draft');
+      await expect(gallerySection(coachPage).locator('[id$="-album-photos"]')).not.toContainText(/Added, not on the site yet|Removed, still on the site/);
       await visitorSees(true);
     } finally {
       try {
@@ -1040,9 +1040,9 @@ test.describe('Page drafts', () => {
         `#${prefix}-album-new-submit`,
       );
       await expect(page.locator('#page-editor-live')).toHaveText(
-        'Added to the draft. It goes on the site when the page is published.',
+        'Added to your changes. It goes on the site when the page is published.',
       );
-      await expect(list).toContainText('Added in this draft');
+      await expect(list).toContainText('Added, not on the site yet');
       await expect(list).toContainText(caption);
       await expect(list.locator(`img[alt="${alt}"]`)).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
 

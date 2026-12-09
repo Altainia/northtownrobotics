@@ -2522,6 +2522,101 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('#task-editor-title')).toHaveValue('Task page leave by breadcrumb fixture');
   });
 
+  // form_dirty.js's Back guard, on the task page, which keeps it (the drafted
+  // editors store as they go and have none since the working copy): a Back
+  // lands on the guard's copy of this entry and asks in #leave-dialog.
+  test('the Back question: Escape, Close or a click outside keep editing; Back during a link question keeps the guard; Discard goes back', async ({
+    page,
+  }) => {
+    // Counts popstate events ahead of form_dirty.js's own listener (which
+    // stops the event), so the test knows a Back has been handled.
+    await page.addInitScript(() => {
+      window.addEventListener(
+        'popstate',
+        () => {
+          (window as unknown as { e2ePops: number }).e2ePops =
+            ((window as unknown as { e2ePops?: number }).e2ePops ?? 0) + 1;
+        },
+        true,
+      );
+    });
+    const path = await freshTask(page, 'Task page Back question fixture');
+    // An entry of its own before the task page, for Discard to go back to.
+    await gotoSettled(page, '/tasks/archive');
+    await gotoSettled(page, path);
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const typed = 'Task page Back question fixture, never saved';
+    const title = page.locator('#task-editor-title');
+    const open = page.locator('dialog#leave-dialog[open]');
+    // A task's path is /tasks/<digits>: nothing in it needs escaping.
+    const taskUrl = new RegExp(`${path}$`);
+    async function back() {
+      const before = await page.evaluate(() => (window as unknown as { e2ePops?: number }).e2ePops ?? 0);
+      await page.evaluate(() => window.history.back());
+      await page.waitForFunction((n) => ((window as unknown as { e2ePops?: number }).e2ePops ?? 0) > n, before);
+    }
+    // The guard entry is put back by the popup's close event, which the
+    // browser dispatches a task after the close: a Back pressed before it
+    // would find no guard (no person is that fast).
+    async function guardBack() {
+      await page.waitForFunction(() => {
+        const state = window.history.state as { ntrDirtyGuard?: boolean } | null;
+        return !!state && state.ntrDirtyGuard === true;
+      });
+    }
+    const asked = nativeDialogs(page);
+    await title.fill(typed);
+    await expect(page.locator('#task-form')).toHaveAttribute('data-dirty', '1');
+    await guardBack();
+
+    // Each way of closing the Back question other than Discard is Keep
+    // editing: still here, still typed, and the next Back asks again.
+    for (const [how, dismiss] of [
+      ['Escape', () => page.keyboard.press('Escape')],
+      ['Close', () => page.locator('#leave-dialog-close').click()],
+      ['a click outside', () => page.mouse.click(4, 4)],
+    ] as const) {
+      await back();
+      await expect(open, how).toBeVisible();
+      await expect(page.locator('#leave-dialog-title'), how).toHaveText("Discard what you've entered?");
+      await expect(page.locator('#leave-keep'), how).toBeFocused();
+      await dismiss();
+      await expect(open, how).toHaveCount(0);
+      await guardBack();
+      await expect(page, how).toHaveURL(taskUrl);
+      await expect(title, how).toHaveValue(typed);
+      await expect(page.locator('#task-form'), how).toHaveAttribute('data-dirty', '1');
+    }
+
+    // Back while a link's question is open: the question stays the link's,
+    // and Keep editing leaves the history guard in place, so the next Back
+    // still asks rather than leaving the page.
+    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Task board' }).click();
+    await expect(open).toBeVisible();
+    await back();
+    await expect(open).toBeVisible();
+    await answerLeave(page, 'keep');
+    await expect(page).toHaveURL(taskUrl);
+    await guardBack();
+    await back();
+    await answerLeave(page, 'keep');
+    await expect(page).toHaveURL(taskUrl);
+    await expect(title).toHaveValue(typed);
+
+    // And Discard from there goes back, asking nothing more.
+    await guardBack();
+    await back();
+    await answerLeave(page, 'discard');
+    await expect(page).toHaveURL(/\/tasks\/archive$/);
+    await waitForDomQuiet(page);
+    await expect(open).toHaveCount(0);
+    expect(asked).toEqual([]);
+
+    // Nothing was saved.
+    await gotoSettled(page, path);
+    await expect(page.locator('#task-editor-title')).toHaveValue('Task page Back question fixture');
+  });
+
   test('a field typed and put back leaves Save changes disabled', async ({ page }) => {
     await freshTask(page, 'Task page revert fixture');
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));

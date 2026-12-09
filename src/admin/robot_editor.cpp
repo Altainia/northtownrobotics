@@ -265,7 +265,7 @@ namespace admin
 			    .write =
 			      [this](const std::function<void(std::vector<placement>&)>& edit, std::vector<album_change> changes)
 			    { return write_typed(edit, std::move(changes)); },
-			    .rebuilt      = [this] { rebuilt(false); },
+			    .rebuilt      = [this] { rebuilt(); },
 			    .report_stale = [this] { report(std::string{other_tab_words}); },
 			    .report       = [this](const std::string& message) { report(message); },
 			    .announce     = [this](const std::string& message) { announce(message); }});

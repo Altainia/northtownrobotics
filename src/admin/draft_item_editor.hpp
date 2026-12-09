@@ -130,7 +130,7 @@ namespace admin
 		// EVERY rebuild after a press goes through here: load(), build(),
 		// and working_copy.js's state reset, because what the form shows is
 		// then what is stored.
-		void rebuilt(bool just_saved, bool just_published = false);
+		void rebuilt();
 		// What the form holds now, as a working copy's payload (raw fields
 		// included).
 		draft_payload payload_now();
@@ -219,8 +219,6 @@ namespace admin
 		std::vector<placement>     m_saved_placements;
 		// The album changes the form holds: the copy's, else the draft's.
 		std::vector<album_change>  m_album_changes;
-		bool                       m_just_saved{false};
-		bool                       m_just_published{false};
 
 		Wt::WText*            m_title_text{nullptr};
 		Wt::WContainerWidget* m_title_pills{nullptr};

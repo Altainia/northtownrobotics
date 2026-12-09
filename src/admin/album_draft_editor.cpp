@@ -19,6 +19,7 @@
 #include "admin/admin_routes.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/draft_checks.hpp"
+#include "admin/draft_editor_frame.hpp"
 #include "admin/image_picker.hpp"
 #include "admin/placed_image_field.hpp"
 #include "admin/revocation.hpp"
@@ -275,7 +276,7 @@ namespace admin
 			if(row.added || row.removed)
 			{
 				// In words: what is pending is not a colour.
-				ui::add_text(details, row.added ? "Added in this draft" : "Removed in this draft", "worklist-badge");
+				ui::add_text(details, row.added ? "Added, not on the site yet" : "Removed, still on the site", "worklist-badge");
 			}
 
 			if(may_change && !row.removed)
@@ -368,7 +369,7 @@ namespace admin
 			                  {
 				                  m_picker.return_focus_to(*button);
 			                  }
-			                  auto message = "Added to the draft. It goes on the site when the " + m_host.kind_noun +
+			                  auto message = "Added to your changes. It goes on the site when the " + m_host.kind_noun +
 			                                 " is published.";
 			                  if(!removed->empty())
 			                  {
@@ -461,7 +462,7 @@ namespace admin
 		{
 			return;
 		}
-		m_host.announce("Added to the draft. It goes on the site when the " + m_host.kind_noun + " is published.");
+		m_host.announce("Added to your changes. It goes on the site when the " + m_host.kind_noun + " is published.");
 	}
 
 	bool album_draft_editor::add_photo(const album_names& names, placement made,
@@ -506,7 +507,7 @@ namespace admin
 		bool undo_removal = false;
 		if(const auto removal = change_for(false); removal != changes.end())
 		{
-			// Removed in this draft: adding it back undoes the removal, and
+			// Removed in these changes: adding it back undoes the removal, and
 			// the live photo keeps its own words here.
 			changes.erase(removal);
 			undo_removal = true;
@@ -528,8 +529,8 @@ namespace admin
 			changes.push_back({.album = names.draft, .key = made.key, .add = true, .caption = made.caption});
 		}
 
-		// What is typed goes into the draft with it, as Add section does, so
-		// the rebuild from the draft loses nothing. A removal undone keeps
+		// What is typed goes into the working copy with it, as Add section
+		// does, so the rebuild from the copy loses nothing. A removal undone keeps
 		// no placement: nothing would ever write it.
 		made.where = "album:" + names.draft;
 		const auto edit = [&made, undo_removal](std::vector<placement>& placements)
@@ -549,11 +550,10 @@ namespace admin
 		switch(written.saved)
 		{
 		case draft_save::stale:
-			refuse("Someone else saved this draft since you opened it, so nothing was added. Close this, copy "
-			       "anything you need, then reload.");
+			refuse(std::string{other_tab_words});
 			return false;
 		case draft_save::failed:
-			refuse("The image could not be added to the draft. Try again in a moment.");
+			refuse("The image could not be added. Try again in a moment.");
 			return false;
 		case draft_save::saved:
 			break;
@@ -588,16 +588,16 @@ namespace admin
 		                                         { return c.album == names.draft && c.key == key && c.add; });
 		if(added != changes.end())
 		{
-			// Added in this draft: taking it out undoes the add, and the
+			// Added in these changes: taking it out undoes the add, and the
 			// words written for it go too.
 			changes.erase(added);
 			undo_add = true;
-			message  = "Taken out of the draft.";
+			message  = "Taken out of your changes.";
 		}
 		else if(std::ranges::any_of(changes, [&](const album_change& c)
 		                            { return c.album == names.draft && c.key == key && !c.add; }))
 		{
-			m_host.report("That photo is already removed in this draft.");
+			m_host.report("That photo is already removed here.");
 			return;
 		}
 		else
@@ -610,7 +610,7 @@ namespace admin
 				return;
 			}
 			changes.push_back({.album = names.draft, .key = key, .add = false});
-			message = "Removed from the album in the draft. It leaves the site when the " + m_host.kind_noun +
+			message = "Removed from the album in your changes. It leaves the site when the " + m_host.kind_noun +
 			          " is published.";
 		}
 
@@ -634,7 +634,7 @@ namespace admin
 			m_host.report_stale();
 			return;
 		case draft_save::failed:
-			m_host.report("The photo could not be removed in the draft. Try again in a moment.");
+			m_host.report("The photo could not be removed. Try again in a moment.");
 			return;
 		case draft_save::saved:
 			break;

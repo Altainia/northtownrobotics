@@ -23,6 +23,7 @@
 #include "media/media_store.hpp"
 #include "text.hpp"
 #include "temp_path.hpp"
+#include "put_copy.hpp"
 
 // The dashboard's three image worklists, as pure computations. The dashboard's
 // own rendering of them is pinned in test_admin_shell.cpp.
@@ -1182,8 +1183,8 @@ TEST_CASE("the worklists count an image used only in a copy as used, never as Mi
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(robot);
 	payload.placements    = {{.where = "robot-hero", .key = "robot.nowhere", .alt_text = "A robot", .from_tray = false}};
-	REQUIRE(fx.drafts.put_unsaved(ada->user_id, admin::entity_kind::robot, robot.id, payload, std::nullopt));
-	REQUIRE(fx.drafts.put_unsaved(ben->user_id, admin::entity_kind::robot, robot.id, payload, std::nullopt));
+	REQUIRE(test_support::put_copy(fx.drafts, ada->user_id, admin::entity_kind::robot, robot.id, payload));
+	REQUIRE(test_support::put_copy(fx.drafts, ben->user_id, admin::entity_kind::robot, robot.id, payload));
 
 	auto ctx = fx.context();
 	// Not Unused: the copy will show it once saved and published.
@@ -1310,8 +1311,8 @@ TEST_CASE("a removed account's copies go with it and stop pinning a tray photo",
 	const auto photo = tray_photo_on_disk(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
 	admin::draft_payload payload;
 	payload.placements = {{.where = "section:new-1", .key = photo.key, .alt_text = "A robot", .from_tray = true}};
-	REQUIRE(fx.drafts.put_unsaved(ada->user_id, admin::entity_kind::page, page, payload, std::nullopt));
-	REQUIRE(fx.drafts.put_unsaved(ben->user_id, admin::entity_kind::page, page, admin::draft_payload{}, std::nullopt));
+	REQUIRE(test_support::put_copy(fx.drafts, ada->user_id, admin::entity_kind::page, page, payload));
+	REQUIRE(test_support::put_copy(fx.drafts, ben->user_id, admin::entity_kind::page, page, admin::draft_payload{}));
 	CHECK(fx.drafts.keys_in_use().contains(photo.key));
 
 	fx.remove_account(ada->user_id);

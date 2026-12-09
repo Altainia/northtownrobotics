@@ -72,32 +72,24 @@ namespace admin
 		}
 	};
 
-	// A person's unsaved copy of an item (preview-unsaved spec, "The unsaved
-	// copy"): what the editor would save as a draft, kept for its owner alone
-	// so they can preview it, leave and come back. One per (owner, kind, item).
-	// Not a draft: never in History, --export-content, the drafts list, or
-	// anyone else's screen. It ends only on its owner's Save draft, Publish or
-	// "Discard them", or when the item or the owner's account is deleted.
+	// A person's working copy of an item (working-copy spec): what their
+	// editor holds, stored as they go (store_working), kept for its owner
+	// alone so they can preview it, leave and come back. One per (owner,
+	// kind, item); the table is still unsaved_copy. Not a draft: never in
+	// History, --export-content, the drafts list, or anyone else's screen.
+	// It ends on its owner's Submit for review, Publish or "Discard my
+	// changes", when it is typed back to its base, or when the item or the
+	// owner's account is deleted.
 	struct unsaved_copy
 	{
 		long long          owner{0};
 		entity_kind        kind{entity_kind::page};
 		long long          entity_id{0};
 		draft_payload      payload;
-		// The draft version it was based on; nullopt when there was no draft.
-		// A save from the copy is checked against it, as a stale save is.
-		std::optional<int> base_version;
-		// With no draft to be based on (base_version nullopt): the live
-		// item's newest revision when the copy was first stored (0 for none
-		// yet). A save from the copy is stale once the live item has a newer
-		// one (a publish, an unpublish, a History revert), as draft_db::save
-		// checks; nullopt for a copy stored before migration version 4,
-		// which is not checked.
-		std::optional<long long> base_revision;
 		Wt::WDateTime      saved_at;
 		// A person-photo takedown took a photo out of it since it was stored
 		// (strip_key_from_unsaved): the editor's note says so. The next store
-		// (put_unsaved) clears it.
+		// (store_working) clears it.
 		bool               photo_removed{false};
 		// The working copy (working-copy spec): raised by every store that
 		// writes, so a tab holding an older one is another tab (or a store
@@ -118,20 +110,11 @@ namespace admin
 		std::string   snapshot_json;
 		std::string   placements_json;
 		std::string   album_changes_json;
-		// base_version: has_base_version false is "no draft".
-		bool          has_base_version{false};
-		int           base_version{0};
 		Wt::WDateTime saved_at;
 		// Draft migration version 3.
 		bool          photo_removed{false};
-		// Draft migration version 4: base_revision; has_base_revision false
-		// is "not recorded".
-		bool          has_base_revision{false};
-		long long     base_revision{0};
-		// Draft migration version 5: the working copy. The three base
-		// columns above are read only by the unsaved-copy API
-		// (put_unsaved, find_unsaved's base_version and base_revision)
-		// that the working copy replaces, and go with it.
+		// Draft migration version 5: the working copy. (Version 6 retired
+		// the unsaved-copy API's base columns.)
 		int           copy_version{0};
 		long long     base_item_revision{0};
 		std::string   raw_fields_json;
@@ -145,13 +128,8 @@ namespace admin
 			Wt::Dbo::field(a, snapshot_json, "snapshot_json");
 			Wt::Dbo::field(a, placements_json, "placements_json");
 			Wt::Dbo::field(a, album_changes_json, "album_changes_json");
-			Wt::Dbo::field(a, has_base_version, "has_base_version");
-			// Not "version": Wt::Dbo adds its own optimistic-locking column of that name.
-			Wt::Dbo::field(a, base_version, "base_draft_version");
 			Wt::Dbo::field(a, saved_at, "saved_at");
 			Wt::Dbo::field(a, photo_removed, "photo_removed");
-			Wt::Dbo::field(a, has_base_revision, "has_base_revision");
-			Wt::Dbo::field(a, base_revision, "base_revision");
 			Wt::Dbo::field(a, copy_version, "copy_version");
 			Wt::Dbo::field(a, base_item_revision, "base_item_revision");
 			Wt::Dbo::field(a, raw_fields_json, "raw_fields_json");
@@ -201,7 +179,7 @@ namespace admin
 	// of "keys a draft uses": the worklists, the Photos tab's "in a draft"
 	// and the tray's key uniqueness all read it.
 	std::set<std::string> image_keys_of(const draft_entry& draft);
-	// The same rule over an unsaved copy's payload: a copy counts as a use
+	// The same rule over a working copy's payload: a copy counts as a use
 	// of its images as a draft does (a tray photo it places cannot be
 	// deleted, and the worklists count it).
 	std::set<std::string> image_keys_of(const unsaved_copy& copy);
@@ -223,17 +201,12 @@ namespace admin
 
 		// expected_version is the version the editor loaded, or nullopt when
 		// it loaded no draft. Nullopt inserts, and is stale when a row now
-		// exists; a value updates only a row still at that version. Checked
-		// and written under BEGIN IMMEDIATE.
-		//
-		// expected_revision, with a nullopt expected_version: the live
-		// revision the typing was based on (an unsaved copy's base_revision).
-		// Stale when it is not based_on_revision, which such a caller passes
-		// as the live item's newest revision now: something was published,
-		// unpublished or reverted since, and the typing would undo it.
+		// exists; a value updates only a row still at that version (two
+		// Submit presses racing). Checked and written under BEGIN IMMEDIATE.
+		// A working copy's own staleness is its item revision
+		// (stale_copy_refusal), asked before this.
 		draft_save save(entity_kind kind, long long entity_id, const draft_payload& payload,
-		                std::optional<int> expected_version, long long actor, long long based_on_revision,
-		                std::optional<long long> expected_revision = std::nullopt);
+		                std::optional<int> expected_version, long long actor, long long based_on_revision);
 
 		// `only_version`, when given: deleted only while the row is still that
 		// version (a publish discards the draft it published, never one saved
@@ -301,25 +274,13 @@ namespace admin
 		                           const draft_payload& payload, const draft_payload& base,
 		                           int loaded_copy_version);
 
-		// ── Unsaved copies (table unsaved_copy) ─────────────────────────────
+		// ── Reading and ending working copies ───────────────────────────────
 		std::optional<unsaved_copy> find_unsaved(long long owner, entity_kind kind, long long entity_id);
-		// Inserts or replaces the owner's copy of the item, stamped now.
-		// base_revision: see unsaved_copy (nullopt when base_version has a
-		// value). False when it could not be written. Kept until the editors
-		// move to store_working; it raises copy_version and records
-		// base_item_revision as store_working does, and keeps the payload's
-		// raw fields.
-		bool put_unsaved(long long owner, entity_kind kind, long long entity_id, const draft_payload& payload,
-		                 std::optional<int> base_version, std::optional<long long> base_revision = std::nullopt);
 		// The discards below never throw: each follows a write that has
-		// already succeeded (a Save draft, a publish, a delete), whose
-		// handler must still finish. A failure is logged and answers false,
-		// and the copy stays until its owner ends it.
+		// already succeeded (a Submit, a publish, a delete), whose handler
+		// must still finish. A failure is logged and answers false, and the
+		// copy stays until its owner ends it.
 		bool discard_unsaved(long long owner, entity_kind kind, long long entity_id);
-		// The owner's copy only while it is still the one stored at
-		// `saved_at` (the copy an editor loaded): a copy another tab of the
-		// same person has stored since is kept (and answers true).
-		bool discard_unsaved(long long owner, entity_kind kind, long long entity_id, const Wt::WDateTime& saved_at);
 		// Every owner's copy of the item: the item is being deleted.
 		bool discard_unsaved_for_item(entity_kind kind, long long entity_id);
 		// Every copy the owner holds: their account is being deleted.

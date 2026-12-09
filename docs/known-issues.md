@@ -2174,7 +2174,7 @@ Left after Google sign-in (2026-12-08):
 
 Left after the deferred minors (2026-12-08):
 
-- **A drafter's Save draft can name a tray photo a coach deletes in the same moment.** Save draft checks
+- **A drafter's Submit for review can name a tray photo a coach deletes in the same moment.** Submit checks
   that each key it names is one the drafter may see (a tray photo among them) before its write; a coach's
   Delete on the Photos tab can take the write lock between that check and the save, find no draft using
   the key, and remove the photo; the save then commits naming a key that is gone. The image becomes a
@@ -2184,10 +2184,12 @@ Left after the deferred minors (2026-12-08):
   still in `photo_tray`, and it is not done because the save cannot tell those keys from its payload: a
   key that is not in the tray may be listed, published from the tray by another draft since, or a coach's
   typed missing key, which only the image list (a file outside the transaction) tells apart. The set
-  would have to come from Save draft's checks themselves (`page_draft_refusal` / `item_draft_refusal`,
-  the same read that accepted it), carried through the page editor, the three item editors, the album
-  host's write and the preview of unsaved changes to the save, with a new refusal at each of its seven
-  callers; computed at the save instead, a Delete between the check and that read still slips through.
+  would have to come from Submit's checks themselves (`page_draft_refusal` / `item_draft_refusal`, the
+  same read that accepted it), carried through the page editor's and the item editors' Submit (and the
+  Submit that Publish and Unpublish run first) to the save, with a new refusal at each; computed at the
+  save instead, a Delete between the check and that read still slips through. (A working copy is not
+  checked at all as it is stored, and does not pin a key its owner may not see; only Submit and Publish
+  ask.)
   It needs two people in the same second, and is recoverable.
 
 ---
@@ -3582,18 +3584,21 @@ editable. The row leaves the list only when nothing still refers to the key.
 
 ### Adding a photo to an album from the page editor
 
-A gallery section's album, and a robot's, is edited inside the draft (`admin::album_draft_editor`): its
-photos as the draft has them, **Add image to this album** (the picker, the tray included, ending on the
-photo's words in this album) and each photo's **Remove from this album**. Every add and remove is a
-draft write, saving what is typed with it under Save draft's own checks; only Publish changes the album
-on the site.
+A gallery section's album, and a robot's, is edited inside the person's working copy
+(`admin::album_draft_editor`): its photos as the copy (else the draft) has them, each change marked
+"Added, not on the site yet" or "Removed, still on the site", **Add image to this album** (the picker,
+the tray included, ending on the photo's words in this album) and each photo's **Remove from this
+album**. Every add and remove is a store of the working copy, what is typed going with it, and asks no
+Submit questions; Submit for review hands it to the draft, and only Publish changes the album on the
+site.
 
 - **An abandoned flow after an upload or adopt leaves an unused listed image.** A coach's upload or
   adopt in the picker lists the image as soon as it succeeds, before the step that adds it to the
   album. Closing the popup there leaves that image listed and used by nothing; the dashboard's Unused
   list shows it, and removes it. (A drafter's upload goes to the photo tray instead.)
-- **Only for sections saved as galleries.** The album controls follow the section's saved type, so a
-  section switched to gallery in the type dropdown gets them once the draft is saved and rebuilt.
+- **Only for sections stored as galleries.** The album controls follow the section's stored type, so a
+  section switched to gallery in the type dropdown gets them once the change is stored and the form
+  rebuilt.
 
 ## Admin polish
 
@@ -4357,7 +4362,11 @@ What follows is what the gates do not show.
 
 `resources/js/form_dirty.js` pushes a copy of the editor's history entry while the form is dirty,
 so the first Back lands on the page's own entry, which Wt cannot tell from staying put, and asks
-"Discard what you've entered?" before anything moves. It is built for exactly that press.
+"Discard what you've entered?" before anything moves. It is built for exactly that press. Since the
+working copy (spec `2026-12-08-working-copy-design.md`) the four drafted editors have no guard entry:
+their typing is stored as it goes, and Back sends anything waiting and asks nothing. The guard is the
+other editors' (the task page, People, Media rows, Board settings, My account and the rest), and
+`tasks.spec.ts` drives its Back question on the task page.
 
 - **Forward, or a jump of several entries** (the Back button's long-press menu), is answered as one
   Back. Declined, the guard is pushed again on top of whichever entry the browser moved to, so the
@@ -4451,9 +4460,9 @@ and a full run would otherwise hit it.
 The spec is `docs/superpowers/specs/2026-12-02-content-drafts-part-b-design.md` over the Part A design;
 CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do not show:
 
-- **A new robot, sponsor or event has no draft until its first Save draft.** "New robot" makes a
+- **A new robot, sponsor or event has no draft until its first Submit for review.** "New robot" makes a
   Not-on-site row (the list's "On the site" column says "Not on site"), and a draft of an empty item would add nothing,
-  so until someone saves it is not in "Drafts waiting for review". Drafters may create them too; a
+  so until someone submits it is not in "Drafts waiting for review". Drafters may create them too; a
   drafter's "Untitled robot" that nobody ever saves is a Not-on-site row only a coach can delete, and
   a create records nothing in History.
 - **Without JavaScript, "New robot" (sponsor, event) and Delete leave the address unchanged.** The
@@ -4478,15 +4487,15 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   to per-place words refuses a publish with an image place before anything is written, until a
   restart migrates it.
 - **A drafter is not asked to describe an image they may not see.** A section or item keeping an image
-  a coach put there, outside `drafter_visible_keys`, is not asked for a description at Save draft (its
+  a coach put there, outside `drafter_visible_keys`, is not asked for a description at Submit (its
   fields are not shown to the drafter); Publish asks whoever publishes, and refuses until it is
   described.
-- **Unpublish… saves what is typed first**, as Save & publish… does, for a page, robot, sponsor or
-  event alike: the rebuild that shows it off the site would otherwise drop the typing. Typing Save
-  draft would refuse (an empty name, a slug in use, an image key a drafter may not use) stops the
+- **Unpublish… submits the working copy first**, as Publish… does, for a page, robot, sponsor or
+  event alike: the Unpublish raises the item's revision, which would leave the copy stale. A copy
+  Submit would refuse (an empty name, a slug in use, an image key a drafter may not use) stops the
   Unpublish with "Nothing was unpublished: …", so a coach taking something down in a hurry with a
-  half-typed form fixes or clears the field first. An album add or remove likewise refuses with Save
-  draft's own sentence while what is typed would not save.
+  half-typed form fixes or clears the field, or discards their changes, first. An album add or remove
+  is a store like any other and is not refused for the rest of the typing.
 - **A Not-on-site robot, sponsor or event is not on its public page even for an administrator.** A
   page not on the site still renders for an administrator at its own address; a robot's
   `/robots/<slug>` is the ordinary 404 for everyone, and a sponsor or event is simply absent from its
@@ -4503,12 +4512,15 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
 
 ## Previewing your changes
 
-- **A copy pins its tray photos until its owner ends it.** An unsaved copy is private to its owner, so
-  a photo it uses cannot be deleted from the Photos tab or the image list, and the refusal says only
-  "Someone's unsaved changes use it; it can be removed once they save or discard them." (the Photos tab
-  card: "Used in someone's unsaved changes to the robot Tim"). A coach cannot see or clear a student's copy; it ends when
-  its owner saves, publishes or discards it, or when the item or the account is deleted. A person-photo
-  takedown is the exception: it strips the key from every copy.
+- **A working copy pins its tray photos until its owner ends it.** A working copy is private to its
+  owner, so a photo it uses cannot be deleted from the Photos tab or the image list, and the refusal says
+  only "Someone's unsaved changes use it; it can be removed once they save or discard them." (the Photos
+  tab card: "Used in someone's unsaved changes to the robot Tim"). A coach cannot see or clear a
+  student's copy; it ends when its owner submits, publishes or discards it, types it back to what is
+  saved, or when the item or the account is deleted. A person-photo takedown is the exception: it strips
+  the key from every copy. A key its owner may not see is kept in the copy but never counted as a use.
+  Because the editors store as the person types, a copy exists as soon as something is changed, not
+  only after a Preview: a student who opens an editor, picks a tray photo and walks away holds it.
 - **The bar's Preview does not open in a new tab.** It stores the copy and navigates this tab to
   `/preview`, which shows this person's own working copy (else the draft, else the item as it stands);
   "Back to the editor" returns. The submitted draft has its own address, `/preview/draft` (the drafts
@@ -4516,7 +4528,7 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   someone else shows them their own view, never the sender's typing.
 - **A key only someone's copy names is not on the Missing worklist.** Only the copy's owner can change
   it, and nobody else may see the copy, so a coach is not shown it; the owner's own preview draws
-  nothing for it, and Save draft refuses it for a drafter as the editor does.
+  nothing for it, and Submit for review refuses it for a drafter.
 - **Copies left behind by a delete that failed part-way can pin a tray photo.** Deleting an item
   discards every copy of it after the item's row is gone; if that discard fails (logged as
   "draft_db: discarding a deleted item's unsaved copies failed"), the orphan copies name an item that no
@@ -4524,19 +4536,29 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   someone deletes the rows by hand (`delete from unsaved_copy where entity_kind = ? and entity_id = ?`).
   An account deletion's purge does not leave orphans: it runs inside the removal's own transaction, so
   the account and its copies go together or not at all.
-- **Without JavaScript, switching a section's type and then pressing Preview** can make the preview
-  refuse an image key the editor still lets through, until the page is rebuilt.
 - **A page renamed to another slug in another tab** makes Preview from the stale tab land on the
   ordinary 404, because the path uses the slug the editor loaded.
-- **A stale copy must be discarded before saving.** If the draft moved on after the copy was made (or,
-  for a copy made with no draft, a draft was saved or the live item was published, unpublished or
-  reverted since), Save draft refuses, as any stale save does, and the owner must discard the copy and
-  retype over what is saved now. A copy stored before draft migration version 4 has no live revision
-  recorded and is not checked against one.
-- **An event's Preview is refused while a picker does not read.** A copy holds the event as an entry,
-  which cannot hold a mistyped date or time (a browser with no picker sends what was typed), so Preview
-  says what the editor's Save draft would and keeps the typing. A field whose box is unticked is
+- **A stale copy must be discarded before it can be submitted.** Each item has one revision, raised by
+  every draft save or discard, publish, unpublish, History revert and re-point; a copy records the one it
+  started from, and once the item has moved on Submit and Publish refuse it ("This <kind> changed since
+  you started editing. Discard your changes to start again from the current version."). The copy is kept,
+  so its owner can copy anything out first, but nothing merges it: they discard it and retype over what
+  is saved now. A re-point's or publish's raise runs after its write commits, so if that raise fails
+  (logged) a copy begun before it is not seen as stale until the item's next raise.
+- **An event's Submit, Publish and Preview are refused while a picker does not read.** A copy holds the
+  event as an entry, which cannot hold a mistyped date or time (a browser with no picker sends what was
+  typed), so the copy keeps the field's text beside the entry (`draft_payload::raw_fields`) and puts it
+  back on reopening, and each of those presses names the field. A field whose box is unticked is
   ignored, and is not checked.
+- **Two tabs on one editor: the second to store stops.** A copy carries a version, and a tab whose
+  store finds a newer one than it loaded stops storing and says "You're editing this in another tab or
+  window. Reload this page to continue here." Its typing since its last store is on its own screen
+  only, to be copied by hand; reloading shows the other tab's copy.
+- **A failed store keeps the typing on the page only.** The bar says "Your last changes couldn't be
+  saved. They're still on this page; we'll try again.", the next change or Try again stores again, and a
+  link, a reload or closing the tab asks first ("Your last changes aren't saved yet. Leave anyway?" in
+  `#leave-dialog` for a link; the browser's own question otherwise). Back sends what is waiting and does
+  not ask, so a Back while the database refuses loses the last typing.
 - **An event's optional parts hide through CSS `:has()`.** In a browser without `:has()` (before Firefox
   121) the boxes still clear their fields with JavaScript, but every field stays shown, as without
   JavaScript; an unticked box's field is ignored either way.
@@ -4546,8 +4568,9 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   critical (the same reason the change-password page's no-JS error states are not scanned, above). Its
   markup is the frame's `#editor-confirm`, the same as every drafted editor's no-JS confirmation;
   `robot-drafts.spec.ts` presses it.
-- **Closing the tab on a preview leaves the copy behind**; it is restored the next time the editor is
-  opened.
+- **Without JavaScript nothing is stored as it is typed.** Every press in the form (Submit, Preview,
+  Publish, Add section, an album change, Discard) stores the form first; typing left by following a link
+  is lost, as it always was without scripts.
 
 ## Confirmations as popups
 
@@ -4562,7 +4585,7 @@ Three are scanned: People's in-row Delete, Media's image Delete… and the inbox
 have an `a11y-states` entry reached with `javaScriptEnabled: false` and marked `posted: true`. They
 appear only after a plain form post, and every no-JavaScript response after the first carries Wt's
 `<meta http-equiv="refresh" content="200">` keep-alive, which axe flags as critical (the same reason as
-the change-password and unsaved-copy no-JS states, above): for a `posted` state, and only for it, the
+the change-password states and the drafted editors' no-JS Discard my changes, above): for a `posted` state, and only for it, the
 scan's script-free snapshot leaves out that one tag, exactly as Wt writes it (the scan fails if it is
 not there), so the questions are scanned and the keep-alive stays a known issue rather than a passing
 scan. The rest (a gallery entry's Delete…, the Photos tab, a comment's Delete, the attachments page's
@@ -4823,7 +4846,7 @@ vertically and never the window sideways.
   ones (`admin::tray_taken_keys`): a stale place, or an album, coach or alumnus entry whose image was
   removed, would otherwise give its words or its use to the next photo given that key the same day, and
   a live section, robot or sponsor still naming a deleted `photo.*` image would show that next photo once
-  it was published. Keys a draft or an unsaved copy uses are avoided as well.
+  it was published. Keys a draft or a working copy uses are avoided as well.
 
 ## Signing in with Google
 

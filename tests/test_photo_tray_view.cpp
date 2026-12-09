@@ -17,6 +17,7 @@
 #include "widgets/date_text.hpp"
 #include "zone_scope.hpp"
 #include "request_limit_guard.hpp"
+#include "put_copy.hpp"
 
 namespace
 {
@@ -220,7 +221,7 @@ TEST_CASE("a photo only someone's unsaved copy uses has no Delete, and the copy'
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(robot);
 	payload.placements.push_back({"robot-hero", "photo.2026-11-19-1", "alt", "", "", true});
-	REQUIRE(f.fixture.drafts.put_unsaved(f.ben, admin::entity_kind::robot, robot.id, payload, std::nullopt));
+	REQUIRE(test_support::put_copy(f.fixture.drafts, f.ben, admin::entity_kind::robot, robot.id, payload));
 	f.sign_in(f.ada);
 
 	auto       widget = f.open();
@@ -327,7 +328,7 @@ TEST_CASE("an unsaved copy that took the photo since the page rendered refuses t
 	click(*widget, "photo-delete-" + std::to_string(mine));
 	admin::draft_payload payload;
 	payload.placements.push_back({"section:1", "photo.2026-11-19-1", "alt", "", "", true});
-	REQUIRE(f.fixture.drafts.put_unsaved(f.ben, admin::entity_kind::page, 1, payload, std::nullopt));
+	REQUIRE(test_support::put_copy(f.fixture.drafts, f.ben, admin::entity_kind::page, 1, payload));
 	click(*widget, "photo-delete-action");
 	CHECK(f.fixture.tray.find(mine).has_value());
 	const auto html = render(*widget);
