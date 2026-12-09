@@ -1766,7 +1766,7 @@ TEST_CASE("a demotion between the render and the press saves no sponsor")
 	CHECK(fx.content.find_sponsor_by_id(sp.id)->name == "Acme Robotics");
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, sp.id).has_value());
 	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, sp.id).empty());
-	CHECK(text_of(*ed, "sponsor-editor-summary").starts_with("Nothing was saved: you are no longer permitted"));
+	CHECK(text_of(*ed, "sponsor-editor-summary").starts_with("Nothing was submitted: you are no longer permitted"));
 	CHECK_FALSE(fx.signed_out);
 }
 
@@ -1865,7 +1865,7 @@ TEST_CASE("a drafter may create a robot from the list, and it starts Not on site
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, created.front().id).has_value());
 }
 
-TEST_CASE("a second Save draft over a newer robot draft is refused and keeps the typing")
+TEST_CASE("a second Submit over a newer robot draft is refused and keeps the typing")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1886,7 +1886,7 @@ TEST_CASE("a second Save draft over a newer robot draft is refused and keeps the
 	// The second editor loaded before that save: its save is stale.
 	type_into(*other, "robot-season", "Crescendo");
 	click(*other, "save-draft");
-	CHECK(text_of(*other, "robot-editor-summary").find("Someone else saved this draft") != std::string::npos);
+	CHECK(text_of(*other, "robot-editor-summary") == admin::stale_copy_sentence("robot"));
 	CHECK(value_of(*other, "robot-season") == "Crescendo");
 	CHECK(admin::robot_from_json(fx.drafts.find(admin::entity_kind::robot, robot)->payload.snapshot_json)->season ==
 	      "Reefscape");
@@ -1922,10 +1922,12 @@ TEST_CASE("a gallery photo added in the robot's draft names the draft's slug, an
 	type_into(*ed, "robot-gallery-album-new-caption", "Week one");
 	click(*ed, "robot-gallery-album-new-submit");
 
-	auto draft = fx.drafts.find(admin::entity_kind::robot, robot.id);
-	REQUIRE(draft.has_value());
-	REQUIRE(draft->payload.album_changes.size() == 1);
-	CHECK(draft->payload.album_changes.front().album == "tim");
+	// Into this person's working copy, until Submit for review.
+	const auto copy = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::robot, robot.id);
+	REQUIRE(copy.has_value());
+	REQUIRE(copy->payload.album_changes.size() == 1);
+	CHECK(copy->payload.album_changes.front().album == "tim");
+	std::optional<admin::draft_entry> draft;
 	// Not on the site: the image list's album is as it was.
 	CHECK(photos_in(fx, "tim") == 1);
 
@@ -1982,10 +1984,11 @@ TEST_CASE("a tray photo as the robot's hero needs its alt text before the draft 
 	CHECK(draft->payload.placements.front().from_tray);
 }
 
-TEST_CASE("a drafter's album add saves nothing while the typed hero key is one they may not use")
+TEST_CASE("a drafter's album add is stored with the typing, and Submit refuses a hero key they may not use")
 {
-	// Without JavaScript: the album's own fields. An album change writes
-	// what is typed with it, so it asks Save draft's questions first.
+	// Without JavaScript: the album's own fields. An album change is a store
+	// like any other (working-copy spec), which asks no Submit questions;
+	// Submit asks them of everything it hands over.
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
 	Wt::WApplication app{env};
@@ -2012,21 +2015,27 @@ TEST_CASE("a drafter's album add saves nothing while the typed hero key is one t
 	click(*ed, "robot-gallery-album-new-submit");
 
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
-	CHECK(text_of(*ed, "robot-editor-summary") ==
-	      "The draft was not saved: the hero image key is not one you can use.");
-	CHECK(text_of(*ed, "robot-hero-asset-key-error").find("not one you can use") != std::string::npos);
+	const auto copy = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::robot, robot);
+	REQUIRE(copy.has_value());
+	CHECK(copy->payload.album_changes.size() == 1);
 	// The typing is kept, to be put right.
 	CHECK(value_of(*ed, "robot-hero-asset-key") == "staff.coach-rivera");
 
-	// Put right, the same add goes into the draft.
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+	CHECK(text_of(*ed, "robot-editor-summary") ==
+	      "The draft was not saved: the hero image key is not one you can use.");
+	CHECK(text_of(*ed, "robot-hero-asset-key-error").find("not one you can use") != std::string::npos);
+
+	// Put right, Submit hands the add over with it.
 	type_into(*ed, "robot-hero-asset-key", "");
-	click(*ed, "robot-gallery-album-new-submit");
+	click(*ed, "save-draft");
 	const auto draft = fx.drafts.find(admin::entity_kind::robot, robot);
 	REQUIRE(draft.has_value());
 	CHECK(draft->payload.album_changes.size() == 1);
 }
 
-TEST_CASE("Unpublish saves what is typed into the robot's draft first, and refuses typing Save draft would")
+TEST_CASE("Unpublish submits what is typed into the robot's draft first, and refuses typing Submit would")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
@@ -2055,11 +2064,9 @@ TEST_CASE("Unpublish saves what is typed into the robot's draft first, and refus
 	const auto draft = fx.drafts.find(admin::entity_kind::robot, robot);
 	REQUIRE(draft.has_value());
 	CHECK(admin::robot_from_json(draft->payload.snapshot_json)->season == "Reefscape");
-	// The rebuilt form shows it, and its Save draft reads as just saved.
+	// The rebuilt form shows it, and no copy is left.
 	CHECK(value_of(*ed, "robot-season") == "Reefscape");
-	auto* const save = find_by_id<Wt::WPushButton>(*ed, "save-draft");
-	REQUIRE(save != nullptr);
-	CHECK(save->attributeValue("data-clean-label").toUTF8() == "Saved ✓");
+	CHECK_FALSE(fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::robot, robot).has_value());
 	CHECK(text_of(*ed, "robot-editor-live").starts_with("Saved your changes to the draft. Unpublished."));
 }
 
@@ -2216,7 +2223,7 @@ TEST_CASE("a second Save draft over a newer sponsor draft is refused and keeps t
 
 	type_into(*other, "sponsor-name", "Acme Industries");
 	click(*other, "save-draft");
-	CHECK(text_of(*other, "sponsor-editor-summary").find("Someone else saved this draft") != std::string::npos);
+	CHECK(text_of(*other, "sponsor-editor-summary") == admin::stale_copy_sentence("sponsor"));
 	CHECK(value_of(*other, "sponsor-name") == "Acme Industries");
 	CHECK(admin::sponsor_from_json(fx.drafts.find(admin::entity_kind::sponsor, sponsor)->payload.snapshot_json)->name ==
 	      "Acme Robotics");
@@ -2401,7 +2408,7 @@ TEST_CASE("a second Save draft over a newer event draft is refused and keeps the
 
 	type_into(*other, "event-location", "The library");
 	click(*other, "save-draft");
-	CHECK(text_of(*other, "event-editor-summary").find("Someone else saved this draft") != std::string::npos);
+	CHECK(text_of(*other, "event-editor-summary") == admin::stale_copy_sentence("event"));
 	CHECK(value_of(*other, "event-location") == "The library");
 	CHECK(admin::event_from_json(fx.drafts.find(admin::entity_kind::event, event)->payload.snapshot_json)->location ==
 	      "The cafeteria");
@@ -2773,7 +2780,7 @@ TEST_CASE("Preview with typed changes stores a copy and does not write the draft
 	CHECK(text_of(*ed, "robot-editor-summary").empty());
 }
 
-TEST_CASE("a copy made over a draft is based on that draft's version, and is kept again on that base")
+TEST_CASE("a copy made over a draft is stale once the draft is saved again, and stays stored")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2791,16 +2798,17 @@ TEST_CASE("a copy made over a draft is based on that draft's version, and is kep
 		type_into(*ed, "robot-season", "Typed once");
 		click(*ed, "preview-draft");
 	}
-	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot)->base_version == std::optional{version});
+	CHECK(season_of_copy(fx, robot) == "Typed once");
 
-	// Someone saves the draft; the copy, kept again, stays on its base.
+	// Someone saves the draft; the copy, typed on, is still stored and stale.
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Newer"), version, me, 0) ==
 	        admin::draft_save::saved);
 	auto ed = admin::make_robot_editor(robot, ctx);
 	type_into(*ed, "robot-season", "Typed twice");
 	click(*ed, "preview-draft");
 	CHECK(season_of_copy(fx, robot) == "Typed twice");
-	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot)->base_version == std::optional{version});
+	click(*ed, "save-draft");
+	CHECK(text_of(*ed, "robot-editor-summary") == admin::stale_copy_sentence("robot"));
 	CHECK(season_of_draft(fx, robot) == "Newer");
 }
 
@@ -2829,11 +2837,11 @@ TEST_CASE("opening the editor with a copy loads it and shows the note")
 	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot);
 	REQUIRE(copy.has_value());
 	CHECK(text_of(*ed, "unsaved-note-text") ==
-	      "You have unsaved changes from " +
-	        ui::short_when(copy->saved_at, ctx.formats, attendance::team_zone().value_or(nullptr)) +
-	        ". They're not in the draft yet.");
-	CHECK(find_by_id<Wt::WPushButton>(*ed, "discard-unsaved") != nullptr);
-	CHECK(find_by_id<Wt::WPushButton>(*ed, "discard-unsaved")->hasStyleClass("button-destructive"));
+	      "Your changes from " + ui::short_when(copy->saved_at, ctx.formats, attendance::team_zone().value_or(nullptr)) +
+	        " aren't submitted yet.");
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "discard-mine") != nullptr);
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*ed, "discard-mine")->isHidden());
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "discard-mine")->hasStyleClass("button-destructive"));
 	// The banner is still the draft's: the copy is not the draft.
 	CHECK(find_by_id<Wt::WWidget>(*ed, "draft-banner") != nullptr);
 	CHECK(season_of_draft(fx, robot) == "Drafted");
@@ -2845,7 +2853,7 @@ TEST_CASE("opening the editor with a copy loads it and shows the note")
 	CHECK(value_of(*plain, "robot-season") == "Drafted");
 }
 
-TEST_CASE("Discard them removes the copy only")
+TEST_CASE("Discard draft… ends this person's copy with it, and Discard my changes… the copy only")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2863,33 +2871,35 @@ TEST_CASE("Discard them removes the copy only")
 	auto ed  = admin::make_robot_editor(robot, ctx);
 	REQUIRE(ed != nullptr);
 
-	// Discard draft… leaves the copy alone.
+	// Discard draft…: the changes were over that draft, and go with it.
 	click(*ed, "discard-draft");
 	click(*ed, "discard-draft-confirm");
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
-	CHECK(season_of_copy(fx, robot) == "Kept");
-	CHECK(value_of(*ed, "robot-season") == "Kept");
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+	CHECK(value_of(*ed, "robot-season").empty());
 
-	// Put a draft back, then Discard them: asked first, in the popup.
+	// A draft and a copy, then Discard my changes…: asked first, in the popup.
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted again"),
 	                       std::nullopt, me, 0) == admin::draft_save::saved);
+	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept again"),
+	                              fx.drafts.find(admin::entity_kind::robot, robot)->version));
 	auto again = admin::make_robot_editor(robot, ctx);
-	click(*again, "discard-unsaved");
+	click(*again, "discard-mine");
 	auto* const dialog = find_by_id<ui::modal_dialog>(*again, "editor-dialog");
 	REQUIRE(dialog != nullptr);
 	CHECK(dialog->is_open());
-	CHECK(render(*dialog).find("Discard your unsaved changes? The draft is not affected.") != std::string::npos);
+	CHECK(render(*dialog).find("Discard your changes? The draft is not affected.") != std::string::npos);
 	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 
-	click(*again, "discard-unsaved-confirm");
+	click(*again, "discard-mine-confirm");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 	CHECK(season_of_draft(fx, robot) == "Drafted again");
 	CHECK(value_of(*again, "robot-season") == "Drafted again");
 	CHECK(find_by_id<Wt::WWidget>(*again, "unsaved-note") == nullptr);
-	CHECK(text_of(*again, "robot-editor-live") == "Discarded your unsaved changes. This is the draft.");
+	CHECK(text_of(*again, "robot-editor-live") == "Discarded your changes. This is the draft.");
 }
 
-TEST_CASE("Save draft from a loaded copy whose base is stale is refused and keeps the copy")
+TEST_CASE("Submit from a loaded copy whose base is stale is refused and keeps the copy")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2912,19 +2922,19 @@ TEST_CASE("Save draft from a loaded copy whose base is stale is refused and keep
 	CHECK(value_of(*ed, "robot-season") == "Kept");
 	click(*ed, "save-draft");
 
-	CHECK(text_of(*ed, "robot-editor-summary") == admin::stale_draft_sentence(true, true));
+	CHECK(text_of(*ed, "robot-editor-summary") == admin::stale_copy_sentence("robot"));
 	CHECK(season_of_draft(fx, robot) == "Newer");
 	CHECK(season_of_copy(fx, robot) == "Kept");
 	CHECK(value_of(*ed, "robot-season") == "Kept");
 
-	// Save & publish is refused the same way, nothing published.
+	// Publish is refused the same way, nothing published.
 	click(*ed, "publish-robot");
-	CHECK(text_of(*ed, "robot-editor-summary") == admin::stale_draft_sentence(true, true));
+	CHECK(text_of(*ed, "robot-editor-summary") == admin::stale_copy_sentence("robot"));
 	CHECK(fx.content.find_robot_by_id(robot)->season.empty());
 	CHECK(season_of_copy(fx, robot) == "Kept");
 }
 
-TEST_CASE("Save draft discards the copy")
+TEST_CASE("Submit for review ends the copy")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2944,10 +2954,10 @@ TEST_CASE("Save draft discards the copy")
 	CHECK(season_of_draft(fx, robot) == "Kept");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 	CHECK(find_by_id<Wt::WWidget>(*ed, "unsaved-note") == nullptr);
-	CHECK(text_of(*ed, "robot-editor-live") == "Saved.");
+	CHECK(text_of(*ed, "robot-editor-live") == "Submitted for review.");
 }
 
-TEST_CASE("Publish from a loaded copy saves it first, publishes, and discards the copy")
+TEST_CASE("Publish from a loaded copy submits it first, publishes, and ends the copy")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2968,8 +2978,8 @@ TEST_CASE("Publish from a loaded copy saves it first, publishes, and discards th
 	CHECK(fx.content.find_robot_by_id(robot)->season == "Kept");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 
-	// A copy holding just what the draft holds: nothing to save first, and
-	// the Publish still ends it.
+	// A copy holding just what the draft holds: the press's store finds it
+	// is the draft again and ends it, and the draft is published.
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Same"), std::nullopt, me,
 	                       0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
@@ -2977,13 +2987,13 @@ TEST_CASE("Publish from a loaded copy saves it first, publishes, and discards th
 	                              version));
 	auto same = admin::make_robot_editor(robot, ctx);
 	click(*same, "publish-robot");
-	REQUIRE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 	click(*same, "publish-confirm");
 	CHECK(fx.content.find_robot_by_id(robot)->season == "Same");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 }
 
-TEST_CASE("a copy a takedown took a photo out of says so in the note, until the next Preview")
+TEST_CASE("a copy a takedown took a photo out of says so in the note, until the next store")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -3007,10 +3017,10 @@ TEST_CASE("a copy a takedown took a photo out of says so in the note, until the 
 	REQUIRE(fx.drafts.strip_key_from_unsaved("coach.photo"));
 	{
 		auto ed = admin::make_robot_editor(robot, ctx);
-		CHECK(text_of(*ed, "unsaved-note-photo") == "A photo in your unsaved changes was removed from the site.");
+		CHECK(text_of(*ed, "unsaved-note-photo") == "A photo in your changes was removed from the site.");
 		CHECK(value_of(*ed, "robot-season") == "Kept");
-		// Preview stores the copy again: what it holds now is what the
-		// person has seen.
+		// The next store writes the copy again: what it holds now is what
+		// the person has seen.
 		type_into(*ed, "robot-season", "Kept, then previewed");
 		click(*ed, "preview-draft");
 	}
@@ -3044,7 +3054,7 @@ TEST_CASE("a loaded copy typed back to the draft goes when Preview finds nothing
 	CHECK(find_by_id<Wt::WWidget>(*reopened, "unsaved-note") == nullptr);
 }
 
-TEST_CASE("a save in one tab keeps the copy another tab of the same person stored since")
+TEST_CASE("a tab that finds another tab's copy stops, and its Submit writes nothing")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -3061,29 +3071,14 @@ TEST_CASE("a save in one tab keeps the copy another tab of the same person store
 	click(*tab_b, "preview-draft");
 	REQUIRE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 
-	type_into(*tab_a, "robot-season", "Saved in A");
+	type_into(*tab_a, "robot-season", "Typed in A");
 	click(*tab_a, "save-draft");
-	CHECK(season_of_draft(fx, robot) == "Saved in A");
+	CHECK(text_of(*tab_a, "robot-editor-summary") == std::string{admin::other_tab_words});
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
 	CHECK(season_of_copy(fx, robot) == "Typed in B");
-
-	// A tab that loaded an older copy keeps the newer one too.
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Older"),
-	                              fx.drafts.find(admin::entity_kind::robot, robot)->version));
-	auto       loaded = admin::make_robot_editor(robot, ctx);
-	auto       later  = sparky_with_season(fx, robot, "Newer");
-	const auto before = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot)->saved_at;
-	// Stored later than the one `loaded` saw (saved_at must differ).
-	while(Wt::WDateTime::currentDateTime() == before)
-	{
-	}
-	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, later,
-	                              fx.drafts.find(admin::entity_kind::robot, robot)->version));
-	click(*loaded, "save-draft");
-	CHECK(season_of_draft(fx, robot) == "Older");
-	CHECK(season_of_copy(fx, robot) == "Newer");
 }
 
-TEST_CASE("a copy that cannot be read is said so, with only Discard them")
+TEST_CASE("a copy that cannot be read is said so, with Discard my changes…")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -3099,12 +3094,11 @@ TEST_CASE("a copy that cannot be read is said so, with only Discard them")
 	auto ed  = admin::make_robot_editor(robot, ctx);
 	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot);
 	CHECK(text_of(*ed, "unsaved-note-text") ==
-	      "You have unsaved changes from " +
-	        ui::short_when(copy->saved_at, ctx.formats, attendance::team_zone().value_or(nullptr)) +
-	        ", but they could not be read.");
+	      "Your changes from " + ui::short_when(copy->saved_at, ctx.formats, attendance::team_zone().value_or(nullptr)) +
+	        " could not be read, so this shows what is saved.");
 	CHECK(value_of(*ed, "robot-season").empty());
-	click(*ed, "discard-unsaved");
-	click(*ed, "discard-unsaved-confirm");
+	click(*ed, "discard-mine");
+	click(*ed, "discard-mine-confirm");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 	CHECK(find_by_id<Wt::WWidget>(*ed, "unsaved-note") == nullptr);
 }
@@ -3118,43 +3112,35 @@ TEST_CASE("a robot copy made with no draft is stale once the robot was published
 	const auto     robot = add_sparky(fx);
 	const auto     me    = fx.sign_in_as(auth::role::admin);
 	auto           ctx   = fx.context();
-	const auto     made_from = fx.revisions.record(admin::entity_kind::robot, robot,
-	                                               admin::to_json(*fx.content.find_robot_by_id(robot)), me, "Created");
 	{
 		auto ed = admin::make_robot_editor(robot, ctx);
 		type_into(*ed, "robot-season", "Typed");
 		click(*ed, "preview-draft");
 	}
-	auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot);
-	REQUIRE(copy.has_value());
-	CHECK_FALSE(copy->base_version.has_value());
-	CHECK(copy->base_revision == std::optional<long long>{made_from});
+	REQUIRE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 
-	// Someone publishes a change (a draft of theirs, now gone): the live
-	// robot has a newer revision and no draft.
-	fx.revisions.record(admin::entity_kind::robot, robot, admin::to_json(*fx.content.find_robot_by_id(robot)), me,
-	                    "Published");
+	// Someone publishes a change (a draft of theirs, now gone): the robot's
+	// revision moves on.
+	fx.drafts.raise_item_revision(admin::entity_kind::robot, robot);
 
 	auto ed = admin::make_robot_editor(robot, ctx);
 	CHECK(value_of(*ed, "robot-season") == "Typed");
 	click(*ed, "save-draft");
-	CHECK(text_of(*ed, "robot-editor-summary") == admin::stale_draft_sentence(false, true, false));
-	CHECK(text_of(*ed, "robot-editor-summary").starts_with("It was published, unpublished or reverted after you made "
-	                                                       "these changes."));
+	CHECK(text_of(*ed, "robot-editor-summary") == admin::stale_copy_sentence("robot"));
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
 	CHECK(season_of_copy(fx, robot) == "Typed");
 	CHECK(value_of(*ed, "robot-season") == "Typed");
 
-	// Save & publish: refused the same way, nothing published.
+	// Publish: refused the same way, nothing published.
 	click(*ed, "publish-robot");
-	CHECK(text_of(*ed, "robot-editor-summary") == admin::stale_draft_sentence(false, true, false));
+	CHECK(text_of(*ed, "robot-editor-summary") == admin::stale_copy_sentence("robot"));
 	CHECK(fx.content.find_robot_by_id(robot)->season.empty());
 
-	// Previewed again, the copy stays on the revision it was made from.
+	// Typed on, the copy stays stale: its base is where it was begun.
 	type_into(*ed, "robot-season", "Typed again");
 	click(*ed, "preview-draft");
-	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot)->base_revision ==
-	      std::optional<long long>{made_from});
+	click(*ed, "save-draft");
+	CHECK(text_of(*ed, "robot-editor-summary") == admin::stale_copy_sentence("robot"));
 }
 
 TEST_CASE("an event's Preview is refused while a time does not parse, with the editor's sentence and the typing kept")
@@ -3184,7 +3170,11 @@ TEST_CASE("an event's Preview is refused while a time does not parse, with the e
 	      "Nothing was previewed: the end time must read like " + admin::time_example + ".");
 	CHECK(text_of(*ed, "event-end-time-error") ==
 	      "Use the form " + admin::time_example + ", or untick Has an end time.");
-	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::event, e.id).has_value());
+	// The press stored the form first: the time as typed, kept beside the
+	// entry, so nothing typed lives only in the browser.
+	REQUIRE(fx.drafts.find_unsaved(me, admin::entity_kind::event, e.id).has_value());
+	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::event, e.id)->payload.raw_fields.at("event-end-time") ==
+	      "half past four");
 	CHECK(value_of(*ed, "event-end-time") == "half past four");
 	CHECK(value_of(*ed, "event-location") == "The gym");
 	CHECK(app.internalPath() == path);
@@ -3195,7 +3185,8 @@ TEST_CASE("an event's Preview is refused while a time does not parse, with the e
 	CHECK(text_of(*ed, "event-editor-summary") ==
 	      "Nothing was previewed: the date must read like " + admin::date_example + ".");
 	CHECK(text_of(*ed, "event-date-error") == "Use the form " + admin::date_example + ".");
-	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::event, e.id).has_value());
+	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::event, e.id)->payload.raw_fields.at("event-date") ==
+	      "10 January");
 
 	// Every field reads: the copy is kept, with the location typed.
 	type_into(*ed, "event-date", "2026-01-10");
@@ -3203,9 +3194,10 @@ TEST_CASE("an event's Preview is refused while a time does not parse, with the e
 	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::event, e.id);
 	REQUIRE(copy.has_value());
 	CHECK(admin::event_from_json(copy->payload.snapshot_json)->location == "The gym");
+	CHECK(copy->payload.raw_fields.empty());
 }
 
-TEST_CASE("Discard them in a tab whose copy another tab replaced keeps the newer copy and says so")
+TEST_CASE("Discard my changes in a tab whose copy another tab replaced keeps the newer copy and says so")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -3219,28 +3211,23 @@ TEST_CASE("Discard them in a tab whose copy another tab replaced keeps the newer
 	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Older"),
 	                              version));
 
-	auto       ctx    = fx.context();
-	auto       loaded = admin::make_robot_editor(robot, ctx);
-	const auto before = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot)->saved_at;
-	while(Wt::WDateTime::currentDateTime() == before)
-	{
-	}
-	// Another tab of the same person previews newer typing.
+	auto ctx    = fx.context();
+	auto loaded = admin::make_robot_editor(robot, ctx);
+	// Another tab of the same person stores newer typing.
 	REQUIRE(fx.drafts.put_unsaved(me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Newer"),
 	                              version));
 
-	click(*loaded, "discard-unsaved");
-	click(*loaded, "discard-unsaved-confirm");
+	click(*loaded, "discard-mine");
+	click(*loaded, "discard-mine-confirm");
 	CHECK(season_of_copy(fx, robot) == "Newer");
-	CHECK(value_of(*loaded, "robot-season") == "Newer");
-	CHECK(text_of(*loaded, "robot-editor-live") == std::string{admin::newer_unsaved_words});
-	CHECK(text_of(*loaded, "robot-editor-live") == "Your newer unsaved changes from another tab are shown.");
+	CHECK(text_of(*loaded, "robot-editor-summary") == std::string{admin::other_tab_words});
 
-	// Discarded for real this time: the draft, said as before.
-	click(*loaded, "discard-unsaved");
-	click(*loaded, "discard-unsaved-confirm");
+	// Reloaded, it discards for real: the draft, said so.
+	auto reloaded = admin::make_robot_editor(robot, ctx);
+	click(*reloaded, "discard-mine");
+	click(*reloaded, "discard-mine-confirm");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
-	CHECK(text_of(*loaded, "robot-editor-live") == "Discarded your unsaved changes. This is the draft.");
+	CHECK(text_of(*reloaded, "robot-editor-live") == "Discarded your changes. This is the draft.");
 }
 
 // ── Alt text per use: a robot's or sponsor's own place ──────────────────────
@@ -3309,14 +3296,15 @@ TEST_CASE("without JavaScript an album add asks for a description, or Decorative
 	REQUIRE(ed != nullptr);
 	type_into(*ed, "robot-gallery-album-new-key", "robot.photo");
 	click(*ed, "robot-gallery-album-new-submit");
-	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+	CHECK_FALSE(fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::robot, robot).has_value());
 	CHECK(text_of(*ed, "robot-gallery-album-new-alt-error") == "Describe this photo, or tick Decorative.");
 
 	auto* const box = find_by_id<Wt::WCheckBox>(*ed, "robot-gallery-album-new-decorative");
 	REQUIRE(box != nullptr);
 	box->setChecked(true);
 	click(*ed, "robot-gallery-album-new-submit");
-	const auto draft = fx.drafts.find(admin::entity_kind::robot, robot);
+	// Into this person's working copy.
+	const auto draft = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::robot, robot);
 	REQUIRE(draft.has_value());
 	REQUIRE(draft->payload.album_changes.size() == 1);
 	const auto placed = std::ranges::find(draft->payload.placements, std::string{"album:sparky"}, &admin::placement::where);
@@ -3400,4 +3388,182 @@ TEST_CASE("an untouched robot draft saved before per-place words is no change, a
 	click(*ed, "preview-draft");
 	CHECK(app.internalPath() == "/admin/robots/" + std::to_string(robot) + "/preview");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+}
+
+// ── The working copy (working-copy spec) ─────────────────────────────────────
+
+namespace
+{
+	void store_typing(Wt::WWidget& ed, const std::string& form_id)
+	{
+		auto* const form = find_by_id<admin::working_form>(ed, form_id);
+		REQUIRE(form != nullptr);
+		form->store_requested().emit(1);
+	}
+
+	long long add_build_session(editor_fixture& fx)
+	{
+		event_entry e;
+		e.title     = "Build session";
+		e.starts_at = Wt::WDateTime{Wt::WDate{2026, 9, 1}, Wt::WTime{18, 0}};
+		e.ends_at   = Wt::WDateTime{Wt::WDate{2026, 9, 1}, Wt::WTime{20, 30}};
+		e.has_end_time = true;
+		e.season    = 2027;
+		e.published = true;
+		return fx.content.add_event(e);
+	}
+} // namespace
+
+TEST_CASE("an opened robot, sponsor or event editor stores nothing while nothing is changed", "[working]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me    = fx.sign_in_as(auth::role::admin);
+	const auto     robot = add_sparky(fx);
+	sponsor_entry  s;
+	s.name    = "Acme";
+	s.tier    = "Business";
+	s.url     = "https://acme.example";
+	s.id      = fx.content.add_sponsor(s);
+	const auto event = add_build_session(fx);
+	auto       ctx   = fx.context();
+
+	{
+		auto ed = admin::make_robot_editor(robot, ctx);
+		store_typing(*ed, "robot-editor-form");
+		CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+	}
+	{
+		auto ed = admin::make_sponsor_editor(s.id, ctx);
+		store_typing(*ed, "sponsor-editor-form");
+		CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::sponsor, s.id).has_value());
+	}
+	{
+		auto ed = admin::make_event_editor(event, ctx);
+		store_typing(*ed, "event-editor-form");
+		CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::event, event).has_value());
+	}
+}
+
+TEST_CASE("a robot's typing is stored as a copy, Submit for review hands it to the draft, and an album add is a store",
+          "[working]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     me    = fx.sign_in_as(auth::role::admin);
+	const auto     robot = add_sparky(fx);
+	media::manifest_document doc;
+	seed_album_photo(fx, doc, "elsewhere", 1);
+	REQUIRE(fx.seed_manifest(doc).ok);
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot, ctx);
+
+	type_into(*ed, "robot-season", "Reefscape");
+	store_typing(*ed, "robot-editor-form");
+	auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot);
+	REQUIRE(copy.has_value());
+	CHECK(admin::robot_from_json(copy->payload.snapshot_json)->season == "Reefscape");
+
+	// An album add goes into the copy with the typing, and no draft yet.
+	type_into(*ed, "robot-gallery-album-new-key", "robot.photo.elsewhere.1");
+	type_into(*ed, "robot-gallery-album-new-alt", "Sparky in the pit");
+	click(*ed, "robot-gallery-album-new-submit");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+	copy = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot);
+	REQUIRE(copy.has_value());
+	CHECK(copy->payload.album_changes.size() == 1);
+	CHECK(value_of(*ed, "robot-season") == "Reefscape");
+
+	click(*ed, "save-draft");
+	const auto draft = fx.drafts.find(admin::entity_kind::robot, robot);
+	REQUIRE(draft.has_value());
+	CHECK(admin::robot_from_json(draft->payload.snapshot_json)->season == "Reefscape");
+	CHECK(draft->payload.album_changes.size() == 1);
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+	CHECK(text_of(*ed, "robot-editor-live") == "Submitted for review.");
+}
+
+TEST_CASE("a sponsor's Submit for review refuses a stale copy with the sentence and keeps it", "[working]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me = fx.sign_in_as(auth::role::admin);
+	sponsor_entry  s;
+	s.name    = "Acme";
+	s.tier    = "Business";
+	s.url     = "https://acme.example";
+	s.id      = fx.content.add_sponsor(s);
+	auto ctx  = fx.context();
+	auto ed   = admin::make_sponsor_editor(s.id, ctx);
+
+	type_into(*ed, "sponsor-name", "Acme Corp");
+	store_typing(*ed, "sponsor-editor-form");
+	fx.drafts.raise_item_revision(admin::entity_kind::sponsor, s.id);
+	click(*ed, "save-draft");
+	CHECK(text_of(*ed, "sponsor-editor-summary") ==
+	      "This sponsor changed since you started editing. Discard your changes to start again from the current "
+	      "version.");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, s.id).has_value());
+	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::sponsor, s.id).has_value());
+}
+
+TEST_CASE("an event's unreadable date is kept as typed, restored, and refuses Submit, Publish and Preview", "[working]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me    = fx.sign_in_as(auth::role::admin);
+	const auto     event = add_build_session(fx);
+	auto           ctx   = fx.context();
+	{
+		auto ed = admin::make_event_editor(event, ctx);
+		type_into(*ed, "event-date", "next Tuesday");
+		type_into(*ed, "event-location", "The shop");
+		store_typing(*ed, "event-editor-form");
+	}
+	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::event, event);
+	REQUIRE(copy.has_value());
+	// The date, and the times the entry cannot hold without it.
+	CHECK(copy->payload.raw_fields == std::map<std::string, std::string>{{"event-date", "next Tuesday"},
+	                                                                     {"event-end-time", "20:30"},
+	                                                                     {"event-start-time", "18:00"}});
+
+	auto ed = admin::make_event_editor(event, ctx);
+	CHECK(value_of(*ed, "event-date") == "next Tuesday");
+	CHECK(value_of(*ed, "event-start-time") == "18:00");
+	CHECK(value_of(*ed, "event-end-time") == "20:30");
+	CHECK(ticked(*ed, "event-has-end-time"));
+	CHECK(value_of(*ed, "event-location") == "The shop");
+	// Reopened, untouched: the copy stays as it is (raw text and all).
+	store_typing(*ed, "event-editor-form");
+	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::event, event)->copy_version == copy->copy_version);
+
+	click(*ed, "save-draft");
+	CHECK(text_of(*ed, "event-editor-summary") == "The draft was not saved: the date must read like 2026-03-12.");
+	CHECK(text_of(*ed, "event-date-error") == "Use the form 2026-03-12.");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::event, event).has_value());
+
+	click(*ed, "publish-event");
+	CHECK(text_of(*ed, "event-editor-summary") == "Nothing was published: the date must read like 2026-03-12.");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*ed, "editor-dialog")->is_open());
+
+	click(*ed, "preview-draft");
+	CHECK(text_of(*ed, "event-editor-summary") == "Nothing was previewed: the date must read like 2026-03-12.");
+	CHECK(value_of(*ed, "event-date") == "next Tuesday");
+
+	// Put right, it submits, and the draft holds no raw field.
+	type_into(*ed, "event-date", "2026-09-08");
+	click(*ed, "save-draft");
+	const auto draft = fx.drafts.find(admin::entity_kind::event, event);
+	REQUIRE(draft.has_value());
+	CHECK(admin::event_from_json(draft->payload.snapshot_json)->starts_at.date() == Wt::WDate{2026, 9, 8});
+	CHECK(draft->payload.raw_fields.empty());
 }

@@ -205,6 +205,12 @@ namespace admin
 	// of its images as a draft does (a tray photo it places cannot be
 	// deleted, and the worklists count it).
 	std::set<std::string> image_keys_of(const unsaved_copy& copy);
+	// What a person-photo takedown leaves of a payload of `kind`: `key` out
+	// of a page section's image key, a robot's hero and a sponsor's logo
+	// (cleared), and every placement of it and album add of it dropped; the
+	// rest as it was. strip_key_from_unsaved applies it to every copy, and an
+	// open editor to its own typing when a store finds the takedown.
+	draft_payload strip_key_from_payload(entity_kind kind, draft_payload payload, const std::string& key);
 
 	// The only class that touches content_draft (domain "draft"): at most one
 	// draft per (entity_kind, entity_id).

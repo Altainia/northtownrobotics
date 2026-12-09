@@ -1790,12 +1790,27 @@ TEST_CASE("Add image to this album with a blank album field reports 'Name the al
 
 namespace
 {
-	// The page's draft, failing (not crashing) when there is none.
+	// What an album change was written to: the signed-in person's working
+	// copy (an album change is a store, working-copy spec), else the draft.
+	std::optional<admin::draft_payload> stored_payload(editor_fixture& fixture, long long page_id)
+	{
+		if(const auto copy = fixture.drafts.find_unsaved(fixture.session.user_id, admin::entity_kind::page, page_id))
+		{
+			return copy->payload;
+		}
+		if(const auto draft = fixture.drafts.find(admin::entity_kind::page, page_id))
+		{
+			return draft->payload;
+		}
+		return std::nullopt;
+	}
+
+	// The page's stored changes, failing (not crashing) when there are none.
 	admin::draft_payload album_draft(editor_fixture& fixture)
 	{
-		const auto draft = fixture.drafts.find(admin::entity_kind::page, fixture.content.find_page("album-page")->id);
-		REQUIRE(draft.has_value());
-		return draft->payload;
+		const auto stored = stored_payload(fixture, fixture.content.find_page("album-page")->id);
+		REQUIRE(stored.has_value());
+		return *stored;
 	}
 
 	// The row of the album list whose key is `key`, rendered.
@@ -1980,8 +1995,10 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 		// The live photo keeps its own words in this album: no step asks.
 		CHECK(find_by_id<Wt::WWidget>(root, "placement-alt") == nullptr);
 		CHECK_FALSE(find_by_id<ui::modal_dialog>(root, "picker-dialog")->is_open());
-		CHECK(album_draft(fixture).album_changes.empty());
-		CHECK(album_draft(fixture).placements.empty());
+		// The copy is what is saved again: it ends.
+		const auto stored = stored_payload(fixture, fixture.content.find_page("album-page")->id);
+		CHECK((!stored.has_value() || stored->album_changes.empty()));
+		CHECK((!stored.has_value() || stored->placements.empty()));
 		CHECK(album_row_html(root, ed.prefix, "robot.tim.hero").find("in this draft") == std::string::npos);
 		CHECK(fixture.manifest.load().on_disk_text == before);
 	}
@@ -2984,7 +3001,8 @@ TEST_CASE("a drafter's typed key previews only a key they may see", "[picker][dr
 		CHECK(html.find("unpublished page") == std::string::npos);
 		CHECK(html.find("<img") == std::string::npos);
 		// A key the live section already shows is not the drafter's choice,
-		// so it does not stop their Save draft.
+		// so it does not stop their Submit for review.
+		type_into(*hidden, "page-title", "Hidden, retitled");
 		click(*hidden, "save-draft");
 		CHECK(text_of(*hidden, asset_field(section) + "-error").empty());
 		CHECK(fixture.drafts.find(admin::entity_kind::page, w.hidden)->version == 2);
@@ -3034,44 +3052,46 @@ TEST_CASE("a tray photo placed Decorative previews as described, never as having
 	CHECK(html.find("no alt text yet") == std::string::npos);
 }
 
-TEST_CASE("a drafter's Add section and Delete section do not save a key they may not use", "[picker][drafter]")
+TEST_CASE("a drafter's Add section stores a key they may not use only in their copy, and Submit refuses it",
+          "[picker][drafter]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	editor_fixture             fixture;
 	const auto                 w = build_drafter_world(fixture);
-	sign_in_drafter(fixture);
+	const auto                 me = sign_in_drafter(fixture);
 
 	auto       ctx    = fixture.context();
 	const auto editor = admin::make_page_editor("frc", ctx);
 	REQUIRE(editor != nullptr);
 	const auto field = asset_field(w.frc_hero);
 
-	// Typed, then Add section: refused on the field, and nothing saved, so a
-	// later Save draft cannot take it for a key the draft already held.
+	// Typed, then Add section: a store like any other (working-copy spec),
+	// so it goes into the drafter's own copy, never the draft; the key
+	// counts as no use of that image while they may not see it.
 	set_key_and_leave(*editor, field, "unused.shot");
 	click(*editor, "add-section");
+	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
+	REQUIRE(fixture.drafts.find_unsaved(me, admin::entity_kind::page, w.frc).has_value());
+
+	// Submit for review asks Save draft's question of it, on the field.
+	click(*editor, "save-draft");
 	CHECK(text_of(*editor, field + "-error").find("not one you can use") != std::string::npos);
 	CHECK(text_of(*editor, "page-editor-summary").find("image key is not one you can use") != std::string::npos);
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
 
-	// The same for Delete section.
-	const auto second = "section-" + std::to_string(w.frc_second);
-	click(*editor, second + "-delete");
-	click(*editor, second + "-delete-confirm");
-	CHECK(text_of(*editor, field + "-error").find("not one you can use") != std::string::npos);
-	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
-
-	// Deleting the section that holds it is allowed: the key goes with it.
+	// Deleting the section that holds it, the rest submits.
 	click(*editor, "section-" + std::to_string(w.frc_hero) + "-delete");
 	click(*editor, "section-" + std::to_string(w.frc_hero) + "-delete-confirm");
+	click(*editor, "save-draft");
+	INFO(text_of(*editor, "page-editor-summary"));
 	REQUIRE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
 	{
 		const auto snap = admin::page_from_json(
 		  fixture.drafts.find(admin::entity_kind::page, w.frc)->payload.snapshot_json);
 		REQUIRE(snap.has_value());
-		CHECK(snap->sections.size() == 1);
-		CHECK(snap->sections.front().id == w.frc_second);
+		CHECK(snap->sections.size() == 2);
+		CHECK(std::ranges::none_of(snap->sections, [&](const section_entry& s) { return s.id == w.frc_hero; }));
 	}
 	fixture.drafts.discard(admin::entity_kind::page, w.frc);
 
@@ -3081,7 +3101,7 @@ TEST_CASE("a drafter's Add section and Delete section do not save a key they may
 	REQUIRE(fresh != nullptr);
 	set_key_and_leave(*fresh, field, tray_key);
 	click(*fresh, "add-section");
-	REQUIRE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
+	REQUIRE(fixture.drafts.find_unsaved(me, admin::entity_kind::page, w.frc).has_value());
 	CHECK(text_of(*fresh, field + "-error").empty());
 }
 
@@ -3265,15 +3285,15 @@ TEST_CASE("a drafter adds a tray photo to an album, with its alt text and captio
 	CHECK_FALSE(dialog->is_open());
 
 	CHECK(fixture.manifest.load().on_disk_text == before);
-	const auto draft = fixture.drafts.find(admin::entity_kind::page, w.home);
+	const auto draft = stored_payload(fixture, w.home);
 	REQUIRE(draft.has_value());
-	CHECK(draft->payload.album_changes ==
+	CHECK(draft->album_changes ==
 	      std::vector<admin::album_change>{
 	        {.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
-	REQUIRE(draft->payload.placements.size() == 2);
+	REQUIRE(draft->placements.size() == 2);
 	const auto album_placed =
-	  std::ranges::find(draft->payload.placements, std::string{"album:2024"}, &admin::placement::where);
-	REQUIRE(album_placed != draft->payload.placements.end());
+	  std::ranges::find(draft->placements, std::string{"album:2024"}, &admin::placement::where);
+	REQUIRE(album_placed != draft->placements.end());
 	CHECK(album_placed->from_tray);
 	CHECK(album_placed->alt_text == "Students at the library");
 	const auto row = album_row_html(*editor, prefix, tray_key);
@@ -3282,7 +3302,7 @@ TEST_CASE("a drafter adds a tray photo to an album, with its alt text and captio
 
 	// A drafter may remove a photo they can see.
 	click(*editor, remove_button_for(*editor, prefix, "gallery.kickoff"));
-	CHECK(fixture.drafts.find(admin::entity_kind::page, w.home)->payload.album_changes.size() == 2);
+	CHECK(stored_payload(fixture, w.home)->album_changes.size() == 2);
 	CHECK(fixture.manifest.load().on_disk_text == before);
 }
 
@@ -3343,7 +3363,7 @@ TEST_CASE("a drafter's Save draft keeps a hidden key a coach's draft already hol
 	type_into(*editor, "page-title", "FRC, retitled by a drafter");
 	click(*editor, "save-draft");
 	CHECK(text_of(*editor, field + "-error").empty());
-	CHECK(text_of(*editor, "page-editor-live") == "Saved.");
+	CHECK(text_of(*editor, "page-editor-live") == "Submitted for review.");
 	const auto draft = fixture.drafts.find(admin::entity_kind::page, w.frc);
 	REQUIRE(draft.has_value());
 	CHECK(draft->version == 2);
@@ -3399,13 +3419,13 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 	set("-album-new-credit", "Photo: Ava");
 	set("-album-new-caption", "Reading week");
 	click(*editor, prefix + "-album-new-submit");
-	const auto draft = fixture.drafts.find(admin::entity_kind::page, w.home);
+	const auto draft = stored_payload(fixture, w.home);
 	REQUIRE(draft.has_value());
-	CHECK(draft->payload.album_changes ==
+	CHECK(draft->album_changes ==
 	      std::vector<admin::album_change>{{.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
-	REQUIRE(draft->payload.placements.size() == 2);
+	REQUIRE(draft->placements.size() == 2);
 	const auto& placed =
-	  *std::ranges::find(draft->payload.placements, std::string{"album:2024"}, &admin::placement::where);
+	  *std::ranges::find(draft->placements, std::string{"album:2024"}, &admin::placement::where);
 	CHECK(placed.where == "album:2024");
 	CHECK(placed.alt_text == "Students at the library");
 	CHECK(placed.credit == "Photo: Ava");
@@ -3416,11 +3436,12 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 	CHECK(album_row_html(*editor, prefix, tray_key).find("Added in this draft") != std::string::npos);
 }
 
-TEST_CASE("a drafter's album add and remove save nothing while a typed image key is one they may not use",
+TEST_CASE("a drafter's album add and remove are stored with a typed key they may not use, and Submit refuses it",
           "[picker][album][drafter]")
 {
-	// An album change writes what is typed with it, so it asks Save
-	// draft's questions first, and refuses with Save draft's sentence.
+	// An album change is a store like any other (working-copy spec): it asks
+	// no Submit questions, and goes into the drafter's own copy; Submit asks
+	// them of everything it hands over.
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
 	Wt::WApplication app{env};
@@ -3442,12 +3463,16 @@ TEST_CASE("a drafter's album add and remove save nothing while a typed image key
 	set(prefix + "-album-new-alt", "Students at the library");
 	click(*editor, prefix + "-album-new-submit");
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
-	CHECK(text_of(*editor, "page-editor-summary") == refusal);
+	CHECK(stored_payload(fixture, w.home)->album_changes.size() == 1);
 	CHECK(find_by_id<Wt::WFormWidget>(*editor, hero_key)->valueText().toUTF8() == "staff.rivera");
 
 	click(*editor, remove_button_for(*editor, prefix, "gallery.kickoff"));
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
+	CHECK(stored_payload(fixture, w.home)->album_changes.size() == 2);
+
+	click(*editor, "save-draft");
 	CHECK(text_of(*editor, "page-editor-summary") == refusal);
+	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
 }
 
 TEST_CASE("without JavaScript a coach's album form takes a listed key with the words written for this album",
@@ -3500,9 +3525,10 @@ TEST_CASE("without JavaScript a removed photo typed back undoes the removal with
 	find_by_id<Wt::WFormWidget>(root, ed.prefix + "-album-new-key")->setValueText("robot.tim.hero");
 	click(root, ed.prefix + "-album-new-submit");
 	CHECK(text_of(root, ed.prefix + "-album-new-alt-error").empty());
-	const auto payload = album_draft(fixture);
-	CHECK(payload.album_changes.empty());
-	CHECK(payload.placements.empty());
+	// What is saved again: the copy ends.
+	const auto payload = stored_payload(fixture, fixture.content.find_page("album-page")->id);
+	CHECK((!payload.has_value() || payload->album_changes.empty()));
+	CHECK((!payload.has_value() || payload->placements.empty()));
 }
 
 TEST_CASE("a drafter's add and remove of a photo they can no longer see are refused at the press",

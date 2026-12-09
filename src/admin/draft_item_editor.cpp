@@ -43,7 +43,7 @@ namespace admin
 		attach_status(kind + "-editor-summary");
 		status().live()->setId(kind + "-editor-live");
 
-		m_body = body()->addNew<Wt::WContainerWidget>();
+		m_body = body()->addNew<working_form>();
 		m_body->setStyleClass("page-editor-form");
 		// Only for a kind that shows an image: an event's editor has no
 		// picker to open, so it carries no dialog for one.
@@ -52,13 +52,21 @@ namespace admin
 			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
 		}
 		auto* const dialog = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
-		m_frame            = std::make_unique<draft_editor_frame>(m_body, kind + "-editor-form",
-		                                                         frame_words{.kind_noun    = kind,
-		                                                                     .this_heading = "This " + kind,
-		                                                                     .delete_label = "Delete " + kind + "…",
-		                                                                     .publish_id   = "publish-" + kind,
-		                                                                     .this_id      = "this-" + kind},
-		                                                         *dialog, ctx);
+		m_frame            = std::make_unique<draft_editor_frame>(
+          m_body, kind + "-editor-form",
+          frame_words{.kind_noun    = kind,
+		                         .this_heading = "This " + kind,
+		                         .delete_label = "Delete " + kind + "…",
+		                         .publish_id   = "publish-" + kind,
+		                         .this_id      = "this-" + kind},
+          *dialog, ctx,
+          working_hooks{.owner     = ctx.session.user_id,
+		                           .kind      = traits::kind,
+		                           .id        = id,
+		                           .may_store = [this] { return may_write_draft("saved"); },
+		                           .payload   = [this] { return payload_now(); },
+		                           .rebuilt   = [this] { rebuilt(false); },
+		                           .report    = [this](const std::string& message) { report(message); }});
 		m_frame->set_focus_target(m_title_text);
 	}
 
@@ -73,16 +81,28 @@ namespace admin
 		draft_payload payload;
 		payload.snapshot_json = to_json(state);
 		payload.placements    = std::move(placements);
-		payload.album_changes = album_changes.has_value()
-		                          ? std::move(*album_changes)
-		                          : (m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{});
+		payload.album_changes = album_changes.has_value() ? std::move(*album_changes) : m_album_changes;
 		return payload;
 	}
 
 	template<typename Entry>
-	bool draft_item_editor<Entry>::form_differs(const Entry& state, const std::vector<placement>& placements) const
+	std::map<std::string, std::string> draft_item_editor<Entry>::raw_fields_now() const
 	{
-		return to_json(state) != to_json(m_saved) || placements != m_saved_placements;
+		return {};
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::restore_raw_fields(const std::map<std::string, std::string>&)
+	{
+	}
+
+	template<typename Entry>
+	draft_payload draft_item_editor<Entry>::payload_now()
+	{
+		const auto state   = form_state();
+		auto       payload = payload_for(state, form_placements(state), m_album_changes);
+		payload.raw_fields = raw_fields_now();
+		return payload;
 	}
 
 	template<typename Entry>
@@ -91,10 +111,12 @@ namespace admin
 		m_live             = traits::find(m_content, m_id);
 		m_draft            = m_drafts.find(traits::kind, m_id);
 		m_copy             = std::nullopt;
+		m_copy_found       = std::nullopt;
+		m_typed            = std::nullopt;
 		m_copy_at          = std::nullopt;
 		m_copy_unreadable  = false;
 		m_draft_unreadable = false;
-		m_placements       = m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{};
+		m_album_changes    = m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{};
 		if(!m_live.has_value())
 		{
 			return;
@@ -113,84 +135,39 @@ namespace admin
 		m_base            = m_saved;
 		// The image's place starts from its own live words when the draft
 		// holds none for the image (alt text per use), and the fields show
-		// them. What is saved is the draft's placements (none with no draft)
-		// seeded the same way, so an untouched form, a draft saved before
-		// every place carried words included, is no change: Publish keeps
-		// the place's live words when the draft has none.
+		// them, so an untouched form, a draft saved before every place
+		// carried words included, is no change: Publish keeps the place's
+		// live words when the draft has none.
 		m_saved_placements = with_live_words(
 		  m_ctx, m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{},
 		  item_image_places(m_saved));
-		m_placements       = with_live_words(m_ctx, std::move(m_placements), item_image_places(m_base));
+		m_placements = m_saved_placements;
 
-		// This person's unsaved copy, kept by an earlier Preview: the form
-		// starts from it, dirty. One that does not read is passed over (and
-		// still goes on the next successful write).
-		auto copy = m_drafts.find_unsaved(m_session.user_id, traits::kind, m_id);
-		if(!copy.has_value())
+		// This person's working copy: the form starts from it. One that
+		// does not read is passed over (the note says so, and the next store
+		// replaces it).
+		m_copy_found = m_drafts.find_unsaved(m_session.user_id, traits::kind, m_id);
+		if(!m_copy_found.has_value())
 		{
 			return;
 		}
-		m_copy_at  = copy->saved_at;
-		auto typed = traits::parse(copy->payload.snapshot_json);
+		m_copy_at  = m_copy_found->saved_at;
+		auto typed = traits::parse(m_copy_found->payload.snapshot_json);
 		if(!typed.has_value())
 		{
-			// The note says so and offers Discard them; the form is the
-			// saved one.
 			m_copy_unreadable = true;
 			return;
 		}
-		m_base           = std::move(*typed);
-		m_base.id        = m_live->id;
-		m_base.published = m_live->published;
-		m_placements     = with_live_words(m_ctx, copy->payload.placements, item_image_places(m_base));
-		m_copy           = std::move(copy);
+		typed->id        = m_live->id;
+		typed->published = m_live->published;
+		m_typed          = std::move(typed);
+		m_copy           = m_copy_found;
 	}
 
 	template<typename Entry>
-	std::optional<int> draft_item_editor<Entry>::expected_version() const
-	{
-		if(m_copy.has_value())
-		{
-			return m_copy->base_version;
-		}
-		return m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt;
-	}
-
-	template<typename Entry>
-	std::optional<long long> draft_item_editor<Entry>::copy_base_revision() const
-	{
-		if(m_copy.has_value())
-		{
-			return m_copy->base_revision;
-		}
-		if(m_draft.has_value())
-		{
-			return std::nullopt;
-		}
-		return m_revisions.latest_revision_id(traits::kind, m_id).value_or(0);
-	}
-
-	template<typename Entry>
-	bool draft_item_editor<Entry>::previewable(const Entry&)
+	bool draft_item_editor<Entry>::previewable(const Entry&, const std::string&)
 	{
 		return true;
-	}
-
-	template<typename Entry>
-	bool draft_item_editor<Entry>::discard_loaded_copy()
-	{
-		// Never throws (draft_db): this follows a write that succeeded.
-		return !m_copy_at.has_value() || m_drafts.discard_unsaved(m_session.user_id, traits::kind, m_id, *m_copy_at);
-	}
-
-	template<typename Entry>
-	void draft_item_editor<Entry>::enableAjax()
-	{
-		admin_shell::enableAjax();
-		if(m_copy.has_value())
-		{
-			m_frame->mark_restored();
-		}
 	}
 
 	template<typename Entry>
@@ -200,33 +177,48 @@ namespace admin
 		m_just_saved     = just_saved;
 		m_just_published = just_published;
 		build();
-		// A form loaded from a copy is unsaved typing (build() marked it).
-		if(!m_copy.has_value())
-		{
-			m_frame->mark_clean();
-		}
+		// What the form shows is what is stored: nothing typed is waiting.
+		m_frame->mark_clean();
 	}
 
 	template<typename Entry>
-	std::optional<bool> draft_item_editor<Entry>::save_typing(const std::string& refused, const std::string& failed)
+	bool draft_item_editor<Entry>::stored_first()
 	{
-		// The server cannot see the browser's dirty mark, so it compares the
-		// form with what it loaded — which is also how a browser without
-		// JavaScript, whose every button is enabled, gets the same.
-		auto       state      = form_state();
-		const auto placements = form_placements(state);
-		if(!form_differs(state, placements))
+		const auto outcome = m_frame->store_now();
+		return outcome.has_value() && *outcome != store_outcome::failed && *outcome != store_outcome::other_tab;
+	}
+
+	template<typename Entry>
+	std::optional<bool> draft_item_editor<Entry>::submit_typing(const std::string& refused, const std::string& failed)
+	{
+		if(!m_frame->has_copy())
 		{
 			return false;
 		}
-		if(!valid(state, refused))
+		if(const auto stale = m_frame->stale_sentence(); stale.has_value())
+		{
+			report(*stale);
+			return std::nullopt;
+		}
+		auto state = form_state();
+		// What the entry cannot hold first, naming the field, then Submit's
+		// own checks.
+		if(!previewable(state, refused) || !valid(state, refused))
 		{
 			return std::nullopt;
 		}
-		switch(write_draft(state, form_placements(state)))
+		// The draft never holds raw fields: the payload is the entry's.
+		const auto payload  = payload_for(state, form_placements(state), m_album_changes);
+		const auto based_on = m_draft.has_value() ? m_draft->based_on_revision
+		                                          : m_revisions.latest_revision_id(traits::kind, m_id).value_or(0);
+		// Version-checked against the draft this editor loaded: two Submit
+		// presses racing, the second refused rather than overwriting.
+		switch(m_drafts.save(traits::kind, m_id, payload,
+		                     m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt,
+		                     m_session.user_id, based_on))
 		{
 		case draft_save::stale:
-			report_stale();
+			report(stale_copy_sentence(noun()));
 			return std::nullopt;
 		case draft_save::failed:
 			report(failed);
@@ -234,6 +226,8 @@ namespace admin
 		case draft_save::saved:
 			break;
 		}
+		// The typing is in the draft now: the copy has done its job.
+		m_frame->end_copy();
 		rebuilt(true);
 		return true;
 	}
@@ -242,21 +236,57 @@ namespace admin
 	album_write draft_item_editor<Entry>::write_typed(const std::function<void(std::vector<placement>&)>& edit,
 	                                                  std::vector<album_change>                          changes)
 	{
-		auto state = form_state();
-		// Save draft's own check and sentence: the write saves what is
-		// typed, so it may save only what Save draft would. valid() has
-		// reported (field errors, the summary); the popup repeats it.
-		if(!valid(state, "The draft was not saved"))
+		// A store like any other (working-copy spec): it runs no Submit
+		// checks, which Submit and Publish ask.
+		const auto state   = form_state();
+		auto       placed  = form_placements(state);
+		edit(placed);
+		auto payload       = payload_for(state, std::move(placed), std::move(changes));
+		payload.raw_fields = raw_fields_now();
+		const auto outcome = m_frame->store_now(std::move(payload));
+		if(!outcome.has_value())
 		{
+			// Refused and said (or signed out): the popup repeats it.
 			return album_write{.refusal = status().summary()->text().toUTF8()};
 		}
-		auto placements = form_placements(state);
-		edit(placements);
-		return album_write{.saved = write_draft(state, std::move(placements), std::move(changes))};
+		if(*outcome == store_outcome::failed)
+		{
+			return album_write{.saved = draft_save::failed, .refusal = std::string{working_failed_words}};
+		}
+		if(*outcome == store_outcome::other_tab)
+		{
+			return album_write{.saved = draft_save::stale, .refusal = std::string{other_tab_words}};
+		}
+		return album_write{.saved = draft_save::saved};
 	}
 
 	template<typename Entry>
 	void draft_item_editor<Entry>::build()
+	{
+		if(!m_live.has_value())
+		{
+			build_form();
+			return;
+		}
+		// What is saved first: its payload is the copy's base.
+		m_base          = m_saved;
+		m_placements    = m_saved_placements;
+		m_album_changes = m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{};
+		build_form();
+		auto base = payload_now();
+		if(m_copy.has_value() && m_typed.has_value())
+		{
+			m_base          = *m_typed;
+			m_placements    = with_live_words(m_ctx, m_copy->payload.placements, item_image_places(m_base));
+			m_album_changes = m_copy->payload.album_changes;
+			build_form();
+			restore_raw_fields(m_copy->payload.raw_fields);
+		}
+		m_frame->loaded(std::move(base), m_copy_found);
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::build_form()
 	{
 		m_body->clear();
 		reset_fields();
@@ -282,16 +312,13 @@ namespace admin
 		build_fields(m_body);
 		m_frame->add_bar(
 		  m_body, state, [this] { save_draft(); }, [this] { start_publish(); },
-		  [this](int version) { discard_draft(version); }, [this] { preview_now(); });
+		  [this](int version) { discard_draft(version); }, [this] { preview_now(); },
+		  [this] { discard_unsaved_now(); });
 		const auto& name = traits::name(*m_live);
 		m_frame->add_this_block(
 		  m_body, state, [this] { unpublish_now(); }, [this] { remove_item(); },
 		  "Take " + name + " off " + m_words.off_where + "? It stays here and can be published again.",
 		  "Delete the " + noun() + " '" + name + "'? It leaves the site at once, with its draft.");
-		if(m_copy.has_value())
-		{
-			m_frame->mark_restored();
-		}
 	}
 
 	template<typename Entry>
@@ -312,13 +339,14 @@ namespace admin
 		  .preview_path   = std::format("{}/{}/preview", path_for(traits::list), m_id),
 		  .unsaved_from          = m_copy_at,
 		  .unsaved_unreadable    = m_copy_unreadable,
-		  .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed};
+		  .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed,
+		  .has_copy              = m_copy_found.has_value()};
 	}
 
 	template<typename Entry>
 	void draft_item_editor<Entry>::build_title()
 	{
-		ui::set_plain_text(m_title_text, traits::name(m_base));
+		ui::set_plain_text(m_title_text, traits::name(m_typed.value_or(m_saved)));
 		add_state_pill(m_title_pills, m_live->published);
 		if(m_draft.has_value())
 		{
@@ -375,39 +403,6 @@ namespace admin
 	}
 
 	template<typename Entry>
-	draft_save draft_item_editor<Entry>::write_draft(const Entry&                             state,
-	                                                 std::vector<placement>                   placements,
-	                                                 std::optional<std::vector<album_change>> album_changes)
-	{
-		const auto payload = payload_for(state, std::move(placements), std::move(album_changes));
-		// Version-checked: a draft someone else saved since this editor
-		// loaded it (or since the unsaved copy it loaded was made) is
-		// refused rather than overwritten.
-		const auto based_on = m_draft.has_value() ? m_draft->based_on_revision
-		                                          : m_revisions.latest_revision_id(traits::kind, m_id).value_or(0);
-		// A copy made with no draft is also checked against the live
-		// revision it was made from: a publish since is not undone.
-		const auto saved = m_drafts.save(traits::kind, m_id, payload, expected_version(), m_session.user_id, based_on,
-		                                 m_copy.has_value() ? m_copy->base_revision : std::nullopt);
-		// The typing is in the draft now: this person's copy has done its
-		// job. A refused write keeps it.
-		if(saved == draft_save::saved)
-		{
-			discard_loaded_copy();
-		}
-		return saved;
-	}
-
-	template<typename Entry>
-	void draft_item_editor<Entry>::report_stale()
-	{
-		// The form is NOT rebuilt: the typing is the person's, and it is
-		// still in front of them to copy.
-		report(stale_draft_sentence(m_drafts.find(traits::kind, m_id).has_value(), m_copy.has_value(),
-		                            !m_copy.has_value() || m_copy->base_version.has_value()));
-	}
-
-	template<typename Entry>
 	item_draft_base<Entry> draft_item_editor<Entry>::draft_base() const
 	{
 		item_draft_base<Entry> base{.live = *m_live};
@@ -427,28 +422,22 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::save_draft()
 	{
-		if(!may_write_draft("saved"))
+		if(!may_write_draft("submitted") || !stored_first())
 		{
 			return;
 		}
-		auto state = form_state();
-		if(!valid(state, "The draft was not saved"))
+		const auto submitted = submit_typing("The draft was not saved",
+		                                     "Your changes could not be submitted. Try again in a moment.");
+		if(!submitted.has_value())
 		{
 			return;
 		}
-		switch(write_draft(state, form_placements(state)))
+		if(!*submitted)
 		{
-		case draft_save::stale:
-			report_stale();
+			report("There are no changes to submit.");
 			return;
-		case draft_save::failed:
-			report("The draft could not be saved. Try again in a moment.");
-			return;
-		case draft_save::saved:
-			break;
 		}
-		rebuilt(true);
-		announce("Saved.");
+		announce("Submitted for review.");
 	}
 
 	template<typename Entry>
@@ -473,6 +462,9 @@ namespace admin
 			report("Someone saved this draft again, so it was not discarded.");
 			return;
 		}
+		// This person's changes were over the draft just discarded: they go
+		// with it, rather than staying as a copy nothing could submit.
+		m_frame->end_copy();
 		rebuilt(false);
 		announce("Discarded the draft. This is the live " + noun() + ".");
 	}
@@ -480,40 +472,18 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::preview_now()
 	{
-		if(!may_write_draft("previewed"))
+		if(!may_write_draft("previewed") || !stored_first())
 		{
-			return;
-		}
-		const auto state      = form_state();
-		const auto placements = form_placements(state);
-		// Decided here, from what was posted, never from the browser's
-		// mark: the same answer with JavaScript and without.
-		if(!form_differs(state, placements))
-		{
-			// Typed back to what is saved: a loaded copy no longer holds
-			// anything, and would otherwise bring the old typing back.
-			if(m_copy.has_value())
-			{
-				discard_loaded_copy();
-			}
-			m_frame->leave_for(std::format("{}/{}/preview", path_for(traits::list), m_id));
 			return;
 		}
 		// Only what the entry cannot hold is refused (previewable): a copy
-		// may hold anything else typed. Saving it is checked. Its base is
-		// the one it was loaded with, so a copy kept again is still compared
-		// with the draft (or the live revision) it was made from.
-		if(!previewable(state))
+		// may hold anything else typed.
+		if(!previewable(form_state()))
 		{
 			return;
 		}
-		if(!m_drafts.put_unsaved(m_session.user_id, traits::kind, m_id, payload_for(state, placements, std::nullopt),
-		                         expected_version(), copy_base_revision()))
-		{
-			report("Your changes could not be kept for the preview. Try again in a moment.");
-			return;
-		}
-		m_frame->leave_for(unsaved_preview_path(traits::kind, m_id));
+		m_frame->leave_for(m_frame->has_copy() ? unsaved_preview_path(traits::kind, m_id)
+		                                       : std::format("{}/{}/preview", path_for(traits::list), m_id));
 	}
 
 	template<typename Entry>
@@ -523,33 +493,32 @@ namespace admin
 		{
 			return;
 		}
-		if(!discard_loaded_copy())
+		if(const auto refusal = m_frame->discard_refusal(); refusal.has_value())
 		{
-			report("Your unsaved changes could not be discarded. Try again in a moment.");
+			report(*refusal);
+			return;
+		}
+		if(!m_frame->end_copy() && m_drafts.find_unsaved(m_session.user_id, traits::kind, m_id).has_value())
+		{
+			report("Your changes could not be discarded. Try again in a moment.");
 			return;
 		}
 		rebuilt(false);
-		// Another tab of this person's stored newer changes since this one
-		// loaded: those are kept, and the form now shows them.
-		if(m_copy_at.has_value())
-		{
-			announce(std::string{newer_unsaved_words});
-			return;
-		}
-		announce(m_draft.has_value() ? "Discarded your unsaved changes. This is the draft."
-		                             : "Discarded your unsaved changes. This is the live " + noun() + ".");
+		announce(m_draft.has_value() ? "Discarded your changes. This is the draft."
+		                             : "Discarded your changes. This is the live " + noun() + ".");
 	}
 
 	template<typename Entry>
 	void draft_item_editor<Entry>::start_publish()
 	{
-		if(!may_publish("published"))
+		if(!may_publish("published") || !stored_first())
 		{
 			return;
 		}
-		// Save & publish: what is typed goes into the draft first.
-		if(!save_typing("Nothing was published",
-		                "The draft could not be saved, so nothing was published. Try again in a moment.")
+		// This person's copy goes into the draft first, and the draft is
+		// what the question describes and the confirm publishes.
+		if(!submit_typing("Nothing was published",
+		                  "Your changes could not be submitted, so nothing was published. Try again in a moment.")
 		      .has_value())
 		{
 			return;
@@ -561,8 +530,8 @@ namespace admin
 		}
 		if(m_draft_unreadable)
 		{
-			report("The saved draft could not be read, so it cannot be published. Save draft replaces it with what "
-			       "this form shows.");
+			report("The saved draft could not be read, so it cannot be published. Submit for review replaces it with "
+			       "what this form shows.");
 			return;
 		}
 
@@ -591,9 +560,10 @@ namespace admin
 		{
 		case publish_outcome::published:
 		case publish_outcome::albums_failed:
-			// Published: this person's copy, if any, held nothing the draft
-			// did not (a differing one was saved into it first, or refused).
-			discard_loaded_copy();
+			// Published: this person's copy was handed to the draft first,
+			// and any typed since the question was asked is over a draft that
+			// is gone now.
+			m_frame->end_copy();
 			rebuilt(false, result.outcome == publish_outcome::published);
 			if(result.outcome == publish_outcome::published)
 			{
@@ -623,16 +593,17 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::unpublish_now()
 	{
-		if(!may_publish("unpublished"))
+		if(!may_publish("unpublished") || !stored_first())
 		{
 			return;
 		}
-		// What is typed goes into the draft first, as Save & publish does:
-		// the rebuild that shows the item off the site would otherwise drop
-		// it. Typing Save draft would refuse stops the Unpublish, with the
-		// typing kept and the reason said.
-		const auto saved = save_typing(
-		  "Nothing was unpublished", "The draft could not be saved, so nothing was unpublished. Try again in a moment.");
+		// This person's copy goes into the draft first, as Publish does: an
+		// Unpublish moves the item on, which would leave the copy stale.
+		// Typing Submit would refuse stops the Unpublish, with the typing
+		// kept and the reason said.
+		const auto saved = submit_typing("Nothing was unpublished",
+		                                 "Your changes could not be submitted, so nothing was unpublished. Try again "
+		                                 "in a moment.");
 		if(!saved.has_value())
 		{
 			return;

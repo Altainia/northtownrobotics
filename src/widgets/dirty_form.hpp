@@ -115,6 +115,19 @@ namespace ui
 	// leaving asks only on a link, and a confirmed link calls
 	// window[`discard_function`](href) in place of following it. The name
 	// must be ntr followed by letters, or std::invalid_argument.
+	// A drafted editor's form whose typing is stored as the person goes
+	// (working-copy spec): resources/js/working_copy.js stores it, and
+	// form_dirty.js's guard for it is reduced to "a store pending or failed"
+	// (a link waits for a pending store, then follows; it asks
+	// "Your last changes aren't saved yet. Leave anyway?" only after a failed
+	// one; beforeunload asks only then; Back flushes and asks nothing). Never
+	// data-dirty-form: nothing here compares fields with a baseline.
+	inline void track_working(Wt::WWebWidget* form, const std::string& form_id)
+	{
+		form->setId(detail::checked_form_id(form_id));
+		form->setAttributeValue("data-working-copy", "1");
+	}
+
 	inline void keep_dirty(Wt::WWebWidget* form, std::string_view discard_function)
 	{
 		const auto name = detail::checked_discard_function(discard_function);

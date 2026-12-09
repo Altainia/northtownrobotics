@@ -934,43 +934,7 @@ namespace admin
 				{
 					continue;
 				}
-				draft_payload payload = copy->payload;
-				switch(copy->kind)
-				{
-					case entity_kind::page:
-						if(auto snap = page_from_json(payload.snapshot_json); snap.has_value())
-						{
-							for(auto& section: snap->sections)
-							{
-								if(section.asset_key == key && content::section_asset_key_is_image(section.type))
-								{
-									section.asset_key.clear();
-								}
-							}
-							payload.snapshot_json = to_json(*snap);
-						}
-						break;
-					case entity_kind::robot:
-						if(auto robot = robot_from_json(payload.snapshot_json);
-						   robot.has_value() && robot->hero_asset_key == key)
-						{
-							robot->hero_asset_key.clear();
-							payload.snapshot_json = to_json(*robot);
-						}
-						break;
-					case entity_kind::sponsor:
-						if(auto sponsor = sponsor_from_json(payload.snapshot_json);
-						   sponsor.has_value() && sponsor->logo_asset_key == key)
-						{
-							sponsor->logo_asset_key.clear();
-							payload.snapshot_json = to_json(*sponsor);
-						}
-						break;
-					case entity_kind::event:
-						break;
-				}
-				std::erase_if(payload.placements, [&key](const placement& p) { return p.key == key; });
-				std::erase_if(payload.album_changes, [&key](const album_change& c) { return c.add && c.key == key; });
+				const draft_payload payload = strip_key_from_payload(copy->kind, copy->payload, key);
 
 				auto m                = row.modify();
 				m->snapshot_json      = payload.snapshot_json;
@@ -1020,6 +984,47 @@ namespace admin
 		{
 			session.execute("delete from unsaved_copy where owner_id = ?").bind(owner);
 		}
+	}
+
+	draft_payload strip_key_from_payload(entity_kind kind, draft_payload payload, const std::string& key)
+	{
+		switch(kind)
+		{
+			case entity_kind::page:
+				if(auto snap = page_from_json(payload.snapshot_json); snap.has_value())
+				{
+					for(auto& section: snap->sections)
+					{
+						if(section.asset_key == key && content::section_asset_key_is_image(section.type))
+						{
+							section.asset_key.clear();
+						}
+					}
+					payload.snapshot_json = to_json(*snap);
+				}
+				break;
+			case entity_kind::robot:
+				if(auto robot = robot_from_json(payload.snapshot_json);
+				   robot.has_value() && robot->hero_asset_key == key)
+				{
+					robot->hero_asset_key.clear();
+					payload.snapshot_json = to_json(*robot);
+				}
+				break;
+			case entity_kind::sponsor:
+				if(auto sponsor = sponsor_from_json(payload.snapshot_json);
+				   sponsor.has_value() && sponsor->logo_asset_key == key)
+				{
+					sponsor->logo_asset_key.clear();
+					payload.snapshot_json = to_json(*sponsor);
+				}
+				break;
+			case entity_kind::event:
+				break;
+		}
+		std::erase_if(payload.placements, [&key](const placement& p) { return p.key == key; });
+		std::erase_if(payload.album_changes, [&key](const album_change& c) { return c.add && c.key == key; });
+		return payload;
 	}
 
 	std::set<std::string> image_keys_of(const draft_entry& draft)

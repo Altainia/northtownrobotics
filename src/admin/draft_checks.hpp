@@ -203,6 +203,9 @@ namespace admin
 	// throws.
 	std::optional<std::string> stale_copy_refusal(draft_db& drafts, const unsaved_copy& copy,
 	                                              std::string_view kind_noun);
+	// That sentence alone, for a check that finds the copy stale another way
+	// (draft_editor_frame::stale_sentence: begun after this editor loaded).
+	std::string stale_copy_sentence(std::string_view kind_noun);
 
 	extern template std::vector<image_place> item_image_places(const robot_entry&);
 	extern template std::vector<image_place> item_image_places(const sponsor_entry&);

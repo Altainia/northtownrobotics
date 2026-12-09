@@ -79,10 +79,42 @@
 // rule, shared with dialog.js and loaded before this file.
 // src/widgets/dirty_form.hpp is its half. One set of delegated listeners,
 // never a Wt JSlot (CLAUDE.md's JSlot hazard).
+//
+// A drafted editor's form (data-working-copy, ui::track_working) is stored as
+// the person goes by resources/js/working_copy.js, so its guard here is
+// reduced to "a store pending or failed" (working-copy spec): a same-tab link
+// waits for a pending store and follows once it lands, asking only if it
+// fails ("Your last changes aren't saved yet. Leave anyway?", in the same
+// #leave-dialog); beforeunload asks only while a store is pending or failed;
+// Back sends what is waiting and asks nothing, with no guard entry. When
+// everything is stored, leaving asks nothing.
 (function () {
   'use strict';
 
   var QUESTION = "Discard what you've entered?";
+  // The working-copy forms' question (see the header), and the answer that
+  // leaves.
+  var WORKING_QUESTION = "Your last changes aren't saved yet. Leave anyway?";
+  var WORKING_LEAVE = 'Leave';
+
+  // ── Working-copy forms (see the header) ─────────────────────────────────
+
+  // A failed store's question answered Leave: beforeunload does not ask again
+  // as the link unloads the page.
+  var leftWorking = false;
+
+  function workingIds(which) {
+    var found = [];
+    var copy = window.ntrWorkingCopy;
+    if (!copy) return found;
+    var forms = document.querySelectorAll('[data-working-copy]');
+    for (var i = 0; i < forms.length; i++) {
+      var form = forms[i];
+      if (!form.id || (form.closest && form.closest('dialog'))) continue;
+      if (copy[which](form.id)) found.push(form.id);
+    }
+    return found;
+  }
 
   function isDirty(form) {
     return !!form && form.getAttribute('data-dirty') === '1';
@@ -294,7 +326,7 @@
   document.addEventListener('change', onEdit, true);
 
   window.addEventListener('beforeunload', function (event) {
-    if (!anyDirty()) return undefined;
+    if (!anyDirty() && (leftWorking || workingIds('unsaved').length === 0)) return undefined;
     event.preventDefault();
     // Older engines show the prompt only for a non-empty returnValue.
     event.returnValue = '';
@@ -351,6 +383,23 @@
   // would have followed the first.
   var passing = null;
 
+  // The question and the answer that leaves, in the words for what is asked
+  // about: typing (the dialog as built) or a working copy's failed store.
+  function wordQuestion(dialog, working) {
+    var title = document.getElementById(LEAVE + '-title');
+    var leave = document.getElementById('leave-discard');
+    if (title) {
+      if (title.ntrBuilt === undefined) title.ntrBuilt = title.textContent;
+      var question = working ? WORKING_QUESTION : title.ntrBuilt;
+      if (title.textContent !== question) title.textContent = question;
+    }
+    if (leave) {
+      if (leave.ntrBuilt === undefined) leave.ntrBuilt = leave.textContent;
+      var answer = working ? WORKING_LEAVE : leave.ntrBuilt;
+      if (leave.textContent !== answer) leave.textContent = answer;
+    }
+  }
+
   function leaveDialog() {
     var dialog = document.getElementById(LEAVE);
     return dialog && dialog.tagName === 'DIALOG' && window.ntrDialog ? dialog : null;
@@ -371,6 +420,7 @@
       });
     }
     leaving = what;
+    wordQuestion(dialog, !!what.working);
     // No report: the server never hears of this dialog.
     window.ntrDialog.open(LEAVE, null);
     // showModal() focuses the autofocus button; said again in case a browser
@@ -392,6 +442,7 @@
     }
     // Discarded: nothing on this page is worth a second question.
     clearAll();
+    if (what.working) leftWorking = true;
     if (what.back) {
       window.history.back();
     } else if (what.discard) {
@@ -430,7 +481,11 @@
       // Discard's own click, through to the link's handlers.
       if (link === passing) return;
       var dirty = dirtyForms(true).filter(asksOnLink);
-      if (dirty.length === 0 || !leavesPage(link)) return;
+      if (dirty.length === 0) {
+        if (leavesPage(link)) holdForWorkingCopy(event, link);
+        return;
+      }
+      if (!leavesPage(link)) return;
       // A form whose typing the server kept: on Discard the server discards
       // it, then goes where the link points.
       var discard = null;
@@ -450,6 +505,51 @@
     },
     true
   );
+
+  // A link off a page whose working copy is not all stored: a pending store is
+  // waited for and the link followed once it lands; a failed one (now, or
+  // while waiting) asks. Nothing waiting: the link goes as it is.
+  function followLink(link) {
+    if (link.isConnected) {
+      passing = link;
+      try {
+        link.click();
+      } finally {
+        passing = null;
+      }
+    } else {
+      location.assign(link.href);
+    }
+  }
+
+  function holdForWorkingCopy(event, link) {
+    var unsaved = workingIds('unsaved');
+    if (unsaved.length === 0) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    var askNow = function () {
+      if (ask({ link: link, discard: null, working: true })) return;
+      if (window.confirm(WORKING_QUESTION)) followLink(link);
+    };
+    var failed = unsaved.filter(function (id) {
+      return window.ntrWorkingCopy.failed(id) && !window.ntrWorkingCopy.pending(id);
+    });
+    if (failed.length > 0) {
+      askNow();
+      return;
+    }
+    var left = unsaved.length;
+    var allStored = true;
+    unsaved.forEach(function (id) {
+      window.ntrWorkingCopy.whenStored(id, function (ok) {
+        allStored = allStored && ok;
+        left -= 1;
+        if (left > 0) return;
+        if (allStored) followLink(link);
+        else askNow();
+      });
+    });
+  }
 
   // Back and Forward. While a form is dirty this page's history entry has a
   // copy on top of it (the guard: the same address and state, marked), so
@@ -482,7 +582,14 @@
   window.addEventListener(
     'popstate',
     function (event) {
-      if (!anyDirty()) return;
+      if (!anyDirty()) {
+        // A working copy's waiting typing goes now, ahead of Wt's own
+        // handling of the Back, which cannot wait for it.
+        workingIds('pending').forEach(function (id) {
+          window.ntrWorkingCopy.flush(id);
+        });
+        return;
+      }
       // Leaving the guard for the page's own entry: nothing has moved yet.
       event.stopImmediatePropagation();
       // Already asking: a second step back while the question is open is not

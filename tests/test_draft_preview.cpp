@@ -1267,7 +1267,7 @@ TEST_CASE("Save draft from a stale copy is refused and keeps the copy", "[draft_
 		click(*widget, "unsaved-publish");
 	}
 
-	CHECK(text_of(*widget, "unsaved-preview-summary") == admin::stale_draft_sentence(true, true));
+	CHECK(text_of(*widget, "unsaved-preview-summary") == admin::stale_copy_sentence("page"));
 	CHECK(page_from_json_title(fixture) == "Newer title");
 	CHECK(fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id).has_value());
 	CHECK(fixture.content.find_page("frc")->title == "Live title");
@@ -1508,8 +1508,9 @@ TEST_CASE("Save draft from the preview of a copy made with no draft is refused o
 	REQUIRE(fixture.drafts.put_unsaved(me, admin::entity_kind::page, fixture.page_id,
 	                                   page_copy(fixture, [](admin::page_snapshot& s) { s.page.title = "Typed title"; }),
 	                                   std::nullopt, 0));
-	// Someone publishes (or unpublishes, or reverts) since.
-	fixture.revisions.record(admin::entity_kind::page, fixture.page_id, "{}", me, "Published");
+	// Someone publishes (or unpublishes, or reverts) since: the page's
+	// revision moves on.
+	fixture.drafts.raise_item_revision(admin::entity_kind::page, fixture.page_id);
 
 	const auto widget = admin::make_unsaved_preview("frc", fixture.context());
 	REQUIRE(widget != nullptr);
@@ -1523,7 +1524,7 @@ TEST_CASE("Save draft from the preview of a copy made with no draft is refused o
 		click(*widget, "unsaved-publish");
 	}
 
-	CHECK(text_of(*widget, "unsaved-preview-summary") == admin::stale_draft_sentence(false, true, false));
+	CHECK(text_of(*widget, "unsaved-preview-summary") == admin::stale_copy_sentence("page"));
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, fixture.page_id).has_value());
 	CHECK(fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id).has_value());
 	CHECK(fixture.content.find_page("frc")->title == "Live title");

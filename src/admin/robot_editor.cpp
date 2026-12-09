@@ -261,13 +261,12 @@ namespace admin
 			    .may_write = [this](const std::string& verb) { return may_write_draft(verb); },
 			    .exists    = [this] { return m_live.has_value() && m_content.find_robot_by_id(m_id).has_value(); },
 			    .placements    = [this]() -> const std::vector<placement>& { return m_placements; },
-			    .saved_changes = [this]
-			    { return m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{}; },
+			    .saved_changes = [this] { return m_album_changes; },
 			    .write =
 			      [this](const std::function<void(std::vector<placement>&)>& edit, std::vector<album_change> changes)
 			    { return write_typed(edit, std::move(changes)); },
 			    .rebuilt      = [this] { rebuilt(false); },
-			    .report_stale = [this] { report_stale(); },
+			    .report_stale = [this] { report(std::string{other_tab_words}); },
 			    .report       = [this](const std::string& message) { report(message); },
 			    .announce     = [this](const std::string& message) { announce(message); }});
 			load();

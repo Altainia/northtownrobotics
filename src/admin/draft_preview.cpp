@@ -796,16 +796,21 @@ namespace admin
 					m_status.report(prepared.refusal.led(lead));
 					return false;
 				}
+				// The working copy's one stale check (working-copy spec): the
+				// item moved on since the copy was begun.
+				if(const auto stale = stale_copy_refusal(m_ctx.drafts, *m_copy, m_subject->noun()); stale.has_value())
+				{
+					m_status.report(*stale);
+					return false;
+				}
 				const auto based_on =
 				  draft.has_value() ? draft->based_on_revision : m_ctx.revisions.latest_revision_id(kind, id).value_or(0);
-				// A copy made with no draft is also checked against the live
-				// revision it was made from: a publish since is not undone.
-				switch(m_ctx.drafts.save(kind, id, prepared.payload, m_copy->base_version, m_ctx.session.user_id, based_on,
-				                         m_copy->base_revision))
+				switch(m_ctx.drafts.save(kind, id, prepared.payload,
+				                         draft.has_value() ? std::optional<int>{draft->version} : std::nullopt,
+				                         m_ctx.session.user_id, based_on))
 				{
 				case draft_save::stale:
-					m_status.report(stale_draft_sentence(m_ctx.drafts.find(kind, id).has_value(), true,
-					                                     m_copy->base_version.has_value()));
+					m_status.report(stale_copy_sentence(m_subject->noun()));
 					return false;
 				case draft_save::failed:
 					m_status.report(failed);

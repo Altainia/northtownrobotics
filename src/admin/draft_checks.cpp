@@ -485,6 +485,11 @@ namespace admin
 		{
 			return std::nullopt;
 		}
+		return stale_copy_sentence(kind_noun);
+	}
+
+	std::string stale_copy_sentence(std::string_view kind_noun)
+	{
 		return "This " + std::string{kind_noun} +
 		       " changed since you started editing. Discard your changes to start again from the current version.";
 	}
