@@ -43,3 +43,30 @@ TEST_CASE("a placement saved before Decorative reads as not decorative, and Deco
 	CHECK(admin::placements_from_json(admin::placements_to_json(decorative)) == decorative);
 	CHECK(decorative.front().words() == media::place_words{.alt_text = {}, .credit = "Ava", .decorative = true});
 }
+
+TEST_CASE("raw fields round-trip through JSON, and none is no JSON at all", "[draft_payload][working]")
+{
+	const std::map<std::string, std::string> v{{"event-starts-date", "2026-13-40"},
+	                                           {"event-ends-time", "nine \"ish\"\n<b>"},
+	                                           {"empty", ""}};
+	CHECK(admin::raw_fields_from_json(admin::raw_fields_to_json(v)) == v);
+	CHECK(admin::raw_fields_to_json({}).empty());
+	CHECK(admin::raw_fields_from_json("").empty());
+	for(const char* bad: {"not json", "{", "[]", "[1]", "{\"a\":1}", "\"text\""})
+	{
+		CHECK_NOTHROW(admin::raw_fields_from_json(bad));
+	}
+	// A value that is not text is not a raw field.
+	CHECK(admin::raw_fields_from_json(R"({"a":"kept","b":1,"c":null})") ==
+	      std::map<std::string, std::string>{{"a", "kept"}});
+}
+
+TEST_CASE("two payloads are equal only when their raw fields are too", "[draft_payload][working]")
+{
+	admin::draft_payload a;
+	a.snapshot_json = "{}";
+	auto b          = a;
+	CHECK(a == b);
+	b.raw_fields["event-starts-date"] = "2026-02-3";
+	CHECK_FALSE(a == b);
+}

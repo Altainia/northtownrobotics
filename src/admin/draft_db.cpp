@@ -13,6 +13,39 @@
 
 namespace admin
 {
+	// One row per item ever raised (draft migration version 5). Mapped so a
+	// fresh database gets it from createTables(); read and written only by
+	// raw SQL (item_revision, raise_item_revision_locked), so no session
+	// caches a row another session's raise has changed.
+	struct item_revision_record
+	{
+		std::string entity_kind_name;
+		long long   entity_id{0};
+		long long   revision{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, entity_kind_name, "entity_kind");
+			Wt::Dbo::field(a, entity_id, "entity_id");
+			Wt::Dbo::field(a, revision, "revision");
+		}
+	};
+} // namespace admin
+
+namespace Wt::Dbo
+{
+	// No optimistic-locking column: raise_item_revision_locked's raw upsert
+	// is the only writer.
+	template<>
+	struct dbo_traits<admin::item_revision_record> : public dbo_default_traits
+	{
+		static const char* versionField() { return nullptr; }
+	};
+} // namespace Wt::Dbo
+
+namespace admin
+{
 	namespace
 	{
 		std::optional<draft_entry> to_entry(const Wt::Dbo::ptr<draft_record>& row)
@@ -65,8 +98,11 @@ namespace admin
 			{
 				c.base_revision = row->base_revision;
 			}
-			c.saved_at      = row->saved_at;
-			c.photo_removed = row->photo_removed;
+			c.payload.raw_fields  = raw_fields_from_json(row->raw_fields_json);
+			c.saved_at            = row->saved_at;
+			c.photo_removed       = row->photo_removed;
+			c.copy_version        = row->copy_version;
+			c.base_item_revision  = row->base_item_revision;
 			return c;
 		}
 
@@ -111,11 +147,37 @@ namespace admin
 			}
 		}
 
+		bool table_exists(Wt::Dbo::Session& session, const std::string& table)
+		{
+			return session.query<int>("select count(*) from sqlite_master where type = 'table' and name = ?")
+			         .bind(table)
+			         .resultValue() > 0;
+		}
+
 		bool unsaved_table_exists(Wt::Dbo::Session& session)
 		{
+			return table_exists(session, "unsaved_copy");
+		}
+
+		// item_revision's CREATE statement, generated as unsaved_copy's is.
+		std::string item_revision_creation_sql()
+		{
+			Wt::Dbo::Session scratch;
+			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
+			scratch.mapClass<item_revision_record>("item_revision");
+			return scratch.tableCreationSql();
+		}
+
+		// The item's revision, read on `session` inside the caller's
+		// transaction: 0 for an item never raised.
+		long long revision_of(Wt::Dbo::Session& session, entity_kind kind, long long entity_id)
+		{
 			return session
-			         .query<int>("select count(*) from sqlite_master where type = 'table' and name = 'unsaved_copy'")
-			         .resultValue() > 0;
+			  .query<long long>("select coalesce(max(revision), 0) from item_revision where entity_kind = ? and "
+			                    "entity_id = ?")
+			  .bind(std::string{to_string(kind)})
+			  .bind(entity_id)
+			  .resultValue();
 		}
 
 		// The draft domain's first migration. Every deployed northtown.db that
@@ -147,6 +209,24 @@ namespace admin
 				                                add_copy_column(session, "has_base_revision",
 				                                                "boolean not null default 0");
 				                                add_copy_column(session, "base_revision", "bigint not null default 0");
+			                                }},
+			        // The working copy: one revision per item (a new table,
+			        // guarded on sqlite_master) and the copy's version, the
+			        // revision it started from and its raw fields (each
+			        // guarded on pragma_table_info, because version 2 creates
+			        // unsaved_copy from today's persist()). The old base
+			        // columns are kept, unread by the working copy, until the
+			        // unsaved-copy API that reads them is retired.
+			        db::migrator::migration{5, "The working copy and the item revision",
+			                                [](Wt::Dbo::Session& session) {
+				                                if(!table_exists(session, "item_revision"))
+				                                {
+					                                session.execute(item_revision_creation_sql());
+				                                }
+				                                add_copy_column(session, "copy_version", "integer not null default 0");
+				                                add_copy_column(session, "base_item_revision",
+				                                                "bigint not null default 0");
+				                                add_copy_column(session, "raw_fields_json", "text not null default ''");
 			                                }}};
 		}
 
@@ -224,8 +304,19 @@ namespace admin
 		  [](Wt::Dbo::Session& session) {
 			  session.mapClass<draft_record>("content_draft");
 			  session.mapClass<unsaved_copy_record>("unsaved_copy");
+			  session.mapClass<item_revision_record>("item_revision");
 		  },
 		  draft_migrations());
+
+		// One revision row per item, which raise_item_revision_locked's
+		// upsert relies on. Nothing can have written a duplicate (the upsert
+		// is the only writer), so this cannot fail as the copy index can.
+		{
+			Wt::Dbo::Transaction t{m_dbo};
+			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_item_revision_item ON item_revision "
+			              "(entity_kind, entity_id)");
+			t.commit();
+		}
 
 		// Outside the migration, as contact_read's is, so a fresh database and
 		// an upgraded one both gain it: one copy per owner per item, which
@@ -322,6 +413,7 @@ namespace admin
 				m->version             = *expected_version + 1;
 				m_dbo.flush();
 			}
+			raise_item_revision_locked(m_dbo, kind, entity_id);
 			guard->commit();
 			return draft_save::saved;
 		}
@@ -351,8 +443,158 @@ namespace admin
 		}
 		row.remove();
 		m_dbo.flush();
+		raise_item_revision_locked(m_dbo, kind, entity_id);
 		guard->commit();
 		return true;
+	}
+
+	long long draft_db::item_revision(entity_kind kind, long long entity_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return revision_of(m_dbo, kind, entity_id);
+	}
+
+	void draft_db::raise_item_revision(entity_kind kind, long long entity_id)
+	{
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			// A transaction is already open on this session: raise inside it.
+			raise_item_revision_locked(m_dbo, kind, entity_id);
+			return;
+		}
+		raise_item_revision_locked(m_dbo, kind, entity_id);
+		guard->commit();
+	}
+
+	void draft_db::raise_item_revision_locked(Wt::Dbo::Session& session, entity_kind kind, long long entity_id)
+	{
+		if(!table_exists(session, "item_revision"))
+		{
+			return;
+		}
+		session
+		  .execute("insert into item_revision (entity_kind, entity_id, revision) values (?, ?, 1) "
+		           "on conflict (entity_kind, entity_id) do update set revision = revision + 1")
+		  .bind(std::string{to_string(kind)})
+		  .bind(entity_id);
+	}
+
+	store_result draft_db::store_working(long long owner, entity_kind kind, long long entity_id,
+	                                     const draft_payload& payload, const draft_payload& base,
+	                                     int loaded_copy_version)
+	{
+		try
+		{
+			return store_working_locked(owner, kind, entity_id, payload, base, loaded_copy_version);
+		}
+		catch(const std::exception& e)
+		{
+			// BEGIN IMMEDIATE itself refused (the lock not had in time).
+			std::cerr << "draft_db: storing a working copy failed: " << e.what() << "\n";
+			forget_unflushed(m_dbo);
+			return {store_outcome::failed, loaded_copy_version};
+		}
+	}
+
+	store_result draft_db::store_working_locked(long long owner, entity_kind kind, long long entity_id,
+	                                            const draft_payload& payload, const draft_payload& base,
+	                                            int loaded_copy_version)
+	{
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			return {store_outcome::failed, loaded_copy_version};
+		}
+		try
+		{
+			const std::string kind_name{to_string(kind)};
+			auto              row = m_dbo.find<unsaved_copy_record>()
+			             .where("owner_id = ?")
+			             .bind(owner)
+			             .where("entity_kind = ?")
+			             .bind(kind_name)
+			             .where("entity_id = ?")
+			             .bind(entity_id)
+			             .resultValue();
+			if(!row)
+			{
+				if(payload == base)
+				{
+					return {store_outcome::unchanged, 0};
+				}
+				if(loaded_copy_version != 0)
+				{
+					return {store_outcome::other_tab, 0};
+				}
+			}
+			else
+			{
+				if(row->copy_version != loaded_copy_version)
+				{
+					return {store_outcome::other_tab, row->copy_version};
+				}
+				const auto stored = to_copy(row);
+				if(stored.has_value() && stored->payload == payload)
+				{
+					return {store_outcome::unchanged, row->copy_version};
+				}
+				if(payload == base)
+				{
+					row.remove();
+					m_dbo.flush();
+					guard->commit();
+					return {store_outcome::ended, 0};
+				}
+			}
+
+			// As put_unsaved stamps: whole milliseconds, always later than the
+			// copy it replaces.
+			auto stamp = Wt::WDateTime{std::chrono::time_point_cast<std::chrono::milliseconds>(
+			  Wt::WDateTime::currentDateTime().toTimePoint())};
+			if(row && stamp <= row->saved_at)
+			{
+				stamp = row->saved_at.addMSecs(1);
+			}
+			const int version = loaded_copy_version + 1;
+			const auto fill   = [&](unsaved_copy_record& r)
+			{
+				r.snapshot_json      = payload.snapshot_json;
+				r.placements_json    = placements_to_json(payload.placements);
+				r.album_changes_json = album_changes_to_json(payload.album_changes);
+				r.raw_fields_json    = raw_fields_to_json(payload.raw_fields);
+				r.saved_at           = stamp;
+				r.photo_removed      = false;
+				r.copy_version       = version;
+			};
+			if(row)
+			{
+				fill(*row.modify());
+			}
+			else
+			{
+				// Filled before add(), as put_unsaved's is.
+				auto fresh                = std::make_unique<unsaved_copy_record>();
+				fresh->owner_id           = owner;
+				fresh->entity_kind_name   = kind_name;
+				fresh->entity_id          = entity_id;
+				fresh->base_item_revision = revision_of(m_dbo, kind, entity_id);
+				fill(*fresh);
+				m_dbo.add(std::move(fresh));
+			}
+			m_dbo.flush();
+			guard->commit();
+			return {store_outcome::stored, version};
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "draft_db: storing a working copy failed: " << e.what() << "\n";
+			// Caught here, so the guard would COMMIT on scope exit whatever
+			// was flushed before the failure: roll it back (which also
+			// forgets the session's cached changes).
+			guard->rollback();
+			return {store_outcome::failed, loaded_copy_version};
+		}
 	}
 
 	std::vector<draft_entry> draft_db::all()
@@ -456,8 +698,10 @@ namespace admin
 				// Only with no draft base: a draft version says it all.
 				r.has_base_revision  = !base_version.has_value() && base_revision.has_value();
 				r.base_revision      = r.has_base_revision ? *base_revision : 0;
+				r.raw_fields_json    = raw_fields_to_json(payload.raw_fields);
 				r.saved_at           = stamp;
 				r.photo_removed      = false;
+				r.copy_version       = r.copy_version + 1;
 			};
 			if(row)
 			{
@@ -467,10 +711,11 @@ namespace admin
 			{
 				// Filled before add(): a modify() on a row just added leaves it
 				// in the session's dirty list after the commit.
-				auto fresh              = std::make_unique<unsaved_copy_record>();
-				fresh->owner_id         = owner;
-				fresh->entity_kind_name = kind_name;
-				fresh->entity_id        = entity_id;
+				auto fresh                = std::make_unique<unsaved_copy_record>();
+				fresh->owner_id           = owner;
+				fresh->entity_kind_name   = kind_name;
+				fresh->entity_id          = entity_id;
+				fresh->base_item_revision = revision_of(m_dbo, kind, entity_id);
 				fill(*fresh);
 				m_dbo.add(std::move(fresh));
 			}

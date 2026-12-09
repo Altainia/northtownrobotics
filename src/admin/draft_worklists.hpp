@@ -43,8 +43,13 @@ namespace admin
 	// neither Missing nor a listed image's use. Every person's unsaved copy
 	// counts the same way, as one reference per item and key labelled by
 	// unsaved_label ("Someone's unsaved changes to the robot Tim"): never its
-	// owner, never its own title. Sorted by key, then label.
-	std::vector<image_reference> collect_draft_references(draft_db& drafts, content_db& content, media::tray_db& tray);
+	// owner, never its own title. A copy's key counts only when its owner may
+	// see that image (every key for an owner holding administer_site, else
+	// drafter_visible_keys), so a drafter's typing never holds another
+	// person's photo in place: a key they may not see is no use of it, is
+	// never Missing, and blocks no delete (working-copy spec, "What a store
+	// accepts"). Sorted by key, then label.
+	std::vector<image_reference> collect_draft_references(const render_context& ctx);
 
 	// The labels of the saved drafts in `refs` that use `key` ("Draft of the
 	// FRC page", "Draft of the robot Tim"), in `refs` order; empty when none

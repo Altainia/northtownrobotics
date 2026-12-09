@@ -99,6 +99,15 @@ namespace admin
 		// (strip_key_from_unsaved): the editor's note says so. The next store
 		// (put_unsaved) clears it.
 		bool               photo_removed{false};
+		// The working copy (working-copy spec): raised by every store that
+		// writes, so a tab holding an older one is another tab (or a store
+		// landing after the copy ended) and is refused. 0 for a copy no
+		// working-copy store has written yet.
+		int                copy_version{0};
+		// The item's revision (draft_db::item_revision) when the copy was
+		// first stored: Submit and Publish refuse it once the item's
+		// revision has moved on.
+		long long          base_item_revision{0};
 	};
 
 	struct unsaved_copy_record
@@ -119,6 +128,13 @@ namespace admin
 		// is "not recorded".
 		bool          has_base_revision{false};
 		long long     base_revision{0};
+		// Draft migration version 5: the working copy. The three base
+		// columns above are read only by the unsaved-copy API
+		// (put_unsaved, find_unsaved's base_version and base_revision)
+		// that the working copy replaces, and go with it.
+		int           copy_version{0};
+		long long     base_item_revision{0};
+		std::string   raw_fields_json;
 
 		template<class Action>
 		void persist(Action& a)
@@ -136,7 +152,38 @@ namespace admin
 			Wt::Dbo::field(a, photo_removed, "photo_removed");
 			Wt::Dbo::field(a, has_base_revision, "has_base_revision");
 			Wt::Dbo::field(a, base_revision, "base_revision");
+			Wt::Dbo::field(a, copy_version, "copy_version");
+			Wt::Dbo::field(a, base_item_revision, "base_item_revision");
+			Wt::Dbo::field(a, raw_fields_json, "raw_fields_json");
 		}
+	};
+
+	// What a working-copy store did (draft_db::store_working).
+	enum class store_outcome
+	{
+		// Written: the copy is new, or holds the payload now.
+		stored,
+		// Nothing to write: the copy already holds it, or there is no copy
+		// and the payload is its base.
+		unchanged,
+		// The payload is its base again: the copy was deleted.
+		ended,
+		// The stored copy is not the one this tab loaded (another tab or
+		// window has stored since, or the copy was ended since): nothing
+		// written. The tab stops storing.
+		other_tab,
+		// The database refused; nothing written. Logged.
+		failed
+	};
+
+	struct store_result
+	{
+		store_outcome outcome{store_outcome::failed};
+		// The copy's version now: what the tab sends with its next store. 0
+		// when there is no copy (unchanged with none, ended). For
+		// other_tab the stored copy's (0 for none), for failed the one the
+		// tab sent.
+		int           copy_version{0};
 	};
 
 	// The image keys one draft uses: for a page draft, its snapshot's image
@@ -189,11 +236,53 @@ namespace admin
 		// image_keys_of over every draft and unsaved copy.
 		std::set<std::string> keys_in_use();
 
+		// ── The item revision (table item_revision) ─────────────────────────
+		// One number per item, raised by every draft save and discard (here,
+		// in their own transaction) and every publish, unpublish, History
+		// revert and re-point (their callers, through the locked form). A
+		// working copy records it when first stored; the copy is stale once
+		// it has moved on. 0 for an item never raised.
+		long long item_revision(entity_kind kind, long long entity_id);
+		// In a transaction of its own, or inside one already open on this
+		// store's session. Throws what the database throws.
+		void raise_item_revision(entity_kind kind, long long entity_id);
+		// Inside a transaction the caller holds on `session`, which may be
+		// any session over the same database file (a content write's own),
+		// so the raise commits or rolls back with that write. Raw SQL, so
+		// the session need not map anything of the draft domain; a database
+		// whose draft domain was never opened has no copies to make stale,
+		// and nothing is raised. Throws what the database throws.
+		static void raise_item_revision_locked(Wt::Dbo::Session& session, entity_kind kind, long long entity_id);
+
+		// ── The working copy (table unsaved_copy) ───────────────────────────
+		// Stores the owner's typing as their working copy of the item, under
+		// BEGIN IMMEDIATE. `base` is what the copy is measured against (the
+		// shared draft's payload, else live's); `loaded_copy_version` the
+		// copy version this tab holds (0 for none). With a copy stored: one
+		// whose version is not `loaded_copy_version` is other_tab (nothing
+		// written, the copy kept even when the payload is the base); a
+		// payload equal to it is unchanged; one equal to `base` ends the
+		// copy (ended); else it is replaced, keeping its base_item_revision,
+		// with copy_version one more. With none: a payload equal to `base`
+		// writes nothing (unchanged), whatever version the tab holds; a
+		// `loaded_copy_version` other than 0 is other_tab (the copy was
+		// ended since, by Submit, Publish or a discard, and this is typing
+		// from before it); else a copy is made at version 1 with
+		// base_item_revision the item's revision now. Every write stamps
+		// saved_at and clears photo_removed. Runs no Save-draft checks.
+		// Never throws: a failure is logged and answers failed.
+		store_result store_working(long long owner, entity_kind kind, long long entity_id,
+		                           const draft_payload& payload, const draft_payload& base,
+		                           int loaded_copy_version);
+
 		// ── Unsaved copies (table unsaved_copy) ─────────────────────────────
 		std::optional<unsaved_copy> find_unsaved(long long owner, entity_kind kind, long long entity_id);
 		// Inserts or replaces the owner's copy of the item, stamped now.
 		// base_revision: see unsaved_copy (nullopt when base_version has a
-		// value). False when it could not be written.
+		// value). False when it could not be written. Kept until the editors
+		// move to store_working; it raises copy_version and records
+		// base_item_revision as store_working does, and keeps the payload's
+		// raw fields.
 		bool put_unsaved(long long owner, entity_kind kind, long long entity_id, const draft_payload& payload,
 		                 std::optional<int> base_version, std::optional<long long> base_revision = std::nullopt);
 		// The discards below never throw: each follows a write that has
@@ -230,6 +319,11 @@ namespace admin
 		static void purge_unsaved_of(long long owner, Wt::Dbo::Session& session);
 
 	private:
+		// store_working's body, whose BEGIN IMMEDIATE may throw.
+		store_result store_working_locked(long long owner, entity_kind kind, long long entity_id,
+		                                  const draft_payload& payload, const draft_payload& base,
+		                                  int loaded_copy_version);
+
 		Wt::Dbo::Session       m_dbo;
 		db::immediate_sqlite3* m_conn{nullptr};
 	};

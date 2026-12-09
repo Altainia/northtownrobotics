@@ -377,7 +377,7 @@ TEST_CASE("a draft domain at version 1 migrates to the newest version and keeps 
 
 	Wt::Dbo::Session check;
 	check.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-	CHECK(db::migrator::current_version(check, "draft") == 4);
+	CHECK(db::migrator::current_version(check, "draft") == 5);
 	{
 		Wt::Dbo::Transaction t{check};
 		// The uniqueness the upsert relies on is there on an upgraded database too.
@@ -398,7 +398,7 @@ TEST_CASE("a fresh draft domain is at version 4 with the unsaved_copy table, its
 	admin::draft_db db{path};
 	Wt::Dbo::Session check;
 	check.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-	CHECK(db::migrator::current_version(check, "draft") == 4);
+	CHECK(db::migrator::current_version(check, "draft") == 5);
 	{
 		Wt::Dbo::Transaction t{check};
 		CHECK(check.query<int>("select count(*) from pragma_table_info('unsaved_copy') where name = 'photo_removed'")
@@ -436,7 +436,7 @@ TEST_CASE("a draft domain at version 2 migrates to 3 and 4 and keeps its copies"
 	admin::draft_db db{path};
 	Wt::Dbo::Session check;
 	check.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-	CHECK(db::migrator::current_version(check, "draft") == 4);
+	CHECK(db::migrator::current_version(check, "draft") == 5);
 	{
 		Wt::Dbo::Transaction t{check};
 		CHECK(check.query<int>("select count(*) from pragma_table_info('unsaved_copy') where name = 'photo_removed'")
@@ -577,7 +577,7 @@ TEST_CASE("a draft domain at version 3 migrates to 4; its copies have no base re
 	admin::draft_db  db{path};
 	Wt::Dbo::Session check;
 	check.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-	CHECK(db::migrator::current_version(check, "draft") == 4);
+	CHECK(db::migrator::current_version(check, "draft") == 5);
 	{
 		Wt::Dbo::Transaction t{check};
 		CHECK(check.query<int>("select count(*) from pragma_table_info('unsaved_copy') where name in "
@@ -676,4 +676,273 @@ TEST_CASE("strip_key_from_unsaved that fails part way changes no copy", "[draft_
 		CHECK_FALSE(copy->photo_removed);
 		CHECK(admin::robot_from_json(copy->payload.snapshot_json)->hero_asset_key == "coach.photo");
 	}
+}
+
+// ── The working copy and the item revision (working-copy spec) ─────────────
+
+TEST_CASE("an item's revision starts at 0, and each raise is one more, per item", "[draft_db][working]")
+{
+	auto db = make_db();
+	CHECK(db.item_revision(admin::entity_kind::robot, 3) == 0);
+	db.raise_item_revision(admin::entity_kind::robot, 3);
+	db.raise_item_revision(admin::entity_kind::robot, 3);
+	CHECK(db.item_revision(admin::entity_kind::robot, 3) == 2);
+	CHECK(db.item_revision(admin::entity_kind::robot, 4) == 0);
+	CHECK(db.item_revision(admin::entity_kind::page, 3) == 0);
+}
+
+TEST_CASE("raise_item_revision_locked raises inside a transaction another session holds, and rolls back with it",
+          "[draft_db][working]")
+{
+	const auto      path = test_support::unique_temp_path("draft-db-raise").string() + ".sqlite3";
+	admin::draft_db db{path};
+	Wt::Dbo::Session other;
+	other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+	{
+		Wt::Dbo::Transaction t{other};
+		admin::draft_db::raise_item_revision_locked(other, admin::entity_kind::event, 9);
+		t.commit();
+	}
+	CHECK(db.item_revision(admin::entity_kind::event, 9) == 1);
+	{
+		Wt::Dbo::Transaction t{other};
+		admin::draft_db::raise_item_revision_locked(other, admin::entity_kind::event, 9);
+		t.rollback();
+	}
+	CHECK(db.item_revision(admin::entity_kind::event, 9) == 1);
+}
+
+TEST_CASE("a draft save and a draft discard each raise the item's revision; a stale save or no discard does not",
+          "[draft_db][working]")
+{
+	auto db = make_db();
+	REQUIRE(db.save(admin::entity_kind::page, 1, payload("a"), std::nullopt, 7, 0) == admin::draft_save::saved);
+	CHECK(db.item_revision(admin::entity_kind::page, 1) == 1);
+	REQUIRE(db.save(admin::entity_kind::page, 1, payload("b"), 1, 7, 0) == admin::draft_save::saved);
+	CHECK(db.item_revision(admin::entity_kind::page, 1) == 2);
+	REQUIRE(db.save(admin::entity_kind::page, 1, payload("c"), 1, 7, 0) == admin::draft_save::stale);
+	CHECK(db.item_revision(admin::entity_kind::page, 1) == 2);
+	REQUIRE(db.discard(admin::entity_kind::page, 1));
+	CHECK(db.item_revision(admin::entity_kind::page, 1) == 3);
+	REQUIRE_FALSE(db.discard(admin::entity_kind::page, 1));
+	CHECK(db.item_revision(admin::entity_kind::page, 1) == 3);
+	// Another item is untouched.
+	CHECK(db.item_revision(admin::entity_kind::robot, 1) == 0);
+}
+
+TEST_CASE("store_working: nothing changed from the base writes nothing", "[draft_db][working]")
+{
+	auto       db   = make_db();
+	const auto base = payload("live");
+	const auto r    = db.store_working(7, admin::entity_kind::robot, 3, payload("live"), base, 0);
+	CHECK(r.outcome == admin::store_outcome::unchanged);
+	CHECK(r.copy_version == 0);
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::robot, 3).has_value());
+}
+
+TEST_CASE("store_working: a first change stores a copy at version 1 from the item's revision now",
+          "[draft_db][working]")
+{
+	auto db = make_db();
+	db.raise_item_revision(admin::entity_kind::robot, 3);
+	db.raise_item_revision(admin::entity_kind::robot, 3);
+	auto typed                            = payload("typed");
+	typed.raw_fields["event-starts-date"] = "2026-02-3";
+	const auto r = db.store_working(7, admin::entity_kind::robot, 3, typed, payload("live"), 0);
+	CHECK(r.outcome == admin::store_outcome::stored);
+	CHECK(r.copy_version == 1);
+	const auto copy = db.find_unsaved(7, admin::entity_kind::robot, 3);
+	REQUIRE(copy.has_value());
+	CHECK(copy->payload == typed);
+	CHECK(copy->copy_version == 1);
+	CHECK(copy->base_item_revision == 2);
+	CHECK(copy->saved_at.isValid());
+}
+
+TEST_CASE("store_working: a further change bumps the copy version and keeps the base revision",
+          "[draft_db][working]")
+{
+	auto       db   = make_db();
+	const auto base = payload("live");
+	REQUIRE(db.store_working(7, admin::entity_kind::page, 1, payload("one"), base, 0).copy_version == 1);
+	// A draft was submitted by someone else meanwhile: the copy keeps what it started from.
+	db.raise_item_revision(admin::entity_kind::page, 1);
+	const auto r = db.store_working(7, admin::entity_kind::page, 1, payload("two"), base, 1);
+	CHECK(r.outcome == admin::store_outcome::stored);
+	CHECK(r.copy_version == 2);
+	const auto copy = db.find_unsaved(7, admin::entity_kind::page, 1);
+	REQUIRE(copy.has_value());
+	CHECK(copy->payload.snapshot_json == "two");
+	CHECK(copy->base_item_revision == 0);
+	CHECK(copy->copy_version == 2);
+}
+
+TEST_CASE("store_working: the copy as stored is unchanged and keeps its version", "[draft_db][working]")
+{
+	auto       db   = make_db();
+	const auto base = payload("live");
+	REQUIRE(db.store_working(7, admin::entity_kind::page, 1, payload("one"), base, 0).copy_version == 1);
+	const auto before = db.find_unsaved(7, admin::entity_kind::page, 1)->saved_at;
+	const auto r      = db.store_working(7, admin::entity_kind::page, 1, payload("one"), base, 1);
+	CHECK(r.outcome == admin::store_outcome::unchanged);
+	CHECK(r.copy_version == 1);
+	CHECK(db.find_unsaved(7, admin::entity_kind::page, 1)->saved_at == before);
+}
+
+TEST_CASE("store_working: typing put back to the base ends the copy", "[draft_db][working]")
+{
+	auto       db   = make_db();
+	const auto base = payload("live");
+	REQUIRE(db.store_working(7, admin::entity_kind::page, 1, payload("one"), base, 0).copy_version == 1);
+	const auto r = db.store_working(7, admin::entity_kind::page, 1, payload("live"), base, 1);
+	CHECK(r.outcome == admin::store_outcome::ended);
+	CHECK(r.copy_version == 0);
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::page, 1).has_value());
+}
+
+TEST_CASE("store_working: a tab holding an older copy version is refused and writes nothing", "[draft_db][working]")
+{
+	auto       db   = make_db();
+	const auto base = payload("live");
+	REQUIRE(db.store_working(7, admin::entity_kind::page, 1, payload("tab A"), base, 0).copy_version == 1);
+	REQUIRE(db.store_working(7, admin::entity_kind::page, 1, payload("tab A again"), base, 1).copy_version == 2);
+
+	// Tab B loaded version 1.
+	auto r = db.store_working(7, admin::entity_kind::page, 1, payload("tab B"), base, 1);
+	CHECK(r.outcome == admin::store_outcome::other_tab);
+	CHECK(db.find_unsaved(7, admin::entity_kind::page, 1)->payload.snapshot_json == "tab A again");
+	// Not even its way back to the base ends tab A's copy.
+	r = db.store_working(7, admin::entity_kind::page, 1, payload("live"), base, 1);
+	CHECK(r.outcome == admin::store_outcome::other_tab);
+	CHECK(db.find_unsaved(7, admin::entity_kind::page, 1).has_value());
+	// A tab that loaded no copy, one existing now, is another tab too.
+	r = db.store_working(7, admin::entity_kind::page, 1, payload("tab C"), base, 0);
+	CHECK(r.outcome == admin::store_outcome::other_tab);
+	CHECK(db.find_unsaved(7, admin::entity_kind::page, 1)->payload.snapshot_json == "tab A again");
+}
+
+TEST_CASE("store_working: a store landing after the copy was ended never recreates it", "[draft_db][working]")
+{
+	auto       db   = make_db();
+	const auto base = payload("live");
+	REQUIRE(db.store_working(7, admin::entity_kind::page, 1, payload("typed"), base, 0).copy_version == 1);
+	// Submitted: the copy ends.
+	REQUIRE(db.discard_unsaved(7, admin::entity_kind::page, 1));
+
+	// The debounced store of stale typing, sent before the submit landed.
+	auto r = db.store_working(7, admin::entity_kind::page, 1, payload("typed more"), base, 1);
+	CHECK(r.outcome == admin::store_outcome::other_tab);
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::page, 1).has_value());
+	// Equal to the base, there is nothing to keep and nothing to refuse.
+	r = db.store_working(7, admin::entity_kind::page, 1, payload("live"), base, 1);
+	CHECK(r.outcome == admin::store_outcome::unchanged);
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::page, 1).has_value());
+}
+
+TEST_CASE("store_working: two owners' copies are apart", "[draft_db][working]")
+{
+	auto       db   = make_db();
+	const auto base = payload("live");
+	REQUIRE(db.store_working(7, admin::entity_kind::page, 1, payload("seven"), base, 0).copy_version == 1);
+	const auto r = db.store_working(8, admin::entity_kind::page, 1, payload("eight"), base, 0);
+	CHECK(r.outcome == admin::store_outcome::stored);
+	CHECK(r.copy_version == 1);
+	CHECK(db.find_unsaved(7, admin::entity_kind::page, 1)->payload.snapshot_json == "seven");
+}
+
+TEST_CASE("store_working answers failed, writes nothing and never throws when the write is refused",
+          "[draft_db][working]")
+{
+	const auto      path = test_support::unique_temp_path("draft-db-store-held").string() + ".sqlite3";
+	admin::draft_db db{path};
+	Wt::Dbo::Session other;
+	other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+	{
+		Wt::Dbo::Transaction t{other};
+		other.execute("create trigger refuse_copy_insert before insert on unsaved_copy "
+		              "begin select raise(abort, 'refused'); end");
+		t.commit();
+	}
+	admin::store_result r{};
+	CHECK_NOTHROW(r = db.store_working(7, admin::entity_kind::page, 1, payload("typed"), payload("live"), 0));
+	CHECK(r.outcome == admin::store_outcome::failed);
+	CHECK(r.copy_version == 0);
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::page, 1).has_value());
+	{
+		Wt::Dbo::Transaction t{other};
+		other.execute("drop trigger refuse_copy_insert");
+		t.commit();
+	}
+	CHECK(db.store_working(7, admin::entity_kind::page, 1, payload("typed"), payload("live"), 0).outcome ==
+	      admin::store_outcome::stored);
+}
+
+TEST_CASE("a draft domain at version 4 migrates to 5, twice harmlessly, and keeps its copies",
+          "[draft_db][working][migration]")
+{
+	const auto path = test_support::unique_temp_path("draft-db-v4").string() + ".sqlite3";
+	{
+		// unsaved_copy as version 4 left it, and no item_revision.
+		Wt::Dbo::Session old;
+		db::open_domain(old, path, "draft",
+		                [](Wt::Dbo::Session& session) { session.mapClass<admin::draft_record>("content_draft"); });
+		Wt::Dbo::Transaction t{old};
+		old.execute("create table \"unsaved_copy\" (\"id\" integer primary key autoincrement, \"version\" "
+		            "integer not null, \"owner_id\" bigint not null, \"entity_kind\" text not null, "
+		            "\"entity_id\" bigint not null, \"snapshot_json\" text not null, \"placements_json\" text not "
+		            "null, \"album_changes_json\" text not null, \"has_base_version\" boolean not null, "
+		            "\"base_draft_version\" integer not null, \"saved_at\" text, \"photo_removed\" boolean not null "
+		            "default 0, \"has_base_revision\" boolean not null default 0, \"base_revision\" bigint not null "
+		            "default 0)");
+		old.execute("insert into unsaved_copy (version, owner_id, entity_kind, entity_id, snapshot_json, "
+		            "placements_json, album_changes_json, has_base_version, base_draft_version, saved_at) values "
+		            "(1, 7, 'robot', 3, 'kept', '[]', '[]', 0, 0, '2026-12-01T10:00:00.000')");
+		old.execute("update schema_version set version = 4 where domain = 'draft'");
+		t.commit();
+	}
+
+	for(int open = 0; open < 2; ++open)
+	{
+		admin::draft_db  db{path};
+		Wt::Dbo::Session check;
+		check.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		CHECK(db::migrator::current_version(check, "draft") == 5);
+		{
+			Wt::Dbo::Transaction t{check};
+			CHECK(check.query<int>("select count(*) from pragma_table_info('unsaved_copy') where name in "
+			                       "('copy_version', 'base_item_revision', 'raw_fields_json')")
+			        .resultValue() == 3);
+			CHECK(check.query<int>("select count(*) from sqlite_master where type = 'table' and name = "
+			                       "'item_revision'")
+			        .resultValue() == 1);
+		}
+		const auto copy = db.find_unsaved(7, admin::entity_kind::robot, 3);
+		REQUIRE(copy.has_value());
+		// The first open finds the version 4 copy; the second, the store the first made.
+		CHECK(copy->payload.snapshot_json == (open == 0 ? std::string{"kept"} : std::string{"kept 0"}));
+		CHECK(copy->payload.raw_fields.empty());
+		// Not yet stored by a working-copy tab: version 0, which a tab loading it holds.
+		CHECK(copy->copy_version == open);
+		CHECK(db.store_working(7, admin::entity_kind::robot, 3, payload("kept " + std::to_string(open)),
+		                       payload("live"), copy->copy_version)
+		        .outcome == admin::store_outcome::stored);
+		db.raise_item_revision(admin::entity_kind::robot, 3);
+		CHECK(db.item_revision(admin::entity_kind::robot, 3) == open + 1);
+	}
+}
+
+TEST_CASE("a fresh draft domain has item_revision and the working copy's columns", "[draft_db][working][migration]")
+{
+	const auto       path = test_support::unique_temp_path("draft-db-fresh5").string() + ".sqlite3";
+	admin::draft_db  db{path};
+	Wt::Dbo::Session check;
+	check.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+	CHECK(db::migrator::current_version(check, "draft") == 5);
+	Wt::Dbo::Transaction t{check};
+	CHECK(check.query<int>("select count(*) from pragma_table_info('unsaved_copy') where name in "
+	                       "('copy_version', 'base_item_revision', 'raw_fields_json')")
+	        .resultValue() == 3);
+	CHECK(check.query<int>("select count(*) from pragma_table_info('item_revision') where name in "
+	                       "('entity_kind', 'entity_id', 'revision')")
+	        .resultValue() == 3);
 }

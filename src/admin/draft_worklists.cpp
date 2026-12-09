@@ -2,12 +2,17 @@
 
 #include <algorithm>
 #include <iterator>
+#include <map>
+#include <optional>
 #include <set>
 #include <tuple>
 
 #include "admin/draft_db.hpp"
 #include "admin/entity_snapshot.hpp"
+#include "admin/image_picker.hpp"
 #include "admin/needs_input.hpp"
+#include "auth/capability.hpp"
+#include "auth/role.hpp"
 #include "auth/user_db.hpp"
 #include "content/content_db.hpp"
 #include "media/tray_db.hpp"
@@ -25,8 +30,12 @@ namespace admin
 
 	} // namespace
 
-	std::vector<image_reference> collect_draft_references(draft_db& drafts, content_db& content, media::tray_db& tray)
+	std::vector<image_reference> collect_draft_references(const render_context& ctx)
 	{
+		auto& drafts  = ctx.drafts;
+		auto& content = ctx.content;
+		auto& tray    = ctx.tray;
+
 		std::set<std::string> in_tray;
 		for(const auto& photo: tray.list())
 		{
@@ -61,6 +70,34 @@ namespace admin
 		// reference per item and key however many people hold a copy, named
 		// without its owner or what it holds.
 		std::set<std::tuple<entity_kind, long long, std::string>> copied;
+		// Whether each owner may see every image (administer_site), read once
+		// per owner; a removed owner's copies went with the account, and one
+		// left behind sees no more than a drafter. drafter_visible_keys is
+		// read once, and only when some copy's owner needs it.
+		std::map<long long, bool>            sees_all;
+		std::optional<std::set<std::string>> visible;
+		const auto                           may_see = [&](long long owner, const std::string& key)
+		{
+			auto it = sees_all.find(owner);
+			if(it == sees_all.end())
+			{
+				const auto user = ctx.users.find_user_by_id(owner);
+				it              = sees_all
+				       .emplace(owner, user.has_value() &&
+				                         auth::can(auth::capabilities_for(user->user_role),
+				                                   auth::capability::administer_site))
+				       .first;
+			}
+			if(it->second)
+			{
+				return true;
+			}
+			if(!visible.has_value())
+			{
+				visible = drafter_visible_keys(ctx);
+			}
+			return visible->contains(key);
+		};
 		for(const auto& copy: drafts.all_unsaved())
 		{
 			const auto subject = subject_of(copy, content);
@@ -70,10 +107,12 @@ namespace admin
 			}
 			for(const auto& key: image_keys_of(copy))
 			{
-				if(in_tray.contains(key) || !copied.emplace(copy.kind, copy.entity_id, key).second)
+				if(in_tray.contains(key) || copied.contains({copy.kind, copy.entity_id, key}) ||
+				   !may_see(copy.owner, key))
 				{
 					continue;
 				}
+				copied.emplace(copy.kind, copy.entity_id, key);
 				refs.push_back({.kind         = reference_kind::draft,
 				                .key          = key,
 				                .label        = subject->label,
@@ -123,7 +162,7 @@ namespace admin
 	std::vector<image_reference> collect_image_references(const render_context& ctx, const media::manifest_document& doc)
 	{
 		auto refs = collect_image_references(ctx.content, doc);
-		auto more = collect_draft_references(ctx.drafts, ctx.content, ctx.tray);
+		auto more = collect_draft_references(ctx);
 		refs.insert(refs.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
 		sort_references(refs);
 		return refs;

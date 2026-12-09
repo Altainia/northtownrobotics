@@ -1043,7 +1043,8 @@ TEST_CASE("collect_draft_references names a robot draft \"Draft of the robot …
 	save(admin::entity_kind::event, event.id, admin::to_json(event),
 	     {{.where = "event", .key = "event.stray", .alt_text = "A stray", .from_tray = false}});
 
-	const auto refs = admin::collect_draft_references(fx.drafts, fx.content, fx.tray);
+	const auto ctx  = fx.context();
+	const auto refs = admin::collect_draft_references(ctx);
 	const auto find = [&](const std::string& key) -> const admin::image_reference*
 	{
 		const auto it = std::ranges::find(refs, key, &admin::image_reference::key);
@@ -1069,14 +1070,13 @@ TEST_CASE("collect_draft_references names a robot draft \"Draft of the robot …
 	CHECK(stray->view_path == "/admin/events/" + std::to_string(event.id));
 
 	// The Missing worklist says so.
-	auto       ctx     = fx.context();
 	const auto missing = admin::find_missing_images(admin::collect_image_references(ctx, doc), doc);
 	CHECK(has_key(missing, "robot.tim-new"));
 	CHECK(has_key(missing, "logo.acme-new"));
 
 	// A draft of a deleted item names nothing.
 	REQUIRE(fx.content.delete_robot(robot.id));
-	CHECK(admin::collect_draft_references(fx.drafts, fx.content, fx.tray).size() == 2);
+	CHECK(admin::collect_draft_references(ctx).size() == 2);
 }
 
 TEST_CASE("a tray photo a draft uses is not offered for deletion", "[worklist][drafts]")
@@ -1162,8 +1162,10 @@ TEST_CASE("the worklists count an image used only in a copy as used, never as Mi
 	Wt::WApplication           app{env};
 	editor_fixture             fx{"worklist-unsaved"};
 	fx.sign_in_as(auth::role::coach);
-	const auto ada = fx.users.create_user("ada", "Ada Nguyen", auth::role::student, auth::actor::system());
-	const auto ben = fx.users.create_user("ben", "Ben Ortiz", auth::role::student, auth::actor::system());
+	// Coaches: every key their copy names is one they may see, so each counts
+	// (a drafter's unseen keys do not: the test after this one).
+	const auto ada = fx.users.create_user("ada", "Ada Nguyen", auth::role::coach, auth::actor::system());
+	const auto ben = fx.users.create_user("ben", "Ben Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE((ada && ben));
 	robot_entry robot;
 	robot.name = "Tim";
@@ -1217,8 +1219,8 @@ TEST_CASE("the worklists count an image used only in a copy as used, never as Mi
 	CHECK(admin::remove_unused_image(ctx, "robot.copied") ==
 	      "That image was not deleted. Someone's unsaved changes use it; it can be removed once they save or discard "
 	      "them.");
-	CHECK(admin::copies_use(admin::collect_draft_references(fx.drafts, fx.content, fx.tray), "robot.copied"));
-	CHECK(admin::drafts_using(admin::collect_draft_references(fx.drafts, fx.content, fx.tray), "robot.copied")
+	CHECK(admin::copies_use(admin::collect_draft_references(ctx), "robot.copied"));
+	CHECK(admin::drafts_using(admin::collect_draft_references(ctx), "robot.copied")
 	        .empty());
 
 	// A draft of the same item is still its own use, beside the copies'.
@@ -1226,7 +1228,7 @@ TEST_CASE("the worklists count an image used only in a copy as used, never as Mi
 	drafted.snapshot_json = admin::to_json(robot);
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot.id, drafted, std::nullopt, 1, 0) ==
 	        admin::draft_save::saved);
-	CHECK(admin::drafts_using(admin::collect_draft_references(fx.drafts, fx.content, fx.tray), "robot.copied") ==
+	CHECK(admin::drafts_using(admin::collect_draft_references(ctx), "robot.copied") ==
 	      std::vector<std::string>{"Draft of the robot Ada's private rename"});
 	// Both: the draft named as before, and the copy's sentence after.
 	CHECK(admin::delete_asset_and_file(ctx, "robot.copied") ==
@@ -1240,6 +1242,57 @@ TEST_CASE("the worklists count an image used only in a copy as used, never as Mi
 	CHECK_FALSE(admin::delete_asset_and_file(ctx, "robot.copied").empty());
 	fx.drafts.discard_unsaved(ben->user_id, admin::entity_kind::robot, robot.id);
 	CHECK(admin::delete_asset_and_file(ctx, "robot.copied").empty());
+}
+
+TEST_CASE("a drafter's copy naming an image they may not see is no use of it and never blocks its delete",
+          "[worklist][drafts][unsaved][working]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"worklist-unsaved-drafter"};
+	fx.sign_in_as(auth::role::coach);
+	const auto coach = fx.users.create_user("cora", "Cora Diaz", auth::role::coach, auth::actor::system());
+	const auto dana  = fx.users.create_user("dana", "Dana Lee", auth::role::student, auth::actor::system());
+	REQUIRE((coach && dana));
+	REQUIRE(fx.users.set_content_drafter(auth::actor::user(coach->user_id), dana->user_id, true));
+
+	// Published, so "robot.shown" is a key a drafter may see.
+	robot_entry robot;
+	robot.name           = "Tim";
+	robot.slug           = "tim";
+	robot.year           = 2025;
+	robot.hero_asset_key = "robot.shown";
+	robot.id             = fx.content.add_robot(robot);
+	const auto doc       = listing(fx, {"robot.shown", "robot.secret", "robot.idle"});
+
+	// Dana typed a key she was never shown, and adds a photo she may see.
+	robot.hero_asset_key = "robot.secret";
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(robot);
+	payload.placements    = {{.where = "robot-hero", .key = "robot.secret", .alt_text = "Guess"}};
+	payload.album_changes = {{.album = "tim", .key = "robot.shown", .add = true}};
+	REQUIRE(fx.drafts.store_working(dana->user_id, admin::entity_kind::robot, robot.id, payload, {}, 0).outcome ==
+	        admin::store_outcome::stored);
+
+	auto       ctx  = fx.context();
+	const auto refs = admin::collect_draft_references(ctx);
+	CHECK_FALSE(admin::copies_use(refs, "robot.secret"));
+	CHECK(admin::copies_use(refs, "robot.shown"));
+	// Still Unused, and its delete is not held by her typing.
+	const auto unused = admin::find_unused_images(admin::collect_image_references(ctx, doc), doc);
+	CHECK(std::ranges::any_of(unused, [](const auto& u) { return u.key == "robot.secret"; }));
+	CHECK(admin::delete_asset_and_file(ctx, "robot.secret").empty());
+	CHECK_FALSE(std::filesystem::exists(fx.media_root / "img" / "robot.secret.png"));
+
+	// A coach's copy naming the same kind of key does hold it.
+	REQUIRE(fx.drafts.store_working(coach->user_id, admin::entity_kind::robot, robot.id, payload, {}, 0).outcome ==
+	        admin::store_outcome::stored);
+	CHECK(admin::copies_use(admin::collect_draft_references(ctx), "robot.idle") == false);
+	payload.placements[0].key = "robot.idle";
+	REQUIRE(fx.drafts.store_working(coach->user_id, admin::entity_kind::robot, robot.id, payload, {}, 1).outcome ==
+	        admin::store_outcome::stored);
+	CHECK(admin::copies_use(admin::collect_draft_references(ctx), "robot.idle"));
+	CHECK_FALSE(admin::delete_asset_and_file(ctx, "robot.idle").empty());
 }
 
 TEST_CASE("a removed account's copies go with it and stop pinning a tray photo", "[worklist][drafts][unsaved]")
