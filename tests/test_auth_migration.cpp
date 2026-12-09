@@ -18,6 +18,7 @@
 
 #include "auth/auth_event.hpp"
 #include "auth/claim_token.hpp"
+#include "auth/display_name_change.hpp"
 #include "auth/auth_migrations.hpp"
 #include "auth/session_token.hpp"
 #include "auth/user.hpp"
@@ -429,6 +430,109 @@ namespace
 		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
 		return db::migrator::current_version(session, "auth");
 	}
+
+	// auth_user as it stood at version 7: everything user_record has but the
+	// Google link. Mirrored by hand for the reason pre_email_user_record is.
+	struct pre_google_user_record
+	{
+		std::string   username;
+		std::string   display_name;
+		std::string   password_hash;
+		std::string   role_name;
+		Wt::WDateTime created_at;
+		std::string   email;
+		Wt::WDateTime email_verified_at;
+		bool          attendance_editor{false};
+		bool          photo_uploader{false};
+		bool          content_drafter{false};
+		int           clock_24h{0};
+		std::string   date_order{"browser"};
+		std::string   display_name_key;
+		bool          name_self_service{true};
+		bool          task_creator{false};
+
+		template<class Action>
+		void persist(Action& act)
+		{
+			Wt::Dbo::field(act, username, "username");
+			Wt::Dbo::field(act, display_name, "display_name");
+			Wt::Dbo::field(act, password_hash, "password_hash");
+			Wt::Dbo::field(act, role_name, "role_name");
+			Wt::Dbo::field(act, created_at, "created_at");
+			Wt::Dbo::field(act, email, "email");
+			Wt::Dbo::field(act, email_verified_at, "email_verified_at");
+			Wt::Dbo::field(act, attendance_editor, "attendance_editor");
+			Wt::Dbo::field(act, photo_uploader, "photo_uploader");
+			Wt::Dbo::field(act, content_drafter, "content_drafter");
+			Wt::Dbo::field(act, clock_24h, "clock_24h");
+			Wt::Dbo::field(act, date_order, "date_order");
+			Wt::Dbo::field(act, display_name_key, "display_name_key");
+			Wt::Dbo::field(act, name_self_service, "name_self_service");
+			Wt::Dbo::field(act, task_creator, "task_creator");
+		}
+	};
+
+	// auth_claim_token as it stood at version 7: no purpose.
+	struct pre_purpose_claim_token_record
+	{
+		std::string   token_hash;
+		long long     user_id{0};
+		Wt::WDateTime expires_at;
+
+		template<class Action>
+		void persist(Action& act)
+		{
+			Wt::Dbo::field(act, token_hash, "token_hash");
+			Wt::Dbo::field(act, user_id, "user_id");
+			Wt::Dbo::field(act, expires_at, "expires_at");
+		}
+	};
+
+	// Production before the Google link: every auth table at version 7,
+	// holding one password account, "sam".
+	void build_version_7_database(const std::string& path)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		s.mapClass<pre_google_user_record>("auth_user");
+		s.mapClass<session_token_record>("auth_session_token");
+		s.mapClass<pre_purpose_claim_token_record>("auth_claim_token");
+		s.mapClass<auth_event_record>("auth_event");
+		s.mapClass<verification_token_record>("auth_verification_token");
+		s.mapClass<display_name_change_record>("auth_display_name_change");
+		auto migrations = auth::part_b_migrations();
+		migrations.resize(6);
+		REQUIRE(migrations.back().version == 7);
+		db::migrator::run(s, "auth", migrations);
+
+		Wt::Dbo::Transaction t{s};
+		auto                 u = std::make_unique<pre_google_user_record>();
+		u->username            = "sam";
+		u->display_name        = "Sam Lee";
+		u->display_name_key    = "sam lee";
+		u->password_hash       = "not-a-real-hash";
+		u->role_name           = "student";
+		u->created_at          = Wt::WDateTime::currentDateTime();
+		const auto sam = s.add(std::move(u));
+		s.flush();
+		// A link minted before claim links had a purpose: a coach's claim.
+		s.execute("insert into auth_claim_token (version, token_hash, user_id, expires_at) values (0, 'h', ?, NULL)")
+		  .bind(sam.id());
+		t.commit();
+	}
+
+	bool index_exists(const std::string& db_path, const std::string& index)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+		Wt::Dbo::Transaction t{session};
+		const auto           n =
+		  session.query<int>("select count(*) from sqlite_master where type = 'index' and name = ?")
+		    .bind(index)
+		    .resultValue();
+		t.commit();
+		return n == 1;
+	}
 } // namespace
 
 TEST_CASE("a fresh auth database is stamped at the current version")
@@ -438,7 +542,7 @@ TEST_CASE("a fresh auth database is stamped at the current version")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 7);
+		CHECK(db.schema_version() == 8);
 	}
 
 	std::filesystem::remove(path);
@@ -461,7 +565,7 @@ TEST_CASE("an auth database created before the email columns is upgraded in plac
 	{
 		// Opening it runs the migration.
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 7);
+		CHECK(db.schema_version() == 8);
 
 		// And the rows that were there before still work.
 		const auto created = db.create_user("rivera", "Coach Rivera", auth::role::coach, auth::actor::system());
@@ -512,13 +616,13 @@ TEST_CASE("an upgraded auth database has the same columns as a fresh one")
 
 	{
 		auth::user_db fresh{fresh_path.string()};
-		CHECK(fresh.schema_version() == 7);
+		CHECK(fresh.schema_version() == 8);
 	}
 
 	build_baseline_database(upgraded_path.string());
 	{
 		auth::user_db upgraded{upgraded_path.string()};
-		CHECK(upgraded.schema_version() == 7);
+		CHECK(upgraded.schema_version() == 8);
 	}
 
 	CHECK(columns_of(fresh_path.string(), "auth_user") == columns_of(upgraded_path.string(), "auth_user"));
@@ -545,7 +649,7 @@ TEST_CASE("the verification-token table matches Wt::Dbo's own generated shape")
 
 	{
 		auth::user_db db{path.string()};
-		REQUIRE(db.schema_version() == 7);
+		REQUIRE(db.schema_version() == 8);
 	}
 
 	Wt::Dbo::Session session;
@@ -589,7 +693,7 @@ TEST_CASE("the auth migration adds the grant on an existing database")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 7);
+		CHECK(db.schema_version() == 8);
 
 		const auto coach = db.find_user("rivera");
 		REQUIRE(coach.has_value());
@@ -616,7 +720,7 @@ TEST_CASE("the auth migration adds the grant on an existing database")
 	// Reopening runs nothing twice.
 	{
 		auth::user_db again{path.string()};
-		CHECK(again.schema_version() == 7);
+		CHECK(again.schema_version() == 8);
 	}
 
 	std::filesystem::remove(path);
@@ -634,7 +738,7 @@ TEST_CASE("migration 4 adds the display preference columns to a version-3 databa
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 7);
+		CHECK(db.schema_version() == 8);
 
 		// The existing row reads the defaults.
 		const auto ada = db.find_user("ada");
@@ -668,7 +772,7 @@ TEST_CASE("migration 4 adds the display preference columns to a version-3 databa
 	// Reopening runs nothing twice.
 	{
 		auth::user_db again{path.string()};
-		CHECK(again.schema_version() == 7);
+		CHECK(again.schema_version() == 8);
 	}
 
 	std::filesystem::remove(path);
@@ -685,7 +789,7 @@ TEST_CASE("migration 5 adds the browser id to a version-4 database's sign-ins")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 7);
+		CHECK(db.schema_version() == 8);
 		// The existing sign-in is kept.
 		CHECK(db.session_token_count() == 1);
 
@@ -731,7 +835,7 @@ TEST_CASE("migration 5 adds the browser id to a version-4 database's sign-ins")
 	// Reopening runs nothing twice.
 	{
 		auth::user_db again{path.string()};
-		CHECK(again.schema_version() == 7);
+		CHECK(again.schema_version() == 8);
 		CHECK(again.session_token_count() == 2);
 	}
 
@@ -755,7 +859,7 @@ TEST_CASE("migration 5 is a no-op where the column already exists")
 	}
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 7);
+		CHECK(db.schema_version() == 8);
 	}
 	std::filesystem::remove(path);
 }
@@ -790,7 +894,7 @@ TEST_CASE("auth version 6 adds photo_uploader and content_drafter, default 0, an
 	for(int run = 0; run < 2; ++run)
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 7);
+		CHECK(db.schema_version() == 8);
 		const auto ada = db.find_user("ada");
 		REQUIRE(ada.has_value());
 		CHECK_FALSE(ada->photo_uploader);
@@ -809,7 +913,7 @@ TEST_CASE("version 7 normalizes ' Sam  Lee ' to 'Sam Lee' and sets keys")
 	build_version_6_database(path.string(), {{"sam", " Sam  Lee "}, {"zoe", "Zo\u00EB\tPark"}});
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 7);
+		CHECK(db.schema_version() == 8);
 		CHECK(db.find_user("sam")->display_name == "Sam Lee");
 		CHECK(db.find_user("zoe")->display_name == "Zo\u00EB Park");
 	}
@@ -911,7 +1015,7 @@ TEST_CASE("version 7 is a no-op where its columns and table already exist")
 	}
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 7);
+		CHECK(db.schema_version() == 8);
 		CHECK(db.find_user("sam")->display_name == "Sam Lee");
 	}
 	CHECK(value_of<std::string>(path.string(), "sam", "display_name_key") == "sam lee");
@@ -936,4 +1040,111 @@ TEST_CASE("an upgraded version 6 database has the same name columns and history 
 	      columns_of(upgraded_path.string(), "auth_display_name_change"));
 	std::filesystem::remove(fresh_path);
 	std::filesystem::remove(upgraded_path);
+}
+
+TEST_CASE("version 8 adds the Google link's columns and index to a version 7 database, once")
+{
+	const auto path = temp_path("auth-google");
+	std::filesystem::remove(path);
+	build_version_7_database(path.string());
+	REQUIRE(column_names_of(path.string(), "auth_user").count("google_sub") == 0);
+
+	// Twice: the second open finds version 8 and changes nothing.
+	for(int run = 0; run < 2; ++run)
+	{
+		auth::user_db db{path.string()};
+		CHECK(db.schema_version() == 8);
+		const auto sam = db.find_user("sam");
+		REQUIRE(sam.has_value());
+		CHECK_FALSE(sam->google_linked);
+		CHECK(sam->google_email.empty());
+		CHECK(sam->password_set);
+	}
+	const auto columns = column_names_of(path.string(), "auth_user");
+	CHECK(columns.count("google_sub") == 1);
+	CHECK(columns.count("google_email") == 1);
+	CHECK(index_exists(path.string(), "idx_auth_user_google_sub"));
+	CHECK(column_names_of(path.string(), "auth_claim_token").count("purpose") == 1);
+	// The existing row is unlinked: a null id, not an empty one.
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		Wt::Dbo::Transaction t{session};
+		CHECK(session.query<int>("select count(*) from auth_user where google_sub is null").resultValue() == 1);
+		CHECK(session.query<std::string>("select purpose from auth_claim_token").resultValue() == "claim");
+		// The index refuses one Google account on two rows, and allows many unlinked ones.
+		session.execute("update auth_user set google_sub = 'sub-1' where username = 'sam'");
+		session.execute("insert into auth_user (version, username, display_name, password_hash, role_name, "
+		                "created_at, email, email_verified_at, attendance_editor, photo_uploader, "
+		                "content_drafter, clock_24h, date_order, display_name_key, name_self_service, "
+		                "task_creator) select version, 'zoe', 'Zoe', password_hash, role_name, created_at, "
+		                "email, email_verified_at, attendance_editor, photo_uploader, content_drafter, "
+		                "clock_24h, date_order, 'zoe', name_self_service, task_creator from auth_user "
+		                "where username = 'sam'");
+		CHECK_THROWS(session.execute("update auth_user set google_sub = 'sub-1' where username = 'zoe'"));
+	}
+	std::filesystem::remove(path);
+}
+
+TEST_CASE("version 8 is a no-op where its columns and index already exist")
+{
+	const auto path = temp_path("auth-google-rerun");
+	std::filesystem::remove(path);
+	build_version_7_database(path.string());
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		Wt::Dbo::Transaction t{session};
+		session.execute("alter table \"auth_user\" add column \"google_sub\" text");
+		session.execute("create unique index \"idx_auth_user_google_sub\" on auth_user (google_sub) "
+		                "where google_sub is not null");
+		session.execute("alter table \"auth_claim_token\" add column \"purpose\" text not null default 'claim'");
+		t.commit();
+	}
+	{
+		auth::user_db db{path.string()};
+		CHECK(db.schema_version() == 8);
+	}
+	CHECK(column_names_of(path.string(), "auth_user").count("google_email") == 1);
+	std::filesystem::remove(path);
+}
+
+TEST_CASE("an upgraded version 7 database has the same auth_user shape and Google index as a fresh one")
+{
+	const auto fresh_path    = temp_path("auth-google-shape-fresh");
+	const auto upgraded_path = temp_path("auth-google-shape-upgraded");
+	std::filesystem::remove(fresh_path);
+	std::filesystem::remove(upgraded_path);
+	{
+		auth::user_db fresh{fresh_path.string()};
+	}
+	build_version_7_database(upgraded_path.string());
+	{
+		auth::user_db upgraded{upgraded_path.string()};
+	}
+	CHECK(columns_of(fresh_path.string(), "auth_user") == columns_of(upgraded_path.string(), "auth_user"));
+	CHECK(columns_of(fresh_path.string(), "auth_claim_token") ==
+	      columns_of(upgraded_path.string(), "auth_claim_token"));
+	CHECK(index_exists(fresh_path.string(), "idx_auth_user_google_sub"));
+	CHECK(index_exists(upgraded_path.string(), "idx_auth_user_google_sub"));
+	std::filesystem::remove(fresh_path);
+	std::filesystem::remove(upgraded_path);
+}
+
+TEST_CASE("version 8 builds the Google index itself, not only user_db's constructor")
+{
+	// user_db's constructor builds the index on every open, so only the
+	// migration run alone shows that version 8 builds it too.
+	const auto path = temp_path("auth-google-index");
+	std::filesystem::remove(path);
+	build_version_7_database(path.string());
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		s.mapClass<pre_google_user_record>("auth_user");
+		db::migrator::run(s, "auth", auth::part_b_migrations());
+	}
+	CHECK(version_of(path.string()) == 8);
+	CHECK(index_exists(path.string(), "idx_auth_user_google_sub"));
+	std::filesystem::remove(path);
 }

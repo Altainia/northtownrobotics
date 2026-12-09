@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 import * as path from 'path';
-import globalSetup from './global-setup';
+import globalSetup, { e2eGoogleRedirectEndpoint, e2eWtConfigFile } from './global-setup';
+import { FAKE_GOOGLE_PORT, fakeGoogleBase } from './fake-google';
 
 // This Playwright version starts the webServer plugin's "setup" phase (which
 // launches the process and waits for it to answer) BEFORE it runs the
@@ -24,8 +25,13 @@ const PORT = 9120;
 const BINARY = path.join(PROJECT_ROOT, 'build', 'northtown');
 const DOCROOT = path.join(PROJECT_ROOT, 'build', 'resources');
 // Tests use the committed template, not a local wt_config.xml, so config edits
-// never change test behavior and a fresh clone always works.
-const WT_CONFIG = path.join(PROJECT_ROOT, 'wt_config.template.xml');
+// never change test behavior and a fresh clone always works: a copy of it,
+// written by global-setup with Google's three google-oauth2 settings added, so
+// Google is on for the suite (its endpoints are the fake's, below).
+const WT_CONFIG = e2eWtConfigFile;
+if (!e2eGoogleRedirectEndpoint.startsWith(`http://localhost:${PORT}/`)) {
+  throw new Error('global-setup.ts e2eGoogleRedirectEndpoint must name this server (http://localhost:PORT/)');
+}
 // The real media store is gitignored and may be absent on CI, so the suite
 // provisions its own fixture media directory in global-setup.
 const MEDIA_DIR = path.join(__dirname, '.media');
@@ -432,6 +438,12 @@ export const previewUnsavedAdminClaimLinkFile = path.join(TEST_DIR, 'preview-uns
 export const previewUnsavedAdminStateFile = path.join(TEST_DIR, 'preview-unsaved-admin-storage-state.json');
 export const previewUnsavedStateFile = (who: string) =>
   path.join(TEST_DIR, `preview-unsaved-${who}-storage-state.json`);
+// google-sign-in.spec.ts's own, for robot-drafts.spec.ts's reason: it makes
+// the accounts that set up and sign in with the fake Google.
+const GOOGLE_ADMIN_USERNAME = 'e2e-google-admin';
+export const googleAdminCredentials = { username: GOOGLE_ADMIN_USERNAME, password: 'e2e-google-passphrase' };
+export const googleAdminClaimLinkFile = path.join(TEST_DIR, 'google-admin-claim.txt');
+export const googleAdminStateFile = path.join(TEST_DIR, 'google-admin-storage-state.json');
 // public.spec.ts's own: it creates a robot, which needs administer_site, and
 // every other bootstrap admin's single-use link is claimed by another file, in
 // another worker.
@@ -504,7 +516,23 @@ export default defineConfig({
     },
   ],
   reporter: [['list'], ['html', { open: 'never' }]],
-  webServer: {
+  webServer: [
+  // The fake Google (e2e/fake-google.ts), which the e2e server's Google
+  // endpoints point at (NORTHTOWN_E2E_GOOGLE_BASE in the server's env below).
+  // Compiled to plain JavaScript first, outside the test directory the
+  // server's command empties: this machine's Node has no TypeScript support,
+  // and the runner's own TypeScript loader does not reach a webServer command.
+  {
+    command: [
+      `npx tsc fake-google.ts --ignoreConfig --module nodenext --moduleResolution nodenext`,
+      `--target es2022 --types node --skipLibCheck --strict --outDir /tmp/northtown-e2e-fake-google &&`,
+      `node /tmp/northtown-e2e-fake-google/fake-google.js --serve ${FAKE_GOOGLE_PORT}`,
+    ].join(' '),
+    url: `${fakeGoogleBase}/__health`,
+    reuseExistingServer: false,
+    timeout: 30_000,
+  },
+  {
     command: [
       `rm -rf ${TEST_DIR} &&`,
       `mkdir -p ${TEST_DIR} &&`,
@@ -544,6 +572,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${SPONSOR_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/sponsor-drafts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${EVENT_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/event-drafts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PREVIEW_UNSAVED_ADMIN_USERNAME} > ${TEST_DIR}/preview-unsaved-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${GOOGLE_ADMIN_USERNAME} > ${TEST_DIR}/google-admin-claim.txt &&`,
       // In braces so the redirections below apply to the server alone.
       `{ ${BINARY}`,
       `--approot ${TEST_DIR}`,
@@ -617,9 +646,14 @@ export default defineConfig({
       NORTHTOWN_CONTACT_MAX_PER_HOUR: '1000',
       NORTHTOWN_SIGNIN_MAX_PER_HOUR: '2000',
       NORTHTOWN_TIMEZONE: TEAM_TIME_ZONE,
+      // Google's auth, token and userinfo endpoints, pointed at the fake
+      // Google above. Test-only: never set in production (README), and the
+      // server says so on stderr.
+      NORTHTOWN_E2E_GOOGLE_BASE: fakeGoogleBase,
     },
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 15_000,
   },
+  ],
 });

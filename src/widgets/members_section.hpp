@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "auth/google_sign_in.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_guard.hpp"
@@ -23,6 +24,7 @@
 #include "widgets/actor_check.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/sign_in_methods.hpp"
 #include "widgets/status_region.hpp"
 
 // The /members gate. Renders the sign-in form when signed out, and "My
@@ -62,7 +64,11 @@ public:
 	                std::string                               site_url,
 	                std::function<void()>                     on_display_prefs_saved = {},
 	                std::string                               sign_in_notice = {},
-	                std::function<void()>                     on_signed_out = {});
+	                std::function<void()>                     on_signed_out = {},
+	                const auth::google_sign_in*               google        = nullptr,
+	                std::function<std::string(long long)>     google_landing = {},
+	                std::string                               account_notice = {});
+	~members_section() override;
 
 	// The page's own <h1> (content_page's), which reads "My account" while
 	// signed in and `signed_out_title` -- the CMS title -- otherwise, and
@@ -75,6 +81,17 @@ public:
 	// have "Email removed." announced into the card's rebuilt status region.
 	Wt::JSignal<>& email_removed_signal_for_test() { return m_email_removed; }
 
+	// What a press of Sign in with Google came to (auth::google_attempt),
+	// in the Wt session that pressed: an account linked to the Google
+	// account is handed to the finish step, which only this browser can
+	// take, and the form says "Signing you in"; a cancel, a failure or an
+	// unlinked account is said in the sign-in form's summary. This session is
+	// never signed in here. Public so tests can answer for Google.
+	void google_answered(const auth::google_answer& answer);
+
+	// The Link Google press in flight, for tests that answer for Google.
+	ui::google_link_runner& link_runner_for_test() { return *m_link; }
+
 	// The heading's text for this session: "My account" signed in.
 	static constexpr const char* signed_in_title = "My account";
 
@@ -83,6 +100,10 @@ private:
 	// panel without a page load — and renders identically on a fresh request.
 	void rebuild();
 	void build_signin_form();
+	// A sign-in succeeded, by password or by Google: this tab becomes the
+	// account's, the application is told (on_signed_in), and the panel is
+	// rebuilt unless that moved the tab elsewhere.
+	void finish_sign_in(auth::session_data candidate);
 	// The "Forgot your password?" form, shown to a signed-out visitor beneath
 	// the sign-in form — and only when mail is configured, because a control
 	// that cannot work is worse than no control.
@@ -115,6 +136,20 @@ private:
 
 	// Refills m_password_dialog with a change_password_form and opens it.
 	void open_change_password();
+	// The Signing in card's Password and Google rows (ui::add_sign_in_rows),
+	// from the account as stored now; refilled in place after a change so
+	// the card's status region, and what it is saying, stay.
+	void fill_methods();
+	// Link Google account, Unlink Google… or Remove password…: refills
+	// m_methods_dialog with that change's ui::method_change_form and opens it.
+	void open_method(ui::method_change change);
+	// After an unlink or a removal confirmed in the popup: the rows and the
+	// header's summary follow, the card says so, and the popup closes (the
+	// form's last act).
+	void method_changed(std::string_view sentence);
+	// What Google's answer to Link Google account came to (m_link).
+	void link_answered(bool linked, std::string_view sentence);
+	ui::sign_in_methods_deps methods_deps();
 	// Refills m_name_dialog with a ui::name_form and opens it.
 	void open_change_name();
 	// After a name change: the session's display name, the header card's name
@@ -221,6 +256,21 @@ private:
 	// on_signed_out. Sign in, Email me a link and Sign out do not run it:
 	// a signed-out visitor has no sign-in to check.
 	ui::actor_check                         m_check;
+	// Signing in with Google (render_context::google); null while Google is
+	// off, and then nothing about Google renders. The attempt exists from
+	// a press of Sign in with Google until the next press or this widget's
+	// end: Wt keeps this session suspended while the person is at Google,
+	// and the attempt answers in it (google_answered).
+	const auth::google_sign_in*             m_google{nullptr};
+	std::unique_ptr<auth::google_attempt>   m_google_attempt;
+	// Where a Google sign-in lands (render_context::google_landing); empty
+	// in most tests, which land on /members.
+	std::function<std::string(long long)>   m_google_landing;
+	// Said at the top of My account once (render_context::account_notice).
+	std::string                             m_account_notice;
+	// The sign-in form's error summary, where Google's refusal is said;
+	// null while signed in. Reset by every rebuild, which destroys it.
+	Wt::WText*                              m_signin_summary{nullptr};
 	// The Signing in card's own status: a password change announces here,
 	// outside the popup, so the confirmation survives the popup closing.
 	status_region                           m_signin_status;
@@ -235,6 +285,19 @@ private:
 	// m_confirm is, so no rebuild ever creates a <dialog> in an Ajax update.
 	// Emptied on every close, and closed by a rebuild.
 	ui::modal_dialog*                       m_name_dialog{nullptr};
+	// The ways-in popup (Link Google account, Unlink Google…, Remove
+	// password…), built in the constructor and outside m_body like
+	// m_name_dialog. Emptied on every close, and closed by a rebuild.
+	ui::modal_dialog*                       m_methods_dialog{nullptr};
+	// Linking with Google: holds the proved password while the person is at
+	// Google, and answers in this session. Outside m_body, so its answer may
+	// rebuild the card.
+	std::unique_ptr<ui::google_link_runner> m_link;
+	// The card's list of ways in, its heading and the header card's summary
+	// line, refilled after a change. Reset by every rebuild.
+	Wt::WContainerWidget*                   m_methods{nullptr};
+	Wt::WText*                              m_signin_heading{nullptr};
+	Wt::WText*                              m_account_summary{nullptr};
 	// What a saved name rewrites in place, so the opener keeps its focus: the
 	// header card's heading and badge and the Signing in card's name. Reset
 	// by every rebuild, which destroys them.
@@ -272,4 +335,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::string                             site_url,
                                                   std::function<void()>                   on_display_prefs_saved = {},
                                                   std::string                             sign_in_notice = {},
-                                                  std::function<void()>                   on_signed_out = {});
+                                                  std::function<void()>                   on_signed_out = {},
+                                                  const auth::google_sign_in*             google        = nullptr,
+                                                  std::function<std::string(long long)>   google_landing = {},
+                                                  std::string                             account_notice = {});

@@ -54,6 +54,23 @@ namespace ui
 		                            .check                  = make_actor_check(ctx)};
 	}
 
+	std::string notice_when(auth::user_db& users, long long user_id, std::chrono::sys_seconds at)
+	{
+		// The member's own Dates and times setting, as the task digest reads
+		// it: a mail has no browser, so "match my browser" is the default.
+		const auto prefs   = users.display_prefs_of(user_id);
+		const auto formats = display::resolve(prefs.order, prefs.clock_24h, "");
+		const auto zone    = attendance::team_zone().value_or(nullptr);
+		auto       when    = display::date_time(at, formats, zone);
+		if(zone == nullptr)
+		{
+			// Without the team's zone the time is UTC; say so rather than
+			// let it read as local.
+			when += " UTC";
+		}
+		return when;
+	}
+
 	change_password_form::change_password_form(change_password_deps deps, change_password_mode mode,
 	                                           std::function<void()> on_done):
 	  m_deps{std::move(deps)}, m_on_done{std::move(on_done)}
@@ -205,19 +222,8 @@ namespace ui
 		{
 			return;
 		}
-		// The member's own Dates and times setting, as the task digest reads
-		// it: a mail has no browser, so "match my browser" is the default.
-		const auto prefs   = m_deps.users.display_prefs_of(m_deps.session.user_id);
-		const auto formats = display::resolve(prefs.order, prefs.clock_24h, "");
-		const auto zone    = attendance::team_zone().value_or(nullptr);
-		const auto now     = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-		auto       when    = display::date_time(now, formats, zone);
-		if(zone == nullptr)
-		{
-			// Without the team's zone the time is UTC; say so rather than
-			// let it read as local.
-			when += " UTC";
-		}
+		const auto now  = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+		const auto when = notice_when(m_deps.users, m_deps.session.user_id, now);
 		m_deps.mail.send_now(mail::compose_password_changed(email.address, when));
 	}
 

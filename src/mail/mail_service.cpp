@@ -373,7 +373,15 @@ namespace mail
 			queue q{m_db_path};
 			q.enqueue(m);
 		}
+		wake();
+	}
 
+	void service::wake()
+	{
+		if(!m_config.configured())
+		{
+			return;
+		}
 		{
 			// Under m_wake_mutex — the mutex the loop actually waits on, NOT
 			// m_tick_mutex above: a flag stored outside it can be set between

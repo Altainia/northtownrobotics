@@ -1453,6 +1453,18 @@ TEST_CASE("the leave signal discards only the viewer's own copy, and only for an
 		admin::testing::press_unsaved_leave(*widget, href);
 		CHECK(fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id).has_value());
 	}
+	// This site's address carrying a space or a control byte (a line break
+	// would reach the redirect's header as written): ignored too.
+	for(const std::string href: {std::string{"https://northtownrobotics.com/about\r\nSet-Cookie: x=1"},
+	                             std::string{" https://northtownrobotics.com/about"},
+	                             std::string{"https://northtownrobotics.com/about\t"},
+	                             std::string{"https://northtownrobotics.com/a\x7f"},
+	                             std::string{"https://northtownrobotics.com/a b"}})
+	{
+		INFO(href);
+		admin::testing::press_unsaved_leave(*widget, href);
+		CHECK(fixture.drafts.find_unsaved(me, admin::entity_kind::page, fixture.page_id).has_value());
+	}
 
 	// This site's address: the viewer's copy goes, the other person's stays.
 	admin::testing::press_unsaved_leave(*widget, "https://northtownrobotics.com/about");

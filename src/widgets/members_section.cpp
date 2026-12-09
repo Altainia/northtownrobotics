@@ -37,6 +37,7 @@
 #include "widgets/name_form.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
+#include "widgets/sign_in_methods.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace
@@ -170,7 +171,10 @@ members_section::members_section(const section_entry&                    section
                                  std::string                             site_url,
                                  std::function<void()>                   on_display_prefs_saved,
                                  std::string                             sign_in_notice,
-                                 std::function<void()>                   on_signed_out):
+                                 std::function<void()>                   on_signed_out,
+                                 const auth::google_sign_in*             google,
+                                 std::function<std::string(long long)>   google_landing,
+                                 std::string                             account_notice):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
@@ -186,7 +190,10 @@ members_section::members_section(const section_entry&                    section
   m_site_url{std::move(site_url)},
   m_on_display_prefs_saved{std::move(on_display_prefs_saved)},
   m_sign_in_notice{std::move(sign_in_notice)},
-  m_check{ui::make_actor_check(users, session, std::move(on_signed_out))}
+  m_check{ui::make_actor_check(users, session, std::move(on_signed_out))},
+  m_google{google},
+  m_google_landing{std::move(google_landing)},
+  m_account_notice{std::move(account_notice)}
 {
 	setHtmlTagName("section");
 	setStyleClass("section section-members");
@@ -213,6 +220,9 @@ members_section::members_section(const section_entry&                    section
 	// and the next open starts from the name as it is.
 	m_name_dialog = addNew<ui::modal_dialog>("change-name-dialog", "Change name");
 	m_name_dialog->closed().connect([this] { m_name_dialog->content()->clear(); });
+	m_methods_dialog = addNew<ui::modal_dialog>("signin-method-dialog", "Signing in");
+	m_methods_dialog->closed().connect([this] { m_methods_dialog->content()->clear(); });
+	m_link = std::make_unique<ui::google_link_runner>(methods_deps());
 	rebuild();
 }
 
@@ -305,11 +315,19 @@ void members_section::rebuild()
 	m_identity            = nullptr;
 	m_badge               = nullptr;
 	m_signin_name         = nullptr;
+	m_methods             = nullptr;
+	m_signin_heading      = nullptr;
+	m_account_summary     = nullptr;
 	// Its opener is about to go, and a sign-out or another account's
 	// sign-in must not leave the last one's name open.
 	if(m_name_dialog != nullptr && m_name_dialog->is_open())
 	{
 		m_name_dialog->close();
+	}
+	// Likewise a password typed into the ways-in popup.
+	if(m_methods_dialog != nullptr && m_methods_dialog->is_open())
+	{
+		m_methods_dialog->close();
 	}
 	// Signed out (or another account signed in) with a question open: it
 	// was not this session's, and its opener is about to go.
@@ -319,6 +337,13 @@ void members_section::rebuild()
 		m_confirm->close();
 	}
 	m_digest_offered.clear();
+	m_signin_summary = nullptr;
+	// A Link Google press belongs to the sign-in that made it: a sign-in or
+	// sign-out on this tab forgets it, so a later answer links nothing.
+	if(m_link)
+	{
+		m_link->clear();
+	}
 	m_body->clear();
 	update_page_heading();
 
@@ -346,6 +371,27 @@ void members_section::build_signin_form()
 		notice.announce(m_sign_in_notice);
 	}
 
+	// Sign in with Google, above the username and password (spec
+	// 2026-12-08-google-sign-in, Goal 1), only while Google is on. Wt's
+	// redirect flow, never its popup: the press leaves for Google with or
+	// without JavaScript, this session waits suspended, and Google's answer
+	// arrives in it (google_answered). formnovalidate for the Sign in
+	// button's reason below: without JavaScript the press is a native
+	// submit, which the empty required fields would otherwise block.
+	if(m_google != nullptr)
+	{
+		auto* const google = m_body->addNew<Wt::WContainerWidget>();
+		google->setStyleClass("signin-google");
+		auto* const button = ui::add_button(google, "Sign in with Google", ui::button_kind::secondary, "signin-google");
+		button->setAttributeValue("formnovalidate", "formnovalidate");
+		button->clicked().connect([this] {
+			// A fresh process per press: a person who came back without
+			// finishing (Back from Google) and presses again starts over.
+			m_google_attempt = std::make_unique<auth::google_attempt>(
+			  *m_google, [this](const auth::google_answer& answer) { google_answered(answer); });
+		});
+	}
+
 	// Deliberately NOT a <form> element: Wt's progressive-bootstrap fallback
 	// already wraps the page body in one, and HTML forbids nesting them. See
 	// the long comment in contact_form_section.cpp for what breaks.
@@ -353,6 +399,7 @@ void members_section::build_signin_form()
 	form->setStyleClass("members-form");
 
 	auto* const summary = add_error_summary(form, "signin-summary");
+	m_signin_summary    = summary;
 
 	const auto username =
 	  add_form_field(form, "signin-username", "Username", std::make_unique<Wt::WLineEdit>(), true);
@@ -448,26 +495,7 @@ void members_section::build_signin_form()
 			return;
 		}
 
-		// The browser stays the one this tab is in: authenticate fills
-		// identity only, and the new token row records this id.
-		candidate.browser_id = m_session.browser_id;
-		m_session            = candidate;
-		// The notice was for the sign-in that ended; a later Sign out on this
-		// page must not repeat it.
-		m_sign_in_notice.clear();
-		// on_signed_in may move the tab to the page it was on when its last
-		// sign-in ended (northtown_app's on_signed_in). That retires this
-		// widget rather than destroying it; a retired section stops here, so
-		// nothing off the page reads the account or sets the title. A
-		// section never on the page (a unit test's) rebuilds as before.
-		auto* const app         = Wt::WApplication::instance();
-		const bool  was_on_page = app != nullptr && on_page(*app);
-		m_on_signed_in(m_users.create_session_token(m_session));
-		if(was_on_page && !on_page(*app))
-		{
-			return;
-		}
-		rebuild();
+		finish_sign_in(std::move(candidate));
 	};
 
 	submit->clicked().connect(attempt_signin);
@@ -713,6 +741,15 @@ void members_section::build_account_panel()
 	auto* const panel = m_body->addNew<Wt::WContainerWidget>();
 	panel->setStyleClass("account-panel");
 
+	// Once, on the page the finish step of a claim set up with Google lands
+	// on: what just happened, above everything else.
+	if(!m_account_notice.empty())
+	{
+		auto* const notice = ui::add_paragraph(panel, std::exchange(m_account_notice, std::string{}), "form-success");
+		notice->setId("account-notice");
+		notice->setAttributeValue("role", "status");
+	}
+
 	build_header_card(panel);
 
 	auto* const cards = panel->addNew<Wt::WContainerWidget>();
@@ -752,10 +789,12 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 	// Plain text, never XHTML: a display name is the one string here that a
 	// person typed, and add_heading sets the format before the text.
 	m_identity = ui::add_heading(words, "h2", name, "account-identity");
-	ui::add_paragraph(words,
-	                  account_summary(m_session, m_users.has_usable_credential(m_session.user_id),
-	                                  m_users.email_for(m_session.user_id)),
-	                  "account-summary");
+	// A password set, never has_password: a Google-only account has a way
+	// in and no password.
+	const auto stored = m_users.find_user_by_id(m_session.user_id);
+	m_account_summary = ui::add_paragraph(
+	  words, account_summary(m_session, stored.has_value() && stored->password_set, m_users.email_for(m_session.user_id)),
+	  "account-summary");
 
 	auto* const actions = card->addNew<Wt::WContainerWidget>();
 	actions->setStyleClass("account-actions");
@@ -827,6 +866,9 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	card->setId("signin-card");
 	auto* const heading = ui::add_heading(card, "h2", "Signing in");
 	heading->setId("signin-card-heading");
+	// Where focus goes when a change removes the control that opened it.
+	heading->setAttributeValue("tabindex", "-1");
+	m_signin_heading = heading;
 	card->setAttributeValue("aria-labelledby", "signin-card-heading");
 
 	// The card's status first, so a password change's confirmation is read
@@ -865,50 +907,12 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 		ui::add_paragraph(name_row, auth::display_name_by_coach_sentence, "field-help")->setId("change-name-coach-note");
 	}
 
-	// A list of exactly one row today. It is a list because that is where
-	// "Remove password" and "Link Google account" go later -- so that work adds
-	// a row rather than redesigning this card.
-	auto* const methods = card->addNew<Wt::WContainerWidget>();
-	methods->setStyleClass("signin-methods");
-	methods->setHtmlTagName("ul");
-
-	auto* const password_row = methods->addNew<Wt::WContainerWidget>();
-	password_row->setHtmlTagName("li");
-	password_row->setStyleClass("signin-password-row");
-	const bool password_set = m_users.has_usable_credential(m_session.user_id);
-	ui::add_text(password_row, password_set ? "Password: set" : "Password: not set");
-
-	// Change password: the popup with JavaScript, its own page without. An
-	// account with no password cannot have signed in, so there is nothing
-	// to change and no control.
-	if(password_set)
-	{
-		password_row->addNew<ui::scripted_slot>(
-		              [this](Wt::WContainerWidget* slot) {
-			              auto* const open =
-			                ui::add_button(slot, "Change password…", ui::button_kind::secondary, "change-password-open");
-			              open->addStyleClass("change-password-open");
-			              open->clicked().connect(this, &members_section::open_change_password);
-		              },
-		              [](Wt::WContainerWidget* slot) {
-			              auto* const link =
-			                slot->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::change_password_path}));
-			              ui::set_plain_text(link, "Change password…");
-			              link->setId("change-password-link");
-			              ui::style_as_button(link, ui::button_kind::secondary);
-			              link->addStyleClass("change-password-open script-needed");
-		              })
-		  ->setStyleClass("change-password-slot");
-	}
-
-	// Removal is offered only when it would leave the account another way to
-	// sign in. can_remove_credential() answers that, and today it always says
-	// no -- so no button renders, and the call site does not have to know why.
-	if(m_users.can_remove_credential(m_session.user_id))
-	{
-		auto* const remove = ui::add_button(password_row, "Remove password", ui::button_kind::destructive);
-		remove->addStyleClass("remove-credential");
-	}
+	// The ways in, one row each: Password, then Google (spec
+	// 2026-12-08-google-sign-in), each with what it offers now.
+	m_methods = card->addNew<Wt::WContainerWidget>();
+	m_methods->setStyleClass("signin-methods");
+	m_methods->setHtmlTagName("ul");
+	fill_methods();
 
 	build_email_panel(card);
 }
@@ -941,6 +945,114 @@ void members_section::open_change_password()
 	if(auto* const first = holder->findById("change-password-current"))
 	{
 		first->setFocus();
+	}
+}
+
+ui::sign_in_methods_deps members_section::methods_deps()
+{
+	return ui::sign_in_methods_deps{.users                  = m_users,
+	                                .session                = m_session,
+	                                .login_ip_limiter       = m_login_ip_limiter,
+	                                .login_username_limiter = m_login_username_limiter,
+	                                .source_ip              = m_source_ip,
+	                                .mail                   = m_mail,
+	                                .check                  = m_check,
+	                                .google                 = m_google,
+	                                .clock                  = {}};
+}
+
+void members_section::fill_methods()
+{
+	if(m_methods == nullptr)
+	{
+		return;
+	}
+	m_methods->clear();
+	const auto offer = ui::offer_for(m_users, m_session.user_id, m_google != nullptr);
+	if(!offer)
+	{
+		return;
+	}
+	ui::add_sign_in_rows(m_methods, *offer,
+	                     {.change_password = [this] { open_change_password(); },
+	                      .open            = [this](ui::method_change change) { open_method(change); }});
+	if(m_account_summary != nullptr)
+	{
+		ui::set_plain_text(m_account_summary,
+		                   account_summary(m_session, offer->password_set, m_users.email_for(m_session.user_id)));
+	}
+}
+
+void members_section::open_method(ui::method_change change)
+{
+	// ui::actor_check's call-site rule: nothing after a sign-out.
+	if(!m_check())
+	{
+		return;
+	}
+	m_signin_status.clear();
+	auto* const content = m_methods_dialog->content();
+	content->clear();
+	switch(change)
+	{
+	case ui::method_change::link_google:
+		m_methods_dialog->set_title(std::string{ui::link_google_label});
+		break;
+	case ui::method_change::unlink_google:
+		m_methods_dialog->set_title("Unlink Google");
+		break;
+	case ui::method_change::remove_password:
+		m_methods_dialog->set_title("Remove password");
+		break;
+	}
+	// One new div, so everything below it is written as HTML.
+	auto* const holder = content->addNew<Wt::WContainerWidget>();
+	auto* const form   = holder->addNew<ui::method_change_form>(
+    methods_deps(), change, ui::method_form_mode::popup, m_confirm,
+    [this](ui::proved_mark mark) {
+      // The form's press is still running: leave for Google, then close
+      // the popup (emptying it destroys the form) as its last act. The
+      // answer comes back to this session (link_answered).
+      m_link->start(std::move(mark),
+                    [this](bool linked, std::string_view sentence) { link_answered(linked, sentence); });
+      m_methods_dialog->close();
+    },
+    [this](std::string_view sentence) { method_changed(sentence); });
+	m_methods_dialog->open();
+	form->password_field()->setFocus();
+}
+
+void members_section::method_changed(std::string_view sentence)
+{
+	// The opener went with the rows: focus goes to the card's heading, and
+	// the card's live region (which outlives the rows) says what happened.
+	fill_methods();
+	m_signin_status.announce(sentence);
+	if(m_signin_heading != nullptr)
+	{
+		m_confirm->focus_after(m_signin_status, m_signin_heading);
+		m_methods_dialog->return_focus_to(*m_signin_heading);
+	}
+	// Last: emptying the popup destroys the form whose press is running.
+	m_methods_dialog->close();
+}
+
+void members_section::link_answered(bool linked, std::string_view sentence)
+{
+	// The page came back from Google: the rows follow the account, and the
+	// card says what happened (a refusal in its summary, focused).
+	if(!m_session.logged_in)
+	{
+		return;
+	}
+	fill_methods();
+	if(linked)
+	{
+		m_signin_status.announce(sentence);
+	}
+	else
+	{
+		m_signin_status.report(sentence);
 	}
 }
 
@@ -1627,7 +1739,10 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::string                             site_url,
                                                   std::function<void()>                   on_display_prefs_saved,
                                                   std::string                             sign_in_notice,
-                                                  std::function<void()>                   on_signed_out)
+                                                  std::function<void()>                   on_signed_out,
+                                                  const auth::google_sign_in*             google,
+                                                  std::function<std::string(long long)>   google_landing,
+                                                  std::string                             account_notice)
 {
 	return std::make_unique<members_section>(section,
 	                                         users,
@@ -1644,5 +1759,97 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         std::move(site_url),
 	                                         std::move(on_display_prefs_saved),
 	                                         std::move(sign_in_notice),
-	                                         std::move(on_signed_out));
+	                                         std::move(on_signed_out),
+	                                         google,
+	                                         std::move(google_landing),
+	                                         std::move(account_notice));
+}
+
+members_section::~members_section() = default;
+
+void members_section::finish_sign_in(auth::session_data candidate)
+{
+	// The browser stays the one this tab is in: authenticate and
+	// sign_in_google fill identity only, and the new token row records this
+	// id.
+	candidate.browser_id = m_session.browser_id;
+	m_session            = std::move(candidate);
+	// The notice was for the sign-in that ended; a later Sign out on this
+	// page must not repeat it.
+	m_sign_in_notice.clear();
+	// on_signed_in may move the tab to the page it was on when its last
+	// sign-in ended (northtown_app's on_signed_in). That retires this
+	// widget rather than destroying it; a retired section stops here, so
+	// nothing off the page reads the account or sets the title. A
+	// section never on the page (a unit test's) rebuilds as before.
+	auto* const app         = Wt::WApplication::instance();
+	const bool  was_on_page = app != nullptr && on_page(*app);
+	m_on_signed_in(m_users.create_session_token(m_session));
+	if(was_on_page && !on_page(*app))
+	{
+		return;
+	}
+	rebuild();
+}
+
+void members_section::google_answered(const auth::google_answer& answer)
+{
+	// Only the sign-in form asks Google anything; signed in (another tab of
+	// this session cannot be, but a rebuild may have happened) there is no
+	// form to answer in.
+	if(m_session.logged_in || m_signin_summary == nullptr)
+	{
+		return;
+	}
+	auto* const summary = m_signin_summary;
+	const auto  say     = [summary](std::string_view sentence) {
+		ui::set_plain_text(summary, std::string{sentence});
+		summary->show();
+		summary->setFocus();
+	};
+
+	switch(answer.what)
+	{
+	case auth::google_answer::kind::cancelled:
+		say(auth::google_cancelled_sentence);
+		return;
+	case auth::google_answer::kind::failed:
+		say(auth::google_failed_sentence);
+		return;
+	case auth::google_answer::kind::identity:
+		break;
+	}
+
+	// No password limiter is spent: Google is the one throttling guesses
+	// (spec, "Rate limiting"). A refusal is logged by sign_in_google,
+	// without the Google account's id or address.
+	const auto found = auth::google_candidate_for(m_users, answer.identity);
+	if(!found)
+	{
+		say(auth::google_not_linked_sentence);
+		return;
+	}
+	const auto& candidate = found->who;
+
+	// Handed to the finish step, which only this browser (its nonce cookie)
+	// can take: it sets the sign-in cookie in its own response and opens a
+	// new Wt session on the landing page. This session stays signed out.
+	const auto landing =
+	  m_google_landing ? m_google_landing(candidate.user_id) : std::string{paths::members_path};
+	summary->hide();
+	ui::set_plain_text(summary, "");
+	auto* const note = m_body->insertNew<Wt::WContainerWidget>(0);
+	note->setId("signin-google-continue");
+	note->setAttributeValue("role", "status");
+	ui::add_paragraph(note, "Signing you in with Google…", "signin-google-continue-text");
+	if(m_google_attempt)
+	{
+		// The finish step's own address (a resource, with the press's
+		// handle), never a page link: it is not one of the app's paths.
+		auto* const go =
+		  note->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::Url, m_google_attempt->finish_url()});
+		go->setId("signin-google-continue-link");
+		ui::set_plain_text(go, "Continue");
+		m_google_attempt->finish(candidate, answer.identity, found->event_baseline, landing, false);
+	}
 }

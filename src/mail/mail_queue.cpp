@@ -96,6 +96,22 @@ namespace mail
 		m_dbo.rereadAll();
 	}
 
+	void enqueue_on(Wt::Dbo::Session& session, const message& m)
+	{
+		// The columns email_message_record maps, plus Wt::Dbo's own version;
+		// the defaults are add_message's (no attempt, no error, not failed).
+		session
+		  .execute("insert into \"email_message\" (\"version\", \"recipient\", \"subject\", \"body\", "
+		           "\"kind\", \"attempts\", \"queued_at\", \"last_error\", \"failed\") "
+		           "values (0, ?, ?, ?, ?, 0, ?, '', ?)")
+		  .bind(m.to)
+		  .bind(m.subject)
+		  .bind(m.body)
+		  .bind(to_token(m.kind))
+		  .bind(Wt::WDateTime::currentDateTime())
+		  .bind(false);
+	}
+
 	long long queue::enqueue(const message& m)
 	{
 		Wt::Dbo::Transaction t{m_dbo};

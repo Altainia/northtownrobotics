@@ -258,6 +258,78 @@ else
 	printf '  SKIP  interaction check (run: cd e2e && npm install)\n'
 fi
 
+echo "==> Google's redirect endpoint reaches the app"
+# /oauth2callback is the site's own Google callback (paths::oauth_redirect_path,
+# auth::google_callback_resource), mounted only while wt_config.xml names
+# Google's three settings. The
+# seeded config names none, so this restarts the app with dummy ones in its
+# scratch config: nothing here talks to Google. With no state, Wt's own
+# resource answers 400 "OAuth Authentication error"; Caddy answering
+# instead (a file_server, a redirect) would mean no Google sign-in ever
+# completes. The rest of this script runs with these settings in place.
+chmod u+w "$WORK/data/wt_config.xml" 2>/dev/null || true
+python3 - "$WORK/data/wt_config.xml" "$BASE" <<'PYGOOGLE' || true
+import sys
+p, base = sys.argv[1], sys.argv[2]
+s = open(p).read()
+props = (f'      <property name="google-oauth2-client-id">verify-client</property>\n'
+         f'      <property name="google-oauth2-client-secret">verify-secret</property>\n'
+         f'      <property name="google-oauth2-redirect-endpoint">{base}/oauth2callback</property>\n')
+s = s.replace('      <property name="resourcesURL">wt-resources/</property>',
+              '      <property name="resourcesURL">wt-resources/</property>\n' + props.rstrip('\n'), 1)
+open(p, "w").write(s)
+PYGOOGLE
+docker rm -f "$APP" >/dev/null 2>&1
+docker run -d --name "$APP" --network "$NET" \
+	-v "$WORK/data":/app/data -v "$WORK/media":/app/media "$IMAGE" >/dev/null
+for _ in $(seq 1 30); do
+	curl -sf -o /dev/null "$BASE/" && break
+	sleep 1
+done
+if docker logs "$APP" 2>&1 | grep -q "Google sign-in is off"; then
+	fail "the app did not read the Google settings from wt_config.xml"
+else
+	pass "the app starts with Google configured"
+fi
+# Wt never checks the ID token's signature (OidcProcess::parseIdToken): the
+# trust is the TLS connection to Google's token endpoint, so the image's Wt
+# must be built with SSL and the runtime must hold a CA bundle, or every
+# Google sign-in fails (docs/known-issues.md, "Signing in with Google").
+docker exec "$APP" sh -c 'ldd /usr/local/lib/libwt.so* 2>/dev/null | grep -q libssl' \
+	&& pass "the image's Wt is built with SSL (it can call Google's token endpoint)" \
+	|| fail "the image's Wt does not link libssl: Google's token endpoint cannot be reached"
+docker exec "$APP" sh -c 'test -s /etc/ssl/certs/ca-certificates.crt' \
+	&& pass "the image holds the CA bundle Wt verifies Google's certificate against" \
+	|| fail "the image has no /etc/ssl/certs/ca-certificates.crt: Google's certificate cannot be verified"
+[ "$(code /oauth2callback)" = 400 ] && pass "/oauth2callback without a state is the callback's 400" \
+	|| fail "/oauth2callback is $(code /oauth2callback), not 400"
+curl -s "$BASE/oauth2callback" | grep -q "OAuth Authentication error" \
+	&& pass "/oauth2callback reaches the app (the site's callback answers)" \
+	|| fail "/oauth2callback was not answered by the app's callback"
+[ "$(hdr /oauth2callback Cache-Control)" = "no-store, private" ] \
+	&& pass "/oauth2callback is never cached" || fail "/oauth2callback Cache-Control is '$(hdr /oauth2callback Cache-Control)'"
+# Wt's own redirect resource, which forwards a code with no nonce check, is
+# undeployed at startup (auth::google_sign_in::from_config): beneath the
+# callback's path is the callback's 404, never Wt's 400 or a forward.
+for oauth_path in /oauth2callback/wt "/oauth2callback/wt?state=x&code=y"; do
+	[ "$(code "$oauth_path")" = 404 ] && pass "$oauth_path is a 404 (Wt's forwarder undeployed)" 		|| fail "$oauth_path is $(code "$oauth_path"), not 404"
+done
+# One Referrer-Policy, no-referrer, on the endpoint and everything under it:
+# the addresses hold Google's one-time code and the press's handle. Counted,
+# not read with hdr (which keeps the last): a header_down of the block's own
+# once arrived BESIDE the site-wide header rather than replacing it, so the
+# Caddyfile leaves these paths out of the site-wide one.
+for oauth_path in /oauth2callback /oauth2callback/finish /oauth2callback/wt; do
+	oauth_referrer=$(curl -s -D- -o /dev/null "$BASE$oauth_path" | tr -d '\r' | grep -i '^Referrer-Policy:' | cut -d' ' -f2- | paste -sd'|')
+	[ "$oauth_referrer" = "no-referrer" ] \
+		&& pass "$oauth_path sends one Referrer-Policy, no-referrer" \
+		|| fail "$oauth_path Referrer-Policy is '$oauth_referrer', not one 'no-referrer'"
+done
+# And the rest of the site keeps the site-wide one.
+[ "$(curl -s -D- -o /dev/null "$BASE/" | tr -d '\r' | grep -i '^Referrer-Policy:' | cut -d' ' -f2- | paste -sd'|')" = "strict-origin-when-cross-origin" ] \
+	&& pass "/ sends one Referrer-Policy, strict-origin-when-cross-origin" \
+	|| fail "/ does not send exactly the site-wide Referrer-Policy"
+
 echo "==> mail leaves the building"
 # A throwaway SMTP sink. This is the one thing no unit test can cover: that a
 # real server on the other end accepts what Wt::Mail::Client sends. The
@@ -456,14 +528,14 @@ VALUES (0, 'Deployment Verification', 'verify@example.org', 'Deployment check',
 	if ! sqlite_exec "
 INSERT INTO auth_user (version, username, display_name, password_hash, role_name, created_at, email, email_verified_at,
                        attendance_editor, photo_uploader, content_drafter, clock_24h, date_order,
-                       display_name_key, name_self_service, task_creator)
+                       display_name_key, name_self_service, task_creator, google_email)
 VALUES (0, 'digest-watcher', 'Digest Watcher', '', 'student', '2026-01-01T00:00:00.000',
-        '${DIGEST_TO}', '2026-01-01T00:00:00.000', 0, 0, 0, 0, 'browser', 'digest watcher', 1, 0);
+        '${DIGEST_TO}', '2026-01-01T00:00:00.000', 0, 0, 0, 0, 'browser', 'digest watcher', 1, 0, '');
 INSERT INTO auth_user (version, username, display_name, password_hash, role_name, created_at, email, email_verified_at,
                        attendance_editor, photo_uploader, content_drafter, clock_24h, date_order,
-                       display_name_key, name_self_service, task_creator)
+                       display_name_key, name_self_service, task_creator, google_email)
 VALUES (0, 'digest-teammate', 'Digest Teammate', '', 'coach', '2026-01-01T00:00:00.000', '', NULL, 0, 0, 0, 0,
-        'browser', 'digest teammate', 1, 0);
+        'browser', 'digest teammate', 1, 0, '');
 INSERT INTO task (version, status, title, description, type_id, start_date, end_date, sort_order, is_archived, created_at)
 VALUES (0, 'todo', 'Deployment check: the daily digest', '', 0, NULL, NULL, 0, 0, '2026-01-01T00:00:00.000');
 INSERT INTO task_watch (version, user_id, task_id, is_watching)

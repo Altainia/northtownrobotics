@@ -1207,6 +1207,32 @@ test.describe('accounts', () => {
     }
   });
 
+  // How an account signs in (spec 2026-12-08-google-sign-in, "Manage"): read
+  // from the account as stored, in the popup and on the page. The Google
+  // values are google-sign-in.spec.ts's and, with Google off,
+  // glance-empty.spec.ts's.
+  test('Manage says how an account signs in: Not set up, then Password', async ({ browser }) => {
+    const { context, page } = await adminContext(browser);
+    const member = `${PREFIX}signs-in`;
+    try {
+      const claim = await createAccount(page, member, 'Signs In Member', 'Student');
+      await openManagePopup(page, member);
+      await expect(page.locator(`${ACCOUNT_DIALOG} [id^="manage-signs-in-value-"]`)).toHaveText('Not set up');
+      await expect(page.locator(`${ACCOUNT_DIALOG} .account-manage-label`, { hasText: 'Signs in with' })).toBeVisible();
+      const holder = await browser.newContext();
+      try {
+        await claimAccount(await holder.newPage(), claim, 'northtown-signs-in-one');
+      } finally {
+        await holder.close();
+      }
+      const id = await openManagePage(page, member);
+      await expect(page.locator(`#manage-signs-in-value-${id}`)).toHaveText('Password');
+    } finally {
+      await deleteAccountIfPresent(page, member);
+      await context.close();
+    }
+  });
+
   test('a claimed account asks before a new claim link, and nobody mints one for themselves', async ({ browser }) => {
     const { context, page } = await adminContext(browser);
     const member = `${PREFIX}claimed`;

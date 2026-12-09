@@ -349,7 +349,10 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 		                            ctx.site_url,
 		                            ctx.on_display_prefs_saved,
 		                            ctx.sign_in_notice,
-		                            ctx.on_signed_out);
+		                            ctx.on_signed_out,
+		                            ctx.google,
+		                            ctx.google_landing,
+		                            ctx.account_notice);
 	}
 
 	// Unreachable: the registry check above already rejected anything with

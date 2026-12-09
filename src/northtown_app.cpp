@@ -23,6 +23,8 @@
 #include "attendance/student_record_view.hpp"
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
+#include "auth/google_sign_in.hpp"
+#include "widgets/sign_in_methods.hpp"
 #include "pages/claim_page.hpp"
 #include "widgets/change_name_page.hpp"
 #include "widgets/change_password_form.hpp"
@@ -72,6 +74,14 @@ namespace
 	std::atomic<int>& sign_in_max_per_hour()
 	{
 		static std::atomic<int> value{contact::sign_in_max_per_ip_per_hour};
+		return value;
+	}
+
+	// Set once by main.cpp, before the server runs (set_google); null while
+	// Google is off.
+	std::atomic<const auth::google_sign_in*>& shared_google()
+	{
+		static std::atomic<const auth::google_sign_in*> value{nullptr};
 		return value;
 	}
 
@@ -183,6 +193,14 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// Added here, per instance, rather than once in main.cpp: m_users is this
 	// session's own user_db (constructed above), so each hook list holds
 	// exactly these two and nothing accumulates across sessions.
+	// The notice mail for a change to how someone signs in (spec
+	// 2026-12-08-google-sign-in, "Notice mail"), queued in the change's own
+	// transaction on m_users' session; only with mail configured, when the
+	// outbox exists. The widget making the change wakes the sender after.
+	if(m_mail.configured())
+	{
+		ui::install_sign_in_notices(*m_users);
+	}
 	m_users->add_removal_hook(
 	  [](long long user_id, Wt::Dbo::Session& session) { tasks::purge_assignments_on(session, user_id); });
 	m_users->add_removal_hook(
@@ -253,6 +271,36 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 		m_same_site_reload_path = internalPath();
 		addMetaHeader(Wt::MetaHeaderType::HttpHeader, "refresh",
 		              Wt::WString::fromUTF8("0; url=" + ui::bookmark_url(m_same_site_reload_path)));
+	}
+
+	// What a Google finish step left to say, once (google_returns::told,
+	// through its short-lived cookie, never the address): a claim set up with
+	// Google, signed in; or why a Google sign-in did not happen.
+	if(const auto* const said = env.getCookie(std::string{auth::google_notice_cookie_name_for(m_secure_connection)}))
+	{
+		removeCookie(auth::make_google_notice_removal(m_secure_connection));
+		const auto heard = auth::google_returns::shared().told(*said);
+		switch(heard.value_or(auth::google_returns::notice::set_up))
+		{
+		case auth::google_returns::notice::set_up:
+			if(heard.has_value() && m_session.logged_in)
+			{
+				m_account_notice = "Your account is set up with Google, and you are signed in.";
+			}
+			break;
+		case auth::google_returns::notice::not_linked:
+			if(!m_session.logged_in)
+			{
+				m_sign_in_notice = std::string{auth::google_not_linked_sentence};
+			}
+			break;
+		case auth::google_returns::notice::failed:
+			if(!m_session.logged_in)
+			{
+				m_sign_in_notice = std::string{auth::google_failed_sentence};
+			}
+			break;
+		}
 	}
 
 	// Before anything renders, for the reason the restore above is.
@@ -862,6 +910,11 @@ void northtown_app::set_sign_in_max_per_hour(int max_per_hour)
 	sign_in_max_per_hour().store(max_per_hour);
 }
 
+void northtown_app::set_google(const auth::google_sign_in* google)
+{
+	shared_google().store(google);
+}
+
 render_context northtown_app::make_render_context()
 {
 	return render_context{
@@ -911,7 +964,7 @@ render_context northtown_app::make_render_context()
 		                      const auto target_id = std::exchange(m_return_user_id, 0);
 		                      if(!target.empty() && target_id == m_session.user_id)
 		                      {
-		                      	navigate_now(target);
+			                      navigate_now(target);
 		                      }
 	                      },
 	                      .on_signed_out = [this] { end_sign_in(); },
@@ -957,7 +1010,18 @@ render_context northtown_app::make_render_context()
 			                      m_mail_badge->refresh();
 		                      }
 	                      },
-	                      .documents = m_documents.get()};
+	                      .documents = m_documents.get(),
+	                      .google = shared_google().load(),
+	                      // Where a Google sign-in lands, in the new Wt session the
+	                      // finish step opens: the page this tab was on when its last
+	                      // sign-in ended, for the same account (as on_signed_in's
+	                      // rule), else /members.
+	                      .google_landing = [this](long long user_id) {
+		                      const auto target    = std::exchange(m_return_path, std::string{});
+		                      const auto target_id = std::exchange(m_return_user_id, 0);
+		                      return !target.empty() && target_id == user_id ? target : std::string{paths::members_path};
+	                      },
+	                      .account_notice = m_account_notice};
 }
 
 void northtown_app::show_not_found()
@@ -1027,14 +1091,22 @@ bool northtown_app::try_claim_path(const std::string& path)
 	// nothing wrong and a 404 would read as "this site is broken".
 	setInternalPathValid(true);
 	m_shell->set_active("");
-	m_shell->content()->addNew<claim_page>(path.substr(paths::claim_prefix.size()), *m_users, [this] {
-		// The claimed account's token is already gone; any other account
-		// this tab showed is signed out as an explicit Sign out.
-		if(m_session.logged_in)
-		{
-			forget_session(ending::sign_out);
-		}
-	});
+	const auto context = make_render_context();
+	m_shell->content()->addNew<claim_page>(
+	  path.substr(paths::claim_prefix.size()), *m_users,
+	  [this] {
+		  // A claim that removed a way in queued its notice in its own
+		  // transaction (user_db::notify_locked); sent now, not at the next
+		  // tick.
+		  m_mail.wake();
+		  // The claimed account's token is already gone; any other account
+		  // this tab showed is signed out as an explicit Sign out.
+		  if(m_session.logged_in)
+		  {
+			  forget_session(ending::sign_out);
+		  }
+	  },
+	  context.google);
 	return true;
 }
 
@@ -1268,9 +1340,27 @@ bool northtown_app::try_account_path(const std::string& path)
 		return false;
 	}
 
+	// My account's ways in without JavaScript (spec 2026-12-08-google-sign-in):
+	// each is Google's, so with Google off nothing answers but the 404.
+	std::optional<ui::method_change> change;
+	if(path == paths::google_link_path)
+	{
+		change = ui::method_change::link_google;
+	}
+	else if(path == paths::google_unlink_path)
+	{
+		change = ui::method_change::unlink_google;
+	}
+	else if(path == paths::remove_password_path)
+	{
+		change = ui::method_change::remove_password;
+	}
+	const bool google_on = shared_google().load() != nullptr;
+
 	// Signed out, the ordinary 404: never a sign-in prompt, the rule /tasks
 	// and /admin follow. True either way, so no page can answer here.
-	if(!m_session.logged_in || (path != paths::change_password_path && path != paths::change_name_path))
+	if(!m_session.logged_in ||
+	   (path != paths::change_password_path && path != paths::change_name_path && !(change && google_on)))
 	{
 		show_not_found();
 		return true;
@@ -1278,6 +1368,16 @@ bool northtown_app::try_account_path(const std::string& path)
 
 	setInternalPathValid(true);
 	m_shell->set_active("");
+	if(change)
+	{
+		// The page itself says when the account's state no longer offers it.
+		setTitle(std::string{change == ui::method_change::link_google     ? "Link Google account"
+		                     : change == ui::method_change::unlink_google ? "Unlink Google"
+		                                                                   : "Remove password"} +
+		         " | Northtown Robotics");
+		m_shell->content()->addWidget(ui::make_method_change_page(make_render_context(), *change));
+		return true;
+	}
 	if(path == paths::change_name_path)
 	{
 		// The page itself says when the account may not change its name.

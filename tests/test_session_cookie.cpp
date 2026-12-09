@@ -166,3 +166,56 @@ TEST_CASE("everything else is answered at once, so the reload never repeats and 
 	CHECK_FALSE(auth::needs_same_site_reload(false, "cross-site", "/schedule"));
 	CHECK_FALSE(auth::needs_same_site_reload(false, "cross-site", "/claim/abc"));
 }
+
+// ── The Google press's nonce (Task 3 fix round 1) ──
+
+TEST_CASE("the Google nonce cookie is HttpOnly, Lax, rooted and lives ten minutes (Wt's redirect timeout), Secure and __Host- on HTTPS")
+{
+	const auto plain = auth::set_cookie_header(auth::make_google_nonce_cookie("h1", "abc", false));
+	CHECK(plain == "northtown_google_h1=abc; Path=/; Max-Age=600; HttpOnly; SameSite=Lax");
+	const auto secure = auth::set_cookie_header(auth::make_google_nonce_cookie("h1", "abc", true));
+	CHECK(secure == "__Host-northtown_google_h1=abc; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax");
+}
+
+TEST_CASE("removing the Google nonce cookie expires it at once")
+{
+	const auto header = auth::set_cookie_header(auth::make_google_nonce_removal("h1", true));
+	CHECK(header ==
+	      "__Host-northtown_google_h1=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; "
+	      "SameSite=Lax");
+}
+
+TEST_CASE("a session cookie's Set-Cookie header carries every attribute it was built with")
+{
+	const auto header = auth::set_cookie_header(auth::make_session_cookie("tok", true)).value_or("");
+	CHECK(header.starts_with("__Host-northtown_session=tok; Path=/; Max-Age="));
+	CHECK(header.ends_with("; HttpOnly; Secure; SameSite=Strict"));
+	CHECK(header.find("Domain") == std::string::npos);
+}
+
+TEST_CASE("the Google notice cookie lives a minute, HttpOnly and Lax")
+{
+	CHECK(auth::set_cookie_header(auth::make_google_notice_cookie("t", true)) ==
+	      "__Host-northtown_google_said=t; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax");
+}
+
+TEST_CASE("a cookie whose name or value could break the header is never written")
+{
+	// The backstop under every cookie this site builds itself (fix round 3):
+	// a name that is not an RFC 6265 token, or a value with a control
+	// character, whitespace, '"', ',', ';' or '\', gives no header at all.
+	for(const std::string name: {std::string{"a\r\nSet-Cookie: evil"}, std::string{"a b"}, std::string{"a;b"},
+	                             std::string{"a=b"}, std::string{""}, std::string{"a\"b"}})
+	{
+		CAPTURE(name);
+		CHECK_FALSE(auth::set_cookie_header(Wt::Http::Cookie{name, "v"}).has_value());
+	}
+	for(const std::string value: {std::string{"v\r\nSet-Cookie: evil=1"}, std::string{"a b"}, std::string{"a;b"},
+	                              std::string{"a,b"}, std::string{"a\"b"}, std::string{"a\\b"},
+	                              std::string{"a\x7f" "b"}})
+	{
+		CAPTURE(value);
+		CHECK_FALSE(auth::set_cookie_header(Wt::Http::Cookie{"name", value}).has_value());
+	}
+	CHECK(auth::set_cookie_header(Wt::Http::Cookie{"name", "abc-123_~!"}).has_value());
+}

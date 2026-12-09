@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 
+#include "auth/google_returns.hpp"
 #include "auth/random_token.hpp"
 #include "paths.hpp"
 #include "user_db.hpp"
@@ -77,5 +78,104 @@ namespace auth
 		cookie.setPath(cookie_path);
 		cookie.setSecure(secure);
 		return cookie;
+	}
+
+	namespace
+	{
+		Wt::Http::Cookie lax_cookie(std::string name, const std::string& value, std::chrono::seconds max_age,
+		                            bool secure)
+		{
+			Wt::Http::Cookie cookie{std::move(name), value, max_age};
+			cookie.setPath(cookie_path);
+			cookie.setHttpOnly(true);
+			// Lax: it must come back on the top-level navigation from Google.
+			cookie.setSameSite(Wt::Http::Cookie::SameSite::Lax);
+			cookie.setSecure(secure);
+			return cookie;
+		}
+	} // namespace
+
+	Wt::Http::Cookie make_google_nonce_cookie(std::string_view handle, const std::string& nonce, bool secure)
+	{
+		return lax_cookie(google_nonce_cookie_name(handle, secure), nonce,
+		                  std::chrono::duration_cast<std::chrono::seconds>(google_returns::lifetime), secure);
+	}
+
+	Wt::Http::Cookie make_google_nonce_removal(std::string_view handle, bool secure)
+	{
+		return lax_cookie(google_nonce_cookie_name(handle, secure), std::string{}, std::chrono::seconds{0}, secure);
+	}
+
+	Wt::Http::Cookie make_google_notice_cookie(const std::string& token, bool secure)
+	{
+		return lax_cookie(std::string{google_notice_cookie_name_for(secure)}, token, std::chrono::seconds{60}, secure);
+	}
+
+	Wt::Http::Cookie make_google_notice_removal(bool secure)
+	{
+		return lax_cookie(std::string{google_notice_cookie_name_for(secure)}, std::string{}, std::chrono::seconds{0},
+		                  secure);
+	}
+
+	namespace
+	{
+		// RFC 6265's token (RFC 2616's): visible ASCII less separators.
+		bool is_token(std::string_view name)
+		{
+			constexpr std::string_view separators = "()<>@,;:\\\"/[]?={} \t";
+			return !name.empty() && std::ranges::all_of(name, [&](char c) {
+				const auto u = static_cast<unsigned char>(c);
+				return u > 0x20 && u < 0x7f && separators.find(c) == std::string_view::npos;
+			});
+		}
+
+		// RFC 6265's cookie-octets: visible ASCII less '"', ',', ';' and '\'.
+		bool is_cookie_value(std::string_view value)
+		{
+			return std::ranges::all_of(value, [](char c) {
+				const auto u = static_cast<unsigned char>(c);
+				return u > 0x20 && u < 0x7f && c != '"' && c != ',' && c != ';' && c != '\\';
+			});
+		}
+	} // namespace
+
+	std::optional<std::string> set_cookie_header(const Wt::Http::Cookie& cookie)
+	{
+		if(!is_token(cookie.name()) || !is_cookie_value(cookie.value()) || !is_cookie_value(cookie.path()))
+		{
+			return std::nullopt;
+		}
+		std::string header = cookie.name() + "=" + cookie.value();
+		header += "; Path=" + (cookie.path().empty() ? std::string{"/"} : cookie.path());
+		const auto max_age = cookie.maxAge().count();
+		if(max_age >= 0)
+		{
+			header += "; Max-Age=" + std::to_string(max_age);
+			if(max_age == 0)
+			{
+				header += "; Expires=Thu, 01 Jan 1970 00:00:00 GMT";
+			}
+		}
+		if(cookie.httpOnly())
+		{
+			header += "; HttpOnly";
+		}
+		if(cookie.secure())
+		{
+			header += "; Secure";
+		}
+		switch(cookie.sameSite())
+		{
+		case Wt::Http::Cookie::SameSite::Strict:
+			header += "; SameSite=Strict";
+			break;
+		case Wt::Http::Cookie::SameSite::Lax:
+			header += "; SameSite=Lax";
+			break;
+		case Wt::Http::Cookie::SameSite::None:
+			header += "; SameSite=None";
+			break;
+		}
+		return header;
 	}
 } // namespace auth

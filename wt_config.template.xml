@@ -11,6 +11,15 @@
     <!-- Render plain HTML on first request, then upgrade to the widget tree.
          Required for crawlable markup and for the site to work without JS. -->
     <progressive-bootstrap>true</progressive-bootstrap>
+    <!-- Wt's own logging, as its default ("* -debug"), less everything from
+         Auth.OidcService: it logs the userinfo body Google answers with, and
+         an ID token it cannot read, both of which hold the member's Google
+         account id and email address. Those never go in a log (spec
+         2026-12-08-google-sign-in, anti-goals). Debug stays off too: Wt's
+         Http.Client logs every response body at debug, the token exchange's
+         ID token among them. Google stays off while either is logged
+         (auth::google_logging_is_quiet). -->
+    <log-config>* -debug -*:Auth.OidcService</log-config>
     <!-- The <proxy> range below must match the network the reverse proxy
          actually sits on. Trusting too broad a range is worse than trusting
          none: any client inside it could spoof X-Forwarded-For and evade the

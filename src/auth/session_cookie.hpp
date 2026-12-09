@@ -2,6 +2,7 @@
 
 #include <Wt/Http/Cookie.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -36,6 +37,17 @@ namespace auth
 	// path match, so this must stay in step with the setter above; over HTTPS
 	// it carries Secure, without which a __Host- Set-Cookie is ignored.
 	Wt::Http::Cookie make_removal_cookie(bool secure);
+
+	// A Set-Cookie header's value for `cookie`, for a static resource that
+	// answers before any Wt session (google_finish_resource): name=value,
+	// Path, Max-Age (and an Expires in the past for a removal, Max-Age 0),
+	// HttpOnly, Secure and SameSite as set. Never a Domain.
+	//
+	// Nullopt, and nothing may be written, for a name that is not an RFC 6265
+	// token or a value outside its cookie-octets (any control character,
+	// whitespace, '"', ',', ';' or '\'): neither Wt::Http::Cookie nor Wt's
+	// reply checks them, and a CR LF there splits the response.
+	std::optional<std::string> set_cookie_header(const Wt::Http::Cookie& cookie);
 
 	// Whether this first request should be answered with a page that reloads
 	// the same address from the site itself. The cookie is Strict, so the
@@ -79,6 +91,18 @@ namespace auth
 	// joins this browser), Secure when the connection is, rooted at "/", no
 	// Domain; named by browser_cookie_name_for(secure).
 	Wt::Http::Cookie make_browser_cookie(const std::string& browser_id, bool secure);
+
+	// A Google press's nonce (auth/google_returns.hpp): HttpOnly,
+	// SameSite=Lax, Path=/, 15 minutes, Secure when the connection is; named
+	// by google_nonce_cookie_name(handle, secure). And its removal.
+	Wt::Http::Cookie make_google_nonce_cookie(std::string_view handle, const std::string& nonce, bool secure);
+	Wt::Http::Cookie make_google_nonce_removal(std::string_view handle, bool secure);
+
+	// The finish step's one-shot notice for the landing page (a token for
+	// google_returns::told): HttpOnly, SameSite=Lax, Path=/, one minute. And
+	// its removal, which the landing page's session sends.
+	Wt::Http::Cookie make_google_notice_cookie(const std::string& token, bool secure);
+	Wt::Http::Cookie make_google_notice_removal(bool secure);
 
 	// Exactly 64 lowercase hex characters: what random_token_hex mints. A
 	// cookie that is anything else is replaced, never trusted.

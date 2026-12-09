@@ -58,7 +58,14 @@ namespace admin
 		// write here runs first (revocation.hpp). Empty in tests that do not
 		// ask: the re-check still runs, nothing navigates.
 		std::function<void()>         on_signed_out{};
+		// Whether Google sign-in is on (render_context::google): a stored
+		// link reads "Google (off)" while it is not.
+		bool                          google_on{false};
 	};
+
+	// Manage's "Signs in with": "Password", "Google", "Password, Google" or
+	// "Not set up", a Google link marked "(off)" while Google is off.
+	std::string signs_in_with_text(const auth::user_entry& user, bool google_on);
 
 	// Popup: inside /admin/accounts' one dialog, which carries the heading.
 	// Page: /admin/accounts/<id> and /admin/accounts/new without JavaScript,
@@ -163,6 +170,8 @@ namespace admin
 		// "Display name": the name, and Change… for a manage_users holder on
 		// any account but their own.
 		void build_name(Wt::WContainerWidget* parent, const auth::user_entry& user);
+		// "Signs in with": signs_in_with_text, with no action.
+		void build_signs_in(Wt::WContainerWidget* parent, const auth::user_entry& user);
 		// "Name history" under the grid, newest first, for a manage_users
 		// holder; "No changes." with none.
 		void build_name_history(Wt::WContainerWidget* parent, const auth::user_entry& user);

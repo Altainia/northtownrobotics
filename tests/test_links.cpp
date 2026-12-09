@@ -169,3 +169,17 @@ TEST_CASE("website_from keeps a web address, completes a bare domain, refuses th
 	CHECK_FALSE(links::website_from("acme dot com").has_value());
 	CHECK_FALSE(links::website_from("acme.com:evil@x").has_value());
 }
+
+TEST_CASE("has_control_or_space finds any byte at or below 0x20, and DEL")
+{
+	CHECK_FALSE(links::has_control_or_space("https://northtownrobotics.com/frc"));
+	CHECK_FALSE(links::has_control_or_space(""));
+	CHECK(links::has_control_or_space("https://northtownrobotics.com/a b"));
+	CHECK(links::has_control_or_space("https://northtownrobotics.com/\r\nSet-Cookie: x=1"));
+	CHECK(links::has_control_or_space(" https://northtownrobotics.com/"));
+	CHECK(links::has_control_or_space(std::string{"https://northtownrobotics.com/\x7f"}));
+	CHECK(links::has_control_or_space(std::string{"https://northtownrobotics.com/\x01"}));
+	CHECK(links::has_control_or_space(std::string{"https://northtownrobotics.com/\t"}));
+	// Bytes above DEL (UTF-8) are not control bytes.
+	CHECK_FALSE(links::has_control_or_space("https://northtownrobotics.com/caf\xc3\xa9"));
+}

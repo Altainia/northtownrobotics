@@ -30,6 +30,11 @@ namespace documents
 	class document_db;
 }
 
+namespace auth
+{
+	class google_sign_in;
+}
+
 // Everything a section renderer might need, in one place.
 //
 // This exists because render_section() had six parameters and auth would have
@@ -185,4 +190,14 @@ struct render_context
 	// last and defaulted like `attendance`, so the contexts tests build need
 	// not name it: null answers /admin/documents with the site's 404.
 	documents::document_db* documents{nullptr};
+
+	// Signing in with Google (auth/google_sign_in.hpp), held for the server's
+	// lifetime; null while Google is off, and then no Google control renders
+	// anywhere. Last and defaulted like `documents`.
+	const auth::google_sign_in* google{nullptr};
+	// Where a Google sign-in lands (the return path's rule), for the finish
+	// step's new Wt session. Consumes the return path.
+	std::function<std::string(long long user_id)> google_landing{};
+	// Said at the top of My account (northtown_app's m_account_notice).
+	std::string account_notice{};
 };

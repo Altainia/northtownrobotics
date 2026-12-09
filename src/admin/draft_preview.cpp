@@ -971,6 +971,13 @@ namespace admin
 			// another name, as a test server is, links to itself by it).
 			bool may_leave_for(const std::string& href) const
 			{
+				// Never a space or a control byte (a line break would reach
+				// the redirect's header as written), whatever trims or reads
+				// past it below.
+				if(links::has_control_or_space(href))
+				{
+					return false;
+				}
 				// A web address whose host reads, never one links:: cannot
 				// parse (which is_external would count as this site's own).
 				if(!links::is_web_address(href))

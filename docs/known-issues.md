@@ -2151,6 +2151,27 @@ Both `/upcoming-events` and `/schedule` render their empty states until events a
 Work that has to be done at some point. An entry leaves this list when it is paid; a deliberate rule
 or an accepted limit goes under "By design" instead, and agreed new work in `docs/future-work.md`.
 
+Left after Google sign-in (2026-12-08):
+
+- **The "how you sign in changed" notice mail** says the same for every change. After "Remove password" the
+  account is Google-only, and "Forgot your password?" cannot help it; that one mail should say: "If this
+  was you, there is nothing to do. If it was not, contact a coach: your account now signs in only with
+  Google, and a coach can send you a new link to set up a password." (`compose_sign_in_changed` needs the
+  change passed in). The header comment at `sign_in_changed_mail.hpp` still names a "set a password"
+  notice that no longer exists.
+- **Login CSRF into Link or a claim, by a forged no-JavaScript post into the attacker's own `?wtd=`
+  session.** The victim's browser presses Link (with the attacker's password in the forged form) or a
+  claim's "Set up with Google", and the victim, after Google's account chooser, ends up with their Google
+  linked to the attacker's account. Not a takeover (the attacker gains a link to their own account, and
+  the victim must finish Google's chooser), and Wt admits the post only when IP and User-Agent match (a
+  school NAT). Fix for Link: require the request's own session cookie to match the proof's sign-in; for a
+  claim, record or refuse the same way.
+- **A reset link for an account with no password** still shows "Choose a password" and says it is no
+  longer valid only after the submit (nothing written, nothing leaked); `claim_token_user` should treat
+  it as invalid up front.
+- **A failed Google sign-in loses the tab's return page** (it lands in a new Wt session at `/members`);
+  carrying the path through the finish step's notice would fix it.
+
 Left after the deferred minors (2026-12-08):
 
 - **A drafter's Save draft can name a tray photo a coach deletes in the same moment.** Save draft checks
@@ -4811,3 +4832,176 @@ vertically and never the window sideways.
   removed, would otherwise give its words or its use to the next photo given that key the same day, and
   a live section, robot or sponsor still naming a deleted `photo.*` image would show that next photo once
   it was published. Keys a draft or an unsaved copy uses are avoided as well.
+
+## Signing in with Google
+
+Spec `docs/superpowers/specs/2026-12-08-google-sign-in-design.md`.
+
+### A Google-only member gains a password only through a coach
+
+My account offers no "Set a password" (Google is never a proof, so nothing an unattended browser holds
+could prove it), and **"Forgot your password?" never adds one**: a reset only replaces a password that
+already exists (the partner's decision, 2026-12-08, on the final review's I1). `begin_password_reset`
+answers an account with no password as it answers every other refusal (nothing minted, nothing mailed,
+the same page and timing), and a reset link redeemed on an account with no password, one minted before
+the password was removed included, is refused as `invalid_token` and left unspent.
+
+The reason: My account changes the email address with no proof (it predates Google sign-in). A
+passer-by at a student's signed-in lab computer could set the address to their own, confirm it from
+their phone, and use "Forgot your password?" to add a lasting password beside the student's Google
+link; the student would see only one sign-out and "Password: set".
+
+So a Google-only member's one way to a password is a coach's claim link from `/admin/accounts`' Manage,
+and My account says so: "To add a password, ask a coach for a new link. Setting up with a password there
+replaces Google sign-in; you can link Google again afterwards in My account." A claim resets the ways in
+to the one chosen (a coach's remedy for a lost or compromised account), so setting up with a password
+removes the Google link (recorded as `google_unlinked`), and setting up with Google removes any
+password (`password_removed`); either removal mails its notice to a verified address. The member then
+links Google again from My account, proved by the new password. The same is the remedy when they lose
+the Google account (a student leaves the school, the school deletes it, the school's admin stops
+trusting the app) or Google is turned off here.
+
+### Google turned off with Google-only accounts
+
+Google is off when `wt_config.xml` leaves out any of the three `google-oauth2-*` settings, names the
+site's root as the redirect endpoint, lets `log-config` log `Auth.OidcService` or `Http.Client`'s debug,
+or `NORTHTOWN_E2E_GOOGLE_BASE` names another machine; each says why on stderr. Nothing is deleted: a
+stored link still counts as a way in (so the account is still "set up", and Remove password would pass
+the never-none rule; it is kept only because "Remove password…" is not offered while Google is off, and
+Continue asks the offer again), and turning Google back on restores every link as it was. Meanwhile:
+
+- **A Google-only account has no visible way in.** The startup prints one line with how many there are
+  (`auth::google_off_warning`, from `user_db::google_only_count`), never who: "Google sign-in is off, and
+  N accounts sign in only with Google…". Nothing else announces it.
+- **Manage says "Google (off)"** in its "Signs in with" row (`admin::signs_in_with_text`): "Google
+  (off)" for a Google-only account, "Password, Google (off)" for one with both.
+- **My account** shows "Google (off): Linked to <address>" with no Link, Unlink or Remove; "Remove
+  password…" is never offered while Google is off, because the way left could not be used.
+- **No Google control renders anywhere** (`/members`, the claim page, My account), and
+  `/oauth2callback` and everything under it are the ordinary 404, because nothing is mounted there
+  (`paths::claimed_prefixes` still reserves the slug).
+
+The remedy for each such account is turning Google back on or a coach's claim link (a password reset
+never adds a password, above). The count is read once, at startup; an account that becomes
+Google-only later is not counted until the next start.
+
+### The fake Google, and `NORTHTOWN_E2E_GOOGLE_BASE`
+
+Google cannot be reached from the suite. `e2e/fake-google.ts` is a fake (port 9123) that the
+Playwright `webServer` starts beside the app, and `NORTHTOWN_E2E_GOOGLE_BASE` points `GoogleService`'s
+three endpoints at it. The variable is **test-only and must never be set in production**: the server
+says on stderr whenever it is set, and refuses it (Google stays off) unless it is an `http://` or `https://`
+address on `localhost` or `127.0.0.1` (any port). The fake answers `/authorize` at once with a code (no sign-in page), and `/token`
+with an **unsigned** ID token (`alg: none`) that Wt accepts, because Wt checks no ID token's signature
+(see the Wt list below). Each browser context is its own Google account
+(`useGoogleIdentity`, a cookie on the fake's origin), so parallel workers never share one. What the
+suite therefore cannot see, and a person checks by hand before a release that changes the flow: Google's
+real consent screen, the OAuth consent screen being published, Google Workspace for Education's block on
+under-18 users until the school's admin marks the app trusted (README), and Google's own error pages.
+
+### The press, the registry and the finish step lean on Wt internals
+
+The flow (a press sets a nonce cookie and registers itself in `auth::google_returns`; Google's answer
+only hands the sign-in to the registry; `/oauth2callback/finish?press=<handle>` alone mints the session
+cookie, for the browser holding the nonce) works around and relies on five things Wt 4.15 does, none
+of them API promises. **On any Wt upgrade, re-check each**, then run `test_google_flow`, `test_google_sign_in`,
+`google-sign-in.spec.ts` (it covers both modes, a cancel, two tabs and the line-break handle) and
+`scripts/verify-deployment.sh`:
+
+1. **Wt's own redirect resource is moved aside and undeployed.** `service_type` overrides
+   `redirectEndpointPath()` so Wt deploys its resource at `/oauth2callback/wt`, and `from_config` removes
+   that entry point again at once (`WServer::removeEntryPoint`), because it forwards any state and code
+   with no nonce check; a request there falls through to `google_callback_resource` as extra path, which
+   answers 404 (`google_callback_not_found`). Wt cannot be stopped from deploying it: every authorize
+   address it builds calls `configureRedirectEndpoint()`, which deploys once and remembers that it did.
+   `google_callback_resource` answers `/oauth2callback` and forwards a `code` as Wt's did (`decodeState`,
+   then a 302 with `state` and `code`), **but only for a request carrying the nonce cookie of the press
+   its state names** (below). Check that `configureRedirectEndpoint()` is still public, still mounts at
+   that path and still deploys only once, that `removeEntryPoint` still takes a resource's path, that a
+   request beneath a resource's path still reaches it with `pathInfo()`, and that `decodeState` still
+   reads what `encodeState` wrote. `google-sign-in.spec.ts`'s "/oauth2callback/wt … 404" test and
+   `verify-deployment.sh` notice a regression.
+2. **The state is captured while the process is built.** `service_type::encodeState` (virtual) copies
+   the state URL through a thread-local set around `google.start()`, relying on `OAuthProcess`'s
+   constructor calling it on the same thread (`OAuthService.C:228` in 4.15). If Wt builds the state
+   later or elsewhere, a cancel stops finding its press (the cancel and two-tab e2e tests fail).
+3. **Without JavaScript, the answer runs inside Wt's redirect endpoint**, whose first `authenticated()`
+   slot (`handleAuthComplete`, connected in the constructor, `OAuthService.C:246`) has already written
+   the refresh page with the old session id, because `ResponseContinuation::haveMoreData` runs
+   synchronously. That is why a Google answer never calls `changeSessionId()`, sets a cookie or signs
+   in: the finish resource does, in a response of its own. A Wt that defers that refresh would not make
+   signing in on the answer safe: the session that pressed is reached through its `?wtd=` address, which
+   any browser holding it joins (below), so the nonce must be checked by a request that comes from the
+   pressing browser itself, at the callback and at the finish step.
+4. **Wt logs Google's answer.** `Auth.OidcService` logs the userinfo (email and all) at info, and
+   `Http.Client` logs the token response at debug; `auth::google_logging_is_quiet` asks `logging()` for
+   both and keeps Google off otherwise. A new logger name in Wt, or a custom log sink
+   (`WServer::setCustomLogger`, not checked), would put a Google address in the log.
+
+5. **Wt does not verify the ID token.** `OidcProcess::getIdentity` (`Auth/OidcService.C`) takes
+   `id_token` from the token endpoint's JSON and `parseIdToken` base64-decodes its middle part, checking
+   no signature, `alg`, `iss`, `aud`, `exp` or `nonce`. Trust therefore rests on the server-to-server TLS
+   call to Google's token endpoint (which `Http::Client` verifies against the CA store when Wt is built
+   with SSL), authenticated with the client secret, so a code exchanged with our secret yields a token
+   for our client only (OIDC Core §3.1.3.7 allows TLS validation in place of the signature for a token
+   from the token endpoint). Production therefore needs **Wt built with SSL and a CA bundle in the
+   runtime image** (`ca-certificates`); without either, Google fails closed. `verify-deployment.sh`
+   checks both (the image's `libwt` links `libssl`; `/etc/ssl/certs/ca-certificates.crt` is there). No
+   code here may ever accept an ID token from anywhere but the token endpoint's response. A Wt that starts
+   verifying signatures would refuse the fake's `alg: none` tokens: the e2e suite then fails at every
+   Google sign-in, and the fake must sign its tokens.
+
+Also Wt's, and relied on: neither `Wt::Http::Cookie` nor Wt's reply refuses a CR or LF in a header, so
+every cookie the resources write by hand goes through `set_cookie_header`, which refuses anything
+outside RFC 6265, and the press handle is checked as exactly 16 lowercase hex characters
+(`is_press_handle`) before anything uses it.
+
+### A Google answer is bound to the browser that pressed
+
+The state Google hands back decodes to the pressing session's own process address, with its `?wtd=`
+session id, and with `<tracking>Auto</tracking>` and `reload-is-new-session` Wt lets **any** browser
+holding that address join the session, cookie or not. The state is in the authorize address, which the
+presser can copy. Before the final review's C1 fix, `/oauth2callback` forwarded every code, so an
+attacker could press, send a victim the Google address, and have the victim's code exchanged in the
+attacker's session: a sign-in finished as the victim, the victim's Google linked to the attacker's
+account, or a claim set up with the victim's Google.
+
+`google_callback_answer` now forwards a code only when the request carries the nonce cookie of the live
+press its state names (`google_returns::holds`, which spends nothing), as the error branch already did;
+anyone else is sent to `/members`, the code dropped and no press touched. The nonce is `SameSite=Lax`,
+so it comes back with Google's top-level redirect. What this rests on: Google sends a code only to the
+registered redirect URI (`/oauth2callback`), and the token exchange names that URI, so a code cannot be
+delivered to the session's process address by any other route; `/oauth2callback/wt` answers 404 (item 1
+above). The session-wide `?wtd=` joining itself is not changed here (`Combined` tracking would be a
+site-wide decision). `google-sign-in.spec.ts` drives it with two browsers, for sign-in, Link and a
+claim, with and without JavaScript.
+
+### A press abandoned at Google
+
+A press left with Back from Google keeps its `northtown_google_<handle>` cookie until its Max-Age, ten
+minutes (`google_returns::lifetime`, Wt's `oauth2-redirect-timeout`, after which the press could not
+finish anyway); each new press adds one of its own, named after its handle, so two tabs pressing at once
+do not clear each other's. A cancel clears its own, and the finish step clears its own.
+
+### A refused Google sign-in forgets the tab's return page
+
+The tab's return page (where a same-account sign-in goes back to after a sign-in ended) is read when
+Google's answer arrives, in the pressing session; the finish step then lands in a new Wt session. When
+the finish refuses (the account changed since, the nonce missing), the person lands on `/members` in
+that new session, which never had the return page, so a password sign-in there goes to My account. Not
+fixed: carrying it would mean the finish step's one-shot notice also carrying a path for the next
+sign-in, for a case (a sign-in ended, then a refused Google finish) that costs one click.
+
+### The finish step's second look
+
+`/finish` signs in with the answer's Google account again and refuses when the account recorded an
+event that ends or narrows a sign-in (`role_changed`, `password_changed`, `password_removed`,
+`google_unlinked`, `google_linked`, `claimed`, `claim_reissued`, `deleted`) after the answer's
+baseline. The baseline is the newest `auth_event` id of any account, read **before** the answer's own
+sign-in (`auth::google_candidate_for`), and the re-check and the token it mints are one immediate
+transaction (`user_db::in_one_write`), so no change can fall between them. Inside that transaction
+`sign_in_google` cannot store a changed Google address (its own write would nest); the answer's sign-in
+already stored it, so nothing is lost. A write that cannot get the lock (`SQLITE_BUSY` after the busy
+timeout) mints nothing and lands on `/members` saying the sign-in failed; the press is spent, so the
+person presses again. A grant revoked meanwhile (`*_revoked`, `task_grant_removed`) is
+not on the list and need not be: the minted sign-in's capabilities are read fresh.

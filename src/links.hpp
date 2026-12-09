@@ -177,6 +177,23 @@ namespace links
 		return colon == std::string_view::npos || colon > url.find_first_of("/?#");
 	}
 
+	// Whether `url` holds a byte a header or an address must never carry
+	// as written: a space or a control character (0x00 to 0x20), or DEL. A
+	// caller sending a browser somewhere by an address it was handed refuses
+	// such an address rather than trusting what writes it out to escape it.
+	inline bool has_control_or_space(std::string_view url)
+	{
+		for(const char c: url)
+		{
+			const auto byte = static_cast<unsigned char>(c);
+			if(byte <= 0x20 || byte == 0x7F)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	// True when `url` is an address on the web a visitor's browser can open:
 	// http:// or https:// (any case) with a host (host_of). Not javascript:,
 	// data:, mailto: or any other scheme, not a path, not protocol-relative,

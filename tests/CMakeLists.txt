@@ -267,7 +267,14 @@ set(NTR_PUBLIC_RENDER_SRC
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
+  # The members gate's Sign in with Google.
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  # The Signing in card's Google and password rows.
+  ${CMAKE_SOURCE_DIR}/src/widgets/sign_in_methods.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sign_in_changed_mail.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
@@ -289,6 +296,44 @@ add_executable(test_paths test_paths.cpp)
 target_include_directories(test_paths PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_paths PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_paths)
+
+# test_google_returns — what became of a Google press, shared between the
+# pressing session and the resources the browser comes back through: the
+# nonce, taking a sign-in once, a cancel's way back, the lifetime.
+add_executable(test_google_returns test_google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/random_token.cpp)
+target_include_directories(test_google_returns PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_google_returns PRIVATE Catch2::Catch2WithMain Wt::Wt OpenSSL::Crypto)
+catch_discover_tests(test_google_returns)
+
+# test_google_flow — the two resources a browser comes back from Google
+# through (the callback and the finish step), through the answers they build:
+# a code sent on, a cancel only for its own press and browser, two tabs kept
+# apart, the finish step's nonce, its second look at the account, its cookies,
+# its encoded address and its one-shot notice.
+add_executable(test_google_flow test_google_flow.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_google_flow PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_google_flow PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_google_flow)
+
+# test_google_sign_in — the Google service's startup guard, its test-only
+# endpoints (only ever on this machine), and the redirect flow, never Wt's popup
+add_executable(test_google_sign_in test_google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_google_sign_in PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(test_google_sign_in PRIVATE NTR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(test_google_sign_in PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_google_sign_in)
 
 # test_text — the shared string utilities in src/text.hpp. Header-only, so
 # this target compiles nothing but the test itself. Worth its own target
@@ -786,15 +831,36 @@ target_include_directories(test_user_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_user_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_user_db)
 
+# test_user_db_google — each account's Google link and the rules for adding
+# and removing a way to sign in (spec 2026-12-08-google-sign-in): the proof
+# each change needs, "never no way in", the sessions a removal ends, claims
+# with Google, and the notice written into the outbox in the change's own
+# transaction (hence mail_queue.cpp and the composer).
+add_executable(test_user_db_google test_user_db_google.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sign_in_changed_mail.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_user_db_google PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_user_db_google PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_user_db_google)
+
 # test_members_section — which controls render for which session. A rendering
 # bug in this widget is an authorization bug, so it is pinned at unit level
 # rather than left to the e2e suite.
 add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
+  # Sign in with Google, above the form.
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
   # The Signing in card's Change password popup and its form, and the notice
   # the form queues.
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  # Its Google and password rows, their popup and their notices.
+  ${CMAKE_SOURCE_DIR}/src/widgets/sign_in_methods.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sign_in_changed_mail.cpp
   # Its Change name popup, and /account/name.
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/change_name_page.cpp
@@ -868,6 +934,10 @@ catch_discover_tests(test_accounts_view)
 add_executable(test_claim_page test_claim_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/claim_page.cpp
+  # "or set up with Google".
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${NTR_AUTH_SRC}
@@ -880,6 +950,7 @@ catch_discover_tests(test_claim_page)
 # invisible from outside. Whether it is actually set is an e2e question.
 add_executable(test_session_cookie test_session_cookie.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/random_token.cpp)
 target_include_directories(test_session_cookie PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_session_cookie PRIVATE Catch2::Catch2WithMain Wt::Wt OpenSSL::Crypto)
@@ -2225,6 +2296,32 @@ add_executable(test_change_password_form test_change_password_form.cpp
 target_include_directories(test_change_password_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_change_password_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_change_password_form)
+
+# test_sign_in_methods — My account's ways in (spec 2026-12-08-google-sign-in):
+# the Signing in card's rows, linking, unlinking and removing a password, each
+# proved by the current password, the question before a removal, and the
+# notice mail.
+add_executable(test_sign_in_methods test_sign_in_methods.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/sign_in_methods.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sign_in_changed_mail.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
+  ${NTR_AUTH_SRC}
+  ${NTR_MAIL_SRC}
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_sign_in_methods PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_sign_in_methods PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_sign_in_methods)
 
 # test_name_form — the one display-name form (My account, Manage, the claim
 # page): a refusal keeps the typing and says why, a save shows the stored name

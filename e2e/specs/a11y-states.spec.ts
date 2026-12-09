@@ -16,6 +16,7 @@ import {
 } from '../playwright.config';
 import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
+import { useGoogleIdentity } from '../fake-google';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
@@ -628,6 +629,38 @@ function noNameStudent(scheme: Scheme): string {
 // The students the claim page's name states make, one per state and scheme.
 function claimNameStudent(what: 'field' | 'none', scheme: Scheme): string {
   return `e2e-a11y-claimname-${what}-${scheme}`;
+}
+
+// The students the Google claim states make, one per state and scheme.
+function googleClaimStudent(what: string, scheme: Scheme): string {
+  return `e2e-a11y-gclaim-${what}-${scheme}`;
+}
+
+// The students My account's ways-in states make, one per state and scheme.
+function waysStudent(what: string, scheme: Scheme): string {
+  return `e2e-a11y-ways-${what}-${scheme}`;
+}
+
+// A student of its own, signed in on /members with a Google account linked
+// through My account: the popup with scripts, the page without.
+async function linkedStudent(page: Page, username: string, scripted: boolean) {
+  await signedInOnMembers(page, username);
+  await useGoogleIdentity(page.context(), {
+    sub: `sub-${username}-${randomUUID().slice(0, 8)}`,
+    email: `${username}@school.example`,
+  });
+  if (scripted) {
+    await clickSettled(page, '#google-link-open');
+    await page.locator('#google-link-current').fill(A11Y_BELL_STUDENT_PASSWORD);
+    await clickSettled(page, '#google-link-submit');
+    await expect(page.locator('#signin-card-status')).toHaveText('Google account linked.');
+  } else {
+    await gotoSettled(page, '/account/google/link');
+    await submitForm(page, [['#google-link-current', A11Y_BELL_STUDENT_PASSWORD]], '#google-link-submit');
+    await expect(page.locator('#method-change-done')).toHaveText('Google account linked.');
+    await gotoSettled(page, '/members');
+  }
+  await expect(page.locator('#signin-google-status')).toContainText('Linked to');
 }
 
 function changePasswordStudent(what: string, scheme: Scheme): string {
@@ -2108,7 +2141,10 @@ const states: PageState[] = [
   },
   {
     // Choosing a name when claiming: a new student's claim link, opened, the
-    // Display name field below the password, pre-filled, with its hint.
+    // Display name field pre-filled, with its hint. Google is on for the
+    // suite, so this is also the claim page offering both ways: the name
+    // first (shared by both), "Set up with a password", then "or set up with
+    // Google".
     name: 'the claim page with the name field',
     session: 'signed out',
     reach: async (page, scheme) => {
@@ -2120,7 +2156,14 @@ const states: PageState[] = [
       await gotoSettled(page, claim);
       await expect(page.locator('#claim-name-field')).toHaveValue(username);
     },
-    present: ['#claim-password', 'label[for="claim-name-field"]', '#claim-name-hint', '#claim-name-field'],
+    present: [
+      '#claim-password',
+      'label[for="claim-name-field"]',
+      '#claim-name-hint',
+      '#claim-name-field',
+      'h2#claim-password-heading',
+      'button#claim-google',
+    ],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('field', scheme))),
   },
@@ -2145,6 +2188,311 @@ const states: PageState[] = [
     present: ['#claim-password', '#claim-name-note'],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('none', scheme))),
+  },
+  {
+    // Sign in with Google refused (spec 2026-12-08-google-sign-in): this
+    // browser is signed in to a Google account no account here is linked to
+    // (the fake Google's per-context identity), so the sign-in form's
+    // summary says so, after the round trip to Google and back.
+    name: '/members, Sign in with Google refused for an unlinked account',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      await useGoogleIdentity(page.context(), {
+        sub: `sub-a11y-unlinked-${scheme}-${randomUUID().slice(0, 8)}`,
+        email: 'a11y-unlinked@school.example',
+      });
+      await gotoSettled(page, '/members');
+      await clickSettled(page, '#signin-google');
+      await expect(page.locator('#signin-summary')).toContainText("That Google account isn't linked");
+    },
+    present: ['#signin-google', '#signin-summary', '#signin-username'],
+  },
+  {
+    // The same refusal without JavaScript: the page comes back from Google as
+    // Wt's refresh to this session, a response after the first, so it carries
+    // Wt's keep-alive refresh (posted).
+    name: '/members without JavaScript, Sign in with Google refused for an unlinked account',
+    session: 'signed out',
+    scripted: false,
+    posted: true,
+    reach: async (page, scheme) => {
+      await useGoogleIdentity(page.context(), {
+        sub: `sub-a11y-unlinked-nojs-${scheme}-${randomUUID().slice(0, 8)}`,
+        email: 'a11y-unlinked@school.example',
+      });
+      await gotoSettled(page, '/members');
+      await clickSettled(page, '#signin-google');
+      await expect(page.locator('#signin-summary')).toContainText("That Google account isn't linked");
+    },
+    present: ['#signin-google', '#signin-summary', '#signin-username'],
+  },
+  {
+    // Cancel at Google: back on the sign-in page, which says so.
+    name: '/members, Sign in with Google cancelled',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      await useGoogleIdentity(page.context(), {
+        sub: `sub-a11y-cancel-${scheme}-${randomUUID().slice(0, 8)}`,
+        email: 'a11y-cancel@school.example',
+        refuse: true,
+      });
+      await gotoSettled(page, '/members');
+      await clickSettled(page, '#signin-google');
+      await expect(page.locator('#signin-summary')).toContainText('Google sign-in was cancelled.');
+    },
+    present: ['#signin-google', '#signin-summary', '#signin-username'],
+  },
+  {
+    name: '/members without JavaScript, Sign in with Google cancelled',
+    session: 'signed out',
+    scripted: false,
+    posted: true,
+    reach: async (page, scheme) => {
+      await useGoogleIdentity(page.context(), {
+        sub: `sub-a11y-cancel-nojs-${scheme}-${randomUUID().slice(0, 8)}`,
+        email: 'a11y-cancel@school.example',
+        refuse: true,
+      });
+      await gotoSettled(page, '/members');
+      await clickSettled(page, '#signin-google');
+      await expect(page.locator('#signin-summary')).toContainText('Google sign-in was cancelled.');
+    },
+    present: ['#signin-google', '#signin-summary', '#signin-username'],
+  },
+  {
+    // My account's Link Google account popup (spec 2026-12-08-google-sign-in,
+    // Task 4): the current password, then Continue to Google. A student of
+    // its own, so nothing the coach holds changes.
+    name: '/members, the Link Google account popup',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      await signedInOnMembers(page, waysStudent('linkpopup', scheme));
+      await clickSettled(page, '#google-link-open');
+      await expect(page.locator('dialog#signin-method-dialog[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#signin-method-dialog[open][aria-labelledby="signin-method-dialog-title"]',
+      'label[for="google-link-current"]',
+      '#google-link-submit',
+      '#google-link-cancel',
+    ],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('linkpopup', scheme))),
+  },
+  {
+    // The same popup refusing a wrong password, on its field.
+    name: '/members, the Link Google account popup refusing a wrong password',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      await signedInOnMembers(page, waysStudent('linkwrong', scheme));
+      await clickSettled(page, '#google-link-open');
+      await page.locator('#google-link-current').fill('not-the-right-one');
+      await clickSettled(page, '#google-link-submit');
+      await expect(page.locator('#google-link-current-error')).toHaveText("That isn't your current password.");
+    },
+    present: ['#google-link-summary', '#google-link-current-error', '#google-link-current[aria-invalid="true"]'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('linkwrong', scheme))),
+  },
+  {
+    // Linked: the card's Google row says so and offers Unlink Google… and
+    // Remove password…; Unlink asked, its question stacked over the popup.
+    name: '/members, the Unlink Google question over its popup',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      await linkedStudent(page, waysStudent('unlink', scheme), true);
+      await expect(page.locator('#password-remove-open')).toBeVisible();
+      await clickSettled(page, '#google-unlink-open');
+      await page.locator('#google-unlink-current').fill(A11Y_BELL_STUDENT_PASSWORD);
+      await clickSettled(page, '#google-unlink-submit');
+      await expect(page.locator('dialog#account-page-confirm[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#signin-method-dialog[open]',
+      'dialog#account-page-confirm[open] #google-unlink-safe',
+      'dialog#account-page-confirm[open] #google-unlink-action',
+    ],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('unlink', scheme))),
+  },
+  {
+    // After Remove password…: a Google-only card, no Change password, the
+    // line saying how to add a password, and the change announced.
+    name: '/members after removing the password, the card Google-only',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      await linkedStudent(page, waysStudent('removed', scheme), true);
+      await clickSettled(page, '#password-remove-open');
+      await page.locator('#password-remove-current').fill(A11Y_BELL_STUDENT_PASSWORD);
+      await clickSettled(page, '#password-remove-submit');
+      await expect(page.locator('#password-remove-action')).toBeVisible();
+      await page.waitForTimeout(1_100);
+      await clickSettled(page, '#password-remove-action');
+      await expect(page.locator('#signin-add-password-note')).toBeVisible();
+    },
+    present: ['#signin-card-status[aria-live="polite"]', '#signin-add-password-note', '#signin-google-status'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('removed', scheme))),
+  },
+  {
+    // A link refused after the trip to Google (Cancel at Google here): the
+    // card's summary says so, focused, and the card is as it was.
+    name: '/members, a refused Link Google account said on the card',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = waysStudent('linkrefused', scheme);
+      await signedInOnMembers(page, username);
+      await useGoogleIdentity(page.context(), {
+        sub: `sub-${username}-${randomUUID().slice(0, 8)}`,
+        email: `${username}@school.example`,
+        refuse: true,
+      });
+      await clickSettled(page, '#google-link-open');
+      await page.locator('#google-link-current').fill(A11Y_BELL_STUDENT_PASSWORD);
+      await clickSettled(page, '#google-link-submit');
+      await expect(page.locator('#signin-card-summary')).toContainText('Google sign-in was cancelled.');
+    },
+    present: ['#signin-card-summary', '#google-link-open', '#signin-google-status'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('linkrefused', scheme))),
+  },
+  {
+    // /account/google/link without JavaScript, done: the sentence and the
+    // link back.
+    name: '/account/google/link without JavaScript, linked',
+    session: 'signed out',
+    scripted: false,
+    posted: true,
+    reach: async (page, scheme) => {
+      const username = waysStudent('linkdone', scheme);
+      await signedInOnMembers(page, username);
+      await useGoogleIdentity(page.context(), {
+        sub: `sub-${username}-${randomUUID().slice(0, 8)}`,
+        email: `${username}@school.example`,
+      });
+      await gotoSettled(page, '/account/google/link');
+      await submitForm(page, [['#google-link-current', A11Y_BELL_STUDENT_PASSWORD]], '#google-link-submit');
+      await expect(page.locator('#method-change-done')).toHaveText('Google account linked.');
+    },
+    present: ['#method-change-done[role="status"]', '#method-change-back'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('linkdone', scheme))),
+  },
+  {
+    // Without JavaScript the card links to /account/google/link.
+    name: '/account/google/link without JavaScript',
+    session: 'signed out',
+    scripted: false,
+    reach: async (page, scheme) => {
+      await signedInOnMembers(page, waysStudent('linkpage', scheme));
+      await page.locator('#google-link-page').click();
+      await expect(page).toHaveURL(/\/account\/google\/link$/);
+      await expect(page.locator('h1')).toHaveText('Link Google account');
+    },
+    present: ['.method-change-page h1', 'label[for="google-link-current"]', '#google-link-submit', '#google-link-back'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('linkpage', scheme))),
+  },
+  {
+    // /account/password/remove without JavaScript, its question in place.
+    name: '/account/password/remove without JavaScript, the question in place',
+    session: 'signed out',
+    scripted: false,
+    posted: true,
+    reach: async (page, scheme) => {
+      await linkedStudent(page, waysStudent('removepage', scheme), false);
+      await gotoSettled(page, '/account/password/remove');
+      await submitForm(page, [['#password-remove-current', A11Y_BELL_STUDENT_PASSWORD]], '#password-remove-submit');
+      await expect(page.locator('#password-remove-ask')).toBeVisible();
+    },
+    present: ['#password-remove-ask', '#password-remove-question', '#password-remove-safe', '#password-remove-action'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('removepage', scheme))),
+  },
+  {
+    // "or set up with Google", then Cancel at Google: the claim page says so,
+    // the typed name kept.
+    name: 'the claim page, setting up with Google cancelled',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = googleClaimStudent('cancel', scheme);
+      const claim = await asAdmin(page, async (admin) => {
+        await deleteAccountIfPresent(admin, username);
+        return createAccount(admin, username, username, 'Student');
+      });
+      await useGoogleIdentity(page.context(), { sub: `sub-${username}`, email: `${username}@school.example`, refuse: true });
+      await gotoSettled(page, claim);
+      await submitForm(page, [['#claim-name-field', `${username} typed`]], '#claim-google');
+      await expect(page.locator('#claim-summary')).toContainText('Google sign-in was cancelled.');
+    },
+    present: ['#claim-summary', '#claim-name-field', 'button#claim-google'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, googleClaimStudent('cancel', scheme))),
+  },
+  {
+    // Setting up with a Google account another account here already uses:
+    // refused in the summary, naming nobody, the typed name kept.
+    name: 'the claim page refusing a Google account linked elsewhere',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const first = googleClaimStudent('first', scheme);
+      const second = googleClaimStudent('second', scheme);
+      const [firstClaim, secondClaim] = await asAdmin(page, async (admin) => {
+        await deleteAccountIfPresent(admin, first);
+        await deleteAccountIfPresent(admin, second);
+        return [
+          await createAccount(admin, first, first, 'Student'),
+          await createAccount(admin, second, second, 'Student'),
+        ];
+      });
+      const google = { sub: `sub-${first}-${randomUUID().slice(0, 8)}`, email: `${first}@school.example` };
+      const setup = await page.context().browser()!.newContext();
+      try {
+        await useGoogleIdentity(setup, google);
+        const setupPage = await setup.newPage();
+        await gotoSettled(setupPage, firstClaim);
+        await clickSettled(setupPage, '#claim-google');
+        await expect(setupPage.locator('#account-notice')).toBeVisible();
+      } finally {
+        await setup.close();
+      }
+      await useGoogleIdentity(page.context(), google);
+      await gotoSettled(page, secondClaim);
+      await submitForm(page, [['#claim-name-field', `${second} typed`]], '#claim-google');
+      await expect(page.locator('#claim-summary')).toBeVisible();
+    },
+    present: ['#claim-summary', '#claim-name-field', 'button#claim-google'],
+    undo: async (page, scheme) =>
+      asAdmin(page, async (admin) => {
+        await deleteAccountIfPresent(admin, googleClaimStudent('first', scheme));
+        await deleteAccountIfPresent(admin, googleClaimStudent('second', scheme));
+      }),
+  },
+  {
+    // A claim set up with Google lands on My account in a new session,
+    // which says so above everything else.
+    name: 'My account just after setting up with Google',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = googleClaimStudent('done', scheme);
+      const claim = await asAdmin(page, async (admin) => {
+        await deleteAccountIfPresent(admin, username);
+        return createAccount(admin, username, username, 'Student');
+      });
+      await useGoogleIdentity(page.context(), {
+        sub: `sub-${username}-${randomUUID().slice(0, 8)}`,
+        email: `${username}@school.example`,
+      });
+      await gotoSettled(page, claim);
+      await clickSettled(page, '#claim-google');
+      // The finish step's redirect is itself a full page load of a new
+      // session, so this is a direct load; the notice is shown once, so it
+      // is scanned here and never reloaded.
+      await expect(page.locator('#account-notice')).toContainText('set up with Google');
+    },
+    present: ['#account-notice', '.account-panel'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, googleClaimStudent('done', scheme))),
   },
   {
     // BLIND SPOT 3 of the five, and the first hidden by state rather than by

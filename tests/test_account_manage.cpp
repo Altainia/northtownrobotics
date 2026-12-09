@@ -151,7 +151,8 @@ namespace
 		                           .site_url   = test_site_url,
 		                           .attendance = attendance,
 		                           .formats    = {},
-		                           .zone       = nullptr};
+		                           .zone       = nullptr,
+		                           .google_on  = true};
 	}
 
 	// The failure summary and the success line of a Manage or Create body.
@@ -2086,4 +2087,57 @@ TEST_CASE("a refusal on the page keeps the form and the typing")
 	click(*f.widget, "manage-name-save");
 	CHECK(summary_of(*f.widget, "manage-name-summary") == "A name cannot contain @.");
 	CHECK(find_by_id<Wt::WLineEdit>(*f.widget, "manage-name-field")->text().toUTF8() == "Sam@home");
+}
+
+// ── How an account signs in (spec 2026-12-08-google-sign-in, "Manage") ──
+
+TEST_CASE("Signs in with names each way in, and Google (off) for a link while Google is off")
+{
+	auth::user_entry none;
+	CHECK(admin::signs_in_with_text(none, true) == "Not set up");
+	CHECK(admin::signs_in_with_text(none, false) == "Not set up");
+
+	auth::user_entry password;
+	password.has_password = true;
+	password.password_set = true;
+	CHECK(admin::signs_in_with_text(password, true) == "Password");
+	CHECK(admin::signs_in_with_text(password, false) == "Password");
+
+	auth::user_entry google;
+	google.has_password  = true;
+	google.google_linked = true;
+	CHECK(admin::signs_in_with_text(google, true) == "Google");
+	CHECK(admin::signs_in_with_text(google, false) == "Google (off)");
+
+	auth::user_entry both = password;
+	both.google_linked    = true;
+	CHECK(admin::signs_in_with_text(both, true) == "Password, Google");
+	CHECK(admin::signs_in_with_text(both, false) == "Password, Google (off)");
+}
+
+TEST_CASE("Manage's grid has a Signs in with row read from the account as stored")
+{
+	manage_fixture f;
+	const auto     id = std::to_string(f.member_id);
+	CHECK(text_of(*f.widget, "manage-signs-in-value-" + id) == "Not set up");
+	const auto html = render(*f.widget);
+	CHECK(html.find("Signs in with") != std::string::npos);
+
+	const auto token = f.db.mint_claim_token(f.member_id, auth::actor::user(f.coach_id));
+	REQUIRE(token.has_value());
+	REQUIRE(f.db.redeem_claim_with_google(*token, {"sub-ada", "ada@school.example"}, std::nullopt).error ==
+	        auth::claim_error::none);
+
+	SECTION("Google on")
+	{
+		f.open(f.member_id);
+		CHECK(text_of(*f.widget, "manage-signs-in-value-" + id) == "Google");
+	}
+	SECTION("Google off: the link still counts, and says so")
+	{
+		auto deps      = deps_for(f.db, f.session);
+		deps.google_on = false;
+		admin::account_manage manage{deps, f.member_id, admin::account_mode::page};
+		CHECK(text_of(manage, "manage-signs-in-value-" + id) == "Google (off)");
+	}
 }

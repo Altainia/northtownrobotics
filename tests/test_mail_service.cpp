@@ -427,6 +427,25 @@ TEST_CASE("send_now enqueues and asks the loop to wake")
 	CHECK(service.wake_requested_for_test());
 }
 
+TEST_CASE("wake asks the loop to send what another domain already queued, and only when configured")
+{
+	// A sign-in notice is queued inside auth::user_db's own transaction
+	// (mail::enqueue_on); the caller wakes the loop once it has committed.
+	mail::config cfg;
+	cfg.smtp_host    = "127.0.0.1";
+	cfg.smtp_port    = 1;
+	cfg.from_address = "site@example.org";
+
+	mail::service configured{cfg, ":memory:", "https://northtownrobotics.com"};
+	CHECK_FALSE(configured.wake_requested_for_test());
+	configured.wake();
+	CHECK(configured.wake_requested_for_test());
+
+	mail::service unconfigured{mail::config{}, ":memory:", "https://northtownrobotics.com"};
+	unconfigured.wake();
+	CHECK_FALSE(unconfigured.wake_requested_for_test());
+}
+
 TEST_CASE("an unconfigured service ignores send_now without throwing")
 {
 	// Same rule as everything else in this class: with no SMTP host there is

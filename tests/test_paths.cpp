@@ -103,7 +103,7 @@ TEST_CASE("the tasks prefix reserves its slug")
 	// The reservation is derived, not hand-written. If someone adds a prefix
 	// to claimed_prefixes and this count is not updated, that is the reminder
 	// that seed_loader's refusal list just changed.
-	CHECK(paths::claimed_prefixes.size() == 18);
+	CHECK(paths::claimed_prefixes.size() == 19);
 }
 
 TEST_CASE("the attachment prefix reserves its slug")
@@ -124,7 +124,7 @@ TEST_CASE("verify is a reserved prefix, so no page can take that slug")
 	// these, and /verify/<token> is dispatched before page lookup — so a page
 	// at that slug would be unreachable in a way nobody would diagnose
 	// quickly.
-	CHECK(paths::claimed_prefixes.size() == 18);
+	CHECK(paths::claimed_prefixes.size() == 19);
 	CHECK(paths::reserved_slugs().contains("verify"));
 }
 
@@ -177,7 +177,7 @@ TEST_CASE("claimed_prefixes holds notifications")
 	// /notifications is routed ahead of page lookup (the notifications page,
 	// moved out of /tasks): a page slugged "notifications" would be
 	// unreachable.
-	CHECK(paths::claimed_prefixes.size() == 18);
+	CHECK(paths::claimed_prefixes.size() == 19);
 	CHECK(paths::reserved_slugs().contains("notifications"));
 	CHECK(paths::notifications_prefix == "/notifications/");
 }
@@ -214,4 +214,14 @@ TEST_CASE("documents and document are claimed prefixes, so no page can take thos
 	CHECK(paths::documents_path == "/documents");
 	CHECK(paths::documents_prefix == "/documents/");
 	CHECK(paths::document_prefix == "/document/");
+}
+
+TEST_CASE("oauth2callback is a claimed prefix, so no page can take that slug")
+{
+	// Google's redirect endpoint: Wt mounts its OAuth callback resource at this
+	// path, so a page slugged "oauth2callback" would be unreachable, and the
+	// Caddyfile must send it to the app.
+	CHECK(paths::reserved_slugs().contains("oauth2callback"));
+	CHECK(paths::oauth_redirect_path == "/oauth2callback");
+	CHECK(paths::oauth_prefix == "/oauth2callback/");
 }

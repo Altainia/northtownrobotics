@@ -89,6 +89,13 @@ namespace mail
 		// A no-op when unconfigured, like every other entry point here.
 		void send_now(const message& m);
 
+		// Ask the loop to send NOW what someone else already queued: a
+		// message written into the outbox inside another domain's
+		// transaction (mail::enqueue_on, auth::user_db's sign-in notices),
+		// called once that transaction has committed. send_now's second
+		// half. A no-op when unconfigured.
+		void wake();
+
 		// Whether a wake has been asked for and not yet consumed. Exists
 		// because "the loop was asked to wake" has no other observable form in
 		// a test that does not want to wait fifteen minutes for the
