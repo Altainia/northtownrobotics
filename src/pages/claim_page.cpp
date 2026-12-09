@@ -28,8 +28,12 @@ namespace
 } // namespace
 
 claim_page::claim_page(const std::string& raw_token, auth::user_db& users, std::function<void()> on_redeemed,
-                       const auth::google_sign_in* google):
-  m_raw_token{raw_token}, m_users{users}, m_on_redeemed{std::move(on_redeemed)}, m_google{google}
+                       const auth::google_sign_in* google, std::string browser_id):
+  m_raw_token{raw_token},
+  m_users{users},
+  m_on_redeemed{std::move(on_redeemed)},
+  m_google{google},
+  m_browser_id{std::move(browser_id)}
 {
 	setStyleClass("claim-page form-page");
 
@@ -224,8 +228,11 @@ void claim_page::start_google()
 	m_google_name = typed_name();
 	// A fresh process per press: someone who came back without finishing
 	// (Back from Google) and presses again starts over.
+	// Bound to the browser that loaded this page (this session's browser
+	// id): a press posted into this session from another browser (login
+	// CSRF) is refused when that browser comes back from Google.
 	m_attempt = std::make_unique<auth::google_attempt>(
-	  *m_google, [this](const auth::google_answer& answer) { google_answered(answer); });
+	  *m_google, [this](const auth::google_answer& answer) { google_answered(answer); }, m_browser_id);
 }
 
 void claim_page::google_answered(const auth::google_answer& answer)

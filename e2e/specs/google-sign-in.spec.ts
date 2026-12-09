@@ -286,6 +286,63 @@ async function newClaimLink(browser: Browser, username: string): Promise<string>
   }
 }
 
+// Login CSRF (docs/known-issues.md, fixed 2026-12-09): the attacker's own
+// page, without scripts, holds a press (Link with their password typed, or a
+// claim's "or set up with Google") in the attacker's own Wt session. Read
+// here as a form another site could serve: its address (with the session's
+// ?wtd=), its fields, and the press's own name and value.
+type ForgedForm = { action: string; enctype: string; fields: [string, string][] };
+
+async function forgeFrom(page: Page, button: string, typed: [string, string][] = []): Promise<ForgedForm> {
+  return page.evaluate(
+    ({ button, typed }) => {
+      for (const [selector, value] of typed) (document.querySelector(selector) as HTMLInputElement).value = value;
+      const press = document.querySelector(button) as HTMLButtonElement;
+      const form = press.form!;
+      const fields: [string, string][] = [];
+      for (const [name, value] of new FormData(form)) if (typeof value === 'string') fields.push([name, value]);
+      if (press.name) fields.push([press.name, press.value]);
+      return { action: form.action, enctype: form.enctype, fields };
+    },
+    { button, typed },
+  );
+}
+
+// The forged form names the attacker's own Wt session: its ?wtd= in the
+// address, or the hidden wtd field Wt writes into a scriptless page's form.
+function expectNamesSession(forged: ForgedForm) {
+  const named = forged.action.includes('wtd=') || forged.fields.some(([name]) => name === 'wtd');
+  expect(named, `the form names a session: ${forged.action}`).toBe(true);
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// The victim's browser, without scripts and with a browser id of its own
+// from an earlier visit, submits the forged form from another site's page:
+// the press runs in the attacker's session, sets its nonce in the victim's
+// browser and sends it to Google, signed in there as `google`.
+async function postForged(browser: Browser, forged: ForgedForm, google: FakeGoogleIdentity) {
+  const victim = await newContext(browser, false);
+  await useGoogleIdentity(victim, google);
+  const page = await victim.newPage();
+  await gotoSettled(page, '/');
+  expect((await victim.cookies()).some((c) => c.name === 'northtown_browser')).toBe(true);
+  const inputs = forged.fields
+    .map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`)
+    .join('');
+  await page.setContent(
+    `<form method="post" action="${escapeHtml(forged.action)}" enctype="${escapeHtml(forged.enctype)}">` +
+      `${inputs}<button type="submit" id="forged">Win a prize</button></form>`,
+  );
+  const callback = page.waitForResponse((r) => new URL(r.url()).pathname === '/oauth2callback');
+  await page.locator('#forged').click();
+  return { victim, page, callback: await callback };
+}
+
+const OTHER_BROWSER = 'This page was opened in another browser, so nothing was changed. Open it again here to continue.';
+
 // ── My account's ways in (Task 4) ──
 
 // Shares no substring with any username here (the claim form refuses one that
@@ -1283,6 +1340,77 @@ test.describe('Google', () => {
       }
     });
   }
+
+  test('a forged post from another browser into Link Google account links nothing', async ({ browser }) => {
+    const account = await withPassword(browser, 'csrfl');
+    const victimGoogle = { sub: `sub-csrf-victim-${stamp()}`, email: 'csrf-victim@school.example' };
+
+    const attacker = await newContext(browser, false);
+    try {
+      const page = await attacker.newPage();
+      await signInWithPassword(page, account.username);
+      await gotoSettled(page, '/account/google/link');
+      const forged = await forgeFrom(page, '#google-link-submit', [['#google-link-current', WAYS_PASSWORD]]);
+      expectNamesSession(forged);
+
+      const { victim, page: victimPage, callback } = await postForged(browser, forged, victimGoogle);
+      try {
+        // Refused where the browser comes back: nothing reaches the
+        // attacker's session, and the victim is told in plain words.
+        expect(callback.status()).toBe(302);
+        expect(await callback.headerValue('location')).toBe('/members');
+        await expect(victimPage).toHaveURL(/\/members$/);
+        await expect(victimPage.locator('main')).toContainText(OTHER_BROWSER);
+      } finally {
+        await victim.close();
+      }
+
+      // The attacker's account is still unlinked.
+      await gotoSettled(page, '/members');
+      await expect(page.locator('#signin-google-status')).toHaveText('not linked');
+    } finally {
+      await attacker.close();
+    }
+    await expectNotLinkedAnywhere(browser, victimGoogle);
+  });
+
+  test("a forged post from another browser into a claim's \"Set up with Google\" claims nothing", async ({
+    browser,
+  }) => {
+    const account = await unclaimed(browser, 'csrfc');
+    const victimGoogle = { sub: `sub-csrf-claim-${stamp()}`, email: 'csrf-claim@school.example' };
+
+    const attacker = await newContext(browser, false);
+    try {
+      const page = await attacker.newPage();
+      await gotoSettled(page, account.claim);
+      const forged = await forgeFrom(page, '#claim-google');
+      expectNamesSession(forged);
+
+      const { victim, page: victimPage, callback } = await postForged(browser, forged, victimGoogle);
+      try {
+        expect(callback.status()).toBe(302);
+        expect(await callback.headerValue('location')).toBe('/members');
+        await expect(victimPage).toHaveURL(/\/members$/);
+        await expect(victimPage.locator('main')).toContainText(OTHER_BROWSER);
+      } finally {
+        await victim.close();
+      }
+    } finally {
+      await attacker.close();
+    }
+    await expectNotLinkedAnywhere(browser, victimGoogle);
+    // The link is unspent: it still offers both ways.
+    const check = await newContext(browser);
+    try {
+      const page = await check.newPage();
+      await gotoSettled(page, account.claim);
+      await expect(page.locator('#claim-google')).toBeVisible();
+      await expect(page.locator('main')).not.toContainText('no longer valid');
+    } finally {
+      await check.close();
+    }
+  });
 
   test("Wt's own callback beneath the path forwards nothing: 404", async ({ browser }) => {
     // The final review's M1: Wt deploys its redirect resource at

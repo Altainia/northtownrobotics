@@ -76,6 +76,10 @@ namespace auth
 			set_up,
 			not_linked,
 			failed,
+			// The browser came back from Google is not the one that loaded
+			// the pressing page (a forged post into another browser's
+			// session): refused at the callback, nothing changed.
+			other_browser,
 		};
 
 		struct press
@@ -89,8 +93,23 @@ namespace auth
 
 		// A press: its handle and nonce, remembering `return_url` (the page
 		// that pressed, in its own Wt session) for a cancel to go back to, and
-		// `state_url` (what the press's OAuth state decodes to).
-		press begin(std::string return_url, std::string state_url, clock::time_point now = clock::now());
+		// `state_url` (what the press's OAuth state decodes to). `browser`,
+		// when not empty, binds the press to the browser id of the session
+		// that pressed (session_data::browser_id): only a browser presenting
+		// that id may come back through it (from_its_browser).
+		press begin(std::string return_url, std::string state_url, std::string browser = {},
+		            clock::time_point now = clock::now());
+
+		// Whether the browser presenting `browser` (its browser id cookie,
+		// null when it sent none) may come back through the live press
+		// `handle`: any browser for an unbound press, only its own for a
+		// bound one; never for an unknown or expired handle. The Wt event
+		// that pressed cannot see the cookies its own request carried (Wt
+		// keeps the session's first request's), so a forged post into the
+		// session from another browser is found here, where that browser
+		// comes back from Google with its own cookies.
+		bool from_its_browser(std::string_view handle, const std::string* browser,
+		                      clock::time_point now = clock::now()) const;
 
 		// The handle of the live press whose state decodes to `state_url`.
 		std::optional<std::string> handle_for_state(std::string_view state_url,
@@ -149,6 +168,8 @@ namespace auth
 			std::string            nonce_hash;
 			std::string            return_url;
 			std::string            state_url;
+			// Empty: unbound.
+			std::string            browser;
 			outcome                how{outcome::waiting};
 			std::optional<sign_in> waiting_sign_in;
 		};

@@ -273,10 +273,18 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 		              Wt::WString::fromUTF8("0; url=" + ui::bookmark_url(m_same_site_reload_path)));
 	}
 
-	// What a Google finish step left to say, once (google_returns::told,
-	// through its short-lived cookie, never the address): a claim set up with
-	// Google, signed in; or why a Google sign-in did not happen.
-	if(const auto* const said = env.getCookie(std::string{auth::google_notice_cookie_name_for(m_secure_connection)}))
+	// What a Google finish step (or the callback) left to say, once
+	// (google_returns::told, through its short-lived cookie, never the
+	// address): a claim set up with Google, signed in; or why a Google
+	// sign-in did not happen. Not in a session answered with the same-site
+	// reload above: a browser sent here at the end of a redirect chain
+	// another site started (the callback's refusals, Google's own redirect
+	// before them) is reloaded at once, and the notice is for the session
+	// that reload opens, which sends the cookie again.
+	const auto* const said = m_same_site_reload_path.empty()
+	                           ? env.getCookie(std::string{auth::google_notice_cookie_name_for(m_secure_connection)})
+	                           : nullptr;
+	if(said != nullptr)
 	{
 		removeCookie(auth::make_google_notice_removal(m_secure_connection));
 		const auto heard = auth::google_returns::shared().told(*said);
@@ -309,6 +317,12 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 			{
 				m_sign_in_notice = std::string{auth::google_failed_sentence};
 			}
+			break;
+		case auth::google_returns::notice::other_browser:
+			// Signed in or not: a forged press refused at the callback lands
+			// here in the victim's own browser, whatever it holds.
+			(m_session.logged_in ? m_account_notice : m_sign_in_notice) =
+			  std::string{auth::google_other_browser_sentence};
 			break;
 		}
 	}
@@ -1116,7 +1130,7 @@ bool northtown_app::try_claim_path(const std::string& path)
 			  forget_session(ending::sign_out);
 		  }
 	  },
-	  context.google);
+	  context.google, m_session.browser_id);
 	return true;
 }
 

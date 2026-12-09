@@ -31,8 +31,12 @@ public:
 	// Google hands its sign-in to the finish step, which only the pressing
 	// browser can take, landing on My account; a password claim signs nobody
 	// in.
+	//
+	// `browser_id` is the browser id of the session showing the page
+	// (session_data::browser_id); a Google press is bound to it, so one
+	// posted into this session from another browser is refused (login CSRF).
 	claim_page(const std::string& raw_token, auth::user_db& users, std::function<void()> on_redeemed,
-	           const auth::google_sign_in* google = nullptr);
+	           const auth::google_sign_in* google = nullptr, std::string browser_id = {});
 	~claim_page() override;
 
 	// What a press of "or set up with Google" came to (auth::google_attempt),
@@ -81,6 +85,8 @@ private:
 	auth::user_db&                                 m_users;
 	std::function<void()>                          m_on_redeemed;
 	const auth::google_sign_in*                    m_google{nullptr};
+	// The browser id a Google press is bound to (the constructor's).
+	std::string                                    m_browser_id;
 	// The form's parts, while the form is shown; null otherwise.
 	Wt::WText*                                     m_summary{nullptr};
 	std::optional<form_field>                      m_password;

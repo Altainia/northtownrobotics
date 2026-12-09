@@ -82,14 +82,27 @@ namespace auth
 		return const_cast<entry*>(std::as_const(*this).find_locked(handle, now));
 	}
 
-	google_returns::press google_returns::begin(std::string return_url, std::string state_url, clock::time_point now)
+	google_returns::press google_returns::begin(std::string return_url, std::string state_url, std::string browser,
+	                                            clock::time_point now)
 	{
 		press made{random_token_hex().substr(0, 16), random_token_hex()};
 		const std::scoped_lock held{m_mutex};
 		sweep_locked(now);
-		m_entries[made.handle] =
-		  entry{now, hash_of(made.nonce), std::move(return_url), std::move(state_url), outcome::waiting, std::nullopt};
+		m_entries[made.handle] = entry{now,           hash_of(made.nonce), std::move(return_url), std::move(state_url),
+		                               std::move(browser), outcome::waiting, std::nullopt};
 		return made;
+	}
+
+	bool google_returns::from_its_browser(std::string_view handle, const std::string* browser,
+	                                      clock::time_point now) const
+	{
+		const std::scoped_lock held{m_mutex};
+		const auto* const      found = find_locked(handle, now);
+		if(found == nullptr)
+		{
+			return false;
+		}
+		return found->browser.empty() || (browser != nullptr && *browser == found->browser);
 	}
 
 	std::optional<std::string> google_returns::handle_for_state(std::string_view state_url, clock::time_point now) const

@@ -297,8 +297,11 @@ namespace ui
 		// A fresh process per press, replacing any earlier one (never from
 		// inside its own answer: start runs from a press).
 		m_retired.reset();
+		// Bound to this session's browser, the one the proof's sign-in was
+		// made in: a press posted into this session from another browser
+		// (login CSRF) is refused when that browser comes back from Google.
 		m_attempt = std::make_unique<auth::google_attempt>(
-		  *m_deps.google, [this](const auth::google_answer& answer) { answered(answer); });
+		  *m_deps.google, [this](const auth::google_answer& answer) { answered(answer); }, m_deps.session.browser_id);
 	}
 
 	void google_link_runner::start_for_test(proved_mark mark, done_fn done)

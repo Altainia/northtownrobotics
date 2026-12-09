@@ -73,7 +73,7 @@ TEST_CASE("a press is forgotten after its lifetime")
 {
 	auth::google_returns returns;
 	const auto           start = auth::google_returns::clock::now();
-	const auto           press = returns.begin("http://localhost/members", "state", start);
+	const auto           press = returns.begin("http://localhost/members", "state", {}, start);
 	returns.ready(press.handle, member(7), start);
 	const auto later = start + auth::google_returns::lifetime + std::chrono::seconds{1};
 	CHECK_FALSE(returns.take(press.handle, press.nonce, later).has_value());
@@ -130,4 +130,25 @@ TEST_CASE("a press's cookie is named after its handle")
 {
 	CHECK(auth::google_nonce_cookie_name("0123456789abcdef", false) == "northtown_google_0123456789abcdef");
 	CHECK(auth::google_nonce_cookie_name("0123456789abcdef", true) == "__Host-northtown_google_0123456789abcdef");
+}
+
+TEST_CASE("a press bound to its browser answers only for that browser")
+{
+	auth::google_returns returns;
+	const std::string    mine   = std::string(64, 'a');
+	const std::string    theirs = std::string(64, 'b');
+	const auto           bound  = returns.begin("http://localhost/claim/x", "state-bound", mine);
+	CHECK(returns.from_its_browser(bound.handle, &mine));
+	CHECK_FALSE(returns.from_its_browser(bound.handle, &theirs));
+	CHECK_FALSE(returns.from_its_browser(bound.handle, nullptr));
+	const std::string empty;
+	CHECK_FALSE(returns.from_its_browser(bound.handle, &empty));
+
+	// A press nobody bound (Sign in with Google) answers for any browser.
+	const auto unbound = returns.begin("http://localhost/members", "state-unbound");
+	CHECK(returns.from_its_browser(unbound.handle, &theirs));
+	CHECK(returns.from_its_browser(unbound.handle, nullptr));
+
+	// An unknown press is nobody's.
+	CHECK_FALSE(returns.from_its_browser("0123456789abcdef", &mine));
 }

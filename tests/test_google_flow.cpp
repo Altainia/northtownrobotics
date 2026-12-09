@@ -164,7 +164,7 @@ TEST_CASE("google_returns::holds answers the nonce of a live press and spends no
 {
 	auth::google_returns returns;
 	const auto           start = auth::google_returns::clock::now();
-	const auto           press = returns.begin("http://localhost/members", "http://localhost/?wtd=x", start);
+	const auto           press = returns.begin("http://localhost/members", "http://localhost/?wtd=x", {}, start);
 	CHECK(returns.holds(press.handle, press.nonce, start));
 	CHECK(returns.holds(press.handle, press.nonce, start));
 	CHECK_FALSE(returns.holds(press.handle, "", start));
@@ -389,6 +389,94 @@ TEST_CASE("a claim's finish leaves the landing page its one-shot notice")
 		}
 	}
 	CHECK(f.returns.told(token)->what == auth::google_returns::notice::set_up);
+}
+
+// ── A press from another browser (login CSRF, 2026-12-09) ──
+
+namespace
+{
+	std::string notice_token(const auth::google_http_answer& answer)
+	{
+		for(const auto& cookie: answer.set_cookies)
+		{
+			if(cookie.starts_with("northtown_google_said="))
+			{
+				auto token = cookie.substr(std::string{"northtown_google_said="}.size());
+				return token.substr(0, token.find(';'));
+			}
+		}
+		return {};
+	}
+} // namespace
+
+TEST_CASE("a code from a browser other than the one that loaded the page reaches no process")
+{
+	// A forged post into the attacker's own Wt session presses Link (or a
+	// claim's Google) from the victim's browser: the nonce is set in the
+	// victim's browser, which comes back holding it. The press was bound to
+	// the browser of the session that pressed, and the victim's is another.
+	google_fixture    f;
+	const std::string url        = "http://localhost:9120/?wtd=attacker&request=resource";
+	const std::string attackers  = std::string(64, 'a');
+	const std::string victims    = std::string(64, 'b');
+	const auto        press      = f.returns.begin("http://localhost:9120/account/google/link?wtd=attacker", url, attackers);
+	const std::string state      = f.google->service().encodeState(url);
+	const std::string code       = "the victim's code";
+
+	SECTION("another browser: refused, the press forgotten, and said")
+	{
+		cookies victim;
+		victim.jar[auth::google_nonce_cookie_name(press.handle, false)] = press.nonce;
+		victim.jar["northtown_browser"]                                  = victims;
+		const auto answer =
+		  auth::google_callback_answer(*f.google, &state, &code, nullptr, victim.lookup(), false, f.returns);
+		CHECK(answer.status == 302);
+		CHECK(answer.location == "/members");
+		CHECK(has_cookie(answer, "northtown_google_" + press.handle + "=;"));
+		CHECK_FALSE(f.returns.handle_for_state(url).has_value());
+		const auto heard = f.returns.told(notice_token(answer));
+		REQUIRE(heard.has_value());
+		CHECK(heard->what == auth::google_returns::notice::other_browser);
+	}
+	SECTION("no browser id at all: refused")
+	{
+		cookies victim;
+		victim.jar[auth::google_nonce_cookie_name(press.handle, false)] = press.nonce;
+		const auto answer =
+		  auth::google_callback_answer(*f.google, &state, &code, nullptr, victim.lookup(), false, f.returns);
+		CHECK(answer.location == "/members");
+		CHECK_FALSE(f.returns.handle_for_state(url).has_value());
+	}
+	SECTION("a cancel from another browser goes nowhere near the pressing page")
+	{
+		cookies victim;
+		victim.jar[auth::google_nonce_cookie_name(press.handle, false)] = press.nonce;
+		victim.jar["northtown_browser"]                                  = victims;
+		const std::string error = "access_denied";
+		const auto        answer =
+		  auth::google_callback_answer(*f.google, &state, nullptr, &error, victim.lookup(), false, f.returns);
+		CHECK(answer.location == "/members");
+		CHECK_FALSE(f.returns.handle_for_state(url).has_value());
+	}
+	SECTION("the browser that pressed: carried on as before")
+	{
+		cookies presser;
+		presser.jar[auth::google_nonce_cookie_name(press.handle, false)] = press.nonce;
+		presser.jar["northtown_browser"]                                  = attackers;
+		const auto answer =
+		  auth::google_callback_answer(*f.google, &state, &code, nullptr, presser.lookup(), false, f.returns);
+		CHECK(answer.location.starts_with("http://localhost:9120/?wtd=attacker&request=resource&state="));
+		CHECK(answer.set_cookies.empty());
+	}
+	SECTION("over HTTPS the browser id is read under its __Host- name")
+	{
+		cookies presser;
+		presser.jar[auth::google_nonce_cookie_name(press.handle, true)] = press.nonce;
+		presser.jar["__Host-northtown_browser"]                         = attackers;
+		const auto answer =
+		  auth::google_callback_answer(*f.google, &state, &code, nullptr, presser.lookup(), true, f.returns);
+		CHECK(answer.location.starts_with("http://localhost:9120/?wtd=attacker&request=resource&state="));
+	}
 }
 
 // ── The press handle is never trusted (fix round 3) ──
