@@ -460,7 +460,7 @@ TEST_CASE("a notice written by the writer reaches the outbox in the change's tra
 		auth::user_db db{path};
 		db.set_sign_in_notice_writer([](Wt::Dbo::Session& session, const auth::sign_in_notice& n) {
 			mail::enqueue_on(session,
-			                 mail::compose_sign_in_changed(n.address, auth::sign_in_change_words(n.change), "Dec 8"));
+			                 mail::compose_sign_in_changed(n.address, n.change, "Dec 8"));
 		});
 		const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 		REQUIRE(created.has_value());
@@ -484,7 +484,8 @@ TEST_CASE("a notice written by the writer reaches the outbox in the change's tra
 
 TEST_CASE("compose_sign_in_changed says what changed and when, and carries no link")
 {
-	const auto m = mail::compose_sign_in_changed("ada@example.org", "removed your password", "Dec 8, 3:00 pm");
+	const auto m =
+	  mail::compose_sign_in_changed("ada@example.org", auth::sign_in_change::password_removed, "Dec 8, 3:00 pm");
 	CHECK(m.to == "ada@example.org");
 	CHECK(m.kind == mail::message_kind::immediate);
 	CHECK(m.subject == "How you sign in to Northtown Robotics changed");
@@ -493,6 +494,29 @@ TEST_CASE("compose_sign_in_changed says what changed and when, and carries no li
 	CHECK(m.body.find("http") == std::string::npos);
 	CHECK(m.body.find("/members") == std::string::npos);
 	CHECK(m.body.find("claim/") == std::string::npos);
+}
+
+TEST_CASE("after Remove password the notice says the account now signs in only with Google")
+{
+	const auto m =
+	  mail::compose_sign_in_changed("ada@example.org", auth::sign_in_change::password_removed, "Dec 8, 3:00 pm");
+	CHECK(m.body == "On Dec 8, 3:00 pm, you removed your password on your Northtown Robotics account.\n\n"
+	                "If this was you, there is nothing to do. If it was not, contact a coach: your account now "
+	                "signs in only with Google, and a coach can send you a new link to set up a password.\n");
+	CHECK(m.body.find("Forgot your password") == std::string::npos);
+}
+
+TEST_CASE("after a Google link or unlink the notice keeps its wording")
+{
+	for(const auto change : {auth::sign_in_change::google_linked, auth::sign_in_change::google_unlinked})
+	{
+		const auto m = mail::compose_sign_in_changed("ada@example.org", change, "Dec 8");
+		CHECK(m.body == "On Dec 8, you " + std::string{auth::sign_in_change_words(change)} +
+		                  " on your Northtown Robotics account.\n\n"
+		                  "If this was you, there is nothing to do. If it was not, sign in on the team "
+		                  "website and check My account, choose \"Forgot your password?\" on its sign-in "
+		                  "page, or contact a coach.\n");
+	}
 }
 
 // ── Claims ─────────────────────────────────────────────────────────────────

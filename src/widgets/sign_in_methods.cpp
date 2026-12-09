@@ -732,7 +732,7 @@ namespace ui
 	void install_sign_in_notices(auth::user_db& users)
 	{
 		users.set_sign_in_notice_writer([&users](Wt::Dbo::Session& session, const auth::sign_in_notice& notice) {
-			mail::enqueue_on(session, mail::compose_sign_in_changed(notice.address, auth::sign_in_change_words(notice.change),
+			mail::enqueue_on(session, mail::compose_sign_in_changed(notice.address, notice.change,
 			                                                        notice_when(users, notice.user_id, notice.at)));
 		});
 	}
