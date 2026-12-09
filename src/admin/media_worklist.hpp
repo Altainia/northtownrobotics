@@ -73,8 +73,8 @@ namespace admin
 		// A draft's item title ("FRC"), for a sentence naming the draft;
 		// empty for every other kind.
 		std::string draft_of{};
-		// A `draft` reference that is someone's unsaved copy rather than a
-		// saved draft (preview-unsaved spec): nobody but its owner can change
+		// A `draft` reference that is someone's working copy rather than a
+		// saved draft (working-copy spec): nobody but its owner can change
 		// it, so advice never says to edit it and a person-photo takedown
 		// overrides it.
 		bool unsaved_copy{false};
@@ -135,7 +135,7 @@ namespace admin
 		std::vector<image_reference> uses;
 	};
 
-	// Sorted by key; each row's uses in `refs` order. Someone's unsaved copy
+	// Sorted by key; each row's uses in `refs` order. Someone's working copy
 	// is never a use here: only its owner can change what it names, and
 	// nobody else may see it, so a key only a copy names is not Missing (it
 	// still counts as a use everywhere an image is protected from deletion).

@@ -645,7 +645,7 @@ namespace admin
 		traits::erase(m_content, m_id);
 		m_revisions.record(traits::kind, m_id, to_json(*current), m_session.user_id, summary);
 		// Its draft goes with it: nothing could ever publish it. So does
-		// everyone's unsaved copy of it, which nobody could save or publish
+		// everyone's working copy of it, which nobody could save or publish
 		// either, and which would otherwise keep its images in use.
 		m_drafts.discard(traits::kind, m_id);
 		m_drafts.discard_unsaved_for_item(traits::kind, m_id);

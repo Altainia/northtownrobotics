@@ -214,7 +214,7 @@ TEST_CASE("image_keys_of counts a robot draft's hero and a sponsor draft's logo"
 	CHECK(admin::image_keys_of(event_draft).empty());
 }
 
-// ── Unsaved copies ──────────────────────────────────────────────────────────
+// ── Working copies ──────────────────────────────────────────────────────────
 
 TEST_CASE("a stored copy reads back its payload, apart from drafts and other kinds", "[draft_db][unsaved]")
 {
@@ -1033,5 +1033,14 @@ TEST_CASE("a draft domain at version 5 retires the copy's old base columns and k
 		CHECK(copy->base_item_revision == 9);
 		CHECK(copy->payload.raw_fields == std::map<std::string, std::string>{{"event-date", "10 Jan"}});
 		CHECK(copy->saved_at.isValid());
+		if(open == 0)
+		{
+			// Version 6's body again, over a table it has already rebuilt
+			// (as an interrupted stamp would leave it): the next open runs
+			// it and changes nothing.
+			Wt::Dbo::Transaction t{check};
+			check.execute("update schema_version set version = 5 where domain = 'draft'");
+			t.commit();
+		}
 	}
 }

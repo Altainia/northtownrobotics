@@ -66,7 +66,7 @@ namespace admin
 				                .draft_of  = subject->title});
 			}
 		}
-		// Unsaved copies count like drafts (preview-unsaved spec): one
+		// Working copies count like drafts (working-copy spec): one
 		// reference per item and key however many people hold a copy, named
 		// without its owner or what it holds.
 		std::set<std::tuple<entity_kind, long long, std::string>> copied;

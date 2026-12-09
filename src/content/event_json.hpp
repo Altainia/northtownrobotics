@@ -1,7 +1,7 @@
 #pragma once
 
 // Reading an event's three flags from JSON: the one rule for every reader
-// of event JSON (admin/entity_snapshot.cpp for drafts, unsaved copies and
+// of event JSON (admin/entity_snapshot.cpp for drafts, working copies and
 // History snapshots; content/seed_loader.cpp for fixtures and exports).
 // Header-only, beside derive_event_flags (event.hpp), which it falls back on.
 
@@ -13,7 +13,7 @@
 namespace content
 {
 	// An event's three flags, read after its times. JSON written before
-	// they existed (a draft, unsaved copy or History snapshot, an old
+	// they existed (a draft, working copy or History snapshot, an old
 	// export) lacks the keys, and when any is missing all three are worked
 	// out from the times (derive_event_flags), never defaulted to false.
 	inline void read_event_flags(const Wt::Json::Object& obj, event_entry& e)

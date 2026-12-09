@@ -326,7 +326,7 @@ namespace admin
 		}
 
 		// The image keys a payload of `kind` uses: the rule image_keys_of
-		// states, shared by a draft and an unsaved copy.
+		// states, shared by a draft and an working copy.
 		std::set<std::string> payload_image_keys(entity_kind kind, const draft_payload& payload)
 		{
 			std::set<std::string> keys;

@@ -1313,7 +1313,7 @@ namespace admin
 			}
 			// Drafts included: a draft that places the photo shows it the
 			// moment it is published, so a takedown keeps it and says which.
-			// Unsaved copies are not: a takedown overrides them, and the key
+			// Working copies are not: a takedown overrides them, and the key
 			// is stripped from each once the save has happened
 			// (strip_from_copies), since nobody but a copy's owner could
 			// otherwise ever let the photo go.
@@ -1370,7 +1370,7 @@ namespace admin
 			{
 				return {};
 			}
-			// Unsaved copies never keep a person's photo: see detach_person_photo.
+			// Working copies never keep a person's photo: see detach_person_photo.
 			const auto refs = without_copies(m_built_refs);
 			if(!photo_used_only_by_its_person(refs, asset_key))
 			{

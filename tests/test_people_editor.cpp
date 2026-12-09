@@ -2171,7 +2171,7 @@ TEST_CASE("a row whose photo a draft uses says so and offers no box", "[people_e
 	      "Their photo is used in a draft (Draft of the Title frc page), so it will be kept.");
 }
 
-TEST_CASE("a takedown overrides an unsaved copy naming the photo: the photo goes, the copy keeps its other typing",
+TEST_CASE("a takedown overrides an working copy naming the photo: the photo goes, the copy keeps its other typing",
           "[people_editor][person_photo][unsaved]")
 {
 	for(const auto& row: {staff_row, alumni_row})
@@ -2279,7 +2279,7 @@ TEST_CASE("a takedown still keeps a photo a saved draft uses, whatever copies do
 	CHECK_FALSE(fixture.drafts.find_unsaved(4242, admin::entity_kind::page, page)->photo_removed);
 }
 
-TEST_CASE("a Save that changes the photo, box ticked, overrides an unsaved copy naming the previous one",
+TEST_CASE("a Save that changes the photo, box ticked, overrides an working copy naming the previous one",
           "[people_editor][person_photo][unsaved]")
 {
 	Wt::Test::WTestEnvironment environment;

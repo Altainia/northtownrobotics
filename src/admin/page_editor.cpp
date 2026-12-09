@@ -422,7 +422,7 @@ namespace admin
 			long long m_page_id{0};
 
 			// What load() read: the live page, its draft, this person's
-			// unsaved copy of it (only when its snapshot reads), what is
+			// working copy of it (only when its snapshot reads), what is
 			// saved (the draft's snapshot, or the live page) and what the
 			// form starts from (the copy's snapshot, or what is saved).
 			std::optional<page_entry>   m_live;
@@ -1535,7 +1535,7 @@ namespace admin
 			m_content.delete_page(m_page_id);
 			m_revisions.record(entity_kind::page, m_page_id, to_json(before), m_session.user_id, summary);
 			// Its draft goes with it: nothing could ever publish it. So does
-			// everyone's unsaved copy of it, which nobody could save or publish
+			// everyone's working copy of it, which nobody could save or publish
 			// either, and which would otherwise keep its images in use.
 			m_drafts.discard(entity_kind::page, m_page_id);
 			m_drafts.discard_unsaved_for_item(entity_kind::page, m_page_id);

@@ -671,7 +671,7 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 	CHECK_FALSE(both.back().published);
 	CHECK_FALSE(fx.content.find_robot("new-robot").has_value());
 
-	// Unsaved copies of both robots, two people's of the one deleted.
+	// Working copies of both robots, two people's of the one deleted.
 	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, created.front().id, admin::draft_payload{}));
 	REQUIRE(test_support::put_copy(fx.drafts, me + 100, admin::entity_kind::robot, created.front().id, admin::draft_payload{}));
 	const auto other = fx.content.find_robot("new-robot-2", false);
@@ -694,7 +694,7 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 	REQUIRE(remaining.size() == 1);
 	CHECK(remaining.front().slug == "new-robot-2");
 	CHECK_FALSE(fx.content.find_robot_by_id(created.front().id).has_value());
-	// Every unsaved copy of it went with it; the other robot's stays.
+	// Every working copy of it went with it; the other robot's stays.
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, created.front().id).has_value());
 	CHECK_FALSE(fx.drafts.find_unsaved(me + 100, admin::entity_kind::robot, created.front().id).has_value());
 	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::robot, remaining.front().id).has_value());
@@ -2708,7 +2708,7 @@ TEST_CASE("item_draft_refusal refuses an event as Save draft does, in the same w
 	      refusal.led("The draft was not saved"));
 }
 
-// ── Unsaved copies (preview-unsaved spec): Preview keeps the typing ──────────
+// ── Working copies (working-copy spec): Preview shows the typing ──────────
 
 namespace
 {
@@ -3491,6 +3491,28 @@ TEST_CASE("a sponsor's Submit for review refuses a stale copy with the sentence 
 	      "version.");
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, s.id).has_value());
 	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::sponsor, s.id).has_value());
+}
+
+TEST_CASE("a sponsor's store after the sign-in ended elsewhere retires the tab and writes no copy", "[working]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me = fx.sign_in_as(auth::role::admin);
+	sponsor_entry  s;
+	s.name    = "Acme";
+	s.tier    = "Business";
+	s.url     = "https://acme.example";
+	s.id      = fx.content.add_sponsor(s);
+	auto ctx  = fx.context();
+	auto ed   = admin::make_sponsor_editor(s.id, ctx);
+
+	type_into(*ed, "sponsor-name", "Typed after the sign-in ended");
+	fx.session.token_hash = "ended-elsewhere";
+	store_typing(*ed, "sponsor-editor-form");
+	CHECK(fx.signed_out);
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::sponsor, s.id).has_value());
 }
 
 TEST_CASE("an event's unreadable date is kept as typed, restored, and refuses Submit, Publish and Preview", "[working]")

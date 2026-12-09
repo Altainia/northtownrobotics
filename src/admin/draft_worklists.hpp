@@ -40,7 +40,7 @@ namespace admin
 	// reference per draft and key, labelled and linked by its draft_subject,
 	// owner_id the item's id, draft_of its title. A key the tray holds is
 	// left out: a tray photo is not in the image list by design, so it is
-	// neither Missing nor a listed image's use. Every person's unsaved copy
+	// neither Missing nor a listed image's use. Every person's working copy
 	// counts the same way, as one reference per item and key labelled by
 	// unsaved_label ("Someone's unsaved changes to the robot Tim"): never its
 	// owner, never its own title. A copy's key counts only when its owner may
@@ -54,19 +54,19 @@ namespace admin
 	// The labels of the saved drafts in `refs` that use `key` ("Draft of the
 	// FRC page", "Draft of the robot Tim"), in `refs` order; empty when none
 	// does. A label, never a bare title, so a page and a robot of the same
-	// name are told apart. Never an unsaved copy: see copies_use.
+	// name are told apart. Never an working copy: see copies_use.
 	std::vector<std::string> drafts_using(const std::vector<image_reference>& refs, const std::string& key);
 
-	// Whether someone's unsaved copy in `refs` uses `key`.
+	// Whether someone's working copy in `refs` uses `key`.
 	bool copies_use(const std::vector<image_reference>& refs, const std::string& key);
 
-	// `refs` without the unsaved copies' references: what a person-photo
+	// `refs` without the working copies' references: what a person-photo
 	// takedown weighs, since it overrides copies (and strips the key from
 	// them, draft_db::strip_key_from_unsaved).
 	std::vector<image_reference> without_copies(const std::vector<image_reference>& refs);
 
 	// What any refusal says when the only thing in the way is someone's
-	// unsaved copy: true, and naming neither the owner nor the copy, which
+	// working copy: true, and naming neither the owner nor the copy, which
 	// only its owner can save or discard.
 	inline constexpr std::string_view copies_use_sentence =
 	  "Someone's unsaved changes use it; it can be removed once they save or discard them.";

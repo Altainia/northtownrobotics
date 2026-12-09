@@ -1156,7 +1156,7 @@ TEST_CASE("an image a robot draft's hero uses is not deleted, and the refusal na
 }
 
 
-// ── Unsaved copies (preview-unsaved spec: "It counts as a use of its images") ──
+// ── Working copies (working-copy spec: "It counts as a use of its images") ──
 
 TEST_CASE("the worklists count an image used only in a copy as used, never as Missing", "[worklist][drafts][unsaved]")
 {

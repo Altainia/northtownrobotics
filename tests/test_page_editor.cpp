@@ -850,7 +850,7 @@ TEST_CASE("deleting a page records the sections the delete cascades away, and re
 	const auto untouched = add_filled_section(fx, alumni, 1, "Another page's heading");
 	save_draft_as(fx, frc, "Drafted", me);
 	save_draft_as(fx, alumni, "Alumni draft", me);
-	// Two people's unsaved copies of the page, and one of the other page.
+	// Two people's working copies of the page, and one of the other page.
 	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::page, frc, admin::draft_payload{}));
 	REQUIRE(test_support::put_copy(fx.drafts, me + 100, admin::entity_kind::page, frc, admin::draft_payload{}));
 	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::page, alumni, admin::draft_payload{}));
@@ -867,7 +867,7 @@ TEST_CASE("deleting a page records the sections the delete cascades away, and re
 	CHECK_FALSE(fx.content.find_page_by_id(frc).has_value());
 	CHECK(fx.content.load_sections(frc).empty());
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, frc).has_value());
-	// Everyone's unsaved copy of it goes too.
+	// Everyone's working copy of it goes too.
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, frc).has_value());
 	CHECK_FALSE(fx.drafts.find_unsaved(me + 100, admin::entity_kind::page, frc).has_value());
 	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::page, alumni).has_value());
@@ -1559,7 +1559,7 @@ TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without a
 	}
 }
 
-// ── Unsaved copies (preview-unsaved spec): Preview keeps the typing ──────────
+// ── Working copies (working-copy spec): Preview shows the typing ──────────
 
 namespace
 {
@@ -1884,7 +1884,7 @@ TEST_CASE("each section's image fields start from its own place's words, never a
 	CHECK(value_of(*ed, "section-" + std::to_string(moved) + "-alt").empty());
 
 	// Nothing typed: nothing differs, though the words are in the fields, so
-	// Preview keeps no unsaved copy.
+	// Preview keeps no working copy.
 	click(*ed, "preview-draft");
 	CHECK_FALSE(fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page).has_value());
 }
@@ -2246,6 +2246,29 @@ TEST_CASE("a store after the sign-in ended retires the tab and writes nothing", 
 	store_typing(*ed);
 	CHECK(fx.signed_out);
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+}
+
+// The working-copy spec's rule: every store re-checks the sign-in, so typing
+// a tab sends after its sign-in ended (another browser's claim, a password
+// change, a Sign out) retires the tab and is never written under nobody.
+TEST_CASE("a store after the sign-in ended elsewhere retires the tab and writes no copy", "[working]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	auto           ctx  = fx.context();
+	auto           ed   = admin::make_page_editor("frc", ctx);
+
+	type_into(*ed, "page-title", "Typed after the sign-in ended");
+	// The account is still there; this tab's sign-in is not.
+	fx.session.token_hash = "ended-elsewhere";
+	store_typing(*ed);
+	CHECK(fx.signed_out);
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 }
 
 TEST_CASE("without JavaScript a press stores the form first, and an unchanged form keeps no copy", "[working]")

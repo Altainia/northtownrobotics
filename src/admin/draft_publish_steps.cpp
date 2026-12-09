@@ -496,7 +496,7 @@ namespace admin
 		const auto& payload = source->draft.payload;
 
 		// Every place the draft shows an image is described, as Save draft
-		// asks: a draft or unsaved copy saved before that rule, naming an
+		// asks: a draft or working copy saved before that rule, naming an
 		// image with no placement, is refused here rather than published
 		// with a place drawn as nothing. An item published as it stands
 		// writes no words, so it is not asked.

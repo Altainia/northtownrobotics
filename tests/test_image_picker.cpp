@@ -649,7 +649,7 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	CHECK(render(*screen).find("stays in the list until nothing refers to it") != std::string::npos);
 }
 
-TEST_CASE("the re-point summary says what is true of unsaved copies, naming nobody", "[picker][unsaved]")
+TEST_CASE("the re-point summary says what is true of working copies, naming nobody", "[picker][unsaved]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};

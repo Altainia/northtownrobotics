@@ -203,7 +203,7 @@ TEST_CASE("a photo a robot's draft uses names it as every other screen does", "[
 	CHECK(render(*widget).find("Used in the draft of the robot Tim") != std::string::npos);
 }
 
-TEST_CASE("a photo only someone's unsaved copy uses has no Delete, and the copy's owner is not named",
+TEST_CASE("a photo only someone's working copy uses has no Delete, and the copy's owner is not named",
           "[photo_tray_view][unsaved]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -314,7 +314,7 @@ TEST_CASE("a draft that took the photo since the page rendered refuses the press
 	CHECK(render(*widget).find("Used in the draft of the FRC page") != std::string::npos);
 }
 
-TEST_CASE("an unsaved copy that took the photo since the page rendered refuses the press, naming nobody",
+TEST_CASE("an working copy that took the photo since the page rendered refuses the press, naming nobody",
           "[photo_tray_view][unsaved]")
 {
 	Wt::Test::WTestEnvironment environment;

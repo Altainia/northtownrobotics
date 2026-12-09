@@ -216,9 +216,9 @@ namespace admin
 		// Newest saved first.
 		std::vector<draft_entry> all();
 
-		// Keys of from_tray placements over every draft and unsaved copy.
+		// Keys of from_tray placements over every draft and working copy.
 		std::set<std::string> tray_keys_in_use();
-		// image_keys_of over every draft and unsaved copy.
+		// image_keys_of over every draft and working copy.
 		std::set<std::string> keys_in_use();
 
 		// ── The item revision (table item_revision) ─────────────────────────
@@ -285,7 +285,7 @@ namespace admin
 		bool discard_unsaved_for_item(entity_kind kind, long long entity_id);
 		// Every copy the owner holds: their account is being deleted.
 		bool discard_unsaved_for_owner(long long owner);
-		// A person-photo takedown overrides unsaved copies: `key` leaves
+		// A person-photo takedown overrides working copies: `key` leaves
 		// every copy that names it (a page section's image key, a robot's
 		// hero and a sponsor's logo cleared; every placement of it and every
 		// album add of it dropped), and the rest of each copy stays. Saved

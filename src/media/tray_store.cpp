@@ -138,7 +138,7 @@ namespace media
 		try
 		{
 			const auto answer = tray.remove_after(id, [&](const tray_photo& photo) -> std::string {
-				// Under the write lock: drafts and unsaved copies are in this
+				// Under the write lock: drafts and working copies are in this
 				// database file too, so none can be saved between this answer
 				// and the row's delete.
 				if(in_use)

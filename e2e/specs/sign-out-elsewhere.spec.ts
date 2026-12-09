@@ -10,6 +10,7 @@ import {
 import { CLAIM_LINK, createAccount, deleteAccountIfPresent, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
+import { workingCopyOf } from '../draft-fixtures';
 import { clickSettled, gotoSettled, reloadSettled, submitForm } from '../wt-helpers';
 
 // A tab whose sign-in has been ended somewhere else (a claim link redeemed, a
@@ -584,6 +585,44 @@ test.describe('sign out elsewhere', () => {
       await clickSettled(page, '#discard-mine');
       await clickSettled(page, '#discard-mine-confirm');
       await expect(page.locator('#sponsor-name')).toHaveValue(before);
+    } finally {
+      await a.close();
+    }
+  });
+
+  // The working-copy spec: every store re-checks the sign-in. Typing in a
+  // drafted editor after the sign-in ended elsewhere is sent by the autosave
+  // with nobody pressing anything; that store retires the tab and writes no
+  // copy, under this account or anyone's.
+  test('an autosave after the sign-in ended signs the tab out and stores nothing', async ({ browser }) => {
+    const member = await freshMember(browser, 'autosave', 'Admin');
+    const a = await newContext(browser);
+    try {
+      const page = await a.newPage();
+      await signIn(page, member);
+      await expect(page.locator('.account-panel')).toBeVisible();
+      await gotoSettled(page, '/admin/sponsors');
+      const href = await page.locator('main a[href*="/admin/sponsors/"]').first().getAttribute('href');
+      expect(href, 'no sponsor to edit').toBeTruthy();
+      const editor = new URL(href!, page.url()).pathname;
+      await gotoSettled(page, editor);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const name = page.locator('#sponsor-name');
+      const before = await name.inputValue();
+
+      await claimElsewhere(browser, member.username, SECOND_PASSWORD);
+
+      // Typing only: the store is the script's, about two seconds later.
+      await name.fill(`${before} (typed after the sign-in ended)`);
+      await expectSignedOutNotice(page);
+      expect(workingCopyOf(member.username, 'sponsor')).toBeNull();
+
+      // Signed in again, the editor shows what is saved, not the typing.
+      await signInHere(page, { username: member.username, password: SECOND_PASSWORD });
+      await expect(page).toHaveURL(new RegExp(`${editor}$`));
+      await expect(page.locator('#sponsor-name')).toHaveValue(before);
+      await expect(page.locator('#discard-mine')).toBeHidden();
+      expect(workingCopyOf(member.username, 'sponsor')).toBeNull();
     } finally {
       await a.close();
     }
