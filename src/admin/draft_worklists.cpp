@@ -196,16 +196,16 @@ namespace admin
 					tray_keys.insert(placement.key);
 				}
 			}
-			rows.push_back({.kind        = subject->kind,
-			                .entity_id   = subject->id,
-			                .title       = subject->title,
+			rows.push_back({.kind         = subject->kind,
+			                .entity_id    = subject->id,
+			                .title        = subject->title,
 			                .editor_path  = subject->editor_path,
 			                .preview_path = subject->editor_path + "/preview/draft",
-			                .live        = subject->live,
-			                .saved_by    = auth::display_name_for(ctx.users, draft.saved_by),
-			                .saved_at    = draft.saved_at,
-			                .tray_photos = static_cast<int>(tray_keys.size()),
-			                .needs_input = needs_input_in_draft(draft)});
+			                .live         = subject->live,
+			                .saved_by     = auth::display_name_for(ctx.users, draft.saved_by),
+			                .saved_at     = draft.saved_at,
+			                .tray_photos  = static_cast<int>(tray_keys.size()),
+			                .needs_input  = needs_input_in_draft(draft)});
 		}
 		return rows;
 	}

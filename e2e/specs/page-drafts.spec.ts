@@ -563,6 +563,9 @@ test.describe('Page drafts', () => {
       await clickSettled(page, '#working-retry');
       await expectAllSaved(page);
       await expect(page.locator('#working-retry')).toBeHidden();
+      // The failure is no longer said: "All changes saved" never sits under
+      // "couldn't be saved".
+      await expect(page.locator('#page-editor-summary')).toBeHidden();
       expect(workingCopyOf(own.username, 'page')).toContain(typed);
 
       // Failing again, the next change retries by itself, and Leave leaves.

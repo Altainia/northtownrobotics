@@ -2941,7 +2941,7 @@ TEST_CASE("Submit for review ends the copy")
 	CHECK(text_of(*ed, "robot-editor-live") == "Submitted for review.");
 }
 
-TEST_CASE("Publish from a loaded copy submits it first, publishes, and ends the copy")
+TEST_CASE("Publish from a loaded copy submits it on Publish, publishes, and ends the copy")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2955,21 +2955,31 @@ TEST_CASE("Publish from a loaded copy submits it first, publishes, and ends the 
 	auto ed  = admin::make_robot_editor(robot, ctx);
 	REQUIRE(ed != nullptr);
 	click(*ed, "publish-robot");
-	// Saved into the draft before the question: the copy has done its job.
-	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+	// Asked about the copy, which is still this person's alone.
+	CHECK(text_of(*ed, "publish-summary") == "Changed season");
+	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+	click(*ed, "confirm-keep");
+	// Cancelled: nothing handed over.
+	CHECK(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+	CHECK(fx.content.find_robot_by_id(robot)->season != "Kept");
+
+	click(*ed, "publish-robot");
 	click(*ed, "publish-confirm");
 	CHECK(fx.content.find_robot_by_id(robot)->season == "Kept");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 
-	// A copy holding just what the draft holds: the press's store finds it
-	// is the draft again and ends it, and the draft is published.
+	// A copy holding just what the draft holds: kept through the question,
+	// handed over (changing nothing) and ended by the confirm, and the draft
+	// is published.
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Same"), std::nullopt, me,
 	                       0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
 	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Same")));
 	auto same = admin::make_robot_editor(robot, ctx);
 	click(*same, "publish-robot");
-	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+	CHECK(fx.drafts.find(admin::entity_kind::robot, robot)->version == version);
 	click(*same, "publish-confirm");
 	CHECK(fx.content.find_robot_by_id(robot)->season == "Same");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());

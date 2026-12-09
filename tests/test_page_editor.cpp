@@ -710,6 +710,41 @@ TEST_CASE("without JavaScript a confirmation is part of the page, not a popup")
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 }
 
+TEST_CASE("Discard draft… says it takes the presser's own changes with it, when they have some")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	save_draft_as(fx, page, "Drafted", me + 100);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	auto* const dialog = find_by_id<ui::modal_dialog>(*ed, "editor-dialog");
+	REQUIRE(dialog != nullptr);
+
+	// No changes of their own: the question says nothing about them.
+	click(*ed, "discard-draft");
+	REQUIRE(dialog->is_open());
+	CHECK(text_of(*ed, "editor-confirm-question") == "Discard this draft? The live page is not affected.");
+	click(*ed, "confirm-keep");
+
+	// Typed since (and stored as typed): the question says those go too.
+	type_into(*ed, "page-title", "Mine, not submitted");
+	store_typing(*ed);
+	REQUIRE(copy_of(fx, me, page).has_value());
+	click(*ed, "discard-draft");
+	REQUIRE(dialog->is_open());
+	CHECK(text_of(*ed, "editor-confirm-question") ==
+	      "Discard this draft? The live page is not affected. Your changes that aren't submitted are discarded too.");
+	click(*ed, "discard-draft-confirm");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+}
+
 TEST_CASE("Discard draft… keeps a draft saved again while the question was open")
 {
 	const bool ajax = GENERATE(true, false);
@@ -990,16 +1025,16 @@ TEST_CASE("Publish… asks first, naming what changes and every NEEDS-INPUT fiel
 	CHECK(value_of(*ed, "page-title") == "FRC, drafted");
 }
 
-TEST_CASE("Save & publish saves what is typed first, then asks")
+TEST_CASE("Publish… asks about what is typed, and hands it to the draft only on Publish")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
-	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto page = fx.add_page("frc", true);
-	auto       ctx  = fx.context();
-	auto       ed   = admin::make_page_editor("frc", ctx);
+	const auto     me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto     page = fx.add_page("frc", true);
+	auto           ctx  = fx.context();
+	auto           ed   = admin::make_page_editor("frc", ctx);
 	REQUIRE(ed != nullptr);
 
 	// Nothing new: nothing to publish, and nothing asked.
@@ -1009,15 +1044,90 @@ TEST_CASE("Save & publish saves what is typed first, then asks")
 
 	type_into(*ed, "page-title", "Typed, then published");
 	click(*ed, "publish-page");
-	CHECK(draft_of(fx, page).page.title == "Typed, then published");
-	CHECK(find_by_id<ui::modal_dialog>(*ed, "editor-dialog")->is_open());
+	auto* const dialog = find_by_id<ui::modal_dialog>(*ed, "editor-dialog");
+	CHECK(dialog->is_open());
+	// The question describes what is typed, and nothing is handed over yet:
+	// the copy is still this person's alone.
+	CHECK(text_of(*ed, "publish-summary") == "Changed title");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	REQUIRE(copy_of(fx, me, page).has_value());
+	CHECK(copy_of(fx, me, page)->page.title == "Typed, then published");
 	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
 
+	// Keep editing: still no draft, the copy and the typing kept.
+	click(*ed, "confirm-keep");
+	CHECK_FALSE(dialog->is_open());
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(copy_of(fx, me, page)->page.title == "Typed, then published");
+	CHECK(value_of(*ed, "page-title") == "Typed, then published");
+
+	click(*ed, "publish-page");
 	click(*ed, "publish-confirm");
 	CHECK(fx.content.find_page_by_id(page)->title == "Typed, then published");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
 	const auto history = fx.revisions.history_for(admin::entity_kind::page, page);
 	REQUIRE(history.size() == 1);
 	CHECK(history.front().summary == "Changed title");
+}
+
+TEST_CASE("Publish… cancelled leaves someone else's submitted draft as it was")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     page    = fx.add_page("frc", true);
+	const auto     drafter = sign_in_drafter(fx);
+	save_draft_as(fx, page, "Drafted title", drafter);
+	const auto submitted = fx.drafts.find(admin::entity_kind::page, page);
+	REQUIRE(submitted.has_value());
+	const auto me  = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	auto       ctx = fx.context();
+	auto       ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	type_into(*ed, "page-title", "The coach's title");
+	click(*ed, "publish-page");
+	REQUIRE(find_by_id<ui::modal_dialog>(*ed, "editor-dialog")->is_open());
+	click(*ed, "confirm-keep");
+
+	const auto after = fx.drafts.find(admin::entity_kind::page, page);
+	REQUIRE(after.has_value());
+	CHECK(after->version == submitted->version);
+	CHECK(after->saved_by == drafter);
+	CHECK(draft_of(fx, page).page.title == "Drafted title");
+	CHECK(copy_of(fx, me, page)->page.title == "The coach's title");
+
+	// Published: the coach's copy goes in over the draft, then live.
+	click(*ed, "publish-page");
+	click(*ed, "publish-confirm");
+	CHECK(fx.content.find_page_by_id(page)->title == "The coach's title");
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+}
+
+TEST_CASE("without JavaScript, typing posted with the publish confirmation is stored and published")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	auto           ctx  = fx.context();
+	auto           ed   = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	type_into(*ed, "page-title", "Typed first");
+	click(*ed, "publish-page");
+	REQUIRE(find_by_id<Wt::WPushButton>(*ed, "publish-confirm") != nullptr);
+	// More typed into the page before its Publish is pressed: the post
+	// carries it, and it is what goes live.
+	type_into(*ed, "page-title", "Typed again");
+	click(*ed, "publish-confirm");
+	CHECK(fx.content.find_page_by_id(page)->title == "Typed again");
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
 }
 
 TEST_CASE("without JavaScript the publish confirmation is part of the page, with its summary")
@@ -2228,6 +2338,29 @@ TEST_CASE("a failed store is reported, and the next store writes the typing", "[
 	CHECK(value_of(*ed, "page-title") == "Typed title");
 	store_typing(*ed);
 	CHECK(copy_of(fx, me, page)->page.title == "Typed title");
+	// Saved after all: the failure is no longer said, so "All changes saved"
+	// never sits under "couldn't be saved".
+	CHECK(summary->isHidden());
+
+	// The same after a failure nobody pressed for, recovered by the next
+	// store (unchanged now, since what failed is what is stored).
+	{
+		refuse_copies refusing{fx.db_path};
+		type_into(*ed, "page-title", "Typed again");
+		store_typing(*ed);
+		CHECK_FALSE(summary->isHidden());
+	}
+	store_typing(*ed);
+	CHECK(summary->isHidden());
+	CHECK(copy_of(fx, me, page)->page.title == "Typed again");
+
+	// A press's own refusal is not a store's failure: a store leaves it.
+	type_into(*ed, "page-title", "");
+	click(*ed, "save-draft");
+	CHECK(text_of(*ed, "page-editor-summary") == "The draft was not saved: the page needs a title.");
+	type_into(*ed, "page-title", "Typed once more");
+	store_typing(*ed);
+	CHECK_FALSE(summary->isHidden());
 }
 
 TEST_CASE("a store after the sign-in ended retires the tab and writes nothing", "[working]")

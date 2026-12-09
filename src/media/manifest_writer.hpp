@@ -35,7 +35,7 @@ namespace media
 	// whether an image exists cannot be told, so every place is asked). A key
 	// naming nothing is a missing image, and its place is not asked (the
 	// Missing-descriptions worklist names it once the image arrives). The one
-	// rule for Save draft and Publish (admin::places_with_images, which adds
+	// rule for Submit for review and Publish (admin::places_with_images, which adds
 	// the tray) and a person's photo on People.
 	inline bool has_image_to_describe(const loaded_manifest& loaded, std::string_view key)
 	{

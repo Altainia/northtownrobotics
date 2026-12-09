@@ -67,7 +67,8 @@ namespace admin
 		                           .payload   = [this] { return payload_now(); },
 		                           .rebuilt   = [this] { rebuilt(); },
 		                           .report    = [this](const std::string& message) { report(message); },
-		                           .alert     = [this](const std::string& message) { status().alert(message); }});
+		                           .alert     = [this](const std::string& message) { status().alert(message); },
+		                           .withdraw  = [this](const std::string& message) { status().withdraw(message); }});
 		m_frame->set_focus_target(m_title_text);
 	}
 
@@ -194,20 +195,13 @@ namespace admin
 		{
 			return false;
 		}
-		if(const auto stale = m_frame->stale_sentence(); stale.has_value())
-		{
-			report(*stale);
-			return std::nullopt;
-		}
-		auto state = form_state();
-		// What the entry cannot hold first, naming the field, then Submit's
-		// own checks.
-		if(!previewable(state, refused) || !valid(state, refused))
+		const auto state = submittable(refused);
+		if(!state.has_value())
 		{
 			return std::nullopt;
 		}
 		// The draft never holds raw fields: the payload is the entry's.
-		const auto payload  = payload_for(state, form_placements(state), m_album_changes);
+		const auto payload  = payload_for(*state, form_placements(*state), m_album_changes);
 		const auto based_on = m_draft.has_value() ? m_draft->based_on_revision
 		                                          : m_revisions.latest_revision_id(traits::kind, m_id).value_or(0);
 		// Version-checked against the draft this editor loaded: two Submit
@@ -229,6 +223,25 @@ namespace admin
 		m_frame->end_copy();
 		rebuilt();
 		return true;
+	}
+
+	template<typename Entry>
+	std::optional<Entry> draft_item_editor<Entry>::submittable(const std::string& refused)
+	{
+		if(const auto stale = m_frame->stale_sentence(); stale.has_value())
+		{
+			report(*stale);
+			return std::nullopt;
+		}
+		auto state = form_state();
+		// What the entry cannot hold first, naming the field, then Submit's
+		// own checks (which complete what they pass: a sponsor's bare
+		// domain).
+		if(!previewable(state, refused) || !valid(state, refused))
+		{
+			return std::nullopt;
+		}
+		return state;
 	}
 
 	template<typename Entry>
@@ -512,27 +525,39 @@ namespace admin
 		{
 			return;
 		}
-		// This person's copy goes into the draft first, and the draft is
-		// what the question describes and the confirm publishes.
-		if(!submit_typing("Nothing was published",
-		                  "Your changes could not be submitted, so nothing was published. Try again in a moment.")
-		      .has_value())
+		// This person's copy is what the question describes, and the
+		// confirm submits it, then publishes: asked about here, it is
+		// checked as Submit checks it, but handed over only on Publish, so a
+		// cancelled question leaves it private and the draft untouched.
+		const bool           with_copy = m_frame->has_copy();
+		std::optional<Entry> checked;
+		if(with_copy)
 		{
-			return;
+			checked = submittable("Nothing was published");
+			if(!checked.has_value())
+			{
+				return;
+			}
 		}
-		if(!m_draft.has_value() && m_live->published)
+		if(!with_copy && !m_draft.has_value() && m_live->published)
 		{
 			report("There is nothing new to publish.");
 			return;
 		}
-		if(m_draft_unreadable)
+		// A copy replaces an unreadable draft when it is submitted.
+		if(!with_copy && m_draft_unreadable)
 		{
 			report("The saved draft could not be read, so it cannot be published. Submit for review replaces it with "
 			       "what this form shows.");
 			return;
 		}
 
-		const auto preview = m_words.describe(m_ctx, m_id);
+		std::optional<draft_payload> pending;
+		if(checked.has_value())
+		{
+			pending = payload_for(*checked, form_placements(*checked), m_album_changes);
+		}
+		const auto preview = m_words.describe(m_ctx, m_id, pending.has_value() ? &*pending : nullptr);
 		// What the question describes is what may be published: a draft
 		// saved before the press, where there was none, is refused.
 		const auto version = std::optional<int>{m_draft.has_value() ? m_draft->version : expect_no_draft};
@@ -548,18 +573,32 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::publish_now(std::optional<int> draft_version)
 	{
-		if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+		if(!may_publish("published") || !stored_first())
 		{
 			return;
 		}
-		const auto result = m_words.publish(m_ctx, m_id, {}, draft_version);
+		// The copy goes into the draft now, version-checked against the
+		// draft the question described (submit_typing's save compares with
+		// the draft this editor loaded, which is that one): Submit's
+		// refusals, a stale copy or a draft saved since are said as at the
+		// press, and nothing is published.
+		const auto submitted = submit_typing("Nothing was published", "Your changes could not be submitted, so "
+		                                                              "nothing was published. Try again in a moment.");
+		if(!submitted.has_value())
+		{
+			return;
+		}
+		const auto expected = *submitted && m_draft.has_value() ? std::optional<int>{m_draft->version} : draft_version;
+		const auto result   = m_words.publish(m_ctx, m_id, {}, expected);
+		// Handed over, then not published: the person's changes are in the
+		// draft now, which the form shows.
+		const auto lead = *submitted ? std::string{"Your changes were submitted for review. "} : std::string{};
 		switch(result.outcome)
 		{
 		case publish_outcome::published:
 		case publish_outcome::albums_failed:
-			// Published: this person's copy was handed to the draft first,
-			// and any typed since the question was asked is over a draft that
-			// is gone now.
+			// Published: any copy begun since (another tab's typing over the
+			// draft just published) is over a draft that is gone now.
 			m_frame->end_copy();
 			rebuilt();
 			if(result.outcome == publish_outcome::published)
@@ -578,11 +617,11 @@ namespace admin
 				// controls with the refusal.
 				rebuilt();
 			}
-			report(result.message);
+			report(lead + result.message);
 			return;
 		case publish_outcome::media_failed:
 		case publish_outcome::content_failed:
-			report(result.message);
+			report(lead + result.message);
 			return;
 		}
 	}

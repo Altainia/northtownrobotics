@@ -100,6 +100,10 @@ namespace admin
 		// for (status_region::alert: announced, the focus left in the field).
 		std::function<void(const std::string&)> report;
 		std::function<void(const std::string&)> alert;
+		// A store that landed after a failure was said: the failure's words
+		// are withdrawn (status_region::withdraw, silent), so the bar's "All
+		// changes saved" never sits under "couldn't be saved".
+		std::function<void(const std::string&)> withdraw;
 	};
 
 	// The Publish confirmation's details (confirmation::details): what
@@ -308,6 +312,8 @@ namespace admin
 		// working_copy.js's state after a store: `seq` 0 for a press's.
 		void tell_browser(int seq, store_outcome outcome);
 		void show_discard_mine();
+		// working_hooks::withdraw for the failure a store says.
+		void withdraw_failure();
 
 		std::string                 m_form_id;
 		frame_words                 m_words;

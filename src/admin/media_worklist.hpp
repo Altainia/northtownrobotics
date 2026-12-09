@@ -158,9 +158,9 @@ namespace admin
 	// whose image is in the image list (`doc`) and whose words are not
 	// described() — a content place with no "places" entry for this image, an
 	// album photo, alumnus or coach with blank words and Decorative unticked.
-	// A key the image list lacks is Missing, never this; a draft or unsaved
+	// A key the image list lacks is Missing, never this; a draft or working
 	// copy (words nullopt) is never this either: its words are its
-	// placements, which Save draft and Publish already ask for. In `refs`
+	// placements, which Submit for review and Publish already ask for. In `refs`
 	// order, each carrying its edit_path.
 	std::vector<image_reference> find_undescribed_places(const std::vector<image_reference>& refs,
 	                                                     const media::manifest_document&     doc);

@@ -54,7 +54,7 @@ namespace admin
 	// The labels of the saved drafts in `refs` that use `key` ("Draft of the
 	// FRC page", "Draft of the robot Tim"), in `refs` order; empty when none
 	// does. A label, never a bare title, so a page and a robot of the same
-	// name are told apart. Never an working copy: see copies_use.
+	// name are told apart. Never a working copy: see copies_use.
 	std::vector<std::string> drafts_using(const std::vector<image_reference>& refs, const std::string& key);
 
 	// Whether someone's working copy in `refs` uses `key`.

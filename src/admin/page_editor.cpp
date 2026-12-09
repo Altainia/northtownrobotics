@@ -348,6 +348,9 @@ namespace admin
 			// submit_typing): false, nothing to hand over; true, handed over
 			// and rebuilt; nullopt, refused and reported, the typing kept.
 			std::optional<bool> submit_typing(const std::string& refused, const std::string& failed);
+			// Whether the copy may be handed over now: not stale, and passing
+			// Submit's checks. False: reported, the typing kept.
+			bool submittable(const std::string& refused);
 			void build_title();
 			// What the shared frame shows: the live row, the draft, and this
 			// session's rights as they are now.
@@ -368,9 +371,14 @@ namespace admin
 			void discard_draft(int version);
 			void remove_page();
 
-			// Publish… (and Save & publish…): saves what is typed first, then
-			// asks with the summary and the lists; publish_now runs it.
+			// Publish…: stores the form and asks, with the summary and the
+			// lists describing the draft as the confirm will make it; nothing
+			// is handed over yet, so a cancelled question leaves the copy
+			// private and the draft as it was.
 			void start_publish();
+			// The confirm: stores the form again (a plain page posts it with
+			// the answer), submits the copy under the draft version the
+			// question described (`draft_version`), then publishes.
 			void publish_now(std::optional<int> draft_version);
 			void unpublish_now();
 			// The editor's re-check for a publish-rights press: false (and
@@ -384,11 +392,11 @@ namespace admin
 			// What page_draft_refusal compares `state` with: the live
 			// sections as they are now, and the readable saved draft's.
 			page_draft_base draft_base() const;
-			// Save draft's checks (page_draft_refusal), which every write of
-			// what is typed asks (Save draft, Save & publish, Unpublish, an
-			// album change): false, with the fields marked and the reason
-			// reported led by `refused` ("The draft was not saved"), when it
-			// may not go ahead.
+			// Submit for review's checks (page_draft_refusal), which every
+			// hand-over of the copy asks (Submit for review, Publish… at the
+			// press and again at its confirm, Unpublish): false, with the
+			// fields marked and the reason reported led by `refused` ("The
+			// draft was not saved"), when it may not go ahead.
 			bool valid_draft(const page_snapshot& state, const std::string& refused = "The draft was not saved");
 			// The placements a write of `state` carries (drafts spec §4): the
 			// album ones, and each section's only while that section is in
@@ -526,7 +534,8 @@ namespace admin
 			                           .payload   = [this] { return payload_now(); },
 			                           .rebuilt   = [this] { rebuilt(); },
 			                           .report    = [this](const std::string& message) { report(message); },
-		                           .alert     = [this](const std::string& message) { status().alert(message); }});
+			                           .alert     = [this](const std::string& message) { status().alert(message); },
+			                           .withdraw  = [this](const std::string& message) { status().withdraw(message); }});
 			// The page's title: the control that opened a confirmation may be
 			// rebuilt away.
 			m_frame->set_focus_target(m_title_text);
@@ -606,13 +615,7 @@ namespace admin
 			{
 				return false;
 			}
-			if(const auto stale = m_frame->stale_sentence(); stale.has_value())
-			{
-				report(*stale);
-				return std::nullopt;
-			}
-			const auto state = form_state();
-			if(!valid_draft(state, refused))
+			if(!submittable(refused))
 			{
 				return std::nullopt;
 			}
@@ -640,6 +643,16 @@ namespace admin
 			m_frame->end_copy();
 			rebuilt();
 			return true;
+		}
+
+		bool page_editor_screen::submittable(const std::string& refused)
+		{
+			if(const auto stale = m_frame->stale_sentence(); stale.has_value())
+			{
+				report(*stale);
+				return false;
+			}
+			return valid_draft(form_state(), refused);
 		}
 
 		void page_editor_screen::load()
@@ -1603,27 +1616,31 @@ namespace admin
 				return;
 			}
 
-			// This person's copy goes into the draft first, and the draft is
-			// what the question describes and the confirm publishes.
-			if(!submit_typing("The draft was not saved",
-			                  "Your changes could not be submitted, so nothing was published. Try again in a moment.")
-			      .has_value())
+			// This person's copy is what the question describes, and the
+			// confirm submits it, then publishes: asked about here, it is
+			// checked as Submit checks it, but handed over only on Publish,
+			// so a cancelled question leaves it private and the draft
+			// untouched.
+			const bool with_copy = m_frame->has_copy();
+			if(with_copy && !submittable("The draft was not saved"))
 			{
 				return;
 			}
-			if(!m_draft.has_value() && m_live->published)
+			if(!with_copy && !m_draft.has_value() && m_live->published)
 			{
 				report("There is nothing new to publish.");
 				return;
 			}
-			if(m_draft_unreadable)
+			// A copy replaces an unreadable draft when it is submitted.
+			if(!with_copy && m_draft_unreadable)
 			{
 				report("The saved draft could not be read, so it cannot be published. Submit for review replaces it "
 				       "with what this form shows.");
 				return;
 			}
 
-			const auto preview = describe_publish(m_ctx, m_page_id);
+			const auto pending = with_copy ? std::optional<draft_payload>{payload_now()} : std::nullopt;
+			const auto preview = describe_publish(m_ctx, m_page_id, pending.has_value() ? &*pending : nullptr);
 			// No draft: the page as it stands goes back on the site.
 			// What the question describes is what may be published: a draft
 			// saved before the press, where there was none, is refused.
@@ -1639,20 +1656,36 @@ namespace admin
 
 		void page_editor_screen::publish_now(std::optional<int> draft_version)
 		{
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			if(!may_publish("published") || !stored_first())
 			{
 				return;
 			}
+			// The copy goes into the draft now, version-checked against the
+			// draft the question described (submit_typing's save compares
+			// with the draft this editor loaded, which is that one): Submit's
+			// refusals, a stale copy or a draft saved since are said as at the
+			// press, and nothing is published.
+			const auto submitted =
+			  submit_typing("The draft was not saved",
+			                "Your changes could not be submitted, so nothing was published. Try again in a moment.");
+			if(!submitted.has_value())
+			{
+				return;
+			}
+			const auto expected =
+			  *submitted && m_draft.has_value() ? std::optional<int>{m_draft->version} : draft_version;
 			const auto old_slug = m_live.has_value() ? m_live->slug : std::string{};
-			const auto result   = publish_page_draft(m_ctx, m_page_id, {}, draft_version);
+			const auto result   = publish_page_draft(m_ctx, m_page_id, {}, expected);
+			// Handed over, then not published: the person's changes are in
+			// the draft now, which the form shows.
+			const auto lead = *submitted ? std::string{"Your changes were submitted for review. "} : std::string{};
 			switch(result.outcome)
 			{
 			case publish_outcome::published:
 			case publish_outcome::albums_failed:
 			{
-				// Published: this person's copy was handed to the draft
-				// first, and any typed since the question was asked is over
-				// a draft that is gone now.
+				// Published: any copy begun since (another tab's typing over
+				// the draft just published) is over a draft that is gone now.
 				m_frame->end_copy();
 				rebuilt();
 				if(result.outcome == publish_outcome::published)
@@ -1682,11 +1715,11 @@ namespace admin
 					// publish controls with the refusal.
 					rebuilt();
 				}
-				report(result.message);
+				report(lead + result.message);
 				return;
 			case publish_outcome::media_failed:
 			case publish_outcome::content_failed:
-				report(result.message);
+				report(lead + result.message);
 				return;
 			}
 		}

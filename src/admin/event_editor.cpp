@@ -38,7 +38,8 @@
 
 namespace admin
 {
-	// The editor's words, which the preview of unsaved changes asks Publish… in too.
+	// The editor's words: its title, its Publish… and Unpublish… questions
+	// and its publish functions (draft_item_editor.hpp's item_editor_words).
 	template<>
 	const item_editor_words& item_words<event_entry>()
 	{

@@ -227,7 +227,7 @@ namespace admin
 					uses.emplace(key, label);
 				}
 			}
-			// An working copy holds its photos as a draft does, named
+			// A working copy holds its photos as a draft does, named
 			// without its owner ("someone's unsaved changes to the robot
 			// Tim"): the copy is private, but whoever cannot delete the
 			// photo is told why.

@@ -45,12 +45,11 @@ namespace admin
 		// The kind's publish functions (draft_publish.hpp).
 		publish_result (*publish)(const render_context&, long long, const publish_hooks&, std::optional<int>);
 		bool (*unpublish)(const render_context&, long long);
-		publish_preview (*describe)(const render_context&, long long);
+		publish_preview (*describe)(const render_context&, long long, const draft_payload*);
 	};
 
 	// Each kind's words, defined beside its editor (robot_editor.cpp,
-	// sponsor_editor.cpp, event_editor.cpp): the editor says them, and the
-	// preview of unsaved changes asks Publish… in the same words.
+	// sponsor_editor.cpp, event_editor.cpp): the editor says them.
 	template<typename Entry>
 	const item_editor_words& item_words();
 	template<>
@@ -63,11 +62,12 @@ namespace admin
 	// One item's editor on drafts (drafts spec §7, Part B), written once for
 	// robots, sponsors and events: the title with its pills, the frame's
 	// banner, bar, "This <noun>" block and confirmations, and every handler
-	// they call — Save draft (version-checked: a draft saved since this
-	// editor loaded it is refused and the typing kept), Discard draft…,
-	// Publish… (Save & publish… when the form differs from what was
-	// loaded), Unpublish… and Delete <noun>…. Every write is the draft; only
-	// Publish changes the item on the site.
+	// they call — Submit for review (version-checked: a draft saved since
+	// this editor loaded it is refused and the typing kept), Discard draft…,
+	// Publish… (asking about the person's copy, which its confirm submits
+	// before publishing), Unpublish… and Delete <noun>…. Typing is the
+	// person's working copy until a hand-over; only Publish changes the item
+	// on the site.
 	//
 	// The ids are spelled from the noun: form <noun>-editor-form, title
 	// <noun>-editor-title, status <noun>-editor-summary and
@@ -145,6 +145,11 @@ namespace admin
 		// typing kept), with valid()'s sentences led by `refused` and a
 		// failed write said as `failed`. The form must be stored first.
 		std::optional<bool> submit_typing(const std::string& refused, const std::string& failed);
+		// The copy's entry as it would be handed over now: not stale, and
+		// passing what the entry can hold and Submit's checks (completed as
+		// they complete it). nullopt: reported (with `refused` leading
+		// valid()'s sentences), the typing kept.
+		std::optional<Entry> submittable(const std::string& refused);
 		// An album change from the album editor: a store like any other.
 		album_write write_typed(const std::function<void(std::vector<placement>&)>& edit,
 		                        std::vector<album_change>                          changes);
@@ -171,7 +176,13 @@ namespace admin
 		void preview_now();
 		// Discard my changes: this person's copy only, never the draft.
 		void discard_unsaved_now();
+		// Publish…: stores the form and asks, describing the draft as the
+		// confirm will make it; nothing is handed over yet, so a cancelled
+		// question leaves the copy private and the draft as it was.
 		void start_publish();
+		// The confirm: stores the form again (a plain page posts it with the
+		// answer), submits the copy under the draft version the question
+		// described (`draft_version`), then publishes what that made.
 		void publish_now(std::optional<int> draft_version);
 		void unpublish_now();
 		void remove_item();

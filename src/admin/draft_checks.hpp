@@ -112,7 +112,7 @@ namespace admin
 	// with undescribed_image, which is also the sentence, standing alone.
 	// Save draft asks it through page_draft_refusal and item_draft_refusal,
 	// and Publish asks it again before any step, so a draft saved before
-	// this rule (or an working copy) cannot publish an undescribed place.
+	// this rule (or a working copy) cannot publish an undescribed place.
 	draft_refusal places_refusal(const std::vector<placement>& placements, const std::vector<image_place>& places);
 
 	// `places` less those whose image key names nothing: neither an image-list

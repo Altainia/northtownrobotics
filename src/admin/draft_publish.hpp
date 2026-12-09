@@ -129,7 +129,12 @@ namespace admin
 		std::vector<std::string> not_listed;
 	};
 
-	publish_preview describe_publish(const render_context& ctx, long long page_id);
+	// `pending`, when given, is a working copy the confirm submits before it
+	// publishes: the question describes the draft as it will be then (this
+	// person's, holding `pending`), never the one it replaces. The same for
+	// each describe_* below.
+	publish_preview describe_publish(const render_context& ctx, long long page_id,
+	                                 const draft_payload* pending = nullptr);
 
 	// A robot's draft through the same sequence (draft_publish_steps.hpp):
 	// its fields re-checked (name, slug: not empty, a URL segment, no other
@@ -151,7 +156,8 @@ namespace admin
 
 	// What the robot's publish confirmation shows (other_pages_with_album:
 	// live pages whose gallery shows the robot's album).
-	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id);
+	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id,
+	                                        const draft_payload* pending = nullptr);
 
 	// A sponsor's draft through the same sequence: its name re-checked (not
 	// blank), and a website the draft changed checked to be a web address
@@ -171,7 +177,8 @@ namespace admin
 	bool unpublish_sponsor(const render_context& ctx, long long sponsor_id);
 
 	// What the sponsor's publish confirmation shows.
-	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id);
+	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id,
+	                                        const draft_payload* pending = nullptr);
 
 	// An event's draft through the same sequence: its title re-checked (not
 	// blank), a start time, and an end not before the start. No image, no
@@ -189,5 +196,6 @@ namespace admin
 
 	// What the event's publish confirmation shows (no media lists: an event
 	// has no image).
-	publish_preview describe_event_publish(const render_context& ctx, long long event_id);
+	publish_preview describe_event_publish(const render_context& ctx, long long event_id,
+	                                        const draft_payload* pending = nullptr);
 } // namespace admin

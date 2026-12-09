@@ -11,7 +11,7 @@ import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, expectAllSaved, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
-import { newestTrayPhotoOf } from '../draft-fixtures';
+import { newestTrayPhotoOf, workingCopyOf } from '../draft-fixtures';
 import { removeUnusedImage } from '../media-cleanup';
 import { deleteRobotAt } from '../robot-editor';
 import { scanBothSchemes } from '../axe-scan';
@@ -439,6 +439,68 @@ test.describe('Robot drafts', () => {
       } finally {
         await first.context.close();
         await second.context.close();
+      }
+    }
+  });
+
+  // Publish… asks about the coach's own typing, but hands it to the shared
+  // draft only on the question's Publish: Keep editing leaves the drafter's
+  // submitted draft as it was and the coach's copy private.
+  test("Publish… cancelled keeps the coach's changes private and the drafter's draft as it was", async ({ browser }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now().toString(36);
+    const slug = `e2e-rdraft-cancel-${stamp}`;
+    const drafted = `Drafter's season ${stamp}`;
+    const typed = `Coach's season ${stamp}`;
+    const coachSide = await as(browser, 'coach');
+    const drafterSide = await as(browser, 'drafter');
+    let path = '';
+    try {
+      path = await newRobot(coachSide.page, { name: `E2E Cancel Robot ${stamp}`, slug });
+      await publish(coachSide.page);
+
+      // The drafter submits a draft.
+      await gotoSettled(drafterSide.page, path);
+      await scripted(drafterSide.page);
+      await setForm(drafterSide.page, [['#robot-season', drafted]]);
+      await clickSettled(drafterSide.page, '#save-draft');
+      await expect(drafterSide.page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
+
+      // The coach types over it, asks to publish, and keeps editing.
+      const page = coachSide.page;
+      await gotoSettled(page, path);
+      await scripted(page);
+      await setForm(page, [['#robot-season', typed]]);
+      await expectAllSaved(page);
+      await clickSettled(page, '#publish-robot');
+      const dialog = page.locator('dialog#editor-dialog[open]');
+      await expect(dialog.locator('#publish-confirm')).toBeVisible();
+      await expect(dialog.locator('#publish-summary')).toHaveText('Changed season');
+      await clickSettled(page, dialog.locator('#confirm-keep'));
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator('#robot-season')).toHaveValue(typed);
+      expect(workingCopyOf(coach.username, 'robot')).toContain(typed);
+
+      // The drafter's draft is untouched: their editor still shows it.
+      await gotoSettled(drafterSide.page, path);
+      await expect(drafterSide.page.locator('#robot-season')).toHaveValue(drafted);
+
+      // Publish… then Publish: the coach's typing goes live, and no copy is left.
+      await publish(page);
+      await expect(page.locator('#robot-season')).toHaveValue(typed);
+      expect(workingCopyOf(coach.username, 'robot')).toBeNull();
+      const seen = await visit(browser, slug);
+      try {
+        await expect(seen.page.locator('main')).toContainText(typed);
+      } finally {
+        await seen.context.close();
+      }
+    } finally {
+      try {
+        if (path) await deleteRobotAt(coachSide.page, path);
+      } finally {
+        await coachSide.context.close();
+        await drafterSide.context.close();
       }
     }
   });

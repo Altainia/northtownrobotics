@@ -82,6 +82,24 @@ public:
 		m_summary->show();
 	}
 
+	// A failure said earlier that no longer holds (a store that failed, then
+	// succeeded): the summary is hidden, silently, only while it still says
+	// `message` (as alert() or report() left it, a repeat included), so a
+	// press's own refusal said since is never taken away. Nothing is
+	// announced: a store nobody pressed for has nothing to say when it works.
+	void withdraw(std::string_view message)
+	{
+		if(m_summary->isHidden())
+		{
+			return;
+		}
+		const auto current = m_summary->text().toUTF8();
+		if(current == message || current == std::string{message} + std::string{repeat_mark})
+		{
+			m_summary->hide();
+		}
+	}
+
 	// A success. Politely announced, and the mirror image of report(): it
 	// hides the summary for the same reason report() clears the live region.
 	//

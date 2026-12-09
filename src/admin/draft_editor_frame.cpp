@@ -258,8 +258,12 @@ namespace admin
 			discard->clicked().connect(
 			  [this, version, on_discard = std::move(on_discard)]
 			  {
+				  // Asked at the press: a copy begun since the bar was built
+				  // counts. Discarding the draft ends it too (the copy was
+				  // over this draft), which the question says.
 				  ask({.title         = "Discard draft",
-				       .question      = "Discard this draft? The live " + m_words.kind_noun + " is not affected.",
+				       .question      = "Discard this draft? The live " + m_words.kind_noun + " is not affected." +
+				                   (has_copy() ? " Your changes that aren't submitted are discarded too." : ""),
 				       .confirm_label = "Discard draft",
 				       .confirm_id    = "discard-draft-confirm",
 				       .action        = [on_discard, version] { on_discard(version); }});
@@ -525,10 +529,12 @@ namespace admin
 		case store_outcome::unchanged:
 			m_copy_version = result.copy_version;
 			m_last_stored  = m_copy_version != 0 ? typed : m_store_base;
+			withdraw_failure();
 			break;
 		case store_outcome::ended:
 			m_copy_version = 0;
 			m_last_stored  = m_store_base;
+			withdraw_failure();
 			break;
 		case store_outcome::other_tab:
 			m_stopped = true;
@@ -569,6 +575,7 @@ namespace admin
 			}
 			// The form shows what is stored now: the photo gone, the rest of
 			// the typing kept.
+			withdraw_failure();
 			m_hooks.rebuilt();
 			m_hooks.report("A photo in your changes was removed from the site, so it was taken out here too.");
 			return again.outcome;
@@ -577,6 +584,14 @@ namespace admin
 		show_discard_mine();
 		tell_browser(seq, result.outcome);
 		return result.outcome;
+	}
+
+	void draft_editor_frame::withdraw_failure()
+	{
+		if(m_hooks.withdraw)
+		{
+			m_hooks.withdraw(std::string{working_failed_words});
+		}
 	}
 
 	void draft_editor_frame::store_from_browser(int seq)

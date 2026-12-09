@@ -16,8 +16,7 @@ namespace admin
 	std::string editor_path(const std::string& slug);
 	// /admin/pages/<slug>/preview (draft_preview.hpp).
 	std::string preview_path(const std::string& slug);
-	// Publish…'s question, for a live page and for one not on the site: the
-	// editor's, and the preview of unsaved changes asks in the same words.
+	// Publish…'s question, for a live page and for one not on the site.
 	std::string page_publish_question(bool live);
 
 	// The pages screen: every page, with "Live" or "Not on site", "Draft"
