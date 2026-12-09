@@ -306,6 +306,20 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
   color: v.role(inbox-new-link);
 }
 
+// First column, so on a phone the link is on screen as the list opens: a long
+// subject wraps within a width a phone holds, rather than widening the table.
+.inbox-subject {
+  min-width: 11rem;
+  max-width: 24rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 47.99rem) {
+  .inbox-subject {
+    max-width: 14rem;
+  }
+}
+
 .inbox-row-new .inbox-subject {
   font-weight: 700;
 }

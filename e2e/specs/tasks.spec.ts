@@ -31,7 +31,7 @@ import { claimAccount } from '../claim-flow';
 import { addAssignee, archiveTask, openNewTaskPopup, openTaskMenu, unarchiveTask } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
-import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
+import { deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
 
 // NOTE ON STRUCTURE, following admin.spec.ts's own header comment: this file
 // is four independent groups, and only the second is serial. A single serial
@@ -3849,7 +3849,7 @@ test.describe('the mail icon beside the bell', () => {
       await openMail(a.page);
       await clickSettled(a.page, '#mail-view-inbox');
       await expect(a.page).toHaveURL(/\/admin\/inbox$/);
-      await expect(a.page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first()).toBeVisible();
+      await expect(a.page.getByRole('link', { name: messageLinkName(name) }).first()).toBeVisible();
 
       // A row opens its own message, which then is no longer new to A.
       await openMail(a.page);
@@ -3890,7 +3890,7 @@ test.describe('the mail icon beside the bell', () => {
       // own refresh, after mark_read, is what drops it from A's panel on that
       // same page.
       await gotoSettled(a.page, '/admin/inbox');
-      await clickSettled(a.page, a.page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(a.page, a.page.getByRole('link', { name: messageLinkName(name) }).first());
       await expect(a.page.locator('#inbox-name')).toHaveText(name);
       await openMail(a.page);
       await expect(mailRow(a.page, subject)).toHaveCount(0);

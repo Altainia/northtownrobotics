@@ -32,7 +32,7 @@ import {
 } from '../draft-fixtures';
 import { openSeededRobotEditor } from '../robot-editor';
 import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
-import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
+import { deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import {
   ACCOUNT_CONFIRM,
@@ -5571,7 +5571,7 @@ const states: PageState[] = [
         body: 'Filed for the delete question scan.',
       });
       await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await clickSettled(page, '#inbox-delete');
       await expect(page.locator('dialog#inbox-confirm[open]')).toBeVisible();
@@ -5601,7 +5601,7 @@ const states: PageState[] = [
         body: 'Filed for the in-place delete question scan.',
       });
       await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       await clickSettled(page, '#inbox-delete');
       await expect(page.locator('#inbox-delete-confirm-question')).toBeVisible();
     },
@@ -5659,7 +5659,7 @@ const states: PageState[] = [
         body: 'Marked handled, so it shows only in the full list.',
       });
       await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       await clickSettled(page, '#inbox-mark-handled');
       await expect(page.locator('#inbox-status')).toHaveText('Handled');
       await gotoSettled(page, '/admin/inbox/all');
@@ -5682,7 +5682,7 @@ const states: PageState[] = [
         body: 'Marked handled, so its row is muted.',
       });
       await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       await clickSettled(page, '#inbox-mark-handled');
       await expect(page.locator('#inbox-status')).toHaveText('Handled');
       await gotoSettled(page, '/admin/inbox/all');
@@ -5848,7 +5848,7 @@ function inboxFixtureName(what: string, scheme: Scheme): string {
 function inboxRow(page: Page, name: string) {
   return page
     .locator('table.admin-table tbody tr')
-    .filter({ has: page.getByRole('link', { name: `Read the message from ${name}`, exact: true }) })
+    .filter({ has: page.getByRole('link', { name: messageLinkName(name) }) })
     .first();
 }
 

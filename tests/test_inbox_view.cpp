@@ -455,7 +455,7 @@ namespace
 	// The <tr> that holds `name`, as rendered.
 	std::string row_html(const std::string& html, const std::string& name)
 	{
-		const auto at = html.find("Read the message from " + name);
+		const auto at = html.find(", from " + name);
 		REQUIRE(at != std::string::npos);
 		const auto start = html.rfind("<tr", at);
 		const auto end   = html.find("</tr>", at);
@@ -512,6 +512,45 @@ TEST_CASE("a row the viewer has not opened is tinted, its subject bold, and New 
 	const auto read = row_html(html, "Opened Sender");
 	CHECK(opening_tag(read).find("inbox-row-new") == std::string::npos);
 	CHECK(read.find(">New<") == std::string::npos);
+}
+
+TEST_CASE("the subject is the link to the message, named by subject then sender, and there is no Actions column", "[inbox]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"inbox-subject-link"};
+	fixture.sign_in_as(auth::role::admin);
+	const auto id = add_submission(fixture.contact_store, "Benji", "body", false);
+	contact_submission_entry blank;
+	blank.name        = "Quiet Sender";
+	blank.email       = "q@example.com";
+	blank.subject     = "";
+	blank.body        = "x";
+	blank.received_at = Wt::WDateTime{Wt::WDate{2026, 5, 1}, Wt::WTime{12, 0}};
+	blank.source_ip   = "203.0.113.7";
+	fixture.contact_store.record(blank);
+
+	auto       ctx    = fixture.context();
+	auto       widget = admin::make_inbox_list(ctx, false);
+	const auto html   = render(*widget);
+
+	CHECK(html.find(">Actions<") == std::string::npos);
+	CHECK(html.find("Read the message from") == std::string::npos);
+
+	const auto subject = cell_html(row_html(html, "Benji"), "inbox-subject");
+	CHECK(subject.find("href=\"") != std::string::npos);
+	CHECK(subject.find("admin/inbox/" + std::to_string(id)) != std::string::npos);
+	const auto text = subject.find("Subject for Benji");
+	REQUIRE(text != std::string::npos);
+	const auto hidden = subject.find("visually-hidden");
+	REQUIRE(hidden != std::string::npos);
+	CHECK(text < hidden);
+	CHECK(subject.find(", from Benji") != std::string::npos);
+
+	const auto none = cell_html(row_html(html, "Quiet Sender"), "inbox-subject");
+	CHECK(none.find("(no subject)") != std::string::npos);
+	CHECK(none.find(", from Quiet Sender") != std::string::npos);
 }
 
 TEST_CASE("the viewer's read marks among the listed messages come from one read", "[inbox]")

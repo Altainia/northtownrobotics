@@ -9,6 +9,13 @@ import { clickSettled, gotoSettled } from './wt-helpers';
 // refuses (fails loudly) rather than touch anything else.
 export const E2E_SENDER_DOMAIN = '@example.invalid';
 
+// The inbox's link to a message is its subject, then ", from <sender>" as
+// hidden text, so the sender is how a spec finds its own message. Anchored at
+// the end, so "Ann" does not find "Anna".
+export function messageLinkName(sender: string): RegExp {
+  return new RegExp(`, from ${sender.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+}
+
 // Submits the public contact form and waits for the confirmation, so a test
 // that needs a submission in the inbox does not repeat contact.spec.ts's own
 // six-line round trip at every call site. Waits past the honeypot timer
@@ -65,7 +72,7 @@ export async function deleteContactMessages(page: Page, name: string) {
   // A bound, not a wish: a double-file makes two rows, never more than a few.
   for (let attempt = 0; attempt < 6; attempt += 1) {
     await gotoSettled(page, '/admin/inbox/all');
-    const link = page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first();
+    const link = page.getByRole('link', { name: messageLinkName(name) }).first();
     if ((await link.count()) === 0) {
       return;
     }

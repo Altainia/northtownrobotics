@@ -278,7 +278,7 @@ $pair-timeline-today:       contrast.ensure-contrast($size-body, false, $brand-i
 $pair-focus-timeline-today: contrast.ensure-contrast($size-large, false, $ink, $timeline-today-tint);
 // An unhandled inbox row the viewer has not opened (_admin.scss .inbox-row-new),
 // on its tint: the row's text and bold subject, and the New tag's word and
-// outline (body-inbox-new); "Read the message from …" (link-inbox-new,
+// outline (body-inbox-new); the subject link (link-inbox-new,
 // darkened from the brand ink as the timeline's is); the focus ring; and the
 // Unhandled tag's outline, which there separates the tag's own pale fill from
 // the tint (ui-inbox-new-unhandled: its words stay on their own fill, as pair

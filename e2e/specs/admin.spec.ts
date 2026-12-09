@@ -34,7 +34,7 @@ import { archiveTask, openNewTaskPopup } from '../task-board';
 import { placementWords, restorePlacementWords } from '../placement-words';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
-import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
+import { messageLinkName, deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { plantUndescribedRobot, removeRobotRow } from '../draft-fixtures';
 import {
   ALUMNUS_DESCRIBED_UNSCRIPTED,
@@ -1450,7 +1450,7 @@ test.describe('the editing cycle', () => {
       // .first(): submitContactMessage can file this message twice — see its
       // own comment — so a locator on this exact name has to tolerate a
       // duplicate row rather than throw a strict-mode violation on one.
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
 
       await clickSettled(page, '#inbox-mark-handled');
@@ -1470,10 +1470,10 @@ test.describe('the editing cycle', () => {
       const row = page
         .locator('tr')
         .filter({
-          has: page.getByRole('link', { name: `Read the message from ${name}` }),
+          has: page.getByRole('link', { name: messageLinkName(name) }),
         })
         .first();
-      // Received, From, Subject, Status, Action — see inbox_view.cpp's
+      // Received, From, Subject, Status — see inbox_view.cpp's
       // add_table call for the column order this indexes into.
       await expect(row.locator('td').nth(3)).toHaveText('Handled');
     } finally {
@@ -1505,7 +1505,7 @@ test.describe('the editing cycle', () => {
       const page = actor.page;
       try {
         await gotoSettled(page, '/admin/inbox/all');
-        await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+        await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
         if (scripted) {
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
         }
@@ -1545,7 +1545,7 @@ test.describe('the editing cycle', () => {
           await expect(page.locator('#inbox-deleted')).toBeFocused();
         }
         await gotoSettled(page, '/admin/inbox/all');
-        await expect(page.getByRole('link', { name: `Read the message from ${name}`, exact: true })).toHaveCount(0);
+        await expect(page.getByRole('link', { name: messageLinkName(name) })).toHaveCount(0);
       } finally {
         await deleteContactMessages(coachPage, name);
         if (!scripted) {
@@ -1581,7 +1581,7 @@ test.describe('the editing cycle', () => {
       const page = actor.page;
       try {
         await gotoSettled(page, '/admin/inbox/all');
-        await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+        await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
         if (scripted) {
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
         }
@@ -1632,7 +1632,7 @@ test.describe('the editing cycle', () => {
     const { context: coach, page } = await coachBrowser(browser, { hasTouch: true });
     try {
       await gotoSettled(page, '/admin/inbox/all');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
       // Where the action is drawn, learned from one asking and cancelled.
@@ -1712,7 +1712,7 @@ test.describe('the editing cycle', () => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       const reply = page.getByRole('link', { name: 'Reply by email' });
       await expect(reply).toBeVisible();
       await expect(reply).toHaveAttribute('id', 'inbox-reply');
@@ -1753,7 +1753,7 @@ test.describe('the editing cycle', () => {
     const tab = page.locator('.admin-nav-inbox a');
     const rowFor = page
       .locator('table.admin-table tbody tr')
-      .filter({ has: page.getByRole('link', { name: `Read the message from ${name}`, exact: true }) })
+      .filter({ has: page.getByRole('link', { name: messageLinkName(name) }) })
       .first();
     try {
       await gotoSettled(page, '/admin/inbox');
@@ -1777,20 +1777,20 @@ test.describe('the editing cycle', () => {
       // Unopened by this coach, so it is New.
       await gotoSettled(page, '/admin/inbox');
       await expect(rowFor.locator('.inbox-new')).toHaveText('New');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
       // Opened, so it is no longer New for this coach — still listed.
       await gotoSettled(page, '/admin/inbox');
       await expect(rowFor).toBeVisible();
       await expect(rowFor.locator('.inbox-new')).toHaveCount(0);
 
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
       await clickSettled(page, '#inbox-mark-handled');
       await expect(page.locator('#inbox-status')).toHaveText('Handled');
 
       // Handled: gone from the default view...
       await gotoSettled(page, '/admin/inbox');
-      await expect(page.getByRole('link', { name: `Read the message from ${name}`, exact: true })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: messageLinkName(name) })).toHaveCount(0);
       // ...and back through "Show handled messages too".
       await clickSettled(page, page.getByRole('link', { name: 'Show handled messages too' }));
       await expect(page).toHaveURL(/\/admin\/inbox\/all$/);
@@ -1823,11 +1823,11 @@ test.describe('the editing cycle', () => {
     const rowFor = (name: string) =>
       page
         .locator('table.admin-table tbody tr')
-        .filter({ has: page.getByRole('link', { name: `Read the message from ${name}`, exact: true }) })
+        .filter({ has: page.getByRole('link', { name: messageLinkName(name) }) })
         .first();
     try {
       await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${handledName}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(handledName) }).first());
       await clickSettled(page, '#inbox-mark-handled');
       await expect(page.locator('#inbox-status')).toHaveText('Handled');
 
@@ -1855,16 +1855,16 @@ test.describe('the editing cycle', () => {
     const { context: coach, page } = await coachBrowser(browser);
     const rowFor = page
       .locator('table.admin-table tbody tr')
-      .filter({ has: page.getByRole('link', { name: `Read the message from ${name}`, exact: true }) })
+      .filter({ has: page.getByRole('link', { name: messageLinkName(name) }) })
       .first();
     try {
       // Unopened by this coach: tinted, the subject bold, and New a tag in the
       // Status cell before Unhandled, never in the Subject cell.
       await gotoSettled(page, '/admin/inbox');
       await expect(rowFor).toHaveClass(/inbox-row-new/);
-      await expect(rowFor.locator('td').nth(2).locator('.inbox-new')).toHaveCount(0);
+      await expect(rowFor.locator('td').nth(0).locator('.inbox-new')).toHaveCount(0);
       await expect(rowFor.locator('td').nth(3)).toHaveText('New Unhandled');
-      await expect(rowFor.locator('td').nth(2)).toHaveCSS('font-weight', '700');
+      await expect(rowFor.locator('td').nth(0)).toHaveCSS('font-weight', '700');
       expect(await rowFor.evaluate((row) => getComputedStyle(row).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
 
       // Handled by another account, which reads it for that account only.
@@ -1873,7 +1873,7 @@ test.describe('the editing cycle', () => {
       try {
         await signIn(admin, cmsAdminCredentials);
         await gotoSettled(admin, '/admin/inbox');
-        await clickSettled(admin, admin.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+        await clickSettled(admin, admin.getByRole('link', { name: messageLinkName(name) }).first());
         await clickSettled(admin, '#inbox-mark-handled');
         await expect(admin.locator('#inbox-status')).toHaveText('Handled');
       } finally {
@@ -1944,7 +1944,7 @@ test.describe('the editing cycle', () => {
       await gotoSettled(page, '/admin/inbox');
       // .first(): see submitContactMessage's own comment — a slow-to-confirm
       // submission can be filed twice.
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
 
       // Rendered as literal text, never executed: inbox_view.cpp routes every
       // field of a submission through set_plain_text, which is
@@ -4252,7 +4252,7 @@ test.describe('the editing cycle', () => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     try {
       await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
 
       await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
       await clickSettled(page, '#inbox-mark-handled');
@@ -4574,7 +4574,7 @@ test.describe('accessibility across the admin surface', () => {
       await gotoSettled(page, '/admin/inbox/all');
       await clickSettled(
         page,
-        page.getByRole('link', { name: `Read the message from ${A11Y_INBOX_FIXTURE}`, exact: true }).first(),
+        page.getByRole('link', { name: messageLinkName(A11Y_INBOX_FIXTURE) }).first(),
       );
       await expect(page.locator('#inbox-email')).toBeVisible();
       await scanBothSchemes(page, 'a contact message');
