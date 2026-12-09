@@ -12,6 +12,7 @@
 #include "admin/media_editor.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/render_context.hpp"
+#include "widgets/upload_send.hpp"
 
 namespace admin
 {
@@ -31,6 +32,8 @@ namespace admin
 		form_field       key;
 		Wt::WFileUpload* file{nullptr};
 		Wt::WPushButton* submit{nullptr};
+		// Shown while the file is sent (ui::upload_progress).
+		ui::upload_progress* progress{nullptr};
 	};
 
 	// Names the hidden <iframe> Wt builds inside a WFileUpload under Ajax

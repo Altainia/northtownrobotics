@@ -6,6 +6,8 @@
 #include <string>
 #include <system_error>
 
+#include "image_shrink.hpp"
+#include "text.hpp"
 #include "upload_guard.hpp"
 
 namespace media
@@ -302,6 +304,61 @@ namespace media
 			}
 		}
 		return errors;
+	}
+
+	size_fill_in fill_in_image_sizes(manifest_writer& writer, const std::filesystem::path& media_dir)
+	{
+		size_fill_in out;
+		// From the load to the save, as every CMS change (hold_writes).
+		const auto held   = writer.hold_writes();
+		auto       loaded = writer.load();
+		if(!loaded.exists)
+		{
+			return out;
+		}
+		if(!loaded.errors.empty())
+		{
+			out.errors.push_back(loaded.parse_failed
+			                       ? "Image sizes were not filled in: the media manifest could not be read."
+			                       : "Image sizes were not filled in: the image list has errors.");
+			return out;
+		}
+		for(auto& asset: loaded.document.assets)
+		{
+			if((asset.width > 0 && asset.height > 0) || is_pending_path(asset.path))
+			{
+				continue;
+			}
+			const auto file = store_file(media_dir, asset.path);
+			if(!file.has_value())
+			{
+				continue;
+			}
+			const auto bytes = text::read_file(*file);
+			if(!bytes.has_value())
+			{
+				continue;
+			}
+			if(const auto size = image_size(*bytes); size.has_value())
+			{
+				asset.width  = size->width;
+				asset.height = size->height;
+				++out.filled;
+			}
+		}
+		if(out.filled == 0)
+		{
+			return out;
+		}
+		const auto saved = writer.save(loaded.document, loaded.on_disk_text);
+		if(!saved.ok)
+		{
+			out.errors.push_back("Image sizes were not filled in: the image list refused the change (" +
+			                     std::to_string(saved.errors.size()) + " problem(s)). It is tried again at the next "
+			                     "start.");
+			out.filled = 0;
+		}
+		return out;
 	}
 
 	bool path_named_by_other_entry(const manifest_document&     doc,

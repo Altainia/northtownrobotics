@@ -184,6 +184,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
   ${NTR_TASK_EDITOR_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/upload_send.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/photo_tray_view.cpp
@@ -572,6 +573,12 @@ if(NODE_EXECUTABLE)
   add_test(
     NAME    js_mention_suggest
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_mention_suggest.mjs
+  )
+  # upload_shrink.js's choice of what to shrink and to what size, and what it
+  # sends for each kind of file, without a browser.
+  add_test(
+    NAME    js_upload_shrink
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_upload_shrink.mjs
   )
 else()
   message(STATUS "Node.js not found — skipping the CSS contrast gate")
@@ -1192,6 +1199,14 @@ catch_discover_tests(test_image_picker)
 # window — the only way to make that refusal fire deterministically from
 # outside.
 find_package(Threads REQUIRED)
+# test_upload_form — the upload help text's stated limit, and the progress
+# shown while a file is sent.
+add_executable(test_upload_form test_upload_form.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_upload_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_upload_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_upload_form)
+
 add_executable(test_media_editor test_media_editor.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_media_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1673,6 +1688,7 @@ add_executable(test_board_view test_board_view.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/upload_send.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
   ${NTR_IMAGE_GUARD_SRC}
@@ -1698,6 +1714,7 @@ add_executable(test_quick_look test_quick_look.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/upload_send.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
   ${NTR_IMAGE_GUARD_SRC}
@@ -1738,6 +1755,7 @@ add_executable(test_task_editor test_task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/upload_send.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
@@ -1770,6 +1788,7 @@ add_executable(test_blockers_section test_blockers_section.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/upload_send.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
@@ -1793,6 +1812,7 @@ catch_discover_tests(test_blockers_section)
 add_executable(test_comment_thread test_comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/upload_send.cpp
   # The comment box's and a comment edit's Markdown editor.
   ${CMAKE_SOURCE_DIR}/src/widgets/md_editor.cpp
   # A comment's Delete asks in the screen's confirmation popup.
@@ -1862,6 +1882,7 @@ add_executable(test_timeline_view test_timeline_view.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/upload_send.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
   ${NTR_IMAGE_GUARD_SRC}
@@ -2012,6 +2033,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/upload_send.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp

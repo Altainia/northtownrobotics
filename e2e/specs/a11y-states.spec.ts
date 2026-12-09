@@ -3428,7 +3428,12 @@ const states: PageState[] = [
     reach: async (page) => {
       await uploadTrayPhoto(page);
     },
-    present: ['li.photo-tray-card img[alt^="Uploaded photo"]', 'li.photo-tray-card button[id^="photo-delete-"]'],
+    // ...and the upload's progress status, which says "Sent." once it is in.
+    present: [
+      'li.photo-tray-card img[alt^="Uploaded photo"]',
+      'li.photo-tray-card button[id^="photo-delete-"]',
+      '#photo-tray-progress-status:has-text("Sent.")',
+    ],
     undo: async (page) => {
       await deleteTrayPhotos(page);
     },

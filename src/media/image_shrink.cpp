@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <mutex>
+#include <utility>
 
 #include "media/upload_guard.hpp"
 
@@ -142,6 +143,47 @@ namespace media
 		}
 	}
 
+	std::optional<image_dimensions> image_size(std::string_view bytes)
+	{
+		try
+		{
+			init_vips();
+			const auto kind = sniff(bytes);
+			if(!kind.has_value() || *kind == image_kind::svg)
+			{
+				return std::nullopt;
+			}
+			vips_ref header{vips_image_new_from_buffer(bytes.data(), bytes.size(), "", "access",
+			                                           VIPS_ACCESS_SEQUENTIAL, nullptr)};
+			if(header.object == nullptr)
+			{
+				vips_error_clear();
+				return std::nullopt;
+			}
+			auto* const image = static_cast<VipsImage*>(header.object);
+			image_dimensions out{vips_image_get_width(image), vips_image_get_height(image)};
+			if(out.width <= 0 || out.height <= 0)
+			{
+				return std::nullopt;
+			}
+			// vips_image_get_int on the orientation field, which every
+			// libvips has (vips_image_get_orientation_swap is newer than
+			// some): 5 to 8 are drawn turned a quarter.
+			int orientation = 1;
+			if(vips_image_get_typeof(image, VIPS_META_ORIENTATION) != 0 &&
+			   vips_image_get_int(image, VIPS_META_ORIENTATION, &orientation) == 0 && orientation >= 5 &&
+			   orientation <= 8)
+			{
+				std::swap(out.width, out.height);
+			}
+			return out;
+		}
+		catch(...)
+		{
+			return std::nullopt;
+		}
+	}
+
 	prepared_upload prepare_upload(std::string_view bytes)
 	{
 		prepared_upload out;
@@ -157,34 +199,35 @@ namespace media
 			            "contents do.";
 			return out;
 		}
-		out.kind      = *kind;
-		auto stripped = strip_metadata(bytes);
-		if(!stripped.error.empty())
+		out.kind = *kind;
+		if(*kind == image_kind::svg)
 		{
-			out.error = stripped.error;
+			// What is stored is the cleaner's rebuild.
+			auto cleaned = strip_metadata(bytes);
+			if(!cleaned.error.empty())
+			{
+				out.error = cleaned.error;
+				return out;
+			}
+			out.notes = std::move(cleaned.notes);
+			out.bytes = std::move(cleaned.bytes);
 			return out;
 		}
-		out.notes = stripped.notes;
-		out.bytes = std::move(stripped.bytes);
-		if(*kind != image_kind::svg)
+		// What is stored is shrink's re-encode of the original bytes.
+		auto shrunk = shrink_image(bytes);
+		if(!shrunk.error.empty())
 		{
-			auto shrunk = shrink_image(bytes);
-			if(!shrunk.error.empty())
-			{
-				out.error = shrunk.error;
-				out.bytes.clear();
-				return out;
-			}
-			if(shrunk.bytes.size() > max_upload_bytes)
-			{
-				out.error = "This photo is still over 8 MB after resizing. Nothing was uploaded.";
-				out.bytes.clear();
-				return out;
-			}
-			out.bytes  = std::move(shrunk.bytes);
-			out.width  = shrunk.width;
-			out.height = shrunk.height;
+			out.error = shrunk.error;
+			return out;
 		}
+		if(shrunk.bytes.size() > max_upload_bytes)
+		{
+			out.error = "This photo is still over 8 MB after resizing. Nothing was uploaded.";
+			return out;
+		}
+		out.bytes  = std::move(shrunk.bytes);
+		out.width  = shrunk.width;
+		out.height = shrunk.height;
 		return out;
 	}
 } // namespace media

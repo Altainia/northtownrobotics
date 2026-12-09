@@ -287,3 +287,30 @@ TEST_CASE("a Display-P3 tagged JPEG comes back sRGB", "[image_shrink]")
 	  std::abs(before[0] - after[0]) + std::abs(before[1] - after[1]) + std::abs(before[2] - after[2]);
 	CHECK(moved > 6.0);
 }
+
+TEST_CASE("image_size reads a raster's size from its header, turned as it is shown", "[image_shrink][image_size]")
+{
+	const auto jpeg = media::image_size(make_jpeg(3000, 2000));
+	REQUIRE(jpeg.has_value());
+	CHECK(jpeg->width == 3000);
+	CHECK(jpeg->height == 2000);
+
+	// Orientation 6 is drawn turned a quarter: the browser shows it 2000 wide.
+	const auto turned = media::image_size(make_jpeg(3000, 2000, 6));
+	REQUIRE(turned.has_value());
+	CHECK(turned->width == 2000);
+	CHECK(turned->height == 3000);
+
+	const auto png = media::image_size(make_png16(1200, 800));
+	REQUIRE(png.has_value());
+	CHECK(png->width == 1200);
+	CHECK(png->height == 800);
+
+	const auto webp = media::image_size(make_webp(640, 480));
+	REQUIRE(webp.has_value());
+	CHECK(webp->width == 640);
+
+	// An SVG has no pixel size to read, and garbage none at all.
+	CHECK_FALSE(media::image_size(R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>)").has_value());
+	CHECK_FALSE(media::image_size("not an image").has_value());
+}

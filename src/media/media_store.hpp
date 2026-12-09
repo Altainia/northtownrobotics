@@ -60,6 +60,26 @@ namespace media
 	                                  const std::filesystem::path& media_dir,
 	                                  const std::string&           key);
 
+	// What fill_in_image_sizes did: how many entries it sized, and why it
+	// could not, as key-free sentences for the log.
+	struct size_fill_in
+	{
+		int                      filled{0};
+		std::vector<std::string> errors;
+	};
+
+	// Startup, once the alt-text migration, the scan and the unfinished
+	// uploads are done (main): every listed raster image whose width or
+	// height is 0 gets both, read from its file's header (image_size), in one
+	// save through `writer` (so backed up, and mirrored into the database).
+	// Uploads and adoptions record them since the browser-shrink work; this
+	// sizes what came before, and a hand-provisioned manifest. An SVG, an
+	// unfinished pending/ entry and a file that does not read keep 0 ("not
+	// known": no width or height is drawn). Nothing to size is no save; a
+	// manifest with errors is left alone and said once. Task 6 extends this
+	// pass (a smaller copy of each image) rather than adding a second one.
+	size_fill_in fill_in_image_sizes(manifest_writer& writer, const std::filesystem::path& media_dir);
+
 	// resolve_within, the containment rule, is in resolve_within.hpp.
 
 	// The key of the image-list entry that names `relative`, compared by

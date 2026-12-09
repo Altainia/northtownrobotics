@@ -156,6 +156,10 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// then be applied first and overwritten by the late one. Loading it with
 	// the page keeps every response synchronous.
 	app->require("/js/upload_preview.js?v=" BUILD_VERSION);
+	// The browser half of ui::shrink_before_upload (upload_send.hpp), with
+	// the page for the same reason: first required inside the response that
+	// builds a task's attachment form, it broke that response's scripts.
+	app->require("/js/upload_shrink.js?v=" BUILD_VERSION);
 	// The assignee picker's floating matches, for the same reason: the
 	// picker requires it too, but first required inside the response to a
 	// keystroke it would hold that response back.

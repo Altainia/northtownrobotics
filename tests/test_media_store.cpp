@@ -18,6 +18,11 @@
 #include "media/image_shrink.hpp"
 #include "media/media_store.hpp"
 #include "png_fixtures.hpp"
+#include "vips_fixtures.hpp"
+#include "media/image_source.hpp"
+#include "widgets/asset_image.hpp"
+#include <Wt/WImage.h>
+#include <iterator>
 
 namespace
 {
@@ -805,4 +810,99 @@ TEST_CASE("an upload's pending save triggers no scan: only the flip's does", "[m
 	// (step 2) names a file nothing serves, and the flip rescans anyway.
 	CHECK(fixture.media.transactions_opened() - before == 1);
 	CHECK(fixture.media.find_asset("robot.tim.hero")->path == "img/robot-tim-hero.png");
+}
+
+TEST_CASE("an upload records the stored size, and the image drawn from it carries it", "[media_store][sizes]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-upload-size"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx = fixture.context();
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", vips_fixtures::make_jpeg(3000, 2000)).empty());
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].width == 2400);
+	CHECK(reloaded.document.assets[0].height == 1600);
+
+	live_images images{fixture.media};
+	const auto  drawn = make_asset_image(images, "robot.tim.hero",
+	                                     media::place_words{.alt_text = "Tim", .credit = {}, .decorative = false});
+	auto* const img = dynamic_cast<Wt::WImage*>(drawn.get());
+	REQUIRE(img != nullptr);
+	CHECK(img->attributeValue("width") == "2400");
+	CHECK(img->attributeValue("height") == "1600");
+}
+
+TEST_CASE("an adopted file records its size", "[media_store][sizes]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-adopt-size"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	write_bytes(fixture.media_root / "img" / "found.png", vips_fixtures::make_png(640, 480));
+
+	auto ctx = fixture.context();
+	REQUIRE(admin::adopt_unlisted_file(ctx, "img/found.png", "photo.found").empty());
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].width == 640);
+	CHECK(reloaded.document.assets[0].height == 480);
+}
+
+TEST_CASE("the startup fill-in sizes every listed image without one, in one save", "[media_store][sizes]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-fill-in-sizes"};
+	write_bytes(fixture.media_root / "img" / "a.jpg", vips_fixtures::make_jpeg(800, 600));
+	write_bytes(fixture.media_root / "img" / "b.png", vips_fixtures::make_png(300, 200));
+	write_bytes(fixture.media_root / "img" / "c.svg",
+	            R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>)");
+	media::manifest_document doc;
+	doc.has_places_section = true;
+	asset_entry a;
+	a.key  = "photo.a";
+	a.path = "img/a.jpg";
+	asset_entry b;
+	b.key    = "photo.b";
+	b.path   = "img/b.png";
+	b.width  = 300; // already sized: left alone
+	b.height = 200;
+	asset_entry c;
+	c.key  = "logo.c";
+	c.path = "img/c.svg";
+	doc.assets = {a, b, c};
+	REQUIRE(fixture.seed_manifest(doc).ok);
+	const auto backups = [&] {
+		std::error_code ec;
+		std::filesystem::directory_iterator it{fixture.manifest.backups_dir(), ec};
+		return ec ? 0L : static_cast<long>(std::distance(it, std::filesystem::directory_iterator{}));
+	};
+	const auto backups_before = backups();
+
+	const auto filled = media::fill_in_image_sizes(fixture.manifest, fixture.media_root);
+	CHECK(filled.errors.empty());
+	CHECK(filled.filled == 1);
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.errors.empty());
+	CHECK(reloaded.document.has_places_section);
+	CHECK(reloaded.document.assets[0].width == 800);
+	CHECK(reloaded.document.assets[0].height == 600);
+	CHECK(reloaded.document.assets[1].width == 300);
+	CHECK(reloaded.document.assets[2].width == 0); // an SVG has no pixel size
+	// Through the writer: backed up, and mirrored into the store.
+	CHECK(backups() == backups_before + 1);
+	CHECK(fixture.media.find_asset("photo.a")->width == 800);
+
+	// Nothing left to size: no save at all.
+	const auto again = media::fill_in_image_sizes(fixture.manifest, fixture.media_root);
+	CHECK(again.filled == 0);
+	CHECK(backups() == backups_before + 1);
 }

@@ -32,6 +32,11 @@ namespace media
 
 	inline std::int64_t max_request_bytes() { return detail::max_request_bytes.load(); }
 
+	// What a request carries besides the file (the multipart boundaries, a
+	// key or alt-text field, Wt's own form fields), kept out of every size a
+	// screen states: tasks::request_margin_mb, in bytes.
+	inline constexpr std::int64_t request_margin_bytes = 2 * 1024 * 1024;
+
 	// A size for a sentence: "N MB" from 1 MB up, "N KB" from 1 KB, and below
 	// that "N bytes" ("1 byte" for one), each rounded down (understating a
 	// limit is safe).

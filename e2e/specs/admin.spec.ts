@@ -2391,6 +2391,48 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  test('an upload draws only its own new row, and states the size the server takes', async ({ browser }) => {
+    const key = 'e2e-upload-one-row';
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/media');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      // The smaller of the shrinker's 40 MB and the server's request size.
+      await expect(page.locator('main')).toContainText(/JPEG, PNG, WebP or SVG, up to \d+ MB \(SVG up to 1 MB\)/);
+      // Every row already listed, marked on its DOM node: a rebuild of the
+      // list makes new nodes, which carry no mark.
+      const marked = await page.locator('.media-asset-row').evaluateAll((rows) => {
+        rows.forEach((row) => ((row as HTMLElement & { ntrKept?: boolean }).ntrKept = true));
+        return rows.length;
+      });
+      expect(marked).toBeGreaterThan(0);
+
+      await page.locator('#upload-key').fill(key);
+      await page.locator('input[type="file"]').setInputFiles({
+        name: 'fixture.png',
+        mimeType: 'image/png',
+        buffer: UPLOAD_FIXTURE_PNG,
+      });
+      await clickSettled(page, '#upload-submit');
+      await expect(page.locator(`#asset-delete-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator('#media-editor-live')).toContainText(`Uploaded the image for ${key}.`);
+
+      const kept = await page
+        .locator('.media-asset-row')
+        .evaluateAll((rows) => rows.filter((row) => (row as HTMLElement & { ntrKept?: boolean }).ntrKept).length);
+      expect(kept).toBe(marked);
+      await expect(page.locator('.media-asset-row')).toHaveCount(marked + 1);
+      // A fresh form for the next image: no key, no file.
+      await expect(page.locator('#upload-key')).toHaveValue('');
+      await expect
+        .poll(() => page.locator('#upload-file-group input[type="file"]').evaluate((i) => (i as HTMLInputElement).files?.length ?? 0))
+        .toBe(0);
+    } finally {
+      await removeUnusedImage(page, key);
+      await coach.close();
+    }
+  });
+
   test('removing an unused image makes its /asset/ address 404', async ({ browser }) => {
     const key = 'e2e-review-remove';
     const { context: coach, page } = await coachBrowser(browser);
