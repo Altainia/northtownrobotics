@@ -17,9 +17,9 @@ export async function openSeededRobotEditor(page: Page) {
   await gotoSettled(page, new URL(href!, page.url()).pathname);
 }
 
-// The robot editor's Publish… (Save & publish… while something is typed) and
-// its confirmation's Publish, as the coach `page` is signed in as, scripted:
-// what is typed goes into the draft first, then the draft goes live.
+// The robot editor's Publish… and its confirmation's Publish, as the coach
+// `page` is signed in as, scripted: this person's working copy goes into the
+// draft first, then the draft goes live.
 export async function publishRobot(page: Page) {
   await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
   await clickSettled(page, '#publish-robot');

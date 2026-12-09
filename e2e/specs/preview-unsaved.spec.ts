@@ -135,7 +135,7 @@ async function newRobot(page: Page, name: string, slug: string) {
     ['#robot-slug', slug],
   ]);
   await clickSettled(page, '#save-draft');
-  await expect(page.locator('#robot-editor-live')).toHaveText('Saved.');
+  await expect(page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
   return path;
 }
 
@@ -233,12 +233,10 @@ test.describe('Preview unsaved changes', () => {
       await page.waitForURL(new RegExp(`${path}$`));
       await scripted(page);
       await expect(page.locator('#robot-season')).toHaveValue(typed);
-      await expect(page.locator('#unsaved-note-text')).toContainText("They're not in the draft yet.");
-      // Restored, with nothing typed since: still a change (the server's
-      // mark), so Save draft is offered though no field differs from what
-      // the page loaded with.
-      await expect(page.locator('#save-draft')).toBeEnabled();
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      await expect(page.locator('#unsaved-note-text')).toContainText("aren't submitted yet.");
+      // Restored: this person's working copy, stored.
+      await expect(page.locator('#discard-mine')).toBeVisible();
+      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
 
       // The browser's Back from the preview: no question either.
       await clickSettled(page, '#preview-draft');
@@ -310,7 +308,7 @@ test.describe('Preview unsaved changes', () => {
       await openEditor(page, path);
       await expect(page.locator('#unsaved-note')).toHaveCount(0);
       await expect(page.locator('#robot-season')).toHaveValue('');
-      await expect(page.locator('#editor-bar-status')).toHaveText('No unsaved changes');
+      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
     } finally {
       try {
         if (path) await deleteRobotAt(coachSide.page, path);
@@ -448,7 +446,7 @@ test.describe('Preview unsaved changes', () => {
       }
     }
   });
-  test('an editor restored from a copy asks nothing on leaving until something new is typed', async ({ browser }) => {
+  test('an editor restored from a copy asks nothing on leaving, before or after more typing', async ({ browser }) => {
     test.setTimeout(120_000);
     const stamp = Date.now().toString(36);
     const coachSide = await as(browser, 'coach');
@@ -461,27 +459,27 @@ test.describe('Preview unsaved changes', () => {
       const typed = `Restored ${stamp}`;
       await previewTyping(page, path, typed);
 
-      // Opened again: the copy is in the form, dirty (Save draft offered),
-      // and a link off the page leaves without a question: the copy is stored.
+      // Opened again: the copy is in the form, and a link off the page
+      // leaves without a question: the copy is stored.
       await openEditor(page, path);
       await expect(page.locator('#robot-season')).toHaveValue(typed);
-      await expect(page.locator('#robot-editor-form')).toHaveAttribute('data-dirty', '1');
-      await expect(page.locator('#robot-editor-form')).toHaveAttribute('data-dirty-kept', 'restored');
-      await expect(page.locator('#save-draft')).toBeEnabled();
+      await expect(page.locator('#robot-editor-form')).toHaveAttribute('data-working-copy', '1');
       await page.locator('a.site-brand').click();
       await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
       expect(questions.asked).toEqual([]);
       expect(await leaveDialogEverOpened(page), 'the leave question opened').toBe(false);
 
-      // The copy is still there; typing something new makes leaving ask.
+      // The copy is still there; typing something new and leaving at once:
+      // the link waits for the store, then goes, asking nothing.
       await openEditor(page, path);
       await expect(page.locator('#unsaved-note')).toBeVisible();
       await page.locator('#robot-season').fill(`${typed}, and more`);
-      await expect(page.locator('#robot-editor-form')).not.toHaveAttribute('data-dirty-kept', 'restored');
       await page.locator('a.site-brand').click();
-      await answerLeave(page, 'keep');
-      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
       expect(questions.asked).toEqual([]);
+      expect(await leaveDialogEverOpened(page), 'the leave question opened').toBe(false);
+      await openEditor(page, path);
+      await expect(page.locator('#robot-season')).toHaveValue(`${typed}, and more`);
     } finally {
       try {
         if (path) await deleteRobotAt(coachSide.page, path);

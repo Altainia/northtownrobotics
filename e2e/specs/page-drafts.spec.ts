@@ -12,15 +12,16 @@ import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import {
-  answerLeave,
+  answerWorkingLeave,
   clickSettled,
+  expectAllSaved,
   gotoSettled,
   nativeDialogs,
   setForm,
   submitForm,
   waitForDomQuiet,
 } from '../wt-helpers';
-import { newestTrayPhotoOf } from '../draft-fixtures';
+import { allowWorkingCopyStores, newestTrayPhotoOf, refuseWorkingCopyStores, workingCopyOf } from '../draft-fixtures';
 import { removeUnusedImage } from '../media-cleanup';
 import { placementWords, restorePlacementWords } from '../placement-words';
 import { scanBothSchemes } from '../axe-scan';
@@ -31,10 +32,12 @@ const JPEG = Buffer.from(
   'base64',
 );
 
-// The page editor on drafts (drafts spec §3, §7): Save draft writes the
-// page's draft and never the live page; the bar's controls follow what is
-// unsaved; Add section keeps what was typed; a drafter has no Publish; leaving
-// with unsaved changes asks; and the same Save draft works without JavaScript.
+// The page editor on drafts (drafts spec §3, §7) and the working copy
+// (working-copy spec): typing is stored as the person's own copy as they go;
+// Submit for review hands it to the page's draft and never the live page; Add
+// section keeps what was typed; a drafter has no Publish; leaving asks nothing
+// once everything is stored, waits for a pending store, and asks after a
+// failed one; and without JavaScript every press stores the form first.
 //
 // On the seeded FRC page, which this spec alone drafts: afterAll discards the
 // draft, so the page is as it was for every other spec. Serial, retries 0: the
@@ -133,7 +136,7 @@ async function publishGalleryPage(page: Page, fields: { slug: string; title: str
     ['#section-new-1-asset-key', fields.album],
   ]);
   await clickSettled(page, '#save-draft');
-  await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+  await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
   await clickSettled(page, '#publish-page');
   await clickSettled(page, '#publish-confirm');
   await expect(page.locator('#page-editor-live')).toContainText('Published.');
@@ -194,18 +197,14 @@ test.describe('Page drafts', () => {
   });
 
   // Before any draft of frc exists, so the drafts list has nothing of frc's
-  // in it to begin with (preview-unsaved spec).
-  test('Preview keeps the typing as a private copy: no question, no draft, and Back brings it back', async ({
+  // in it to begin with.
+  test('typing is stored as a private copy: no question, no draft, and Back and a reload bring it back', async ({
     browser,
   }) => {
     const context = await newContext(browser);
     const page = await context.newPage();
-    const asked: string[] = [];
-    page.on('dialog', async (dialog) => {
-      asked.push(`${dialog.type()}: ${dialog.message()}`);
-      await dialog.dismiss();
-    });
-    const typed = `Previewed, not saved ${Date.now().toString(36)}`;
+    const asked = nativeDialogs(page);
+    const typed = `Stored, not submitted ${Date.now().toString(36)}`;
     try {
       // As the drafter: this file already signs the coach in as many times
       // as a username may sign in in an hour.
@@ -213,11 +212,20 @@ test.describe('Page drafts', () => {
       await openEditor(page);
       const original = await page.locator('#page-meta-description').inputValue();
       await expect(page.locator('#discard-draft')).toHaveCount(0);
-      await setForm(page, [['#page-meta-description', typed]]);
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      // Nothing typed: nothing stored, and no Discard my changes.
+      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
+      await expect(page.locator('#discard-mine')).toBeHidden();
+      // The status is plain text: a store is never announced.
+      await expect(page.locator('#editor-bar-status')).not.toHaveAttribute('aria-live');
+      await expect(page.locator('#editor-bar-status')).not.toHaveAttribute('role');
 
-      // Not leaving the work: no "Discard what you've entered?", no
-      // browser prompt.
+      await setForm(page, [['#page-meta-description', typed]]);
+      await expect(page.locator('#editor-bar-status')).toHaveText('Saving…');
+      await expectAllSaved(page);
+      await expect(page.locator('#discard-mine')).toBeVisible();
+      expect(workingCopyOf(drafter.username, 'page')).toContain(typed);
+
+      // Preview: no question, the copy shown.
       await clickSettled(page, '#preview-draft');
       await page.waitForURL(/\/admin\/pages\/frc\/preview\/unsaved$/);
       expect(asked).toEqual([]);
@@ -228,25 +236,30 @@ test.describe('Page drafts', () => {
       await expect(other.locator('main a[href$="/admin/pages/frc"]')).toHaveCount(0);
       await other.close();
 
-      // Back: the editor, with the typing, dirty, and the note.
+      // Back: the editor, with the typing and the note.
       await page.evaluate(() => window.history.back());
       await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
-      await expect(page.locator('#unsaved-note-text')).toContainText("They're not in the draft yet.");
+      await expect(page.locator('#unsaved-note-text')).toContainText("aren't submitted yet.");
       await expect(page.locator('#page-meta-description')).toHaveValue(typed);
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
-      await expect(page.locator('#save-draft')).toBeEnabled();
+      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
 
+      // A reload asks nothing either, and loses nothing.
+      await page.reload();
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect(page.locator('#page-meta-description')).toHaveValue(typed);
       expect(asked).toEqual([]);
 
-      // Discard them: asked first; the copy goes and the form is clean.
-      await clickSettled(page, '#discard-unsaved');
+      // Discard my changes: asked first; the copy goes and the form is what
+      // is saved.
+      await clickSettled(page, '#discard-mine');
       await expect(page.locator('dialog#editor-dialog[open]')).toContainText(
-        'Discard your unsaved changes? The draft is not affected.',
+        'Discard your changes? The live page is not affected.',
       );
-      await clickSettled(page, '#discard-unsaved-confirm');
+      await clickSettled(page, '#discard-mine-confirm');
       await expect(page.locator('#unsaved-note')).toHaveCount(0);
       await expect(page.locator('#page-meta-description')).toHaveValue(original);
-      await expect(page.locator('#editor-bar-status')).toHaveText('No unsaved changes');
+      await expect(page.locator('#discard-mine')).toBeHidden();
+      expect(workingCopyOf(drafter.username, 'page')).toBeNull();
       await openEditor(page);
       await expect(page.locator('#unsaved-note')).toHaveCount(0);
       await expect(page.locator('#discard-draft')).toHaveCount(0);
@@ -255,7 +268,7 @@ test.describe('Page drafts', () => {
     }
   });
 
-  test('Save draft follows the typing, writes the draft and leaves the live page alone', async ({ browser }) => {
+  test('Submit for review hands the copy to the draft and leaves the live page alone', async ({ browser }) => {
     const context = await newContext(browser);
     const page = await context.newPage();
     const visitor = await newContext(browser);
@@ -264,35 +277,24 @@ test.describe('Page drafts', () => {
       await openEditor(page);
       const original = await page.locator('#page-title').inputValue();
 
-      // Nothing unsaved: Save draft is disabled, and Publish has nothing to
-      // publish. A page load, not an Ajax link: the bar's behaviour must not
-      // depend on anything defined only by an update (CLAUDE.md, JSlot).
-      await expect(page.locator('#save-draft')).toBeDisabled();
-      await expect(page.locator('#save-draft')).toHaveText('Save draft');
-      await expect(page.locator('#publish-page')).toBeDisabled();
+      // A page load, not an Ajax link: the bar's behaviour must not depend on
+      // anything defined only by an update (CLAUDE.md, JSlot).
+      await expect(page.locator('#save-draft')).toHaveText('Submit for review');
       await expect(page.locator('#publish-page')).toHaveText('Publish…');
       await expect(page.locator('#page-published')).toHaveCount(0);
 
+      // Typed, then submitted at once: the press stores first, and no copy
+      // is left behind.
       await setForm(page, [['#page-title', drafted]]);
-      await expect(page.locator('#save-draft')).toBeEnabled();
-      await expect(page.locator('#publish-page')).toHaveText('Save & publish…');
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
-
       await page.locator('#save-draft').click();
-      await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
-      await expect(page.locator('#save-draft')).toBeDisabled();
-      await expect(page.locator('#save-draft')).toHaveText('Saved ✓');
+      await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
       await expect(page.locator('#publish-page')).toHaveText('Publish draft…');
-      await expect(page.locator('#publish-page')).toBeEnabled();
-      await expect(page.locator('#editor-bar-status')).toContainText('Saved by you');
       await expect(page.locator('#draft-banner')).toContainText('The live page has not changed.');
       await expect(page.locator('#discard-draft')).toBeVisible();
-
-      // The next change takes "Saved ✓" away again (a real one: the nav
-      // label typed as it already is would be no change).
-      await setForm(page, [['#page-nav-label', 'FRC team']]);
-      await expect(page.locator('#save-draft')).toHaveText('Save draft');
-      await expect(page.locator('#save-draft')).toBeEnabled();
+      await expect(page.locator('#discard-mine')).toBeHidden();
+      await waitForDomQuiet(page);
+      await page.waitForTimeout(2_500);
+      expect(workingCopyOf(coach.username, 'page')).toBeNull();
 
       // A visitor sees the live page.
       const v = await visitor.newPage();
@@ -309,10 +311,9 @@ test.describe('Page drafts', () => {
     }
   });
 
-  // A change undone is no change (confirmation popups spec): typed and
-  // erased without leaving the field, Save draft goes back to disabled. And
-  // a toolbar press (ui::md_editor) is typing like any other.
-  test('a section body typed and erased is no change, and its toolbar is typing: Save draft follows, Ctrl+Z undoes, Preview matches the page', async ({ browser }) => {
+  // A change undone is no change: typed and erased, nothing is stored. And a
+  // toolbar press (ui::md_editor) is typing like any other.
+  test('a section body typed and erased stores nothing, and its toolbar is typing: stored, Ctrl+Z undoes, Preview matches the page', async ({ browser }) => {
     const context = await newContext(browser);
     const page = await context.newPage();
     try {
@@ -320,38 +321,36 @@ test.describe('Page drafts', () => {
       // as a username may sign in in an hour.
       await signIn(page, drafter);
       await openEditor(page);
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       const body = page.locator('textarea[id^="section-"][id$="-body"]').first();
       const loaded = await body.inputValue();
-      await expect(page.locator('#save-draft')).toBeDisabled();
       await body.click();
       await body.press('ControlOrMeta+End');
       await body.press('x');
-      await expect(page.locator('#save-draft')).toBeEnabled();
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
       await body.press('Backspace');
       await expect(body).toHaveValue(loaded);
-      await expect(page.locator('#save-draft')).toBeDisabled();
-      await expect(page.locator('#editor-bar-status')).toHaveText('No unsaved changes');
+      await expectAllSaved(page);
+      await expect(page.locator('#discard-mine')).toBeHidden();
+      expect(workingCopyOf(drafter.username, 'page')).toBeNull();
 
       // A section body's Markdown toolbar (ui::md_editor), in the same
-      // sign-in (this file is at the hourly cap): Quote is a change Save
-      // draft follows and Ctrl+Z takes back, and the body's Preview is what
-      // the public page draws for it.
+      // sign-in (this file is at the hourly cap): Quote is typing that is
+      // stored and Ctrl+Z takes back, and the body's Preview is what the
+      // public page draws for it.
       const mailBody = page.locator('textarea[id^="section-"][id$="-body"]', { hasText: 'Team e-mail' }).first();
       const id = await mailBody.getAttribute('id');
       const mailLoaded = await mailBody.inputValue();
       await expect(page.locator(`#${id}-toolbar[role="toolbar"] button[data-md-action]`)).toHaveCount(8);
-      await expect(page.locator('#save-draft')).toBeDisabled();
 
       await mailBody.focus();
       await mailBody.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(0, 0));
       await page.locator(`#${id}-quote`).click();
       await expect(mailBody).toHaveValue(`> ${mailLoaded}`);
-      await expect(page.locator('#save-draft')).toBeEnabled();
+      await expectAllSaved(page);
+      await expect(page.locator('#discard-mine')).toBeVisible();
       await page.keyboard.press('ControlOrMeta+z');
       await expect(mailBody).toHaveValue(mailLoaded);
-      await expect(page.locator('#save-draft')).toBeDisabled();
+      await expect(page.locator('#discard-mine')).toBeHidden({ timeout: 15_000 });
+      await expectAllSaved(page);
 
       await clickSettled(page, `#${id}-preview-tab`);
       const previewed = page.locator(`#${id}-preview .md-preview-body`);
@@ -372,9 +371,9 @@ test.describe('Page drafts', () => {
     }
   });
 
-  // The same for a section's image key, whose change the server hears of:
-  // typed, left and typed back, Save draft goes back to disabled.
-  test("a section's image key typed back is no change: Save draft is disabled again", async ({ browser }) => {
+  // A section's image key, whose change the server hears of: typed and left
+  // it is stored at once, and typed back it ends the copy.
+  test("a section's image key typed and left is stored at once, and typed back ends the copy", async ({ browser }) => {
     const context = await newContext(browser);
     const page = await context.newPage();
     try {
@@ -382,29 +381,27 @@ test.describe('Page drafts', () => {
       await openEditor(page);
       const key = page.locator('input[id^="section-"][id$="-asset-key"]').first();
       const loaded = await key.inputValue();
-      await expect(page.locator('#save-draft')).toBeDisabled();
       await key.click();
       await key.press('End');
       await key.press('x');
       await key.press('Tab');
-      await waitForDomQuiet(page);
-      await expect(page.locator('#save-draft')).toBeEnabled();
+      await expect(page.locator('#discard-mine')).toBeVisible();
+      await expectAllSaved(page);
       await key.click();
       await key.press('End');
       await key.press('Backspace');
       await expect(key).toHaveValue(loaded);
       await key.press('Tab');
-      await waitForDomQuiet(page);
-      await expect(page.locator('#save-draft')).toBeDisabled();
-      await expect(page.locator('#editor-bar-status')).toHaveText('No unsaved changes');
+      await expect(page.locator('#discard-mine')).toBeHidden();
+      await expectAllSaved(page);
+      expect(workingCopyOf(drafter.username, 'page')).toBeNull();
     } finally {
       await context.close();
     }
   });
 
-  // A pick is a change the server marks: the picked key typed back to what
-  // it was still leaves the draft to save.
-  test("a picked section image typed back stays a change: Save draft stays enabled", async ({ browser }) => {
+  // A pick is a change the server hears of: stored at once.
+  test('a picked section image is stored at once', async ({ browser }) => {
     // Its own account: `coach` is already near the sign-in cap of 10 an hour.
     test.setTimeout(120_000);
     const own = await members.create(browser, 'picker', 'Coach');
@@ -415,12 +412,8 @@ test.describe('Page drafts', () => {
       await openEditor(page);
       const key = page.locator('input[id^="section-"][id$="-asset-key"]').first();
       const keyId = await key.getAttribute('id');
-      const save = page.locator('#save-draft');
       const loaded = await key.inputValue();
       expect(loaded).not.toBe('fixture.svg');
-      const box = `#${keyId!.replace(/-asset-key$/, '')}-placement`;
-      const words = await placementWords(page, box);
-      await expect(save).toBeDisabled();
       await clickSettled(page, `#${keyId}-choose`);
       const dialog = page.locator('dialog#picker-dialog[open]');
       await expect(dialog).toBeVisible();
@@ -433,13 +426,12 @@ test.describe('Page drafts', () => {
       await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
       await expect(key).toHaveValue('fixture.svg');
-      await expect(save).toBeEnabled();
-      await restorePlacementWords(page, box, words);
-      await key.fill(loaded);
-      await key.press('Tab');
-      await waitForDomQuiet(page);
+      await expect(page.locator('#discard-mine')).toBeVisible();
+      expect(workingCopyOf(own.username, 'page')).toContain('fixture.svg');
+      // Discarded again, so the page is as it was for the rest of the file.
+      await clickSettled(page, '#discard-mine');
+      await clickSettled(page, '#discard-mine-confirm');
       await expect(key).toHaveValue(loaded);
-      await expect(save).toBeEnabled();
     } finally {
       await context.close();
     }
@@ -458,17 +450,22 @@ test.describe('Page drafts', () => {
 
       await setForm(page, [[`#${bodyId}`, 'Typed into a section, not yet saved']]);
       await clickSettled(page, '#add-section');
-      await expect(page.locator('#page-editor-live')).toContainText('Added a section to the draft.');
+      await expect(page.locator('#page-editor-live')).toContainText('Added a section.');
       await expect(added).toHaveCount(before + 1);
       await expect(page.locator(`#${bodyId}`)).toHaveValue('Typed into a section, not yet saved');
-      // Saved into the draft with the new section: nothing is left unsaved.
-      await expect(page.locator('#save-draft')).toBeDisabled();
+      // Stored in this person's copy with the new section.
+      await expect(page.locator('#discard-mine')).toBeVisible();
+      await expectAllSaved(page);
+      // Discarded again, so frc is as it was for the rest of the file.
+      await clickSettled(page, '#discard-mine');
+      await clickSettled(page, '#discard-mine-confirm');
+      await expect(added).toHaveCount(before);
     } finally {
       await context.close();
     }
   });
 
-  test('a drafter has Save draft and Preview but no Publish, Unpublish or Delete page', async ({ browser }) => {
+  test('a drafter has Submit for review and Preview but no Publish, Unpublish or Delete page', async ({ browser }) => {
     const context = await newContext(browser);
     const page = await context.newPage();
     try {
@@ -485,189 +482,128 @@ test.describe('Page drafts', () => {
     }
   });
 
-  test('leaving with unsaved changes asks first, in the site\'s popup', async ({ browser }) => {
+  test('leaving asks nothing once stored, and a link waits for a store still to be sent', async ({ browser }) => {
     const context = await newContext(browser);
     const page = await context.newPage();
+    const typed = `Typed, then left at once ${Date.now().toString(36)}`;
     try {
       await signIn(page, coach);
+      await gotoSettled(page, '/admin');
       await openEditor(page);
-      await setForm(page, [['#page-meta-description', 'Typed and never saved']]);
       const asked = nativeDialogs(page);
-      // How many times the Robots list is reached (a history push counts).
-      let reached = 0;
-      page.on('framenavigated', (frame) => {
-        if (frame === page.mainFrame() && /\/admin\/robots$/.test(frame.url())) reached += 1;
-      });
 
-      // An admin tab moves this session in place (no unload): it asks in the
-      // site's popup, and Keep editing stays on the editor with the typing.
+      // Typed and left at once, by an admin tab moving this session in place:
+      // the link waits for the store, then goes, asking nothing.
+      await setForm(page, [['#page-meta-description', typed]]);
+      await expect(page.locator('#editor-bar-status')).toHaveText('Saving…');
       const tab = page.locator('a[data-in-session]').filter({ hasText: 'Robots' }).first();
       await tab.click();
-      await answerLeave(page, 'keep');
-      await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
-      await expect(page.locator('#page-meta-description')).toHaveValue('Typed and never saved');
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
-      expect(reached).toBe(0);
-
-      // Again, Discard: the Robots list, reached once.
-      await tab.click();
-      await answerLeave(page, 'discard');
       await expect(page).toHaveURL(/\/admin\/robots$/);
-      await expect(page.locator('#editor-bar')).toHaveCount(0);
-      await waitForDomQuiet(page);
-      expect(reached).toBe(1);
+      await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
+      expect(workingCopyOf(coach.username, 'page')).toContain(typed);
+
+      // Back to the editor: the typing is there.
+      await openEditor(page);
+      await expect(page.locator('#page-meta-description')).toHaveValue(typed);
+
+      // Back, a header link and closing the tab: nothing asks, nothing lost.
+      await page.evaluate(() => window.history.back());
+      await expect(page).not.toHaveURL(/\/admin\/pages\/frc$/);
+      await openEditor(page);
+      await page.locator('.site-brand').click();
+      await expect(page).toHaveURL(/\/$/);
+      await openEditor(page);
+      await expect(page.locator('#page-meta-description')).toHaveValue(typed);
       expect(asked).toEqual([]);
 
-      // Any other way out: the browser's own Leave page? prompt.
+      // Discarded, so frc is as it was for the rest of the file.
+      await clickSettled(page, '#discard-mine');
+      await clickSettled(page, '#discard-mine-confirm');
+      await expect(page.locator('#discard-mine')).toBeHidden();
+      await page.close({ runBeforeUnload: true });
+      expect(asked).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a failed store is said, Try again stores it, and leaving after one asks first', async ({ browser }) => {
+    // An account of its own: the coach's sign-ins are near the per-username
+    // cap of ten an hour already.
+    const own = await members.create(browser, 'failing', 'Coach');
+    const context = await newContext(browser);
+    const page = await context.newPage();
+    const typed = `Typed while stores fail ${Date.now().toString(36)}`;
+    try {
+      await signIn(page, own);
       await openEditor(page);
-      await setForm(page, [['#page-meta-description', 'Typed and never saved']]);
+      const asked = nativeDialogs(page);
+      await expect(page.locator('#working-retry')).toBeHidden();
+
+      refuseWorkingCopyStores(own.username);
+      await setForm(page, [['#page-meta-description', typed]]);
+      const failed = "Your last changes couldn't be saved. They're still on this page; we'll try again.";
+      await expect(page.locator('#editor-bar-status')).toHaveText(failed, { timeout: 15_000 });
+      // Said through the screen's status, which is announced.
+      await expect(page.locator('#page-editor-summary')).toHaveText(failed);
+      await expect(page.locator('#working-retry')).toBeVisible();
+
+      // A link asks now, in the site's popup; Keep editing stays.
+      const tab = page.locator('a[data-in-session]').filter({ hasText: 'Robots' }).first();
+      await tab.click();
+      await answerWorkingLeave(page, 'keep');
+      await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
+      await expect(page.locator('#page-meta-description')).toHaveValue(typed);
+
+      // Try again, once the database takes it: stored.
+      allowWorkingCopyStores(own.username);
+      await clickSettled(page, '#working-retry');
+      await expectAllSaved(page);
+      await expect(page.locator('#working-retry')).toBeHidden();
+      expect(workingCopyOf(own.username, 'page')).toContain(typed);
+
+      // Failing again, the next change retries by itself, and Leave leaves.
+      refuseWorkingCopyStores(own.username);
+      await setForm(page, [['#page-meta-description', `${typed}, again`]]);
+      await expect(page.locator('#editor-bar-status')).toHaveText(failed, { timeout: 15_000 });
+      await tab.click();
+      await answerWorkingLeave(page, 'leave');
+      await expect(page).toHaveURL(/\/admin\/robots$/);
+      expect(asked).toEqual([]);
+
+      // Closing the tab after a failed store: the browser's own prompt.
+      await openEditor(page);
+      await setForm(page, [['#page-meta-description', `${typed}, closed`]]);
+      await expect(page.locator('#editor-bar-status')).toHaveText(failed, { timeout: 15_000 });
       await page.close({ runBeforeUnload: true });
       await expect.poll(() => asked.map((a) => a.split(':')[0])).toEqual(['beforeunload']);
     } finally {
+      allowWorkingCopyStores(own.username);
       await context.close();
     }
   });
 
-  test('a header link and Back ask too; Keep editing keeps the typing, Discard leaves', async ({ browser }) => {
+  test('a second tab finds the first tab\'s copy and stops storing', async ({ browser }) => {
+    const own = await members.create(browser, 'twotabs', 'Coach');
     const context = await newContext(browser);
-    const page = await context.newPage();
-    const typed = 'Typed, then a way out of the page';
+    const one = await context.newPage();
+    const two = await context.newPage();
     try {
-      await signIn(page, coach);
-      await gotoSettled(page, '/admin');
-      await openEditor(page);
-      await setForm(page, [['#page-meta-description', typed]]);
-      const asked = nativeDialogs(page);
+      await signIn(one, own);
+      await openEditor(one);
+      await openEditor(two);
+      await setForm(one, [['#page-meta-description', 'From tab one']]);
+      await expectAllSaved(one);
+      await setForm(two, [['#page-meta-description', 'From tab two']]);
+      const stopped = "You're editing this in another tab or window. Reload this page to continue here.";
+      await expect(two.locator('#editor-bar-status')).toHaveText(stopped, { timeout: 15_000 });
+      await expect(two.locator('#page-editor-summary')).toHaveText(stopped);
+      expect(workingCopyOf(own.username, 'page')).toContain('From tab one');
 
-      // A main-navigation link: a Wt internal-path link, followed in this
-      // session with no unload, so beforeunload never fires for it.
-      const nav = page.locator('#site-nav a[data-slug="frc"]');
-      await nav.click();
-      await answerLeave(page, 'keep');
-      await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
-      await expect(page.locator('#page-meta-description')).toHaveValue(typed);
-
-      // Back, Keep editing: still here, still typed.
-      await page.evaluate(() => window.history.back());
-      await answerLeave(page, 'keep');
-      await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
-      await expect(page.locator('#page-meta-description')).toHaveValue(typed);
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
-
-      // Back, Discard: the page before the editor, with no second question.
-      await page.evaluate(() => window.history.back());
-      await answerLeave(page, 'discard');
-      await expect(page).toHaveURL(/\/admin$/);
-      await waitForDomQuiet(page);
-      await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
-
-      // The header link, Discard: it navigates.
-      await openEditor(page);
-      await setForm(page, [['#page-meta-description', typed]]);
-      await page.locator('.site-brand').click();
-      await answerLeave(page, 'discard');
-      await expect(page).toHaveURL(/\/$/);
-      await expect(page.locator('#editor-bar')).toHaveCount(0);
-      expect(asked).toEqual([]);
-
-      // A link Wt redrew away while the question was open: Discard still goes
-      // where it led, by its address, and asks nothing more.
-      await openEditor(page);
-      await setForm(page, [['#page-meta-description', typed]]);
-      await page.locator('.site-brand').click();
-      await expect(page.locator('dialog#leave-dialog[open]')).toBeVisible();
-      await page.evaluate(() => document.querySelector('.site-brand')!.remove());
-      await answerLeave(page, 'discard');
-      await expect(page).toHaveURL(/\/$/);
-      await expect(page.locator('#editor-bar')).toHaveCount(0);
-      expect(asked).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  });
-
-  test('the Back question: Escape, Close or a click outside keep editing; Back during a link question keeps the guard', async ({
-    browser,
-  }) => {
-    // An account of its own: the coach's sign-ins are near the per-username
-    // cap of ten an hour already.
-    const leaver = await members.create(browser, 'coach', 'Coach');
-    const context = await newContext(browser);
-    // Counts popstate events ahead of form_dirty.js's own listener (which
-    // stops the event), so a test knows a Back has been handled.
-    await context.addInitScript(() => {
-      window.addEventListener(
-        'popstate',
-        () => {
-          (window as unknown as { e2ePops: number }).e2ePops =
-            ((window as unknown as { e2ePops?: number }).e2ePops ?? 0) + 1;
-        },
-        true,
-      );
-    });
-    const page = await context.newPage();
-    const typed = 'Typed, then the Back question dismissed';
-    const open = page.locator('dialog#leave-dialog[open]');
-    async function back() {
-      const before = await page.evaluate(() => (window as unknown as { e2ePops?: number }).e2ePops ?? 0);
-      await page.evaluate(() => window.history.back());
-      await page.waitForFunction((n) => ((window as unknown as { e2ePops?: number }).e2ePops ?? 0) > n, before);
-    }
-    // The guard entry is put back by the popup's close event, which the
-    // browser dispatches a task after the close: a Back pressed before it
-    // would find no guard (no person is that fast).
-    async function guardBack() {
-      await page.waitForFunction(() => {
-        const state = window.history.state as { ntrDirtyGuard?: boolean } | null;
-        return !!state && state.ntrDirtyGuard === true;
-      });
-    }
-    try {
-      await signIn(page, leaver);
-      await gotoSettled(page, '/admin');
-      await openEditor(page);
-      await setForm(page, [['#page-meta-description', typed]]);
-      const asked = nativeDialogs(page);
-
-      // Each way of closing the Back question other than Discard is Keep
-      // editing: still here, still typed, and the next Back asks again.
-      for (const [how, dismiss] of [
-        ['Escape', () => page.keyboard.press('Escape')],
-        ['Close', () => page.locator('#leave-dialog-close').click()],
-        ['a click outside', () => page.mouse.click(4, 4)],
-      ] as const) {
-        await back();
-        await expect(open, how).toBeVisible();
-        await expect(page.locator('#leave-keep'), how).toBeFocused();
-        await dismiss();
-        await expect(open, how).toHaveCount(0);
-        await guardBack();
-        await expect(page, how).toHaveURL(/\/admin\/pages\/frc$/);
-        await expect(page.locator('#page-meta-description'), how).toHaveValue(typed);
-        await expect(page.locator('#editor-bar-status'), how).toHaveText('Unsaved changes');
-      }
-
-      // Back while a link's question is open: the question stays the link's,
-      // and Keep editing leaves the history guard in place, so the next Back
-      // still asks rather than leaving the page.
-      await page.locator('#site-nav a[data-slug="frc"]').click();
-      await expect(open).toBeVisible();
-      await back();
-      await expect(open).toBeVisible();
-      await answerLeave(page, 'keep');
-      await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
-      await guardBack();
-      await back();
-      await answerLeave(page, 'keep');
-      await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
-      await expect(page.locator('#page-meta-description')).toHaveValue(typed);
-
-      // And Discard from there goes back.
-      await guardBack();
-      await back();
-      await answerLeave(page, 'discard');
-      await expect(page).toHaveURL(/\/admin$/);
-      expect(asked).toEqual([]);
+      // Discarded, so frc is as it was for the rest of the file.
+      await clickSettled(one, '#discard-mine');
+      await clickSettled(one, '#discard-mine-confirm');
+      await expect(one.locator('#discard-mine')).toBeHidden();
     } finally {
       await context.close();
     }
@@ -744,7 +680,7 @@ test.describe('Page drafts', () => {
       await expect(drafterPage.locator('#section-new-1-asset-key')).toHaveValue(photo.key);
       await expect(drafterPage.locator('#section-new-1-asset-key-preview')).toContainText(alt);
       await clickSettled(drafterPage, '#save-draft');
-      await expect(drafterPage.locator('#page-editor-live')).toHaveText('Saved.');
+      await expect(drafterPage.locator('#page-editor-live')).toHaveText('Submitted for review.');
 
       // The drafter previews it: the tray photo with the alt text they wrote.
       await gotoSettled(drafterPage, `/admin/pages/${live}/preview`);
@@ -774,8 +710,6 @@ test.describe('Page drafts', () => {
       published = true;
       await expect(dialog).toHaveCount(0);
       await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
-      await expect(coachPage.locator('#publish-page')).toHaveText('Published ✓');
-      await expect(coachPage.locator('#publish-page')).toBeDisabled();
       await expect(coachPage.locator('#this-page')).toContainText('This page is live on the site.');
       // This tab's nav, without a reload.
       await expect(coachPage.locator('#site-nav a[data-slug="' + slug + '"]')).toHaveText(title);
@@ -878,7 +812,7 @@ test.describe('Page drafts', () => {
         ['#page-meta-description', 'NEEDS-INPUT: a description'],
       ]);
       await clickSettled(drafterPage, '#save-draft');
-      await expect(drafterPage.locator('#page-editor-live')).toHaveText('Saved.');
+      await expect(drafterPage.locator('#page-editor-live')).toHaveText('Submitted for review.');
 
       // The drafter's overview: the drafts tile and nothing else.
       await gotoSettled(drafterPage, '/admin');
@@ -1007,6 +941,10 @@ test.describe('Page drafts', () => {
 
       // Not public: the album on the site is unchanged.
       await visitorSees(false);
+
+      // In the drafter's own copy until they submit it for review.
+      await clickSettled(drafterPage, '#save-draft');
+      await expect(drafterPage.locator('#page-editor-live')).toHaveText('Submitted for review.');
 
       // The coach publishes the draft: the photo goes into the image list and
       // the album, and the public gallery shows it.
@@ -1181,7 +1119,7 @@ test.describe('Page drafts', () => {
         ],
         '#save-draft',
       );
-      await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
       await gotoSettled(page, EDITOR);
       await expect(page.locator(`#${field}`)).toHaveValue(photo.key);
       await expect(page.locator(`#${prefix}-alt`)).toHaveValue(alt);
@@ -1243,7 +1181,7 @@ test.describe('Page drafts', () => {
           ['#section-new-1-body', `A page with its own words for one photo ${stamp}`],
         ]);
         await clickSettled(page, '#save-draft');
-        await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+        await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
 
         // The image, then its words here: the fields follow the key, empty,
         // never the other page's words for the same photo. (The draft's slug
@@ -1257,7 +1195,7 @@ test.describe('Page drafts', () => {
         await expect(page.locator('#section-new-1-alt')).toHaveValue('');
         await setForm(page, [['#section-new-1-alt', target.alt]]);
         await clickSettled(page, '#save-draft');
-        await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+        await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
         await clickSettled(page, '#publish-page');
         await clickSettled(page, '#publish-confirm');
         await expect(page.locator('#page-editor-live')).toContainText('Published.');
@@ -1291,7 +1229,7 @@ test.describe('Page drafts', () => {
     }
   });
 
-  test('without JavaScript Save draft is always enabled and saves a draft', async ({ browser }) => {
+  test('without JavaScript every press stores the form first, an unchanged form keeps no copy, and Submit saves a draft', async ({ browser }) => {
     const context = await newContext(browser, false);
     const page = await context.newPage();
     const words = `Saved without scripts ${Date.now().toString(36)}`;
@@ -1299,9 +1237,21 @@ test.describe('Page drafts', () => {
       await signIn(page, coach);
       await gotoSettled(page, EDITOR);
       await expect(page.locator('#save-draft')).toBeEnabled();
-      await expect(page.locator('#publish-page')).toHaveText('Publish…');
+      await expect(page.locator('#publish-page')).toHaveText(/^Publish/);
+      // Nothing changed: Preview stores nothing.
+      await clickSettled(page, '#preview-draft');
+      await page.waitForURL(/\/admin\/pages\/frc\/preview$/);
+      expect(workingCopyOf(coach.username, 'page')).toBeNull();
+      // Typed, then Preview: stored first.
+      await gotoSettled(page, EDITOR);
+      await submitForm(page, [['#page-meta-description', `${words}, previewed`]], '#preview-draft');
+      await page.waitForURL(/\/admin\/pages\/frc\/preview\/unsaved$/);
+      expect(workingCopyOf(coach.username, 'page')).toContain(`${words}, previewed`);
+      await gotoSettled(page, EDITOR);
+      await expect(page.locator('#page-meta-description')).toHaveValue(`${words}, previewed`);
       await submitForm(page, [['#page-meta-description', words]], '#save-draft');
-      await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+      expect(workingCopyOf(coach.username, 'page')).toBeNull();
       await gotoSettled(page, EDITOR);
       await expect(page.locator('#page-meta-description')).toHaveValue(words);
       await expect(page.locator('#draft-banner')).toBeVisible();

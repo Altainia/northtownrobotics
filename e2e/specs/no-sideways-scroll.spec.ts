@@ -439,8 +439,8 @@ test.describe.serial('no page scrolls sideways', () => {
           await check('/admin/pages/frc/preview/unsaved, with a copy');
           await gotoSettled(page, '/admin/pages/frc');
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-          await clickSettled(page, '#discard-unsaved');
-          await clickSettled(page, '#discard-unsaved-confirm');
+          await clickSettled(page, '#discard-mine');
+          await clickSettled(page, '#discard-mine-confirm');
           await expect(page.locator('#unsaved-note')).toHaveCount(0);
         }
         if (viewport.width === 390 && route.startsWith('/tasks/timeline')) {

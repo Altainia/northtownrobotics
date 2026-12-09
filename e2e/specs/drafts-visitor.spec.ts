@@ -308,7 +308,7 @@ test.describe('Drafts and visitors', () => {
         ['#section-new-1-asset-key', album],
       ]);
       await clickSettled(coach.page, '#save-draft');
-      await expect(coach.page.locator('#page-editor-live')).toHaveText('Saved.');
+      await expect(coach.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
       await clickSettled(coach.page, '#publish-page');
       await clickSettled(coach.page, '#publish-confirm');
       await expect(coach.page.locator('#page-editor-live')).toContainText('Published.');
@@ -338,13 +338,16 @@ test.describe('Drafts and visitors', () => {
       await placeFromTray(drafter.page, sectionPhoto.key, { alt: sectionAlt });
       await expect(drafter.page.locator('#section-new-1-asset-key')).toHaveValue(sectionPhoto.key);
       await clickSettled(drafter.page, '#save-draft');
-      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Saved.');
+      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
 
       await clickSettled(drafter.page, gallerySection(drafter.page).locator('[id$="-album-add"]'));
       await placeFromTray(drafter.page, albumPhoto.key, { alt: albumAlt, caption });
       await expect(drafter.page.locator('#page-editor-live')).toHaveText(
         'Added to the draft. It goes on the site when the page is published.',
       );
+      // The album add is in the drafter's own copy until they submit it.
+      await clickSettled(drafter.page, '#save-draft');
+      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
 
       // Both are in the saved draft: a fresh load of the editor has them.
       await gotoSettled(drafter.page, `/admin/pages/${liveSlug}`);
@@ -371,7 +374,7 @@ test.describe('Drafts and visitors', () => {
         ['#section-new-1-body', newBody],
       ]);
       await clickSettled(drafter.page, '#save-draft');
-      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Saved.');
+      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
 
       // The visitor sees none of it.
       await visitorSees(false);
@@ -504,7 +507,7 @@ test.describe('Drafts and visitors', () => {
       await scripted(page);
       await setForm(page, fields);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator(`#${kind}-editor-live`)).toHaveText('Saved.');
+      await expect(page.locator(`#${kind}-editor-live`)).toHaveText('Submitted for review.');
       return path;
     };
 

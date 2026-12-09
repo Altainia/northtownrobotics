@@ -15,7 +15,7 @@ import { newestTrayPhotoOf } from '../draft-fixtures';
 import { removeUnusedImage } from '../media-cleanup';
 import { scanBothSchemes } from '../axe-scan';
 
-// The sponsor editor on drafts (drafts Part B): Save draft writes the
+// The sponsor editor on drafts (drafts Part B): Submit for review writes the
 // sponsor's draft (its tier and order among it) and never the live sponsor; a
 // new sponsor is Not on site (left off /sponsors) until a coach publishes it;
 // its logo is placed from the tray with its alt text; and a stale second Save
@@ -204,7 +204,7 @@ test.describe('Sponsor drafts', () => {
       await expect(page.locator('#sponsor-state-text')).toHaveText('This sponsor is not on the site.');
       await page.locator('#sponsor-tier').selectOption('Education');
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#sponsor-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
       await expect(page.locator('#draft-banner-text')).toContainText('This sponsor is not on the site yet.');
 
       // The list says so in words (the row is the live sponsor's, under the
@@ -296,7 +296,7 @@ test.describe('Sponsor drafts', () => {
       await expect(page.locator('#sponsor-logo-placement')).toBeVisible();
       await expect(page.locator('#sponsor-logo-alt')).toHaveValue(alt);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#sponsor-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
 
       await visitorSeesLogo(false);
       // The preview draws the tray photo with the draft's words.
@@ -364,7 +364,7 @@ test.describe('Sponsor drafts', () => {
       await clickSettled(page, '#sponsor-logo-asset-key-choose');
       await placeFromTray(page, photo.key, alt);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#sponsor-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
       await visitorSeesLogo(false);
 
       await gotoSettled(coachSide.page, path);
@@ -392,7 +392,7 @@ test.describe('Sponsor drafts', () => {
     }
   });
 
-  test('a second Save draft over a newer one is refused and keeps the typing', async ({ browser }) => {
+  test('a second Submit over a newer one is refused and keeps the typing', async ({ browser }) => {
     test.setTimeout(90_000);
     const stamp = Date.now().toString(36);
     const first = await as(browser, 'coach');
@@ -401,21 +401,27 @@ test.describe('Sponsor drafts', () => {
     try {
       path = await newSponsor(first.page, `E2E Stale Sponsor ${stamp}`);
       await clickSettled(first.page, '#save-draft');
-      await expect(first.page.locator('#sponsor-editor-live')).toHaveText('Saved.');
+      await expect(first.page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
 
       // Both open the draft; the first saves again, then the second saves.
       await gotoSettled(second.page, path);
       await scripted(second.page);
       await first.page.locator('#sponsor-url').fill('https://saved-first.example.org');
       await clickSettled(first.page, '#save-draft');
-      await expect(first.page.locator('#sponsor-editor-live')).toHaveText('Saved.');
+      await expect(first.page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
 
       await second.page.locator('#sponsor-url').fill('https://typed-second.example.org');
       await clickSettled(second.page, '#save-draft');
       await expect(second.page.locator('#sponsor-editor-summary')).toContainText(
-        'Someone else saved this draft since you opened it. Your changes are still here',
+        'This sponsor changed since you started editing. Discard your changes to start again from the current version.',
       );
       await expect(second.page.locator('#sponsor-url')).toHaveValue('https://typed-second.example.org');
+
+      // Both tabs are the one coach: Discard my changes in the second, as
+      // the sentence says, starts again from the current version.
+      await clickSettled(second.page, '#discard-mine');
+      await clickSettled(second.page, '#discard-mine-confirm');
+      await expect(second.page.locator('#discard-mine')).toBeHidden();
 
       // The draft is the first one's.
       await gotoSettled(first.page, path);
@@ -446,7 +452,7 @@ test.describe('Sponsor drafts', () => {
       await gotoSettled(drafterSide.page, path);
       await expect(drafterSide.page.locator('#save-draft')).toBeEnabled();
       await submitForm(drafterSide.page, [['#sponsor-url', website]], '#save-draft');
-      await expect(drafterSide.page.locator('#sponsor-editor-live')).toHaveText('Saved.');
+      await expect(drafterSide.page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
       await expect(drafterSide.page.locator('#draft-banner')).toBeVisible();
 
       // The coach, also without scripts, publishes the drafter's draft:
@@ -494,7 +500,7 @@ test.describe('Sponsor drafts', () => {
       await gotoSettled(page, path);
       await expect(page.locator('#save-draft')).toBeEnabled();
       await submitForm(page, [['#sponsor-name', name]], '#save-draft');
-      await expect(page.locator('#sponsor-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
 
       await clickSettled(page, '#publish-sponsor');
       await expect(page.locator('#editor-confirm #publish-confirm')).toBeVisible();

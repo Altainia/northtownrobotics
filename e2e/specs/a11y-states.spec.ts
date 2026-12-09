@@ -21,8 +21,10 @@ import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
 import {
+  allowWorkingCopyStores,
   corruptUnsavedCopiesOf,
   plantUndescribedRobot,
+  refuseWorkingCopyStores,
   removeRobotRow,
   storedUsesOfKey,
   trayCard,
@@ -309,12 +311,13 @@ async function savePageDraft(page: Page, slug: string, meta: string, title?: str
   if (title) entries.push(['#page-title', title]);
   await setForm(page, entries);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+  await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
 }
 
 // Discards `slug`'s draft, if it has one.
 async function discardPageDraft(page: Page, slug: string) {
   await openPageEditorScripted(page, slug);
+  await discardMineIfAny(page);
   if ((await page.locator('#discard-draft').count()) === 0) return;
   await clickSettled(page, '#discard-draft');
   await clickSettled(page, '#discard-draft-confirm');
@@ -337,10 +340,15 @@ async function keepUnsavedCopy(page: Page, slug: string, meta: string) {
 // into every later state's editor.
 async function discardUnsavedCopy(page: Page, slug: string) {
   await openPageEditorScripted(page, slug);
-  if ((await page.locator('#discard-unsaved').count()) === 0) return;
-  await clickSettled(page, '#discard-unsaved');
-  await clickSettled(page, '#discard-unsaved-confirm');
-  await expect(page.locator('#unsaved-note')).toHaveCount(0);
+  await discardMineIfAny(page);
+}
+
+// Ends this person's working copy on the editor `page` shows, if any.
+async function discardMineIfAny(page: Page) {
+  if (!(await page.locator('#discard-mine').isVisible())) return;
+  await clickSettled(page, '#discard-mine');
+  await clickSettled(page, '#discard-mine-confirm');
+  await expect(page.locator('#discard-mine')).toBeHidden();
 }
 
 // The robot editor on drafts, on the seeded King Scott robot, which no other
@@ -358,11 +366,12 @@ async function saveRobotDraft(page: Page, season: string) {
   await openRobotDraftEditor(page);
   await setForm(page, [['#robot-season', season]]);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#robot-editor-live')).toHaveText('Saved.');
+  await expect(page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
 }
 
 async function discardRobotDraft(page: Page) {
   await openRobotDraftEditor(page);
+  await discardMineIfAny(page);
   if ((await page.locator('#discard-draft').count()) === 0) return;
   await clickSettled(page, '#discard-draft');
   await clickSettled(page, '#discard-draft-confirm');
@@ -384,11 +393,12 @@ async function saveSponsorDraft(page: Page, name: string) {
   await openSponsorDraftEditor(page);
   await setForm(page, [['#sponsor-name', name]]);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#sponsor-editor-live')).toHaveText('Saved.');
+  await expect(page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
 }
 
 async function discardSponsorDraft(page: Page) {
   await openSponsorDraftEditor(page);
+  await discardMineIfAny(page);
   if ((await page.locator('#discard-draft').count()) === 0) return;
   await clickSettled(page, '#discard-draft');
   await clickSettled(page, '#discard-draft-confirm');
@@ -414,7 +424,7 @@ async function createA11yEvent(page: Page, title: string) {
   await openA11yEvent(page, title);
   await setForm(page, [['#event-title', title]]);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+  await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
   await openA11yEvent(page, title);
 }
 
@@ -856,7 +866,7 @@ async function draftWithTrayPhoto(page: Page, slug: string, alt: string, fields:
   await clickSettled(page, '#placement-done');
   await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#page-editor-live')).toHaveText('Saved.');
+  await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
 }
 
 const states: PageState[] = [
@@ -3447,28 +3457,100 @@ const states: PageState[] = [
     },
   },
   {
-    // Typed and not saved: Save draft enabled, "Unsaved changes", and Publish
-    // relabelled "Save & publish…". Nothing reaches the server.
-    name: 'page editor dirty bar',
+    // Typed and stored as the coach's working copy (working-copy spec): the
+    // bar's plain-text status says so, and Discard my changes… is shown.
+    name: 'page editor with a stored working copy',
     session: 'coach',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
-      await setForm(page, [['#page-meta-description', `A11y dirty ${scheme}`]]);
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
+      await setForm(page, [['#page-meta-description', `A11y stored ${scheme}`]]);
+      await expect(page.locator('#discard-mine')).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
     },
-    present: ['#save-draft:enabled', '#publish-page', '#preview-draft'],
+    present: ['#editor-bar-status', '#discard-mine', '#save-draft', '#publish-page', '#preview-draft'],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
   },
   {
-    // Right after a save: Save draft disabled and reading "Saved ✓".
-    name: 'page editor saved bar',
+    // A store the database refused: the failure in the bar and the screen's
+    // summary, and Try again shown. undo() lets stores through again and
+    // discards whatever copy was stored.
+    name: 'page editor after a failed store, with Try again',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      refuseWorkingCopyStores(a11yCoachCredentials.username);
+      await setForm(page, [['#page-meta-description', `A11y failed store ${scheme}`]]);
+      await expect(page.locator('#working-retry')).toBeVisible({ timeout: 15_000 });
+    },
+    present: ['#working-retry', '#editor-bar-status', '#page-editor-summary'],
+    undo: async (page) => {
+      allowWorkingCopyStores(a11yCoachCredentials.username);
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
+    // Leaving after a failed store: the leave question in its working-copy
+    // words, "Your last changes aren't saved yet. Leave anyway?".
+    name: 'leave question after a failed store',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      refuseWorkingCopyStores(a11yCoachCredentials.username);
+      await setForm(page, [['#page-meta-description', `A11y failed leave ${scheme}`]]);
+      await expect(page.locator('#working-retry')).toBeVisible({ timeout: 15_000 });
+      await page.locator('a.site-brand').click();
+      await expect(page.locator('dialog#leave-dialog[open] #leave-dialog-title')).toHaveText(
+        "Your last changes aren't saved yet. Leave anyway?",
+      );
+    },
+    present: ['dialog#leave-dialog[open] #leave-keep', 'dialog#leave-dialog[open] #leave-discard'],
+    undo: async (page) => {
+      await page.locator('#leave-keep').click();
+      allowWorkingCopyStores(a11yCoachCredentials.username);
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
+    // A second tab of the same person: its store finds the first tab's copy
+    // and it stops, saying so in the bar and the summary.
+    name: 'page editor in a second tab',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      const first = await page.context().newPage();
+      try {
+        await openPageEditorScripted(first, 'ftc-1');
+        await setForm(first, [['#page-meta-description', `A11y first tab ${scheme}`]]);
+        await expect(first.locator('#discard-mine')).toBeVisible({ timeout: 15_000 });
+      } finally {
+        await first.close();
+      }
+      await setForm(page, [['#page-meta-description', `A11y second tab ${scheme}`]]);
+      await expect(page.locator('#page-editor-summary')).toHaveText(
+        "You're editing this in another tab or window. Reload this page to continue here.",
+        { timeout: 15_000 },
+      );
+    },
+    present: ['#page-editor-summary', '#editor-bar-status'],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
+    // Right after Submit for review: the draft banner, no copy.
+    name: 'page editor after Submit for review',
     session: 'coach',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await savePageDraft(page, 'ftc-1', `A11y saved ${scheme}`);
-      await expect(page.locator('#save-draft')).toHaveText('Saved ✓');
     },
-    present: ['#save-draft:disabled', '#editor-bar-status', '#draft-banner'],
+    present: ['#save-draft', '#editor-bar-status', '#draft-banner'],
     undo: async (page) => {
       await discardPageDraft(page, 'ftc-1');
     },
@@ -3491,6 +3573,9 @@ const states: PageState[] = [
       '[id^="section-"][id$="-placement"] .place-decorative-box input[type="checkbox"]:checked',
       '[id^="section-"][id$="-placement"] input[id$="-credit"]',
     ],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
   },
   {
     // The same fields after Save draft found the image with no description:
@@ -3513,6 +3598,9 @@ const states: PageState[] = [
       '[id^="section-"][id$="-alt-hint"]',
       '#page-editor-summary',
     ],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
   },
   {
     // Discard draft…'s question, in the editor's popup.
@@ -3530,34 +3618,34 @@ const states: PageState[] = [
       await expect(page.locator('#discard-draft')).toHaveCount(0);
     },
   },
-  // Preview with typing keeps it as this person's unsaved copy
-  // (preview-unsaved spec); the editor opened again loads it, with the note
-  // and its "Discard them". undo() discards the copy.
+  // The coach's working copy, the editor opened again over it: the note
+  // ("Your changes from … aren't submitted yet.") and Discard my changes….
+  // undo() discards the copy.
   {
-    name: 'page editor with an unsaved copy note',
+    name: 'page editor with a working copy note',
     session: 'coach',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await keepUnsavedCopy(page, 'ftc-1', `A11y unsaved copy ${scheme}`);
     },
-    present: ['#unsaved-note', '#unsaved-note-text', '#discard-unsaved', '#editor-bar-status'],
+    present: ['#unsaved-note', '#unsaved-note-text', '#discard-mine', '#editor-bar-status'],
     undo: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
     },
   },
   {
-    // "Discard them"'s question, in the editor's popup.
-    name: 'discard unsaved changes confirmation',
+    // Discard my changes…'s question, in the editor's popup.
+    name: 'discard my changes confirmation',
     session: 'coach',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await keepUnsavedCopy(page, 'ftc-1', `A11y discard copy ${scheme}`);
-      await clickSettled(page, '#discard-unsaved');
+      await clickSettled(page, '#discard-mine');
       await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
     },
-    present: ['dialog#editor-dialog[open] #discard-unsaved-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
+    present: ['dialog#editor-dialog[open] #discard-mine-confirm', 'dialog#editor-dialog[open] #confirm-keep'],
     undo: async (page) => {
-      await clickSettled(page, '#discard-unsaved-confirm');
+      await clickSettled(page, '#discard-mine-confirm');
       await expect(page.locator('#unsaved-note')).toHaveCount(0);
     },
   },
@@ -3789,6 +3877,10 @@ const states: PageState[] = [
     },
     present: ['#robot-hero-placement', '#robot-hero-alt', '#robot-hero-credit'],
     undo: async (page) => {
+      // The key typed was stored in the coach's working copy, which counts
+      // as a use of the photo: the copy goes first.
+      await openRobotDraftEditor(page);
+      await discardMineIfAny(page);
       await deleteTrayPhotos(page);
     },
   },
@@ -3866,6 +3958,10 @@ const states: PageState[] = [
     },
     present: ['#sponsor-logo-placement', '#sponsor-logo-alt', '#sponsor-logo-credit'],
     undo: async (page) => {
+      // The key typed was stored in the coach's working copy, which counts
+      // as a use of the photo: the copy goes first.
+      await openSponsorDraftEditor(page);
+      await discardMineIfAny(page);
       await deleteTrayPhotos(page);
     },
   },
@@ -3970,7 +4066,7 @@ const states: PageState[] = [
       await createA11yEvent(page, title);
       await setForm(page, [['#event-all-day', { checked: true }]]);
       await page.locator('#save-draft').click();
-      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
       await openA11yEvent(page, title);
       await expect(page.locator('#event-start-time')).toBeHidden();
     },
@@ -3996,7 +4092,7 @@ const states: PageState[] = [
         ['#event-end-date', '2099-04-20'],
       ]);
       await page.locator('#save-draft').click();
-      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
       await openA11yEvent(page, title);
     },
     present: ['#event-start-time', '#event-has-end-time', '#event-end-time', '#event-end-date'],
@@ -4068,7 +4164,7 @@ const states: PageState[] = [
       await createA11yEvent(page, title);
       await setForm(page, [['#event-description', `NEEDS-INPUT: a11y event ${scheme}`]]);
       await page.locator('#save-draft').click();
-      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
+      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
       await openA11yEvent(page, title);
       await clickSettled(page, '#publish-event');
       await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();

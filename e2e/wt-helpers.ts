@@ -281,6 +281,26 @@ export async function answerLeave(page: Page, answer: 'keep' | 'discard') {
   await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
 }
 
+// A drafted editor's question when leaving after a failed store (working-copy
+// spec): the same #leave-dialog, its question and its leaving answer reworded
+// by form_dirty.js.
+export const WORKING_LEAVE_QUESTION = "Your last changes aren't saved yet. Leave anyway?";
+
+export async function answerWorkingLeave(page: Page, answer: 'keep' | 'leave') {
+  const dialog = page.locator('dialog#leave-dialog[open]');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('#leave-dialog-title')).toHaveText(WORKING_LEAVE_QUESTION);
+  await expect(page.locator('#leave-keep')).toBeFocused();
+  if (answer === 'leave') await expect(page.locator('#leave-discard')).toHaveText('Leave');
+  await page.locator(answer === 'keep' ? '#leave-keep' : '#leave-discard').click();
+  await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
+}
+
+// A drafted editor's save status once every store has landed.
+export async function expectAllSaved(page: Page) {
+  await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved', { timeout: 15_000 });
+}
+
 // Every native dialog the page raises, as "type: message", each dismissed
 // (beforeunload accepted, so a close is not held).
 export function nativeDialogs(page: Page) {

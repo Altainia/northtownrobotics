@@ -145,7 +145,8 @@ function readBootstrapClaimPath(): string {
 // then fails much later, somewhere confusing, against the public page.
 async function expectSaved(page: Page) {
   const live = page.locator('.form-success');
-  await expect(live).toContainText('Saved', { timeout: 10_000 });
+  // A drafted editor's Submit for review says so; every other save "Saved".
+  await expect(live).toContainText(/Saved|Submitted for review/, { timeout: 10_000 });
   await expect(live).not.toContainText('no changes', { timeout: 5_000 });
 }
 
@@ -1042,15 +1043,12 @@ test.describe('the editing cycle', () => {
         ['#page-title', 'E2E Published Title'],
         ['#page-nav-label', 'E2E Published'],
       ]);
-      await expect(page.locator('#publish-page')).toHaveText('Save & publish…');
       await clickSettled(page, '#publish-page');
       await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
       await expect(page.locator('#publish-summary')).toHaveText("Published the new page 'e2e-cms-cycle'");
       await clickSettled(page, '#publish-confirm');
       published = true;
       await expect(page.locator('#page-editor-live')).toContainText('Published.');
-      await expect(page.locator('#publish-page')).toHaveText('Published ✓');
-      await expect(page.locator('#publish-page')).toBeDisabled();
       // The address follows the page to its published slug.
       await expect(page).toHaveURL(/\/admin\/pages\/e2e-cms-cycle$/);
       // This tab's own nav has the page, without a reload.
@@ -2827,11 +2825,14 @@ test.describe('the editing cycle', () => {
       await expect(preview.locator('img')).toHaveAttribute('src', /\/asset\//);
       await expect(preview).not.toContainText('No image has this key yet.');
     } finally {
+      // The pick was stored in the shared coach's working copy: it goes, so
+      // the seeded robot is as it was for every other test.
+      await discardMine(page);
       await coach.close();
     }
   });
 
-  test('the picker fills the robot hero field; an edit typed elsewhere survives; nothing saves until Save draft', async ({
+  test('the picker fills the robot hero field; an edit typed elsewhere survives; both stay in the coach\'s copy, never the draft', async ({
     browser,
   }) => {
     const { context: coach, page } = await coachBrowser(browser);
@@ -2872,16 +2873,24 @@ test.describe('the editing cycle', () => {
       await expect(hero).toBeFocused();
       await expect(season).toHaveValue('E2E typed and never saved');
 
-      // Nothing was saved: a fresh load shows both stored values.
+      // Stored in the coach's own working copy, never the draft: a fresh
+      // load shows both, with no draft banner; Discard my changes puts back
+      // the stored values.
+      await expect(page.locator('#discard-mine')).toBeVisible();
       await gotoSettled(page, editor);
+      await expect(hero).toHaveValue('fixture.svg');
+      await expect(season).toHaveValue('E2E typed and never saved');
+      await expect(page.locator('#draft-banner')).toHaveCount(0);
+      await discardMine(page);
       await expect(hero).toHaveValue(heroBefore);
       await expect(season).toHaveValue(seasonBefore);
     } finally {
+      await discardMine(page);
       await coach.close();
     }
   });
 
-  test('the picker fills the sponsor logo field without saving it', async ({ browser }) => {
+  test('the picker fills the sponsor logo field into the coach\'s copy, never the draft', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
       const editor = await firstEditorPath(page, '/admin/sponsors', '/admin/sponsors/');
@@ -2893,8 +2902,12 @@ test.describe('the editing cycle', () => {
       await chooseInPicker(page, 'fixture.svg', 'Described where it is used');
       await expect(logo).toHaveValue('fixture.svg');
       await gotoSettled(page, editor);
+      await expect(logo).toHaveValue('fixture.svg');
+      await expect(page.locator('#draft-banner')).toHaveCount(0);
+      await discardMine(page);
       await expect(logo).toHaveValue(before);
     } finally {
+      await discardMine(page);
       await coach.close();
     }
   });
@@ -2931,12 +2944,11 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#placement-done');
       await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
       await expect(field).toHaveValue(describedHero);
-      // A picked image is a change the browser did not type: it counts as
-      // unsaved, so reloading asks first (accepted here).
-      await expect(page.locator('#save-draft')).toBeEnabled();
-      page.once('dialog', (dialog) => dialog.accept());
+      // A picked image is stored at once in the coach's working copy: a
+      // reload asks nothing and keeps it.
+      await expect(page.locator('#discard-mine')).toBeVisible();
       await openPageEditor(page, live, 'E2E Picker Section');
-      await expect(field).toHaveValue('');
+      await expect(field).toHaveValue(describedHero);
     } finally {
       await coach.close();
     }
@@ -4763,94 +4775,101 @@ async function expectPickedImageEnablesSave(page: Page, choose: string, field: s
   await expect(button).toHaveText('Save');
 }
 
+// Ends the shared coach's working copy on the editor `page` shows, so the
+// seeded item is as it was for every other test.
+async function discardMine(page: Page) {
+  if (!(await page.locator('#discard-mine').isVisible())) return;
+  await clickSettled(page, '#discard-mine');
+  await clickSettled(page, '#discard-mine-confirm');
+  await expect(page.locator('#discard-mine')).toBeHidden();
+}
+
 test.describe('Save buttons follow the form', () => {
   test.describe.configure({ mode: 'default', retries: 0 });
 
   // The robot editor's bar is the drafts frame's (page-drafts.spec.ts and
-  // robot-drafts.spec.ts drive its saves); these press nothing that writes, so
-  // the seeded robot keeps no draft.
-  test('robot Save draft is disabled until something changes', async ({ browser }) => {
+  // robot-drafts.spec.ts drive its saves). The drafted editors store as the
+  // person goes (working-copy spec): each test here ends the shared coach's
+  // copy, so the seeded robot keeps none.
+  test('the robot editor stores typing as it goes, and typed back the copy ends', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await openSeededRobotEditor(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      const save = page.locator('#save-draft');
-      await expect(save).toBeDisabled();
-      await expect(save).toHaveText('Save draft');
-      await page.locator('#robot-season').pressSequentially(' ');
-      await expect(save).toBeEnabled();
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
-      await expect(page.locator('#publish-robot')).toHaveText('Save & publish…');
+      await expect(page.locator('#save-draft')).toHaveText('Submit for review');
+      await expect(page.locator('#discard-mine')).toBeHidden();
+      await page.locator('#robot-season').pressSequentially('x');
+      await expect(page.locator('#editor-bar-status')).toHaveText('Saving…');
+      await expect(page.locator('#discard-mine')).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
+      await page.locator('#robot-season').press('Backspace');
+      await expect(page.locator('#discard-mine')).toBeHidden({ timeout: 15_000 });
     } finally {
+      await discardMine(page);
       await context.close();
     }
   });
 
   // The hero's key is a placed image field, whose change the server hears
-  // of: typed, left and typed back, Save draft goes back to disabled.
-  test("a robot's hero key typed back is no change: Save draft is disabled again", async ({ browser }) => {
+  // of: typed and left it is stored at once, typed back the copy ends.
+  test("a robot's hero key typed and left is stored at once, and typed back the copy ends", async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await openSeededRobotEditor(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       const key = page.locator('#robot-hero-asset-key');
-      const save = page.locator('#save-draft');
       const loaded = await key.inputValue();
-      await expect(save).toBeDisabled();
       await key.click();
       await key.press('End');
       await key.press('x');
       await key.press('Tab');
-      await waitForDomQuiet(page);
-      await expect(save).toBeEnabled();
+      await expect(page.locator('#discard-mine')).toBeVisible();
       await key.click();
       await key.press('End');
       await key.press('Backspace');
       await expect(key).toHaveValue(loaded);
       await key.press('Tab');
-      await waitForDomQuiet(page);
-      await expect(save).toBeDisabled();
-      await expect(page.locator('#editor-bar-status')).toHaveText('No unsaved changes');
+      await expect(page.locator('#discard-mine')).toBeHidden();
     } finally {
+      await discardMine(page);
       await context.close();
     }
   });
 
-  test('a refused robot Save draft stays dirty', async ({ browser }) => {
+  test('a refused robot Submit keeps the typing stored', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await openSeededRobotEditor(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await page.locator('#robot-name').fill('');
-      await expect(page.locator('#save-draft')).toBeEnabled();
       await clickSettled(page, '#save-draft');
       await expect(page.locator('#robot-editor-summary')).toContainText('The draft was not saved: the robot needs a name.');
-      await expect(page.locator('#save-draft')).toBeEnabled();
-      await expect(page.locator('#save-draft')).toHaveText('Save draft');
+      await expect(page.locator('#discard-mine')).toBeVisible();
+      await expect(page.locator('#robot-name')).toHaveValue('');
       await expect(page.locator('#discard-draft')).toHaveCount(0);
     } finally {
+      await discardMine(page);
       await context.close();
     }
   });
 
-  test('with JavaScript off the robot Save draft is enabled', async ({ browser }) => {
+  test('with JavaScript off the robot Submit for review is enabled', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     try {
       await openSeededRobotEditor(page);
       await expect(page.locator('#save-draft')).toBeEnabled();
-      await expect(page.locator('#save-draft')).toHaveText('Save draft');
+      await expect(page.locator('#save-draft')).toHaveText('Submit for review');
     } finally {
       await context.close();
     }
   });
 
-  test('a picked image enables the robot Save draft with no typing', async ({ browser }) => {
+  test('a picked robot hero is stored at once, with no typing', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await openSeededRobotEditor(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      const save = page.locator('#save-draft');
-      await expect(save).toBeDisabled();
+      await expect(page.locator('#discard-mine')).toBeHidden();
       await clickSettled(page, '#robot-hero-asset-key-choose');
       const dialog = page.locator('dialog#picker-dialog[open]');
       await expect(dialog).toBeVisible();
@@ -4867,16 +4886,16 @@ test.describe('Save buttons follow the form', () => {
       await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
       await expect(page.locator('#robot-hero-asset-key')).toHaveValue('fixture.svg');
-      await expect(save).toBeEnabled();
-      await expect(save).toHaveText('Save draft');
+      await expect(page.locator('#discard-mine')).toBeVisible();
     } finally {
+      await discardMine(page);
       await context.close();
     }
   });
 
   // The sponsor editor's bar is the drafts frame's too (sponsor-drafts.spec.ts
-  // drives its saves); these press nothing that writes.
-  test('sponsor Save draft is disabled until something changes', async ({ browser }) => {
+  // drives its saves).
+  test('the sponsor editor stores typing as it goes', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/sponsors');
@@ -4884,19 +4903,17 @@ test.describe('Save buttons follow the form', () => {
       expect(href, 'no sponsor to edit').toBeTruthy();
       await gotoSettled(page, new URL(href!, page.url()).pathname);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      const save = page.locator('#save-draft');
-      await expect(save).toBeDisabled();
-      await expect(save).toHaveText('Save draft');
-      await page.locator('#sponsor-name').pressSequentially(' ');
-      await expect(save).toBeEnabled();
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
-      await expect(page.locator('#publish-sponsor')).toHaveText('Save & publish…');
+      await expect(page.locator('#save-draft')).toHaveText('Submit for review');
+      await page.locator('#sponsor-name').pressSequentially('x');
+      await expect(page.locator('#discard-mine')).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
     } finally {
+      await discardMine(page);
       await context.close();
     }
   });
 
-  test('a picked image enables the sponsor Save draft with no typing', async ({ browser }) => {
+  test('a picked sponsor logo is stored at once, with no typing', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/sponsors');
@@ -4904,8 +4921,7 @@ test.describe('Save buttons follow the form', () => {
       expect(href, 'no sponsor to edit').toBeTruthy();
       await gotoSettled(page, new URL(href!, page.url()).pathname);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      const save = page.locator('#save-draft');
-      await expect(save).toBeDisabled();
+      await expect(page.locator('#discard-mine')).toBeHidden();
       await clickSettled(page, '#sponsor-logo-asset-key-choose');
       const dialog = page.locator('dialog#picker-dialog[open]');
       await expect(dialog).toBeVisible();
@@ -4921,9 +4937,9 @@ test.describe('Save buttons follow the form', () => {
       await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
       await expect(page.locator('#sponsor-logo-asset-key')).toHaveValue('fixture.svg');
-      await expect(save).toBeEnabled();
-      await expect(save).toHaveText('Save draft');
+      await expect(page.locator('#discard-mine')).toBeVisible();
     } finally {
+      await discardMine(page);
       await context.close();
     }
   });
@@ -4992,83 +5008,7 @@ test.describe('Save buttons follow the form', () => {
     }
   });
 
-  // The same rule for the other pickers that mark the form: a robot's hero,
-  // a sponsor's logo and an alumnus's photo.
-  test("a picked robot hero typed back stays a change: Save draft stays enabled", async ({ browser }) => {
-    const { context, page } = await coachBrowser(browser);
-    try {
-      await openSeededRobotEditor(page);
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      const key = page.locator('#robot-hero-asset-key');
-      const save = page.locator('#save-draft');
-      const loaded = await key.inputValue();
-      expect(loaded).not.toBe('fixture.svg');
-      const words = await placementWords(page, '#robot-hero-placement');
-      await expect(save).toBeDisabled();
-      await clickSettled(page, '#robot-hero-asset-key-choose');
-      const dialog = page.locator('dialog#picker-dialog[open]');
-      await expect(dialog).toBeVisible();
-      await page.locator('#picker-search').fill('fixture.svg');
-      await waitForDomQuiet(page);
-      await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
-      await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
-      if ((await page.locator('#placement-alt').inputValue()) === '') {
-        await page.locator('#placement-alt').fill('Described where it is used');
-      }
-      await clickSettled(page, '#placement-done');
-      await expect(dialog).toHaveCount(0);
-      await expect(key).toHaveValue('fixture.svg');
-      await expect(save).toBeEnabled();
-      await restorePlacementWords(page, '#robot-hero-placement', words);
-      await key.fill(loaded);
-      await key.press('Tab');
-      await waitForDomQuiet(page);
-      await expect(key).toHaveValue(loaded);
-      await expect(save).toBeEnabled();
-    } finally {
-      await context.close();
-    }
-  });
-
-  test("a picked sponsor logo typed back stays a change: Save draft stays enabled", async ({ browser }) => {
-    const { context, page } = await coachBrowser(browser);
-    try {
-      await gotoSettled(page, '/admin/sponsors');
-      const href = await page.locator('main a[href*="/admin/sponsors/"]').first().getAttribute('href');
-      expect(href, 'no sponsor to edit').toBeTruthy();
-      await gotoSettled(page, new URL(href!, page.url()).pathname);
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      const key = page.locator('#sponsor-logo-asset-key');
-      const save = page.locator('#save-draft');
-      const loaded = await key.inputValue();
-      expect(loaded).not.toBe('fixture.svg');
-      const words = await placementWords(page, '#sponsor-logo-placement');
-      await expect(save).toBeDisabled();
-      await clickSettled(page, '#sponsor-logo-asset-key-choose');
-      const dialog = page.locator('dialog#picker-dialog[open]');
-      await expect(dialog).toBeVisible();
-      await page.locator('#picker-search').fill('fixture.svg');
-      await waitForDomQuiet(page);
-      await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
-      await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
-      if ((await page.locator('#placement-alt').inputValue()) === '') {
-        await page.locator('#placement-alt').fill('Described where it is used');
-      }
-      await clickSettled(page, '#placement-done');
-      await expect(dialog).toHaveCount(0);
-      await expect(key).toHaveValue('fixture.svg');
-      await expect(save).toBeEnabled();
-      await restorePlacementWords(page, '#sponsor-logo-placement', words);
-      await key.fill(loaded);
-      await key.press('Tab');
-      await waitForDomQuiet(page);
-      await expect(key).toHaveValue(loaded);
-      await expect(save).toBeEnabled();
-    } finally {
-      await context.close();
-    }
-  });
-
+  // The same rule for the alumni rows' picker, which marks the form too.
   test('a picked alumni photo typed back stays a change: Save stays enabled', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
@@ -5089,24 +5029,20 @@ test.describe('Save buttons follow the form', () => {
     }
   });
 
-  // The event editor's bar is the drafts frame's too (event-drafts.spec.ts
-  // drives its saves and publishes).
-  test('event Save draft is disabled until something changes', async ({ browser }) => {
+  test('the event editor stores typing as it goes, and Submit for review ends the copy', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await createEvent(page, 'E2E Save Button Event');
       await gotoSettled(page, new URL(page.url()).pathname);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       const save = page.locator('#save-draft');
-      await expect(save).toBeDisabled();
-      await expect(save).toHaveText('Save draft');
-      await page.locator('#event-title').pressSequentially(' ');
-      await expect(save).toBeEnabled();
-      await expect(page.locator('#editor-bar-status')).toHaveText('Unsaved changes');
-      await expect(page.locator('#publish-event')).toHaveText('Save & publish…');
+      await expect(save).toHaveText('Submit for review');
+      await page.locator('#event-title').pressSequentially(' x');
+      await expect(page.locator('#discard-mine')).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
       await clickSettled(page, save);
-      await expect(page.locator('#event-editor-live')).toHaveText('Saved.');
-      await expect(save).toBeDisabled();
+      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expect(page.locator('#discard-mine')).toBeHidden();
       await clickSettled(page, '#delete-event');
       await clickSettled(page, '#delete-event-confirm');
       await page.waitForURL(/\/admin\/events(\?|$)/);

@@ -119,6 +119,51 @@ export function corruptUnsavedCopiesOf(username: string, kind: string): number {
   });
 }
 
+// Makes every working-copy store of `username` fail (a trigger refusing
+// their unsaved_copy writes), as a database that will not take the write
+// does: what the editor says then cannot be reached through the UI. Scoped to
+// that one account, so a parallel spec's stores are untouched; undone by
+// allowWorkingCopyStores.
+function storeTriggerName(username: string): string {
+  return `e2e_refuse_copy_${username.replace(/[^A-Za-z0-9_]/g, '_')}`;
+}
+
+export function refuseWorkingCopyStores(username: string) {
+  withDatabase((db) => {
+    const id = Number(
+      (db.prepare('select id from auth_user where username = ?').get(username) as { id: number | bigint }).id,
+    );
+    const name = storeTriggerName(username);
+    for (const when of ['insert', 'update']) {
+      db.exec(
+        `create trigger if not exists ${name}_${when} before ${when} on unsaved_copy ` +
+          `when new.owner_id = ${id} begin select raise(abort, 'refused'); end`,
+      );
+    }
+  });
+}
+
+export function allowWorkingCopyStores(username: string) {
+  withDatabase((db) => {
+    const name = storeTriggerName(username);
+    db.exec(`drop trigger if exists ${name}_insert`);
+    db.exec(`drop trigger if exists ${name}_update`);
+  });
+}
+
+// This person's stored working copy of an item, as JSON text, or null.
+export function workingCopyOf(username: string, kind: string): string | null {
+  return withDatabase((db) => {
+    const row = db
+      .prepare(
+        'select snapshot_json from unsaved_copy where entity_kind = ? and ' +
+          'owner_id = (select id from auth_user where username = ?)',
+      )
+      .get(kind, username) as { snapshot_json: string } | undefined;
+    return row ? row.snapshot_json : null;
+  });
+}
+
 // A 16 x 16 JPEG, for the tray.
 export const TRAY_JPEG = Buffer.from(
   '/9j/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//wAALCAAQABABAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/APMKKKK//9k=',
