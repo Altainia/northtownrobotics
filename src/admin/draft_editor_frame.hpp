@@ -42,15 +42,6 @@ namespace admin
 	// The Live / Not on site pill.
 	void add_state_pill(Wt::WContainerWidget* parent, bool live);
 
-	// The preview of a person's unsaved copy of an item (preview-unsaved
-	// spec): /admin/<robots|sponsors|events>/<id>/preview/unsaved, and for a
-	// page /admin/pages/<live slug>/preview/unsaved. The editor's Preview
-	// goes there after storing the copy; draft_preview serves it. `kind` is
-	// robot, sponsor or event (a page is named by its slug, the overload
-	// below), and anything else throws std::invalid_argument.
-	std::string unsaved_preview_path(entity_kind kind, long long id);
-	std::string unsaved_preview_path(const std::string& page_slug);
-
 	// A version-checked draft write refused as stale: someone saved the
 	// draft again (`draft_still_there`) or discarded it since this editor
 	// loaded it, or, `from_copy`, since the person's unsaved changes were
@@ -187,8 +178,9 @@ namespace admin
 		bool                       publisher{false};
 		// Delete is offered (to a publisher).
 		bool                       may_delete{false};
-		// The draft's preview: the banner's link, and where the bar's
-		// Preview goes when nothing is unsaved.
+		// The item's preview (<editor>/preview): where the bar's Preview
+		// goes (this person's copy, else the draft, else live); the
+		// banner links the shared draft's, at <preview_path>/draft.
 		std::string                preview_path;
 		// When the fields were loaded from this person's unsaved copy: when
 		// it was stored (the note under the banner).

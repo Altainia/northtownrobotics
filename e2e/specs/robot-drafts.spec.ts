@@ -638,7 +638,9 @@ test.describe('Robot drafts', () => {
       await expectAllSaved(page);
       await expect(page.locator('#discard-mine')).toBeVisible();
       await clickSettled(page, '#preview-draft');
-      await page.waitForURL(new RegExp(`${path}/preview/unsaved$`));
+      await page.waitForURL(new RegExp(`${path}/preview$`));
+      await expect(page.locator('#preview-note h2')).toHaveText('Preview of your changes — not on the site');
+      await expect(page.locator('main')).toContainText(name);
       expect(asked).toEqual([]);
 
       // Not a draft: the drafts list does not name it.
@@ -685,7 +687,8 @@ test.describe('Robot drafts', () => {
 
       await gotoSettled(page, path);
       await submitForm(page, [['#robot-season', 'Typed without scripts']], '#preview-draft');
-      await expect(page).toHaveURL(new RegExp(`${path}/preview/unsaved$`));
+      await expect(page).toHaveURL(new RegExp(`${path}/preview$`));
+      await expect(page.locator('main')).toContainText('Typed without scripts');
 
       await gotoSettled(page, path);
       await expect(page.locator('#unsaved-note-text')).toContainText("aren't submitted yet.");

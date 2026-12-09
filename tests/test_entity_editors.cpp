@@ -2768,14 +2768,10 @@ TEST_CASE("Preview with typed changes stores a copy and does not write the draft
 	CHECK_FALSE(copy->base_version.has_value());
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
 	CHECK(fx.content.find_robot_by_id(robot)->season.empty());
-	CHECK(admin::unsaved_preview_path(admin::entity_kind::robot, robot) ==
-	      "/admin/robots/" + std::to_string(robot) + "/preview/unsaved");
-	CHECK(admin::unsaved_preview_path(admin::entity_kind::sponsor, 4) == "/admin/sponsors/4/preview/unsaved");
-	CHECK(admin::unsaved_preview_path(admin::entity_kind::event, 5) == "/admin/events/5/preview/unsaved");
-	CHECK_THROWS_AS(admin::unsaved_preview_path(admin::entity_kind::page, 1), std::invalid_argument);
 	if(scripted)
 	{
-		CHECK(app.internalPath() == admin::unsaved_preview_path(admin::entity_kind::robot, robot));
+		// The preview shows the viewer's own copy at /preview.
+		CHECK(app.internalPath() == "/admin/robots/" + std::to_string(robot) + "/preview");
 	}
 	CHECK(text_of(*ed, "robot-editor-summary").empty());
 }

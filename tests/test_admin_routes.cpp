@@ -271,23 +271,27 @@ TEST_CASE("the worklist pages answer on their exact paths and nowhere else", "[a
 	CHECK(admin::render_admin_screen("/attendance/terminals", ctx) == nullptr);
 }
 
-TEST_CASE("may_open lets a drafter open the preview of their unsaved changes to what they may draft, and nothing longer",
+TEST_CASE("may_open lets a drafter open the shared draft's preview of what they may draft, and nothing longer",
           "[admin_routes]")
 {
 	using admin::admin_access;
 	using admin::may_open;
 
-	for(const auto* path: {"/admin/pages/frc/preview/unsaved", "/admin/robots/3/preview/unsaved",
-	                       "/admin/sponsors/4/preview/unsaved", "/admin/events/5/preview/unsaved"})
+	for(const auto* path: {"/admin/pages/frc/preview/draft", "/admin/robots/3/preview/draft",
+	                       "/admin/sponsors/4/preview/draft", "/admin/events/5/preview/draft"})
 	{
 		INFO(path);
 		CHECK(may_open(admin_access::drafter, path));
 		CHECK_FALSE(may_open(admin_access::uploader, path));
 		CHECK_FALSE(may_open(admin_access::none, path));
 	}
-	for(const auto* path: {"/admin/pages/frc/preview/unsaved/x", "/admin/robots/3/preview/saved",
-	                       "/admin/robots/3/unsaved", "/admin/pages//preview/unsaved", "/admin/inbox/3/preview/unsaved",
-	                       "/admin/media/preview/unsaved"})
+	// The preview of unsaved changes is gone: /preview shows a person's own
+	// working copy.
+	for(const auto* path: {"/admin/pages/frc/preview/draft/x", "/admin/robots/3/preview/saved",
+	                       "/admin/pages/frc/preview/unsaved", "/admin/robots/3/preview/unsaved",
+	                       "/admin/sponsors/4/preview/unsaved", "/admin/events/5/preview/unsaved",
+	                       "/admin/robots/3/draft", "/admin/pages//preview/draft", "/admin/inbox/3/preview/draft",
+	                       "/admin/media/preview/draft"})
 	{
 		INFO(path);
 		CHECK_FALSE(may_open(admin_access::drafter, path));

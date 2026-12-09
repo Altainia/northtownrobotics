@@ -339,7 +339,7 @@ TEST_CASE("opening a page with a draft shows the draft's values and the banner n
 	CHECK(banner.find("The live page has not changed.") != std::string::npos);
 	CHECK(attribute_of(*ed, "draft-banner", "role") == "status");
 	const auto link = html_of(*ed, "draft-banner-preview");
-	CHECK(link.find("admin/pages/frc/preview\"") != std::string::npos);
+	CHECK(link.find("admin/pages/frc/preview/draft\"") != std::string::npos);
 	CHECK(link.find("Preview the draft") != std::string::npos);
 
 	// No draft, no banner.
@@ -648,7 +648,6 @@ TEST_CASE("Preview with nothing typed opens /admin/pages/<slug>/preview and keep
 	CHECK_FALSE(fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page).has_value());
 	CHECK(admin::preview_path("frc") == "/admin/pages/frc/preview");
 	CHECK(admin::editor_path("frc") == "/admin/pages/frc");
-	CHECK(admin::unsaved_preview_path(std::string{"frc"}) == "/admin/pages/frc/preview/unsaved");
 }
 
 TEST_CASE("Discard draft… removes the draft after its confirmation")
@@ -1611,7 +1610,8 @@ TEST_CASE("Preview with typed changes to a page stores a copy and does not write
 	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
 	if(scripted)
 	{
-		CHECK(app.internalPath() == "/admin/pages/frc/preview/unsaved");
+		// The preview shows the viewer's own copy at /preview.
+		CHECK(app.internalPath() == "/admin/pages/frc/preview");
 	}
 }
 

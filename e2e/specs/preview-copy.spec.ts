@@ -2,17 +2,16 @@ import { test, expect, type Browser, type BrowserContext, type Page } from '@pla
 import { readFileSync } from 'node:fs';
 
 import {
-  previewUnsavedAdminClaimLinkFile,
-  previewUnsavedAdminCredentials,
-  previewUnsavedAdminStateFile,
-  previewUnsavedStateFile,
+  previewCopyAdminClaimLinkFile,
+  previewCopyAdminCredentials,
+  previewCopyAdminStateFile,
+  previewCopyStateFile,
 } from '../playwright.config';
 import { CLAIM_LINK, deleteAccountIfPresent, manageStatus, openManagePage } from '../accounts';
 import { deleteTrayPhoto, newestTrayPhotoOf, placeFromTray, trayCard, uploadToTray } from '../draft-fixtures';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import {
-  answerLeave,
   clickSettled,
   gotoSettled,
   markUnscripted,
@@ -23,21 +22,22 @@ import {
 import { deleteRobotAt } from '../robot-editor';
 import { scanBothSchemes } from '../axe-scan';
 
-// The preview of unsaved changes (preview-unsaved spec): an editor's Preview
-// keeps the typing as the person's own copy and opens
-// /admin/<kind>/<id>/preview/unsaved, which draws it under a bar ("You're
-// previewing unsaved changes.", Back to editing, Save draft, Publish…). It
-// survives a reload; Back to editing and the browser's Back bring the typing
-// back without asking; any other link off the page asks "Discard what you've
-// entered?", and confirming discards the copy.
+// The preview of a person's own working copy (working-copy spec): an
+// editor's Preview stores the typing as the person's working copy and opens
+// /admin/<kind>/<id>/preview, which draws that copy under "Preview of your
+// changes — not on the site" and Back to the editor; with no copy, the draft,
+// else the item as it stands. There is nothing to save or publish on it and
+// nothing to lose by leaving it: the copy is stored, so no link, reload or
+// Back asks anything. /preview/unsaved, its old address, is the 404.
 //
-// Every robot here is one the test makes and deletes. Every account signs in
-// once and each test opens a browser from that saved sign-in. Serial,
-// retries 0: the first test spends this file's own single-use claim link.
+// Every robot here is one the test makes and deletes, which ends every copy of
+// it. Every account signs in once and each test opens a browser from that
+// saved sign-in. Serial, retries 0: the first test spends this file's own
+// single-use claim link.
 test.describe.configure({ mode: 'serial', retries: 0 });
 
-const PASSWORD = 'northtown-preview-unsaved-secret';
-const members = freshMembers({ prefix: 'e2e-pvu-', adminStateFile: previewUnsavedAdminStateFile, password: PASSWORD });
+const PASSWORD = 'northtown-preview-copy-secret';
+const members = freshMembers({ prefix: 'e2e-pvc-', adminStateFile: previewCopyAdminStateFile, password: PASSWORD });
 
 type Account = { username: string; password: string };
 
@@ -59,7 +59,7 @@ async function as(
   who: 'coach' | 'drafter',
   javaScriptEnabled = true,
 ): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ storageState: previewUnsavedStateFile(who), javaScriptEnabled });
+  const context = await browser.newContext({ storageState: previewCopyStateFile(who), javaScriptEnabled });
   if (!javaScriptEnabled) markUnscripted(context);
   return { context, page: await context.newPage() };
 }
@@ -69,7 +69,7 @@ async function scripted(page: Page) {
 }
 
 // Every native question the page asks, dismissed. Leaving asks in the
-// site's own popup (answerLeave), so a spec expects this to stay empty.
+// site's own popup, so a spec expects this to stay empty.
 function recordQuestions(page: Page) {
   const asked: string[] = [];
   page.on('dialog', async (dialog) => {
@@ -145,16 +145,19 @@ async function openEditor(page: Page, path: string) {
   await expect(page.locator('#editor-bar')).toBeVisible();
 }
 
+const NOTE_COPY = 'Preview of your changes — not on the site';
+const NOTE_DRAFT = 'Preview of a draft — not on the site';
+
 // Types `season` into the robot's editor and presses Preview.
 async function previewTyping(page: Page, path: string, season: string) {
   await openEditor(page, path);
   await setForm(page, [['#robot-season', season]]);
   await clickSettled(page, '#preview-draft');
-  await page.waitForURL(new RegExp(`${path}/preview/unsaved$`));
-  await expect(page.locator('#unsaved-bar-heading')).toHaveText("You're previewing unsaved changes.");
+  await page.waitForURL(new RegExp(`${path}/preview$`));
+  await expect(page.locator('#preview-note h2')).toHaveText(NOTE_COPY);
 }
 
-test.describe('Preview unsaved changes', () => {
+test.describe("Preview of a person's own copy", () => {
   let coach: Account;
   let drafter: Account;
 
@@ -163,12 +166,12 @@ test.describe('Preview unsaved changes', () => {
     await members.deleteAll(browser);
   });
 
-  test('the preview-unsaved admin claims the account and signs in', async ({ page }) => {
-    const claim = readFileSync(previewUnsavedAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
+  test('the preview-copy admin claims the account and signs in', async ({ page }) => {
+    const claim = readFileSync(previewCopyAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
     expect(claim, 'no claim link in the --create-admin output').toMatch(CLAIM_LINK);
-    await claimAccount(page, claim, previewUnsavedAdminCredentials.password, { spentAfterPendingIsClaimed: true });
-    await signIn(page, previewUnsavedAdminCredentials);
-    await page.context().storageState({ path: previewUnsavedAdminStateFile });
+    await claimAccount(page, claim, previewCopyAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+    await signIn(page, previewCopyAdminCredentials);
+    await page.context().storageState({ path: previewCopyAdminStateFile });
   });
 
   test('a coach and a drafter are made and signed in once', async ({ browser }) => {
@@ -191,14 +194,14 @@ test.describe('Preview unsaved changes', () => {
       try {
         const page = await context.newPage();
         await signIn(page, account);
-        await context.storageState({ path: previewUnsavedStateFile(who) });
+        await context.storageState({ path: previewCopyStateFile(who) });
       } finally {
         await context.close();
       }
     }
   });
 
-  test('the preview shows the typing under its bar, survives a reload, and both ways back restore the typing', async ({
+  test('Preview shows your typing, survives a reload, and every way off it asks nothing and keeps the typing', async ({
     browser,
   }) => {
     test.setTimeout(120_000);
@@ -209,51 +212,63 @@ test.describe('Preview unsaved changes', () => {
     await watchLeaveDialog(page);
     let path = '';
     try {
-      path = await newRobot(coachSide.page, `E2E Preview Robot ${stamp}`, `e2e-pvu-show-${stamp}`);
+      path = await newRobot(coachSide.page, `E2E Preview Robot ${stamp}`, `e2e-pvc-show-${stamp}`);
       const typed = `Typed season ${stamp}`;
       await previewTyping(page, path, typed);
 
-      // The copy drawn as the robot's page, under the bar.
+      // The copy drawn as the robot's page, under the note; nothing to save,
+      // publish or answer on it.
       await expect(page.locator('main')).toContainText(typed);
-      await expect(page.locator('#unsaved-back')).toHaveText('Back to editing');
-      await expect(page.locator('#unsaved-save')).toHaveText('Save draft');
-      // A drafter saves; publishing is a coach's.
-      await expect(page.locator('#unsaved-publish')).toHaveCount(0);
+      await expect(page.locator('#preview-back')).toHaveText('Back to the editor');
+      await expect(page.locator('#unsaved-bar, #unsaved-save, #unsaved-publish')).toHaveCount(0);
+      await expect(page.locator('[data-dirty-form]')).toHaveCount(0);
 
       // A reload still draws the copy: the address names the robot, the
       // sign-in names the person. Scanned after it: a page reached in the
       // session keeps the first document's skip-link base (known-issues).
       await reloadSettled(page);
-      await expect(page.locator('#unsaved-bar-heading')).toHaveText("You're previewing unsaved changes.");
+      await expect(page.locator('#preview-note h2')).toHaveText(NOTE_COPY);
       await expect(page.locator('main')).toContainText(typed);
-      await scanBothSchemes(page, 'the preview of unsaved changes');
+      await scanBothSchemes(page, 'the preview of your changes');
 
-      // Back to editing: no question, and the typing is back.
-      await clickSettled(page, '#unsaved-back');
+      // Back to the editor: the typing is there, stored.
+      await clickSettled(page, '#preview-back');
       await page.waitForURL(new RegExp(`${path}$`));
       await scripted(page);
       await expect(page.locator('#robot-season')).toHaveValue(typed);
       await expect(page.locator('#unsaved-note-text')).toContainText("aren't submitted yet.");
-      // Restored: this person's working copy, stored.
       await expect(page.locator('#discard-mine')).toBeVisible();
       await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
 
-      // The browser's Back from the preview: no question either.
+      // The browser's Back from the preview: the editor, with the typing.
       await clickSettled(page, '#preview-draft');
-      await page.waitForURL(new RegExp(`${path}/preview/unsaved$`));
+      await page.waitForURL(new RegExp(`${path}/preview$`));
       await expect(page.locator('main')).toContainText(typed);
       await page.goBack();
       await expect(page).toHaveURL(new RegExp(`${path}$`));
       await expect(page.locator('#robot-season')).toHaveValue(typed);
+
+      // Any other link off the preview: no question, and the copy stays.
+      await clickSettled(page, '#preview-draft');
+      await page.waitForURL(new RegExp(`${path}/preview$`));
+      await page.locator('a.site-brand').click();
+      await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
+      await openEditor(page, path);
+      await expect(page.locator('#robot-season')).toHaveValue(typed);
       expect(questions.asked).toEqual([]);
       expect(await leaveDialogEverOpened(page), 'the leave question opened').toBe(false);
 
-      // Another person opening the address sees no copy of theirs.
+      // Another person opening the address sees their own view (the coach
+      // has no copy: the submitted draft), never this person's typing.
       const other = await coachSide.context.newPage();
-      await gotoSettled(other, `${path}/preview/unsaved`);
-      await expect(other.locator('#unsaved-bar-text')).toHaveText('There are no unsaved changes to preview.');
+      await gotoSettled(other, `${path}/preview`);
+      await expect(other.locator('#preview-note h2')).toHaveText(NOTE_DRAFT);
       await expect(other.locator('main')).not.toContainText(typed);
       await other.close();
+
+      // The old address of the preview of unsaved changes is the 404.
+      const gone = await gotoSettled(page, `${path}/preview/unsaved`);
+      expect(gone?.status()).toBe(404);
     } finally {
       try {
         if (path) await deleteRobotAt(coachSide.page, path);
@@ -264,51 +279,27 @@ test.describe('Preview unsaved changes', () => {
     }
   });
 
-  test('a link off the preview asks first; declined it stays, confirmed the copy is gone', async ({ browser }) => {
+  test('the banner previews the submitted draft while Preview shows your typing over it', async ({ browser }) => {
     test.setTimeout(120_000);
     const stamp = Date.now().toString(36);
+    const name = `E2E Banner Robot ${stamp}`;
     const coachSide = await as(browser, 'coach');
     const { context, page } = await as(browser, 'drafter');
-    const questions = recordQuestions(page);
     let path = '';
     try {
-      path = await newRobot(coachSide.page, `E2E Leave Robot ${stamp}`, `e2e-pvu-leave-${stamp}`);
-      const typed = `Left behind ${stamp}`;
+      path = await newRobot(coachSide.page, name, `e2e-pvc-banner-${stamp}`);
+      const typed = `Typed over the draft ${stamp}`;
       await previewTyping(page, path, typed);
 
-      // Keep editing: still the preview of the copy.
-      await page.locator('a.site-brand').click();
-      await answerLeave(page, 'keep');
-      await expect(page).toHaveURL(new RegExp(`${path}/preview/unsaved$`));
-      await expect(page.locator('main')).toContainText(typed);
-
-      // Confirmed toward another site: the server refuses to go there, so
-      // the copy stays and the page is marked dirty again (the browser had
-      // cleared its marks), and the next link still asks.
-      await page.evaluate(() => {
-        const link = document.createElement('a');
-        link.id = 'e2e-offsite';
-        link.href = 'https://example.invalid/';
-        link.textContent = 'Elsewhere';
-        document.querySelector('main')!.appendChild(link);
-      });
-      await page.locator('#e2e-offsite').click();
-      await answerLeave(page, 'discard');
-      await expect(page.locator('#unsaved-preview')).toHaveAttribute('data-dirty', '1');
-      await expect(page).toHaveURL(new RegExp(`${path}/preview/unsaved$`));
-      await expect(page.locator('main')).toContainText(typed);
-
-      // Discard: the site's home page, and the copy discarded.
-      await page.locator('a.site-brand').click();
-      await answerLeave(page, 'discard');
-      await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
-      // Asked in the site's popup every time, never the browser's.
-      expect(questions.asked).toEqual([]);
-
       await openEditor(page, path);
-      await expect(page.locator('#unsaved-note')).toHaveCount(0);
-      await expect(page.locator('#robot-season')).toHaveValue('');
-      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
+      const banner = page.locator('#draft-banner-preview');
+      await expect(banner).toHaveText('Preview the draft');
+      await expect(banner).toHaveAttribute('href', new RegExp(`${path}/preview/draft$`));
+      await clickSettled(page, banner);
+      await page.waitForURL(new RegExp(`${path}/preview/draft$`));
+      await expect(page.locator('#preview-note h2')).toHaveText(NOTE_DRAFT);
+      await expect(page.locator('main')).toContainText(name);
+      await expect(page.locator('main')).not.toContainText(typed);
     } finally {
       try {
         if (path) await deleteRobotAt(coachSide.page, path);
@@ -319,133 +310,38 @@ test.describe('Preview unsaved changes', () => {
     }
   });
 
-  test('Save draft from the preview: the bar says so, and the drafts list gains it', async ({ browser }) => {
+  test('without JavaScript Preview stores the typing first and shows it', async ({ browser }) => {
     test.setTimeout(120_000);
     const stamp = Date.now().toString(36);
-    const name = `E2E Saved Preview Robot ${stamp}`;
-    const coachSide = await as(browser, 'coach');
-    const { context, page } = await as(browser, 'drafter');
-    const questions = recordQuestions(page);
-    await watchLeaveDialog(page);
-    let path = '';
-    try {
-      path = await newRobot(coachSide.page, name, `e2e-pvu-save-${stamp}`);
-      const typed = `Saved from the preview ${stamp}`;
-      await previewTyping(page, path, typed);
-
-      await clickSettled(page, '#unsaved-save');
-      await expect(page.locator('#unsaved-preview-live')).toHaveText('Saved as the draft.');
-      await expect(page.locator('#unsaved-bar-heading')).toHaveCount(0);
-      await expect(page.locator('#preview-note h2')).toHaveText('Preview of a draft — not on the site');
-      await expect(page.locator('main')).toContainText(typed);
-
-      // Clean now: leaving asks nothing.
-      await page.locator('a.site-brand').click();
-      await page.waitForURL((url) => !url.pathname.startsWith('/admin'));
-      expect(questions.asked).toEqual([]);
-      expect(await leaveDialogEverOpened(page), 'the leave question opened').toBe(false);
-
-      await gotoSettled(page, '/admin/worklists/drafts');
-      await expect(page.locator(`main a[href$="${path}"]`)).toHaveCount(1);
-      await openEditor(page, path);
-      await expect(page.locator('#unsaved-note')).toHaveCount(0);
-      await expect(page.locator('#robot-season')).toHaveValue(typed);
-    } finally {
-      try {
-        if (path) await deleteRobotAt(coachSide.page, path);
-      } finally {
-        await coachSide.context.close();
-        await context.close();
-      }
-    }
-  });
-
-  test("a coach's Publish… from the preview puts the typing on the site", async ({ browser }) => {
-    test.setTimeout(120_000);
-    const stamp = Date.now().toString(36);
-    const slug = `e2e-pvu-pub-${stamp}`;
-    const { context, page } = await as(browser, 'coach');
-    const visitor = await newContext(browser);
-    let path = '';
-    try {
-      path = await newRobot(page, `E2E Published Preview Robot ${stamp}`, slug);
-      const typed = `Published from the preview ${stamp}`;
-      await previewTyping(page, path, typed);
-      await reloadSettled(page);
-
-      await clickSettled(page, '#unsaved-publish');
-      await expect(page.locator('dialog#editor-dialog[open] #publish-confirm')).toBeVisible();
-      await expect(page.locator('#unsaved-preview-live')).toHaveText('Saved as the draft.');
-      await scanBothSchemes(page, 'Publish from the preview of unsaved changes');
-      await clickSettled(page, '#publish-confirm');
-      await expect(page.locator('#unsaved-preview-live')).toContainText('Published');
-
-      const visit = await visitor.newPage();
-      const response = await gotoSettled(visit, `/robots/${slug}`);
-      expect(response?.status()).toBe(200);
-      await expect(visit.locator('main')).toContainText(typed);
-    } finally {
-      try {
-        if (path) await deleteRobotAt(page, path);
-      } finally {
-        await visitor.close();
-        await context.close();
-      }
-    }
-  });
-
-  test("without JavaScript the Preview button, the preview's Save draft and a coach's Publish work", async ({
-    browser,
-  }) => {
-    test.setTimeout(120_000);
-    const stamp = Date.now().toString(36);
-    const slug = `e2e-pvu-nojs-${stamp}`;
     const coachSide = await as(browser, 'coach');
     const drafterSide = await as(browser, 'drafter', false);
-    const coachPlain = await as(browser, 'coach', false);
-    const visitor = await newContext(browser);
     let path = '';
     try {
-      path = await newRobot(coachSide.page, `E2E No-script Preview Robot ${stamp}`, slug);
+      path = await newRobot(coachSide.page, `E2E No-script Preview Robot ${stamp}`, `e2e-pvc-nojs-${stamp}`);
 
-      // The drafter: Preview is a submit; the preview's Save draft too.
       const page = drafterSide.page;
       await gotoSettled(page, path);
-      const drafted = `Drafted without scripts ${stamp}`;
+      const drafted = `Previewed without scripts ${stamp}`;
       await submitForm(page, [['#robot-season', drafted]], '#preview-draft');
-      await expect(page).toHaveURL(new RegExp(`${path}/preview/unsaved$`));
-      await expect(page.locator('#unsaved-bar-heading')).toHaveText("You're previewing unsaved changes.");
-      await expect(page.locator('main')).toContainText(drafted);
-      await clickSettled(page, '#unsaved-save');
-      await expect(page.locator('#unsaved-preview-live')).toHaveText('Saved as the draft.');
+      await expect(page).toHaveURL(new RegExp(`${path}/preview$`));
+      await expect(page.locator('#preview-note h2')).toHaveText(NOTE_COPY);
       await expect(page.locator('main')).toContainText(drafted);
 
-      // The coach: Publish… asks in the bar, and the confirm publishes.
-      const coach = coachPlain.page;
-      await gotoSettled(coach, path);
-      const published = `Published without scripts ${stamp}`;
-      await submitForm(coach, [['#robot-season', published]], '#preview-draft');
-      await expect(coach).toHaveURL(new RegExp(`${path}/preview/unsaved$`));
-      await clickSettled(coach, '#unsaved-publish');
-      await expect(coach.locator('#editor-confirm')).toContainText('Publish this robot?');
-      await clickSettled(coach, '#publish-confirm');
-      await expect(coach.locator('#unsaved-preview-live')).toContainText('Published');
-
-      const visit = await visitor.newPage();
-      const response = await gotoSettled(visit, `/robots/${slug}`);
-      expect(response?.status()).toBe(200);
-      await expect(visit.locator('main')).toContainText(published);
+      // Back to the editor is a plain link, and the editor loads the copy.
+      await clickSettled(page, '#preview-back');
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(page.locator('#robot-season')).toHaveValue(drafted);
+      await expect(page.locator('#unsaved-note-text')).toContainText("aren't submitted yet.");
     } finally {
       try {
         if (path) await deleteRobotAt(coachSide.page, path);
       } finally {
         await coachSide.context.close();
         await drafterSide.context.close();
-        await coachPlain.context.close();
-        await visitor.close();
       }
     }
   });
+
   test('an editor restored from a copy asks nothing on leaving, before or after more typing', async ({ browser }) => {
     test.setTimeout(120_000);
     const stamp = Date.now().toString(36);
@@ -455,7 +351,7 @@ test.describe('Preview unsaved changes', () => {
     await watchLeaveDialog(page);
     let path = '';
     try {
-      path = await newRobot(coachSide.page, `E2E Restored Robot ${stamp}`, `e2e-pvu-restored-${stamp}`);
+      path = await newRobot(coachSide.page, `E2E Restored Robot ${stamp}`, `e2e-pvc-restored-${stamp}`);
       const typed = `Restored ${stamp}`;
       await previewTyping(page, path, typed);
 
@@ -509,18 +405,18 @@ test.describe('Preview unsaved changes', () => {
       await expect(manageStatus(admin.page)).toContainText('can now draft site content.');
       const page = await leaverContext.newPage();
       await signIn(page, leaver);
-      path = await newRobot(coachSide.page, `E2E Leaver Robot ${stamp}`, `e2e-pvu-leaver-${stamp}`);
+      path = await newRobot(coachSide.page, `E2E Leaver Robot ${stamp}`, `e2e-pvc-leaver-${stamp}`);
 
       // The drafter: a tray photo, placed as the hero and only previewed, so
-      // it is held by their unsaved copy and nothing else.
+      // it is held by their working copy and nothing else.
       await uploadToTray(page, 'leaver.jpg');
       photo = newestTrayPhotoOf(leaver.username);
       await openEditor(page, path);
       await clickSettled(page, '#robot-hero-asset-key-choose');
       await placeFromTray(page, photo.key, alt);
       await clickSettled(page, '#preview-draft');
-      await page.waitForURL(new RegExp(`${path}/preview/unsaved$`));
-      await expect(page.locator('#unsaved-bar-heading')).toHaveText("You're previewing unsaved changes.");
+      await page.waitForURL(new RegExp(`${path}/preview$`));
+      await expect(page.locator('#preview-note h2')).toHaveText(NOTE_COPY);
 
       // The coach: in use, by nobody named, so it cannot be deleted.
       await gotoSettled(coachSide.page, '/admin/photos');

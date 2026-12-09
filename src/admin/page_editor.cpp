@@ -1396,7 +1396,8 @@ namespace admin
 			{
 				return;
 			}
-			m_frame->leave_for(m_frame->has_copy() ? unsaved_preview_path(m_live->slug) : preview_path(m_live->slug));
+			// The preview shows this person's copy, else the draft, else live.
+			m_frame->leave_for(preview_path(m_live->slug));
 		}
 
 		void page_editor_screen::discard_unsaved_now()

@@ -36,31 +36,6 @@ namespace admin
 		add_pill(parent, live ? "Live" : "Not on site", live ? "live" : "off");
 	}
 
-	std::string unsaved_preview_path(entity_kind kind, long long id)
-	{
-		screen list = screen::robots;
-		switch(kind)
-		{
-		case entity_kind::robot:
-			list = screen::robots;
-			break;
-		case entity_kind::sponsor:
-			list = screen::sponsors;
-			break;
-		case entity_kind::event:
-			list = screen::events;
-			break;
-		default:
-			throw std::invalid_argument("unsaved_preview_path: a page is named by its slug");
-		}
-		return std::string{path_for(list)} + "/" + std::to_string(id) + "/preview/unsaved";
-	}
-
-	std::string unsaved_preview_path(const std::string& page_slug)
-	{
-		return std::string{path_for(screen::pages)} + "/" + page_slug + "/preview/unsaved";
-	}
-
 	std::string stale_draft_sentence(bool draft_still_there, bool from_copy, bool copy_had_draft)
 	{
 		if(from_copy)
@@ -212,7 +187,8 @@ namespace admin
 			  ->setId("draft-banner-older");
 		}
 
-		auto* const preview = banner->addNew<Wt::WAnchor>(ui::page_link(state.preview_path));
+		// The shared draft's own preview, whatever this person's copy holds.
+		auto* const preview = banner->addNew<Wt::WAnchor>(ui::page_link(state.preview_path + "/draft"));
 		preview->setId("draft-banner-preview");
 		ui::add_text(preview, "Preview the draft");
 	}

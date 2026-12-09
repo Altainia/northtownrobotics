@@ -10,7 +10,7 @@ import {
 import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
-import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, expectAllSaved, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { newestTrayPhotoOf } from '../draft-fixtures';
 import { removeUnusedImage } from '../media-cleanup';
 
@@ -481,7 +481,7 @@ test.describe('Drafts and visitors', () => {
     }
   });
 
-  test('the drafts list shows a robot, a sponsor and an event draft with links to their editors', async ({
+  test('the drafts list shows a robot, a sponsor and an event draft with links to their editors and previews', async ({
     browser,
   }) => {
     test.setTimeout(150_000);
@@ -535,6 +535,10 @@ test.describe('Drafts and visitors', () => {
             item.kind.charAt(0).toUpperCase() + item.kind.slice(1),
           );
           await expect(link).toHaveAttribute('href', new RegExp(`${item.path}$`));
+          // Its Preview is the submitted draft's, named by its item.
+          const preview = row.locator(`#draft-preview-${item.kind}-${id}`);
+          await expect(preview).toHaveAttribute('href', new RegExp(`${item.path}/preview/draft$`));
+          await expect(preview).toHaveAccessibleName(`Preview ${item.title}`);
           await expect(row).toContainText('Not on site');
         }
         // The overview's tile counts them.
@@ -548,6 +552,39 @@ test.describe('Drafts and visitors', () => {
       await clickSettled(drafter.page, robotRow.locator('th a'));
       await drafter.page.waitForURL(new RegExp(`${made[0].path}$`));
       await expect(drafter.page.locator('#robot-name')).toHaveValue(robot);
+
+      // The coach's own typing is theirs alone: the editor's Preview shows it,
+      // while the drafts list's Preview and the editor's banner show the
+      // submitted draft. (The coach's copy ends with the robot, below.)
+      const robotPath = made[0].path;
+      const robotId = robotPath.split('/').pop();
+      const retyped = `${robot} retyped`;
+      await gotoSettled(coach.page, robotPath);
+      await scripted(coach.page);
+      await expect(coach.page.locator('#draft-banner-preview')).toHaveAttribute(
+        'href',
+        new RegExp(`${robotPath}/preview/draft$`),
+      );
+      await setForm(coach.page, [['#robot-name', retyped]]);
+      await expectAllSaved(coach.page);
+      await clickSettled(coach.page, '#preview-draft');
+      await coach.page.waitForURL(new RegExp(`${robotPath}/preview$`));
+      await expect(coach.page.locator('#preview-note h2')).toHaveText('Preview of your changes — not on the site');
+      await expect(coach.page.locator('main h1')).toContainText(retyped);
+
+      await gotoSettled(coach.page, '/admin/worklists/drafts');
+      await clickSettled(coach.page, `#draft-preview-robot-${robotId}`);
+      await coach.page.waitForURL(new RegExp(`${robotPath}/preview/draft$`));
+      await expect(coach.page.locator('#preview-note h2')).toHaveText('Preview of a draft — not on the site');
+      await expect(coach.page.locator('main h1')).toContainText(robot);
+      await expect(coach.page.locator('main h1')).not.toContainText(retyped);
+
+      // The drafter has no copy: their /preview is the draft, never the
+      // coach's typing.
+      await gotoSettled(drafter.page, `${robotPath}/preview`);
+      await expect(drafter.page.locator('#preview-note h2')).toHaveText('Preview of a draft — not on the site');
+      await expect(drafter.page.locator('main h1')).toContainText(robot);
+      await expect(drafter.page.locator('main h1')).not.toContainText(retyped);
     } finally {
       try {
         for (const item of made) {

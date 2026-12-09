@@ -4501,7 +4501,7 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   above): the media step, History, content, the album move and the album step, with the media step
   undone on a failure before content.
 
-## Previewing unsaved changes
+## Previewing your changes
 
 - **A copy pins its tray photos until its owner ends it.** An unsaved copy is private to its owner, so
   a photo it uses cannot be deleted from the Photos tab or the image list, and the refusal says only
@@ -4509,16 +4509,11 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   card: "Used in someone's unsaved changes to the robot Tim"). A coach cannot see or clear a student's copy; it ends when
   its owner saves, publishes or discards it, or when the item or the account is deleted. A person-photo
   takedown is the exception: it strips the key from every copy.
-- **The bar's Preview no longer opens in a new tab.** It stores the copy and navigates this tab to
-  `/preview/unsaved`; "Back to editing" returns.
-- **A confirmed in-app leave is a full page load**, not an Ajax navigation, and it also drops any other
-  dirty form on the page (none exists today). A confirmed same-tab leave to another site (or to an
-  address whose host does not read) does nothing: the server refuses it and marks the page dirty again,
-  so the next link still asks.
-- **A leave confirmed before the page's Ajax upgrade keeps the copy.** A preview's first response is
-  plain HTML; a link pressed and confirmed in the moment before the upgrade finds no
-  `window.ntrUnsavedLeave` yet, so the browser follows it and the copy stays. Harmless: the editor
-  restores it on the next open, with "Discard them".
+- **The bar's Preview does not open in a new tab.** It stores the copy and navigates this tab to
+  `/preview`, which shows this person's own working copy (else the draft, else the item as it stands);
+  "Back to the editor" returns. The submitted draft has its own address, `/preview/draft` (the drafts
+  list's Preview and the editor's banner), the 404 while there is no draft. A `/preview` link sent to
+  someone else shows them their own view, never the sender's typing.
 - **A key only someone's copy names is not on the Missing worklist.** Only the copy's owner can change
   it, and nobody else may see the copy, so a coach is not shown it; the owner's own preview draws
   nothing for it, and Save draft refuses it for a drafter as the editor does.
@@ -4529,8 +4524,6 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   someone deletes the rows by hand (`delete from unsaved_copy where entity_kind = ? and entity_id = ?`).
   An account deletion's purge does not leave orphans: it runs inside the removal's own transaction, so
   the account and its copies go together or not at all.
-- **After Save draft from the preview the address stays at `/preview/unsaved`**; reloading it then says
-  there are no unsaved changes.
 - **Without JavaScript, switching a section's type and then pressing Preview** can make the preview
   refuse an image key the editor still lets through, until the page is rebuilt.
 - **A page renamed to another slug in another tab** makes Preview from the stale tab land on the
@@ -4547,13 +4540,12 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
 - **An event's optional parts hide through CSS `:has()`.** In a browser without `:has()` (before Firefox
   121) the boxes still clear their fields with JavaScript, but every field stays shown, as without
   JavaScript; an unticked box's field is ignored either way.
-- **The no-JavaScript confirmations of unsaved copies are not axe-scanned**: the editor's in-page
-  "Discard them" question (`#editor-confirm #discard-unsaved-confirm`) and Publish…'s question in the
-  preview's bar (`#unsaved-bar #editor-confirm #publish-confirm`). Each appears only after a press, and
-  every no-JavaScript page after the first carries Wt's `<meta http-equiv="refresh" content="200">`,
-  which axe flags as critical (the same reason the change-password page's no-JS error states are not
-  scanned, above). Their markup is the frame's `#editor-confirm`, the same as every drafted editor's
-  no-JS confirmation; `e2e/specs/preview-unsaved.spec.ts` and `robot-drafts.spec.ts` press both.
+- **The no-JavaScript confirmation of Discard my changes is not axe-scanned**: the editor's in-page
+  question (`#editor-confirm #discard-mine-confirm`) appears only after a press, and every no-JavaScript
+  page after the first carries Wt's `<meta http-equiv="refresh" content="200">`, which axe flags as
+  critical (the same reason the change-password page's no-JS error states are not scanned, above). Its
+  markup is the frame's `#editor-confirm`, the same as every drafted editor's no-JS confirmation;
+  `robot-drafts.spec.ts` presses it.
 - **Closing the tab on a preview leaves the copy behind**; it is restored the next time the editor is
   opened.
 

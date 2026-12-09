@@ -409,7 +409,8 @@ TEST_CASE("the drafts list shows item, Live/Not on site, last saved by and when,
 	CHECK(list.find("<caption") != std::string::npos);
 	CHECK(list.find(">Every saved draft, newest first<") != std::string::npos);
 	for(const auto* const column:
-	    {">Item<", ">Kind<", ">On the site<", ">Last saved by<", ">Saved<", ">Tray photos<", ">NEEDS-INPUT<"})
+	    {">Item<", ">Kind<", ">On the site<", ">Last saved by<", ">Saved<", ">Tray photos<", ">NEEDS-INPUT<",
+	     ">Preview<"})
 	{
 		CHECK(list.find(column) != std::string::npos);
 	}
@@ -427,6 +428,12 @@ TEST_CASE("the drafts list shows item, Live/Not on site, last saved by and when,
 	CHECK(frc_row.find(">" + saved_when(fixture, frc) + "<") != std::string::npos);
 	CHECK(text_of(*page, "draft-tray-page-" + std::to_string(frc)) == "2");
 	CHECK(text_of(*page, "draft-needs-input-page-" + std::to_string(frc)) == "1");
+	// The shared draft's own preview, never a person's working copy, named
+	// by the item it previews.
+	const auto frc_preview = html_of(*page, "draft-preview-page-" + std::to_string(frc));
+	CHECK(frc_preview.find("href=\"admin/pages/frc/preview/draft\"") != std::string::npos);
+	CHECK(frc_preview.find(">Preview<") != std::string::npos);
+	CHECK(frc_preview.find("Title frc") != std::string::npos);
 
 	const auto news_row = html_of(*page, "draft-row-page-" + std::to_string(news));
 	CHECK(news_row.find("href=\"admin/pages/news\"") != std::string::npos);

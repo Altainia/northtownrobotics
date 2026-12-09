@@ -227,7 +227,8 @@ test.describe('Page drafts', () => {
 
       // Preview: no question, the copy shown.
       await clickSettled(page, '#preview-draft');
-      await page.waitForURL(/\/admin\/pages\/frc\/preview\/unsaved$/);
+      await page.waitForURL(/\/admin\/pages\/frc\/preview$/);
+      await expect(page.locator('#preview-note h2')).toHaveText('Preview of your changes — not on the site');
       expect(asked).toEqual([]);
 
       // Kept for this person only: no draft, so nothing in the drafts list.
@@ -827,7 +828,9 @@ test.describe('Page drafts', () => {
       const row = rowFor(drafterPage);
       await expect(row).toHaveCount(1);
       await expect(row).toContainText('Not on site');
-      await expect(row.locator('td').nth(-1)).toHaveText('1');
+      // One NEEDS-INPUT marker; its Preview is the submitted draft's.
+      await expect(row.locator('[id^="draft-needs-input-"]')).toHaveText('1');
+      await expect(row.locator('[id^="draft-preview-"]')).toHaveAttribute('href', /\/preview\/draft$/);
 
       // A coach sees it too, among the other tiles, and opens its editor
       // from the row.
@@ -1247,7 +1250,8 @@ test.describe('Page drafts', () => {
       // Typed, then Preview: stored first.
       await gotoSettled(page, EDITOR);
       await submitForm(page, [['#page-meta-description', `${words}, previewed`]], '#preview-draft');
-      await page.waitForURL(/\/admin\/pages\/frc\/preview\/unsaved$/);
+      await page.waitForURL(/\/admin\/pages\/frc\/preview$/);
+      await expect(page.locator('#preview-note h2')).toHaveText('Preview of your changes — not on the site');
       expect(workingCopyOf(coach.username, 'page')).toContain(`${words}, previewed`);
       await gotoSettled(page, EDITOR);
       await expect(page.locator('#page-meta-description')).toHaveValue(`${words}, previewed`);

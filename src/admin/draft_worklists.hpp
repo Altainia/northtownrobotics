@@ -85,6 +85,9 @@ namespace admin
 		std::string   title;
 		// The item's editor (draft_subject::editor_path).
 		std::string   editor_path;
+		// The shared draft's own preview (<editor>/preview/draft), never a
+		// person's working copy.
+		std::string   preview_path;
 		// The live item is on the site.
 		bool          live{false};
 		// Who saved it last: a display name, or auth::removed_member_name.

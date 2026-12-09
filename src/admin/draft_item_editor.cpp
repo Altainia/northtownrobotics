@@ -483,8 +483,8 @@ namespace admin
 		{
 			return;
 		}
-		m_frame->leave_for(m_frame->has_copy() ? unsaved_preview_path(traits::kind, m_id)
-		                                       : std::format("{}/{}/preview", path_for(traits::list), m_id));
+		// The preview shows this person's copy, else the draft, else live.
+		m_frame->leave_for(std::format("{}/{}/preview", path_for(traits::list), m_id));
 	}
 
 	template<typename Entry>

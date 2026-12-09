@@ -330,13 +330,13 @@ async function discardPageDraft(page: Page, slug: string) {
   await expect(page.locator('#discard-draft')).toHaveCount(0);
 }
 
-// Types `meta` into `slug`'s editor and presses Preview, which keeps it as
-// this person's unsaved copy, then opens the editor again (it loads the copy).
+// Types `meta` into `slug`'s editor and presses Preview, which stores it as
+// this person's working copy, then opens the editor again (it loads the copy).
 async function keepUnsavedCopy(page: Page, slug: string, meta: string) {
   await openPageEditorScripted(page, slug);
   await setForm(page, [['#page-meta-description', meta]]);
   await clickSettled(page, '#preview-draft');
-  await page.waitForURL(new RegExp(`/admin/pages/${slug}/preview/unsaved$`));
+  await page.waitForURL(new RegExp(`/admin/pages/${slug}/preview$`));
   await openPageEditorScripted(page, slug);
   await expect(page.locator('#unsaved-note')).toBeVisible();
 }
@@ -3666,109 +3666,50 @@ const states: PageState[] = [
     },
   },
   {
-    // /admin/pages/<slug>/preview/unsaved: the copy drawn as the page, under
-    // the bar ("You're previewing unsaved changes.", Back to editing, Save
-    // draft, Publish…). undo() discards the copy.
-    name: 'preview of unsaved changes',
+    // /admin/pages/<slug>/preview with a working copy of this person's: the
+    // copy drawn as the page, under "Preview of your changes — not on the
+    // site" and Back to the editor. undo() discards the copy.
+    name: 'preview of your changes',
     session: 'coach',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
       await setForm(page, [['#page-title', `A11y unsaved title ${scheme}`]]);
       await clickSettled(page, '#preview-draft');
-      await page.waitForURL(/\/admin\/pages\/ftc-1\/preview\/unsaved$/);
+      await page.waitForURL(/\/admin\/pages\/ftc-1\/preview$/);
       // Loaded, not reached in the session: a page reached in place keeps
       // the first document's base for its skip link.
-      await gotoSettled(page, '/admin/pages/ftc-1/preview/unsaved');
+      await gotoSettled(page, '/admin/pages/ftc-1/preview');
+      await expect(page.locator('#preview-note h2')).toHaveText('Preview of your changes — not on the site');
       await expect(page.locator('h1.page-title')).toHaveText(`A11y unsaved title ${scheme}`);
     },
-    present: ['#unsaved-bar', '#unsaved-bar-heading', '#unsaved-back', '#unsaved-save', '#unsaved-publish'],
+    present: ['[role="note"]#preview-note h2', '#preview-back', 'h1.page-title'],
     undo: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
     },
   },
   {
-    // Save draft from that preview refused (a slug no URL can carry): the
-    // bar's error summary, the copy kept. undo() discards the copy.
-    name: 'preview of unsaved changes with Save draft refused',
-    session: 'coach',
-    reach: async (page) => {
-      await discardUnsavedCopy(page, 'ftc-1');
-      await openPageEditorScripted(page, 'ftc-1');
-      await setForm(page, [['#page-slug', 'Not A Slug']]);
-      await clickSettled(page, '#preview-draft');
-      await page.waitForURL(/\/admin\/pages\/ftc-1\/preview\/unsaved$/);
-      await gotoSettled(page, '/admin/pages/ftc-1/preview/unsaved');
-      await clickSettled(page, '#unsaved-save');
-      await expect(page.locator('#unsaved-preview-summary')).toHaveText(
-        'The draft was not saved: a slug may contain lowercase letters, digits and hyphens only.',
-      );
-    },
-    present: ['#unsaved-preview-summary', '#unsaved-bar-heading', '#unsaved-back'],
-    undo: async (page) => {
-      await discardUnsavedCopy(page, 'ftc-1');
-    },
-  },
-  {
-    // Publish… from that preview: the copy saved as the draft (the bar says
-    // so over the draft preview), then the editor's confirmation in the
-    // popup. undo() closes it and discards the draft.
-    name: 'publish confirmation from the preview of unsaved changes',
-    session: 'coach',
-    reach: async (page, scheme) => {
-      await discardUnsavedCopy(page, 'ftc-1');
-      await openPageEditorScripted(page, 'ftc-1');
-      await setForm(page, [['#page-meta-description', `A11y publish from preview ${scheme}`]]);
-      await clickSettled(page, '#preview-draft');
-      await page.waitForURL(/\/admin\/pages\/ftc-1\/preview\/unsaved$/);
-      await gotoSettled(page, '/admin/pages/ftc-1/preview/unsaved');
-      await clickSettled(page, '#unsaved-publish');
-      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
-    },
-    present: [
-      '#unsaved-preview-live',
-      'dialog#editor-dialog[open] #publish-details',
-      'dialog#editor-dialog[open] #publish-confirm',
-      'dialog#editor-dialog[open] #confirm-keep',
-    ],
-    undo: async (page) => {
-      await clickSettled(page, '#confirm-keep');
-      await discardPageDraft(page, 'ftc-1');
-    },
-  },
-  {
-    // The address of the preview with no copy behind it (another person's
-    // link, or after Save draft): one sentence over what is saved.
-    name: 'preview of unsaved changes with none to preview',
-    session: 'coach',
-    reach: async (page) => {
-      await discardUnsavedCopy(page, 'ftc-1');
-      await gotoSettled(page, '/admin/pages/ftc-1/preview/unsaved');
-      await expect(page.locator('#unsaved-bar-text')).toHaveText('There are no unsaved changes to preview.');
-    },
-    present: ['#unsaved-bar', '#unsaved-bar-text', 'h1.page-title'],
-  },
-  {
-    // A copy whose snapshot no longer reads: the bar says so over what is
+    // A copy whose snapshot no longer reads: the note says so over what is
     // saved. undo() discards it from the editor's note.
-    name: 'preview of unsaved changes that could not be read',
+    name: 'preview of your changes that could not be read',
     session: 'coach',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await keepUnsavedCopy(page, 'ftc-1', `A11y unreadable copy ${scheme}`);
       expect(corruptUnsavedCopiesOf(a11yCoachCredentials.username, 'page')).toBeGreaterThan(0);
-      await gotoSettled(page, '/admin/pages/ftc-1/preview/unsaved');
-      await expect(page.locator('#unsaved-bar-text')).toContainText('could not be read');
+      await gotoSettled(page, '/admin/pages/ftc-1/preview');
+      await expect(page.locator('#preview-note-copy')).toContainText('could not be read');
     },
-    present: ['#unsaved-bar', '#unsaved-bar-text', 'h1.page-title'],
+    present: ['[role="note"]#preview-note h2', '#preview-note-copy', 'h1.page-title'],
     undo: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
     },
   },
   {
-    // /admin/pages/<slug>/preview of a saved draft: a changed title, and a new
-    // section showing a photo from the tray, placed through the picker with
-    // its alt text, drawn through /unlisted/tray/.
+    // /admin/pages/<slug>/preview/draft, the submitted draft's own preview
+    // (the drafts list and the editor's banner link it): a changed title, and
+    // a new section showing a photo from the tray, placed through the picker
+    // with its alt text, drawn through /unlisted/tray/.
     name: 'page preview of a draft',
     session: 'coach',
     reach: async (page, scheme) => {
@@ -3777,7 +3718,7 @@ const states: PageState[] = [
         ['#page-title', 'A11y drafted title'],
         ['#<new>-body', `A11y preview ${scheme}`],
       ]);
-      await gotoSettled(page, '/admin/pages/ftc-1/preview');
+      await gotoSettled(page, '/admin/pages/ftc-1/preview/draft');
       await expect(page.locator('h1.page-title')).toHaveText('A11y drafted title');
     },
     present: [
