@@ -2151,27 +2151,6 @@ Both `/upcoming-events` and `/schedule` render their empty states until events a
 Work that has to be done at some point. An entry leaves this list when it is paid; a deliberate rule
 or an accepted limit goes under "By design" instead, and agreed new work in `docs/future-work.md`.
 
-Left after Google sign-in (2026-12-08):
-
-- **The "how you sign in changed" notice mail** says the same for every change. After "Remove password" the
-  account is Google-only, and "Forgot your password?" cannot help it; that one mail should say: "If this
-  was you, there is nothing to do. If it was not, contact a coach: your account now signs in only with
-  Google, and a coach can send you a new link to set up a password." (`compose_sign_in_changed` needs the
-  change passed in). The header comment at `sign_in_changed_mail.hpp` still names a "set a password"
-  notice that no longer exists.
-- **Login CSRF into Link or a claim, by a forged no-JavaScript post into the attacker's own `?wtd=`
-  session.** The victim's browser presses Link (with the attacker's password in the forged form) or a
-  claim's "Set up with Google", and the victim, after Google's account chooser, ends up with their Google
-  linked to the attacker's account. Not a takeover (the attacker gains a link to their own account, and
-  the victim must finish Google's chooser), and Wt admits the post only when IP and User-Agent match (a
-  school NAT). Fix for Link: require the request's own session cookie to match the proof's sign-in; for a
-  claim, record or refuse the same way.
-- **A reset link for an account with no password** still shows "Choose a password" and says it is no
-  longer valid only after the submit (nothing written, nothing leaked); `claim_token_user` should treat
-  it as invalid up front.
-- **A failed Google sign-in loses the tab's return page** (it lands in a new Wt session at `/members`);
-  carrying the path through the finish step's notice would fix it.
-
 Left after the deferred minors (2026-12-08):
 
 - **A drafter's Submit for review can name a tray photo a coach deletes in the same moment.** Submit checks
@@ -4858,8 +4837,12 @@ My account offers no "Set a password" (Google is never a proof, so nothing an un
 could prove it), and **"Forgot your password?" never adds one**: a reset only replaces a password that
 already exists (the partner's decision, 2026-12-08, on the final review's I1). `begin_password_reset`
 answers an account with no password as it answers every other refusal (nothing minted, nothing mailed,
-the same page and timing), and a reset link redeemed on an account with no password, one minted before
-the password was removed included, is refused as `invalid_token` and left unspent.
+the same page and timing), and a reset link on an account with no password, one minted before the
+password was removed included, is no link: the claim page says at once that it is no longer valid
+(`claim_token_user` answers nothing for it), redeeming it is refused as `invalid_token`, and it is left
+unspent. For the same reason the notice mail after Remove password does not suggest "Forgot your
+password?": it says "your account now signs in only with Google, and a coach can send you a new link to
+set up a password" (`mail::compose_sign_in_changed` takes the change made).
 
 The reason: My account changes the email address with no proof (it predates Google sign-in). A
 passer-by at a student's signed-in lab computer could set the address to their own, confirm it from
@@ -4998,14 +4981,58 @@ minutes (`google_returns::lifetime`, Wt's `oauth2-redirect-timeout`, after which
 finish anyway); each new press adds one of its own, named after its handle, so two tabs pressing at once
 do not clear each other's. A cancel clears its own, and the finish step clears its own.
 
-### A refused Google sign-in forgets the tab's return page
+### A refused Google sign-in keeps the tab's return page — FIXED 2026-12-09
 
 The tab's return page (where a same-account sign-in goes back to after a sign-in ended) is read when
-Google's answer arrives, in the pressing session; the finish step then lands in a new Wt session. When
-the finish refuses (the account changed since, the nonce missing), the person lands on `/members` in
-that new session, which never had the return page, so a password sign-in there goes to My account. Not
-fixed: carrying it would mean the finish step's one-shot notice also carrying a path for the next
-sign-in, for a case (a sign-in ended, then a refused Google finish) that costs one click.
+Google's answer arrives, in the pressing session, and the finish step lands in a new Wt session. The
+press now hands that page, and whose it is (`auth::tab_return`), to the registry with the waiting sign-in;
+when the finish refuses (the account changed since, a busy lock), its one-shot notice
+(`google_returns::tell` / `told`, server-side, never an address or a cookie value) carries it to the new
+session, which lands on `/members` as before, says why, and keeps the page: the next sign-in as the same
+account goes back there. The page is checked again with `paths::is_return_path` where it is restored, and
+`auth::landing_for` is the one landing rule. A finish refused for a missing nonce takes nothing from the
+registry, so there is no page to carry (that browser was not the one that pressed).
+
+### Link and a claim's Google are bound to the browser that loaded the page — FIXED 2026-12-09
+
+**The attack** (login CSRF): an attacker opens their own Link page (or a claim page they hold) without
+JavaScript, and serves a form that posts the press into their own `?wtd=` session (Wt admits it when the
+IP address and User-Agent match: a school's NAT). The victim's browser submits it, receives the press's
+nonce, goes to Google, chooses their account, and comes back holding the nonce, so the old checks passed
+and the victim's Google was linked to the attacker's account (or set up an account the attacker can
+claim). Not a takeover, but it hands the attacker a Google sign-in that is the victim's.
+
+**Why not at the press.** The fix the debt entry proposed, comparing "the request's own session cookie"
+with the proof's sign-in, cannot be written in an event handler: Wt 4.15's `WEnvironment` holds the
+cookies of the session's **first** request (`WEnvironment::init`), and the current request
+(`WebSession::Handler::request()`) is internal, its header not installed. And the press's response goes
+to the forging browser, so nothing set there helps either.
+
+**What is done instead: the callback.** A Link press and a claim's Google press are bound to the browser
+id of the session that pressed (`session_data::browser_id`, the browser id cookie every session reads or
+mints at its start; for Link, the browser the proof's sign-in was made in): `google_returns::begin`
+records it, and `google_callback_answer` carries a code, or a cancel, on only for a browser presenting
+that id (`google_returns::from_its_browser`). That is the request from the browser that will actually
+deliver Google's answer, and a plain resource reads its real cookies. The browser id cookie is
+`SameSite=Lax`, so it comes back with Google's top-level redirect, where the `Strict` session cookie does
+not. Any other browser (another id, or none) is sent to `/members`, told "This page was opened in another
+browser, so nothing was changed. Open it again here to continue.", its nonce cleared and the press
+forgotten, so nothing ever reaches the pressing session. `google-sign-in.spec.ts` forges both posts from
+a second browser.
+
+**Limits.** Sign in with Google is not bound: a forged sign-in press signs the victim in to their own
+account, which harms nothing, and binding it would refuse a tab whose browser id changed. A bound press
+is refused, wrongly, when the browser's id changed after the page's session started (a Sign out in
+another tab of the same browser mints a new one, as can two sessions started at once in a browser
+with no id yet, such as a claim link opened in two tabs, where the last cookie set wins); for Link that tab's sign-in has ended anyway, and for a
+claim page the sentence says to open it again, which works. The forged press still runs in the
+attacker's session up to the redirect to Google (the attacker's own proof is checked and spent); only
+Google's answer is refused.
+
+**The notice after a cross-site redirect chain.** A browser sent to `/members` at the end of a chain
+another site started (Google's redirect, then the callback's) is answered with the same-site reload
+first (the `Strict` session cookie, "A link from another site" above); that session no longer reads the
+one-shot Google notice, which the session the reload opens reads instead.
 
 ### The finish step's second look
 

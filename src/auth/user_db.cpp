@@ -900,6 +900,19 @@ namespace auth
 		{
 			return std::nullopt;
 		}
+		if(row->purpose == "reset")
+		{
+			// A reset replaces a password and never adds one, so a reset link
+			// for an account with none (removed since the link was sent) is
+			// no link: the claim page says so at once rather than after a
+			// password is chosen. redeem_claim refuses it the same way, and
+			// neither spends it.
+			const auto user = m_dbo.find<user_record>().where("id = ?").bind(row->user_id).resultValue();
+			if(!user || user->password_hash.empty())
+			{
+				return std::nullopt;
+			}
+		}
 		return row->user_id;
 	}
 

@@ -46,6 +46,13 @@ namespace auth
 	inline constexpr std::string_view google_cancelled_sentence =
 	  "Google sign-in was cancelled. Nothing was changed.";
 
+	// What /members says when a press bound to its browser came back from
+	// Google in another browser (google_returns::notice::other_browser): a
+	// post forged into the pressing session from elsewhere, or a browser id
+	// changed since the page was opened. Nothing was changed.
+	inline constexpr std::string_view google_other_browser_sentence =
+	  "This page was opened in another browser, so nothing was changed. Open it again here to continue.";
+
 	// What the sign-in and claim pages say when Google's answer could not be
 	// read (Wt's process ended without an identity).
 	inline constexpr std::string_view google_failed_sentence =
@@ -163,7 +170,12 @@ namespace auth
 	class google_attempt
 	{
 	public:
-		google_attempt(const google_sign_in& google, std::function<void(const google_answer&)> answer);
+		// `browser`, when not empty, binds the press to that browser id
+		// (google_returns::begin): Link and a claim's Google pass the session's
+		// own (session_data::browser_id), so a press posted into the session
+		// from another browser is refused when that browser comes back.
+		google_attempt(const google_sign_in& google, std::function<void(const google_answer&)> answer,
+		               std::string browser = {});
 		~google_attempt();
 		google_attempt(const google_attempt&)            = delete;
 		google_attempt& operator=(const google_attempt&) = delete;
@@ -172,9 +184,11 @@ namespace auth
 		// once with JavaScript; without it, when the browser comes back to
 		// this session (Wt answers inside its own redirect endpoint, whose
 		// response is already a refresh back to the page). `claimed` makes the
-		// landing page say the account was set up with Google.
+		// landing page say the account was set up with Google. `kept` is the
+		// pressing tab's return page, which a refused finish hands on to the
+		// landing page (google_returns::sign_in::kept).
 		void finish(const session_data& who, const google_identity& identity, long long event_baseline,
-		            std::string landing, bool claimed);
+		            std::string landing, bool claimed, tab_return kept = {});
 
 		// The finish step's address for this press, for a page's "Continue".
 		const std::string& finish_url() const { return m_finish_url; }

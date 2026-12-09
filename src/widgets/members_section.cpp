@@ -173,7 +173,7 @@ members_section::members_section(const section_entry&                    section
                                  std::string                             sign_in_notice,
                                  std::function<void()>                   on_signed_out,
                                  const auth::google_sign_in*             google,
-                                 std::function<std::string(long long)>   google_landing,
+                                 std::function<auth::tab_return()>       google_return,
                                  std::string                             account_notice):
   m_heading{section.heading},
   m_users{users},
@@ -192,7 +192,7 @@ members_section::members_section(const section_entry&                    section
   m_sign_in_notice{std::move(sign_in_notice)},
   m_check{ui::make_actor_check(users, session, std::move(on_signed_out))},
   m_google{google},
-  m_google_landing{std::move(google_landing)},
+  m_google_return{std::move(google_return)},
   m_account_notice{std::move(account_notice)}
 {
 	setHtmlTagName("section");
@@ -1752,7 +1752,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::string                             sign_in_notice,
                                                   std::function<void()>                   on_signed_out,
                                                   const auth::google_sign_in*             google,
-                                                  std::function<std::string(long long)>   google_landing,
+                                                  std::function<auth::tab_return()>       google_return,
                                                   std::string                             account_notice)
 {
 	return std::make_unique<members_section>(section,
@@ -1772,7 +1772,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         std::move(sign_in_notice),
 	                                         std::move(on_signed_out),
 	                                         google,
-	                                         std::move(google_landing),
+	                                         std::move(google_return),
 	                                         std::move(account_notice));
 }
 
@@ -1845,8 +1845,8 @@ void members_section::google_answered(const auth::google_answer& answer)
 	// Handed to the finish step, which only this browser (its nonce cookie)
 	// can take: it sets the sign-in cookie in its own response and opens a
 	// new Wt session on the landing page. This session stays signed out.
-	const auto landing =
-	  m_google_landing ? m_google_landing(candidate.user_id) : std::string{paths::members_path};
+	auto       kept    = m_google_return ? m_google_return() : auth::tab_return{};
+	const auto landing = auth::landing_for(kept, candidate.user_id);
 	summary->hide();
 	ui::set_plain_text(summary, "");
 	auto* const note = m_body->insertNew<Wt::WContainerWidget>(0);
@@ -1861,6 +1861,6 @@ void members_section::google_answered(const auth::google_answer& answer)
 		  note->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::Url, m_google_attempt->finish_url()});
 		go->setId("signin-google-continue-link");
 		ui::set_plain_text(go, "Continue");
-		m_google_attempt->finish(candidate, answer.identity, found->event_baseline, landing, false);
+		m_google_attempt->finish(candidate, answer.identity, found->event_baseline, landing, false, std::move(kept));
 	}
 }

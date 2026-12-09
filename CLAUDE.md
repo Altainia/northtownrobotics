@@ -662,7 +662,9 @@ re-check retires the tab or says `auth::sign_in_ended_sentence`), through `ui::m
 without JavaScript; the proof is a `ui::proved_mark` (account, sign-in, hash, 5 minutes), never the
 password. Unlink and Remove end every other browser's sign-in; a Google-only account gains a password only by a coach's claim link: **"Forgot your password?" only
 replaces a password that exists** (`begin_password_reset` answers an account with none as any other
-refusal, and a reset link on an account with no password is `invalid_token`, left unspent), because My
+refusal, and a reset link on an account with no password is no link: `claim_token_user` answers nothing for it, so the
+claim page says at once that it is no longer valid, and it is left unspent; the notice after Remove password says to ask a
+coach for a new link, `mail::compose_sign_in_changed` taking the `auth::sign_in_change`, `src/auth/sign_in_change.hpp`), because My
 account changes the email address with no proof (`docs/known-issues.md`, "A Google-only member gains
 a password only through a coach"). A claim resets the ways in to the one chosen, and a claim that
 removes a way in mails its notice; My account's Google-only line says "To add a password, ask a coach
@@ -871,6 +873,18 @@ anything outside RFC 6265, because neither `Wt::Http::Cookie` nor Wt's reply rej
 `/oauth2callback*` sends exactly `Referrer-Policy: no-referrer` (the `Caddyfile`'s `@oauth` / `@not_oauth`)
 and must reach the app over the reverse proxy. **On any Wt upgrade re-check the five Wt internals**
 listed in `docs/known-issues.md`, "The press, the registry and the finish step lean on Wt internals".
+**Link and a claim's Google press are bound to the browser that loaded the page**: `google_attempt`'s
+`browser` (`session_data::browser_id`) is recorded by `google_returns::begin`, and the callback carries a
+code or a cancel on only for a request presenting that browser id cookie (`google_returns::from_its_browser`);
+any other browser goes to `/members` with `auth::google_other_browser_sentence`, the press forgotten and its
+nonce cleared (login CSRF by a post forged into the attacker's `?wtd=` session). The check is at the
+callback because a Wt event handler cannot read its own request's cookies (`WEnvironment` holds the first
+request's), and uses the browser id because it is Lax while the session cookie is Strict. Sign in with
+Google is unbound. A refused finish hands the pressing tab's return page (`auth::tab_return`,
+`auth::landing_for`, `src/auth/tab_return.hpp`) to the landing session through `google_returns::tell` /
+`told` (`heard{what, back}`), never an address or a cookie value, re-checked with `paths::is_return_path`
+and used only for the same account. A session answered with the same-site reload does not read the
+Google notice cookie, so the reloaded page shows it.
 
 **`wt_config.xml`'s `log-config` must leave out `Auth.OidcService` and `Http.Client`'s debug** (the
 template's `* -debug -*:Auth.OidcService`): they log Google's answer, email and account id with it. Google

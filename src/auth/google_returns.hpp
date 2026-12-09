@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 
+#include "auth/tab_return.hpp"
 #include "auth/user_db.hpp"
 
 namespace auth
@@ -63,6 +64,10 @@ namespace auth
 			std::string     landing;
 			// A claim set up with Google: the landing page says so.
 			bool            claimed{false};
+			// The pressing tab's return page, handed on to the landing page
+			// when the finish refuses, so a sign-in after that still returns
+			// there (a sign-in that succeeds has already chosen `landing`).
+			tab_return      kept;
 		};
 
 		// What the page the finish step lands on says, once.
@@ -71,6 +76,10 @@ namespace auth
 			set_up,
 			not_linked,
 			failed,
+			// The browser came back from Google is not the one that loaded
+			// the pressing page (a forged post into another browser's
+			// session): refused at the callback, nothing changed.
+			other_browser,
 		};
 
 		struct press
@@ -84,8 +93,23 @@ namespace auth
 
 		// A press: its handle and nonce, remembering `return_url` (the page
 		// that pressed, in its own Wt session) for a cancel to go back to, and
-		// `state_url` (what the press's OAuth state decodes to).
-		press begin(std::string return_url, std::string state_url, clock::time_point now = clock::now());
+		// `state_url` (what the press's OAuth state decodes to). `browser`,
+		// when not empty, binds the press to the browser id of the session
+		// that pressed (session_data::browser_id): only a browser presenting
+		// that id may come back through it (from_its_browser).
+		press begin(std::string return_url, std::string state_url, std::string browser = {},
+		            clock::time_point now = clock::now());
+
+		// Whether the browser presenting `browser` (its browser id cookie,
+		// null when it sent none) may come back through the live press
+		// `handle`: any browser for an unbound press, only its own for a
+		// bound one; never for an unknown or expired handle. The Wt event
+		// that pressed cannot see the cookies its own request carried (Wt
+		// keeps the session's first request's), so a forged post into the
+		// session from another browser is found here, where that browser
+		// comes back from Google with its own cookies.
+		bool from_its_browser(std::string_view handle, const std::string* browser,
+		                      clock::time_point now = clock::now()) const;
 
 		// The handle of the live press whose state decodes to `state_url`.
 		std::optional<std::string> handle_for_state(std::string_view state_url,
@@ -122,11 +146,20 @@ namespace auth
 		// Forgets a press (a new press from the same widget, or its end).
 		void forget(std::string_view handle);
 
+		// What the landing page hears: the notice, and the pressing tab's
+		// return page (empty but for a refused sign-in's).
+		struct heard
+		{
+			notice     what{notice::failed};
+			tab_return back;
+		};
+
 		// A one-shot notice for the landing page's new Wt session: its token
 		// (the value of a short-lived cookie the finish step sets), and the
-		// notice, taken once.
-		std::string             tell(notice what, clock::time_point now = clock::now());
-		std::optional<notice> told(std::string_view token, clock::time_point now = clock::now());
+		// notice with the return page it carries, taken once. Server-side
+		// only: the path never travels in an address or a cookie.
+		std::string          tell(notice what, tab_return back = {}, clock::time_point now = clock::now());
+		std::optional<heard> told(std::string_view token, clock::time_point now = clock::now());
 
 	private:
 		struct entry
@@ -135,6 +168,8 @@ namespace auth
 			std::string            nonce_hash;
 			std::string            return_url;
 			std::string            state_url;
+			// Empty: unbound.
+			std::string            browser;
 			outcome                how{outcome::waiting};
 			std::optional<sign_in> waiting_sign_in;
 		};
@@ -142,7 +177,7 @@ namespace auth
 		struct told_entry
 		{
 			clock::time_point started;
-			notice            what;
+			heard             what;
 		};
 
 		// Drops entries past `lifetime`. Caller holds the lock.

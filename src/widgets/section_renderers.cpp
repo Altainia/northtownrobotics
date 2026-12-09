@@ -341,7 +341,7 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 		                            ctx.sign_in_notice,
 		                            ctx.on_signed_out,
 		                            ctx.google,
-		                            ctx.google_landing,
+		                            ctx.google_return,
 		                            ctx.account_notice);
 	}
 

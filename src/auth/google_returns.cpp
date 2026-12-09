@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "auth/random_token.hpp"
+#include "paths.hpp"
 
 namespace auth
 {
@@ -28,6 +29,15 @@ namespace auth
 		// Notices live a minute: long enough for the redirect to land.
 		constexpr std::chrono::minutes notice_lifetime{1};
 	} // namespace
+
+	std::string landing_for(const tab_return& kept, long long user_id)
+	{
+		if(kept.user_id != 0 && kept.user_id == user_id && paths::is_return_path(kept.path))
+		{
+			return kept.path;
+		}
+		return std::string{paths::members_path};
+	}
 
 	bool is_press_handle(std::string_view handle)
 	{
@@ -72,14 +82,27 @@ namespace auth
 		return const_cast<entry*>(std::as_const(*this).find_locked(handle, now));
 	}
 
-	google_returns::press google_returns::begin(std::string return_url, std::string state_url, clock::time_point now)
+	google_returns::press google_returns::begin(std::string return_url, std::string state_url, std::string browser,
+	                                            clock::time_point now)
 	{
 		press made{random_token_hex().substr(0, 16), random_token_hex()};
 		const std::scoped_lock held{m_mutex};
 		sweep_locked(now);
-		m_entries[made.handle] =
-		  entry{now, hash_of(made.nonce), std::move(return_url), std::move(state_url), outcome::waiting, std::nullopt};
+		m_entries[made.handle] = entry{now,           hash_of(made.nonce), std::move(return_url), std::move(state_url),
+		                               std::move(browser), outcome::waiting, std::nullopt};
 		return made;
+	}
+
+	bool google_returns::from_its_browser(std::string_view handle, const std::string* browser,
+	                                      clock::time_point now) const
+	{
+		const std::scoped_lock held{m_mutex};
+		const auto* const      found = find_locked(handle, now);
+		if(found == nullptr)
+		{
+			return false;
+		}
+		return found->browser.empty() || (browser != nullptr && *browser == found->browser);
 	}
 
 	std::optional<std::string> google_returns::handle_for_state(std::string_view state_url, clock::time_point now) const
@@ -179,16 +202,16 @@ namespace auth
 		}
 	}
 
-	std::string google_returns::tell(notice what, clock::time_point now)
+	std::string google_returns::tell(notice what, tab_return back, clock::time_point now)
 	{
 		auto token = random_token_hex();
 		const std::scoped_lock held{m_mutex};
 		sweep_locked(now);
-		m_notices[hash_of(token)] = told_entry{now, what};
+		m_notices[hash_of(token)] = told_entry{now, heard{what, std::move(back)}};
 		return token;
 	}
 
-	std::optional<google_returns::notice> google_returns::told(std::string_view token, clock::time_point now)
+	std::optional<google_returns::heard> google_returns::told(std::string_view token, clock::time_point now)
 	{
 		if(token.empty())
 		{
@@ -200,7 +223,7 @@ namespace auth
 		{
 			return std::nullopt;
 		}
-		const auto what = found->second.what;
+		auto what = std::move(found->second.what);
 		m_notices.erase(found);
 		return what;
 	}

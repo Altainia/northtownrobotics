@@ -239,7 +239,8 @@ namespace auth
 		return m_service->createProcess(m_service->authenticationScope());
 	}
 
-	google_attempt::google_attempt(const google_sign_in& google, std::function<void(const google_answer&)> answer):
+	google_attempt::google_attempt(const google_sign_in& google, std::function<void(const google_answer&)> answer,
+	                               std::string browser):
 	  m_answer{std::move(answer)}
 	{
 		auto* const app    = Wt::WApplication::instance();
@@ -251,8 +252,8 @@ namespace auth
 		// Where a cancel comes back to: this page, in this Wt session; and the
 		// address this process's OAuth state decodes to, so a callback acts
 		// only on this press.
-		const auto press =
-		  google_returns::shared().begin(app->makeAbsoluteUrl(app->url(app->internalPath())), std::move(state_url));
+		const auto press = google_returns::shared().begin(app->makeAbsoluteUrl(app->url(app->internalPath())),
+		                                                  std::move(state_url), std::move(browser));
 		m_handle     = press.handle;
 		m_finish_url = google.finish_path() + "?press=" + m_handle;
 		// In this press's own response, which only the presser receives.
@@ -327,10 +328,11 @@ namespace auth
 	}
 
 	void google_attempt::finish(const session_data& who, const google_identity& identity, long long event_baseline,
-	                            std::string landing, bool claimed)
+	                            std::string landing, bool claimed, tab_return kept)
 	{
 		m_finished = true;
-		google_returns::shared().ready(m_handle, {identity, who.user_id, event_baseline, std::move(landing), claimed});
+		google_returns::shared().ready(
+		  m_handle, {identity, who.user_id, event_baseline, std::move(landing), claimed, std::move(kept)});
 		auto* const app = Wt::WApplication::instance();
 		if(app->environment().ajax())
 		{
@@ -434,6 +436,22 @@ namespace auth
 			return oauth_error();
 		}
 
+		// A press bound to the browser that loaded its page (Link, a claim's
+		// Google) answers only that browser. Another one holding the nonce
+		// came by a post forged into the pressing session from elsewhere
+		// (login CSRF): sent to /members with a plain sentence, the press
+		// forgotten so nothing is ever carried to it, nothing changed.
+		const auto from_pressing_browser = [&](const std::string& handle) {
+			return returns.from_its_browser(handle, cookie(std::string{browser_cookie_name_for(secure)}));
+		};
+		google_http_answer refused{302, std::string{paths::members_path}, {}, {}};
+		const auto         refuse_other_browser = [&](const std::string& handle) {
+			returns.forget(handle);
+			add_cookie(refused, make_google_nonce_removal(handle, secure));
+			add_cookie(refused,
+			           make_google_notice_cookie(returns.tell(google_returns::notice::other_browser), secure));
+		};
+
 		if(error != nullptr)
 		{
 			// Back to the page of the press this state names, and only for the
@@ -445,6 +463,11 @@ namespace auth
 			if(const auto handle = returns.handle_for_state(onward))
 			{
 				const auto* const nonce = cookie(google_nonce_cookie_name(*handle, secure));
+				if(nonce != nullptr && returns.holds(*handle, *nonce) && !from_pressing_browser(*handle))
+				{
+					refuse_other_browser(*handle);
+					return refused;
+				}
 				if(nonce != nullptr)
 				{
 					if(auto back = returns.come_back(*handle, *nonce, how))
@@ -475,6 +498,11 @@ namespace auth
 		if(nonce == nullptr || !returns.holds(*handle, *nonce))
 		{
 			return {302, std::string{paths::members_path}, {}, {}};
+		}
+		if(!from_pressing_browser(*handle))
+		{
+			refuse_other_browser(*handle);
+			return refused;
 		}
 
 		// As Wt's own endpoint does: on to the pressing session's process,
@@ -557,8 +585,12 @@ namespace auth
 			return answer;
 		}
 
+		// A refusal hands the pressing tab's return page on with the notice,
+		// so the landing page's next sign-in as the same account still
+		// returns there; a success has already chosen its landing.
 		const auto tell = [&](google_returns::notice what) {
-			add_cookie(answer, make_google_notice_cookie(returns.tell(what), secure));
+			const bool refused = what != google_returns::notice::set_up;
+			add_cookie(answer, make_google_notice_cookie(returns.tell(what, refused ? taken->kept : tab_return{}), secure));
 		};
 		const auto     choice = browser_id_for(cookie(std::string{browser_cookie_name_for(secure)}));
 		google_recheck again;
