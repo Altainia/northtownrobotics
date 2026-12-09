@@ -44,8 +44,35 @@
   padding: 0;
 }
 
-.field:has(> input[type='checkbox']) > .field-error {
+.field:has(> input[type='checkbox']) > .field-error,
+.field:has(> input[type='checkbox']) > .field-help {
   grid-column: 2;
+}
+
+.field:has(> input[type='checkbox']) > .field-help {
+  margin: v.$space-xs 0 0;
+}
+
+// Every checkbox anywhere inside a .field is a box, not a text control: the
+// `.field input` rule below would draw it full width with padding, and a box
+// inside a <label> (a ui::form_checkbox given text: the event editor's All
+// day) or inside a row of its own (the documents form's roles) then sat
+// centred above its own words. Stated after the grid above and more specific
+// than `.field input`, so it wins wherever the box is.
+.field input[type='checkbox'] {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  flex: none;
+}
+
+// A box inside its own <label> (WCheckBox with text renders
+// <label><input><span>words</span></label>): one row, the box on the words'
+// first line, as the grid above does for a box beside its <label for>.
+.field label:has(> input[type='checkbox']) {
+  display: flex;
+  align-items: baseline;
+  column-gap: v.$space-sm;
 }
 
 .field-required {

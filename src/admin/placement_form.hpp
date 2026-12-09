@@ -13,14 +13,15 @@ namespace admin
 	// The step after an image is chosen for a place (drafts spec §4): the
 	// questions a placement answers, asked where the image is used.
 	//
+	// - Decorative only ("placement-decorative", placed_image_field.hpp's
+	//   add_decorative_box, with its hint): ticked, Alt text is hidden and
+	//   cleared. First, as in every place's fields.
 	// - Alt text ("placement-alt", hint "Describe what this image shows
 	//   here."), starting from `initial`'s: this place's own words for the
 	//   image, never another place's.
 	// - Credit ("placement-credit"), empty unless `initial` has one: never
 	//   filled from the uploader, because crediting a student publicly is the
 	//   drafter's choice.
-	// - Decorative ("placement-decorative", placed_image_field.hpp's
-	//   add_decorative_box): ticked, Alt text is hidden and cleared.
 	// - Caption ("placement-caption"), only when `album`: captions live on
 	//   album rows, and a section image has none.
 	// - "Also shown on: Home, FRC" ("placement-also-shown"), when

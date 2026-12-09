@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { scanBothSchemes } from '../axe-scan';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join as joinPath } from 'node:path';
@@ -29,6 +29,7 @@ import {
 import { createAccount, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { removeUnusedImage } from '../media-cleanup';
+import { pdfBytes, removeSeededDocument, seedDocument } from '../document-fixtures';
 import { deleteRobotAt, openSeededRobotEditor, publishRobot } from '../robot-editor';
 import { archiveTask, openNewTaskPopup } from '../task-board';
 import { placementWords, restorePlacementWords } from '../placement-words';
@@ -3352,6 +3353,60 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  // Without scripts every field shows, so words typed in Alt text can sit
+  // under a ticked Decorative only: the posted form (ui::form_checkbox) saves
+  // the place Decorative and the words are not kept. The seeded 2025 album
+  // photo again, in this describe's order after the test above, put back as
+  // it was.
+  test('with JavaScript off, a ticked Decorative only saves decorative and ignores typed Alt text', async ({
+    browser,
+  }) => {
+    const typed = 'Typed words that a ticked Decorative only ignores';
+    const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+    const anonymous = await browser.newContext();
+    let row = '';
+    let before: { alt: string; credit: string } | null = null;
+    try {
+      await gotoSettled(page, '/admin/media');
+      const album = page.locator('input[id^="item-album-"][value="2025"]');
+      await expect(album).toHaveCount(1);
+      row = (await album.getAttribute('id'))!.replace(/^item-album-/, '');
+      before = {
+        alt: await page.locator(`#item-${row}-alt`).inputValue(),
+        credit: await page.locator(`#item-${row}-credit`).inputValue(),
+      };
+      expect(before.alt).not.toBe('');
+      // Every field shows without scripts: Alt text beside the ticked box.
+      await page.locator(`#item-${row}-alt`).fill(typed);
+      await page.getByRole('checkbox', { name: 'Decorative only' }).and(page.locator(`#item-${row}-decorative`)).check();
+      await expect(page.locator(`#item-${row}-alt`)).toBeVisible();
+      await clickSettled(page, `#item-save-${row}`);
+      await expect(page.locator('#media-editor-live')).toContainText('Saved the gallery entry');
+
+      await gotoSettled(page, '/admin/media');
+      await expect(page.locator(`#item-${row}-decorative`)).toBeChecked();
+      await expect(page.locator(`#item-${row}-alt`)).toHaveValue('');
+      const visitor = await anonymous.newPage();
+      await gotoSettled(visitor, '/media');
+      await expect(visitor.locator(`.section-gallery img[alt="${typed}"]`)).toHaveCount(0);
+      await expect(visitor.locator('.section-gallery img[alt=""]').first()).toBeAttached();
+    } finally {
+      try {
+        if (before !== null) {
+          await gotoSettled(page, '/admin/media');
+          await page.locator(`#item-${row}-decorative`).uncheck();
+          await page.locator(`#item-${row}-alt`).fill(before.alt);
+          await page.locator(`#item-${row}-credit`).fill(before.credit);
+          await clickSettled(page, `#item-save-${row}`);
+          await expect(page.locator('#media-editor-live')).toContainText('Saved the gallery entry');
+        }
+      } finally {
+        await anonymous.close();
+        await context.close();
+      }
+    }
+  });
+
   test('with JavaScript off, Unpublish… takes a page off the site and keeps it', async ({ browser }) => {
     const slug = 'e2e-nojs-unpublish';
     const title = 'E2E NoJS Unpublish';
@@ -5207,4 +5262,163 @@ test.describe('the task attachments page', () => {
       await context.close();
     }
   });
+});
+
+// Every ui::form_checkbox inside a .field draws its box beside its label, on
+// the label's first line, and the box is a box, not a full-width input
+// (test-drive feedback, spec section 3). The generic `.field input` rule had
+// made a box inside a <label> (a WCheckBox given text) or inside a row of its
+// own (the documents form's roles) 100% wide, its glyph centred above its
+// own words.
+//
+// Screens with one (grep form_checkbox): a place's fields (page editor
+// section images, a robot's hero, a sponsor's logo, /admin/media's gallery
+// rows, /admin/media/people's photo rows, an album's no-JavaScript add, the
+// picker's placement step), the event editor's All day / Has an end time /
+// Ends on a later day, People's "Also delete their photo" pair, and the
+// documents form's roles. My account's task preferences, Board settings'
+// permissions, /notifications' "Show read notifications" and the assignee
+// picker's no-JavaScript list are not in a .field and have layouts of their
+// own.
+
+// Each visible checkbox inside a .field under `scope`: its box narrower than
+// 2rem, and its vertical center within the first line of its label's words.
+async function expectBesideLabels(scope: Locator, atLeast: number) {
+  const found = await scope.evaluate((root) => {
+    const out: { id: string; width: number; center: number; top: number; bottom: number }[] = [];
+    for (const box of root.querySelectorAll<HTMLInputElement>('.field input[type="checkbox"]')) {
+      const r = box.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      // The words: a <label for>, or the <label> it sits in (its <span>).
+      const words =
+        (box.id ? root.ownerDocument.querySelector<HTMLElement>(`label[for="${box.id}"]`) : null) ??
+        box.closest('label')?.querySelector<HTMLElement>('span') ??
+        null;
+      if (words === null) continue;
+      const range = root.ownerDocument.createRange();
+      range.selectNodeContents(words);
+      const first = range.getClientRects()[0] ?? words.getBoundingClientRect();
+      out.push({
+        id: box.id,
+        width: r.width,
+        center: r.top + r.height / 2,
+        top: first.top,
+        bottom: first.bottom,
+      });
+    }
+    return out;
+  });
+  expect(found.length, 'checkboxes found').toBeGreaterThanOrEqual(atLeast);
+  const rem = await scope.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+  for (const f of found) {
+    expect(f.width, `${f.id}: the box is narrower than 2rem`).toBeLessThan(2 * rem);
+    expect(f.center, `${f.id}: the box is on its label's first line`).toBeGreaterThanOrEqual(f.top);
+    expect(f.center, `${f.id}: the box is on its label's first line`).toBeLessThanOrEqual(f.bottom);
+  }
+}
+
+test.describe('checkboxes beside their labels', () => {
+  for (const width of [390, 1280]) {
+    test.describe(`at ${width}px`, () => {
+      test.use({ viewport: { width, height: 900 } });
+
+      test("a page section image's place fields: Decorative only first, its box beside its label", async ({
+        browser,
+      }) => {
+        const { context, page } = await coachBrowser(browser);
+        try {
+          await gotoSettled(page, '/admin/pages/ftc-1');
+          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+          const fields = page.locator('[id^="section-"][id$="-placement"]').first();
+          await expect(fields).toBeVisible();
+          // No working copy left by an earlier run: the box starts unticked.
+          await expect(page.locator('#discard-mine')).toBeHidden();
+          await expectBesideLabels(fields, 1);
+
+          // In order: the box, its hint, Alt text, its hint, then Credit.
+          const ids = await fields.evaluate((el) =>
+            [...el.querySelectorAll('[id]')].map((e) => e.id.replace(/^section-[^-]+-/, '')),
+          );
+          const order = ['decorative', 'decorative-hint', 'alt', 'alt-hint', 'credit'].map((id) => ids.indexOf(id));
+          expect(order.every((i) => i >= 0)).toBe(true);
+          expect([...order].sort((a, b) => a - b)).toEqual(order);
+          const box = fields.getByRole('checkbox', { name: 'Decorative only' });
+          await expect(box).toHaveAccessibleDescription('Screen readers skip this image here.');
+
+          // Ticked, Alt text and its hint go from under the box, which stays
+          // where it was; Credit, outside that group, closes up under it.
+          const credit = fields.locator('input[id$="-credit"]');
+          // Measured from the top of the fields, since ticking scrolls.
+          const offset = async (l: Locator) => (await l.boundingBox())!.y - (await fields.boundingBox())!.y;
+          const boxBefore = await offset(box);
+          const before = await offset(credit);
+          await box.check();
+          // The tick is stored as the coach's working copy: wait for it, so
+          // the finally below ends it.
+          await expect(page.locator('#discard-mine')).toBeVisible();
+          await expect(fields.locator('input[id$="-alt"]')).toBeHidden();
+          await expect(fields.locator('[id$="-alt-hint"]')).toBeHidden();
+          await expect(credit).toBeVisible();
+          expect(await offset(box)).toBe(boxBefore);
+          expect(await offset(credit)).toBeLessThan(before);
+          await expectBesideLabels(fields, 1);
+        } finally {
+          // Ticking stored a working copy: end it.
+          if (await page.locator('#discard-mine').isVisible()) {
+            await clickSettled(page, '#discard-mine');
+            await clickSettled(page, '#discard-mine-confirm');
+            await expect(page.locator('#discard-mine')).toBeHidden();
+          }
+          await context.close();
+        }
+      });
+
+      test("the event editor's boxes sit beside their labels", async ({ browser }) => {
+        const { context, page } = await coachBrowser(browser);
+        try {
+          await gotoSettled(page, '/admin/events');
+          const href = await page.locator('main a[href*="/admin/events/"]').first().getAttribute('href');
+          expect(href).toBeTruthy();
+          await gotoSettled(page, new URL(href!, page.url()).pathname);
+          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+          await expect(page.locator('#event-editor-form')).toBeVisible();
+          await expectBesideLabels(page.locator('#event-editor-form'), 2);
+        } finally {
+          await context.close();
+        }
+      });
+
+      test("People's photo boxes sit beside their labels", async ({ browser }) => {
+        const { context, page } = await coachBrowser(browser);
+        try {
+          await gotoSettled(page, '/admin/media/people');
+          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+          await expectBesideLabels(page.locator('main'), 2);
+        } finally {
+          await context.close();
+        }
+      });
+
+      test("the documents form's role boxes sit beside their labels", async ({ browser }) => {
+        // A document of its own, under a suite heading, to open the edit form
+        // over (its roles are the same five boxes the add form asks).
+        const doc = seedDocument({
+          heading: `E2E checkbox layout ${width}`,
+          title: `E2E checkbox layout ${width}`,
+          roles: ['coach'],
+          bytes: pdfBytes(`checkbox-layout-${width}`),
+        });
+        const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+        try {
+          await gotoSettled(page, `/admin/documents/${doc.id}`);
+          const form = page.locator('#documents-form');
+          await expect(form).toBeVisible();
+          await expectBesideLabels(form, 5);
+        } finally {
+          await context.close();
+          removeSeededDocument(doc);
+        }
+      });
+    });
+  }
 });

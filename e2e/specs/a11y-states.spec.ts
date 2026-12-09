@@ -3585,9 +3585,34 @@ const states: PageState[] = [
     },
   },
   {
+    // A section image's place fields (alt text per use) as they open:
+    // "Decorative only" first, unticked, with its hint, then Alt text and its
+    // hint, then Credit. On ftc-1's seeded image section; nothing is saved.
+    name: 'page editor, section image with Decorative only unticked',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      const fields = page.locator('[id^="section-"][id$="-placement"]').first();
+      await expect(fields).toBeVisible();
+      await expect(fields.getByRole('checkbox', { name: 'Decorative only' })).not.toBeChecked();
+      await expect(fields.locator('input[id$="-alt"]')).toBeVisible();
+    },
+    present: [
+      '[id^="section-"][id$="-placement"] .place-decorative-box input[type="checkbox"]:not(:checked)',
+      '[id^="section-"][id$="-placement"] [id$="-decorative-hint"]',
+      '[id^="section-"][id$="-placement"] input[id$="-alt"]',
+      '[id^="section-"][id$="-placement"] [id$="-alt-hint"]',
+      '[id^="section-"][id$="-placement"] input[id$="-credit"]',
+    ],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
     // A section image's place fields (alt text per use) with Decorative
-    // ticked: Alt text hidden and cleared, Credit and the ticked box shown.
-    // On ftc-1's seeded image section; nothing is saved.
+    // only ticked: Alt text hidden and cleared, the ticked box and its hint
+    // and Credit shown. On ftc-1's seeded image section; nothing is saved.
     name: 'page editor, section image with Decorative ticked',
     session: 'coach',
     reach: async (page) => {
@@ -3600,6 +3625,7 @@ const states: PageState[] = [
     },
     present: [
       '[id^="section-"][id$="-placement"] .place-decorative-box input[type="checkbox"]:checked',
+      '[id^="section-"][id$="-placement"] [id$="-decorative-hint"]',
       '[id^="section-"][id$="-placement"] input[id$="-credit"]',
     ],
     undo: async (page) => {

@@ -22,11 +22,13 @@ namespace admin
 	struct draft_field_mark;
 
 	// The three fields a place's image is described with (alt text per use),
-	// in a box <box_id> (by default <prefix>-placement): "Alt text"
+	// in a box <box_id> (by default <prefix>-placement), in this order:
+	// "Decorative only" (<prefix>-decorative, a ui::form_checkbox with a
+	// <label for> beside it) and its hint "Screen readers skip this image
+	// here." (<prefix>-decorative-hint, its aria-describedby); "Alt text"
 	// (<prefix>-alt) with its hint "Describe what this image shows here."
-	// (<prefix>-alt-hint), "Credit" (<prefix>-credit), and "Decorative
-	// (screen readers skip it)" (<prefix>-decorative, a ui::form_checkbox).
-	// Ticking Decorative hides and clears Alt text with JavaScript
+	// (<prefix>-alt-hint); then "Credit" (<prefix>-credit), outside the group
+	// the box hides. Ticking Decorative hides and clears Alt text with JavaScript
 	// (part_toggle.js's data-part-clears, and _admin.scss), and Alt text is
 	// aria-required while it is unticked (data-part-requires); without
 	// JavaScript every field shows and get() ignores the alt text under a
@@ -50,9 +52,10 @@ namespace admin
 	place_fields add_place_fields(Wt::WContainerWidget* parent, const std::string& prefix,
 	                              const std::string& box_id = {});
 
-	// The Decorative box alone, for a form that lays out its own alt text
-	// field (the picker's placement step): its row clears `alt_id` when
-	// ticked and marks it aria-required while unticked.
+	// The Decorative only box alone, with its label and hint (<id>-hint), for
+	// a form that lays out its own alt text field (the picker's placement
+	// step), which puts it first as add_place_fields does: its row clears
+	// `alt_id` when ticked and marks it aria-required while unticked.
 	ui::form_checkbox* add_decorative_box(Wt::WContainerWidget* parent, const std::string& id, const std::string& alt_id);
 
 	// What one item's image field is called (drafts Part B): a robot's hero,
