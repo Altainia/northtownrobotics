@@ -200,20 +200,25 @@ namespace media
 			return out;
 		}
 		out.kind = *kind;
-		if(*kind == image_kind::svg)
+		// strip_metadata is the gate for every kind: for a raster it is the
+		// structure check (a truncated JPEG, a PNG whose checksum does not
+		// match), which libvips would otherwise decode leniently and store
+		// padded grey. Only an SVG keeps its output, the cleaner's rebuild.
+		auto gated = strip_metadata(bytes);
+		if(!gated.error.empty())
 		{
-			// What is stored is the cleaner's rebuild.
-			auto cleaned = strip_metadata(bytes);
-			if(!cleaned.error.empty())
-			{
-				out.error = cleaned.error;
-				return out;
-			}
-			out.notes = std::move(cleaned.notes);
-			out.bytes = std::move(cleaned.bytes);
+			out.error = gated.error;
 			return out;
 		}
-		// What is stored is shrink's re-encode of the original bytes.
+		if(*kind == image_kind::svg)
+		{
+			out.notes = std::move(gated.notes);
+			out.bytes = std::move(gated.bytes);
+			return out;
+		}
+		// What is stored is shrink's re-encode of the ORIGINAL bytes: the
+		// stripped ones lost the orientation and profile it needs.
+		gated = {};
 		auto shrunk = shrink_image(bytes);
 		if(!shrunk.error.empty())
 		{

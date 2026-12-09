@@ -314,3 +314,38 @@ TEST_CASE("image_size reads a raster's size from its header, turned as it is sho
 	CHECK_FALSE(media::image_size(R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>)").has_value());
 	CHECK_FALSE(media::image_size("not an image").has_value());
 }
+
+TEST_CASE("prepare_upload refuses a damaged raster with strip_metadata's sentence", "[image_shrink][prepare_upload]")
+{
+	// Truncated: the scan data cut short and no end-of-image marker. libvips
+	// would decode it leniently and pad it grey; the structure check is what
+	// refuses it.
+	// A truncated JPEG: its scan cut short, no end-of-image marker (what an
+	// interrupted copy leaves). libvips decodes it leniently and pads it grey;
+	// the structure check refuses it, with its own sentence.
+	auto jpeg = make_jpeg(800, 600);
+	REQUIRE(jpeg.ends_with("\xff\xd9"));
+	for(const auto keep: {jpeg.size() - 2, jpeg.size() * 2 / 3})
+	{
+		const auto cut       = jpeg.substr(0, keep);
+		const auto truncated = media::prepare_upload(cut);
+		CHECK(truncated.error == "That JPEG is malformed and was not uploaded.");
+		CHECK(truncated.error == media::strip_metadata(cut).error);
+		CHECK(truncated.bytes.empty());
+	}
+
+	// One byte inside the IDAT data changed: its CRC no longer matches.
+	auto png = make_png16(400, 300);
+	const auto idat = png.find("IDAT");
+	REQUIRE(idat != std::string::npos);
+	png[idat + 4 + 10] = static_cast<char>(png[idat + 4 + 10] ^ 0x5a);
+	const auto damaged = media::prepare_upload(png);
+	CHECK(damaged.error ==
+	      "That PNG is damaged — one of its internal checksums does not match — and was not uploaded.");
+	CHECK(damaged.bytes.empty());
+
+	// A whole raster still goes through: shrink's re-encode of the original.
+	const auto whole = media::prepare_upload(make_jpeg(800, 600));
+	CHECK(whole.error.empty());
+	CHECK(whole.width == 800);
+}

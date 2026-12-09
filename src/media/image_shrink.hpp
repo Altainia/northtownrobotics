@@ -93,11 +93,11 @@ namespace media
 	};
 
 	// The alt-free half of every upload, written once: the 40 MB limit, the
-	// sniff, then for an SVG strip_metadata (the cleaner), and for a raster
-	// shrink_image on the ORIGINAL bytes alone (stripping removes the
-	// orientation and profile shrink needs, and what is stored is shrink's
-	// re-encode, which keeps no metadata, so a strip would be work thrown
-	// away), and the 8 MB limit on what is stored. Used by
+	// sniff, strip_metadata as the gate for every kind (for a raster, the
+	// structure check that refuses a truncated or damaged file; only an
+	// SVG's output, the cleaner's rebuild, is kept), shrink_image on the
+	// ORIGINAL bytes for a raster (stripping removes the orientation and
+	// profile shrink needs), and the 8 MB limit on what is stored. Used by
 	// /admin/media's upload and the photo tray.
 	prepared_upload prepare_upload(std::string_view bytes);
 } // namespace media

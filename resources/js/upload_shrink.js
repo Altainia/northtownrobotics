@@ -25,6 +25,9 @@
   var MAX_DECODE_BYTES = 40 * 1024 * 1024; // media::max_received_bytes
   var MAX_PIXELS = 100000000; // media::max_pixels: the server refuses more
   var QUALITY = 0.85;
+  // How much of a file's start is read for its header: past a phone's EXIF
+  // block (up to 64 KB) and an ICC profile ahead of a JPEG's frame header.
+  var HEAD_BYTES = 256 * 1024;
   var TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
   // The size a decoded image is drawn at, or null when it is sent as it is:
@@ -54,14 +57,78 @@
     return !!shrunk && shrunk.type === original.type && shrunk.size > 0 && shrunk.size < original.size;
   }
 
+  // The size an image's header declares, from its first bytes (a
+  // Uint8Array), before anything is decoded: a JPEG's frame header (SOFn), a
+  // PNG's IHDR, a WebP's VP8, VP8L or VP8X chunk. null when it cannot be read.
+  function readSize(bytes) {
+    var n = bytes.length;
+    var u16 = function (i) { return (bytes[i] << 8) | bytes[i + 1]; };
+    var u32 = function (i) { return ((bytes[i] << 24) >>> 0) + (bytes[i + 1] << 16) + (bytes[i + 2] << 8) + bytes[i + 3]; };
+    var le16 = function (i) { return bytes[i] | (bytes[i + 1] << 8); };
+    var le24 = function (i) { return bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16); };
+    var text = function (i, t) {
+      if (i + t.length > n) return false;
+      for (var k = 0; k < t.length; k += 1) if (bytes[i + k] !== t.charCodeAt(k)) return false;
+      return true;
+    };
+    var size = function (w, h) { return w > 0 && h > 0 ? { width: w, height: h } : null; };
+
+    if (n >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+      var at = 2;
+      while (at + 4 <= n) {
+        if (bytes[at] !== 0xff) return null;
+        var marker = bytes[at + 1];
+        if (marker === 0xff) { at += 1; continue; }
+        if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) { at += 2; continue; }
+        if (marker === 0xd9 || marker === 0xda) return null; // no frame header before the image data
+        var length = u16(at + 2);
+        if (length < 2) return null;
+        var isFrame = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+        if (isFrame) {
+          if (at + 9 > n) return null;
+          return size(u16(at + 7), u16(at + 5));
+        }
+        at += 2 + length;
+      }
+      return null;
+    }
+    if (n >= 24 && bytes[0] === 0x89 && text(1, 'PNG') && text(12, 'IHDR')) {
+      return size(u32(16), u32(20));
+    }
+    if (n >= 16 && text(0, 'RIFF') && text(8, 'WEBP')) {
+      if (n >= 30 && text(12, 'VP8 ') && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
+        return size(le16(26) & 0x3fff, le16(28) & 0x3fff);
+      }
+      if (n >= 25 && text(12, 'VP8L') && bytes[20] === 0x2f) {
+        var b1 = bytes[21], b2 = bytes[22], b3 = bytes[23], b4 = bytes[24];
+        return size(1 + (((b2 & 0x3f) << 8) | b1), 1 + (((b4 & 0x0f) << 10) | (b3 << 2) | ((b2 & 0xc0) >> 6)));
+      }
+      if (n >= 30 && text(12, 'VP8X')) {
+        return size(1 + le24(24), 1 + le24(27));
+      }
+    }
+    return null;
+  }
+
   // A promise of the file to send: the re-encode, or the original whenever
-  // anything is not as expected.
+  // anything is not as expected. The header is read first, and a file whose
+  // size it does not declare, or that declares more than the server accepts,
+  // is never decoded: on a phone, decoding it can end the tab before any
+  // fallback runs.
   function shrinkFile(file) {
     if (!worthDecoding(file.type, file.size) || typeof createImageBitmap !== 'function') {
       return Promise.resolve(file);
     }
-    return createImageBitmap(file, { imageOrientation: 'from-image' })
+    return file.slice(0, HEAD_BYTES).arrayBuffer()
+      .then(function (head) {
+        var declared = readSize(new Uint8Array(head));
+        if (!declared || declared.width * declared.height > MAX_PIXELS || !targetSize(declared.width, declared.height)) {
+          return null;
+        }
+        return createImageBitmap(file, { imageOrientation: 'from-image' });
+      })
       .then(function (bitmap) {
+        if (!bitmap) return file;
         var size = targetSize(bitmap.width, bitmap.height);
         if (!size) {
           if (bitmap.close) bitmap.close();
@@ -90,6 +157,17 @@
       .catch(function () { return file; });
   }
 
+  // The files to send, made smaller one at a time (one decoded image in
+  // memory at once, whatever was chosen), in the order chosen.
+  function shrinkAll(files) {
+    var sent = [];
+    return files.reduce(function (previous, each) {
+      return previous.then(function () {
+        return shrinkFile(each).then(function (result) { sent.push(result); });
+      });
+    }, Promise.resolve()).then(function () { return sent; });
+  }
+
   // submit id -> group id, for the held press.
   var holds = {};
 
@@ -109,7 +187,7 @@
         group.ntrShrinkPending = null;
         return;
       }
-      group.ntrShrinkPending = Promise.all(files.map(shrinkFile)).then(function (sent) {
+      group.ntrShrinkPending = shrinkAll(files).then(function (sent) {
         // Chosen again meanwhile: that choice's work decides.
         if (group.ntrShrinkToken !== token) return;
         group.ntrShrinkPending = null;
@@ -151,7 +229,9 @@
     targetSize: targetSize,
     worthDecoding: worthDecoding,
     keepShrunk: keepShrunk,
+    readSize: readSize,
     shrinkFile: shrinkFile,
+    shrinkAll: shrinkAll,
     bind: bind,
   };
 })();
