@@ -10,8 +10,8 @@ namespace mail
 	// The notice sent after a member changes how they sign in: linking or
 	// unlinking Google, or removing their password (spec
 	// 2026-12-08-google-sign-in, "Notice mail"). There is no "set a password"
-	// notice: a Google-only account gains a password only through a coach's
-	// claim link, whose own mail says so.
+	// notice: a Google-only account gains a password only through a new claim
+	// link from a coach, as the Remove password notice says.
 	//
 	// Pure, like compose_password_changed. `change` is the change made, named
 	// in the mail as the member did it (auth::sign_in_change_words);

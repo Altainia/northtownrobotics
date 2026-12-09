@@ -5023,7 +5023,8 @@ a second browser.
 **Limits.** Sign in with Google is not bound: a forged sign-in press signs the victim in to their own
 account, which harms nothing, and binding it would refuse a tab whose browser id changed. A bound press
 is refused, wrongly, when the browser's id changed after the page's session started (a Sign out in
-another tab of the same browser mints a new one); for Link that tab's sign-in has ended anyway, and for a
+another tab of the same browser mints a new one, as can two sessions started at once in a browser
+with no id yet, such as a claim link opened in two tabs, where the last cookie set wins); for Link that tab's sign-in has ended anyway, and for a
 claim page the sentence says to open it again, which works. The forged press still runs in the
 attacker's session up to the redirect to Google (the attacker's own proof is checked and spent); only
 Google's answer is refused.
