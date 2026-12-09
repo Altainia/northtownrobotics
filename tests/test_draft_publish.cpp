@@ -8,6 +8,7 @@
 
 #include "admin_test_fixture.hpp"
 #include "admin/admin_routes.hpp"
+#include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_publish.hpp"
 #include "admin/history_view.hpp"
@@ -2710,4 +2711,121 @@ TEST_CASE("a History revert with two removed places on one image gives neither's
 	REQUIRE(undescribed.size() == 1);
 	CHECK(undescribed.front().owner_id == sections.front().id);
 	CHECK(render(*view).find("1 image on this page now needs a description") != std::string::npos);
+}
+
+// ── The item revision (working-copy spec, "What raises the item revision") ──
+// A publish, an unpublish, a History revert and a re-point each move the item
+// on, so a working copy begun before is stale; stale_copy_refusal says so in
+// the spec's words, and nothing before.
+
+namespace
+{
+	// The signed-in person's working copy of the page, typed from live.
+	admin::unsaved_copy start_page_copy(editor_fixture& fx, long long page)
+	{
+		admin::draft_payload base;
+		base.snapshot_json = admin::to_json(live_of(fx, page));
+		auto snap          = live_of(fx, page);
+		snap.page.title    = "Typed in the copy";
+		admin::draft_payload typed;
+		typed.snapshot_json = admin::to_json(snap);
+		REQUIRE(fx.drafts.store_working(fx.session.user_id, admin::entity_kind::page, page, typed, base, 0).outcome ==
+		        admin::store_outcome::stored);
+		const auto copy = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page);
+		REQUIRE(copy.has_value());
+		return *copy;
+	}
+
+	constexpr auto stale_page = "This page changed since you started editing. Discard your changes to start again "
+	                            "from the current version.";
+} // namespace
+
+TEST_CASE("an unpublish moves the page on, and a copy begun before is stale", "[item_revision]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"revision-unpublish"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page = fx.add_page("frc", true);
+	const auto copy = start_page_copy(fx, page);
+	const auto was  = fx.drafts.item_revision(admin::entity_kind::page, page);
+	CHECK_FALSE(admin::stale_copy_refusal(fx.drafts, copy, "page").has_value());
+
+	auto ctx = fx.context();
+	REQUIRE(admin::unpublish_page(ctx, page));
+	CHECK(fx.drafts.item_revision(admin::entity_kind::page, page) == was + 1);
+	CHECK(admin::stale_copy_refusal(fx.drafts, copy, "page") == std::optional<std::string>{stale_page});
+
+	// Already off: nothing written, nothing raised.
+	REQUIRE_FALSE(admin::unpublish_page(ctx, page));
+	CHECK(fx.drafts.item_revision(admin::entity_kind::page, page) == was + 1);
+}
+
+TEST_CASE("a publish moves the page on, and a copy begun before is stale", "[item_revision]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"revision-publish"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	// Off the site with no draft: Publish puts it back as it stands, so no
+	// draft's discard raises the revision for it.
+	const auto page = fx.add_page("frc", false);
+	const auto copy = start_page_copy(fx, page);
+	const auto was  = fx.drafts.item_revision(admin::entity_kind::page, page);
+	CHECK_FALSE(admin::stale_copy_refusal(fx.drafts, copy, "page").has_value());
+
+	auto ctx = fx.context();
+	REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
+	CHECK(fx.drafts.item_revision(admin::entity_kind::page, page) == was + 1);
+	CHECK(admin::stale_copy_refusal(fx.drafts, copy, "page") == std::optional<std::string>{stale_page});
+}
+
+TEST_CASE("a publish whose content step fails does not move the page on", "[item_revision]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"revision-publish-fails"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto page = fx.add_page("frc", false);
+	const auto copy = start_page_copy(fx, page);
+	const auto was  = fx.drafts.item_revision(admin::entity_kind::page, page);
+
+	auto                  ctx = fx.context();
+	admin::publish_hooks  hooks;
+	hooks.during_content = [] { throw std::runtime_error{"the content write fails"}; };
+	REQUIRE(admin::publish_page_draft(ctx, page, hooks).outcome == admin::publish_outcome::content_failed);
+	CHECK(fx.drafts.item_revision(admin::entity_kind::page, page) == was);
+	CHECK_FALSE(admin::stale_copy_refusal(fx.drafts, copy, "page").has_value());
+}
+
+TEST_CASE("a robot's unpublish and publish move it on, and its refusal says robot",
+          "[item_revision]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"revision-items"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto robot = add_robot(fx, "rex");
+	auto       ctx   = fx.context();
+
+	admin::draft_payload base;
+	base.snapshot_json = admin::to_json(*fx.content.find_robot_by_id(robot));
+	auto typed_robot   = *fx.content.find_robot_by_id(robot);
+	typed_robot.name   = "Rex, typed";
+	admin::draft_payload typed;
+	typed.snapshot_json = admin::to_json(typed_robot);
+	REQUIRE(fx.drafts.store_working(fx.session.user_id, admin::entity_kind::robot, robot, typed, base, 0).outcome ==
+	        admin::store_outcome::stored);
+	const auto copy = *fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::robot, robot);
+	CHECK_FALSE(admin::stale_copy_refusal(fx.drafts, copy, "robot").has_value());
+
+	const auto was = fx.drafts.item_revision(admin::entity_kind::robot, robot);
+	REQUIRE(admin::unpublish_robot(ctx, robot));
+	CHECK(fx.drafts.item_revision(admin::entity_kind::robot, robot) == was + 1);
+	CHECK(admin::stale_copy_refusal(fx.drafts, copy, "robot") ==
+	      std::optional<std::string>{"This robot changed since you started editing. Discard your changes to start "
+	                                 "again from the current version."});
+	REQUIRE(admin::publish_robot_draft(ctx, robot, {}, admin::expect_no_draft).outcome ==
+	        admin::publish_outcome::published);
+	CHECK(fx.drafts.item_revision(admin::entity_kind::robot, robot) == was + 2);
 }

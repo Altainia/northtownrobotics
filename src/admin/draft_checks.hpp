@@ -192,6 +192,18 @@ namespace admin
 	template<typename Entry>
 	void complete_item_draft(Entry& state, const item_draft_base<Entry>& base);
 
+	// Submit's and Publish's check of a working copy (working-copy spec, "The
+	// item revision"): the item has moved on since the copy was begun (a
+	// draft saved or discarded, a publish, an unpublish, a History revert, a
+	// re-point) when its revision is not the copy's base_item_revision, and
+	// the copy is then refused in the spec's words, "This <kind_noun> changed
+	// since you started editing. Discard your changes to start again from the
+	// current version." Nullopt while it has not. `kind_noun` is the item's
+	// own ("page", or item_traits<Entry>::noun). Throws what the database
+	// throws.
+	std::optional<std::string> stale_copy_refusal(draft_db& drafts, const unsaved_copy& copy,
+	                                              std::string_view kind_noun);
+
 	extern template std::vector<image_place> item_image_places(const robot_entry&);
 	extern template std::vector<image_place> item_image_places(const sponsor_entry&);
 	extern template std::vector<image_place> item_image_places(const event_entry&);

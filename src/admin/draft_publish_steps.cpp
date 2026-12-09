@@ -618,6 +618,10 @@ namespace admin
 			std::cerr << "admin: publishing " << what << " failed and was rolled back: " << e.what() << "\n";
 			return content_failed();
 		}
+		// The content is live: every working copy begun before is stale
+		// (working-copy spec). After the commit, in the draft domain; a raise
+		// that fails is logged and the publish stands.
+		ctx.drafts.raise_after_live_write(kind, id);
 
 		media->commit();
 
@@ -784,12 +788,17 @@ namespace admin
 		// the site is the urgent half and must not wait on, or be undone by,
 		// a History write; a History failure after it is logged and the row
 		// stays off, which is_off_now() then reports.
+		bool raised = false;
 		try
 		{
 			if(!ops.take_off())
 			{
 				return false;
 			}
+			// Off the site: every working copy begun before is stale. Before
+			// History, so a History failure cannot skip it; never throws.
+			ctx.drafts.raise_after_live_write(kind, id);
+			raised = true;
 			ctx.revisions.record(kind, id, target->before_json, ctx.session.user_id, target->summary);
 		}
 		catch(const std::exception& e)
@@ -797,7 +806,12 @@ namespace admin
 			// The write, or the history entry after it: what is true is what
 			// the row says now.
 			std::cerr << "admin: unpublishing " << to_string(kind) << " " << id << " failed: " << e.what() << "\n";
-			return ops.is_off_now();
+			const bool off = ops.is_off_now();
+			if(off && !raised)
+			{
+				ctx.drafts.raise_after_live_write(kind, id);
+			}
+			return off;
 		}
 		return true;
 	}

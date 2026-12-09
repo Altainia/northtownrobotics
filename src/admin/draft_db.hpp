@@ -252,6 +252,12 @@ namespace admin
 		// In a transaction of its own, or inside one already open on this
 		// store's session. Throws what the database throws.
 		void raise_item_revision(entity_kind kind, long long entity_id);
+		// After a live write has committed (a publish, an unpublish, a
+		// History revert, a re-point): raise_item_revision, which never
+		// throws. A failure is logged and answers false; the live write
+		// stands, and a working copy begun before it is then not seen as
+		// stale until the item's next raise.
+		bool raise_after_live_write(entity_kind kind, long long entity_id) noexcept;
 		// The caller must hold a write (BEGIN IMMEDIATE) transaction: the
 		// read-then-upsert under a deferred one is the lost-update window
 		// immediate_sqlite3 exists to close.

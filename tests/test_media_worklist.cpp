@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/draft_checks.hpp"
 #include "admin/draft_worklists.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/media_editor.hpp"
@@ -1426,4 +1427,53 @@ TEST_CASE("a draft's references are never undescribed: its words are its placeme
 	   .view_path = "/admin/pages/frc", .owner_id = 1},
 	};
 	CHECK(admin::find_undescribed_places(refs, doc).empty());
+}
+
+TEST_CASE("a re-point moves each item it changes on, and only those", "[worklist][item_revision]")
+{
+	editor_fixture fixture;
+	const auto     actor = fixture.sign_in_as(auth::role::coach);
+	seed_with_chosen(fixture);
+
+	const auto page_id   = fixture.add_page("frc", true);
+	add_section_using(fixture, page_id, 1, "gone.key");
+	const auto robot_id  = add_robot_using(fixture, "Unnamed Robot", "gone.key");
+	const auto bystander = add_robot_using(fixture, "Other Robot", "other.key");
+	sponsor_entry sponsor;
+	sponsor.name           = "Alpha Inc";
+	sponsor.tier           = "Business";
+	sponsor.logo_asset_key = "gone.key";
+	const auto sponsor_id  = fixture.content.add_sponsor(sponsor);
+
+	// A working copy of the robot, begun before the re-point.
+	admin::draft_payload base;
+	base.snapshot_json = admin::to_json(*fixture.content.find_robot_by_id(robot_id));
+	auto typed_robot   = *fixture.content.find_robot_by_id(robot_id);
+	typed_robot.name   = "Typed name";
+	admin::draft_payload typed;
+	typed.snapshot_json = admin::to_json(typed_robot);
+	REQUIRE(fixture.drafts.store_working(actor, admin::entity_kind::robot, robot_id, typed, base, 0).outcome ==
+	        admin::store_outcome::stored);
+	const auto copy = *fixture.drafts.find_unsaved(actor, admin::entity_kind::robot, robot_id);
+	CHECK_FALSE(admin::stale_copy_refusal(fixture.drafts, copy, "robot").has_value());
+
+	const auto revision = [&](admin::entity_kind kind, long long id) { return fixture.drafts.item_revision(kind, id); };
+	const auto page_was = revision(admin::entity_kind::page, page_id);
+	const auto robot_was = revision(admin::entity_kind::robot, robot_id);
+	const auto sponsor_was = revision(admin::entity_kind::sponsor, sponsor_id);
+	const auto bystander_was = revision(admin::entity_kind::robot, bystander);
+
+	const auto row     = missing_row(fixture, "gone.key");
+	const auto ctx     = fixture.context();
+	const auto outcome = admin::repoint_references(ctx, row, "chosen.key", actor);
+	REQUIRE(outcome.error.empty());
+	REQUIRE(outcome.changed.size() == 3);
+
+	CHECK(revision(admin::entity_kind::page, page_id) == page_was + 1);
+	CHECK(revision(admin::entity_kind::robot, robot_id) == robot_was + 1);
+	CHECK(revision(admin::entity_kind::sponsor, sponsor_id) == sponsor_was + 1);
+	CHECK(revision(admin::entity_kind::robot, bystander) == bystander_was);
+	CHECK(admin::stale_copy_refusal(fixture.drafts, copy, "robot") ==
+	      std::optional<std::string>{"This robot changed since you started editing. Discard your changes to start "
+	                                 "again from the current version."});
 }

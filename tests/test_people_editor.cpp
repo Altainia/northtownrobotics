@@ -11,6 +11,7 @@
 #include <system_error>
 #include <unistd.h>
 
+#include "admin/draft_checks.hpp"
 #include "admin/people_editor.hpp"
 #include "admin_test_fixture.hpp"
 #include "admin/media_worklist.hpp"
@@ -2208,6 +2209,9 @@ TEST_CASE("a takedown overrides an unsaved copy naming the photo: the photo goes
 			copy.album_changes = {{.album = "frc", .key = row.key, .add = true, .caption = ""},
 			                      {.album = "frc", .key = "site.kept", .add = true, .caption = ""}};
 			REQUIRE(fixture.drafts.put_unsaved(4242, admin::entity_kind::page, page, copy, std::nullopt));
+			// A takedown changes only copies, never the live page: it does
+			// not move the item on, so the copy is not made stale by it.
+			const auto revision_was = fixture.drafts.item_revision(admin::entity_kind::page, page);
 
 			auto ctx    = fixture.context();
 			auto widget = admin::make_people_editor(ctx);
@@ -2241,6 +2245,9 @@ TEST_CASE("a takedown overrides an unsaved copy naming the photo: the photo goes
 			CHECK(after->payload.placements[0].key == "site.other");
 			REQUIRE(after->payload.album_changes.size() == 1);
 			CHECK(after->payload.album_changes[0].key == "site.kept");
+
+			CHECK(fixture.drafts.item_revision(admin::entity_kind::page, page) == revision_was);
+			CHECK_FALSE(admin::stale_copy_refusal(fixture.drafts, *after, "page").has_value());
 		}
 	}
 }

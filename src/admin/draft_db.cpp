@@ -537,6 +537,26 @@ namespace admin
 		guard->commit();
 	}
 
+	bool draft_db::raise_after_live_write(entity_kind kind, long long entity_id) noexcept
+	{
+		try
+		{
+			raise_item_revision(kind, entity_id);
+			return true;
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "admin: the revision of " << to_string(kind) << " " << entity_id
+			          << " was not raised after a live change: " << e.what() << "\n";
+		}
+		catch(...)
+		{
+			std::cerr << "admin: the revision of " << to_string(kind) << " " << entity_id
+			          << " was not raised after a live change\n";
+		}
+		return false;
+	}
+
 	void draft_db::raise_item_revision_locked(Wt::Dbo::Session& session, entity_kind kind, long long entity_id)
 	{
 		if(!table_exists(session, "item_revision"))

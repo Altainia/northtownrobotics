@@ -478,6 +478,17 @@ namespace admin
 		}
 	}
 
+	std::optional<std::string> stale_copy_refusal(draft_db& drafts, const unsaved_copy& copy,
+	                                              std::string_view kind_noun)
+	{
+		if(drafts.item_revision(copy.kind, copy.entity_id) == copy.base_item_revision)
+		{
+			return std::nullopt;
+		}
+		return "This " + std::string{kind_noun} +
+		       " changed since you started editing. Discard your changes to start again from the current version.";
+	}
+
 	template std::vector<image_place> item_image_places(const robot_entry&);
 	template std::vector<image_place> item_image_places(const sponsor_entry&);
 	template std::vector<image_place> item_image_places(const event_entry&);
