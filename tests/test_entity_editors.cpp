@@ -82,8 +82,8 @@ namespace
 		click(editor, "delete-robot-confirm");
 	}
 
-	// A sponsor editor's Publish… (Save & publish… when the form has
-	// changed) and its confirmation.
+	// A sponsor editor's Publish… and its confirmation, which submits the
+	// working copy to the draft and then publishes it.
 	void publish_sponsor(Wt::WWidget& editor)
 	{
 		click(editor, "publish-sponsor");
@@ -96,8 +96,8 @@ namespace
 		click(editor, "delete-sponsor-confirm");
 	}
 
-	// An event editor's Publish… (Save & publish… when the form has
-	// changed) and its confirmation.
+	// An event editor's Publish… and its confirmation, which submits the
+	// working copy to the draft and then publishes it.
 	void publish_event(Wt::WWidget& editor)
 	{
 		click(editor, "publish-event");
@@ -1300,7 +1300,7 @@ TEST_CASE("an event save records the state it replaced")
 	type_into(*ed, "event-start-time", "09:00");
 	tick(*ed, "event-has-end-time", true);
 	type_into(*ed, "event-end-time", "17:00");
-	// Save & publish: the typing goes into the draft, then live.
+	// Publish…: the confirm submits the typing to the draft, then publishes it.
 	publish_event(*ed);
 
 	const auto after = fx.content.find_event_by_id(e.id);
@@ -2069,7 +2069,7 @@ TEST_CASE("Unpublish submits what is typed into the robot's draft first, and ref
 	CHECK(text_of(*ed, "robot-editor-live").starts_with("Saved your changes to the draft. Unpublished."));
 }
 
-TEST_CASE("Save & publish refused on the robot's hero says nothing was published, not that the draft was not saved")
+TEST_CASE("Publish… refused on the robot's hero says nothing was published, not that the draft was not saved")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
