@@ -1656,7 +1656,7 @@ namespace admin
 			// so a cancelled question leaves it private and the draft
 			// untouched.
 			const bool with_copy = m_frame->has_copy();
-			if(with_copy && !submittable("The draft was not saved"))
+			if(with_copy && !submittable("Nothing was published"))
 			{
 				return;
 			}
@@ -1700,7 +1700,7 @@ namespace admin
 			// refusals, a stale copy or a draft saved since are said as at the
 			// press, and nothing is published.
 			const auto submitted =
-			  submit_typing("The draft was not saved",
+			  submit_typing("Nothing was published",
 			                "Your changes could not be submitted, so nothing was published. Try again in a moment.");
 			if(!submitted.has_value())
 			{

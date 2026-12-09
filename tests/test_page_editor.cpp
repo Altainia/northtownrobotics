@@ -2272,6 +2272,35 @@ TEST_CASE("Publish… publishes this person's copy", "[working]")
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 }
 
+TEST_CASE("a refused Publish… leads with Nothing was published, at the press and at the confirm", "[working]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	auto           ctx  = fx.context();
+	auto           ed   = admin::make_page_editor("frc", ctx);
+
+	// At the press: the copy is checked as Submit checks it, in Publish's words.
+	type_into(*ed, "page-title", "");
+	click(*ed, "publish-page");
+	CHECK(text_of(*ed, "page-editor-summary") == "Nothing was published: the page needs a title.");
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+
+	// At the confirm: the typing posted with it is checked again, the same way.
+	type_into(*ed, "page-title", "A title");
+	click(*ed, "publish-page");
+	type_into(*ed, "page-title", "");
+	click(*ed, "publish-confirm");
+	CHECK(text_of(*ed, "page-editor-summary") == "Nothing was published: the page needs a title.");
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(copy_of(fx, me, page).has_value());
+}
+
 TEST_CASE("a second tab's store finds the other tab's copy and stores nothing more", "[working]")
 {
 	Wt::Test::WTestEnvironment env;
