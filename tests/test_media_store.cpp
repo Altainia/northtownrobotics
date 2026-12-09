@@ -788,3 +788,21 @@ TEST_CASE("a file in media/documents/ is not an unlisted file", "[media_store][u
 	REQUIRE(unlisted.size() == 1);
 	CHECK(unlisted[0].relative_path == "img/stray.png");
 }
+
+TEST_CASE("an upload's pending save triggers no scan: only the flip's does", "[media_store][perf]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-upload-one-scan"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto       ctx    = fixture.context();
+	const auto before = fixture.media.transactions_opened();
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", valid_png()).empty());
+	// A scan is one transaction on the media store, and nothing else in an
+	// upload touches it: one scan, the flip's (step 4). The pending save
+	// (step 2) names a file nothing serves, and the flip rescans anyway.
+	CHECK(fixture.media.transactions_opened() - before == 1);
+	CHECK(fixture.media.find_asset("robot.tim.hero")->path == "img/robot-tim-hero.png");
+}

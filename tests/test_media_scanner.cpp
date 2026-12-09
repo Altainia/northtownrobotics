@@ -1,8 +1,14 @@
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "content/content_db.hpp"
 #include "media/media_scanner.hpp"
@@ -645,4 +651,88 @@ TEST_CASE("a malformed place is dropped, named, and prunes nothing", "[places]")
 	REQUIRE(db.find_place({media::place_kind::section, 1}).has_value());
 	CHECK(db.find_place({media::place_kind::section, 1})->words.alt_text == "Kept");
 	CHECK(db.find_place({media::place_kind::robot, 2}).has_value());
+}
+
+namespace
+{
+	// Every row's version, by table: a scan that left a row alone leaves its
+	// version as it was (Wt::Dbo raises it on every write of the row).
+	std::vector<long long> versions_of(const std::string& db_path, const std::string& table)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+		Wt::Dbo::Transaction t{session};
+		std::vector<long long> out;
+		for(const auto v: session.query<long long>("select version from \"" + table + "\" order by id").resultList())
+		{
+			out.push_back(v);
+		}
+		return out;
+	}
+} // namespace
+
+TEST_CASE("a scan writes in one transaction and leaves unchanged rows untouched", "[scan][perf]")
+{
+	const auto dir = make_media_dir("one-transaction");
+	write_file(dir / "img" / "logo.png", "fake-png");
+	write_file(dir / "img" / "team.jpg", "fake-jpg");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [
+	    {"key":"logo.site","file":"img/logo.png","width":400,"height":120},
+	    {"key":"media.2025.01","file":"img/team.jpg"}
+	  ],
+	  "media_items": [
+	    {"album":"2025","year":2025,"caption":"Regional","asset_key":"media.2025.01","ordinal":1,"alt":"The team"}
+	  ],
+	  "alumni": [{"name":"A. Graduate","grad_year":2020,"team_role":"Lead","published":true,"alt":"A"}],
+	  "staff": [{"name":"A. Coach","role":"Head Coach","email":"c@example.org","ordinal":1,"published":true}],
+	  "places": [{"place":"section:3","image":"logo.site","alt":"The logo"}]
+	})");
+
+	const auto db_path = test_support::unique_temp_path("ntr-media-one-transaction.sqlite3").string();
+	media_db   db{db_path};
+
+	const auto before_first = db.transactions_opened();
+	REQUIRE(media::scan(db, dir).errors.empty());
+	// Every upsert and every prune, in one transaction: one lock taken, one
+	// commit, however many rows the image list has.
+	CHECK(db.transactions_opened() - before_first == 1);
+
+	const std::vector<std::string> tables{"asset", "media_item", "alumni", "staff", "place"};
+	std::vector<std::vector<long long>> first;
+	for(const auto& table: tables)
+	{
+		first.push_back(versions_of(db_path, table));
+		REQUIRE_FALSE(first.back().empty());
+	}
+
+	const auto before_second = db.transactions_opened();
+	REQUIRE(media::scan(db, dir).errors.empty());
+	CHECK(db.transactions_opened() - before_second == 1);
+	// Nothing changed in the file, so no row was written again.
+	for(std::size_t i = 0; i < tables.size(); ++i)
+	{
+		INFO(tables[i]);
+		CHECK(versions_of(db_path, tables[i]) == first[i]);
+	}
+
+	// One entry changed: only its row is written.
+	write_file(dir / "manifest.json", R"({
+	  "assets": [
+	    {"key":"logo.site","file":"img/logo.png","width":400,"height":121},
+	    {"key":"media.2025.01","file":"img/team.jpg"}
+	  ],
+	  "media_items": [
+	    {"album":"2025","year":2025,"caption":"Regional","asset_key":"media.2025.01","ordinal":1,"alt":"The team"}
+	  ],
+	  "alumni": [{"name":"A. Graduate","grad_year":2020,"team_role":"Lead","published":true,"alt":"A"}],
+	  "staff": [{"name":"A. Coach","role":"Head Coach","email":"c@example.org","ordinal":1,"published":true}],
+	  "places": [{"place":"section:3","image":"logo.site","alt":"The logo"}]
+	})");
+	REQUIRE(media::scan(db, dir).errors.empty());
+	const auto assets = versions_of(db_path, "asset");
+	REQUIRE(assets.size() == 2);
+	CHECK(assets[0] > first[0][0]);
+	CHECK(assets[1] == first[0][1]);
+	CHECK(db.find_asset("logo.site")->height == 121);
 }

@@ -1261,8 +1261,11 @@ namespace admin
 		}
 
 		// STEP 2: the entry, naming pending/. Valid, because the file exists;
-		// listed but not yet reachable.
-		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);
+		// listed but not yet reachable. No rescan: the flip below rescans, and
+		// until then the database keeps the list as it was (a replaced image
+		// still served from its old file, as before this upload).
+		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text, media::save_mode::ordinary,
+		                                      media::rescan_after::skip);
 		if(!result.ok)
 		{
 			discard_staged();
@@ -1687,7 +1690,9 @@ namespace admin
 		entry.path = relative_path;
 		loaded.document.assets.push_back(entry);
 
-		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);
+		// A pending/ file's entry is flipped below, and that save rescans.
+		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text, media::save_mode::ordinary,
+		                                      pending ? media::rescan_after::skip : media::rescan_after::rescan);
 		if(!result.ok)
 		{
 			return save_refusal_message(result);

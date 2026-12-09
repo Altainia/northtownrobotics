@@ -62,13 +62,26 @@ namespace
 		return media::place_words{.alt_text = r->alt_text, .credit = r->credit, .decorative = r->decorative};
 	}
 
+	// Sets a column only when it differs, so an unchanged row is never
+	// modify()'d: modify() marks the row dirty, and a dirty row is written
+	// and its version raised at the next flush even when every value is
+	// the same.
+	template<class Record, class Value>
+	void set_if_changed(Wt::Dbo::ptr<Record>& r, Value Record::* field, const Value& value)
+	{
+		if((*r).*field != value)
+		{
+			r.modify()->*field = value;
+		}
+	}
+
 	// Every column of a place's words, replaced whole.
 	template<class Record>
 	void set_words(Wt::Dbo::ptr<Record>& r, const media::place_words& words)
 	{
-		r.modify()->alt_text   = words.alt_text;
-		r.modify()->credit     = words.credit;
-		r.modify()->decorative = words.decorative;
+		set_if_changed(r, &Record::alt_text, words.alt_text);
+		set_if_changed(r, &Record::credit, words.credit);
+		set_if_changed(r, &Record::decorative, words.decorative);
 	}
 
 	media_item_entry to_entry(const Wt::Dbo::ptr<media_item_record>& r)
@@ -232,6 +245,26 @@ media_db::media_db(const std::string& db_path)
 	t.commit();
 }
 
+void media_db::in_one_write(const std::function<void()>& writes)
+{
+	db::read_then_write t{*m_conn, m_dbo};
+	try
+	{
+		writes();
+	}
+	catch(...)
+	{
+		t.rollback();
+		throw;
+	}
+	t.commit();
+}
+
+long long media_db::transactions_opened() const
+{
+	return m_conn->transactions_opened();
+}
+
 void media_db::upsert_asset(const asset_entry& e)
 {
 	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
@@ -242,11 +275,11 @@ void media_db::upsert_asset(const asset_entry& e)
 		r->key   = e.key;
 		existing = m_dbo.add(std::move(r));
 	}
-	existing.modify()->path     = e.path;
-	existing.modify()->alt_text = e.alt_text;
-	existing.modify()->credit   = e.credit;
-	existing.modify()->width    = e.width;
-	existing.modify()->height   = e.height;
+	set_if_changed(existing, &asset_record::path, e.path);
+	set_if_changed(existing, &asset_record::alt_text, e.alt_text);
+	set_if_changed(existing, &asset_record::credit, e.credit);
+	set_if_changed(existing, &asset_record::width, e.width);
+	set_if_changed(existing, &asset_record::height, e.height);
 }
 
 void media_db::upsert_media_item(const media_item_entry& e)
@@ -267,10 +300,10 @@ void media_db::upsert_media_item(const media_item_entry& e)
 		r->album     = e.album;
 		existing     = m_dbo.add(std::move(r));
 	}
-	existing.modify()->year    = e.year;
-	existing.modify()->album   = e.album;
-	existing.modify()->caption = e.caption;
-	existing.modify()->ordinal = e.ordinal;
+	set_if_changed(existing, &media_item_record::year, e.year);
+	set_if_changed(existing, &media_item_record::album, e.album);
+	set_if_changed(existing, &media_item_record::caption, e.caption);
+	set_if_changed(existing, &media_item_record::ordinal, e.ordinal);
 	set_words(existing, e.words);
 }
 
@@ -286,10 +319,10 @@ void media_db::upsert_alumni(const alumni_entry& e)
 		r->grad_year = e.grad_year;
 		existing     = m_dbo.add(std::move(r));
 	}
-	existing.modify()->team_role = e.team_role;
-	existing.modify()->note      = e.note;
-	existing.modify()->asset_key = e.asset_key;
-	existing.modify()->published = e.published;
+	set_if_changed(existing, &alumni_record::team_role, e.team_role);
+	set_if_changed(existing, &alumni_record::note, e.note);
+	set_if_changed(existing, &alumni_record::asset_key, e.asset_key);
+	set_if_changed(existing, &alumni_record::published, e.published);
 	set_words(existing, e.words);
 }
 
@@ -305,10 +338,10 @@ void media_db::upsert_staff(const staff_entry& e)
 		r->role  = e.role;
 		existing = m_dbo.add(std::move(r));
 	}
-	existing.modify()->email     = e.email;
-	existing.modify()->ordinal   = e.ordinal;
-	existing.modify()->published = e.published;
-	existing.modify()->asset_key = e.asset_key;
+	set_if_changed(existing, &staff_record::email, e.email);
+	set_if_changed(existing, &staff_record::ordinal, e.ordinal);
+	set_if_changed(existing, &staff_record::published, e.published);
+	set_if_changed(existing, &staff_record::asset_key, e.asset_key);
 	set_words(existing, e.words);
 }
 
@@ -323,7 +356,7 @@ void media_db::upsert_place(const media::place_entry& e)
 		r->place = place;
 		existing = m_dbo.add(std::move(r));
 	}
-	existing.modify()->image_key = e.image_key;
+	set_if_changed(existing, &place_record::image_key, e.image_key);
 	set_words(existing, e.words);
 }
 
