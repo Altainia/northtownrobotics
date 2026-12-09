@@ -723,6 +723,60 @@ test.describe('Google', () => {
     }
   });
 
+  test('a Google sign-in refused at the finish step keeps the page the tab was on', async ({ browser }) => {
+    const account = await unclaimed(browser, 'backfail');
+    const google = googleFor(account.username);
+    await setUpWithGoogle(browser, account, google);
+
+    const context = await newContext(browser);
+    try {
+      await useGoogleIdentity(context, google);
+      const page = await context.newPage();
+      await gotoSettled(page, '/members');
+      await clickSettled(page, '#signin-google');
+      await expect(page.locator('.account-panel')).toBeVisible();
+      await gotoSettled(page, '/tasks');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+
+      // Another browser ends this tab's sign-in; its next press sends it to
+      // sign in, remembering the page.
+      await setUpWithGoogle(browser, { ...account, claim: await newClaimLink(browser, account.username) }, google);
+      await clickSettled(page, '#tasks-tab-timeline');
+      await expect(page.locator('#signin-google')).toBeVisible();
+
+      // Signing in with Google, the account changes after Google answered
+      // and before the finish step (a coach's new claim link): the finish
+      // refuses, and the browser lands in a new Wt session at /members.
+      let reached!: () => void;
+      const atFinish = new Promise<void>((resolve) => (reached = resolve));
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      await context.route(
+        (url) => url.pathname === '/oauth2callback/finish',
+        async (route) => {
+          reached();
+          await released;
+          await route.continue();
+        },
+      );
+      await page.locator('#signin-google').click();
+      await atFinish;
+      await newClaimLink(browser, account.username);
+      release();
+      await expect(page.locator('main')).toContainText('Google did not confirm who you are, so nothing changed.');
+      await expect(page).toHaveURL(/\/members$/);
+      await expect(page.locator('#signin-google')).toBeVisible();
+      await context.unrouteAll({ behavior: 'ignoreErrors' });
+
+      // The new session kept the page: signing in again goes back there.
+      await clickSettled(page, '#signin-google');
+      await expect(page).toHaveURL(/\/tasks\/timeline/);
+      await expect(page.locator('#signin-google')).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
   test('a Google sign-in returns to the page the tab was on, without JavaScript', async ({ browser }) => {
     const account = await unclaimed(browser, 'backnojs');
     const google = googleFor(account.username);

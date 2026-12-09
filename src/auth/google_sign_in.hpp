@@ -172,9 +172,11 @@ namespace auth
 		// once with JavaScript; without it, when the browser comes back to
 		// this session (Wt answers inside its own redirect endpoint, whose
 		// response is already a refresh back to the page). `claimed` makes the
-		// landing page say the account was set up with Google.
+		// landing page say the account was set up with Google. `kept` is the
+		// pressing tab's return page, which a refused finish hands on to the
+		// landing page (google_returns::sign_in::kept).
 		void finish(const session_data& who, const google_identity& identity, long long event_baseline,
-		            std::string landing, bool claimed);
+		            std::string landing, bool claimed, tab_return kept = {});
 
 		// The finish step's address for this press, for a page's "Continue".
 		const std::string& finish_url() const { return m_finish_url; }

@@ -96,8 +96,34 @@ TEST_CASE("a notice is told once")
 	const auto           token = returns.tell(auth::google_returns::notice::set_up);
 	CHECK(token.size() == 64);
 	CHECK_FALSE(returns.told("not-a-token").has_value());
-	CHECK(returns.told(token) == auth::google_returns::notice::set_up);
+	const auto heard = returns.told(token);
+	REQUIRE(heard.has_value());
+	CHECK(heard->what == auth::google_returns::notice::set_up);
+	CHECK(heard->back.path.empty());
 	CHECK_FALSE(returns.told(token).has_value());
+}
+
+TEST_CASE("a notice carries the pressing tab's return page, once")
+{
+	auth::google_returns returns;
+	const auto token = returns.tell(auth::google_returns::notice::failed, {"/tasks/timeline", 7});
+	const auto heard = returns.told(token);
+	REQUIRE(heard.has_value());
+	CHECK(heard->what == auth::google_returns::notice::failed);
+	CHECK(heard->back.path == "/tasks/timeline");
+	CHECK(heard->back.user_id == 7);
+	CHECK_FALSE(returns.told(token).has_value());
+}
+
+TEST_CASE("a sign-in lands on the tab's return page only for the account it belongs to")
+{
+	CHECK(auth::landing_for({"/tasks/timeline", 7}, 7) == "/tasks/timeline");
+	CHECK(auth::landing_for({"/tasks/timeline", 7}, 8) == "/members");
+	CHECK(auth::landing_for({}, 7) == "/members");
+	// Only a path this app could have been showing, never another site.
+	CHECK(auth::landing_for({"//evil.example/x", 7}, 7) == "/members");
+	CHECK(auth::landing_for({"https://evil.example/", 7}, 7) == "/members");
+	CHECK(auth::landing_for({"/claim/abc", 7}, 7) == "/members");
 }
 
 TEST_CASE("a press's cookie is named after its handle")

@@ -66,7 +66,7 @@ public:
 	                std::string                               sign_in_notice = {},
 	                std::function<void()>                     on_signed_out = {},
 	                const auth::google_sign_in*               google        = nullptr,
-	                std::function<std::string(long long)>     google_landing = {},
+	                std::function<auth::tab_return()>         google_return = {},
 	                std::string                               account_notice = {});
 	~members_section() override;
 
@@ -263,9 +263,9 @@ private:
 	// and the attempt answers in it (google_answered).
 	const auth::google_sign_in*             m_google{nullptr};
 	std::unique_ptr<auth::google_attempt>   m_google_attempt;
-	// Where a Google sign-in lands (render_context::google_landing); empty
-	// in most tests, which land on /members.
-	std::function<std::string(long long)>   m_google_landing;
+	// The tab's return page for a Google press (render_context::google_return);
+	// empty in most tests, which land on /members.
+	std::function<auth::tab_return()>       m_google_return;
 	// Said at the top of My account once (render_context::account_notice).
 	std::string                             m_account_notice;
 	// The sign-in form's error summary, where Google's refusal is said;
@@ -337,5 +337,5 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::string                             sign_in_notice = {},
                                                   std::function<void()>                   on_signed_out = {},
                                                   const auth::google_sign_in*             google        = nullptr,
-                                                  std::function<std::string(long long)>   google_landing = {},
+                                                  std::function<auth::tab_return()>       google_return = {},
                                                   std::string                             account_notice = {});

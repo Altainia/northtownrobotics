@@ -327,10 +327,11 @@ namespace auth
 	}
 
 	void google_attempt::finish(const session_data& who, const google_identity& identity, long long event_baseline,
-	                            std::string landing, bool claimed)
+	                            std::string landing, bool claimed, tab_return kept)
 	{
 		m_finished = true;
-		google_returns::shared().ready(m_handle, {identity, who.user_id, event_baseline, std::move(landing), claimed});
+		google_returns::shared().ready(
+		  m_handle, {identity, who.user_id, event_baseline, std::move(landing), claimed, std::move(kept)});
 		auto* const app = Wt::WApplication::instance();
 		if(app->environment().ajax())
 		{
@@ -557,8 +558,12 @@ namespace auth
 			return answer;
 		}
 
+		// A refusal hands the pressing tab's return page on with the notice,
+		// so the landing page's next sign-in as the same account still
+		// returns there; a success has already chosen its landing.
 		const auto tell = [&](google_returns::notice what) {
-			add_cookie(answer, make_google_notice_cookie(returns.tell(what), secure));
+			const bool refused = what != google_returns::notice::set_up;
+			add_cookie(answer, make_google_notice_cookie(returns.tell(what, refused ? taken->kept : tab_return{}), secure));
 		};
 		const auto     choice = browser_id_for(cookie(std::string{browser_cookie_name_for(secure)}));
 		google_recheck again;

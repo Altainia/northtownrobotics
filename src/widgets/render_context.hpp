@@ -8,6 +8,7 @@
 #include "admin/draft_db.hpp"
 #include "media/tray_db.hpp"
 #include "auth/session_data.hpp"
+#include "auth/tab_return.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_db.hpp"
 #include "contact/contact_guard.hpp"
@@ -195,9 +196,10 @@ struct render_context
 	// lifetime; null while Google is off, and then no Google control renders
 	// anywhere. Last and defaulted like `documents`.
 	const auth::google_sign_in* google{nullptr};
-	// Where a Google sign-in lands (the return path's rule), for the finish
-	// step's new Wt session. Consumes the return path.
-	std::function<std::string(long long user_id)> google_landing{};
+	// The tab's return page and whose it is, handed to a Google press for
+	// the finish step's new Wt session (auth::landing_for picks the landing;
+	// a refused finish hands it on). Consumes the return path.
+	std::function<auth::tab_return()> google_return{};
 	// Said at the top of My account (northtown_app's m_account_notice).
 	std::string account_notice{};
 };

@@ -361,7 +361,7 @@ TEST_CASE("a refused finish leaves the landing page a notice to say why")
 			token = token.substr(0, token.find(';'));
 		}
 	}
-	CHECK(f.returns.told(token) == auth::google_returns::notice::not_linked);
+	CHECK(f.returns.told(token)->what == auth::google_returns::notice::not_linked);
 }
 
 TEST_CASE("a claim's finish leaves the landing page its one-shot notice")
@@ -388,7 +388,7 @@ TEST_CASE("a claim's finish leaves the landing page its one-shot notice")
 			token = token.substr(0, token.find(';'));
 		}
 	}
-	CHECK(f.returns.told(token) == auth::google_returns::notice::set_up);
+	CHECK(f.returns.told(token)->what == auth::google_returns::notice::set_up);
 }
 
 // ── The press handle is never trusted (fix round 3) ──
@@ -520,6 +520,44 @@ TEST_CASE("a finish step that cannot get the write lock lands on /members saying
 			token = token.substr(0, token.find(';'));
 		}
 	}
-	CHECK(f.returns.told(token) == auth::google_returns::notice::failed);
+	const auto heard = f.returns.told(token);
+	REQUIRE(heard.has_value());
+	CHECK(heard->what == auth::google_returns::notice::failed);
 	CHECK_FALSE(db.in_transaction());
+}
+
+TEST_CASE("a refused finish hands the pressing tab's return page to the landing page")
+{
+	// The tab was sent to sign in from /tasks/timeline; the finish refuses
+	// (the account changed after Google answered). The new Wt session lands
+	// on /members, and its notice carries the page back, so the next sign-in
+	// as the same account returns there.
+	google_fixture f;
+	auth::user_db  db{":memory:"};
+	const auto     id    = linked_member(db, "alice");
+	const auto     press = f.returns.begin("http://localhost/members", "state");
+	auto           what  = waiting(db, id, "alice");
+	what.kept            = {"/tasks/timeline", id};
+	f.returns.ready(press.handle, what);
+	REQUIRE(db.unlink_google(id, "", "", "a-fine-passphrase").error == auth::credential_error::none);
+	cookies browser;
+	browser.jar[auth::google_nonce_cookie_name(press.handle, false)] = press.nonce;
+	std::string handle = press.handle;
+	const auto  answer = auth::google_finish_answer(db, &handle, browser.lookup(), false, f.returns);
+	CHECK(answer.location == "/members");
+	CHECK_FALSE(has_cookie(answer, "northtown_session="));
+	std::string token;
+	for(const auto& cookie: answer.set_cookies)
+	{
+		if(cookie.starts_with("northtown_google_said="))
+		{
+			token = cookie.substr(std::string{"northtown_google_said="}.size());
+			token = token.substr(0, token.find(';'));
+		}
+	}
+	const auto heard = f.returns.told(token);
+	REQUIRE(heard.has_value());
+	CHECK(heard->what == auth::google_returns::notice::not_linked);
+	CHECK(heard->back.path == "/tasks/timeline");
+	CHECK(heard->back.user_id == id);
 }

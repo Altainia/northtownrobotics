@@ -280,7 +280,17 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	{
 		removeCookie(auth::make_google_notice_removal(m_secure_connection));
 		const auto heard = auth::google_returns::shared().told(*said);
-		switch(heard.value_or(auth::google_returns::notice::set_up))
+		// A refused Google sign-in's tab keeps its return page: it lands on
+		// /members, and its next sign-in as the same account goes back there,
+		// as end_sign_in's tab would have. Checked again here: only a page
+		// this app could have been showing.
+		if(heard.has_value() && !m_session.logged_in && heard->back.user_id != 0 &&
+		   paths::is_return_path(heard->back.path))
+		{
+			m_return_path    = heard->back.path;
+			m_return_user_id = heard->back.user_id;
+		}
+		switch(heard.has_value() ? heard->what : auth::google_returns::notice::set_up)
 		{
 		case auth::google_returns::notice::set_up:
 			if(heard.has_value() && m_session.logged_in)
@@ -1012,14 +1022,14 @@ render_context northtown_app::make_render_context()
 	                      },
 	                      .documents = m_documents.get(),
 	                      .google = shared_google().load(),
-	                      // Where a Google sign-in lands, in the new Wt session the
-	                      // finish step opens: the page this tab was on when its last
-	                      // sign-in ended, for the same account (as on_signed_in's
-	                      // rule), else /members.
-	                      .google_landing = [this](long long user_id) {
-		                      const auto target    = std::exchange(m_return_path, std::string{});
-		                      const auto target_id = std::exchange(m_return_user_id, 0);
-		                      return !target.empty() && target_id == user_id ? target : std::string{paths::members_path};
+	                      // The page this tab was on when its last sign-in ended, and
+	                      // whose: a Google sign-in lands there in the new Wt session
+	                      // the finish step opens, for the same account (as
+	                      // on_signed_in's rule, auth::landing_for), and a refused
+	                      // finish hands it on to that session's /members.
+	                      .google_return = [this] {
+		                      return auth::tab_return{std::exchange(m_return_path, std::string{}),
+		                                              std::exchange(m_return_user_id, 0)};
 	                      },
 	                      .account_notice = m_account_notice};
 }

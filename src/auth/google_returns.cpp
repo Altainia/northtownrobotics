@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "auth/random_token.hpp"
+#include "paths.hpp"
 
 namespace auth
 {
@@ -28,6 +29,15 @@ namespace auth
 		// Notices live a minute: long enough for the redirect to land.
 		constexpr std::chrono::minutes notice_lifetime{1};
 	} // namespace
+
+	std::string landing_for(const tab_return& kept, long long user_id)
+	{
+		if(kept.user_id != 0 && kept.user_id == user_id && paths::is_return_path(kept.path))
+		{
+			return kept.path;
+		}
+		return std::string{paths::members_path};
+	}
 
 	bool is_press_handle(std::string_view handle)
 	{
@@ -179,16 +189,16 @@ namespace auth
 		}
 	}
 
-	std::string google_returns::tell(notice what, clock::time_point now)
+	std::string google_returns::tell(notice what, tab_return back, clock::time_point now)
 	{
 		auto token = random_token_hex();
 		const std::scoped_lock held{m_mutex};
 		sweep_locked(now);
-		m_notices[hash_of(token)] = told_entry{now, what};
+		m_notices[hash_of(token)] = told_entry{now, heard{what, std::move(back)}};
 		return token;
 	}
 
-	std::optional<google_returns::notice> google_returns::told(std::string_view token, clock::time_point now)
+	std::optional<google_returns::heard> google_returns::told(std::string_view token, clock::time_point now)
 	{
 		if(token.empty())
 		{
@@ -200,7 +210,7 @@ namespace auth
 		{
 			return std::nullopt;
 		}
-		const auto what = found->second.what;
+		auto what = std::move(found->second.what);
 		m_notices.erase(found);
 		return what;
 	}

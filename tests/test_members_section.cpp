@@ -4536,7 +4536,10 @@ namespace
 		mail::config                             mail_cfg;
 		mail::service                            mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 		std::vector<std::string>                 tokens;
-		std::vector<long long>                   landed;
+		// The tab's return page the app hands a press (render_context::
+		// google_return), and how often it was asked.
+		auth::tab_return                         kept{"/tasks", 0};
+		int                                      asked{0};
 
 		std::unique_ptr<Wt::WWidget> render(bool with_google = true)
 		{
@@ -4545,9 +4548,9 @@ namespace
 			                            email_limiter, reset_limiter, "203.0.113.10",
 			                            [this](const std::string& token) { tokens.push_back(token); }, [] {},
 			                            tasks_store, mail_service, "https://northtownrobotics.com", {}, {}, {},
-			                            with_google ? google.get() : nullptr, [this](long long user_id) {
-				                            landed.push_back(user_id);
-				                            return std::string{"/tasks"};
+			                            with_google ? google.get() : nullptr, [this] {
+				                            ++asked;
+				                            return kept;
 			                            });
 		}
 	};
@@ -4654,6 +4657,7 @@ TEST_CASE("a linked Google account is handed to the finish step, never signed in
 	const auto id = make_signed_up_user(f.db, "alice", auth::role::student, "a-fine-passphrase");
 	REQUIRE(f.db.link_google(id, "a-fine-passphrase", {"sub-alice", "alice@school.example"}).error ==
 	        auth::credential_error::none);
+	f.kept.user_id      = id;
 	const auto widget   = f.render();
 	auto* const section = dynamic_cast<members_section*>(widget.get());
 	REQUIRE(section != nullptr);
@@ -4665,9 +4669,9 @@ TEST_CASE("a linked Google account is handed to the finish step, never signed in
 	// browser holding the press's nonce takes the sign-in, in a new session.
 	CHECK_FALSE(f.session.logged_in);
 	CHECK(f.tokens.empty());
-	// Where it lands follows the return path's rule, asked for this account.
-	REQUIRE(f.landed.size() == 1);
-	CHECK(f.landed.front() == id);
+	// Where it lands follows the return path's rule: the tab's page is asked
+	// for once, and it is this account's.
+	CHECK(f.asked == 1);
 	auto* const link = dynamic_cast<Wt::WAnchor*>(find_by_id(widget.get(), "signin-google-continue-link"));
 	REQUIRE(link != nullptr);
 	CHECK(link->link().url().starts_with("/oauth2callback/finish?press="));
@@ -4680,6 +4684,9 @@ TEST_CASE("a linked Google account is handed to the finish step, never signed in
 	CHECK(waiting->user_id == id);
 	CHECK(waiting->identity.sub == "sub-alice");
 	CHECK(waiting->landing == "/tasks");
+	// And handed on, for a finish that refuses.
+	CHECK(waiting->kept.path == "/tasks");
+	CHECK(waiting->kept.user_id == id);
 	CHECK_FALSE(waiting->claimed);
 }
 
