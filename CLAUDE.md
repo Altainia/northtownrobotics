@@ -634,7 +634,8 @@ Signing in with Google (spec `2026-12-08-google-sign-in-design.md`) is complete 
 `google-oauth2-client-id`, `-client-secret` and `-redirect-endpoint`, and is null (said once on stderr) when
 any is unset, the redirect path is empty or `/`, `log-config` would log Google's answer, or
 `NORTHTOWN_E2E_GOOGLE_BASE` names another machine; then no Google control renders anywhere and
-`/oauth2callback*` is the ordinary 404. **An account has a password, a Google link, or both, never neither**
+`/oauth2callback*` is the ordinary 404. **An account once set up has a password, a Google link, or both, never neither** (an unclaimed one
+has neither, and Manage says Not set up)
 (`auth_user.google_sub`, unique over non-null, and `google_email`, tier 2, shown only); Google never
 creates or finds an account by email. **Google is never a proof**: Link Google account, Unlink Google… and
 Remove password… are each proved by the current password (`user_db::prove_password`, then the
@@ -643,9 +644,14 @@ unexpired), each inside its immediate transaction, refusing as `signed_out`, aft
 re-check retires the tab or says `auth::sign_in_ended_sentence`), through `ui::method_change_form` (`src/widgets/sign_in_methods.{hpp,cpp}`) in
 `#signin-method-dialog`, or `/account/google/link`, `/account/google/unlink`, `/account/password/remove`
 without JavaScript; the proof is a `ui::proved_mark` (account, sign-in, hash, 5 minutes), never the
-password. Unlink and Remove end every other browser's sign-in; a Google-only account gains a password only
-by "Forgot your password?" (a verified address) or a coach's claim link, and a claim resets the ways in to
-the one chosen. The claim page offers "Set up with a password" then "or set up with Google"
+password. Unlink and Remove end every other browser's sign-in; a Google-only account gains a password only by a coach's claim link: **"Forgot your password?" only
+replaces a password that exists** (`begin_password_reset` answers an account with none as any other
+refusal, and a reset link on an account with no password is `invalid_token`, left unspent), because My
+account changes the email address with no proof (`docs/known-issues.md`, "A Google-only member gains
+a password only through a coach"). A claim resets the ways in to the one chosen, and a claim that
+removes a way in mails its notice; My account's Google-only line says "To add a password, ask a coach
+for a new link. Setting up with a password there replaces Google sign-in; you can link Google again
+afterwards in My account." The claim page offers "Set up with a password" then "or set up with Google"
 (`auth::claim_google_first`). **Manage's "Signs in with"** (`admin::signs_in_with_text`,
 `#manage-signs-in-value-<id>`) says Password, Google, "Password, Google" or Not set up, and "Google (off)"
 for a stored link while Google is off; a coach never links or unlinks. **Turned off later**, nothing is
@@ -743,7 +749,8 @@ currently holds nineteen entries: `asset`, `claim`, `verify`,
 `robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `account`, `notifications`,
 `documents`, `document`, `oauth2callback`, `css`, `js`, `fonts` and `wt-resources`. `oauth2callback` is
 Google sign-in's return address: our `google_callback_resource` and, under it, `/oauth2callback/finish`
-(and Wt's unused `/wt`), which must reach the app over the reverse proxy (the `Caddyfile`'s `handle @oauth`
+(and, beneath it, the callback's 404 for any
+other path, Wt's own `/wt` among them: its entry point is removed at startup), which must reach the app over the reverse proxy (the `Caddyfile`'s `handle @oauth`
 block) and must never be file-served. `documents` is `/documents`, the team
 documents page, routed before page lookup, and `document` is `/document/<id>`, a document's download, a
 mounted resource: two first segments so that nothing is ever mounted under `/documents/` (the
@@ -802,7 +809,7 @@ the application (it gets Wt's stock 404). Link to `attendance::table_root` / `ta
 
 **A Google sign-in is never made in the Wt session that pressed.** A press (`auth::google_attempt`)
 registers itself in the server-wide `auth::google_returns` under a public 16-hex handle and sets a one-time
-nonce cookie named after it (`northtown_google_<handle>`, `__Host-` over HTTPS) in its own response.
+nonce cookie named after it (`northtown_google_<handle>`, `__Host-` over HTTPS, ten minutes, `google_returns::lifetime`) in its own response.
 Google's answer only hands the sign-in to the registry (`finish`), with the event baseline read **before**
 the answer's sign-in (`auth::google_candidate_for`). `/oauth2callback/finish?press=<handle>`
 (`google_finish_resource`) is the only place a session cookie is minted, only for a request carrying that
@@ -811,9 +818,14 @@ event above the baseline) **in one immediate transaction with the mint** (`user_
 lands in a new Wt session, with a one-shot server-side notice (`google_returns::tell` / `told`), never a
 query string. Never call `changeSessionId()`, set a cookie or `on_signed_in` from a Google answer: without
 JavaScript Wt runs it inside its own redirect endpoint, whose refresh is already written with the old id.
-`/oauth2callback` is our `google_callback_resource` (a cancel acts only on the press its decoded state
-names, captured through `service_type::encodeState`, and only with that press's nonce); Wt's own resource
-sits unused at `/oauth2callback/wt` (`redirectEndpointPath`). **Wt does not verify the ID token's
+`/oauth2callback` is our `google_callback_resource`, and **it forwards a code, or acts on a cancel,
+only for a request carrying the nonce cookie of the press its decoded state names**
+(`google_returns::holds`; the state is captured through `service_type::encodeState`); anyone else goes
+to `/members` and nothing is touched. The state alone is no proof: it is in the authorize address
+anyone can be sent, and the process address it decodes to carries `?wtd=`, which any browser joins.
+Wt's own forwarder is deployed at `/oauth2callback/wt` (`redirectEndpointPath`), because Wt insists,
+and its entry point removed at once (`WServer::removeEntryPoint`), so that path is the callback's 404
+(`google_callback_not_found`). **Wt does not verify the ID token's
 signature or claims** (`OidcProcess::parseIdToken`): the TLS response of Google's token endpoint, called
 with the client secret, is the authority, so the image needs Wt built with SSL and a CA bundle
 (`verify-deployment.sh` checks both), and nothing may accept an ID token from anywhere else. **Anything from a request that names a cookie
@@ -821,7 +833,7 @@ or goes into a header is checked against a closed alphabet first** (`is_press_ha
 `[0-9a-f]{16}`), and every cookie a resource writes by hand goes through `set_cookie_header`, which refuses
 anything outside RFC 6265, because neither `Wt::Http::Cookie` nor Wt's reply rejects CR or LF.
 `/oauth2callback*` sends exactly `Referrer-Policy: no-referrer` (the `Caddyfile`'s `@oauth` / `@not_oauth`)
-and must reach the app over the reverse proxy. **On any Wt upgrade re-check the four Wt internals**
+and must reach the app over the reverse proxy. **On any Wt upgrade re-check the five Wt internals**
 listed in `docs/known-issues.md`, "The press, the registry and the finish step lean on Wt internals".
 
 **`wt_config.xml`'s `log-config` must leave out `Auth.OidcService` and `Http.Client`'s debug** (the
