@@ -100,5 +100,12 @@ test.describe('form pages', () => {
     await gotoSettled(page, '/members');
     await expect(page.locator('#signin-username')).toBeVisible();
     await expectCentered(page, '.section-members.form-page > div');
+    // "Forgot your password?" is a section of its own, not the tail of Sign in.
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const signIn = (await page.locator('.members-form:not(.reset-form) .button-primary').boundingBox())!;
+      const heading = (await page.locator('.reset-form h2').boundingBox())!;
+      expect(heading.y - (signIn.y + signIn.height)).toBeGreaterThanOrEqual(24);
+    }
   });
 });

@@ -56,7 +56,7 @@ namespace ui
 	// drawn and a Save sent the drawn one back.
 	std::string name_changed_since_message(const std::string& stored);
 
-	// The hint then the labelled field, appended to `parent`, ids prefixed by
+	// The labelled field with the hint between its label and the control, appended to `parent`, ids prefixed by
 	// `id_prefix` (see the header). Not required: the server's sentences
 	// answer an empty name, and no maxlength, which would count UTF-16 units
 	// rather than the rules' code points.
