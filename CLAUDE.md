@@ -1100,8 +1100,8 @@ names to be fixed by hand; `main` opens `auth::user_db` in its front-loaded star
 refusal stops the boot rather than every request; version 8, `auth_user.google_sub` (text, NULL when unlinked, never '') and `google_email` (not null, default
 ''), each guarded on `pragma_table_info`, the unique index `idx_auth_user_google_sub` over non-null
 `google_sub`, guarded on `sqlite_master`, and `auth_claim_token.purpose` (`claim` or `reset`, default
-`claim`, guarded on `pragma_table_info`), so a reset adds a password and keeps the Google link while a
-claim resets the ways in); `contact` has one (version 2,
+`claim`, guarded on `pragma_table_info`), so a reset replaces an existing password (never adds one) and keeps the
+Google link while a claim resets the ways in); `contact` has one (version 2,
 `contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
 4 is); `media` has two (version 2, `staff.asset_key`, a coach's photo, guarded on
 `pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,

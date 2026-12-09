@@ -2151,6 +2151,27 @@ Both `/upcoming-events` and `/schedule` render their empty states until events a
 Work that has to be done at some point. An entry leaves this list when it is paid; a deliberate rule
 or an accepted limit goes under "By design" instead, and agreed new work in `docs/future-work.md`.
 
+Left after Google sign-in (2026-12-08):
+
+- **The "how you sign in changed" notice mail** says the same for every change. After "Remove password" the
+  account is Google-only, and "Forgot your password?" cannot help it; that one mail should say: "If this
+  was you, there is nothing to do. If it was not, contact a coach: your account now signs in only with
+  Google, and a coach can send you a new link to set up a password." (`compose_sign_in_changed` needs the
+  change passed in). The header comment at `sign_in_changed_mail.hpp` still names a "set a password"
+  notice that no longer exists.
+- **Login CSRF into Link or a claim, by a forged no-JavaScript post into the attacker's own `?wtd=`
+  session.** The victim's browser presses Link (with the attacker's password in the forged form) or a
+  claim's "Set up with Google", and the victim, after Google's account chooser, ends up with their Google
+  linked to the attacker's account. Not a takeover (the attacker gains a link to their own account, and
+  the victim must finish Google's chooser), and Wt admits the post only when IP and User-Agent match (a
+  school NAT). Fix for Link: require the request's own session cookie to match the proof's sign-in; for a
+  claim, record or refuse the same way.
+- **A reset link for an account with no password** still shows "Choose a password" and says it is no
+  longer valid only after the submit (nothing written, nothing leaked); `claim_token_user` should treat
+  it as invalid up front.
+- **A failed Google sign-in loses the tab's return page** (it lands in a new Wt session at `/members`);
+  carrying the path through the finish step's notice would fix it.
+
 Left after the deferred minors (2026-12-08):
 
 - **A drafter's Save draft can name a tray photo a coach deletes in the same moment.** Save draft checks
