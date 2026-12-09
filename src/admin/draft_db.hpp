@@ -172,6 +172,12 @@ namespace admin
 		// window has stored since, or the copy was ended since): nothing
 		// written. The tab stops storing.
 		other_tab,
+		// As other_tab, but what moved the copy on was a person-photo
+		// takedown (strip_key_from_unsaved): nothing written, and the
+		// copy_version is the stripped copy's. The editor puts the stripped
+		// fields back, keeps the rest of its typing, takes that version and
+		// shows the note (Task 3).
+		photo_removed,
 		// The database refused; nothing written. Logged.
 		failed
 	};
@@ -246,6 +252,9 @@ namespace admin
 		// In a transaction of its own, or inside one already open on this
 		// store's session. Throws what the database throws.
 		void raise_item_revision(entity_kind kind, long long entity_id);
+		// The caller must hold a write (BEGIN IMMEDIATE) transaction: the
+		// read-then-upsert under a deferred one is the lost-update window
+		// immediate_sqlite3 exists to close.
 		// Inside a transaction the caller holds on `session`, which may be
 		// any session over the same database file (a content write's own),
 		// so the raise commits or rolls back with that write. Raw SQL, so
@@ -263,12 +272,17 @@ namespace admin
 		// written, the copy kept even when the payload is the base); a
 		// payload equal to it is unchanged; one equal to `base` ends the
 		// copy (ended); else it is replaced, keeping its base_item_revision,
-		// with copy_version one more. With none: a payload equal to `base`
+		// with a new copy_version. With none: a payload equal to `base`
 		// writes nothing (unchanged), whatever version the tab holds; a
 		// `loaded_copy_version` other than 0 is other_tab (the copy was
 		// ended since, by Submit, Publish or a discard, and this is typing
-		// from before it); else a copy is made at version 1 with
-		// base_item_revision the item's revision now. Every write stamps
+		// from before it); else a copy is made with base_item_revision the
+		// item's revision now. A copy version is issued from copy_counter,
+		// one more than any issued before for that owner and item, so it
+		// never repeats after a copy ends and begins again. A takedown
+		// (strip_key_from_unsaved) issues one too, and a tab holding an
+		// older version then gets photo_removed rather than other_tab while
+		// the stripped copy is unstored-over. Every write stamps
 		// saved_at and clears photo_removed. Runs no Save-draft checks.
 		// Never throws: a failure is logged and answers failed.
 		store_result store_working(long long owner, entity_kind kind, long long entity_id,

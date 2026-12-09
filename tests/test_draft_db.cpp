@@ -391,7 +391,7 @@ TEST_CASE("a draft domain at version 1 migrates to the newest version and keeps 
 	CHECK(again.find_unsaved(7, admin::entity_kind::page, 3).has_value());
 }
 
-TEST_CASE("a fresh draft domain is at version 4 with the unsaved_copy table, its photo flag and base revision",
+TEST_CASE("a fresh draft domain is at the newest version with the unsaved_copy table, its photo flag and base revision",
           "[draft_db][unsaved][migration]")
 {
 	const auto      path = test_support::unique_temp_path("draft-db-fresh").string() + ".sqlite3";
@@ -411,7 +411,7 @@ TEST_CASE("a fresh draft domain is at version 4 with the unsaved_copy table, its
 	CHECK_FALSE(db.find_unsaved(1, admin::entity_kind::event, 1)->photo_removed);
 }
 
-TEST_CASE("a draft domain at version 2 migrates to 3 and 4 and keeps its copies", "[draft_db][unsaved][migration]")
+TEST_CASE("a draft domain at version 2 migrates to the newest version and keeps its copies", "[draft_db][unsaved][migration]")
 {
 	const auto path = test_support::unique_temp_path("draft-db-v2").string() + ".sqlite3";
 	{
@@ -551,7 +551,7 @@ TEST_CASE("strip_key_from_unsaved clears the key from every copy and leaves draf
 	CHECK(admin::image_keys_of(*db.find(admin::entity_kind::robot, 1)).contains("coach.photo"));
 }
 
-TEST_CASE("a draft domain at version 3 migrates to 4; its copies have no base revision recorded",
+TEST_CASE("a draft domain at version 3 migrates to the newest version; its copies have no base revision recorded",
           "[draft_db][unsaved][migration]")
 {
 	const auto path = test_support::unique_temp_path("draft-db-v3").string() + ".sqlite3";
@@ -912,9 +912,9 @@ TEST_CASE("a draft domain at version 4 migrates to 5, twice harmlessly, and keep
 			CHECK(check.query<int>("select count(*) from pragma_table_info('unsaved_copy') where name in "
 			                       "('copy_version', 'base_item_revision', 'raw_fields_json')")
 			        .resultValue() == 3);
-			CHECK(check.query<int>("select count(*) from sqlite_master where type = 'table' and name = "
-			                       "'item_revision'")
-			        .resultValue() == 1);
+			CHECK(check.query<int>("select count(*) from sqlite_master where type = 'table' and name in "
+			                       "('item_revision', 'copy_counter')")
+			        .resultValue() == 2);
 		}
 		const auto copy = db.find_unsaved(7, admin::entity_kind::robot, 3);
 		REQUIRE(copy.has_value());
@@ -945,4 +945,79 @@ TEST_CASE("a fresh draft domain has item_revision and the working copy's columns
 	CHECK(check.query<int>("select count(*) from pragma_table_info('item_revision') where name in "
 	                       "('entity_kind', 'entity_id', 'revision')")
 	        .resultValue() == 3);
+}
+
+TEST_CASE("store_working: a copy ended and begun again never takes a version a tab already holds",
+          "[draft_db][working]")
+{
+	auto       db   = make_db();
+	const auto base = payload("live");
+	// Tab A stores, and holds version 1.
+	REQUIRE(db.store_working(7, admin::entity_kind::page, 1, payload("tab A"), base, 0).copy_version == 1);
+	// Tab B, which loaded that copy, types it back to the base: the copy ends.
+	REQUIRE(db.store_working(7, admin::entity_kind::page, 1, payload("live"), base, 1).outcome ==
+	        admin::store_outcome::ended);
+	// B types again: a new copy, at a version no tab has held.
+	const auto fresh = db.store_working(7, admin::entity_kind::page, 1, payload("tab B"), base, 0);
+	REQUIRE(fresh.outcome == admin::store_outcome::stored);
+	CHECK(fresh.copy_version > 1);
+
+	// A's store, still holding version 1, is another tab's.
+	const auto stale = db.store_working(7, admin::entity_kind::page, 1, payload("tab A stale"), base, 1);
+	CHECK(stale.outcome == admin::store_outcome::other_tab);
+	CHECK(stale.copy_version == fresh.copy_version);
+	CHECK(db.find_unsaved(7, admin::entity_kind::page, 1)->payload.snapshot_json == "tab B");
+
+	// The same after a discard (Submit, Publish, Discard my changes).
+	REQUIRE(db.discard_unsaved(7, admin::entity_kind::page, 1));
+	const auto again = db.store_working(7, admin::entity_kind::page, 1, payload("tab B again"), base, 0);
+	REQUIRE(again.outcome == admin::store_outcome::stored);
+	CHECK(again.copy_version > fresh.copy_version);
+	CHECK(db.store_working(7, admin::entity_kind::page, 1, payload("stale"), base, fresh.copy_version).outcome ==
+	      admin::store_outcome::other_tab);
+}
+
+TEST_CASE("store_working: after a takedown, the tab's next store is told and never puts the key back",
+          "[draft_db][working]")
+{
+	auto        db = make_db();
+	robot_entry robot;
+	robot.name           = "Tim";
+	robot.hero_asset_key = "coach.photo";
+	const auto typed     = payload(admin::to_json(robot),
+	                               {{.where = "robot-hero", .key = "coach.photo", .alt_text = "Coach Rivera"}});
+	const auto base      = payload("live");
+	const auto first     = db.store_working(7, admin::entity_kind::robot, 1, typed, base, 0);
+	REQUIRE(first.outcome == admin::store_outcome::stored);
+
+	REQUIRE(db.strip_key_from_unsaved("coach.photo"));
+	const auto stripped = db.find_unsaved(7, admin::entity_kind::robot, 1);
+	REQUIRE(stripped.has_value());
+	CHECK(stripped->copy_version > first.copy_version);
+
+	// The open tab still holds the key and the old version.
+	auto more = typed;
+	robot.name = "Tim the Second";
+	robot.hero_asset_key = "coach.photo";
+	more.snapshot_json   = admin::to_json(robot);
+	const auto r         = db.store_working(7, admin::entity_kind::robot, 1, more, base, first.copy_version);
+	CHECK(r.outcome == admin::store_outcome::photo_removed);
+	CHECK(r.copy_version == stripped->copy_version);
+	const auto kept = db.find_unsaved(7, admin::entity_kind::robot, 1);
+	REQUIRE(kept.has_value());
+	CHECK(kept->photo_removed);
+	CHECK(kept->payload.placements.empty());
+	CHECK(admin::robot_from_json(kept->payload.snapshot_json)->hero_asset_key.empty());
+	CHECK(admin::robot_from_json(kept->payload.snapshot_json)->name == "Tim");
+
+	// Another tab after the strip's version has been stored since is only another tab.
+	auto without = more;
+	robot.hero_asset_key = "";
+	without.snapshot_json = admin::to_json(robot);
+	without.placements.clear();
+	const auto adopted = db.store_working(7, admin::entity_kind::robot, 1, without, base, r.copy_version);
+	REQUIRE(adopted.outcome == admin::store_outcome::stored);
+	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::robot, 1)->photo_removed);
+	CHECK(db.store_working(7, admin::entity_kind::robot, 1, more, base, first.copy_version).outcome ==
+	      admin::store_outcome::other_tab);
 }

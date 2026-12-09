@@ -2,6 +2,7 @@
 
 #include <Wt/Dbo/Transaction.h>
 
+#include <algorithm>
 #include <iostream>
 #include <memory>
 
@@ -31,10 +32,36 @@ namespace admin
 			Wt::Dbo::field(a, revision, "revision");
 		}
 	};
+	// The last working-copy version issued for one owner's copy of one item
+	// (draft migration version 5), kept after the copy ends, so a copy begun
+	// again never takes a version a tab still holds. Raw SQL only, as
+	// item_revision's.
+	struct copy_counter_record
+	{
+		long long   owner_id{0};
+		std::string entity_kind_name;
+		long long   entity_id{0};
+		int         last_version{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, owner_id, "owner_id");
+			Wt::Dbo::field(a, entity_kind_name, "entity_kind");
+			Wt::Dbo::field(a, entity_id, "entity_id");
+			Wt::Dbo::field(a, last_version, "last_version");
+		}
+	};
 } // namespace admin
 
 namespace Wt::Dbo
 {
+	template<>
+	struct dbo_traits<admin::copy_counter_record> : public dbo_default_traits
+	{
+		static const char* versionField() { return nullptr; }
+	};
+
 	// No optimistic-locking column: raise_item_revision_locked's raw upsert
 	// is the only writer.
 	template<>
@@ -168,6 +195,42 @@ namespace admin
 			return scratch.tableCreationSql();
 		}
 
+		std::string copy_counter_creation_sql()
+		{
+			Wt::Dbo::Session scratch;
+			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
+			scratch.mapClass<copy_counter_record>("copy_counter");
+			return scratch.tableCreationSql();
+		}
+
+		// The next working-copy version for the owner's copy of the item,
+		// recorded as issued, inside the caller's write transaction: one more
+		// than every version issued for it before (and than `current`, a
+		// stored row's, which a copy written before the counter existed may
+		// hold), so it never repeats across the copy's ends and beginnings.
+		int next_copy_version(Wt::Dbo::Session& session, long long owner, entity_kind kind, long long entity_id,
+		                      int current)
+		{
+			const std::string kind_name{to_string(kind)};
+			const int         issued = session
+			                       .query<int>("select coalesce(max(last_version), 0) from copy_counter where "
+			                                   "owner_id = ? and entity_kind = ? and entity_id = ?")
+			                       .bind(owner)
+			                       .bind(kind_name)
+			                       .bind(entity_id)
+			                       .resultValue();
+			const int next = std::max(issued, current) + 1;
+			session
+			  .execute("insert into copy_counter (owner_id, entity_kind, entity_id, last_version) values (?, ?, ?, ?) "
+			           "on conflict (owner_id, entity_kind, entity_id) do update set last_version = "
+			           "excluded.last_version")
+			  .bind(owner)
+			  .bind(kind_name)
+			  .bind(entity_id)
+			  .bind(next);
+			return next;
+		}
+
 		// The item's revision, read on `session` inside the caller's
 		// transaction: 0 for an item never raised.
 		long long revision_of(Wt::Dbo::Session& session, entity_kind kind, long long entity_id)
@@ -222,6 +285,10 @@ namespace admin
 				                                if(!table_exists(session, "item_revision"))
 				                                {
 					                                session.execute(item_revision_creation_sql());
+				                                }
+				                                if(!table_exists(session, "copy_counter"))
+				                                {
+					                                session.execute(copy_counter_creation_sql());
 				                                }
 				                                add_copy_column(session, "copy_version", "integer not null default 0");
 				                                add_copy_column(session, "base_item_revision",
@@ -305,6 +372,7 @@ namespace admin
 			  session.mapClass<draft_record>("content_draft");
 			  session.mapClass<unsaved_copy_record>("unsaved_copy");
 			  session.mapClass<item_revision_record>("item_revision");
+			  session.mapClass<copy_counter_record>("copy_counter");
 		  },
 		  draft_migrations());
 
@@ -315,6 +383,8 @@ namespace admin
 			Wt::Dbo::Transaction t{m_dbo};
 			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_item_revision_item ON item_revision "
 			              "(entity_kind, entity_id)");
+			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_copy_counter_item ON copy_counter "
+			              "(owner_id, entity_kind, entity_id)");
 			t.commit();
 		}
 
@@ -532,7 +602,10 @@ namespace admin
 			{
 				if(row->copy_version != loaded_copy_version)
 				{
-					return {store_outcome::other_tab, row->copy_version};
+					// A takedown moved it on (and no store has since): the tab
+					// is told that, not that another tab is editing.
+					return {row->photo_removed ? store_outcome::photo_removed : store_outcome::other_tab,
+					        row->copy_version};
 				}
 				const auto stored = to_copy(row);
 				if(stored.has_value() && stored->payload == payload)
@@ -556,7 +629,7 @@ namespace admin
 			{
 				stamp = row->saved_at.addMSecs(1);
 			}
-			const int version = loaded_copy_version + 1;
+			const int version = next_copy_version(m_dbo, owner, kind, entity_id, row ? row->copy_version : 0);
 			const auto fill   = [&](unsaved_copy_record& r)
 			{
 				r.snapshot_json      = payload.snapshot_json;
@@ -701,7 +774,7 @@ namespace admin
 				r.raw_fields_json    = raw_fields_to_json(payload.raw_fields);
 				r.saved_at           = stamp;
 				r.photo_removed      = false;
-				r.copy_version       = r.copy_version + 1;
+				r.copy_version       = next_copy_version(m_dbo, owner, kind, entity_id, r.copy_version);
 			};
 			if(row)
 			{
@@ -884,6 +957,10 @@ namespace admin
 				m->placements_json    = placements_to_json(payload.placements);
 				m->album_changes_json = album_changes_to_json(payload.album_changes);
 				m->photo_removed      = true;
+				// Moved on, so an open tab's next store, still holding the
+				// key, is refused (store_outcome::photo_removed) rather than
+				// writing it back.
+				m->copy_version = next_copy_version(m_dbo, row->owner_id, copy->kind, row->entity_id, row->copy_version);
 			}
 			m_dbo.flush();
 			guard->commit();
